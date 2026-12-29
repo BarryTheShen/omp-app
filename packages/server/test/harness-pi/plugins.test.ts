@@ -207,6 +207,22 @@ test("what a job wrote is told with a placeholder for a saved secret's value", a
   );
 });
 
+test("a Stop does not wait for a job that takes its time to end", async () => {
+  const at = await place(working("Stubborn", "trap '' TERM; while true; do sleep 0.05; done"));
+  const chat = await at.start({ plugins: ["background"] });
+  await chat.ask("prompt", { text: "go" });
+  await until(() => chat.events.some(({ type }) => type === "prompt_result"));
+  const jobId = (await chat.ask("get_jobs", {})).jobs?.running[0]?.id as string;
+  // Until it hears of the signal it ends by it.
+  await Bun.sleep(300);
+  const done: string[] = [];
+  await Promise.all([
+    chat.ask("cancel_job", { jobId }).then(() => done.push("the job")),
+    chat.ask("abort", {}).then(() => done.push("the chat")),
+  ]);
+  expect(done).toEqual(["the chat", "the job"]);
+});
+
 test("a job stopped from the app: its end alone is the chat's rest when nothing is to be said of it", async () => {
   const quietly = { notifyOnCompletion: false, triggerOnCompletion: false };
   const at = await place(working("Forever", "while true; do sleep 0.05; done", quietly));
