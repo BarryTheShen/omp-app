@@ -1007,9 +1007,10 @@ export interface ChatHostMethodMap {
     readonly result: { readonly models: readonly ChatModel[] };
   };
   /**
-   * omp's `/btw` (the chat host's `BtwController`, a port of omp's own): a side question about the chat (or a follow-up in topic `recordId`), answered
-   * beside it, also while omp works. It answers once the question is saved as running; the answer comes as `btw_delta`
-   * and `btw_record` events. One side question runs at a time.
+   * omp's `/btw` (the chat host's `BtwController`, a port of omp's own; `SideQuestions` for a chat of another harness): a
+   * side question about the chat (or a follow-up in topic `recordId`), answered beside it, also while the chat works. It
+   * answers once the question is saved as running; the answer comes as `btw_delta` and `btw_record` events. One side
+   * question runs at a time.
    */
   readonly btw: {
     readonly params: BtwParams;

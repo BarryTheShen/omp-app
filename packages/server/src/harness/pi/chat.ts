@@ -23,8 +23,10 @@ import { HostMethodError } from "../../chat-program/method-error";
 import { modelGoneWords } from "../../chat-program/model-gone";
 import { noModelHint } from "../../chat-program/no-model";
 import type { HarnessedChat, HarnessWays, OpenChat } from "../../chat-program/program";
+import type { SideQuestion } from "../../chat-program/side-questions";
 import type { Run, RunEvent } from "../../chat-program/turns";
 import { AppTools } from "./app-tools";
+import { answerBeside } from "./beside";
 import { Cards, type PiMessage } from "./cards";
 import { counting } from "./entries";
 import { keepJobsIn } from "./environment";
@@ -35,7 +37,15 @@ import { giveHelpers, type Refused } from "./helpers";
 import { Jobs } from "./jobs";
 import { AGAIN, Journal } from "./journal";
 import { McpTools } from "./mcp";
-import { type From, openModels, openSession, type PiOptions, settled, shell } from "./session";
+import {
+  askedBeside,
+  type From,
+  openModels,
+  openSession,
+  type PiOptions,
+  settled,
+  shell,
+} from "./session";
 import { signInMethods } from "./sign-in";
 import { todosOf } from "./todos";
 
@@ -199,7 +209,12 @@ class PiChat implements HarnessedChat {
       await this.open({ anew, ...(id === undefined ? {} : { before: id }) });
     }
     await this.#during(run, async () => {
-      await this.#checkSignIn();
+      const refusal = await this.#refusal();
+      if (refusal !== undefined) {
+        // pi has not heard the message.
+        this.#stale = true;
+        throw new Error(refusal);
+      }
       if (id !== undefined && this.#journal.has(id)) await this.#again();
       else await this.#ask(message, id, run);
     });
@@ -334,6 +349,13 @@ class PiChat implements HarnessedChat {
     return content.map((part) => (part.type === "text" ? part.text : "")).join("");
   };
 
+  readonly beside = async (question: SideQuestion): Promise<string> => {
+    const refusal = await this.#refusal();
+    if (refusal !== undefined) throw new Error(refusal);
+    askedBeside.add(question.signal);
+    return answerBeside(this.#session, question);
+  };
+
   readonly close = async (): Promise<void> => {
     await this.#end("quit");
     // A token that is being renewed is saved first: the old one is spent.
@@ -413,15 +435,13 @@ class PiChat implements HarnessedChat {
     return undefined;
   };
 
-  /** Fails, in the app's words, where pi would name commands of its terminal: nobody is signed in. */
-  async #checkSignIn(): Promise<void> {
+  /** Why the chat's model cannot be asked, in the app's words: pi would name commands of its terminal. */
+  async #refusal(): Promise<string | undefined> {
+    if (this.#gone !== undefined) return modelGoneWords(this.#gone);
     const model = this.#model();
-    if (model !== undefined && (await this.#models.checkAuth(model.provider)) !== undefined) return;
-    // pi has not heard the message.
-    this.#stale = true;
-    if (this.#gone !== undefined) throw new Error(modelGoneWords(this.#gone));
-    if (model === undefined) throw new Error(NO_MODEL);
-    throw new Error(signedOutOf(this.#models, model.provider));
+    if (model === undefined) return NO_MODEL;
+    const signedIn = await this.#models.checkAuth(model.provider);
+    return signedIn === undefined ? signedOutOf(this.#models, model.provider) : undefined;
   }
 
   /** The chat's model; none where pi's session has one that stands for none, or that nobody chose. */
