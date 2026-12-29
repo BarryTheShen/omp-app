@@ -380,7 +380,7 @@ export function ThreadScreen({
       folder={chatId === null || owner === chatId ? folder : (ownerFolder ?? null)}
       onOpenFile={onOpenFile}
     >
-      <ThreadLinks onOpenThread={openLinkedThread}>
+      <ThreadLinks onOpenThread={openLinkedThread} onOpenChat={openChat}>
         <KnownThreadsContext.Provider value={knownThreads}>
           <Animated.View style={[styles.screen, room.screenStyle]}>
             {summary === null ? null : (
