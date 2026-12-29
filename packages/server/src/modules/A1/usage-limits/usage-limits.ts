@@ -1,5 +1,6 @@
 import type { UsageLimitAccount, UsageLimitProvider, UsageLimitsResult } from "@omp-app/contracts";
 import { z } from "zod";
+import type { ChatProgram } from "../../../harness/harness";
 import { stopProcessTree } from "../../../process/process-tree";
 
 /** How long one `omp usage` read is current; after that a page's read starts a fresh one. */
@@ -18,9 +19,23 @@ export const USAGE_LIMITS_NEAR_WATCH_MS = 60_000;
 /** A window this full, in percent, or fuller is near its limit. */
 export const USAGE_LIMITS_NEAR_PERCENT = 85;
 
+/** What prints the limits, as `omp usage --json` does; null where nobody is signed in to anything. */
+type LimitsProgram = () => Promise<Pick<ChatProgram, "command" | "env"> | null>;
+
+/** Whose a provider's windows are, as far as the provider says: no page is told. */
+export interface UsageAccount {
+  readonly accountId?: string;
+  readonly email?: string;
+}
+
 export interface UsageLimitStoreOptions {
-  /** omp's command line (`ompCommand()`: the program and its leading arguments), or a test's stand-in. */
-  readonly command: readonly string[];
+  /**
+   * omp's command line (`ompCommand()`: the program and its leading arguments), or a test's stand-in; another harness's as
+   * it says it itself (`Harness.limits`).
+   */
+  readonly command: readonly string[] | LimitsProgram;
+  /** Whose accounts they are, for the words of a read that failed: omp unless given. */
+  readonly name?: string;
   /** Environment for omp, so it finds the same signed-in accounts the chats use. Defaults to this process's. */
   readonly env?: Record<string, string | undefined>;
   readonly timeoutMs?: number;
@@ -43,7 +58,7 @@ export function nearLimit(result: UsageLimitsResult): boolean {
   );
 }
 
-type OmpRun =
+type UsageRun =
   | { readonly kind: "output"; readonly text: string }
   | { readonly kind: "failed"; readonly reason: string };
 
@@ -265,15 +280,16 @@ function unavailable(reason: string): UsageLimitsResult {
   return { state: "unavailable", reason };
 }
 
-function parseUsageOutput(text: string, fetchedAt: number): UsageLimitsResult {
+function parseUsageOutput(text: string, fetchedAt: number, name: string): UsageLimitsResult {
   let json: unknown;
   try {
     json = JSON.parse(text);
   } catch {
-    return unavailable("omp's usage output could not be read.");
+    return unavailable(`${name}'s usage output could not be read.`);
   }
   const usage = UsageInput.safeParse(json);
-  if (!usage.success) return unavailable("omp's usage output was not in a form this app reads.");
+  if (!usage.success)
+    return unavailable(`${name}'s usage output was not in a form this app reads.`);
   return {
     state: "ready",
     fetchedAt: new Date(fetchedAt).toISOString(),
@@ -281,18 +297,35 @@ function parseUsageOutput(text: string, fetchedAt: number): UsageLimitsResult {
   };
 }
 
+/** Each provider's accounts that report limits. */
+function accountsIn(text: string): Map<string, UsageAccount[]> {
+  const accounts = new Map<string, UsageAccount[]>();
+  for (const raw of UsageInput.parse(JSON.parse(text)).reports) {
+    const { data: report } = ReportInput.safeParse(raw);
+    if (report === undefined || (report.limits ?? []).length === 0) continue;
+    const accountId = report.metadata?.accountId;
+    const email = report.metadata?.email?.toLowerCase();
+    accounts.set(report.provider, [
+      ...(accounts.get(report.provider) ?? []),
+      { ...(accountId ? { accountId } : {}), ...(email ? { email } : {}) },
+    ]);
+  }
+  return accounts;
+}
+
 /**
  * Runs `omp usage --json` once, bounded by the deadline. Its stderr is read and never returned or logged,
  * since it can carry credentials. The process group is stopped when the read ends, however it ends.
  */
-async function runOmpUsage(
+async function runUsage(
   command: readonly string[],
   env: Record<string, string>,
   timeoutMs: number,
-): Promise<OmpRun> {
+  name: string,
+): Promise<UsageRun> {
   let child: Bun.Subprocess<"pipe", "pipe", "pipe">;
   try {
-    child = Bun.spawn([...command, "usage", "--json"], {
+    child = Bun.spawn([...command], {
       env,
       stdout: "pipe",
       stderr: "pipe",
@@ -302,7 +335,7 @@ async function runOmpUsage(
   } catch {
     return {
       kind: "failed",
-      reason: "omp could not be started, so provider limits were not read.",
+      reason: `${name} could not be started, so provider limits were not read.`,
     };
   }
 
@@ -324,14 +357,17 @@ async function runOmpUsage(
     if (outcome === "timeout") {
       return {
         kind: "failed",
-        reason: `omp did not report provider limits within ${Math.round(timeoutMs / 1000)} seconds.`,
+        reason: `${name} did not report provider limits within ${Math.round(timeoutMs / 1000)} seconds.`,
       };
     }
     if (outcome === undefined) {
-      return { kind: "failed", reason: "omp's usage output could not be read." };
+      return { kind: "failed", reason: `${name}'s usage output could not be read.` };
     }
     if (outcome.exitCode !== 0) {
-      return { kind: "failed", reason: `omp usage stopped with exit code ${outcome.exitCode}.` };
+      return {
+        kind: "failed",
+        reason: `${name} usage stopped with exit code ${outcome.exitCode}.`,
+      };
     }
     return { kind: "output", text: outcome.stdout };
   } finally {
@@ -355,7 +391,8 @@ function environmentFor(env: Record<string, string | undefined>): Record<string,
  * every fresh read goes to the subscribers (#2781), so a page shown a kept read gets the fresh one too.
  */
 export class UsageLimitStoreService {
-  readonly #command: readonly string[];
+  readonly #program: LimitsProgram;
+  readonly #name: string;
   readonly #env: Record<string, string>;
   readonly #timeoutMs: number;
   readonly #cacheMs: number;
@@ -365,12 +402,18 @@ export class UsageLimitStoreService {
   readonly #nearWatchMs: number;
   readonly #listeners = new Set<(result: UsageLimitsResult) => void>();
   #cache: { readonly at: number; readonly result: UsageLimitsResult } | undefined;
+  #accounts: ReadonlyMap<string, readonly UsageAccount[]> = new Map();
   #pending: Promise<UsageLimitsResult> | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #disposed = false;
 
   constructor(options: UsageLimitStoreOptions) {
-    this.#command = options.command;
+    const { command } = options;
+    this.#program =
+      typeof command === "function"
+        ? command
+        : async () => ({ command: [...command, "usage", "--json"], env: {} });
+    this.#name = options.name ?? "omp";
     this.#env = environmentFor(options.env ?? process.env);
     this.#timeoutMs = options.timeoutMs ?? USAGE_LIMITS_TIMEOUT_MS;
     this.#cacheMs = options.cacheMs ?? USAGE_LIMITS_CACHE_MS;
@@ -403,10 +446,18 @@ export class UsageLimitStoreService {
     };
   }
 
-  /** Reads the limits by itself from now on, the first time one watch interval from now, until disposed. */
-  watch(): void {
+  /** The accounts of a provider that the last good read had limits of. */
+  accountsOf(providerId: string): readonly UsageAccount[] {
+    return this.#accounts.get(providerId) ?? [];
+  }
+
+  /**
+   * Reads the limits by itself from now on, the first time one watch interval from now, until disposed; each time only
+   * while they are `needed`.
+   */
+  watch(needed: () => boolean = () => true): void {
     if (this.#timer !== undefined || this.#disposed) return;
-    this.#schedule(this.#watchMs);
+    this.#schedule(this.#watchMs, needed);
   }
 
   dispose(): void {
@@ -416,13 +467,13 @@ export class UsageLimitStoreService {
     this.#listeners.clear();
   }
 
-  #schedule(ms: number): void {
+  #schedule(ms: number, needed: () => boolean): void {
     const timer = setTimeout(() => {
       this.#timer = undefined;
       // A look that failed is no reason for the last one.
-      const look = this.#fresh().then(nearLimit, () => false);
+      const look = needed() ? this.#fresh().then(nearLimit, () => false) : Promise.resolve(false);
       void look.then((near) => {
-        if (!this.#disposed) this.#schedule(near ? this.#nearWatchMs : this.#watchMs);
+        if (!this.#disposed) this.#schedule(near ? this.#nearWatchMs : this.#watchMs, needed);
       });
     }, ms);
     // The watch alone keeps no process alive.
@@ -438,9 +489,21 @@ export class UsageLimitStoreService {
   }
 
   async #load(): Promise<UsageLimitsResult> {
-    const run = await runOmpUsage(this.#command, this.#env, this.#timeoutMs);
+    const program = await this.#program();
+    const run: UsageRun =
+      program === null
+        ? { kind: "output", text: '{"reports":[]}' }
+        : await runUsage(
+            program.command,
+            environmentFor({ ...this.#env, ...program.env }),
+            this.#timeoutMs,
+            this.#name,
+          );
     const result =
-      run.kind === "failed" ? unavailable(run.reason) : parseUsageOutput(run.text, this.#now());
+      run.kind === "failed"
+        ? unavailable(run.reason)
+        : parseUsageOutput(run.text, this.#now(), this.#name);
+    if (run.kind === "output" && result.state === "ready") this.#accounts = accountsIn(run.text);
     this.#cache = { at: this.#now(), result };
     if (!this.#disposed) for (const listener of this.#listeners) listener(result);
     return result;

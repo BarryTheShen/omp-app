@@ -155,7 +155,12 @@ import { saidSince, statusAtEnd } from "../src/modules/A1/sessions/summary";
 import { sessionDisplayTitle } from "../src/modules/A1/sessions/title-card";
 import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-to-text";
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
-import { createUsageLimitStore, UsageReadings, UsageShares } from "../src/modules/A1/usage-limits";
+import {
+  createUsageLimitStore,
+  LimitsByHarness,
+  UsageReadings,
+  UsageShares,
+} from "../src/modules/A1/usage-limits";
 import { createWorkspaceFiles } from "../src/modules/A1/workspace-files";
 import { MomentLog } from "../src/moment-log";
 import { Moments, momentsReport } from "../src/moments";
@@ -697,8 +702,20 @@ export async function createCompositionServer(
   let launchToken = "";
   const fileWatch = options.fileWatch ?? new FileWatchRegistry();
   const usageLimitStore = createUsageLimitStore({ env, command: ompCmd });
-  // The server reads the limits itself, so every page follows them and the usage pause judges them (#2781).
-  usageLimitStore.watch();
+  // The limits of each other harness's accounts beside omp's. The server reads them itself, so every page follows them and
+  // the usage pause judges them (#2781).
+  const limitsByHarness = new LimitsByHarness(
+    usageLimitStore,
+    new Map(
+      [...harnesses.limits()].map(([id, { name, program }]) => [
+        id,
+        createUsageLimitStore({ env, command: program, name }),
+      ]),
+    ),
+  );
+  limitsByHarness.watch((harness) =>
+    processRegistry.held().some(({ threadId }) => processRegistry.harnessOf(threadId) === harness),
+  );
   // Each window's readings over the last day, kept on disk, for its pace on the dashboard (#2836).
   const usageReadings = await UsageReadings.open(join(appDataDir, "usage-readings.json"), {
     logger,
@@ -711,8 +728,10 @@ export async function createCompositionServer(
   let limits: UsageLimitsResult | undefined;
   usageLimitStore.subscribe((result) => {
     limits = lastGood(limits, result);
+  });
+  limitsByHarness.subscribe((result, harness) => {
     usageReadings.add(result);
-    usageShares.onReading(result);
+    usageShares.onReading(result, (meter) => limitsByHarness.covers(harness, meter));
   });
   // The to-do list for you and your chats' agents (D7), kept in the app's data folder.
   const todoStore = await TodoStore.open(appDataDir, {
@@ -890,7 +909,7 @@ export async function createCompositionServer(
     usagePauseExtrasFile: join(appDataDir, "usage-pause-extras.json"),
     usageShares,
     helpers,
-    usageLimits: usageLimitStore,
+    usageLimits: limitsByHarness,
     usagePace: () => usageReadings.pace(),
     admitChat: (folder, chat) =>
       fence.admit(folder, chat, (threadId) => sessionFileStore.named(threadId)),
@@ -1247,6 +1266,7 @@ export async function createCompositionServer(
     secretStore,
     providerAccountStore,
     usageLimitStore,
+    limitsByHarness,
     usageReadings,
     agentDir,
     extensionCatalog,
@@ -2042,7 +2062,7 @@ export async function createCompositionServer(
           deviceAccess?.stop();
           shares.stop();
           ompStats.stop();
-          usageLimitStore.dispose();
+          limitsByHarness.dispose();
           runningChats.stop();
           todos.stop();
           status.stop();

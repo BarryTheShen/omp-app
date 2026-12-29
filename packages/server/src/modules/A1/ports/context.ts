@@ -25,7 +25,7 @@ import type { SessionImportStoreService } from "../session-import";
 import type { SessionFileStore } from "../sessions";
 import type { SpeechRecordings, SpeechSettingsStore } from "../speech-to-text";
 import type { UrlCatalogService } from "../url-catalog";
-import type { UsageLimitStoreService, UsageReadings } from "../usage-limits";
+import type { LimitsByHarness, UsageLimitStoreService, UsageReadings } from "../usage-limits";
 import type { WorkspaceFilesService } from "../workspace-files";
 import type { A1EventPublisher, A1StreamActivity } from "./helper";
 /** Stores and host seams composed by the main server; A1 handlers never create parallel stores. */
@@ -48,6 +48,8 @@ export interface A1PortContext {
   readonly secretStore: SecretStoreService;
   readonly providerAccountStore: ProviderAccountStoreService;
   readonly usageLimitStore: UsageLimitStoreService;
+  /** Those of the other harnesses' accounts beside them. */
+  readonly limitsByHarness: Pick<LimitsByHarness, "others" | "subscribeOthers" | "of">;
   /** Each usage window's readings over the last day and its pace (#2836). */
   readonly usageReadings: UsageReadings;
   /** omp's agent folder: its `mcp.json` holds the user's MCP servers (#16). */
