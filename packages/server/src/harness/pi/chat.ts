@@ -15,17 +15,12 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { brand } from "@omp-app/contracts/brand";
 import type { ChatModel } from "@omp-app/contracts/chat";
-import {
-  type ChatEvent,
-  type ChatHostState,
-  providerWord,
-  type QueuedMessage,
-  signedOutWords,
-} from "@omp-app/contracts/chat-host";
+import type { ChatEvent, ChatHostState, QueuedMessage } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
 import { withSkillPath } from "../../chat-program/instructions";
 import { RECALLED } from "../../chat-program/memory";
 import { HostMethodError } from "../../chat-program/method-error";
+import { modelGoneWords } from "../../chat-program/model-gone";
 import { noModelHint } from "../../chat-program/no-model";
 import type { HarnessedChat, HarnessWays, OpenChat } from "../../chat-program/program";
 import type { Run, RunEvent } from "../../chat-program/turns";
@@ -33,6 +28,7 @@ import { AppTools } from "./app-tools";
 import { Cards, type PiMessage } from "./cards";
 import { counting } from "./entries";
 import { keepJobsIn } from "./environment";
+import { signedOutOf } from "./failures";
 import { shownCall } from "./forms";
 import { HelperChats } from "./helper-chats";
 import { giveHelpers, type Refused } from "./helpers";
@@ -81,6 +77,8 @@ class PiChat implements HarnessedChat {
   #tell!: AgentSession["sendCustomMessage"];
   #say!: AgentSession["sendUserMessage"];
   #run: Run | undefined;
+  /** The chat's model, where pi has it no more, until another is chosen. */
+  #gone: string | undefined;
   /** pi's session is not the chat any more: it is made anew before the next run. */
   #stale = false;
   /** What the person said and pi is still to take up, by its entries in the file. */
@@ -114,7 +112,7 @@ class PiChat implements HarnessedChat {
     // Beside the chat's file, as omp keeps such: it goes when the chat is deleted.
     keepJobsIn(join(this.#file.path.slice(0, -".jsonl".length), "jobs"));
     const { notes, instructions, secrets } = this.#chat;
-    const { session, manager, given, missing } = await openSession(
+    const { session, manager, given, missing, gone } = await openSession(
       this.#file,
       this.#models,
       {
@@ -127,6 +125,7 @@ class PiChat implements HarnessedChat {
       from,
     );
     this.#session = session;
+    this.#gone = gone;
     this.#journal = new Journal(this.#file, manager, given);
     this.#tell = session.sendCustomMessage.bind(session);
     this.#say = session.sendUserMessage.bind(session);
@@ -159,7 +158,7 @@ class PiChat implements HarnessedChat {
     | "todoPhases"
   > => {
     const { thinkingLevel, isCompacting } = this.#session;
-    const model = modelOf(this.#session);
+    const model = this.#model();
     const usage = this.#session.getContextUsage();
     return {
       ...(model === undefined ? {} : { model: named(model) }),
@@ -188,7 +187,7 @@ class PiChat implements HarnessedChat {
     if (message === undefined) return;
     const file = this.#chat.file();
     const id = lastSaid(file, 1)[0];
-    if (this.#stale || file !== this.#file || modelOf(this.#session) === undefined) {
+    if (this.#stale || file !== this.#file || this.#model() === undefined) {
       const anew = file === this.#file;
       await this.#end(anew ? "reload" : "new");
       await this.open({ anew, ...(id === undefined ? {} : { before: id }) });
@@ -235,6 +234,7 @@ class PiChat implements HarnessedChat {
         const model = this.#models.getModel(provider, modelId);
         if (model === undefined) throw new Error(`Model not found: ${provider}/${modelId}`);
         await this.#session.setModel(model);
+        this.#gone = undefined;
         this.#journal.keep();
         this.#chat.frame.emit({ type: "config_update", model: named(model) });
         return named(model);
@@ -304,7 +304,7 @@ class PiChat implements HarnessedChat {
     { instructions, text }: Parameters<HarnessedChat["aside"]>[0],
     signal: AbortSignal,
   ): Promise<string> => {
-    const own = modelOf(this.#session);
+    const own = this.#model();
     if (own === undefined) throw new Error(NO_MODEL);
     const costOf = ({ cost }: typeof own): number => cost.input + cost.output;
     // One without a price says nothing of what it costs: where none has one, the chat's own it is.
@@ -409,14 +409,19 @@ class PiChat implements HarnessedChat {
 
   /** Fails, in the app's words, where pi would name commands of its terminal: nobody is signed in. */
   async #checkSignIn(): Promise<void> {
-    const model = modelOf(this.#session);
+    const model = this.#model();
     if (model !== undefined && (await this.#models.checkAuth(model.provider)) !== undefined) return;
     // pi has not heard the message.
     this.#stale = true;
+    if (this.#gone !== undefined) throw new Error(modelGoneWords(this.#gone));
     if (model === undefined) throw new Error(NO_MODEL);
-    const provider = this.#models.getProvider(model.provider);
-    const listed = provider?.auth.oauth?.name ?? provider?.name;
-    throw new Error(signedOutWords(providerWord(model.provider, listed)));
+    throw new Error(signedOutOf(this.#models, model.provider));
+  }
+
+  /** The chat's model; none where pi's session has one that stands for none, or that nobody chose. */
+  #model(): AgentSession["model"] {
+    const { model } = this.#session;
+    return this.#gone !== undefined || model?.provider === "unknown" ? undefined : model;
   }
 
   /** A run of the chat, while pi does `work`. */
@@ -487,7 +492,12 @@ class PiChat implements HarnessedChat {
           aborted: event.aborted,
           ...(event.result === undefined ? {} : { result: event.result }),
         });
-        if (event.errorMessage !== undefined) this.#warn(event.errorMessage);
+        if (event.errorMessage !== undefined)
+          this.#warn(
+            event.errorMessage.startsWith("Context overflow recovery failed")
+              ? STILL_TOO_LONG
+              : event.errorMessage,
+          );
         return;
       case "auto_retry_start":
       case "auto_retry_end":
@@ -533,6 +543,8 @@ class PiChat implements HarnessedChat {
   }
 }
 
+const STILL_TOO_LONG =
+  "This chat is too long for its model, also summed up. Choose a model with a larger window, or go on in a new chat.";
 const NO_MODEL = noModelHint(
   "Nobody is signed in to a provider for pi on the app's computer: sign in to one",
 );
@@ -545,9 +557,5 @@ function lastSaid(file: ChatFile, count: number): string[] {
     .slice(-count)
     .map(({ id }) => id);
 }
-
-/** The model of pi's session: one by the provider "unknown" stands for none. */
-const modelOf = ({ model }: AgentSession): AgentSession["model"] =>
-  model?.provider === "unknown" ? undefined : model;
 
 const named = ({ provider, id, name }: ChatModel): ChatModel => ({ provider, id, name });
