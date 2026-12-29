@@ -35,10 +35,13 @@ export function GoOnItems({
 export function GoOnDialog({
   client,
   onOpen,
+  onToast,
 }: {
   readonly client: AppClient;
   /** Shows the new chat. */
   readonly onOpen: (chat: ThreadId) => void;
+  /** Says it in passing; false where nothing on the screen can. */
+  readonly onToast: (words: string) => boolean;
 }): ReactNode {
   const now = useGoingOn(client);
   const on = goOn(client);
@@ -50,6 +53,9 @@ export function GoOnDialog({
   const { to, title, look, takes, press, problem } = shown;
   const writing = press !== null;
   const left = look === null ? null : stays(look);
+  // Not in the place of another chat that is asked about by then, under the person's hand.
+  const failedLater = (why: string): boolean =>
+    on.getSnapshot() !== null && onToast(`${GO_ON.title(to.name)}: ${GO_ON.failed(title, why)}`);
   return (
     <Dialog open={now !== null} onOpenChange={(open) => !open && on.hide()}>
       <DialogContent className="max-w-md">
@@ -109,7 +115,7 @@ export function GoOnDialog({
               <Button variant="ghost" onClick={() => on.hide()}>
                 Cancel
               </Button>
-              <Button disabled={look === null} onClick={() => void on.begin(onOpen)}>
+              <Button disabled={look === null} onClick={() => void on.begin(onOpen, failedLater)}>
                 {GO_ON.go}
               </Button>
             </>
