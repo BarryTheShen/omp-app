@@ -26,6 +26,7 @@ import {
   placesAt,
   readPlaces,
   readStep,
+  runOn,
   type Shown,
   type Step,
   samePlace,
@@ -165,8 +166,13 @@ export class PlaceStore {
     else this.go({ place: NEW_CHAT });
   }
 
-  sent(key: string): void {
-    this.#write(sent(this.#places, key));
+  sent(key: string, program?: string): void {
+    this.#write(sent(this.#places, key, program));
+  }
+
+  /** The new chat of the box `key` runs on this program; null: on the standard one again. */
+  runOn(key: string, program: string | null): void {
+    this.#write(runOn(this.#places, key, program));
   }
 
   became(

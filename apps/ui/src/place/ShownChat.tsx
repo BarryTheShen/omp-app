@@ -51,6 +51,8 @@ export interface ChatHost {
   ) => void;
   /** New chat, in place of one that could not open. */
   readonly onNewChat: () => void;
+  /** This new chat is to run on another program (`HarnessInfo.id`). */
+  readonly onRunOn: (chat: OpenChat, program: string) => void;
 }
 
 /** What takes a click itself: a click there leaves the caret where that puts it. */
@@ -87,6 +89,7 @@ export function ShownChat({
   const opened = useOpenedChat(client, chat.id, chat, {
     onAsk: (ask, shown) => {
       if (ask.kind === "new-chat") host.onNewChat();
+      else if (ask.kind === "run-on") host.onRunOn(chat, ask.program);
       else host.onHelper(shown, chat.folder, ask);
     },
     onController: (controller) => host.onController(chat, controller),

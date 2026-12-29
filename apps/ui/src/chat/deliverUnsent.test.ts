@@ -91,6 +91,26 @@ test("a message for a chat the server does not have begins a new one in its fold
   stop();
 });
 
+test("the first words of a chat on another program than omp begin it on that one", async () => {
+  unsentMessages.keep(newChatHome("phone"), {
+    ...message("send-4", Date.now() - 120_000),
+    harness: "echo",
+  });
+  const opened: LeftIn[] = [];
+  const stop = deliverUnsent(quiet, (left) => {
+    opened.push(left);
+    return {
+      open: async () => undefined,
+      isGone: false,
+      whenSent: async () => unsentMessages.drop("send-4"),
+      dispose: async () => undefined,
+    };
+  });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(opened).toEqual([{ folder: "/srv/project", key: "phone", harness: "echo" }]);
+  stop();
+});
+
 test("stopped, it looks no more", async () => {
   unsentMessages.keep(newChatHome("phone"), message("send-2", Date.now()));
   const opened: LeftIn[] = [];

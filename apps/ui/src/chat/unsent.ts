@@ -27,6 +27,8 @@ export interface UnsentMessage {
   readonly images: readonly ChatHostImage[];
   /** Where a new chat starts, for one that is started again only to send this. */
   readonly folder: FolderPath | null;
+  /** The program its chat runs on, omp when left out: a chat begun again to send this is one of that program too. */
+  readonly harness?: string;
   /** A notice a Stop took out of omp's queue: it goes with the next reply, and begins none (`MessageSender`). */
   readonly withNextReply?: true;
 }
