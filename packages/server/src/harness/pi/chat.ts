@@ -6,7 +6,6 @@
  * token is read, as that one may run out during a pause; before a tool; and as a step's tools are done. There it is also
  * told what was said meanwhile, as a message of its own, which it then keeps.
  */
-import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
 import type {
   AgentSession,
   AgentSessionEvent,
@@ -27,8 +26,9 @@ import { NO_MODEL_HINT } from "../../chat-program/no-model";
 import type { HarnessedChat, OpenChat } from "../../chat-program/program";
 import type { Run, RunEvent } from "../../chat-program/turns";
 import { shown, shownCall } from "./forms";
+import { giveHelpers } from "./helpers";
 import { AGAIN, Journal } from "./journal";
-import { openModels, openSession, type PiOptions, shell } from "./session";
+import { openModels, openSession, type PiOptions, settled, shell } from "./session";
 import { signInMethods } from "./sign-in";
 
 type Message = Extract<AgentSessionEvent, { type: "message_end" }>["message"];
@@ -36,7 +36,14 @@ type Message = Extract<AgentSessionEvent, { type: "message_end" }>["message"];
 export const piChat =
   (options: PiOptions = {}) =>
   async (chat: OpenChat): Promise<HarnessedChat> => {
-    const models = await openModels(options);
+    const hold = (signal?: AbortSignal): Promise<void> => chat.hold(signal);
+    const models = await openModels(options, hold);
+    if (options.plugins?.includes("helpers") === true)
+      giveHelpers({
+        models: () => openModels(options, hold),
+        settings: () => settled(options.settings),
+        hold,
+      });
     const pi = new PiChat(chat, models, options);
     await pi.open();
     return pi;
@@ -66,24 +73,13 @@ class PiChat implements HarnessedChat {
     this.#models = models;
     this.#options = options;
     this.methods = this.#answers();
-    const stream = models.streamSimple.bind(models);
-    models.streamSimple = (model, context, request) =>
-      lazyStream(
-        model,
-        async () => {
-          await chat.hold(request?.signal);
-          return stream(model, context, request);
-        },
-        undefined,
-        request?.signal,
-      );
   }
 
   /** Makes pi's session of the chat's file; `before`: with what came before this entry, which is about to be said. */
   async open(before?: string): Promise<void> {
     this.#file = this.#chat.file();
     this.#stale = false;
-    const { session, manager, given } = await openSession(
+    const { session, manager, given, missing } = await openSession(
       this.#file,
       this.#models,
       { name: "omp-app", factory: (pi) => this.#hook(pi) },
@@ -105,6 +101,7 @@ class PiChat implements HarnessedChat {
       this.#chat.begin((run) => this.#during(run, () => this.#say(content, how)));
     };
     session.subscribe((event) => this.#hear(event));
+    for (const { path, error } of missing) this.#warn(`${path} is missing: ${error}`);
     await session.bindExtensions({
       onError: ({ extensionPath, event, error }) =>
         this.#warn(`${extensionPath} failed at ${event}: ${error}`),

@@ -13,6 +13,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   writeFileSync,
@@ -31,10 +32,20 @@ export type NewEntry = WithoutBase<SessionEntry> & {
   readonly id?: string;
 };
 
+/**
+ * What a harness still needs of the entries once one of them sums the chat up. The others stand in the file alone: a chat
+ * goes on for months, and grows far past what a program should hold.
+ */
+export type Counting = (entries: readonly SessionEntry[]) => readonly SessionEntry[];
+const all: Counting = (entries) => entries;
+
 /** The title line, its newline included. */
 const TITLE_BYTES = 256;
 /** A picture stands in an entry as this and the hash of its bytes. */
 const PICTURE = "blob:sha256:";
+/** A file is read so much at a time. */
+const READ_BYTES = 1 << 20;
+const NEWLINE = 10;
 
 export class ChatFile {
   readonly id: string;
@@ -43,7 +54,10 @@ export class ChatFile {
   readonly folder: string;
   readonly #startedAt: string;
   readonly #failed: (error: Error) => void;
-  readonly #entries: SessionEntry[] = [];
+  readonly #counting: Counting;
+  #entries: SessionEntry[] = [];
+  /** How many messages the chat has, those included that are in the file alone. */
+  #messageCount = 0;
   /** How many of the entries, from the first, are on the disk. */
   #saved = 0;
   /** The file's bytes up to its last whole line; 0 until there is a file. */
@@ -55,31 +69,38 @@ export class ChatFile {
   private constructor(
     of: Pick<ChatFile, "id" | "path" | "folder"> & { readonly startedAt: string },
     failed: (error: Error) => void,
+    counting: Counting,
   ) {
     this.id = of.id;
     this.path = of.path;
     this.folder = of.folder;
     this.#startedAt = of.startedAt;
     this.#failed = failed;
+    this.#counting = counting;
   }
 
   /**
    * A new chat's, among those of its harness (`root`). `failed` hears of an entry the disk did not take; it is written
    * with the next.
    */
-  static begin(root: string, folder: string, failed: (error: Error) => void): ChatFile {
+  static begin(
+    root: string,
+    folder: string,
+    failed: (error: Error) => void,
+    counting: Counting = all,
+  ): ChatFile {
     const id = Bun.randomUUIDv7();
     const startedAt = new Date().toISOString();
     const name = `${startedAt.replace(/[:.]/g, "-")}_${id}.jsonl`;
     const path = join(sessionBucketPath(folder, root), name);
-    return new ChatFile({ id, path, folder, startedAt }, failed);
+    return new ChatFile({ id, path, folder, startedAt }, failed, counting);
   }
 
   /** A saved chat's, which goes on. */
-  static open(path: string, failed: (error: Error) => void): ChatFile {
-    const text = readFileSync(path, "utf8");
-    const whole = text.slice(0, text.lastIndexOf("\n") + 1);
-    const { header, titleSlot, entries } = parseSessionContent(whole);
+  static open(path: string, failed: (error: Error) => void, counting: Counting = all): ChatFile {
+    const lines = wholeLines(path);
+    const first = [lines.next().value, lines.next().value].map((line) => line?.text ?? "");
+    const { header, titleSlot } = parseSessionContent(`${first.join("\n")}\n`);
     if (header === undefined || titleSlot === undefined)
       throw new Error(`${path} is no chat this program wrote.`);
     const file = new ChatFile(
@@ -90,13 +111,21 @@ export class ChatFile {
         startedAt: header.timestamp ?? titleSlot.updatedAt,
       },
       failed,
+      counting,
     );
-    for (const entry of entries as SessionEntry[])
-      if (typeof entry?.id === "string" && entry.id !== header.id)
-        file.#entries.push(withPictures(entry, (picture) => file.#pictureOf(picture)));
+    file.#size = Buffer.byteLength(first.join("\n")) + 1;
+    for (const { text, end } of lines) {
+      file.#size = end;
+      const entry = entryOf(text);
+      if (entry === undefined) continue;
+      file.#add(entry);
+      if (entry.type === "compaction") file.#entries = [...counting(file.#entries)];
+    }
+    file.#entries = file.#entries.map((entry) =>
+      withPictures(entry, (picture) => file.#pictureOf(picture)),
+    );
     file.#saved = file.#entries.length;
-    file.#size = Buffer.byteLength(whole);
-    file.#torn = whole.length < text.length;
+    file.#torn = statSync(path).size > file.#size;
     file.#title = titleSlot.title;
     return file;
   }
@@ -106,11 +135,16 @@ export class ChatFile {
     return this.#title;
   }
 
+  /** Those that count: once the chat was summed up, its harness says which. */
   get entries(): readonly SessionEntry[] {
     return this.#entries;
   }
 
-  /** What was said, with its pictures. */
+  get messageCount(): number {
+    return this.#messageCount;
+  }
+
+  /** What was said in the entries that count, with its pictures. */
   get messages(): readonly ChatMessage[] {
     return this.#entries.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
   }
@@ -123,7 +157,7 @@ export class ChatFile {
   /** Adds an entry to the chat, and to its file once that has a message; its id. */
   append(entry: NewEntry): string {
     const { type, id = crypto.randomUUID(), ...said } = entry;
-    this.#entries.push({
+    this.#add({
       type,
       id,
       parentId: this.leafId,
@@ -134,11 +168,18 @@ export class ChatFile {
     try {
       this.#save();
       this.#torn = false;
+      if (type === "compaction") this.#entries = [...this.#counting(this.#entries)];
+      this.#saved = this.#entries.length;
     } catch (error) {
       this.#torn = true;
       this.#failed(error instanceof Error ? error : new Error(String(error)));
     }
     return id;
+  }
+
+  #add(entry: SessionEntry): void {
+    this.#entries.push(entry);
+    if (entry.type === "message") this.#messageCount++;
   }
 
   /** Names the chat; a name longer than its line is cut. */
@@ -183,7 +224,6 @@ export class ChatFile {
       }
       this.#size += added.length;
     }
-    this.#saved = this.#entries.length;
   }
 
   /** Where the chats' pictures lie: beside the folder of all chats, which holds one for each folder worked in. */
@@ -217,6 +257,45 @@ export class ChatFile {
     } catch {
       return null;
     }
+  }
+}
+
+/** The whole lines of a file, each with where it ends in it; a last one that was cut off is none. */
+function* wholeLines(path: string): Generator<{ readonly text: string; readonly end: number }> {
+  const file = openSync(path, "r");
+  try {
+    let held = Buffer.allocUnsafe(READ_BYTES);
+    let filled = 0;
+    let end = 0;
+    for (;;) {
+      if (filled === held.length) held = Buffer.concat([held], 2 * held.length);
+      const read = readSync(file, held, filled, held.length - filled, null);
+      if (read === 0) return;
+      const bytes = held.subarray(0, filled + read);
+      let from = 0;
+      for (
+        let at = bytes.indexOf(NEWLINE, filled);
+        at >= 0;
+        from = at + 1, at = bytes.indexOf(NEWLINE, from)
+      ) {
+        end += at + 1 - from;
+        yield { text: bytes.toString("utf8", from, at), end };
+      }
+      held.copyWithin(0, from, bytes.length);
+      filled = bytes.length - from;
+    }
+  } finally {
+    closeSync(file);
+  }
+}
+
+/** The entry a line of the file is; none for one that cannot be read. */
+function entryOf(line: string): SessionEntry | undefined {
+  try {
+    const entry = JSON.parse(line) as SessionEntry | null;
+    return typeof entry?.id === "string" ? entry : undefined;
+  } catch {
+    return undefined;
   }
 }
 

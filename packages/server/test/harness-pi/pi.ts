@@ -1,4 +1,8 @@
 /** The pi chat of the tests: the real one, with a model on this computer in place of the person's providers. */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { McpServers } from "../../src/harness/pi/mcp";
+import type { PluginName } from "../../src/harness/pi/plugins";
 import type { PiOptions } from "../../src/harness/pi/session";
 
 /** Told the program by the test (`rig.ts`). */
@@ -8,6 +12,8 @@ export interface Told {
   readonly settings: NonNullable<PiOptions["settings"]>;
   /** The provider wants a sign-in, whose token is renewed at this address. */
   readonly signIn?: string;
+  readonly plugins?: readonly PluginName[];
+  readonly servers?: McpServers;
   /** So many times faster goes the program's clock. */
   readonly faster?: number;
 }
@@ -20,7 +26,20 @@ const takes = (properties: Record<string, { type: string }>) =>
   ({ type: "object", properties, required: Object.keys(properties) }) as never;
 
 export function options(): PiOptions {
-  const { url, window, settings, signIn }: Told = JSON.parse(process.env[TOLD] ?? "{}");
+  const {
+    url,
+    window,
+    settings,
+    signIn,
+    plugins = [],
+    servers,
+  }: Told = JSON.parse(process.env[TOLD] ?? "{}");
+  // The plugin for the web asks no address of this computer, unless its settings say so.
+  if (plugins.includes("web"))
+    writeFileSync(
+      join(process.env.PI_CODING_AGENT_DIR ?? "", "web-search.json"),
+      JSON.stringify({ ssrf: { allowRanges: ["127.0.0.0/8"] } }),
+    );
   const model = (id: string) => ({
     id,
     name: id === "m" ? "Made up" : id,
@@ -34,7 +53,8 @@ export function options(): PiOptions {
   });
   return {
     settings,
-    plugins: [{ name: "keeper", factory: keeper }],
+    plugins: [{ name: "keeper", factory: keeper }, ...plugins],
+    ...(servers === undefined ? {} : { servers }),
     providers: (models) => {
       const common = { baseUrl: url, api: "openai-completions" as const };
       models.registerProvider("fake", {
