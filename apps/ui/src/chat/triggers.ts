@@ -1,5 +1,6 @@
 import { startsWithSecretPlaceholder } from "@omp-app/contracts";
 import type { ChatHostCommand, ExtensionCompletion } from "@omp-app/contracts/chat-host";
+import { LACKS_NOTHING, type Lacks } from "./harness";
 
 /**
  * How an `@` mention is typed: one word (`@src/pa`), a name in quotes as omp's terminal takes one (`@"lecture 3`, open
@@ -200,7 +201,8 @@ export function replaceTrigger(
 /**
  * omp's shell prefixes: `!` runs a command in bash and `$` code in Python, both recorded in the chat; doubled (`!!`,
  * `$$`) the run stays out of the model's context. A message that starts with a secret's placeholder ("Add a secret"
- * puts one at the caret, often in an empty box) is a message: the placeholder is not Python.
+ * puts one at the caret, often in an empty box) is a message: the placeholder is not Python. So is one that the program of
+ * a chat which `lacks` a prefix would not run.
  */
 export interface ShellRun {
   readonly method: "bash" | "python";
@@ -208,12 +210,14 @@ export interface ShellRun {
   readonly excludeFromContext: boolean;
 }
 
-export function shellRun(text: string): ShellRun | null {
+export function shellRun(text: string, lacks: Lacks = LACKS_NOTHING): ShellRun | null {
   if (startsWithSecretPlaceholder(text)) return null;
   const prefix = ["!!", "$$", "!", "$"].find((candidate) => text.startsWith(candidate));
   if (prefix === undefined) return null;
+  const bash = prefix.startsWith("!");
+  if (lacks.has(bash ? "shell" : "python")) return null;
   return {
-    method: prefix.startsWith("!") ? "bash" : "python",
+    method: bash ? "bash" : "python",
     input: text.slice(prefix.length).trim(),
     excludeFromContext: prefix.length === 2,
   };
