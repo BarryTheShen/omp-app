@@ -28,9 +28,10 @@ function settingsOf(values: Partial<Record<BrowserSettingKey, string | boolean>>
 function relay() {
   const did: string[] = [];
   let running = false;
+  let connected = false;
   const state = (): EdgeRelayState => ({
     running,
-    connected: false,
+    connected,
     browser: null,
     tabs: [],
     problem: null,
@@ -48,9 +49,16 @@ function relay() {
     },
     refresh: async () => state(),
     state,
+    address: () => "http://127.0.0.1:1",
     carry: () => "not in these tests",
   };
-  return { did, host };
+  return {
+    did,
+    host,
+    connects: () => {
+      connected = true;
+    },
+  };
 }
 
 function choiceStore(chosen: boolean): EdgeChoiceStore & { saved: () => boolean } {
@@ -215,5 +223,55 @@ describe("which browser chats use: omp's browser.relay", () => {
     await runtime.ready;
     expect((await choose("off")).target).toBe("off");
     expect(settings.map.has("browser.relay")).toBe(false);
+  });
+});
+
+describe("the browser a program asks for that has none of its own", () => {
+  test("is the person's where that is chosen and connected; else it is said what is missing", async () => {
+    const edge = relay();
+    const settings = settingsOf({ "browser.relay": true });
+    const { runtime } = runtimeOver(settings, edge.host, choiceStore(false));
+    await runtime.ready;
+    await expect(runtime.forChat()).rejects.toThrow("is not connected now");
+    edge.connects();
+    expect(await runtime.forChat()).toEqual({ address: "http://127.0.0.1:1", whose: "person" });
+  });
+
+  test("is the app's where none is chosen, started for it; the choice for omp's chats stays", async () => {
+    let address: string | null = null;
+    const browser = {
+      onTabs: () => () => undefined,
+      onRunning: () => () => undefined,
+      address: () => address,
+      downloads: "/home/me/Downloads/browser",
+      start: async () => {
+        address = "http://127.0.0.1:2";
+      },
+      stop: async () => undefined,
+    } as unknown as ServerBrowser;
+    const settings = settingsOf({});
+    const runtime = createBrowserRuntime({
+      browser,
+      edge: relay().host,
+      edgeChoice: choiceStore(false),
+      settings,
+      publish: () => undefined,
+      publishLive: () => undefined,
+      watchStreams: () => () => undefined,
+    });
+    runtimes.push(runtime);
+    await runtime.ready;
+    expect(address).toBeNull();
+    expect(await runtime.forChat()).toEqual({
+      address: "http://127.0.0.1:2",
+      whose: "app",
+      downloads: "/home/me/Downloads/browser",
+    });
+    expect(settings.map.size).toBe(0);
+  });
+
+  test("is none where this computer has no Chrome, and that is said", async () => {
+    const { runtime } = runtimeOver(settingsOf({}), relay().host, choiceStore(false));
+    await expect(runtime.forChat()).rejects.toThrow("No Chrome or Chromium was found");
   });
 });

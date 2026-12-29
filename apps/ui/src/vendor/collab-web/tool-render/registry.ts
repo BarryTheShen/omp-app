@@ -9,6 +9,7 @@ import { astEditRenderer } from "./tools/ast-edit";
 import { astGrepRenderer } from "./tools/ast-grep";
 import { bashRenderer } from "./tools/bash";
 import { browserRenderer } from "./tools/browser";
+import { browserToolsRenderer } from "./tools/browser-tools";
 import { debugRenderer } from "./tools/debug";
 import { editRenderer } from "./tools/edit";
 import { evalRenderer } from "./tools/eval";
@@ -41,6 +42,11 @@ const RENDERERS: Record<string, ToolRenderer> = {
 	ast_grep: astGrepRenderer,
 	bash: bashRenderer,
 	browser: browserRenderer,
+	browser_do: browserToolsRenderer,
+	browser_look: browserToolsRenderer,
+	browser_open: browserToolsRenderer,
+	browser_script: browserToolsRenderer,
+	browser_tabs: browserToolsRenderer,
 	puppeteer: browserRenderer,
 	debug: debugRenderer,
 	edit: editRenderer,
