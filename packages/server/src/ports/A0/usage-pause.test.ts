@@ -1084,6 +1084,38 @@ describe("a rule for every chat (#14)", () => {
     expect(sent).toEqual(["pause A", "pause B", "resume B"]);
   });
 
+  test("a chat of another harness goes by the windows of the accounts it spends, not by omp's of the same provider", async () => {
+    const parts: Record<string, number> = { anthropic: 80, "other/anthropic": 20 };
+    const { timer, running, sent, rule } = setup(NOTHING_KEPT, undefined, {
+      chats: () => [A, B],
+      meterOf: (threadId, provider) => (threadId === B ? `other/${provider}` : provider),
+      shareOf: (_threadId, meter) => (meter === undefined ? 80 : (parts[meter] ?? null)),
+    });
+    running.set(A, "anthropic");
+    running.set(B, "anthropic");
+    await rule.setRule(everyChat("all", 90));
+    await rule.setRuleScope("all", { everyChat: true, provider: "anthropic" });
+    await rule.setBudget(B, FOLDER, 50);
+    const resetsAt = timer.now + 4 * HOUR;
+    const omps = (fiveHour: number) => rule.onUsage(usage({ anthropic: { fiveHour, resetsAt } }));
+    const its = (fiveHour: number) =>
+      rule.onUsage(usage({ "other/anthropic": { fiveHour, resetsAt } }), "other");
+    await omps(95);
+    expect(sent).toEqual(["pause A"]);
+    await its(92);
+    expect(sent).toEqual(["pause A", "pause B"]);
+    // Pages know the provider by its own name.
+    expect(rule.held().map(({ id, hold }) => [id, hold.providerId])).toEqual([
+      [A, "anthropic"],
+      [B, "anthropic"],
+    ]);
+    await omps(10);
+    expect(sent).toEqual(["pause A", "pause B", "resume A"]);
+    await its(10);
+    expect(sent).toEqual(["pause A", "pause B", "resume A", "resume B"]);
+    expect(rule.resetOf("other/anthropic")).toBe(resetsAt);
+  });
+
   test("removing a rule for every chat continues the chats it held and forgets its scope", async () => {
     const { timer, running, sent, rule } = setup(NOTHING_KEPT, undefined, { chats: () => [A] });
     running.set(A, "anthropic");
