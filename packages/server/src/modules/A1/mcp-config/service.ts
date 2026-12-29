@@ -127,9 +127,12 @@ export function fromPage(
  */
 export class McpConfigService {
   readonly #agentDir: string;
+  readonly #changed: () => void;
 
-  constructor(agentDir: string) {
+  /** `changed`: hears of each change of a file made here. */
+  constructor(agentDir: string, changed: () => void = () => undefined) {
     this.#agentDir = agentDir;
+    this.#changed = changed;
   }
 
   pathOf(scope: Scope, folder: string): string {
@@ -188,6 +191,7 @@ export class McpConfigService {
       if (failure instanceof AppFailure) throw failure;
       throw refused(words(failure));
     }
+    this.#changed();
   }
 
   async remove(args: McpConfigNameArgs): Promise<void> {
@@ -196,6 +200,7 @@ export class McpConfigService {
     } catch (failure) {
       throw refused(words(failure));
     }
+    this.#changed();
   }
 
   async setEnabled(args: McpConfigSetEnabledArgs): Promise<void> {
@@ -206,5 +211,6 @@ export class McpConfigService {
       name: args.name,
       enabled: args.enabled,
     });
+    this.#changed();
   }
 }
