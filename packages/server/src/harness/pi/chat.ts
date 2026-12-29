@@ -453,6 +453,11 @@ class PiChat implements HarnessedChat {
     "login",
     "cancel_sign_in",
     "mcp_reauth",
+    // A Stop would wait behind these: a job may not end at once, and a helper may have servers to wait for.
+    "cancel_job",
+    "steer_subagent",
+    "wake_subagent",
+    "cancel_subagent",
   ];
 
   readonly aside = async (
