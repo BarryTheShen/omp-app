@@ -14,6 +14,7 @@ import {
   notePlace,
   noteStep,
   oneAtATime,
+  stepsAround,
 } from "@omp-app/client";
 import {
   AppFailure,
@@ -144,6 +145,8 @@ interface OpenLive {
 
 /** How long an open's times wait, once live, for the chat's rows to be on screen before they are sent without them. */
 const DRAWN_WAIT_MS = 3_000;
+/** By then the list has drawn a window of older messages that landed, on a busy phone too. */
+const OLDER_DRAWN_MS = 600;
 
 /** A chat on the server's list (with its folder, when known), or a new one in a folder. */
 export type ChatTarget =
@@ -1034,20 +1037,16 @@ export class NativeChat {
       this.store.setOlderLoad("idle");
       // How long the spinner above showed, split into the read and the store taking the window in (an `older-load`
       // line in the server's log): a slow load on the phone said nothing of where its time went (2026-12-02).
-      this.client.noteTrace({
-        marks: {
-          read_ms: Math.round(read - asked),
-          stored_ms: Math.round(performance.now() - read),
-          entries: window.entries.length,
-          // How much came over the wire, to tell a slow network from a slow server: the server reads an older window
-          // of a 1.15 GB chat in about 0.1 s, the phone took 5 s just after the app resumed (2026-12-02).
-          kb: Math.round(bytes / 1024),
-          budget_kb: Math.round(byteBudget / 1024),
-          shown: this.store.getSnapshot().entries.length,
-          link_kbps: Math.round(linkSpeed.kbPerSecond ?? -1),
-        },
-        gaps: [],
-        supported: ["older-load", "native", "react-native"],
+      this.#traceOlder("older-load", read, {
+        read_ms: Math.round(read - asked),
+        stored_ms: Math.round(performance.now() - read),
+        entries: window.entries.length,
+        // How much came over the wire, to tell a slow network from a slow server: the server reads an older window
+        // of a 1.15 GB chat in about 0.1 s, the phone took 5 s just after the app resumed (2026-12-02).
+        kb: Math.round(bytes / 1024),
+        budget_kb: Math.round(byteBudget / 1024),
+        shown: this.store.getSnapshot().entries.length,
+        link_kbps: Math.round(linkSpeed.kbPerSecond ?? -1),
       });
       void this.#readAhead();
     } catch {
@@ -1069,13 +1068,30 @@ export class NativeChat {
     const kept = this.#history?.before(before) ?? null;
     if (kept === null) return false;
     this.#showOlder(before, kept, false);
-    this.#trace(["older-kept"], {
+    this.#traceOlder("older-kept", asked, {
       entries: kept.entries.length,
       shown: this.store.getSnapshot().entries.length,
       took_ms: Math.round(performance.now() - asked),
     });
     void this.#readAhead();
     return true;
+  }
+
+  /**
+   * The line of a window of older messages in the server's log, once the list has drawn what landed at `landed`: with how
+   * many rows that were, and how long they held the app while one scrolls. The rows there before are not to be among them.
+   */
+  #traceOlder(what: "older-load" | "older-kept", landed: number, marks: Record<string, number>) {
+    setTimeout(() => {
+      const drawn = stepsAround(landed, landed + OLDER_DRAWN_MS).filter(
+        (step) => step.what === "drew rows" && step.at >= 0,
+      );
+      this.#trace([what], {
+        ...marks,
+        drew_rows: Math.max(0, ...drawn.map(({ n }) => n ?? 0)),
+        drew_ms: drawn.reduce((sum, { ms }) => sum + (ms ?? 0), 0),
+      });
+    }, OLDER_DRAWN_MS);
   }
 
   /** Shows the entries before entry `before` above it; with `keep`, those read from the server stay on the phone. */
