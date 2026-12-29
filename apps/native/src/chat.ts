@@ -898,7 +898,8 @@ export class NativeChat {
 
   /** Whether a subagent that has finished takes a message, which wakes it. */
   get wakesSubagents(): boolean {
-    return this.client.hasCapability("omp.cmd.wake_subagent");
+    const { lacks } = this.store.getSnapshot();
+    return this.client.hasCapability("omp.cmd.wake_subagent") && !lacks.has("wakesSubagents");
   }
 
   /** Sends a message to a subagent that has finished, which goes on with it; resolves once omp has taken it. */
