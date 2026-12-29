@@ -411,6 +411,8 @@ const piEnv = (pi: Pi, modelAt = "", env: Readonly<Record<string, string>>) => (
     plugins: ["web", "background", "todo", "helpers"],
     searchAt: modelAt,
     ...(pi === true ? {} : pi),
+    // Whose accounts are the fake provider's.
+    ...(typeof pi === "object" && pi.signIn === true ? { signIn: modelAt } : {}),
   }),
 });
 
