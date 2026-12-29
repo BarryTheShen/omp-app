@@ -63,7 +63,7 @@ export class HelperChats {
   readonly replay = (): void => this.#roster.replayHelpers();
 
   readonly methods = {
-    get_subagents: async () => ({ subagents: this.#roster.list() }),
+    get_subagents: async () => ({ subagents: this.#chat.secrets.hidden(this.#roster.list()) }),
     set_subagent_subscription: async ({ level }) => {
       this.#roster.setLevel(level);
       return { level: this.#roster.level };
