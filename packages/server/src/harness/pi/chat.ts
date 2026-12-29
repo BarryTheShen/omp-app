@@ -36,7 +36,7 @@ import { HelperChats } from "./helper-chats";
 import { giveHelpers, type Refused } from "./helpers";
 import { Jobs } from "./jobs";
 import { AGAIN, Journal } from "./journal";
-import { openModels, openSession, type PiOptions, settled, shell } from "./session";
+import { type From, openModels, openSession, type PiOptions, settled, shell } from "./session";
 import { signInMethods } from "./sign-in";
 import { todosOf } from "./todos";
 
@@ -97,8 +97,8 @@ class PiChat implements HarnessedChat {
     return session === this.#session;
   }
 
-  /** Makes pi's session of the chat's file; `before`: with what came before this entry, which is about to be said. */
-  async open(before?: string): Promise<void> {
+  /** Makes pi's session of the chat's file: with all of it, or with what came before an entry that is about to be said. */
+  async open(from?: From): Promise<void> {
     this.#file = this.#chat.file();
     this.#stale = false;
     const { notes, instructions, secrets } = this.#chat;
@@ -112,7 +112,7 @@ class PiChat implements HarnessedChat {
         secrets,
       },
       this.#options,
-      before,
+      from,
     );
     this.#session = session;
     this.#journal = new Journal(this.#file, manager, given);
@@ -177,8 +177,9 @@ class PiChat implements HarnessedChat {
     const file = this.#chat.file();
     const id = lastSaid(file, 1)[0];
     if (this.#stale || file !== this.#file || modelOf(this.#session) === undefined) {
-      await this.#end();
-      await this.open(id);
+      const anew = file === this.#file;
+      await this.#end(anew ? "reload" : "new");
+      await this.open({ anew, ...(id === undefined ? {} : { before: id }) });
     }
     await this.#during(run, async () => {
       await this.#checkSignIn();
@@ -309,15 +310,16 @@ class PiChat implements HarnessedChat {
   };
 
   readonly close = async (): Promise<void> => {
-    await this.#end();
+    await this.#end("quit");
     // A token that is being renewed is saved first: the old one is spent.
     await this.#models.dispose();
   };
 
-  async #end(): Promise<void> {
+  /** Ends pi's session; `reload`: another of the same chat follows. */
+  async #end(reason: "quit" | "new" | "reload"): Promise<void> {
     this.#session.abortBash();
     await this.#session.abort();
-    await this.#session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+    await this.#session.extensionRunner.emit({ type: "session_shutdown", reason });
     this.#session.dispose();
   }
 
