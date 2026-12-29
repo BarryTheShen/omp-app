@@ -243,6 +243,13 @@ export class Turns {
     }
   };
 
+  /** Names the chat; `by`: as in its file (`ChatFile.rename`). */
+  name(name: string, by: "user" | "auto"): void {
+    this.#file.rename(name, by);
+    const { id: sessionId, title } = this.#file;
+    this.#options.frame.emit({ type: "session_info_update", sessionId, title });
+  }
+
   readonly methods: Required<Pick<ChatMethods, (typeof TURNS_METHODS)[number]>> = {
     prompt: async ({ text, images, streamingBehavior }, { id, answer }) => {
       const begins = (): void => answer({ resultFollows: true });
@@ -299,9 +306,7 @@ export class Turns {
     },
     set_session_name: async ({ name }) => {
       if (name.trim() === "") throw new Error("A chat's name cannot be empty.");
-      this.#file.rename(name.trim());
-      const { id: sessionId, title } = this.#file;
-      this.#options.frame.emit({ type: "session_info_update", sessionId, title });
+      this.name(name.trim(), "user");
       return {};
     },
     hand_back: async () => this.#options.frame.handBack(() => this.idle),
