@@ -173,8 +173,8 @@ class Helper {
         return;
       case "compaction_end":
         if (event.result !== undefined) {
-          const { summary, tokensBefore } = event.result;
-          this.#keep({ type: "compaction", summary, tokensBefore });
+          const { summary, tokensBefore, usage } = event.result;
+          this.#keep({ type: "compaction", summary, tokensBefore, harness: { usage } });
         }
         return;
       case "agent_settled":

@@ -62,7 +62,8 @@ export async function answerBeside(
       signal,
     });
     for await (const event of stream) if (event.type === "text_delta") onText(event.delta);
-    const { content, stopReason, errorMessage } = await stream.result();
+    const { content, stopReason, errorMessage, usage } = await stream.result();
+    sessionManager.appendUsage("beside", model.provider, model.id, usage);
     if (stopReason === "error" || stopReason === "aborted")
       throw new Error(errorMessage ?? "The model did not answer.");
     const answer = content.map((part) => (part.type === "text" ? part.text : "")).join("");

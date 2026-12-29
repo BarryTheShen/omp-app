@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatFile } from "../chat-program/chat-file";
+import { ChatFile, SPENT } from "../chat-program/chat-file";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { Spending } from "./spending";
 
@@ -70,6 +70,33 @@ test("a chat came to all that was answered in it since it began, also on a way i
   const later = { cost: 2.75, requests: 4, toolCalls: 4, tokens: 40, subagents: 1, unpriced: 1 };
   for (const look of [spending, spending, new Spending()])
     expect(await look.of(file.path)).toEqual(later);
+});
+
+test("the chat's summaries and what was asked beside it are paid for too, and are no replies", async () => {
+  const file = begin();
+  const usage = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, totalTokens: 10 };
+  says(file, 0.5);
+  file.append({
+    type: "compaction",
+    summary: "So far",
+    tokensBefore: 9,
+    harness: { usage: { ...usage, cost: { total: 1 } } },
+  });
+  file.append({ type: "compaction", summary: "By a harness that does not say", tokensBefore: 9 });
+  file.append({
+    type: "custom",
+    customType: SPENT,
+    data: { usage: { ...usage, cost: { total: 0.25 } } },
+  });
+  file.append({ type: "custom", customType: "a plugin's", data: { usage } });
+  expect(await new Spending().of(file.path)).toEqual({
+    cost: 1.75,
+    requests: 1,
+    toolCalls: 1,
+    tokens: 30,
+    subagents: 0,
+    unpriced: 0,
+  });
 });
 
 test("a reply that says nothing of what it used counts, and has no price that is missing", async () => {
