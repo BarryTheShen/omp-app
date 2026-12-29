@@ -32,6 +32,7 @@ import {
   MCP_STATUS_WORDS,
   signedInWords,
 } from "./mcpWords";
+import { openAChat } from "./openAChat";
 import { SignInProgress } from "./SignInProgress";
 
 const words = (failure: unknown): string =>
@@ -205,7 +206,7 @@ export function McpServers({
       <p className="mt-1 text-xs text-pretty text-t3">
         Programs that give chats more tools. Yours reach every folder; a folder's own reach the
         chats in it.
-        {controller === null ? " Open a chat to see which connect." : ""}
+        {controller === null ? ` ${openAChat(client, "see which connect.")}` : ""}
       </p>
       {servers === null ? (
         problem === null && <p className="mt-2 text-sm text-t3">Reading the MCP servers…</p>

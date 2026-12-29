@@ -1,3 +1,4 @@
+import type { AppClient } from "@omp-app/client";
 import { signInWarning } from "@omp-app/contracts";
 import type {
   LoginProvider,
@@ -30,6 +31,7 @@ import { useSignInEnds } from "../chat/signInSoon";
 import { moment } from "../clock";
 import { ownLastSeen } from "../lastSeen";
 import { OMP } from "../ompName";
+import { openAChat } from "./openAChat";
 import { type SignInProgram, type SignsIn, signInAnchor } from "./programSignIn";
 import { SignInProgress } from "./SignInProgress";
 
@@ -67,12 +69,20 @@ function sourceWords(source: ProviderAuthSource): string {
  * focused chat: its page to open or copy shows here, a code or an address it asks for is answered here (or in the
  * chat, where the same question shows with the page), and Cancel sign-in stops it (#2784).
  */
-export function SignIn({ controller }: { readonly controller: ChatController | null }): ReactNode {
+export function SignIn({
+  client,
+  controller,
+}: {
+  readonly client: AppClient;
+  readonly controller: ChatController | null;
+}): ReactNode {
   return (
     <section id={signInAnchor(OMP_ID)} aria-label="Sign-in" className="mt-6">
       <h3 className="text-xs font-medium text-t3">Sign-in</h3>
       {controller === null ? (
-        <p className="mt-2 text-sm text-t3">Open a chat to sign in: it is done inside a chat.</p>
+        <p className="mt-2 text-sm text-t3">
+          {openAChat(client, "sign in: it is done inside a chat.")}
+        </p>
       ) : (
         <Providers controller={controller} />
       )}
