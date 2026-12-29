@@ -22,7 +22,7 @@ const AGAIN_MS = 30_000;
 
 /** What a chat answers that is sent omp's command for them, which only omp has. */
 export const NO_MCP_COMMAND =
-  "Only omp's chats have /mcp. This chat has the same MCP servers: see Settings, Tools, MCP servers.";
+  "This chat has no /mcp. It has the same MCP servers: see Settings, Tools, MCP servers.";
 
 export const isMcpCommand = (text: string): boolean => /^\s*\/mcp(?:\s|$)/.test(text);
 
