@@ -13,7 +13,11 @@ const task: AddTaskArgs = {
 };
 
 /** A server that queues, or never hears of it, before the line takes the answer of the first `lost` calls away. */
-function serverThat(heard: boolean, lost: number, queue: object[] = []) {
+function serverThat(
+  heard: boolean,
+  lost: number,
+  queue: (AddTaskArgs & { id?: string; createdAt?: number })[] = [],
+) {
   let calls = 0;
   const port = {
     add: async (args: AddTaskArgs) => {
@@ -23,7 +27,13 @@ function serverThat(heard: boolean, lost: number, queue: object[] = []) {
       if (calls <= lost) throw new LinkLost("closed");
       return { id };
     },
-    list: async () => ({ tasks: queue }),
+    list: async ({ harnesses }: { harnesses?: true }) => ({
+      tasks: queue.map((each) => {
+        if (each.target.kind === "chat" || harnesses === true) return each;
+        const { harness: _, ...target } = each.target;
+        return { ...each, target };
+      }),
+    }),
   };
   return { queue, client: { port: () => port } as unknown as AppClient };
 }
@@ -34,6 +44,13 @@ test("a task whose answer the line lost is queued once, whether the server had h
     expect(await addTask(client, task)).toEqual({ id: "t0" });
     expect(queue).toHaveLength(1);
   }
+});
+
+test("so is one for a new chat on another program, which the queue names only when asked", async () => {
+  const { queue, client } = serverThat(true, 1);
+  const target = { kind: "new", folder: "/garden" as FolderPath } as const;
+  expect(await addTask(client, { ...task, target })).toEqual({ id: "t0" });
+  expect(queue).toHaveLength(1);
 });
 
 test("the same words queued an hour ago are another task", async () => {
