@@ -6,7 +6,7 @@ import { files } from "./fakeFiles";
 import "./fakeReactNative";
 
 const { boxAttachments } = await import("../src/boxAttachments");
-const { attachFiles, sendAttached } = await import("../src/boxFiles");
+const { attachFiles, sendAttached, sendEach } = await import("../src/boxFiles");
 
 const BOX = "chat-files";
 /** The box's files in a few words. */
@@ -85,6 +85,19 @@ test("two files of one name both arrive, neither over the other nor over what th
   expect(new Set(begun).size).toBe(2);
   expect(begun).not.toContain("a.txt");
   expect(chips().every((chip) => chip.endsWith("there"))).toBe(true);
+});
+
+test("a file still on its way into the folder of a new chat that gave way to another is there once it is in that one's", async () => {
+  const before = chatWith([]);
+  const first = attachFiles(before.client, before.chat, [picked("a.txt")]);
+  const after = chatWith([]);
+  const second = sendEach(after.client, after.chat, boxAttachments.beginNewChat(BOX));
+  before.answers();
+  await first;
+  expect(chips()).toEqual(["a.txt going"]);
+  after.answers();
+  await second;
+  expect([chips(), after.begun]).toEqual([["a.txt there"], ["a.txt"]]);
 });
 
 test("a file iOS cleared away meanwhile says that it has to be picked again", async () => {

@@ -346,7 +346,7 @@ export function ChatPane({
       <Composer
         controller={controller}
         asksKind={begins && hasPersistentChats(controller.client)}
-        asksProgram={begins && programs.length > 0}
+        asksProgram={begins && controller.programOpen && programs.length > 0}
         lacks={lacks}
         working={snapshot.working}
         pausedAt={snapshot.pausedAt}
