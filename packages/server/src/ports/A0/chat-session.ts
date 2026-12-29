@@ -2925,18 +2925,21 @@ export class ChatSessionPortRuntime {
 
   /** The host's events, its requests and the process's life, into the chat's stream. */
   #listen(entry: ChatEntry): () => void {
+    const left = new AbortController();
     const fromHost = entry.client.onEvent((event) =>
       this.#receive(entry, { kind: "event", event }),
     );
-    entry.client.onRequest((request) => this.#hostRequest(entry, request));
+    entry.client.onRequest((request) => this.#hostRequest(entry, request, left.signal));
     const fromProcess = entry.process.onEvent((event) => {
       // A process that ends before its host's hello is a failed start: the chat says so in the start's words, as omp's
       // RPC port did, not with the exit's code or signal.
       const error =
         event.error !== undefined && this.#awaitingHello.has(entry) ? failedStart() : event.error;
       // Also of one that is stopped, whose end reaches no viewer.
-      if (event.status === "exited" || event.status === "error" || event.status === "stopped")
+      if (event.status === "exited" || event.status === "error" || event.status === "stopped") {
         this.#context.helpers?.left(entry.bootstrap.threadId);
+        left.abort();
+      }
       this.#receive(entry, {
         kind: "process",
         status: event.status,
@@ -2947,6 +2950,7 @@ export class ChatSessionPortRuntime {
     return () => {
       fromHost();
       fromProcess();
+      left.abort();
     };
   }
 
@@ -3088,9 +3092,16 @@ export class ChatSessionPortRuntime {
    * A host request waits in the open requests until the browser answers it or the host gives it up. The app's own tools
    * (`OWN_TOOLS`) are answered here (`#ownCall`), and reach no page. A call of a tool or URI scheme that no open page
    * gives fails at once: no page may answer it, and a page that gives it again runs only the calls that come after, so it
-   * would wait until you stop the turn.
+   * would wait until you stop the turn. `left`: the chat's program is not this server's to answer any more.
    */
-  #hostRequest(entry: ChatEntry, request: HostRequest): Promise<unknown> {
+  #hostRequest(entry: ChatEntry, request: HostRequest, left: AbortSignal): Promise<unknown> {
+    // Not one of the tools' calls, which wait for one another: this one waits for months.
+    if (request.method === "app.secrets") {
+      const { secretsFor } = this.#context;
+      return secretsFor === undefined
+        ? Promise.reject(new Error("This app keeps no secrets."))
+        : secretsFor(entry.bootstrap.folderPath, request.params.known, left);
+    }
     const own = OWN_TOOLS[request.method];
     if (own !== undefined) {
       const [keeper, none] = own;
