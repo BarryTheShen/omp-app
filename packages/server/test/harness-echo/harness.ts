@@ -9,16 +9,21 @@ const PROGRAM = join(import.meta.dir, "main.ts");
 /** A file that is there once somebody signed in, as old as that. */
 export const echoSignIn = (home: string): string => join(home, ".echo-sign-in");
 
-export function echoHarness(server: {
-  readonly appDataDir: string;
-  readonly homeDir: string;
-}): Harness {
+/** `limits`: how full its accounts' limits are, in the form `omp usage --json` prints; it reads none when left out. */
+export function echoHarness(
+  server: { readonly appDataDir: string; readonly homeDir: string },
+  limits?: unknown,
+): Harness {
   const root = join(server.appDataDir, "chats", ECHO.harness, "sessions");
   return {
     id: ECHO.harness,
     name: "Echo",
     root,
-    program: { version: ECHO.version, methods: ECHO_METHODS, features: ECHO.features },
+    program: {
+      version: ECHO.version,
+      methods: ECHO_METHODS,
+      features: [...ECHO.features, ...(limits === undefined ? [] : ["limits"])],
+    },
     start: async ({ goesOn }) => {
       const file = goesOn === undefined || goesOn === "newest" ? null : goesOn;
       return {
@@ -35,5 +40,17 @@ export function echoHarness(server: {
         ({ mtimeMs }) => mtimeMs,
         () => null,
       ),
+    ...(limits === undefined
+      ? {}
+      : {
+          limits: async () => ({
+            command: [
+              process.execPath,
+              "-e",
+              `console.log(${JSON.stringify(JSON.stringify(limits))})`,
+            ],
+            env: {},
+          }),
+        }),
   };
 }

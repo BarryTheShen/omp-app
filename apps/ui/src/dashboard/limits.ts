@@ -1,12 +1,17 @@
 /**
- * Your accounts' usage windows as omp reads them, for the Usage panel and the dashboards, the web's and the iPhone app's:
- * no DOM, React's hooks only.
+ * Your accounts' usage windows as omp reads them, or another program that chats run on, for the Usage panel and the
+ * dashboards, the web's and the iPhone app's: no DOM, React's hooks only.
  */
 import type { AppClient } from "@omp-app/client";
-import { UsageLimitStore, UsageLimitsResult } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import {
+  HarnessLimits,
+  type UsageLimitProvider,
+  UsageLimitStore,
+  UsageLimitsResult,
+} from "@omp-app/contracts";
+import { useEffect, useMemo, useState } from "react";
 import { follow } from "../follow";
-import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { checkedBy, lastSeen, lastSeenOf, useLastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { failureText } from "./problems";
 
@@ -37,21 +42,119 @@ const behind = (): boolean => typeof document !== "undefined" && document.hidden
  * The phone kept none, and its Usage tab said "Reading…" for 3.8 s on a usual open, up to 67 s (2026-12-22).
  */
 const kept = lastSeen<UsageLimitsResult>("accounts", checkedBy(UsageLimitsResult));
+/** The same of each other program's, by its id. */
+const keptOf = lastSeenOf<UsageLimitsResult>("accounts", 4, checkedBy(UsageLimitsResult));
+const keptOthers = lastSeen<HarnessLimits[]>("accounts-others", checkedBy(HarnessLimits.array()));
 
-/** The accounts' windows, and each fresh reading the server sends, for a part of `screen`. */
+/** Where the limits are read and followed: omp's, or those another program's chats spend. */
+function sourceOf(client: AppClient, harness: string | undefined) {
+  const port = client.port(UsageLimitStore);
+  if (harness === undefined)
+    return {
+      read: (): Promise<UsageLimitsResult> => port.read({}),
+      heard: (listener: (found: UsageLimitsResult) => void) =>
+        follow(client.subscribe(UsageLimitStore, "changed"), listener),
+    };
+  return {
+    read: async (): Promise<UsageLimitsResult> => {
+      const { harnesses } = await port.others({});
+      const found = harnesses.find((each) => each.harness === harness);
+      if (found === undefined) throw new Error("the server does not read them");
+      return found.result;
+    },
+    heard: (listener: (found: UsageLimitsResult) => void) =>
+      follow(client.subscribe(UsageLimitStore, "otherChanged"), (other) => {
+        if (other.harness === harness) listener(other.result);
+      }),
+  };
+}
+
+/**
+ * Hears each fresh reading that may move the windows a chat of `harness` spends: where that is signed in to the account omp
+ * is, omp's reading moves them.
+ */
+export function onFreshLimits(
+  client: AppClient,
+  harness: string | undefined,
+  listener: () => void,
+): () => void {
+  const stops = [
+    sourceOf(client, undefined).heard(listener),
+    ...(harness === undefined ? [] : [sourceOf(client, harness).heard(listener)]),
+  ];
+  return () => {
+    for (const stop of stops) stop();
+  };
+}
+
+/** The accounts of another program that chats run on, but for those that are omp's too. */
+export interface OtherAccounts {
+  readonly harness: string;
+  /** As the program is called. */
+  readonly name: string;
+  readonly providers: readonly UsageLimitProvider[];
+}
+
+/** They are shown beside omp's; none where the server names no program that reads its own. */
+export function useOtherAccounts(client: AppClient): readonly OtherAccounts[] {
+  const [others, show] = useLastSeen(keptOthers);
+  const reads = client.harnesses.some(
+    ({ id, features }) => id !== "omp" && features?.includes("limits") === true,
+  );
+  useEffect(() => {
+    if (!reads) return;
+    const ask = (): void => {
+      client
+        .port(UsageLimitStore)
+        .others({})
+        .then(
+          ({ harnesses }) => show(harnesses),
+          () => undefined,
+        );
+    };
+    ask();
+    const stops = [
+      follow(client.subscribe(UsageLimitStore, "otherChanged"), ask),
+      client.onNewLink(ask),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [client, show, reads]);
+  return useMemo(
+    () =>
+      (reads ? (others ?? []) : []).flatMap(({ harness, result, ompsToo }) => {
+        if (result.state !== "ready") return [];
+        const providers = result.providers.filter(
+          ({ providerId }) => !ompsToo.includes(providerId),
+        );
+        const name = client.harnesses.find(({ id }) => id === harness)?.name ?? harness;
+        return providers.length === 0 ? [] : [{ harness, name, providers }];
+      }),
+    [client, others, reads],
+  );
+}
+
+/**
+ * The accounts' windows, and each fresh reading the server sends, for a part of `screen`: omp's, or those that the chats of
+ * `harness` spend.
+ */
 export function useLimits(
   client: AppClient,
   screen: "usage" | "dashboard",
+  harness?: string,
 ): {
   readonly result: UsageLimitsResult | null;
   readonly problem: string | null;
   readonly now: Date;
 } {
-  const [result, show] = useLastSeen(kept);
+  const place = useMemo(() => (harness === undefined ? kept : keptOf(harness)), [harness]);
+  const [result, show] = useLastSeen(place);
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let alive = true;
+    const source = sourceOf(client, harness);
     const read = (found: UsageLimitsResult): void => {
       show(found);
       if (!alive) return;
@@ -59,16 +162,15 @@ export function useLimits(
       setNow(new Date());
     };
     const ask = (): void => {
-      client
-        .port(UsageLimitStore)
-        .read({})
+      source
+        .read()
         .then(read)
         .catch(
           (failure: unknown) =>
             alive && setProblem(`Could not read your accounts' usage: ${failureText(failure)}`),
         );
     };
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);
+    const stop = source.heard(read);
     // At once on a new link, before the chats and the lists ask for theirs: it is small, and someone looks at it.
     const stopLinks = client.onNewLink(ask);
     ask();
@@ -82,7 +184,7 @@ export function useLimits(
       stopLinks();
       clearInterval(timer);
     };
-  }, [client, show]);
+  }, [client, harness, show]);
   useWaitProbe(client, `${screen}: your accounts`, result === null && problem === null, screen);
   return { result, problem, now };
 }

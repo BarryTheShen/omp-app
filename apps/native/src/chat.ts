@@ -39,8 +39,6 @@ import {
   type TaskWhen,
   type ThreadId,
   type UsageBudgetsResult,
-  UsageLimitStore,
-  type UsageLimitsResult,
   type UsageSharesResult,
 } from "@omp-app/contracts";
 import type { SessionEntry } from "@omp-app/contracts/chat";
@@ -94,6 +92,7 @@ import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "../../
 import { readStep } from "../../ui/src/chat/wholeStep";
 import { windowCuts } from "../../ui/src/chat/windowCuts";
 import { addTask } from "../../ui/src/dashboard/addTask";
+import { onFreshLimits } from "../../ui/src/dashboard/limits";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
@@ -1611,9 +1610,10 @@ export class NativeChat {
     await this.client.port(ChatSessionPort).setUsagePause({ threadId, percent });
   }
 
-  /** Each provider's 5-hour window split among the chats that used it, an estimate. */
+  /** Each 5-hour window of the accounts it spends, split among the chats that used it, an estimate. */
   usageShares(): Promise<UsageSharesResult> {
-    return this.client.port(ChatSessionPort).usageShares({});
+    const { harness } = this;
+    return this.client.port(ChatSessionPort).usageShares(harness === undefined ? {} : { harness });
   }
 
   /** The chats' own budgets, as the server keeps them. */
@@ -1628,9 +1628,9 @@ export class NativeChat {
     await this.client.port(ChatSessionPort).setUsageBudget({ threadId, percent });
   }
 
-  /** Hears each new reading of the accounts' limits; returns the stop. */
-  followLimits(listener: (limits: UsageLimitsResult) => void): () => void {
-    return follow(this.client.subscribe(UsageLimitStore, "changed"), listener);
+  /** Hears each new reading of the limits it spends; returns the stop. */
+  followLimits(listener: () => void): () => void {
+    return onFreshLimits(this.client, this.harness, listener);
   }
 
   /**

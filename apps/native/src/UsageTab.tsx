@@ -56,6 +56,9 @@ type ChatUsage = Awaited<ReturnType<NativeChat["usage"]>>;
 
 export function UsageTab({ chat }: { chat: NativeChat }) {
   const lacks = useLacks(chat);
+  // Another program's chat spends the accounts that is signed in to; one that reads none leaves omp's.
+  const harness = lacks.has("limits") ? undefined : chat.harness;
+  const runsOn = chat.client.harnesses.find(({ id }) => id === harness)?.name;
   return (
     <>
       {lacks.has("statistics") ? null : (
@@ -73,8 +76,8 @@ export function UsageTab({ chat }: { chat: NativeChat }) {
           </Section>
         </>
       )}
-      <Section title="Your accounts">
-        <AccountsSection client={chat.client} />
+      <Section title={runsOn === undefined ? "Your accounts" : `Your accounts in ${runsOn}`}>
+        <AccountsSection key={harness ?? ""} client={chat.client} harness={harness} />
       </Section>
     </>
   );
@@ -562,20 +565,32 @@ const clockWords = (at: Date): string =>
   at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
-export function AccountsSection({ client }: { client: AppClient }) {
-  const { result, problem, now } = useLimits(client, "usage");
+export function AccountsSection({
+  client,
+  harness,
+  only,
+}: {
+  client: AppClient;
+  /** The program whose accounts they are; omp's when left out. */
+  harness?: string | undefined;
+  /** The providers to show; all when left out. */
+  only?: readonly string[];
+}) {
+  const { result, problem, now } = useLimits(client, "usage", harness);
   if (result === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
   if (result.state === "unavailable") return <Text style={styles.muted}>{result.reason}</Text>;
   const fetched = new Date(result.fetchedAt);
+  const providers = result.providers.filter(({ providerId }) => only?.includes(providerId) ?? true);
   return (
     <>
-      {result.providers.length === 0 ? (
+      {providers.length === 0 ? (
         <Text style={styles.muted}>Your accounts report no usage limits.</Text>
       ) : null}
-      {result.providers.map((provider) => (
+      {providers.map((provider) => (
         <ProviderLimits
           key={provider.providerId}
           client={client}
+          harness={harness}
           provider={provider}
           now={now}
           old={oldReadingAt(result, now)}
@@ -591,11 +606,13 @@ export function AccountsSection({ client }: { client: AppClient }) {
 
 function ProviderLimits({
   client,
+  harness,
   provider,
   now,
   old,
 }: {
   client: AppClient;
+  harness: string | undefined;
   provider: UsageLimitProvider;
   now: Date;
   old: Date | null;
@@ -609,7 +626,11 @@ function ProviderLimits({
     setSaid(null);
     client
       .port(ChatSessionPort)
-      .pauseProvider({ providerId: provider.providerId, paused })
+      .pauseProvider({
+        providerId: provider.providerId,
+        paused,
+        ...(harness === undefined ? {} : { harness }),
+      })
       .then(
         ({ chats }) =>
           setSaid(

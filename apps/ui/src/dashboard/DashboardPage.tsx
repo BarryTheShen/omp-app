@@ -49,6 +49,7 @@ import { useShareLink } from "../shares/link";
 import { useRunningChats } from "../sidebar/useRunningChats";
 import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { ChatsSection } from "./ChatsSection";
+import { useOtherAccounts } from "./limits";
 import { Overview } from "./Overview";
 import { problemWords } from "./problems";
 import { QuestionsInThreads } from "./QuestionsInThreads";
@@ -832,6 +833,7 @@ export function DashboardBody({
   const running = useRunningChats(client);
   const { rules, held, activity, rulesProblem, heldProblem, activityProblem, reload } =
     useUsageControl(client, running);
+  const others = useOtherAccounts(client);
   const ruleList = rules?.rules.map(({ rule }) => rule) ?? [];
   const page = useRef<HTMLDivElement>(null);
   // Shown again, the page is where it was: not every browser keeps the scroll of what it did not show.
@@ -990,6 +992,19 @@ export function DashboardBody({
               >
                 <AccountsSection client={client} />
               </Section>
+              {others.map(({ harness, name, providers }) => (
+                <Section
+                  key={harness}
+                  title={`Usage windows in ${name}`}
+                  hint={`Of the accounts ${name} is signed in to, where omp is signed in to another.`}
+                >
+                  <AccountsSection
+                    client={client}
+                    harness={harness}
+                    only={providers.map(({ providerId }) => providerId)}
+                  />
+                </Section>
+              ))}
               <Section
                 title="Over the day"
                 hint="Each window's use over the last day, from the server's readings."
