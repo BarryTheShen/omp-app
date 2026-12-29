@@ -165,8 +165,9 @@ export function Middle({
     onNewChat: () => places.go({ place: { kind: "new" } }),
     onRunOn: (chat, program) => {
       places.runOn(chat.box, program);
-      // From the menu it was chosen in back to the words; not on a phone, whose keyboard would come up.
-      if (!isPhone()) caret.request(chat.id);
+      // Back to the words, once the box is drawn anew and the menu this was chosen in is gone, which takes the caret with
+      // it. Not on a phone, whose keyboard would come up.
+      if (!isPhone()) requestAnimationFrame(() => caret.request(chat.id));
     },
   }));
 

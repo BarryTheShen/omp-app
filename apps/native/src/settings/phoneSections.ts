@@ -13,6 +13,7 @@ const PHONE_SECTIONS = new Set([
   "voice",
   "quick-prompts",
   "server",
+  "new-chats",
   "omp",
   "watches",
   "search",
