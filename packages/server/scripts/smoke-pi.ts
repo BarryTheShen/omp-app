@@ -9,7 +9,8 @@
 import { createAppClient } from "@omp-app/client";
 import { ChatSessionPort, FolderPath } from "@omp-app/contracts";
 
-const SAYS = "No model is set up yet. Nobody is signed in to a provider for pi";
+const SAYS =
+  "No model is set up yet. Sign in to a provider under Settings → Providers → Sign-in for pi";
 
 export async function checkPi(link: string, folder: string): Promise<void> {
   const [address = "", token = ""] = link.split("#token=");

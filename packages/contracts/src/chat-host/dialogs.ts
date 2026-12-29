@@ -99,6 +99,8 @@ export interface InputDialog extends Timed {
    * question is answered, and how Settings finds the question. A cancelled answer stops the sign-in.
    */
   readonly signIn?: SignInLink;
+  /** What is typed is a key or a password: hidden as it is typed, and kept nowhere until it is sent. */
+  readonly secret?: true;
 }
 
 export interface EditorDialog {

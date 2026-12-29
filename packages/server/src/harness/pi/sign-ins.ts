@@ -38,6 +38,11 @@ export class SignIns implements CredentialStore {
     this.#refused.set(provider, this.read(provider));
   }
 
+  /** Somebody signed in to the provider again, with the same key perhaps: it is asked once more. */
+  renewed(provider: string): void {
+    this.#refused.delete(provider);
+  }
+
   /** Whether what is stored for the provider is what it took no longer. */
   async isRefused(provider: string): Promise<boolean> {
     const refused = await this.#refused.get(provider);

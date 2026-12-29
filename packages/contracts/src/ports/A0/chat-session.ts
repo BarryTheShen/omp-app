@@ -40,6 +40,11 @@ export const OpenThreadArgs = z.union([
     folderPath: FolderPath,
     start: z.enum(["new", "latest"]),
     harness: HarnessId.optional(),
+    /**
+     * A new chat the app opens for itself, to sign in to its program's providers from Settings: it stands in no list of
+     * running chats, asks for nobody's attention, and ends as whoever opened it closes it.
+     */
+    apart: z.literal(true).optional(),
     harnesses,
   }),
 ]);

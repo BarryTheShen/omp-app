@@ -28,6 +28,7 @@ import {
   type ChatEvent,
   type ChatHostMethod,
   type ChatHostMethodMap,
+  noModelOf,
   signedOutOf,
 } from "@omp-app/contracts/chat-host";
 import { PI_METHODS } from "../../src/harness/pi/about";
@@ -577,12 +578,35 @@ test(
   async () => {
     // As a person starts it: no test says which harnesses there are.
     const pc = await setup("60000", {}, { omp: false });
-    const app = appOn(await pc.start(), pc.folder);
+    const server = await pc.start();
+    const app = appOn(server, pc.folder);
+    // One for a sign-in from Settings beside it, which nobody sees and nothing is left of.
+    const own = await app.open({
+      folderPath: FolderPath.parse(pc.folder),
+      start: "new",
+      harness: "pi",
+      apart: true,
+    });
     const { threadId, harness, sessionFile } = await app.openNew();
     expect(harness).toBe("pi");
+    const running = await server.client.port(RunningChatsPort).list({});
+    expect(running.chats.map((chat) => chat.threadId)).toEqual([threadId]);
+    await app.chats.close({ threadId: own.threadId });
+    // It says so as it opens, too.
+    const said: string[] = [];
+    await server.client.subscribe(ChatSessionPort, "event", {
+      scope: threadId,
+      afterSeq: 0,
+      onEvent: (payload) => {
+        if (payload.kind === "event" && payload.event.type === "notice")
+          said.push(payload.event.message);
+      },
+    });
+    await until(() => said.some((text) => noModelOf(text) !== null), 5_000);
     await app.say(threadId, "hello");
+    expect(existsSync(own.sessionFile)).toBeFalse();
     expect((await entriesOf(sessionFile)).at(-1).message.errorMessage).toStartWith(
-      "No model is set up yet. Nobody is signed in to a provider for pi",
+      "No model is set up yet. Sign in to a provider under Settings → Providers → Sign-in for pi",
     );
   },
   TEST_MS,
