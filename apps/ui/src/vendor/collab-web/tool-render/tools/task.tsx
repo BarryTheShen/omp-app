@@ -16,26 +16,21 @@ interface TaskItemView {
 
 function taskItems(args: Record<string, unknown>): TaskItemView[] {
 	const raw = args.tasks;
-	if (Array.isArray(raw)) {
-		const items: TaskItemView[] = [];
-		for (const entry of raw) {
-			if (!isRecord(entry)) continue;
-			items.push({
-				id: str(entry.id),
-				description: str(entry.description),
-				assignment: str(entry.assignment),
-				isolated: entry.isolated === true,
-			});
-		}
-		return items;
-	}
-	const flat: TaskItemView = {
-		id: str(args.id),
-		description: str(args.description),
-		assignment: str(args.assignment),
-		isolated: args.isolated === true,
-	};
+	if (Array.isArray(raw)) return raw.filter(isRecord).map(taskItem);
+	const flat = taskItem(args);
 	return flat.id || flat.description || flat.assignment ? [flat] : [];
+}
+
+/** omp 19 and the pi chats say `{ name, task }`: the task's first line describes it, and the whole follows where it is more. */
+function taskItem(entry: Record<string, unknown>): TaskItemView {
+	const task = str(entry.task)?.trim() ?? "";
+	const [line = ""] = task.split("\n", 1);
+	return {
+		id: str(entry.id) ?? str(entry.name),
+		description: str(entry.description) ?? (line || null),
+		assignment: str(entry.assignment) ?? (line === task ? null : task),
+		isolated: entry.isolated === true,
+	};
 }
 
 /** "Anna.Bob" nesting → "Anna>Bob" breadcrumb (mirrors the TUI's formatTaskId). */

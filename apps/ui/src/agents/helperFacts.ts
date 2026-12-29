@@ -119,7 +119,15 @@ export function modelOf(
   const resolved = agent?.progress?.resolvedModel;
   if (resolved !== undefined) return resolved;
   const last = entries.findLast((entry) => entry.type === "model_change");
-  return last?.type === "model_change" ? last.model : null;
+  if (last?.type !== "model_change") return null;
+  // A pi chat's log has the level in an entry of its own.
+  const level = entries.findLast((entry) => entry.type === "thinking_level_change");
+  if (level?.type !== "thinking_level_change" || THINKING_SUFFIX.test(last.model))
+    return last.model;
+  const { thinkingLevel } = level;
+  return thinkingLevel == null || thinkingLevel === "off"
+    ? last.model
+    : `${last.model}:${thinkingLevel}`;
 }
 
 /** The thinking level at the end of a subagent's `provider/id:level`. */

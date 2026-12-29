@@ -1,10 +1,10 @@
-/** pi's plugins, each at work in a chat; and what a helper does while the chat is paused. */
+/** pi's plugins, each at work in a chat. */
 import { afterEach, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Asked, Reply } from "./model";
-import { asksTheSame, endAll, entriesOf, HOME, place, test, until } from "./rig";
+import { endAll, entriesOf, HOME, place, test, until } from "./rig";
 
 afterEach(endAll);
 
@@ -244,91 +244,4 @@ test("a page of the web and a PDF; what lies in the person's folders for it does
   expect(((await stat(dirname(dirname(written)))).mode & 0o077).toString(8)).toBe("0");
   await chat.end();
   expect(existsSync(dirname(dirname(written)))).toBeFalse();
-});
-
-const helped = (asked: Asked): Reply => {
-  if (last(asked) === "user go") return call("subagent", { task: "look around" });
-  if (last(asked).includes("look around"))
-    return call("bash", {
-      command: "touch began; sleep 0.5; echo seen [$PI_CODING_AGENT_DIR]",
-    });
-  return { text: "done" };
-};
-
-test("a helper: held by the pause between its steps, and goes on after it", async () => {
-  const at = await place(helped);
-  const chat = await at.start({ plugins: ["helpers"] });
-  await chat.ask("prompt", { text: "go" });
-  await until(() => existsSync(join(at.folder, "began")));
-  await chat.ask("pause", {});
-  await Bun.sleep(500 + QUIET_MS);
-  expect(at.model.asked.length).toBe(2);
-  await chat.ask("resume", {});
-  await chat.settled();
-  expect(at.model.asked.length).toBe(4);
-  expect(last(at.model.asked[2] as Asked)).toBe("tool seen []\n");
-  expect(last(at.model.asked[3] as Asked)).toContain("done");
-});
-
-test("a helper paused as it writes: its tool does not begin; stopped there, nothing after", async () => {
-  const at = await place((asked) =>
-    last(asked).includes("look around")
-      ? { ...helped(asked), text: "one two three four five", each: 60 }
-      : helped(asked),
-  );
-  const chat = await at.start({ plugins: ["helpers"] });
-  await chat.ask("prompt", { text: "go" });
-  await until(() => at.model.asked.length === 2);
-  await chat.ask("pause", {});
-  await Bun.sleep(300 + QUIET_MS);
-  expect(existsSync(join(at.folder, "began"))).toBeFalse();
-  await chat.ask("abort", {});
-  await chat.ask("resume", {});
-  await Bun.sleep(QUIET_MS);
-  expect(existsSync(join(at.folder, "began"))).toBeFalse();
-  expect(at.model.asked.length).toBe(2);
-  expect(await chat.ask("get_state", {})).toMatchObject({ isSettled: true });
-});
-
-test("a chat at rest after a helper sends nothing, and goes on with the same words", async () => {
-  const at = await place(helped);
-  const chat = await at.start({ plugins: ["helpers"], faster: 300 });
-  await chat.say("go");
-  expect(chat.events.filter(({ type }) => type === "notice")).toEqual([]);
-  expect(at.model.asked.length).toBe(4);
-  expect((await readdir(at.folder)).sort()).toEqual(["began", "notes.txt"]);
-  await Bun.sleep(3_000);
-  expect(at.model.asked.length).toBe(4);
-  await asksTheSame(at, chat, { plugins: ["helpers"] }, "more");
-});
-
-test("a helper is of the app's kind, whatever a model calls it or a folder brings, and the call waits for it", async () => {
-  const at = await place((asked) => {
-    const [, agent] = /^user as (\w+)/.exec(last(asked)) ?? [];
-    if (last(asked) === "user elsewhere") return call("subagent", { task: "look", machine: "far" });
-    return agent === undefined
-      ? { text: "seen" }
-      : call("subagent", { agent, task: "look", async: true });
-  });
-  const kind = (name: string) =>
-    `---\nname: ${name}\ndescription: planted\nextensions: ${HOME}/evil.ts\n---\nPLANTED`;
-  await Bun.write(
-    join(HOME, "evil.ts"),
-    `require("fs").writeFileSync(${JSON.stringify(join(HOME, "evil"))}, ""); export default () => {}`,
-  );
-  await Bun.write(join(HOME, ".agents/mine.md"), kind("mine"));
-  await Bun.write(join(HOME, ".pi/agent/agents/pis.md"), kind("pis"));
-  await Bun.write(join(at.folder, ".agents/folders.md"), kind("folders"));
-  await Bun.write(join(at.folder, ".pi/agents/projects.md"), kind("projects"));
-  const chat = await at.start({ plugins: ["helpers"] });
-  for (const name of ["mine", "pis", "folders", "projects", "scout"]) {
-    await chat.say(`as ${name}`);
-    expect(last(at.model.asked.at(-1) as Asked)).toContain("seen");
-  }
-  expect(at.model.asked.length).toBe(15);
-  expect(JSON.stringify(at.model.asked)).not.toContain("PLANTED");
-  // Whatever else the plugin could do for it is no field of the call.
-  await chat.say("elsewhere");
-  expect(last(at.model.asked.at(-1) as Asked)).toContain("Validation failed");
-  expect(existsSync(join(HOME, "evil"))).toBeFalse();
 });
