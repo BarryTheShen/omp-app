@@ -20,6 +20,7 @@ import {
   View,
 } from "react-native";
 import type { ChatModel } from "../../ui/src/chat/store";
+import { useLacks } from "../../ui/src/chat/useLacks";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
 import { useWaitProbe } from "../../ui/src/perf/waits";
@@ -54,6 +55,7 @@ export function ChatSheet({
   onRoles: () => void;
 }) {
   useKeyboardPlaceHeld(visible);
+  const lacks = useLacks(chat);
   const [picking, setPicking] = useState(false);
   /** The model just picked, until the chat has taken it. */
   const [picked, setPicked] = useState<ChatModel | null>(null);
@@ -105,8 +107,10 @@ export function ChatSheet({
         ) : (
           <>
             <Row label="Model" value={model?.name ?? "…"} onPress={() => setPicking(true)} />
-            <Row label="Roles and models" value="" onPress={onRoles} />
-            {planMode?.available === false ? null : (
+            {lacks.has("roles") ? null : (
+              <Row label="Roles and models" value="" onPress={onRoles} />
+            )}
+            {planMode?.available === false || lacks.has("plan") ? null : (
               <View style={styles.row}>
                 {/* The switch says it: two things named alike, one of which does nothing, are one too many. */}
                 <Text accessible={false} style={styles.label}>
@@ -119,9 +123,11 @@ export function ChatSheet({
                 />
               </View>
             )}
-            <Text style={styles.hint}>
-              Plan mode: the chat plans first and changes nothing until you approve the plan.
-            </Text>
+            {lacks.has("plan") ? null : (
+              <Text style={styles.hint}>
+                Plan mode: the chat plans first and changes nothing until you approve the plan.
+              </Text>
+            )}
           </>
         )}
         {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
@@ -175,7 +181,7 @@ function ModelPicker({
   const [menu, setMenu] = useState<{
     models: readonly ChatModel[];
     recent: readonly string[];
-  } | null>(() => modelCache(serverOrigin()).menu());
+  } | null>(() => modelCache(serverOrigin()).menu(chat.harness));
   /** The server's list came: until then what shows may be an older one, and a search in it proves nothing. */
   const [answered, setAnswered] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -185,12 +191,13 @@ function ModelPicker({
   const store = modelPreferencesFor(chat.client);
   const preferences = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const saved = preferences.kind === "ready" ? preferences.preferences : null;
+  const lacksRoles = useLacks(chat).has("roles");
   const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
   useEffect(() => {
     let active = true;
     chat.modelMenu().then(
       (read) => {
-        modelCache(serverOrigin()).keepMenu(read);
+        modelCache(serverOrigin()).keepMenu(read, chat.harness);
         if (!active) return;
         setMenu(read);
         setAnswered(true);
@@ -219,7 +226,7 @@ function ModelPicker({
     [menu, saved, words],
   );
   // The Roles show with two roles or more (with one there is nothing to switch to), and without a search.
-  const switchable = roles.length > 1;
+  const switchable = roles.length > 1 && !lacksRoles;
   const tags = useMemo(() => {
     const byModel = new Map<string, string[]>();
     if (switchable)
@@ -323,14 +330,16 @@ function ModelPicker({
                   </Text>
                 </Pressable>
               ) : null}
-              <Pressable
-                accessibilityRole="button"
-                onPress={onRoles}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <Text style={styles.label}>Roles and models…</Text>
-                <Icon name="chevron.right" size={13} color={colors.muted} />
-              </Pressable>
+              {lacksRoles ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onRoles}
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <Text style={styles.label}>Roles and models…</Text>
+                  <Icon name="chevron.right" size={13} color={colors.muted} />
+                </Pressable>
+              )}
             </>
           }
           renderItem={({ item }) => {
