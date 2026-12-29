@@ -45,7 +45,7 @@ export function options(): PiOptions {
     name: id === "m" ? "Made up" : id,
     reasoning: false,
     input: ["text" as const, "image" as const],
-    cost: { input: 30, output: 1, cacheRead: 3, cacheWrite: 30 },
+    cost: { input: id === "m" ? 30 : 20, output: 1, cacheRead: 3, cacheWrite: 30 },
     // So that pi would find it worth the money to keep the provider's store of the prompt warm.
     promptCache: { short: 300, long: 3_600 },
     contextWindow: window,
