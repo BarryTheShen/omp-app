@@ -14,7 +14,8 @@ realTest.describe("a chat gone on with in another program", () => {
   realTest.use({ pi: true });
   const rows = (page: Page, title: string) =>
     chatList(page).getByRole("button", { name: new RegExp(`^${title}(,|$)`) });
-  const dialog = (page: Page) => page.getByRole("dialog", { name: "Go on in pi" });
+  const dialog = (page: Page, program = "pi") =>
+    page.getByRole("dialog", { name: `Go on in ${program}` });
   const notice = (page: Page, words: string) =>
     transcript(page).locator('[data-custom-type="app-notice"]').filter({ hasText: words });
 
@@ -86,9 +87,12 @@ realTest.describe("a chat gone on with in another program", () => {
       await expect(thread).toBeVisible();
 
       // And from there to omp again: this one says so too.
-      await page.getByRole("heading", { level: 1 }).getByRole("button").click();
+      const shown = page.locator('[aria-current="true"]');
+      const second = chatList(page).getByRole("listitem").filter({ has: shown });
+      await second.hover();
+      await second.getByRole("button", { name: "More" }).click();
       await page.getByRole("menuitem", { name: "Go on in omp…" }).click();
-      await dialog(page).getByRole("button", { name: "Go on" }).click();
+      await dialog(page, "omp").getByRole("button", { name: "Go on" }).click();
       const back = notice(page, "Goes on from “count_reply roof”, on pi");
       await expect(back).toBeVisible({ timeout: 60_000 });
       await back.getByRole("button").click();
