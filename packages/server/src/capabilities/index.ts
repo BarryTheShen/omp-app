@@ -150,6 +150,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",
+  /** The program the person's new chats run on (`A1.newChatStore`). */
+  "host.new-chats",
   "host.app-look",
   "host.speech-to-text",
   "host.plan-documents",
