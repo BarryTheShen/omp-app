@@ -661,7 +661,7 @@ export async function createCompositionServer(
     // else a person would miss. The chat kept ready in each folder (`provisional-…`) is not one a person left. The
     // runtime does not exist yet: it is asked when needed.
     isUnused: (threadId) => {
-      if (threadId.startsWith("provisional-")) return false;
+      if (threadId.startsWith("provisional-") || a0Runtime.signsIn(threadId)) return false;
       const file = a0Runtime.sessionFileOf(threadId);
       return file !== undefined && !existsSync(file) && !holdsBesidesFile(threadId);
     },
@@ -1662,8 +1662,10 @@ export async function createCompositionServer(
   agentsThere.resolve(agents);
   // The chats that run, from every folder, and an event each time that changes (D1). An agent's chat that asked in its
   // job's thread waits for you as one with a question of omp's does.
+  const listedChats = () =>
+    processRegistry.held().filter(({ threadId }) => !a0Runtime.isApart(threadId));
   const runningChats = createRunningChatsRuntime({
-    held: () => processRegistry.held(),
+    held: listedChats,
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId) || agents.jobs.asks(threadId),
     titleOf: (threadId) =>
       runningChatTitle(threadId, {
@@ -1911,7 +1913,7 @@ export async function createCompositionServer(
       },
     },
     send: (message, only) => push.send(message, only),
-    running: () => processRegistry.held(),
+    running: listedChats,
     onBusyChange: (listener) => processRegistry.onBusyChange(() => listener()),
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
