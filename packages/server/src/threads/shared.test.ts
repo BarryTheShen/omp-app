@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import {
   FolderPath,
+  SessionFilePath,
   splitAppNotice,
   ThreadId,
   WorkThreadId,
   type WorkThreadList,
   type WorkThreadSummary,
+  withAttached,
 } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createWorkThreadsRuntime } from "../ports/A0/work-threads";
@@ -56,10 +58,13 @@ async function setup(options: { root?: string; quiet?: ReadonlySet<string> } = {
     titleOf,
     known: async (threadId: ThreadId) => ALL.some((one) => one.threadId === threadId),
   };
+  const chatFile = async (threadId: ThreadId) =>
+    SessionFilePath.parse(join(root, `${threadId}.jsonl`));
   const runtime = createWorkThreadsRuntime({
     store,
     shared,
     tell,
+    chatFile,
     titleOf,
     start: async () => null,
     publish: () => undefined,
@@ -79,7 +84,7 @@ async function setup(options: { root?: string; quiet?: ReadonlySet<string> } = {
       store,
       from,
       { tool, agent: "main", params },
-      { relay, shared, ...(call === undefined ? {} : { call }) },
+      { relay, shared, chatFile, ...(call === undefined ? {} : { call }) },
     );
     return answer.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
   };
@@ -265,6 +270,35 @@ describe("a thread two chats share", () => {
       "it posted an update (1 of 2 steps done):\n\n  Mended.",
       expect.stringContaining("it closed the thread"),
     ]);
+  });
+
+  test("the files the person sends in it lie with the chat that leads: only that one opens them by their address", async () => {
+    const { root, store, agent, port, heard } = await setup();
+    const file = join(root, ONE.threadId, "local", "a list.txt");
+    await mkdir(join(file, ".."), { recursive: true });
+    await Bun.write(file, "bread");
+    const text = withAttached("What is in it?", [{ name: "a list.txt", size: "5 B" }]);
+    const [address, path] = ["`local://a list.txt` (5 B)", `\`${file}\` (5 B)`];
+    const by = { kind: "person" } as const;
+    await store.open({ title: "Mine", kind: "task", text, owner: ONE.threadId }, by);
+    await agent(ONE, "thread_update", { id: T1, share_with: TWO.threadId });
+    await port("share", { id: T1, chat: THREE.threadId, on: true });
+    const shown = heard();
+    for (const { threadId } of [TWO, THREE]) {
+      expect(shown[threadId]?.[0]).toContain(path);
+      expect(shown[threadId]?.[0]).not.toContain("local://");
+    }
+    await port("message", { id: T1, text });
+    const wrote = heard();
+    expect(wrote[ONE.threadId]?.[0]).toContain(address);
+    expect(wrote[TWO.threadId]?.[0]).toContain(path);
+    expect(await agent(ONE, "thread_read", { id: T1 })).toContain(address);
+    expect(await agent(TWO, "thread_read", { id: T1 })).not.toContain("local://");
+    // Those sent from now on lie with the chat it is handed to.
+    await port("setOwner", { id: T1, owner: TWO.threadId });
+    await port("message", { id: T1, text });
+    const read = await agent(TWO, "thread_read", { id: T1 });
+    expect([read.split(path).length - 1, read.split(address).length - 1]).toEqual([2, 1]);
   });
 
   test("the person's words reach each chat, which is told who answers; answers go to the one that asked, the other hears them", async () => {

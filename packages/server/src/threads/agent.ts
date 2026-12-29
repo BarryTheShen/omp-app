@@ -3,6 +3,8 @@ import {
   type AgentJob,
   AppFailure,
   type FolderPath,
+  type SessionFilePath,
+  splitAttached,
   ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
   WORK_THREAD_TEXT_MAX,
@@ -27,6 +29,7 @@ import { type Found, type Quotes, quoteLines, quotesAsked } from "../authority/q
 import { etaWords, readEta, type ThreadEtas } from "./etas";
 import { type QuestionClocks, readAfter } from "./question-clocks";
 import type { QuestionTypes } from "./question-types";
+import { withFilePaths } from "./sent-files";
 import { askerOf, type SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
 import { goingOn, setIn, titled } from "./words";
@@ -318,6 +321,38 @@ function entryLines(
   }
 }
 
+/**
+ * The entries with the files the person attached named by where they lie: each was put with the chat that led the thread
+ * then, or with the main chat where none did. Those of a chat that is gone went with it, and stay as they are, and so do
+ * those of `here`: the chat that asks, whose tools open its own by the address a message names them by.
+ */
+async function byFilePaths(
+  entries: readonly WorkThreadEntry[],
+  mainChat: ThreadId | null,
+  chatFile: (chat: ThreadId) => Promise<SessionFilePath | undefined>,
+  here: ThreadId,
+): Promise<readonly WorkThreadEntry[]> {
+  let lead: ThreadId | null = null;
+  const named: WorkThreadEntry[] = [];
+  for (const entry of entries) {
+    if (entry.type === "created" || entry.type === "owner") lead = entry.owner;
+    const chat = lead ?? mainChat;
+    const file =
+      (entry.type === "created" || entry.type === "message") &&
+      chat !== null &&
+      chat !== here &&
+      splitAttached(entry.text).files.length > 0
+        ? await chatFile(chat)
+        : undefined;
+    named.push(
+      file !== undefined && "text" in entry
+        ? { ...entry, text: withFilePaths(entry.text, file) }
+        : entry,
+    );
+  }
+  return named;
+}
+
 /** When a question goes ahead by itself, as its chat wrote it, and how that is taken back. */
 interface GoesAhead {
   readonly after: string;
@@ -419,6 +454,8 @@ export interface ThreadCallContext {
   readonly own?: (thread: WorkThreadSummary) => boolean;
   /** Where the asking chat reads a picture kept in this file; the file itself for a chat that reaches it. */
   readonly pictureFor?: (file: string) => Promise<string>;
+  /** A chat's file, beside which lies what was attached to its messages; undefined for a chat that is gone. */
+  readonly chatFile?: (chat: ThreadId) => Promise<SessionFilePath | undefined>;
   /** Looks up the user's own words where a chat says they stand. */
   readonly quotes?: Pick<Quotes, "find" | "keep" | "of">;
 }
@@ -449,6 +486,7 @@ export async function answerThreadCall(
     agents,
     own,
     pictureFor,
+    chatFile,
     quotes,
   }: ThreadCallContext = {},
 ): Promise<ToolCallAnswer> {
@@ -578,20 +616,20 @@ export async function answerThreadCall(
     const lead = chatsOf(summary)[0] ?? chat.threadId;
     const leads = namedChat(lead, lead === chat.threadId ? chat.title : await relay.titleOf(lead));
     const first = store.read(id)?.entries[0];
+    const notice = withAppNotice(
+      CHAT_THREAD_NOTICE_SOURCE,
+      [
+        `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}${first?.by.kind === "person" ? ". The user opened it with these words" : ""}:`,
+        "",
+        setIn(first?.type === "created" ? cut(first.text) : summary.title),
+        "",
+        `${sharedRules(leads)} Read it whole before you begin (thread_read with its id: ${id}).`,
+      ].join("\n"),
+    );
+    // What the user sent with those words lies with the chat that leads.
+    const file = await chatFile?.(lead);
     const reached = await relay
-      .tell(
-        other,
-        withAppNotice(
-          CHAT_THREAD_NOTICE_SOURCE,
-          [
-            `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}${first?.by.kind === "person" ? ". The user opened it with these words" : ""}:`,
-            "",
-            setIn(first?.type === "created" ? cut(first.text) : summary.title),
-            "",
-            `${sharedRules(leads)} Read it whole before you begin (thread_read with its id: ${id}).`,
-          ].join("\n"),
-        ),
-      )
+      .tell(other, file === undefined ? notice : withFilePaths(notice, file))
       .then(
         async () => {
           if (asked !== undefined) await store.told(asked);
@@ -804,13 +842,17 @@ export async function answerThreadCall(
           }
         }
         const theirs = (await quotes?.of(read.summary.id)) ?? {};
+        const entries =
+          chatFile === undefined
+            ? read.entries
+            : await byFilePaths(read.entries, store.mainChat(), chatFile, chat.threadId);
         return said(
           [
             rowOf(read.summary, chat.threadId, shared?.with(read.summary.id)).slice(2),
             ...read.summary.links.map((link) => `link: ${JSON.stringify(link)}`),
             "Each entry begins at the margin with its id, time and author; the words set in under it are that author's.",
             "",
-            ...read.entries.flatMap((entry) => [
+            ...entries.flatMap((entry) => [
               entryLines(
                 entry,
                 chat.threadId,
