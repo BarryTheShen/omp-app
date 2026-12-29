@@ -202,6 +202,28 @@ test("a helper works on beside the chat, whose turn is over; what it found begin
   expect(told(chat.events).helpers).toEqual(["LookAround completed"]);
 });
 
+test("a chat that was stopped stays at rest: what a helper found meanwhile is read with the next message", async () => {
+  const { at, chat, began, show, calls, own } = await chatOf((asked) =>
+    last(asked) === "user talk" ? { text: "long", after: 30_000 } : looking(asked),
+  );
+  await calls("task", tasks("look around"));
+  await began("around");
+  await chat.ask("prompt", { text: "talk" });
+  await until(() => own().length === 3);
+  await show("around");
+  await until(async () => (await chat.ask("get_subagents", {})).subagents.length === 0);
+  await chat.ask("abort", {});
+  await chat.settled();
+  await Bun.sleep(QUIET_MS);
+  expect(own()).toHaveLength(3);
+  const { lines } = (await asksTheSame(at, chat, {}, "and?")) && (own().at(-1) as Asked);
+  expect(lines.slice(-3)).toEqual([
+    "user talk",
+    'user <task-result id="LookAround" status="completed">\nall is well, after tool seen\n\n</task-result>',
+    "user and?",
+  ]);
+});
+
 test("a chat at work reads what its helpers found at its next step, those that ended together in one message", async () => {
   const { at, chat, began, show, own } = await chatOf((asked) =>
     last(asked).startsWith("tool Started")
