@@ -1,7 +1,8 @@
-# A chat that another program than omp runs (the echo of the server's tests, which answers with the words it was sent; the
-# step begins it): the list shows it, it takes another of its models, answers what is sent from the phone, and offers
-# nothing its program lacks: roles, thinking, plan mode, Progress (screenshots other-*). It has Workbench, the saved
-# secrets, and the limits of the accounts that program is signed in to.
+# A chat that another program than omp runs (the echo of the server's tests, which answers with the words it was sent):
+# New chat begins it, with words that were in the box before "Runs on" was changed; the list shows it, it takes another of
+# its models, answers what is sent from the phone, and offers nothing its program lacks: roles, thinking, plan mode,
+# Progress (screenshots other-*). It has Workbench, the saved secrets, and the limits of the accounts that program is
+# signed in to, and its Usage tab says what it runs on.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -9,6 +10,33 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "New chat"
     timeout: 30000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible: "Runs on: omp"
+    timeout: 30000
+- tapOn:
+    id: "message-box"
+- inputText: "words for the echo"
+- tapOn: "Runs on: omp"
+- extendedWaitUntil:
+    visible: "Echo"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: other-0-runs-on
+- tapOn: "Echo"
+- extendedWaitUntil:
+    visible: "Runs on: Echo"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: other-0-echo
+- assertVisible: "words for the echo"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 60000
+- assertNotVisible: "Runs on: .*"
 - tapOn: "Chats"
 - extendedWaitUntil:
     visible: "words for the echo, .*"
@@ -83,5 +111,9 @@ appId: app.ompapp.native
     direction: DOWN
     timeout: 90000
 - assertVisible: "Your accounts in Echo"
+- scrollUntilVisible:
+    element: "Runs on"
+    direction: UP
+    timeout: 90000
 - takeScreenshot: other-5-usage
 - tapOn: "Close the details"

@@ -24,13 +24,14 @@ interface KeptServer {
   readonly hub?: ModelHub;
   /** By model (`provider/id`), and under `LAST` the levels read last, whatever the model. */
   readonly levels?: Readonly<Record<string, readonly string[]>>;
-  /** The box's model line as each chat last showed it whole (by thread id, `NEW` for a new chat), oldest first. */
+  /** The box's model line as each chat last showed it whole (by thread id, `keyOfNew` for a new chat), oldest first. */
   readonly chips?: Readonly<Record<string, string>>;
 }
 
 /** The most chats whose model line is kept: the oldest goes first. */
 const CHIPS_KEPT = 300;
-const NEW = "*new";
+/** A new chat's line, by the program it is to run on. */
+const keyOfNew = (harness?: string): string => (harness === undefined ? "*new" : `*new:${harness}`);
 
 const file = () => new File(Paths.document, "model-cache.json");
 const LAST = "*";
@@ -105,14 +106,15 @@ export function modelCache(server: string) {
       ),
     /**
      * The model line `thread` last showed whole, for its box's first frame; for a chat begun here (`isNew`) that showed
-     * none yet, the one the last new chat began with.
+     * none yet, the one the last new chat on the program `harness` began with.
      */
-    chip: (thread: string | null, isNew: boolean): string | null => {
+    chip: (thread: string | null, isNew: boolean, harness?: string): string | null => {
       const chips = all()[server]?.chips;
-      return (thread === null ? null : chips?.[thread]) ?? (isNew ? chips?.[NEW] : null) ?? null;
+      const own = thread === null ? null : chips?.[thread];
+      return own ?? (isNew ? chips?.[keyOfNew(harness)] : null) ?? null;
     },
-    keepChip: (thread: string | null, line: string): void => {
-      const key = thread ?? NEW;
+    keepChip: (thread: string | null, line: string, harness?: string): void => {
+      const key = thread ?? keyOfNew(harness);
       const { [key]: _old, ...others } = all()[server]?.chips ?? {};
       const names = Object.keys(others);
       const kept = Object.fromEntries(

@@ -78,11 +78,17 @@ class KeptByChat<T extends OnItsWay> {
     );
   }
 
-  /** A new chat has its id: what waits for it is found by that from now on. */
-  move(from: UnsentHome, to: UnsentHome): void {
-    this.#change(({ [from]: moved, ...kept }) =>
-      moved === undefined ? kept : { ...kept, [to]: [...(kept[to] ?? []), ...moved] },
-    );
+  /** A chat goes on under another id: what waits for it (`isIts`) is found by that from now on. */
+  move(from: UnsentHome, to: UnsentHome, isIts: (one: T) => boolean = () => true): void {
+    this.#change(({ [from]: there = [], ...kept }) => {
+      const its = there.filter(isIts);
+      const others = there.filter((each) => !isIts(each));
+      return {
+        ...kept,
+        ...(others.length === 0 ? {} : { [from]: others }),
+        ...(its.length === 0 ? {} : { [to]: [...(kept[to] ?? []), ...its] }),
+      };
+    });
   }
 
   /** What a chat still has there, oldest first. */
@@ -135,6 +141,14 @@ function keptIn<T extends OnItsWay>(raw: string | undefined): Kept<T> {
 export class UnsentMessages extends KeptByChat<UnsentMessage> {
   constructor(keeper: () => DraftKeeper = deviceKeeper) {
     super("chat-outbox", keeper);
+  }
+
+  /**
+   * A new chat has its id: what was sent to begin it is that chat's. Not what was sent to one of another program that
+   * was opened in its place meanwhile (`harness`: the program of the chat with the id).
+   */
+  begun(from: UnsentHome, to: UnsentHome, harness: string | undefined): void {
+    this.move(from, to, (each) => each.harness === harness);
   }
 
   /** The chats open in this page, each by where its messages are kept now: they send their own. */

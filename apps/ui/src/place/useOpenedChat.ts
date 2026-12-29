@@ -93,7 +93,8 @@ export function useOpenedChat(
       latest.current.hears.onController?.(next);
       toProgram.current = () => {
         const { target } = latest.current.chat;
-        if (target.kind !== "new" || next.target.kind !== "new" || next.store.hasMessages) return;
+        if (target.kind !== "new" || next.target.kind !== "new") return;
+        if (!next.programOpen || next.store.hasMessages) return;
         if (target.harness !== next.target.harness) afresh(next);
       };
       if (!kept) void next.open(times === 0 ? latest.current.hears.firstOpen : undefined);

@@ -18,6 +18,8 @@ export interface NamedPlace {
   readonly words: string;
   readonly icon: PanelTab["icon"];
   readonly place: Place;
+  /** Only on a server with more programs than omp to run a chat. */
+  readonly choosesProgram?: boolean;
 }
 
 const PLACES: readonly NamedPlace[] = [
@@ -47,6 +49,7 @@ const PLACES: readonly NamedPlace[] = [
       words: section.words,
       icon: "gearshape",
       place: { to: "SettingsPart", part: partOf(section.id) },
+      ...(section.choosesProgram === true ? { choosesProgram: true } : {}),
     }),
   ),
 ];
@@ -62,14 +65,20 @@ const wordsOf = (text: string): readonly string[] =>
 
 /**
  * The places every typed word begins a word of: first those found by their names alone. `wide`: the side panel is there
- * to go to.
+ * to go to; `programs`: there is a program to choose for new chats.
  */
-export function placesFound(typed: string, wide: boolean): readonly NamedPlace[] {
+export function placesFound(
+  typed: string,
+  { wide, programs }: { readonly wide: boolean; readonly programs: boolean },
+): readonly NamedPlace[] {
   const asked = wordsOf(typed);
   if (asked.length === 0) return [];
   const has = (words: readonly string[]): boolean =>
     asked.every((each) => words.some((word) => word.startsWith(each)));
-  const there = PLACES.filter(({ place }) => wide || place.to !== "panel");
+  const there = PLACES.filter(
+    ({ place, choosesProgram }) =>
+      (wide || place.to !== "panel") && (programs || choosesProgram !== true),
+  );
   const byName = there.filter(({ label }) => has(wordsOf(label)));
   const byWords = there.filter(
     (each) => !byName.includes(each) && has(wordsOf(`${each.label} ${each.words}`)),
