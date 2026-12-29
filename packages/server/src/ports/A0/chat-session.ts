@@ -849,7 +849,10 @@ export class ChatSessionPortRuntime {
               within(this.#holdAgents(threadId, "resume"), USAGE_HOLD_MS, this.#timer).then(
                 (done) => done === true,
               ),
-            isPaused: (threadId) => this.#pausedOrWished(threadId),
+            // One with no omp since the computer was started is paused as it was before.
+            isPaused: (threadId) =>
+              this.#pausedOrWished(threadId) ||
+              typeof this.#waiting?.left.get(threadId)?.pausedAt === "number",
             folderOf: (threadId) => context.processRegistry.folderOf(threadId),
             isAgents: (threadId) => context.isAgentsChat?.(threadId) === true,
             ...(context.usagePace === undefined ? {} : { pace: context.usagePace }),
@@ -1139,8 +1142,14 @@ export class ChatSessionPortRuntime {
   /** Pauses or resumes a chat's agents as omp's `/pause` does (`#setPause`); false when the server does not hold the chat. */
   async #holdAgents(threadId: ThreadId, method: "pause" | "resume"): Promise<boolean> {
     const entry = this.#entryOrUndefined(threadId);
-    if (entry === undefined || entry.bootstrap.threadId !== threadId) return false;
-    await this.#setPause(entry, method);
+    if (entry !== undefined && entry.bootstrap.threadId === threadId) {
+      await this.#setPause(entry, method);
+      return true;
+    }
+    const left = this.#waiting?.left.get(threadId);
+    if (method === "pause" || left === undefined) return false;
+    this.#waiting?.leave(threadId, { ...left, pausedAt: null });
+    void this.goOnWithWaiting();
     return true;
   }
 
@@ -1785,6 +1794,7 @@ export class ChatSessionPortRuntime {
     }
     if (method === "abort" || method === "abort_and_restore_queue") {
       entry.stopping = entry.working;
+      entry.cutOff = undefined;
       this.#keepWaiting(entry);
     }
     const preparing = { message: params.value as PromptParams, took: false };
@@ -2569,6 +2579,7 @@ export class ChatSessionPortRuntime {
         entry.pausedAt = event.pausedAt;
         this.#tellPaused(entry.bootstrap.threadId);
         this.#keepWaiting(entry);
+        if (event.pausedAt === null && entry.respawning === undefined) void this.#goOn(entry);
       } else if (event.type === "queue_update") {
         entry.queue = event;
         // In a paused chat it waits there, in the one or the other.
@@ -2985,35 +2996,50 @@ export class ChatSessionPortRuntime {
     }
   }
 
-  async #giveLeft(entry: ChatEntry): Promise<void> {
-    const { queue, cutOff, goalCut } = entry;
-    entry.queue = undefined;
+  /** A chat paused in the middle of a reply that was cut off is told so once it is to go on. */
+  async #goOn(entry: ChatEntry): Promise<void> {
+    try {
+      for (const word of await this.#wordToGoOn(entry)) await entry.client.request("prompt", word);
+    } catch (error) {
+      this.#context.logger?.warn("chat_session.go_on_failed", {
+        threadId: entry.bootstrap.threadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /** The word that its reply was cut off, for a chat that is to go on with it; its goal is taken up first. */
+  async #wordToGoOn(entry: ChatEntry): Promise<PromptParams[]> {
+    const { cutOff, goalCut } = entry;
+    if (cutOff === undefined || typeof entry.pausedAt === "number") return [];
     entry.cutOff = undefined;
     entry.goalCut = undefined;
-    const { threadId } = entry.bootstrap;
-    const left: PromptParams[] = [];
     const now = Date.now();
-    if (
-      cutOff !== undefined &&
-      typeof entry.pausedAt !== "number" &&
-      now - (entry.wentOnAt ?? 0) >= GO_ON_EVERY_MS
-    ) {
-      entry.wentOnAt = now;
-      if (goalCut === true)
-        await entry.client.request("goal", { op: "resume" }).catch((error: unknown) =>
-          this.#context.logger?.warn("chat_session.goal_resume_failed", {
-            threadId,
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        );
-      left.push({
+    if (now - (entry.wentOnAt ?? 0) < GO_ON_EVERY_MS) return [];
+    entry.wentOnAt = now;
+    if (goalCut === true)
+      await entry.client.request("goal", { op: "resume" }).catch((error: unknown) =>
+        this.#context.logger?.warn("chat_session.goal_resume_failed", {
+          threadId: entry.bootstrap.threadId,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    return [
+      {
         text: withAppNotice(
           RESTART_NOTICE_SOURCE,
           `omp ended in the middle of your reply (${cutOff}) and the app started it again. The step you were at may be half done, and background jobs and subagents ended with it: look at what is there, then go on.`,
         ),
         streamingBehavior: "steer",
-      });
-    }
+      },
+    ];
+  }
+
+  async #giveLeft(entry: ChatEntry): Promise<void> {
+    const { queue, cutOff } = entry;
+    entry.queue = undefined;
+    const { threadId } = entry.bootstrap;
+    const left: PromptParams[] = await this.#wordToGoOn(entry);
     /** The app's own word, which is no message of the queue's. */
     const words = left.length;
     for (const [texts, images, streamingBehavior] of [
@@ -3083,15 +3109,13 @@ export class ChatSessionPortRuntime {
 
   /**
    * What the chat has left to do, as it is kept: what waits in its queue, and a reply under way; null: nothing. One
-   * `stopped` on purpose has no reply to go on with, and one paused in the middle of a reply is the reader's to go on with.
+   * `stopped` on purpose ends its reply, but for one that was cut off before and not taken up yet.
    */
   #waitingOf(entry: ChatEntry, stopped = false): KeptWaiting | null {
     const { pausedAt, goalOn, cuts } = entry;
     const queue = this.#queueOf(entry);
     const underWay =
-      !stopped &&
-      ((entry.working === true && entry.stopping !== true) || entry.cutOff !== undefined) &&
-      typeof pausedAt !== "number";
+      entry.cutOff !== undefined || (!stopped && entry.working === true && entry.stopping !== true);
     if (!underWay && (queue?.steering.length ?? 0) + (queue?.followUp.length ?? 0) === 0)
       return null;
     return {
@@ -3100,7 +3124,7 @@ export class ChatSessionPortRuntime {
       ...(queue?.images === undefined ? {} : { images: queue.images }),
       pausedAt: pausedAt ?? null,
       goal: goalOn === true,
-      ...(underWay || typeof pausedAt === "number" ? {} : { idle: true }),
+      ...(underWay ? {} : { idle: true }),
       ...(cuts === undefined ? {} : { cuts }),
     };
   }
@@ -3125,7 +3149,7 @@ export class ChatSessionPortRuntime {
     entry.respawning = this.#keepPause(entry)
       .then(async () => {
         entry.queue = await this.#unsaid(entry.bootstrap, kept);
-        if (pausedAt === null) await this.#noteCut(entry, kept);
+        await this.#noteCut(entry, kept);
       })
       .then(() => this.#takeUp(entry))
       .catch((error: unknown) => {
@@ -3180,7 +3204,7 @@ export class ChatSessionPortRuntime {
 
   /** Notes that the reply under way was cut off, for the chat's new omp (`#giveLeft`). */
   async #noteCut(entry: ChatEntry, left: LeftWaiting): Promise<void> {
-    entry.cuts = (left.cuts ?? 0) + 1;
+    if (left.pausedAt === null) entry.cuts = (left.cuts ?? 0) + 1;
     const by = await this.#cutOffBy(entry.bootstrap, left);
     if (by === null) return;
     entry.cutOff = by;
@@ -3192,7 +3216,13 @@ export class ChatSessionPortRuntime {
    * this one: each is opened, one after another, is told so and gets what waited behind it (`#giveWaiting`). One the
    * reader had paused is theirs to go on with, and gets that once it is opened.
    */
-  async goOnWithWaiting(): Promise<void> {
+  goOnWithWaiting(): Promise<void> {
+    this.#goingOn = this.#goingOn.then(() => this.#goOnWithLeft());
+    return this.#goingOn;
+  }
+  #goingOn: Promise<void> = Promise.resolve();
+
+  async #goOnWithLeft(): Promise<void> {
     const waiting = this.#waiting;
     if (waiting === undefined) return;
     await waiting.read;

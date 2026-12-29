@@ -112,7 +112,7 @@ export class WaitingMessages {
   /** The chat was stopped with this waiting in it. */
   leave(threadId: ThreadId, waiting: KeptWaiting): void {
     this.keep(threadId, waiting);
-    this.#left.set(threadId, { ...waiting, at: Date.now() });
+    this.#left.set(threadId, { at: Date.now(), ...waiting });
   }
 
   /** Counts that such a chat goes on by itself, before its omp starts: that may be what takes the computer down. */
