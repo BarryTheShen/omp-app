@@ -44,6 +44,8 @@ export interface Memory {
 /** The chat whose memory it is. */
 export interface RememberingChat {
   readonly file: () => ChatFile;
+  /** Without the values of the person's saved secrets: what was said before one was saved still has it. */
+  readonly hidden: <Value>(value: Value) => Value;
   /** Tells the person. */
   readonly warn: (message: string) => void;
   /** For the log of the chat's program. */
@@ -215,7 +217,7 @@ export function openMemory(
     const content = transcript(file, whole ? Number.POSITIVE_INFINITY : window);
     if (content === null) return storing;
     const item: Item = {
-      content,
+      content: chat.hidden(content),
       timestamp: file.startedAt,
       context: settings.context,
       document_id: whole ? file.id : `${file.id}-${Date.now()}`,

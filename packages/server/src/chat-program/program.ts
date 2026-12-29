@@ -124,6 +124,7 @@ export async function runProgram(
     const instructions = readInstructions(folders);
     const memory = openMemory(folders, process.env, {
       file: () => turns.file,
+      hidden: secrets.hidden,
       warn: (message) => frame.emit({ type: "notice", level: "warning", message }),
       log: link.log,
     });
