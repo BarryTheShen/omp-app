@@ -1,16 +1,29 @@
 import { type AppClient, LinkLost } from "@omp-app/client";
 import { type AddTaskArgs, type TaskRef, TasksPort } from "@omp-app/contracts";
+import { newChatsOn } from "../chat/newChatsOn";
 
 /** How far a phone's clock may be off the server's. */
 const CLOCKS_APART_MS = 60_000;
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** A new chat runs on what the person's new chats do. */
+function onTheirs(client: AppClient, task: AddTaskArgs): AddTaskArgs {
+  if (task.target.kind !== "new") return task;
+  const { folder, harness: chosen } = task.target;
+  const harness = newChatsOn(client).runs(chosen);
+  return {
+    ...task,
+    target: { kind: "new", folder, ...(harness === undefined ? {} : { harness }) },
+  };
+}
+
 /**
  * Queues a task once. The call carries no id, so when the link takes its answer away the queue is looked through: "Not
  * queued" of a task that was, and the second tap, left two, and the message went to the chat twice.
  */
-export async function addTask(client: AppClient, task: AddTaskArgs): Promise<TaskRef> {
+export async function addTask(client: AppClient, given: AddTaskArgs): Promise<TaskRef> {
+  const task = onTheirs(client, given);
   const tasks = client.port(TasksPort);
   const since = Date.now() - CLOCKS_APART_MS;
   for (;;) {
