@@ -1,0 +1,503 @@
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { startFakeOAuthMcp } from "./fake-oauth-mcp";
+import { chatList, chatRow, messageBox, transcript } from "./middle";
+import { otherTest } from "./other-program";
+import { png } from "./png";
+import { codeToType, enableNativeSkills, expect, type RealApp } from "./real-omp";
+
+/**
+ * Chats on pi in the web app, walked through as a person does, on the made-up model. A message `call_tool <name> <args>`
+ * has the model call that tool; it then says "tool said: …".
+ */
+const MINUTE = 60_000;
+const STEADY = "Steady line 0";
+/** What the made-up model names a chat. */
+const TITLE = "Fake chat title marker";
+/** pi's `grep` and `find` start these two; a computer that runs the tests need not have them. */
+const PROGRAMS = join(import.meta.dirname, "..", "test-results", "pi-programs");
+
+const call = (tool: string, args: object) => `call_tool ${tool} ${JSON.stringify(args)}`;
+const refused = (status: number, error: object, headers: object = {}) =>
+  `refuse_with ${JSON.stringify({ status, headers, body: { error } })}`;
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole("button", { name, exact: true });
+const panel = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Side panel" }).getByRole("button", { name });
+const beside = (page: Page) => page.getByRole("complementary", { name: "Side panel" });
+const cards = (page: Page) => transcript(page).locator(".tv-card");
+
+async function live(page: Page): Promise<void> {
+  await expect(messageBox(page)).toHaveAttribute("data-live", "true", { timeout: 2 * MINUTE });
+}
+
+async function send(page: Page, text: string, key = "Enter"): Promise<void> {
+  await messageBox(page).fill(text);
+  await messageBox(page).press(key);
+}
+
+/** The chat shows this; none of its runs goes on. */
+async function said(page: Page, text: string | RegExp): Promise<void> {
+  await expect(transcript(page)).toContainText(text, { timeout: MINUTE });
+  await expect(button(page, "Stop")).toHaveCount(0, { timeout: MINUTE });
+}
+
+/** The chat's cards, all of them open, as a person reads them. */
+async function openCards(page: Page): Promise<string[]> {
+  const shut = transcript(page).locator('.tv-head[aria-expanded="false"]');
+  while ((await shut.count()) > 0) await shut.first().click();
+  return (await cards(page).allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
+}
+
+/** A page signed in for good, as a server that starts anew asks for no other sign-in. */
+async function signedIn(realApp: RealApp): Promise<Page> {
+  const owner = await realApp.open({ path: "/" });
+  const code = (await codeToType(owner)).replace("-", "");
+  const page = await realApp.open({ path: "/", hash: `#pair=${code}` });
+  await expect(chatList(page)).toBeVisible({ timeout: MINUTE });
+  await owner.close();
+  return page;
+}
+
+async function show(page: Page, realApp: RealApp, chat: string): Promise<void> {
+  await page.goto(`${realApp.origin}/?opened=${chat}#chat=${chat}`);
+  await live(page);
+}
+
+/** The person signs in on another page, which sends them on with a code; that address is pasted here. */
+async function pasteAddress(page: Page): Promise<void> {
+  const elsewhere = page.getByRole("button", { name: "Use this device's browser instead" });
+  const link = page.getByRole("link", { name: /Open the sign-in page/ });
+  await expect(elsewhere.or(link).first()).toBeVisible({ timeout: MINUTE });
+  if (await elsewhere.count()) await elsewhere.click();
+  const asked = new URL((await link.getAttribute("href")) ?? "");
+  const ended = new URL(asked.searchParams.get("redirect_uri") ?? "");
+  ended.searchParams.set("code", "fake-code");
+  ended.searchParams.set("state", asked.searchParams.get("state") ?? "");
+  const box = page.getByRole("dialog").getByRole("textbox").last();
+  await box.fill(ended.toString());
+  await box.press("Enter");
+}
+
+otherTest.use({
+  pi: true,
+  seedWorkspace: {
+    files: {
+      "notes.txt": "milk\neggs\n",
+      "sub/x.txt": "x",
+      ".omp/skills/baking/SKILL.md":
+        "---\nname: baking\ndescription: Bread and cakes\n---\nWarm the oven first.\n",
+    },
+    gitRepo: false,
+  },
+  serverEnv: { PATH: `${PROGRAMS}:${process.env.PATH}` },
+});
+otherTest.setTimeout(6 * MINUTE);
+otherTest.beforeAll(() => {
+  if (existsSync(join(PROGRAMS, "fd"))) return;
+  mkdirSync(PROGRAMS, { recursive: true });
+  const match = { path: { text: "notes.txt" }, lines: { text: "eggs\n" }, line_number: 2 };
+  const rg = JSON.stringify({ type: "match", data: match });
+  for (const [name, says] of Object.entries({ rg, fd: "x.txt" })) {
+    writeFileSync(join(PROGRAMS, name), `#!/bin/sh\necho '${says}'\n`);
+    chmodSync(join(PROGRAMS, name), 0o755);
+  }
+});
+
+otherTest(
+  "a reply comes word by word and is stopped, also from a second window; what is said meanwhile, a pause and a restart",
+  async ({ realApp, newChatOf }) => {
+    realApp.allowProblem(/ERR_CONNECTION|WebSocket/);
+    const page = await signedIn(realApp);
+    const chat = await newChatOf("pi");
+    await show(page, realApp, chat);
+
+    await send(page, "stream_steady");
+    await expect(transcript(page)).toContainText(STEADY, { timeout: MINUTE });
+    await expect(button(page, "Stop")).toBeVisible();
+    const other = await realApp.open({ path: "/" });
+    await show(other, realApp, chat);
+    await expect(transcript(other)).toContainText(STEADY, { timeout: MINUTE });
+    await button(other, "Stop").click();
+    for (const each of [page, other]) await said(each, "Stopped");
+    await other.close();
+
+    await send(page, "slow_tool 4");
+    await expect(transcript(page)).toContainText("sleep 4", { timeout: MINUTE });
+    await send(page, "waits for its turn", "Control+Enter");
+    await send(page, "said meanwhile");
+    const queued = page.getByRole("list", { name: "Queued messages" });
+    await expect(queued).toContainText("said meanwhile", { timeout: MINUTE });
+    await expect(queued).toContainText("waits for its turn");
+    await said(page, /said meanwhile[\s\S]*pong[\s\S]*waits for its turn[\s\S]*pong/);
+    await expect(queued).toHaveCount(0);
+
+    await send(page, "slow_tool 2");
+    await expect(transcript(page)).toContainText("sleep 2", { timeout: MINUTE });
+    await button(page, "Pause").click();
+    await expect(page.getByText("Every agent holds at its next step")).toBeVisible({
+      timeout: MINUTE,
+    });
+    await expect(transcript(page)).not.toContainText("tool said:");
+    await button(page, "Resume").first().click();
+    await said(page, "tool said: slow-tool-done");
+
+    // A tool that is stopped says so in its card, and nothing else does.
+    await send(page, call("bash", { command: "echo begun; sleep 60" }));
+    await expect(cards(page).last()).toContainText("begun", { timeout: MINUTE });
+    await button(page, "Stop").click();
+    await said(page, "Command aborted");
+    await expect(transcript(page)).not.toContainText("failed at");
+
+    await send(page, "stream_steady");
+    await expect(transcript(page).getByText(STEADY)).toHaveCount(2, { timeout: MINUTE });
+    await realApp.restartServer();
+    await live(page);
+    // What was written of the reply stays, and the chat goes on.
+    await expect(transcript(page).getByText(STEADY)).toHaveCount(2, { timeout: MINUTE });
+    await send(page, "and on");
+    await said(page, /and on[\s\S]*pong/);
+    await page.reload();
+    await live(page);
+    await expect(transcript(page).getByText(STEADY)).toHaveCount(2, { timeout: MINUTE });
+  },
+);
+
+otherTest(
+  "each tool has the card a person knows, and the same one once the page is loaded again",
+  async ({ realApp, newChatOf }) => {
+    writeFileSync(
+      join(realApp.folder, "red.png"),
+      png(64, 64, () => [200, 40, 40]),
+    );
+    const page = await realApp.open({ path: "/" });
+    await show(page, realApp, await newChatOf("pi"));
+    const found = { responseId: "none", queryIndex: 0 };
+    const tools: readonly (readonly [string, object, RegExp])[] = [
+      ["read", { path: "notes.txt" }, /^read notes\.txt milk eggs/],
+      ["read", { path: "red.png" }, /^read red\.png/],
+      ["write", { path: "new.ts", content: "const a = 1;\n" }, /^write new\.ts .*const a = 1;/],
+      [
+        "edit",
+        { path: "notes.txt", edits: [{ oldText: "milk", newText: "oats" }] },
+        /^edit notes\.txt \+1 −1 notes\.txt:1 -1 milk \+1 oats/,
+      ],
+      ["bash", { command: "echo no; exit 3" }, /^bash echo no; exit 3 .*exit 3 no .*wall/],
+      ["grep", { pattern: "eggs", path: "." }, /^grep \/eggs\/ in \. .*notes\.txt/],
+      ["find", { pattern: "*.txt", path: "sub" }, /^glob sub\/\*\.txt .*x\.txt/],
+      ["ls", { path: "sub" }, /^read sub x\.txt/],
+      ["web_search", { queries: ["trees", "birds"] }, /^web_search trees · birds 2 sources/],
+      ["get_search_content", found, /^read what was found on the web/],
+      ["thread_open", { title: "Look", kind: "task", text: "To do" }, /Opened thread/],
+      ["shared_todos", { action: "add", title: "Buy milk" }, /Added "Buy milk" to the list/],
+      ["tool_search", { query: "word" }, /^tool_search word query word No matching tools/],
+    ];
+    for (const [name, args] of tools) {
+      const before = await cards(page).count();
+      await send(page, call(name, args));
+      await expect(cards(page)).toHaveCount(before + 1, { timeout: MINUTE });
+      await said(page, /tool said: [\s\S]*$/);
+    }
+    await expect(cards(page).nth(1).or(transcript(page)).locator("img").first()).toBeVisible();
+    const drawn = await openCards(page);
+    for (const [at, [, , card]] of tools.entries()) expect(drawn[at]).toMatch(card);
+    await page.reload();
+    await live(page);
+    await expect(cards(page)).toHaveCount(tools.length, { timeout: MINUTE });
+    expect(await openCards(page)).toEqual(drawn);
+
+    // Its output shows while it runs.
+    await send(page, call("bash", { command: "echo out; sleep 3; echo more" }));
+    await expect(cards(page).last()).toContainText(/out\s*$/, { timeout: MINUTE });
+    await expect(cards(page).last()).toContainText("more", { timeout: MINUTE });
+  },
+);
+
+otherTest(
+  "its to-do list, a background job and a helper are in the panels, stopped and written to from there",
+  async ({ realApp, newChatOf }) => {
+    realApp.allowProblem(/ERR_CONNECTION|WebSocket/);
+    const page = await signedIn(realApp);
+    await show(page, realApp, await newChatOf("pi"));
+    const tasks = [{ subject: "Dig the hole" }, { subject: "Plant the tree" }];
+    await send(page, call("todo", { action: "create", tasks }));
+    await said(page, "tool said: Created #1");
+    await send(page, call("todo", { action: "update", id: 1, status: "completed" }));
+    await said(page, "tool said: Updated #1");
+    const listed = async (): Promise<void> => {
+      if ((await beside(page).count()) === 0) await panel(page, "Progress").click();
+      await expect(beside(page)).toContainText(
+        /1\/2 done[\s\S]*Dig the hole[\s\S]*Plant the tree/,
+        {
+          timeout: MINUTE,
+        },
+      );
+    };
+    await listed();
+    for (const each of ["one", "two"]) {
+      await send(page, `${each} ${"word ".repeat(9000)}`);
+      await expect(transcript(page).getByText("pong", { exact: true })).toHaveCount(
+        each === "one" ? 1 : 2,
+        { timeout: MINUTE },
+      );
+      await expect(button(page, "Stop")).toHaveCount(0, { timeout: MINUTE });
+    }
+    await send(page, "/compact the words");
+    await said(page, "context compacted");
+    await listed();
+    await realApp.restartServer();
+    await live(page);
+    await listed();
+
+    await send(page, call("bg_run", { name: "Long job", command: "echo begun; sleep 50" }));
+    await said(page, "tool said: Started background task");
+    await panel(page, "Jobs").click();
+    const jobs = page.getByRole("region", { name: "Background jobs" });
+    await jobs.getByRole("button", { name: /Long job/ }).click();
+    await expect(jobs).toContainText("begun", { timeout: MINUTE });
+    await button(page, "Cancel job").click();
+    await expect(jobs).toContainText("Cancelled", { timeout: MINUTE });
+    // Its end is a line of the chat, with no words of the plugin's own.
+    await said(page, /Long job[\s\S]*pong\s*$/);
+    await expect(transcript(page)).not.toContainText("background-task-notification>\n");
+
+    const helper = (text: string) => call("subagent", { agent: "helper", task: text });
+    const helpers = chatList(page).getByRole("list", { name: /^Helpers of/ });
+    const log = page.getByRole("region", { name: /'s log$/ });
+    await send(page, helper("slow_tool 9 and look"));
+    await chatList(page)
+      .getByRole("button", { name: /^\d+ helpers?(,|$)/ })
+      .click({ timeout: MINUTE });
+    await helpers.getByRole("button", { name: /^slow_tool 9/ }).click({ timeout: MINUTE });
+    await expect(log).toContainText("sleep 9", { timeout: MINUTE });
+    const box = page.getByRole("textbox", { name: /^Message slow_tool 9/ });
+    await box.fill("and wrap up");
+    await box.press("Enter");
+    await expect(log).toContainText(/and wrap up[\s\S]*pong/, { timeout: MINUTE });
+    await page.goBack();
+    await said(page, "tool said: Run fan-out");
+    expect((await openCards(page)).at(-1)).toMatch(/^task .*Helper-1 ↗ done .*1 succeeded$/);
+
+    await send(page, helper("slow_tool 40 and look"));
+    await helpers.getByRole("button", { name: /^slow_tool 40/ }).click({ timeout: MINUTE });
+    await expect(log).toContainText("sleep 40", { timeout: MINUTE });
+    await button(page, "Stop").click();
+    await expect(log).toContainText("Stopped", { timeout: MINUTE });
+    await page.goBack();
+    await said(page, "The operation was aborted.");
+    await page.reload();
+    await live(page);
+    await expect(cards(page).last()).toBeVisible({ timeout: MINUTE });
+    expect((await openCards(page)).at(-1)).toMatch(/^task .*Helper-2 ↗ aborted .*1 aborted$/);
+  },
+);
+
+otherTest(
+  "pictures, files and long texts are sent along; commands, a skill, going back, the model, the chat's name and its numbers",
+  async ({ realApp, newChatOf }) => {
+    const page = await realApp.open({ path: "/" });
+    await show(page, realApp, await newChatOf("pi"));
+    const picker = page.getByLabel("Files to attach");
+    const attached = page.getByRole("list", { name: "Attachments" }).getByRole("listitem");
+    // Larger than a model takes.
+    const large = png(3000, 2600, (x, y) => [(x * 7) & 255, (y * 5) & 255, 40]);
+    await picker.setInputFiles([
+      { name: "red.png", mimeType: "image/png", buffer: large },
+      { name: "a list.txt", mimeType: "text/plain", buffer: Buffer.from("bread and butter") },
+    ]);
+    await expect(attached).toHaveCount(2, { timeout: MINUTE });
+    await send(page, "count_images");
+    await said(page, "images: 1");
+    await expect(transcript(page)).toContainText("a list.txt");
+    await expect(transcript(page).locator("img").first()).toBeVisible();
+    await expect(chatRow(page, TITLE)).toBeVisible({ timeout: MINUTE });
+
+    await send(page, "!echo from the shell; exit 2");
+    await said(page, /from the shell[\s\S]*exit 2/);
+
+    await messageBox(page).pressSequentially("/");
+    const commands = page.getByRole("listbox", { name: "Commands" });
+    await expect(commands).toContainText(/\/compact[\s\S]*\/skill:baking[\s\S]*Bread and cakes/, {
+      timeout: MINUTE,
+    });
+    await send(page, "/skill:baking a loaf");
+    await said(page, /\/skill:baking a loaf[\s\S]*pong/);
+    await send(page, "context_has Warm the oven first");
+    await said(page, "context has Warm");
+
+    await send(page, `${"many words ".repeat(400)}first of all`);
+    await said(page, /first of all[\s\S]*pong/);
+    await transcript(page).getByText("first of all").hover();
+    await button(page, "Edit this message").last().click();
+    await expect(messageBox(page)).toHaveValue(/first of all$/, { timeout: MINUTE });
+    await expect(transcript(page)).not.toContainText("first of all");
+    await send(page, "second thoughts");
+    await said(page, /second thoughts[\s\S]*pong/);
+
+    await button(page, /^Model: /).click();
+    await page
+      .getByRole("option", { name: /^other/ })
+      .first()
+      .click();
+    await button(page, /^Thinking: /).click();
+    await page
+      .getByRole("option", { name: "high" })
+      .or(page.getByRole("menuitemradio", { name: "high" }))
+      .first()
+      .click();
+    await expect(button(page, "Thinking: high")).toBeVisible({ timeout: MINUTE });
+    await send(page, "with more thought");
+    await said(page, /with more thought[\s\S]*pong/);
+
+    await panel(page, "Usage").click();
+    await expect(page.getByRole("group", { name: "The whole chat", exact: true })).toContainText(
+      /Replies\s*[4-9]/,
+      { timeout: MINUTE },
+    );
+    await page.reload();
+    await live(page);
+    await expect(button(page, "Thinking: high")).toBeVisible({ timeout: MINUTE });
+    await said(page, /second thoughts[\s\S]*with more thought[\s\S]*pong/);
+    await expect(transcript(page)).not.toContainText("first of all");
+  },
+);
+
+otherTest(
+  "a side question is answered beside the chat and not in it, with a follow-up, and is there again after a reload",
+  async ({ realApp, newChatOf }) => {
+    const page = await realApp.open({ path: "/" });
+    await show(page, realApp, await newChatOf("pi"));
+    await send(page, "hello");
+    await said(page, "pong");
+    await send(page, "/btw What is this about?");
+    const topic = beside(page).getByRole("region", { name: "Side question" });
+    const answers = topic.getByRole("article");
+    await expect(answers).toContainText(/What is this about\?[\s\S]*pong/, { timeout: MINUTE });
+    await button(page, "Follow up").click();
+    const field = beside(page).getByRole("textbox", { name: "Follow up:" });
+    await field.fill("Say more.");
+    await field.press("Enter");
+    await expect(answers.last()).toContainText(/Say more\.[\s\S]*pong/, { timeout: MINUTE });
+    await expect(transcript(page)).not.toContainText("What is this about?");
+    await panel(page, "Questions").click();
+    await expect(topic).toHaveCount(0);
+    await page.reload();
+    await live(page);
+    await panel(page, "Questions").click();
+    await expect(answers).toHaveCount(2, { timeout: MINUTE });
+  },
+);
+
+otherTest(
+  "a saved secret is used and never shown; an MCP server asks for its sign-in, then its tool answers",
+  async ({ realApp, newChatOf }) => {
+    const server = await startFakeOAuthMcp();
+    try {
+      // The made-up model's settings leave out what lies in the agent folder, the servers with it.
+      await enableNativeSkills(realApp.agentDir);
+      const mcpServers = { garden: { type: "http", url: server.url } };
+      writeFileSync(realApp.mcpConfigPath, JSON.stringify({ mcpServers }));
+      const page = await realApp.open({ path: "/" });
+      await show(page, realApp, await newChatOf("pi"));
+      await send(page, "system_has A project's direction");
+      await said(page, "system has it");
+
+      const secret = "sk-test-0123456789abcdef";
+      await button(page, "Add a secret").click();
+      const dialog = page.getByRole("dialog", { name: "Add a secret" });
+      await dialog.getByLabel("Name", { exact: true }).fill("API_KEY");
+      await dialog.getByLabel("Value", { exact: true }).fill(secret);
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toHaveCount(0);
+      const held = await messageBox(page).inputValue();
+      await send(page, call("bash", { command: `echo 'it is ${held}'; printf '${held}' | wc -c` }));
+      await said(page, /tool said: it is .*APIKEY\s*24/);
+      expect((await openCards(page)).at(-1)).toContain("24");
+      await expect(page.locator("body")).not.toContainText(secret);
+
+      const asks = page.getByText("The MCP server garden wants you to sign in");
+      await expect(asks).toBeVisible({ timeout: MINUTE });
+      await button(page, "Sign in").first().click();
+      await pasteAddress(page);
+      await expect(asks).toHaveCount(0, { timeout: MINUTE });
+      await send(page, call("tool_search", { query: "echo" }));
+      await said(page, "tool said: Loaded 1 tool");
+      await send(page, call("mcp__garden_echo", {}));
+      await said(page, "tool said: made-up answer");
+      await page.reload();
+      await live(page);
+      await expect(cards(page)).toHaveCount(3, { timeout: MINUTE });
+      expect((await openCards(page)).at(-1)).toBe("mcp__garden_echo made-up answer");
+      await expect(page.locator("body")).not.toContainText(secret);
+    } finally {
+      await server.close();
+    }
+  },
+);
+
+otherTest(
+  "a refused request says why in words, and what can be done",
+  async ({ realApp, newChatOf }) => {
+    const page = await realApp.open({ path: "/" });
+    await show(page, realApp, await newChatOf("pi"));
+    const alert = transcript(page).getByRole("alert").last();
+    await send(page, refused(400, { message: "It was wrong", type: "invalid_request_error" }));
+    await expect(alert).toContainText("400 It was wrong (invalid_request_error)", {
+      timeout: MINUTE,
+    });
+    await button(page, "Retry").click();
+    await expect(alert).toContainText("The request failed 2 times", { timeout: MINUTE });
+
+    await send(page, "retry_failure_probe");
+    await expect(transcript(page)).toContainText("Retrying, attempt 1 of 3", { timeout: MINUTE });
+    await expect(alert).toContainText("503 fake provider retry failure (server_error)", {
+      timeout: MINUTE,
+    });
+
+    await send(page, refused(404, { message: "No such model", code: "model_not_found" }));
+    await expect(alert).toContainText("Pick another model to go on.", { timeout: MINUTE });
+    await expect(alert.getByRole("button", { name: "Switch model" })).toBeVisible();
+
+    const long = "This model's maximum context length is 1000 tokens. However, you sent 5000.";
+    await send(page, refused(400, { message: long, code: "context_length_exceeded" }));
+    await expect(alert).toContainText("This chat is too long for Made up", { timeout: MINUTE });
+
+    const limit = { message: "You have hit your usage limit.", type: "usage_limit_reached" };
+    await send(page, refused(429, limit, { "retry-after": "7200" }));
+    await expect(alert).toContainText("The limit of your Made up account is used up.", {
+      timeout: MINUTE,
+    });
+    await expect(alert).toContainText(/Continues by itself at .*Continue now.*Don't continue/s, {
+      timeout: MINUTE,
+    });
+    await expect(alert).not.toContainText("retry-after");
+    await page.reload();
+    await live(page);
+    await expect(alert).toContainText("Continues by itself at", { timeout: MINUTE });
+  },
+);
+
+otherTest.describe("with a sign-in that ran out", () => {
+  otherTest.use({ pi: { signIn: true } });
+
+  otherTest(
+    "says that the account is signed out, and goes on once the person signed in from there",
+    async ({ realApp, newChatOf }) => {
+      const kept = join(realApp.agentDir, "../home/.pi/agent");
+      mkdirSync(kept, { recursive: true });
+      const spent = { type: "oauth", access: "old", refresh: "spent", expires: 1 };
+      writeFileSync(join(kept, "auth.json"), JSON.stringify({ fake: spent }));
+      const page = await realApp.open({ path: "/" });
+      await show(page, realApp, await newChatOf("pi"));
+      await send(page, "hello");
+      await said(page, "Made up account is signed out");
+      await transcript(page).getByRole("button", { name: "Sign in", exact: true }).click();
+      const box = page.getByRole("dialog").getByRole("textbox").last();
+      await box.fill("a-code", { timeout: MINUTE });
+      await box.press("Enter");
+      await said(page, "pong");
+      await expect(transcript(page).getByRole("button", { name: "Sign in" })).toHaveCount(0);
+    },
+  );
+});
