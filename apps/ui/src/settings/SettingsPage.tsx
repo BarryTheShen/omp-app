@@ -437,15 +437,15 @@ function SettingsSheet({
                 first={
                   tab.id === "providers" ? (
                     <>
-                      <SignIn controller={controller} />
+                      <SignIn client={client} controller={controller} />
                       <ProgramSignIns client={client} folder={folder} />
-                      <SearchKeys controller={controller} onClose={onClose} />
+                      <SearchKeys client={client} controller={controller} onClose={onClose} />
                       <SavedSecrets client={client} />
                     </>
                   ) : tab.id === "tools" ? (
                     <McpServers client={client} folder={folder} controller={controller} />
                   ) : tab.id === "model" ? (
-                    <ModelRoles controller={controller} onClose={onClose} />
+                    <ModelRoles client={client} controller={controller} onClose={onClose} />
                   ) : null
                 }
               />
