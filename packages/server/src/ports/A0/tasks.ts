@@ -9,6 +9,7 @@ import {
   TASK_TEXT_MAX,
   TASKS_KEPT,
   type TaskId,
+  type TaskListArgs,
   type TaskRef,
   TasksPort,
   type TaskTarget,
@@ -47,12 +48,12 @@ const GLOBAL_TIMER: ProcessTimer = {
 
 /**
  * What sending a task's message found (#14): sent, the chat not free yet (`shut`: it could not be opened, or its omp did not
- * start, which may pass), or gone with the reason.
+ * start, which may pass; `newer`: only a newer version of the app can run it, `NewerChat`), or gone with the reason.
  */
 export type TaskDelivery =
   | { readonly outcome: "sent"; readonly threadId: ThreadId }
   | { readonly outcome: "busy" | "paused" | "held" }
-  | { readonly outcome: "shut" | "gone"; readonly problem: string };
+  | { readonly outcome: "shut" | "newer" | "gone"; readonly problem: string };
 
 export interface TaskQueueDeps {
   readonly now: () => number;
@@ -113,6 +114,8 @@ export class TaskQueue {
   readonly #inFlight = new Map<string, number>();
   /** Chats that could not be opened: how often in a row, and when to try again. */
   readonly #shut = new Map<string, { readonly tries: number; readonly next: number }>();
+  /** Chats that only a newer version of the app can run, and the words for it: this server does not try them again. */
+  readonly #newer = new Map<string, string>();
   /** Tasks whose chat could not be opened, and since when. */
   readonly #shutSince = new Map<TaskId, number>();
   readonly #extras = new Map<TaskId, NoticeExtras>();
@@ -147,13 +150,11 @@ export class TaskQueue {
     const done = this.#tasks
       .filter((task) => task.state !== "waiting")
       .sort((a, b) => (b.sentAt ?? b.createdAt) - (a.sentAt ?? a.createdAt));
-    return [...this.#waiting(), ...done]
-      .slice(0, TASKS_KEPT)
-      .map((task) =>
-        task.text.length <= TASK_TEXT_MAX
-          ? task
-          : { ...task, text: task.text.slice(0, TASK_TEXT_MAX) },
-      );
+    return [...this.#waiting(), ...done].slice(0, TASKS_KEPT).map((task) => ({
+      ...task,
+      text: task.text.slice(0, TASK_TEXT_MAX),
+      problem: this.#newer.get(lineOf(task)) ?? task.problem,
+    }));
   }
 
   async add(args: AddTaskArgs, extras?: NoticeExtras): Promise<TaskRef> {
@@ -382,6 +383,7 @@ export class TaskQueue {
         looked.add(line);
       }
       if (!this.#due(task, now) || (this.#shut.get(line)?.next ?? 0) > now) continue;
+      if (this.#newer.has(line)) continue;
       const images = this.#extras.get(id)?.images ?? [];
       const going = this.#deps
         .deliver(
@@ -432,6 +434,11 @@ export class TaskQueue {
       }
     } else {
       this.#shut.delete(line);
+      if (delivery.outcome === "newer") {
+        this.#newer.set(line, delivery.problem);
+        this.#deps.logger?.warn("tasks.chat_newer", { task: task.id, problem: delivery.problem });
+        this.#deps.changed();
+      }
       if (delivery.outcome !== "sent" && delivery.outcome !== "gone") return;
     }
     const extras = this.#extras.get(task.id);
@@ -527,7 +534,11 @@ export function createTasksRuntime(context: {
 }): { readonly registration: PortRegistration } {
   const { queue } = context;
   const handlers = {
-    list: () => ({ tasks: [...queue.list()] }),
+    list: (args: unknown) => {
+      const { harnesses } = args as TaskListArgs;
+      const tasks = queue.list();
+      return { tasks: harnesses === true ? [...tasks] : tasks.map(withoutHarness) };
+    },
     add: (args: unknown) => queue.add(args as AddTaskArgs),
     update: async (args: unknown) => {
       await queue.update(args as UpdateTaskArgs);
@@ -547,6 +558,13 @@ export function createTasksRuntime(context: {
     },
   };
   return { registration: { port: TasksPort, context, handlers } };
+}
+
+/** A task as an app takes it that knows of no harness: its new chat is one like all others there. */
+function withoutHarness(task: QueuedTask): QueuedTask {
+  if (task.target.kind === "chat") return task;
+  const { harness: _, ...target } = task.target;
+  return { ...task, target };
 }
 
 /** The stream the tasks' `changed` events go out on. */

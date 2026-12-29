@@ -106,7 +106,7 @@ export interface A0PortContext {
   readonly health: AppHealth;
   /** The watched files, when the server watches them: their failures show in the health the page reads. */
   readonly fileWatch?: FileWatchRegistry;
-  /** Required catalog seam: A1 finds the file and folder of a chat by its id. */
+  /** Required catalog seam: A1 finds the file and folder of a chat by its id. A `NewerChat` is thrown, not undefined. */
   readonly resolveThread: (
     threadId: ThreadId,
     signal: AbortSignalLike,
