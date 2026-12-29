@@ -27,7 +27,7 @@ import { PI_METHODS } from "../../src/harness/pi/about";
 import { piHarness } from "../../src/harness/pi/harness";
 import { runMaintenance } from "../../src/launcher/maintenance-cli";
 import { scout } from "../e2e/agents-rig";
-import { crash, type RunningServer, setup, until } from "../e2e/whole-server";
+import { crash, type RunningServer, setup, signal, until } from "../e2e/whole-server";
 import { appOn, computer, endAll, TEST_MS } from "./app";
 import { webServer } from "./mcp-web";
 import { isSummary } from "./model";
@@ -193,6 +193,44 @@ test(
       "user and again",
       "assistant re: user and again",
       "user once more",
+    ]);
+  },
+  TEST_MS,
+);
+
+test(
+  "while its program stands still as the server starts anew, the chat gets no second one, and opens once it goes on",
+  async () => {
+    const pc = await computer(({ lines }) => ({ text: `re: ${lines.at(-1)}` }));
+    const first = await pc.start();
+    const before = appOn(first, pc.folder);
+    const { threadId } = await before.openNew();
+    await before.say(threadId, "hello");
+    await signal(pc.folder, "SIGSTOP");
+    await pc.stop(first);
+    const app = appOn(await pc.start(), pc.folder);
+    const refused = await app.open({ threadId }).then(
+      () => undefined,
+      (error: AppFailure) => error,
+    );
+    expect(refused?.appError).toMatchObject({
+      code: "conflict",
+      conflictReason: "held_elsewhere",
+      message: expect.stringContaining("does not answer yet"),
+    });
+    await signal(pc.folder, "SIGCONT");
+    const opens = () =>
+      app.open({ threadId }).then(
+        () => true,
+        () => false,
+      );
+    await until(opens, 20_000);
+    await app.say(threadId, "and now");
+    expect(pc.model.asked.at(-1)?.lines).toEqual([
+      "system",
+      "user hello",
+      "assistant re: user hello",
+      "user and now",
     ]);
   },
   TEST_MS,

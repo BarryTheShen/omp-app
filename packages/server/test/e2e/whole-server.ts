@@ -20,23 +20,22 @@ const roots: string[] = [];
 const servers: CompositionServer[] = [];
 const providers: Bun.Subprocess[] = [];
 
-/** Ends what the tests of this file started, the chats that would wait for their next server too: call it after each. */
+/** Ends what the tests of this file started: call it after each. */
 export async function endServers(): Promise<void> {
   for (const server of servers.splice(0)) await server.stop().catch(() => undefined);
-  for (const root of roots) await crash(root);
+  // A chat's program outlives its server on purpose, one with a goal for good, and so does the helper process omp starts.
+  for (const root of roots) await signalThose((at) => at.startsWith(`${root}/`), "SIGKILL");
   for (const provider of providers.splice(0)) {
     provider.kill();
     await provider.exited;
   }
-  // A chat's omp outlives its server on purpose, one with a goal for good, and so does the helper process omp starts.
-  for (const root of roots) await endThose((at) => at.startsWith(`${root}/`), "SIGKILL");
   await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 }
 
-/** Ends the processes that `are` says it of, by the folder each runs in and its command line. */
-async function endThose(
+/** Gives a signal to the processes that `are` says it of, by the folder each runs in and its command line. */
+async function signalThose(
   are: (at: string, line: string) => boolean,
-  signal: "SIGKILL" | "SIGTERM",
+  which: NodeJS.Signals,
 ): Promise<void> {
   for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
     const [at, line] = await Promise.all([
@@ -47,7 +46,7 @@ async function endThose(
     ]);
     if (!are(at, line)) continue;
     try {
-      process.kill(Number(pid), signal);
+      process.kill(Number(pid), which);
     } catch {
       // It ended by itself meanwhile.
     }
@@ -86,10 +85,14 @@ export async function until(check: () => boolean | Promise<boolean>, ms: number)
 }
 
 /** Ends the program of each chat in this folder or below it, as a crash or a restart of the computer does. */
-export const crash = (folder: string, signal: "SIGKILL" | "SIGTERM" = "SIGKILL"): Promise<void> =>
-  endThose(
+export const crash = (folder: string, which: "SIGKILL" | "SIGTERM" = "SIGKILL"): Promise<void> =>
+  signal(folder, which);
+
+/** Gives a signal to the program of each chat in this folder or below it. */
+export const signal = (folder: string, which: NodeJS.Signals): Promise<void> =>
+  signalThose(
     (at, line) => `${at}/`.startsWith(`${folder}/`) && line.includes("app-host-socket"),
-    signal,
+    which,
   );
 
 export type RunningServer = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>["start"]>>;
