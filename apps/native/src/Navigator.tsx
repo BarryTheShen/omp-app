@@ -741,18 +741,7 @@ export function Navigator({
           threadId: null,
         },
       });
-  }, [
-    current,
-    loaded,
-    rows,
-    folder,
-    saved,
-    running,
-    runningWaited,
-    unlisted,
-    list,
-    openChatHere,
-  ]);
+  }, [current, loaded, rows, folder, saved, running, runningWaited, unlisted, list, openChatHere]);
 
   // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one), or its window closes when
   // others are open. Only a chat seen on the list counts: a new chat has no row until its first reply, and the list holds

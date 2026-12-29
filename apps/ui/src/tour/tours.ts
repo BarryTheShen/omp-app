@@ -5539,14 +5539,14 @@ const IPHONE_FILES_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2027-01-02-iphone-files",
-    when: "2026-12-28T16:53:00Z",
+    when: "2026-12-29T17:10:00Z",
     summary:
       "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too, and photos as an iPhone takes them (HEIC) show.",
     tours: [IPHONE_FILES_TOUR],
   },
   {
     id: "2027-01-02-helpers-in-the-list",
-    when: "2026-12-28T16:52:00Z",
+    when: "2026-12-29T17:09:00Z",
     summary:
       "A chat's helpers (its subagents) stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. Open one like a chat: read along, write to it, stop it, or wake a finished one with a message. And a chat is named after what it is about, and keeps its name while the work in it changes.",
     tours: [HELPERS_TOUR],
