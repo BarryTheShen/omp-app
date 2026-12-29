@@ -4412,7 +4412,9 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
       const file = Bun.file(usageResumeFile);
       return (await file.exists()) ? (await file.json()).paused : undefined;
     };
-    for (const end = Date.now() + 5_000; Date.now() < end && (await kept())?.length !== 0; ) {
+    // Written three times: before the pause, with it, and once it is known for the rule's own.
+    for (let still = 0, end = Date.now() + 5_000; still < 20 && Date.now() < end; ) {
+      still = (await kept())?.length === 0 ? still + 1 : 0;
       await Bun.sleep(1);
     }
     expect(await kept()).toEqual([]);
