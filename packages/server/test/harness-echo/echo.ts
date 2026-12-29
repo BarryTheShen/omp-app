@@ -13,6 +13,7 @@
  * - `earlier` is answered with what was said to it before, as its model would be given it again; `recalled` with what the
  *   app recalled from other chats and gave with a message, as it stands in the chat's file.
  * - `run <command>` runs it by a call of the tool `bash` and is answered with what it printed.
+ * - `about <subject>`, said first, gives the chat that name; `about nothing` has the asking for a name fail.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  */
 import { resolve } from "node:path";
@@ -63,6 +64,11 @@ export function echoChat(chat: OpenChat): HarnessedChat {
   return {
     state: () => ({ model: model() }),
     answer: (run) => new Answer(run, model(), { ...chat, file: file() }).give(),
+    aside: async ({ text }) => {
+      const [, subject = "none"] = /about (.+)/.exec(text) ?? [];
+      if (subject === "nothing") throw new Error("nothing comes to mind");
+      return `<title>${subject}</title>`;
+    },
     methods: {
       set_model: async ({ provider, modelId }) => {
         const chosen = MODELS.find((each) => each.provider === provider && each.id === modelId);

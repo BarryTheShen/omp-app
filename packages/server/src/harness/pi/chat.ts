@@ -281,6 +281,34 @@ class PiChat implements HarnessedChat {
     "cancel_sign_in",
   ];
 
+  readonly aside = async (
+    { instructions, text }: Parameters<HarnessedChat["aside"]>[0],
+    signal: AbortSignal,
+  ): Promise<string> => {
+    const own = modelOf(this.#session);
+    if (own === undefined) throw new Error(NO_MODEL_HINT);
+    const costOf = ({ cost }: typeof own): number => cost.input + cost.output;
+    // One without a price says nothing of what it costs: where none has one, the chat's own it is.
+    const priced = (await this.#models.getAvailable(own.provider)).filter(
+      (model) => costOf(model) > 0,
+    );
+    const cheapest = priced.reduce(
+      (best, model) => (costOf(model) < costOf(best) ? model : best),
+      priced[0] ?? own,
+    );
+    const { content, stopReason, errorMessage } = await this.#models.completeSimple(
+      cheapest,
+      {
+        systemPrompt: instructions,
+        messages: [{ role: "user", content: text, timestamp: Date.now() }],
+      },
+      { signal, maxTokens: 1_024 },
+    );
+    if (stopReason === "error" || stopReason === "aborted")
+      throw new Error(errorMessage ?? "The model did not answer.");
+    return content.map((part) => (part.type === "text" ? part.text : "")).join("");
+  };
+
   readonly close = async (): Promise<void> => {
     await this.#end();
     // A token that is being renewed is saved first: the old one is spent.

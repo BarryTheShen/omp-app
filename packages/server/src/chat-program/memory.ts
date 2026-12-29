@@ -12,13 +12,13 @@
  */
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contracts";
-import type { AssistantMessage, ChatMessage, UserMessage } from "@omp-app/contracts/chat";
+import type { ChatMessage } from "@omp-app/contracts/chat";
 import type { QueuedMessage } from "@omp-app/contracts/chat-host";
 import type { AppTool, AppToolResult } from "./app-tool";
 import type { ChatFile } from "./chat-file";
 import { repositoryOf } from "./instructions";
 import { type PersonsFolders, readSettings, settingOf } from "./persons-settings";
+import { personsWords, textOf } from "./persons-words";
 
 /** The kind of the entry that keeps in a chat's file what was recalled for its first message. */
 export const RECALLED = "memory";
@@ -253,7 +253,7 @@ export function openMemory(
 
 /** What the person first said in this chat, without what the app adds to it; null once they said something before. */
 function firstWords(file: ChatFile, said: readonly QueuedMessage[]): string | null {
-  const words = said.filter(({ text }) => splitAppNotice(text) === null).map(({ text }) => text);
+  const words = said.flatMap(({ text }) => personsWords(text) ?? []);
   if (words.length === 0) return null;
   let typed = 0;
   for (const entry of file.entries) {
@@ -261,12 +261,11 @@ function firstWords(file: ChatFile, said: readonly QueuedMessage[]): string | nu
     if (entry.type === "compaction") return null;
     // Another try at the first message, which had it already.
     if (entry.type === "custom_message" && entry.customType === RECALLED) return null;
-    if (entry.type === "message" && entry.message.role === "user" && isTyped(entry.message))
-      typed += 1;
+    if (entry.type !== "message" || entry.message.role !== "user") continue;
+    if (personsWords(textOf(entry.message)) !== null) typed += 1;
     if (typed > words.length) return null;
   }
-  const query = words.map((text) => splitAttached(splitHostContext(text).text).text).join("\n\n");
-  return query.trim() || null;
+  return words.join("\n\n").trim() || null;
 }
 
 /**
@@ -299,13 +298,6 @@ const saidIn = (file: ChatFile): Said[] =>
     const text = textOf(message);
     return /[\p{L}\p{N}]/u.test(text) ? [{ role: message.role, text, at: timestamp }] : [];
   });
-
-const textOf = ({ content }: UserMessage | AssistantMessage): string =>
-  typeof content === "string"
-    ? content
-    : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-
-const isTyped = (message: UserMessage): boolean => splitAppNotice(textOf(message)) === null;
 
 /** The last turns of a chat in the form omp stores them; null for none. */
 function transcript(file: ChatFile, turns: number): string | null {

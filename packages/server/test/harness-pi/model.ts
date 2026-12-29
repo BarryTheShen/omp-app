@@ -61,8 +61,13 @@ function linesOf({ messages }: Asked["body"]): string[] {
 
 const PAGE = `<html><head><title>Trees</title></head><body><article><h1>Trees</h1>${"<p>A tree has leaves, and in autumn it loses them all again.</p>".repeat(20)}</article></body></html>`;
 
-export function startModel(answer: (asked: Asked, nth: number) => Reply | Promise<Reply>) {
+/** `name`: the name it finds for each chat, whose requests are kept apart (`named`). */
+export function startModel(
+  answer: (asked: Asked, nth: number) => Reply | Promise<Reply>,
+  name = "none",
+) {
   const asked: Asked[] = [];
+  const named: Asked[] = [];
   let answers = answer;
   const server = Bun.serve({
     port: 0,
@@ -78,8 +83,9 @@ export function startModel(answer: (asked: Asked, nth: number) => Reply | Promis
         body,
         lines: linesOf(body),
       };
-      asked.push(one);
-      const reply = await answers(one, asked.length);
+      const names = JSON.stringify(body.messages[0]).includes("You name the chats");
+      (names ? named : asked).push(one);
+      const reply = names ? { text: `<title>${name}</title>` } : await answers(one, asked.length);
       if (reply.status !== undefined)
         return Response.json({ error: { message: reply.text ?? "no" } }, { status: reply.status });
       return new Response(stream(reply), { headers: { "content-type": "text/event-stream" } });
@@ -88,6 +94,7 @@ export function startModel(answer: (asked: Asked, nth: number) => Reply | Promis
   return {
     url: `http://127.0.0.1:${server.port}/v1`,
     asked,
+    named,
     /** Answers otherwise from now on. */
     says: (next: typeof answer): void => {
       answers = next;

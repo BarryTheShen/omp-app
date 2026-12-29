@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_NAME_PROMPT, chatNamePrompt, LastingName, STAYS_AFTER_MS } from "./title";
+import { CHAT_NAME_PROMPT } from "../chat-program/chat-name";
+import { chatNamePrompt, LastingName, STAYS_AFTER_MS } from "./title";
 
 const BEGUN = Date.UTC(2026, 11, 1);
 /** A model whose side turns read the chat from its cache, as the chats' own do. */

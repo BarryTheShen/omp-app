@@ -13,6 +13,7 @@ void runProgram({ harness: "shell", version: "1", features: ["typed"] }, () => {
   return {
     state: () => ({}),
     answer: async () => undefined,
+    aside: async () => "",
     methods: {
       bash: () =>
         new Promise((ended) => {
