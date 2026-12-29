@@ -416,7 +416,12 @@ class PiChat implements HarnessedChat {
     const refusal = await this.#refusal();
     if (refusal !== undefined) throw new Error(refusal);
     askedBeside.add(question.signal);
-    return answerBeside(this.#session, question);
+    try {
+      return await answerBeside(this.#session, question);
+    } finally {
+      // What it used.
+      this.#journal.keep();
+    }
   };
 
   readonly sumUpUnasked = (): Promise<void> =>
