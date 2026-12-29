@@ -146,7 +146,12 @@ export class ChatFrame {
     return this.#track(this.#gate.enqueue(work));
   }
 
-  /** Whether something that may take long is still being answered: a command, a summary, a sign-in. */
+  /** Work that goes on beside the requests: the chat is not handed back before it is over, nor does it end. */
+  during<T>(work: Promise<T>): Promise<T> {
+    return this.#track(work);
+  }
+
+  /** Whether something that may take long is still being answered: a command, a summary, a sign-in, a side question. */
   get answering(): boolean {
     return this.#running.size > 0;
   }
