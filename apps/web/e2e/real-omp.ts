@@ -394,14 +394,24 @@ async function startProvider(
   return { process: child, origin: `http://127.0.0.1:${ready.slice("READY ".length)}` };
 }
 
-/** What pi's program is told of its model and its plugins, which are those a build has (`src/harness/pi/main.ts`). */
-const toldPi = (pi: Pi, modelAt = "") => ({
-  url: `${modelAt}/v1`,
-  window: 100_000,
-  settings: {},
-  plugins: ["web", "background", "todo", "helpers"],
-  searchAt: modelAt,
-  ...(pi === true ? {} : pi),
+/**
+ * What pi's program is told of its model and its plugins, which are those a build has (`src/harness/pi/main.ts`). It has
+ * none of the server's keys, by which it would take a real provider's model.
+ */
+const piEnv = (pi: Pi, modelAt = "", env: Readonly<Record<string, string>>) => ({
+  ...Object.fromEntries(
+    Object.keys(env)
+      .filter((name) => /_(?:KEY|TOKEN)$/.test(name))
+      .map((name) => [name, ""]),
+  ),
+  TRY_PI: JSON.stringify({
+    url: `${modelAt}/v1`,
+    window: 100_000,
+    settings: {},
+    plugins: ["web", "background", "todo", "helpers"],
+    searchAt: modelAt,
+    ...(pi === true ? {} : pi),
+  }),
 });
 
 async function startServer(
@@ -436,7 +446,7 @@ async function startServer(
     ...(options.pi === false
       ? []
       : [
-          `piHarness({ ...at, command: [process.execPath, ${JSON.stringify(PI_PROGRAM)}], env: ${JSON.stringify({ TRY_PI: JSON.stringify(toldPi(options.pi, options.modelAt)) })} })`,
+          `piHarness({ ...at, command: [process.execPath, ${JSON.stringify(PI_PROGRAM)}], env: ${JSON.stringify(piEnv(options.pi, options.modelAt, env))} })`,
         ]),
   ];
   await writeFile(
