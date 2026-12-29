@@ -535,6 +535,7 @@ export const Pages = memo(function Pages({
         {({ navigation }) => (
           <Page>
             <RolesScreen
+              client={client}
               onRole={(roleId, title) => navigation.push("SettingsRole", { roleId, title })}
             />
           </Page>
@@ -552,7 +553,7 @@ export const Pages = memo(function Pages({
       >
         {({ route }) => (
           <Page>
-            <RoleScreen roleId={route.params.roleId} />
+            <RoleScreen client={client} roleId={route.params.roleId} />
           </Page>
         )}
       </Stack.Screen>
