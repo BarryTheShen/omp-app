@@ -40,6 +40,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { firstPromptOf } from "../chat/firstPrompts";
 import { useSavedTitle } from "../chat/savedTitles";
+import { GoOnItems } from "../goOn/GoOnDialog";
+import { goOn } from "../goOn/goOn";
 import {
   allowToAll,
   hasPersistentChats,
@@ -146,6 +148,10 @@ export function TitleMenu({
                 {PERSISTENT.mayToAll}
               </DropdownMenuCheckboxItem>
             )}
+            <GoOnItems
+              programs={goOn(client).programs(saved.id)}
+              onPick={(to) => goOn(client).ask(saved.id, title, to)}
+            />
             <DropdownMenuItem onClick={() => setRenaming(true)}>
               <PencilLine />
               Rename…

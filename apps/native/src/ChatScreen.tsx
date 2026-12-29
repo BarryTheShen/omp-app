@@ -1541,7 +1541,7 @@ export const ChatScreen = memo(function ChatScreen({
             nothingNew={snapshot.landed === 0 && !snapshot.working && snapshot.stream === null}
             older={olderLoad === "loading"}
           />
-          <ThreadLinks onOpenThread={openLinkedThread}>
+          <ThreadLinks onOpenThread={openLinkedThread} onOpenChat={host.openChat}>
             <KnownThreadsContext.Provider value={knownThreads}>
               <EditContext.Provider value={canEdit ? edit : null}>
                 <FailureContext.Provider value={failureActions}>
