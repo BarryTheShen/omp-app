@@ -22,10 +22,10 @@ export interface FailureActions {
   readonly dontContinue: () => Promise<void>;
   readonly switchModel: () => void;
   /**
-   * Signs in again to a provider the chat says is signed out, by its name; answers whether it is signed in now. Absent in
-   * a chat whose program signs in to none.
+   * Signs in again to a provider, or an MCP server (`mcp`), the chat says is signed out, by its name; answers whether it
+   * is signed in now. Absent in a chat whose program signs in to none.
    */
-  readonly signIn?: (name: string) => Promise<boolean>;
+  readonly signIn?: (name: string, mcp?: boolean) => Promise<boolean>;
   /** Whether a sign-in the chat says is missing still is. */
   readonly isSignInMissing: (what: SignedOut) => Promise<boolean>;
 }
@@ -94,7 +94,7 @@ export function SignedOutStrip({
   const signIn = (): void => {
     setSigningIn(true);
     setProblem(null);
-    signsIn(what.name)
+    signsIn(what.name, what.mcp)
       .then((signedIn) => (signedIn && failed ? retry() : undefined))
       .catch((failure: unknown) => setProblem(`Not signed in: ${say(failure)}`))
       .finally(() => setSigningIn(false));
@@ -137,7 +137,9 @@ export function SignedOutStrip({
         {failed && !back ? (
           <Button icon="arrow.counterclockwise" label="Retry" onPress={() => void retry()} />
         ) : null}
-        <Button icon="arrow.triangle.swap" label="Switch model" onPress={actions.switchModel} />
+        {what.mcp ? null : (
+          <Button icon="arrow.triangle.swap" label="Switch model" onPress={actions.switchModel} />
+        )}
       </View>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </View>
