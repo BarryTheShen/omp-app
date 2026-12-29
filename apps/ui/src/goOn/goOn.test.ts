@@ -126,7 +126,7 @@ test("where it cannot come back over another sheet, a failure after it was hidde
   const begin = () =>
     at.on.begin(
       () => undefined,
-      (why) => told.push(why),
+      (why) => told.push(why) > 0,
     );
   at.on.ask(chat("roof"), "The roof", PI);
   await soon();
