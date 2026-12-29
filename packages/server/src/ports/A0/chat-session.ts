@@ -211,6 +211,8 @@ interface ChatEntry {
   takingUp?: boolean;
   /** A reply is under way (from omp's `agent_start` until it settles). */
   working?: boolean;
+  /** Stop was asked of that reply, which has not come to rest yet: nothing goes on with it by itself. */
+  stopping?: boolean;
   /** The process ended by itself in the middle of a reply, for this reason: the next one is told (`#takeUp`). */
   cutOff?: string;
   /** omp's goal mode is on; `goalCut`: it was, as such a process ended. omp pauses the goal in the next one. */
@@ -1781,6 +1783,10 @@ export class ChatSessionPortRuntime {
       entry.promptPending = true;
       this.#context.processRegistry.setBusy(threadId, true);
     }
+    if (method === "abort" || method === "abort_and_restore_queue") {
+      entry.stopping = entry.working;
+      this.#keepWaiting(entry);
+    }
     const preparing = { message: params.value as PromptParams, took: false };
     // A slash command is no message: it is not run a second time.
     if (markedFromPrompt && !preparing.message.text.startsWith("/")) entry.preparing = preparing;
@@ -2545,7 +2551,7 @@ export class ChatSessionPortRuntime {
     if (this.#context.processRegistry.isStopping(entry.bootstrap.threadId)) return;
     let payload = received;
     if (payload.kind === "process" && payload.status === "exited" && entry.rekeyed) {
-      if (entry.working === true) {
+      if (entry.working === true && entry.stopping !== true) {
         entry.cutOff = payload.error?.message ?? "it ended";
         entry.goalCut = entry.goalOn;
       }
@@ -2579,6 +2585,7 @@ export class ChatSessionPortRuntime {
       } else if (event.type === "goal_updated") entry.goalOn = event.state?.enabled === true;
       else if (event.type === "agent_start") {
         entry.working = true;
+        entry.stopping = false;
         entry.preparing = undefined;
         this.#keepWaiting(entry);
         // For a turn omp began by itself, as after a job's end: there was no message for them to stand before.
@@ -3083,7 +3090,7 @@ export class ChatSessionPortRuntime {
     const queue = this.#queueOf(entry);
     const underWay =
       !stopped &&
-      (entry.working === true || entry.cutOff !== undefined) &&
+      ((entry.working === true && entry.stopping !== true) || entry.cutOff !== undefined) &&
       typeof pausedAt !== "number";
     if (!underWay && (queue?.steering.length ?? 0) + (queue?.followUp.length ?? 0) === 0)
       return null;
