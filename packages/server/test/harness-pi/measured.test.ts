@@ -89,9 +89,12 @@ test("a long chat that was summed up again and again goes on", async () => {
   const file = Bun.file(long).writer();
   file.write(`${title}\n${head}\n`);
   let nth = 0;
+  let before: string | null = null;
   const put = (line: string, text = ""): void => {
-    const { id } = JSON.parse(line) as { id: string };
-    file.write(`${line.replaceAll(id, `old-${nth++}`).replace(/the first|seen/, text)}\n`);
+    const id = `old-${nth++}`;
+    const entry = { ...JSON.parse(line.replace(/the first|seen/, text)), id, parentId: before };
+    file.write(`${JSON.stringify(entry)}\n`);
+    before = id;
   };
   for (let pair = 1; pair <= PAIRS; pair++) {
     for (const line of [first, second])
@@ -101,7 +104,8 @@ test("a long chat that was summed up again and again goes on", async () => {
       await file.flush();
     }
   }
-  file.write(`${entries.join("\n")}\n`);
+  // It goes on from the last of them.
+  file.write(`${entries.join("\n").replace('"parentId":null', `"parentId":"${before}"`)}\n`);
   await file.end();
   console.log("the file:", Math.round(Bun.file(long).size / 1e6), "MB");
   const from = performance.now();
