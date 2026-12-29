@@ -137,6 +137,11 @@ export class ChatFrame {
     return this.#track(this.#gate.enqueue(work));
   }
 
+  /** Whether something that may take long is still being answered: a command, a summary, a sign-in. */
+  get answering(): boolean {
+    return this.#running.size > 0;
+  }
+
   /** Whether a message read as `sequence` still counts: no abort and no other session since, and the chat goes on. */
   isCurrent(sequence: number): boolean {
     return !this.#stopped && this.#gate.isCurrent(sequence);

@@ -92,11 +92,19 @@ export interface PiSession {
   readonly missing: readonly { readonly path: string; readonly error: string }[];
 }
 
-/** pi's session for the chat with this file, or with what came `before` one of its entries; `ours` is what the chat's program does in it. */
+/** What the app brings to a chat's session. */
+interface OfTheApp {
+  /** What the chat's program does in it. */
+  readonly ours: InlineExtension;
+  /** What the app tells every chat. */
+  readonly notes: string;
+}
+
+/** pi's session for the chat with this file, or with what came `before` one of its entries. */
 export async function openSession(
   file: ChatFile,
   models: ModelRuntime,
-  ours: InlineExtension,
+  { ours, notes }: OfTheApp,
   { plugins = [], servers, settings }: PiOptions,
   before?: string,
 ): Promise<PiSession> {
@@ -116,7 +124,7 @@ export async function openSession(
     noThemes: true,
     noContextFiles: true,
     systemPrompt: INSTRUCTIONS,
-    appendSystemPrompt: [],
+    appendSystemPrompt: [notes],
     extensionFactories: [
       ours,
       ...(await Promise.all(plugins.map(plugin))),

@@ -5,4 +5,4 @@ import { PI } from "./about";
 import { piChat } from "./chat";
 import { counting } from "./entries";
 
-void runProgram(PI, piChat(), counting);
+void runProgram(PI, piChat(), { counting });
