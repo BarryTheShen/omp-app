@@ -25,6 +25,8 @@ export const GO_ON = {
   long: "This can take a few minutes. Hidden, it goes on, and the new chat stands in the list.",
   stop: "Stop",
   hide: "Hide",
+  /** Of the chat `title`, said by itself. */
+  failed: (title: string, why: string) => `“${title}”: ${why}`,
 } as const;
 
 const jobsIn = count("1 background job", "# background jobs");
@@ -119,10 +121,13 @@ export class GoOn {
   }
 
   /**
-   * Begins the new chat; `open` shows it, unless this was hidden meanwhile. `later` says why it failed after it was
-   * hidden, where it cannot come back over what is on the screen by then.
+   * Begins the new chat; `open` shows it, unless this was hidden meanwhile. When it fails after that, `later` may say
+   * why in a way of its own, where it cannot come back over what is on the screen by then; false: it comes back.
    */
-  async begin(open: (chat: ThreadId) => void, later?: (problem: string) => void): Promise<void> {
+  async begin(
+    open: (chat: ThreadId) => void,
+    later: (problem: string) => boolean = () => false,
+  ): Promise<void> {
     const asked = this.#now;
     if (asked === null || asked.press !== null) return;
     const press = newSendId();
@@ -140,8 +145,8 @@ export class GoOn {
       open(next);
     } catch (failure) {
       if (this.#stopped.delete(press)) return;
-      if (later !== undefined && this.#now !== writing) later(said(failure));
-      else this.#show({ ...asked, problem: said(failure) });
+      if (this.#now !== writing && later(said(failure))) return;
+      this.#show({ ...asked, problem: said(failure) });
     }
   }
 
