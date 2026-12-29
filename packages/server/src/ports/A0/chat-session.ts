@@ -3524,10 +3524,15 @@ export class ChatSessionPortRuntime {
     }
   }
 
-  /** Forgets an entry whose open failed, and lets go of the process it acquired. */
+  /**
+   * Forgets an entry whose open failed, and lets go of the process for every view of it: of the opens that joined this one
+   * too. One left behind would keep the ended process, and the chat could not be opened again while this server runs.
+   */
   #dropEntry(entry: ChatEntry): void {
     this.#forget(entry);
-    this.#context.processRegistry.release(entry.bootstrap.threadId);
+    for (const views of entry.viewers.values())
+      for (let view = 0; view < views; view += 1)
+        this.#context.processRegistry.release(entry.bootstrap.threadId);
   }
 
   #addViewer(entry: ChatEntry, connectionId: string): void {

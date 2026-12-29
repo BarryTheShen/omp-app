@@ -805,6 +805,22 @@ describe("the chat session runtime: opening a chat", () => {
     expect(created).toHaveLength(1);
   });
 
+  test("a chat whose program ended as two devices opened it is opened again with a new program", async () => {
+    const created: FakeChatHost[] = [];
+    const handlers = handlersFor(context(created, undefined, { holdHello: true }));
+    const open = (device: string) =>
+      Promise.resolve(getHandler(handlers, "open")({ threadId: authorityThread }, call(device)));
+    const first = open("phone").catch((error: unknown) => error);
+    await until(() => created.length === 1);
+    await open("desktop");
+    created[0]?.crash();
+    expect(await first).toBeInstanceOf(AppFailure);
+    const again = open("desktop");
+    await until(() => created.length === 2);
+    created[1]?.sendHello();
+    expect(await again).toMatchObject({ threadId: authorityThread });
+  });
+
   test("a chat is busy from agent_start until the host reports it settled, and a yielded run does not end it", async () => {
     const created: FakeChatHost[] = [];
     const runtimeContext = context(created);
