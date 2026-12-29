@@ -5581,7 +5581,7 @@ const CHATS_ON_PI_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2027-01-10-chats-on-pi",
-    when: "2026-12-28T16:54:00Z",
+    when: "2026-12-29T17:11:00Z",
     summary:
       "A chat can run on pi, a second agent program that comes with the app, beside your chats on omp: choose it at Runs on, above the message box of a new chat. It knows your instructions, skills, memory, secrets and MCP servers, and has sign-ins of its own, in the settings under Providers. Go on in pi, in a chat's menu, begins one that takes up what that chat was about.",
     tours: [CHATS_ON_PI_TOUR],
