@@ -5,7 +5,15 @@ appId: app.ompapp.native
     visible: "A device wants to pair"
     timeout: 20000
 - assertVisible: "${DIGITS}"
-- tapOn: "Allow"
+# The simulator now and then loses the lift of a finger in the first seconds after Maestro's driver starts ("unknown
+# digitizer" in its log), and this press is the first: made again while the card is still there.
+- repeat:
+    times: 3
+    while:
+      visible: "A device wants to pair"
+    commands:
+      - tapOn: "Allow"
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     notVisible: "A device wants to pair"
     timeout: 20000
