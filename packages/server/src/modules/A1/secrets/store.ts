@@ -13,10 +13,11 @@ import {
   type SecretsList,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
+import type { SavedSecrets } from "@omp-app/contracts/chat-host";
 import { YAML } from "bun";
 import {
-  getSecretPlaceholderKey,
   loadSecrets,
+  placeholderKeyOf,
   SecretObfuscator,
   sanitizeSecretFriendlyName,
 } from "../../../omp-host/secrets";
@@ -37,7 +38,7 @@ export interface SecretStoreOptions {
   /** omp's agent folder: the file is its `secrets.yml`, the one every chat's omp reads. */
   readonly agentDir: string;
   readonly hideSecrets: HideSecretsSetting;
-  /** The key omp mints placeholders with; omp's own per-install key unless a test gives one. */
+  /** The key omp mints placeholders with; omp's own for the agent folder unless a test gives one. */
   readonly placeholderKey?: () => Promise<string>;
   readonly watchRegistry?: FileWatchRegistry;
   readonly onError?: (error: unknown) => void;
@@ -85,7 +86,7 @@ function namedOf(entry: unknown): NamedSecret | undefined {
 /**
  * The secrets of omp's Hide Secrets in omp's own `<agent folder>/secrets.yml`. The app lists the named plain entries,
  * adds and removes them, and leaves every other entry (patterns, ones written by hand) as it is. Values leave this
- * class only through `reveal`.
+ * class only through `reveal` and, for a chat's program, `forChat`.
  */
 export class SecretStoreService {
   readonly path: string;
@@ -195,6 +196,35 @@ export class SecretStoreService {
     return { value: found.content };
   }
 
+  /**
+   * The secrets a chat in this folder has, those of the folder's own `.omp/secrets.yml` among them, for a program that
+   * cannot read them itself: now where they are not the ones it knows, else once they change. Fails once `signal` fires.
+   */
+  async forChat(folder: string, known: string | null, signal: AbortSignal): Promise<SavedSecrets> {
+    let changed = Promise.withResolvers<void>();
+    const look = (): void => changed.resolve();
+    const { hideSecrets, watchRegistry: registry, onError = () => undefined } = this.#options;
+    const watchers = [this.path, join(folder, ".omp", "secrets.yml")].map((path) =>
+      watchFile(path, look, { onError, ...(registry === undefined ? {} : { registry }) }),
+    );
+    const stopSetting = hideSecrets.onChange(look);
+    signal.addEventListener("abort", look, { once: true });
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        // Before the files are read: a change from here on is looked at again.
+        changed = Promise.withResolvers();
+        const found = await this.#ofFolder(folder);
+        if (found.version !== known) return found;
+        await changed.promise;
+      }
+    } finally {
+      for (const watcher of watchers) watcher.dispose();
+      stopSetting();
+      signal.removeEventListener("abort", look);
+    }
+  }
+
   /** Each change of the file (from the app, a command, omp or by hand) or of Hide Secrets, with the names it added. */
   subscribe(listener: (changed: SecretsChanged) => void): () => void {
     this.#listeners.add(listener);
@@ -252,13 +282,34 @@ export class SecretStoreService {
     for (const listener of [...this.#listeners]) listener({ list, added });
   }
 
+  async #ofFolder(folder: string): Promise<SavedSecrets> {
+    const hiding = await this.#options.hideSecrets.isOn();
+    const entries = await loadSecrets(folder, this.#options.agentDir);
+    if (entries.length === 0) return { version: `${hiding} none`, hiding, secrets: [] };
+    const key = await this.#key();
+    const obfuscator = new SecretObfuscator(entries, key);
+    const secrets = entries.flatMap(({ type, content: value, friendlyName: name }) => {
+      if (type !== "plain") return [];
+      const placeholder = obfuscator.obfuscate(value);
+      // omp leaves one that is too short as it is.
+      if (placeholder === value) return [];
+      return [{ placeholder, value, ...(name === undefined ? {} : { name }) }];
+    });
+    const digest = new Bun.CryptoHasher("sha256", key).update(JSON.stringify(secrets));
+    return { version: `${hiding} ${digest.digest("base64url")}`, hiding, secrets };
+  }
+
+  #key(): Promise<string> {
+    const { placeholderKey, agentDir } = this.#options;
+    return placeholderKey === undefined ? placeholderKeyOf(agentDir) : placeholderKey();
+  }
+
   /** omp's placeholder of each named secret, minted as every chat's omp mints it from this file. */
   async #placeholders(secrets: readonly NamedSecret[]): Promise<Map<string, string>> {
     if (secrets.length === 0) return new Map();
     // The agent folder has no `.omp/secrets.yml` of its own, so omp loads this file alone.
     const entries = await loadSecrets(this.#options.agentDir, this.#options.agentDir);
-    const key = await (this.#options.placeholderKey ?? (() => getSecretPlaceholderKey()))();
-    const obfuscator = new SecretObfuscator(entries, key);
+    const obfuscator = new SecretObfuscator(entries, await this.#key());
     return new Map(secrets.map((secret) => [secret.name, obfuscator.obfuscate(secret.content)]));
   }
 
