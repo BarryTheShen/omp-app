@@ -106,6 +106,7 @@ import { type Harness, Harnesses } from "../src/harness/harness";
 import { hasOthersChats, NewerChat, newerHarness } from "../src/harness/newer-chat";
 import { ompHarness } from "../src/harness/omp";
 import { piCommand, piHarness } from "../src/harness/pi/harness";
+import { Spending } from "../src/harness/spending";
 import { openLaunchHistory } from "../src/launch-history";
 import {
   buildDebugReport,
@@ -632,6 +633,7 @@ export async function createCompositionServer(
   const agentChats = await ChatBook.open(join(agentStore.folder, "chats.txt"), (problem) =>
     logger.warn("agents.chat_book", { problem }),
   );
+  const spending = new Spending();
   const sessionsRoot = harnesses.omp.root;
   const fence = new AgentsFence({
     store: agentStore,
@@ -2027,7 +2029,10 @@ export async function createCompositionServer(
     createYourYesRegistration({ list: yourYes, counts: fromUser, publish }),
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
-    createStatsRegistration({ stats: ompStats }),
+    createStatsRegistration({
+      stats: ompStats,
+      others: (file) => (harnesses.idOf(file) === undefined ? undefined : spending.of(file)),
+    }),
     pictures.registration,
     // How smoothly the person's apps ran for them, from the lines `moments` writes.
     ...(options.logger === undefined

@@ -4,6 +4,7 @@
  * person's pi folder and from the chat's, and trusts both.
  */
 import { dirname, join } from "node:path";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
 import {
   type AgentSession,
@@ -134,9 +135,9 @@ export async function openSession(
   const entries = await forPi(file, before);
   // pi goes on with this very list: what it adds is to be told from what it was given.
   const given = entries.map(({ id }) => id);
-  const had = modelIn(file);
+  const { model: had, thinkingLevel } = file.setTo;
   // Named, or pi takes another provider's for one that is signed out, and says it nowhere.
-  const model = had && models.getModel(had.provider, had.modelId);
+  const model = had === undefined ? undefined : modelBy(models, had);
   const manager = SessionManager.inMemory(cwd, undefined, entries);
   const settingsManager = settled(settings);
   const resourceLoader = new DefaultResourceLoader({
@@ -172,6 +173,10 @@ export async function openSession(
     agentDir: PI_FOLDER,
     modelRuntime: models,
     ...(model === undefined ? {} : { model }),
+    // pi itself would look for it only where something was said already.
+    ...(thinkingLevel === undefined
+      ? {}
+      : { thinkingLevel: (thinkingLevel ?? "off") as ThinkingLevel }),
     settingsManager,
     resourceLoader,
     sessionManager: manager,
@@ -184,26 +189,14 @@ export async function openSession(
     manager,
     given,
     missing: resourceLoader.getExtensions().errors,
-    gone: had && model === undefined ? `${had.provider}/${had.modelId}` : undefined,
+    gone: model === undefined ? had : undefined,
   };
 }
 
-/**
- * The model a chat goes on with: the last one chosen, also after what is to be said again, or, where a summary took that
- * entry's place, the last to answer.
- */
-function modelIn({ entries }: ChatFile): { provider: string; modelId: string } | undefined {
-  const chosen = entries.findLast((entry) => entry.type === "model_change");
-  if (chosen !== undefined) {
-    const slash = chosen.model.indexOf("/");
-    return { provider: chosen.model.slice(0, slash), modelId: chosen.model.slice(slash + 1) };
-  }
-  const answer = entries.findLast(
-    (entry) => entry.type === "message" && entry.message.role === "assistant",
-  );
-  if (answer?.type !== "message" || answer.message.role !== "assistant") return undefined;
-  const { provider, model: modelId } = answer.message;
-  return provider === undefined || modelId === undefined ? undefined : { provider, modelId };
+/** A model by its name in a chat's file. */
+function modelBy(models: ModelRuntime, name: string): ReturnType<ModelRuntime["getModel"]> {
+  const slash = name.indexOf("/");
+  return models.getModel(name.slice(0, slash), name.slice(slash + 1));
 }
 
 /** Beside pi's four: those that search need a program each, and are left out where it is missing. */

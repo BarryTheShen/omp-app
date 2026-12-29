@@ -15,8 +15,8 @@ import {
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry as AppEntry, ChatMessage, UserMessage } from "@omp-app/contracts/chat";
-import type { ChatFile, NewEntry } from "../../chat-program/chat-file";
-import { withFilePaths } from "../../chat-program/sent-files";
+import { type ChatFile, type NewEntry, WENT_BACK } from "../../chat-program/chat-file";
+import { forModel } from "../../chat-program/for-model";
 import { asCalled } from "./forms";
 
 type WithoutBase<Entry> = Entry extends SessionEntry
@@ -70,8 +70,9 @@ export function forFile(entry: PiEntry, follows?: string | null): NewEntry {
 }
 
 /**
- * What pi is given of a chat that goes on: what counts since the last summary, and the last entry of each kind that a
- * plugin builds itself up from again, wherever it stands. `before`: only what came before this entry.
+ * What pi is given of a chat that goes on: what counts since the last summary, and, wherever they stand, the last entry of
+ * each kind that a plugin builds itself up from again and what the chat is set to. `before`: only what came before this
+ * entry.
  */
 export async function forPi(file: ChatFile, before?: string): Promise<FileEntry[]> {
   const end = file.entries.findLastIndex(({ id }) => id === before);
@@ -129,9 +130,26 @@ function sinceSummary(entries: readonly AppEntry[]): AppEntry[] {
   const kept = entries.findIndex(({ id }) => id === firstKeptEntryId);
   const from = kept < 0 ? summary : kept;
   const last = new Map<string, AppEntry>();
-  for (const entry of entries.slice(0, from))
-    if (entry.type === "custom" && entry.customType !== PIS) last.set(entry.customType, entry);
+  for (const entry of entries.slice(0, from)) {
+    const kind = lastOf(entry);
+    if (kind !== undefined) last.set(kind, entry);
+  }
   return [...last.values(), ...entries.slice(from)];
+}
+
+/** The kind of an entry whose last one counts wherever it stands: a plugin's own, and what the chat is set to. */
+function lastOf(entry: AppEntry): string | undefined {
+  switch (entry.type) {
+    case "custom":
+      return entry.customType === PIS || entry.customType === WENT_BACK
+        ? undefined
+        : `custom ${entry.customType}`;
+    case "model_change":
+    case "thinking_level_change":
+      return entry.type;
+    default:
+      return undefined;
+  }
 }
 
 /** An entry as pi made it; null for one that is the app's alone. */
@@ -158,6 +176,7 @@ async function fromFile(entry: AppEntry, chatFile: string): Promise<PiEntry | nu
       return { type: entry.type, thinkingLevel: entry.thinkingLevel ?? "off" };
     case "custom":
       if (entry.customType === PIS) return entry.data as PiEntry;
+      if (entry.customType === WENT_BACK) return null;
       return { type: entry.type, customType: entry.customType, data: entry.data };
     case "custom_message": {
       const { type, customType, content, details, display } = entry;
@@ -173,7 +192,7 @@ async function messageForPi(message: ChatMessage, chatFile: string): Promise<Age
   return asCalled(message) as AgentMessage;
 }
 
-/** A person's message as pi was given it: files by their paths, a large picture as small as pi made it. */
+/** A person's message as pi was given it (`forModel`), a large picture as small as pi made it. */
 async function asGiven(message: UserMessage, chatFile: string): Promise<AgentMessage> {
   const { content, timestamp } = message;
   const parts = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
@@ -181,7 +200,7 @@ async function asGiven(message: UserMessage, chatFile: string): Promise<AgentMes
   const notes: string[] = [];
   for (const part of parts) {
     if (part.type === "text") {
-      said.push({ type: "text", text: withFilePaths(part.text, chatFile) });
+      said.push({ type: "text", text: forModel(part.text, chatFile) });
       continue;
     }
     const small = await resizeImage(Buffer.from(part.data, "base64"), part.mimeType);
