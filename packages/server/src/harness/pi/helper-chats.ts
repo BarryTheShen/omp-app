@@ -1,0 +1,252 @@
+/**
+ * A pi chat's helpers as the app has a chat's helpers: each with a transcript beside the chat's file, told of while it
+ * works, and stopped or written to from the app. They work while a call of the chat's waits for them (`helpers.ts`).
+ */
+import { readdirSync } from "node:fs";
+import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { AgentProgress } from "@omp-app/contracts/chat";
+import type { ChatFile, NewEntry } from "../../chat-program/chat-file";
+import type { ChatMethods } from "../../chat-program/frame";
+import { type HelperEnd, HelperRoster } from "../../chat-program/helpers";
+import type { OpenChat } from "../../chat-program/program";
+import { HELPER_DONE } from "../../modules/A1/sessions/parser";
+import { Cards, type PiMessage } from "./cards";
+import { shownCall } from "./forms";
+
+/** The one kind there is, and the first part of each one's name. */
+const KIND = "helper";
+const NAME = "Helper-";
+/** What stands before a helper's task where the plugin asks it (`runs/foreground/execution.js`). */
+const ASKED = "Task: ";
+const DESCRIPTION_CHARS = 80;
+/** The ends of its calls a report has. */
+const RECENT_CALLS = 5;
+/** What a run came to whose last reply ended so; with any other it finished. */
+const CAME_TO: Readonly<Record<string, HelperEnd>> = { aborted: "aborted", error: "failed" };
+
+export class HelperChats {
+  readonly #chat: OpenChat;
+  readonly #roster: HelperRoster;
+  /** Those that have begun and whose call still waits. */
+  readonly #helpers = new Map<string, Helper>();
+  #beside: ChatFile | undefined;
+  /** The number of the last one of this chat. */
+  #last = 0;
+
+  constructor(chat: OpenChat) {
+    this.#chat = chat;
+    this.#roster = new HelperRoster(chat.frame.emit);
+  }
+
+  /** Takes in the session of a helper that is about to begin; `call`: the chat's call that waits for it. */
+  begins(session: AgentSession, call: string): void {
+    const chat = this.#chat.file();
+    if (chat !== this.#beside) {
+      this.#beside = chat;
+      this.#last = lastBeside(chat);
+      this.#roster.clear();
+    }
+    this.#last += 1;
+    const helper = new Helper(session, this.#roster, chat, this.#last, call);
+    this.#helpers.set(helper.id, helper);
+  }
+
+  /** The call has its answer: whichever of its helpers still counts as at work was left. */
+  over(call: string): void {
+    for (const helper of this.#helpers.values())
+      if (helper.call === call) {
+        helper.left();
+        this.#helpers.delete(helper.id);
+      }
+  }
+
+  readonly replay = (): void => this.#roster.replayHelpers();
+
+  readonly methods = {
+    get_subagents: async () => ({ subagents: this.#roster.list() }),
+    set_subagent_subscription: async ({ level }) => {
+      this.#roster.setLevel(level);
+      return { level: this.#roster.level };
+    },
+    cancel_subagent: async ({ subagentId }) => {
+      const helper = this.#working(subagentId);
+      await helper?.session.abort();
+      return { cancelled: helper !== undefined };
+    },
+    steer_subagent: async ({ subagentId, message }) => {
+      const helper = this.#working(subagentId);
+      if (helper === undefined) throw new Error(`${subagentId} does not work any more.`);
+      await helper.session.sendUserMessage(message, { deliverAs: "steer" });
+      return {};
+    },
+  } satisfies ChatMethods;
+
+  #working(id: string): Helper | undefined {
+    return this.#roster.working(id) === undefined ? undefined : this.#helpers.get(id);
+  }
+}
+
+class Helper {
+  readonly id: string;
+  readonly session: AgentSession;
+  readonly call: string;
+  readonly #index: number;
+  readonly #roster: HelperRoster;
+  readonly #file: ChatFile;
+  readonly #cards = new Cards();
+  readonly #recentTools: AgentProgress["recentTools"] = [];
+  #task = "";
+  /** How its last reply ended. */
+  #stopReason: string | undefined;
+  #works = false;
+  #began = 0;
+  #currentTool: string | undefined;
+  #toolCount = 0;
+  #tokens = 0;
+  #contextTokens: number | undefined;
+  #cost = 0;
+
+  constructor(
+    session: AgentSession,
+    roster: HelperRoster,
+    chat: ChatFile,
+    index: number,
+    call: string,
+  ) {
+    this.id = `${NAME}${index}`;
+    this.session = session;
+    this.call = call;
+    this.#index = index;
+    this.#roster = roster;
+    this.#file = chat.helper(this.id);
+    this.#keep({ type: "session_init", agent: KIND });
+    this.#keep({ type: "model_change", model: this.#model });
+    session.subscribe((event) => this.#hear(event));
+  }
+
+  left(): void {
+    if (this.#works) this.#ends("aborted");
+  }
+
+  #hear(event: AgentSessionEvent): void {
+    switch (event.type) {
+      case "message_end":
+        this.#said(event.message);
+        return;
+      case "tool_execution_start":
+        this.#currentTool = shownCall(event.toolName, event.args).name;
+        this.#report();
+        return;
+      case "tool_execution_end":
+        this.#cards.resultOf(event);
+        this.#currentTool = undefined;
+        this.#toolCount += 1;
+        this.#recentTools.unshift({ endMs: Date.now() });
+        this.#recentTools.splice(RECENT_CALLS);
+        this.#report();
+        return;
+      case "compaction_end":
+        if (event.result !== undefined) {
+          const { summary, tokensBefore } = event.result;
+          this.#keep({ type: "compaction", summary, tokensBefore });
+        }
+        return;
+      case "agent_settled":
+        if (this.#works) this.#ends(CAME_TO[this.#stopReason ?? "aborted"] ?? "completed");
+        return;
+    }
+  }
+
+  #said(message: PiMessage): void {
+    if (message.role !== "user" && message.role !== "assistant" && message.role !== "toolResult")
+      return;
+    this.#keep({ type: "message", message: this.#cards.shown(message) } as NewEntry);
+    if (message.role === "user" && !this.#works) this.#begins(textOf(message));
+    if (message.role !== "assistant") return;
+    this.#stopReason = message.stopReason;
+    const { input, output, cacheWrite, totalTokens, cost } = message.usage;
+    this.#tokens += input + output + cacheWrite;
+    this.#cost += cost.total;
+    if (totalTokens > 0) this.#contextTokens = totalTokens;
+    this.#report();
+  }
+
+  /** What was said is in the file: it is the first of a run. */
+  #begins(asked: string): void {
+    this.#works = true;
+    this.#began ||= Date.now();
+    this.#task ||= asked.startsWith(ASKED) ? asked.slice(ASKED.length) : asked;
+    this.#roster.lifecycle({ ...this.#named(), id: this.id, status: "started" });
+    this.#report();
+  }
+
+  #ends(status: HelperEnd): void {
+    this.#works = false;
+    if (status === "completed") this.#keep({ type: "custom", customType: HELPER_DONE });
+    this.#roster.lifecycle({ ...this.#named(), id: this.id, status });
+  }
+
+  #named() {
+    const line = this.#task.trim().split("\n", 1)[0] ?? "";
+    return {
+      index: this.#index,
+      agent: KIND,
+      agentSource: "bundled" as const,
+      description:
+        line.length > DESCRIPTION_CHARS ? `${line.slice(0, DESCRIPTION_CHARS - 1)}…` : line,
+      parentToolCallId: this.call,
+      sessionFile: this.#file.path,
+    };
+  }
+
+  #report(): void {
+    if (!this.#works) return;
+    const { description, ...named } = this.#named();
+    const contextWindow = this.session.model?.contextWindow;
+    this.#roster.progress({
+      ...named,
+      task: description,
+      progress: {
+        id: this.id,
+        agentSource: named.agentSource,
+        status: "running",
+        description,
+        ...(this.#currentTool === undefined ? {} : { currentTool: this.#currentTool }),
+        recentTools: [...this.#recentTools],
+        toolCount: this.#toolCount,
+        tokens: this.#tokens,
+        ...(this.#contextTokens === undefined ? {} : { contextTokens: this.#contextTokens }),
+        ...(contextWindow === undefined ? {} : { contextWindow }),
+        cost: this.#cost,
+        durationMs: Date.now() - this.#began,
+        resolvedModel: this.#model,
+      },
+    });
+  }
+
+  /** As the app names a model with its level. */
+  get #model(): string {
+    const { model, thinkingLevel } = this.session;
+    return `${model?.provider}/${model?.id}${thinkingLevel === "off" ? "" : `:${thinkingLevel}`}`;
+  }
+
+  #keep(entry: NewEntry | { readonly type: "session_init"; readonly agent: string }): void {
+    this.#file.append(entry as NewEntry);
+  }
+}
+
+/** The number of the last helper the chat had in its earlier runs. */
+function lastBeside({ helpers }: ChatFile): number {
+  let names: string[] = [];
+  try {
+    names = readdirSync(helpers);
+  } catch {
+    // None so far.
+  }
+  return Math.max(0, ...names.map((name) => Number(/^Helper-(\d+)\.jsonl$/.exec(name)?.[1] ?? 0)));
+}
+
+const textOf = ({ content }: Extract<PiMessage, { role: "user" }>): string =>
+  typeof content === "string"
+    ? content
+    : content.map((part) => (part.type === "text" ? part.text : "")).join("");

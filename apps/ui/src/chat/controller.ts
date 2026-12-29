@@ -2133,9 +2133,10 @@ export class ChatController {
     await this.#request("steer_subagent", { subagentId, message });
   }
 
-  /** Whether a message can go to a subagent that has finished: not on a server from before it. */
+  /** Whether a message can go to a subagent that has finished: not on a server from before it, nor in each harness. */
   get wakesSubagents(): boolean {
-    return this.client.hasCapability("omp.cmd.wake_subagent");
+    const { lacks } = this.store.getSnapshot();
+    return this.client.hasCapability("omp.cmd.wake_subagent") && !lacks.has("wakesSubagents");
   }
 
   /** Sends a message to a subagent that has finished, which goes on with it; resolves once omp has taken it. */
