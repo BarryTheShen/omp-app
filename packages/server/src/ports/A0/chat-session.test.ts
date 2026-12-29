@@ -27,6 +27,7 @@ import { ompArguments } from "../../harness/omp";
 import type { Logger } from "../../logging";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { newestCopy } from "../../modules/A1/sessions/continuation";
+import { createUsageLimitStore, LimitsByHarness } from "../../modules/A1/usage-limits";
 import { type OmpProcess, type OmpProcessEvent, OmpProcessRegistry } from "../../process";
 import type { PortHandlerContext as ServerPortHandlerContext } from "../../registry/ports";
 import { EventReplayHub } from "../../replay";
@@ -4668,23 +4669,30 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
     };
   }
 
+  /** The server's reads of omp's limits, as a test gives them. */
+  function ompsLimits() {
+    let heard: (result: UsageLimitsResult) => void = () => undefined;
+    const store = createUsageLimitStore({ command: [] });
+    store.subscribe = (listener) => {
+      heard = listener;
+      return () => undefined;
+    };
+    return {
+      usageLimits: new LimitsByHarness(store, new Map()),
+      read: (result: UsageLimitsResult) => heard(result),
+    };
+  }
+
   test("a chat marked through the port pauses at its limit on its model's provider, resumes at the reset, and the list hears each change", async () => {
     const created: FakeChatHost[] = [];
     const timer = firingTimer();
     const clock = { now: 1_790_000_000_000 };
-    let read: (result: UsageLimitsResult) => void = () => undefined;
+    const { usageLimits, read } = ompsLimits();
     const runtimeContext: A0PortContext = {
       ...context(created),
       usageResumeClock: { now: () => clock.now, timer },
       usagePauseFile: join(scratch, crypto.randomUUID(), "usage-pause.json"),
-      usageLimits: {
-        subscribe: (listener) => {
-          read = listener;
-          return () => {
-            read = () => undefined;
-          };
-        },
-      },
+      usageLimits,
     };
     const runtime = createA0Runtime(runtimeContext);
     const handlers = runtime.registrations[0]?.handlers as HandlerSet;
@@ -4746,19 +4754,14 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
     const created: FakeChatHost[] = [];
     const timer = firingTimer();
     const clock = { now: 1_790_000_000_000 };
-    let read: (result: UsageLimitsResult) => void = () => undefined;
+    const { usageLimits, read } = ompsLimits();
     const usageResumeFile = join(scratch, crypto.randomUUID(), "usage-resume.json");
     const runtimeContext: A0PortContext = {
       ...context(created),
       usageResumeClock: { now: () => clock.now, timer },
       usageResumeFile,
       usagePauseFile: join(scratch, crypto.randomUUID(), "usage-pause.json"),
-      usageLimits: {
-        subscribe: (listener) => {
-          read = listener;
-          return () => undefined;
-        },
-      },
+      usageLimits,
     };
     const runtime = createA0Runtime(runtimeContext);
     const handlers = runtime.registrations[0]?.handlers as HandlerSet;
@@ -4806,19 +4809,12 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
   test("a marked chat's host hears which other providers its subagents may not use, and when they may again (#108)", async () => {
     const created: FakeChatHost[] = [];
     const clock = { now: 1_790_000_000_000 };
-    let read: (result: UsageLimitsResult) => void = () => undefined;
+    const { usageLimits, read } = ompsLimits();
     const runtimeContext: A0PortContext = {
       ...context(created),
       usageResumeClock: { now: () => clock.now, timer: firingTimer() },
       usagePauseFile: join(scratch, crypto.randomUUID(), "usage-pause.json"),
-      usageLimits: {
-        subscribe: (listener) => {
-          read = listener;
-          return () => {
-            read = () => undefined;
-          };
-        },
-      },
+      usageLimits,
     };
     const runtime = createA0Runtime(runtimeContext);
     const handlers = runtime.registrations[0]?.handlers as HandlerSet;

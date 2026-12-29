@@ -129,10 +129,10 @@ export interface UsagePauseDeps {
   /** Each window's pace from the server's readings (#2836): a rule's pace condition reads its 5-hour window's. */
   readonly pace?: () => UsagePaceResult;
   /**
-   * A chat's own part of a provider's 5-hour window (`UsageShares`), or of the fullest of its parts with no provider
-   * named; null when it has none (#14).
+   * A chat's own part of a 5-hour window by what that is counted under (`UsageShares`), or the largest of its parts with
+   * none named; null when it has none (#14).
    */
-  readonly shareOf?: (threadId: ThreadId, providerId?: string) => number | null;
+  readonly shareOf?: (threadId: ThreadId, meter?: string) => number | null;
   /** The budgets and the rules' scopes kept before the server started, in a file of their own (#14); none when absent. */
   readonly loadExtras?: () => Promise<UsagePauseExtras>;
   readonly saveExtras?: (extras: UsagePauseExtras) => Promise<void>;
@@ -141,10 +141,15 @@ export interface UsagePauseDeps {
   /** Whether a chat is an agent's (`agents/`): the person's go on before it. */
   readonly isAgents?: (threadId: ThreadId) => boolean;
   /**
-   * Whether the readings are of the accounts a chat spends: omp's chats, and all when absent. Another harness may be
-   * signed in to the same provider with another account, so the clock alone holds its chats.
+   * Whether the limits of the accounts a chat spends are read: omp's are, and all when absent. The clock alone holds a chat
+   * of a harness that reads none.
    */
   readonly isMetered?: (threadId: ThreadId) => boolean;
+  /**
+   * What the readings, the pace and the parts count a provider's windows under for this chat: another harness may be signed
+   * in to the same provider with another account. By the provider's id when absent.
+   */
+  readonly meterOf?: (threadId: ThreadId, providerId: string) => string;
   /** The time zone of the rules' hours: the server's own unless given. */
   readonly timeZone?: string;
   readonly logger?: Logger;
@@ -227,8 +232,14 @@ export class UsagePause {
   readonly #releasing = new Set<ThreadId>();
   /** What the usage pause did, oldest first. */
   #activity: UsageActivityEntry[] = [];
-  /** The last usage read and when the server got it, so a mark or rule set or changed is judged at once. */
-  #usage: { readonly result: UsageLimitsResult; readonly receivedAt: number } | null = null;
+  /**
+   * The last usage read of each harness's accounts (omp's under none) and when the server got it, so a mark or rule set or
+   * changed is judged at once.
+   */
+  readonly #usage = new Map<
+    string | undefined,
+    { readonly result: UsageLimitsResult; readonly receivedAt: number }
+  >();
   #tick: unknown = null;
   /** Judgments run one after another: each asks chats for their provider and pauses or resumes them. */
   #judging: Promise<void> = Promise.resolve();
@@ -333,10 +344,11 @@ export class UsagePause {
   /**
    * For each provider of the last usage reading, the hold the chat's own conditions (its mark, its budget, the rules
    * that reach it) would put on a model of that provider now: the chat's subagents on a provider other than its own
-   * are refused while it holds (#108). Empty for a chat nothing watches or before the first reading.
+   * are refused while it holds (#108). Of omp's accounts, as its program alone takes them. Empty for a chat nothing
+   * watches or before the first reading.
    */
   holdsFor(threadId: ThreadId): readonly ProviderHold[] {
-    const result = this.#usage?.result;
+    const result = this.#usage.get(undefined)?.result;
     if (result === undefined || result.state !== "ready" || !this.#watched(threadId)) return [];
     const now = this.#deps.now();
     return result.providers.flatMap(({ providerId }) => {
@@ -440,10 +452,9 @@ export class UsagePause {
     return this.#holds.has(threadId);
   }
 
-  /** When `providerId`'s 5-hour window next resets, by the last reading (#14); null when no reading says. */
-  resetOf(providerId: string): number | null {
-    if (this.#usage === null) return null;
-    return windowOf(this.#usage.result, providerId, FIVE_HOUR_MS)?.resetsAt ?? null;
+  /** When the 5-hour window counted under `meter` next resets, by the last reading (#14); null when no reading says. */
+  resetOf(meter: string): number | null {
+    return this.#reading(meter)?.fiveHour?.resetsAt ?? null;
   }
 
   /**
@@ -469,10 +480,13 @@ export class UsagePause {
     });
   }
 
-  /** A fresh usage read: chats a condition holds for pause, held ones none holds for any more continue. */
-  onUsage(result: UsageLimitsResult): Promise<void> {
+  /**
+   * A fresh usage read, of `harness`'s accounts when given, else of omp's: chats a condition holds for pause, held ones
+   * none holds for any more continue.
+   */
+  onUsage(result: UsageLimitsResult, harness?: string): Promise<void> {
     if (result.state !== "ready") return Promise.resolve();
-    this.#usage = { result, receivedAt: this.#deps.now() };
+    this.#usage.set(harness, { result, receivedAt: this.#deps.now() });
     return this.#queue(() => this.#judge(this.#watchedChats()));
   }
 
@@ -684,22 +698,26 @@ export class UsagePause {
     ];
   }
 
-  /** The provider's windows in the last reading (its accounts counted `together` or by the fullest) and its pace. */
-  #reading(providerId: string, together = false): ProviderReading | undefined {
-    if (this.#usage === null) return undefined;
-    const { result, receivedAt } = this.#usage;
-    const fiveHour = windowOf(result, providerId, FIVE_HOUR_MS, together);
-    const weekly = windowOf(result, providerId, WEEK_MS, together);
-    if (fiveHour === undefined && weekly === undefined) return undefined;
-    const pace =
-      fiveHour === undefined
-        ? undefined
-        : this.#deps
-            .pace?.()
-            .windows.find(
-              (window) => window.providerId === providerId && window.label === fiveHour.label,
-            );
-    return { fiveHour, weekly, atReset: pace?.atReset ?? null, receivedAt };
+  /**
+   * The windows counted under `meter` in the last reading that has them (its accounts counted `together` or by the
+   * fullest) and their pace.
+   */
+  #reading(meter: string, together = false): ProviderReading | undefined {
+    for (const { result, receivedAt } of this.#usage.values()) {
+      const fiveHour = windowOf(result, meter, FIVE_HOUR_MS, together);
+      const weekly = windowOf(result, meter, WEEK_MS, together);
+      if (fiveHour === undefined && weekly === undefined) continue;
+      const pace =
+        fiveHour === undefined
+          ? undefined
+          : this.#deps
+              .pace?.()
+              .windows.find(
+                (window) => window.providerId === meter && window.label === fiveHour.label,
+              );
+      return { fiveHour, weekly, atReset: pace?.atReset ?? null, receivedAt };
+    }
+    return undefined;
   }
 
   /** The conditions that hold for the chat on `providerId` at `now`, less those a hand resume put off. */
@@ -709,13 +727,14 @@ export class UsagePause {
     heldFor: HeldFor | null,
     now: number,
   ): RuleHolding[] {
+    const meter = this.#deps.meterOf?.(threadId, providerId) ?? providerId;
     const readings = new Map<boolean, ProviderReading | undefined>();
     const readingOf = (together: boolean): ProviderReading | undefined => {
-      if (!readings.has(together)) readings.set(together, this.#reading(providerId, together));
+      if (!readings.has(together)) readings.set(together, this.#reading(meter, together));
       return readings.get(together);
     };
     const overrides = this.#overrides.get(threadId);
-    const share = this.#deps.shareOf?.(threadId, providerId) ?? null;
+    const share = this.#deps.shareOf?.(threadId, meter) ?? null;
     return this.#conditionsOf(threadId, providerId).flatMap(({ rule, conditions }) =>
       holdingConditions(
         conditions,
@@ -732,9 +751,11 @@ export class UsagePause {
 
   /** Whether any condition the chat is listed for could hold now, whatever its provider: else its provider is not asked. */
   #mayHold(threadId: ThreadId, now: number): boolean {
-    const result = this.#usage?.result;
-    const fiveHour = result === undefined ? 0 : fullestWindow(result, FIVE_HOUR_MS);
-    const weekly = result === undefined ? 0 : fullestWindow(result, WEEK_MS);
+    const read = [...this.#usage.values()].map(({ result }) => result);
+    const fullest = (length: number): number =>
+      Math.max(0, ...read.map((result) => fullestWindow(result, length)));
+    const fiveHour = fullest(FIVE_HOUR_MS);
+    const weekly = fullest(WEEK_MS);
     const share = this.#deps.shareOf?.(threadId) ?? 0;
     return this.#conditionsOf(threadId).some(
       ({ conditions }) =>
@@ -744,7 +765,7 @@ export class UsagePause {
         (conditions.shareAt !== undefined &&
           conditions.shareAt !== null &&
           share >= conditions.shareAt) ||
-        (conditions.paceAt !== null && result !== undefined && this.#deps.pace !== undefined),
+        (conditions.paceAt !== null && read.length > 0 && this.#deps.pace !== undefined),
     );
   }
 

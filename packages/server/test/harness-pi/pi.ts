@@ -12,6 +12,10 @@ export interface Told {
   readonly settings: NonNullable<PiOptions["settings"]>;
   /** The provider wants a sign-in, whose token is renewed at this address. */
   readonly signIn?: string;
+  /** Whose model it is, in place of a made-up provider's: one that the person is signed in to. */
+  readonly provider?: string;
+  /** Where each provider is asked how full the person's plan is. */
+  readonly plansAt?: Readonly<Record<string, string>>;
   readonly plugins?: readonly PluginName[];
   readonly servers?: McpServers;
   /** So many times faster goes the program's clock. */
@@ -31,6 +35,8 @@ export function options(): PiOptions {
     window,
     settings,
     signIn,
+    provider,
+    plansAt,
     plugins = [],
     servers,
   }: Told = JSON.parse(process.env[TOLD] ?? "{}");
@@ -56,14 +62,17 @@ export function options(): PiOptions {
     settings,
     plugins: [{ name: "keeper", factory: keeper }, ...plugins],
     ...(servers === undefined ? {} : { servers }),
+    ...(plansAt === undefined ? {} : { plansAt }),
     providers: (models) => {
       const common = { baseUrl: url, api: "openai-completions" as const };
-      models.registerProvider("fake", {
-        ...common,
-        name: "Made up",
-        models: [model("m"), model("other")],
-        ...(signIn === undefined ? { apiKey: "none" } : { oauth: made(signIn) }),
-      });
+      const made = { ...common, models: [model("m"), model("other")] };
+      if (provider !== undefined) models.registerProvider(provider, made);
+      else
+        models.registerProvider("fake", {
+          ...made,
+          name: "Made up",
+          ...(signIn === undefined ? { apiKey: "none" } : { oauth: account(signIn) }),
+        });
     },
   };
 }
@@ -72,7 +81,7 @@ const renewed = async (address: string) =>
   (await (await fetch(address)).json()) as { access: string; refresh: string; expires: number };
 
 /** A sign-in as a provider's own, at an address of the test's. */
-const made = (address: string) => ({
+const account = (address: string) => ({
   name: "Made up account",
   login: async (callbacks: {
     onAuth: (info: { url: string }) => void;

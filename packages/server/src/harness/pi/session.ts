@@ -29,6 +29,7 @@ import { PI_FOLDER } from "./environment";
 import { type McpServers, mcp } from "./mcp";
 import { type PluginName, plugin } from "./plugins";
 import { SignIns } from "./sign-ins";
+import { signInsOf } from "./signed-in";
 
 /** What a build of the program brings beside this folder's. */
 export interface PiOptions {
@@ -39,6 +40,8 @@ export interface PiOptions {
   readonly providers?: (models: ModelRuntime) => void;
   /** Settings of pi's beside the app's. */
   readonly settings?: Parameters<typeof SettingsManager.inMemory>[0];
+  /** Where a provider is asked how full the person's plan is (`limits.ts`), in place of its own address. */
+  readonly plansAt?: Readonly<Record<string, string>>;
 }
 
 const INSTRUCTIONS = `You are a coding agent in a chat of ${brand.name}, on the person's own computer. You help by reading files, running commands, and changing and writing files.
@@ -49,20 +52,26 @@ const INSTRUCTIONS = `You are a coding agent in a chat of ${brand.name}, on the 
 
 const createModels = ModelRuntime.create.bind(ModelRuntime);
 
-/**
- * The models of the person's sign-ins. Each is asked only once `hold` lets it, as a paused chat asks for nothing, and
- * without the values of the saved secrets, whoever asks and wherever in the request they stand.
- */
-export async function openModels(
-  { providers }: PiOptions,
-  { hold, secrets }: Pick<OpenChat, "hold" | "secrets">,
-): Promise<ModelRuntime> {
+/** The models of the person's sign-ins. */
+export async function modelsOf({ providers }: PiOptions): Promise<ModelRuntime> {
   const models = await createModels({
-    credentials: new SignIns(join(homedir(), ".pi", "agent", "auth.json")),
+    credentials: new SignIns(signInsOf(homedir())),
     modelsPath: null,
     modelsStorePath: join(PI_FOLDER, "models-store.json"),
   });
   providers?.(models);
+  return models;
+}
+
+/**
+ * The models for a chat. Each is asked only once `hold` lets it, as a paused chat asks for nothing, and without the values
+ * of the saved secrets, whoever asks and wherever in the request they stand.
+ */
+export async function openModels(
+  options: PiOptions,
+  { hold, secrets }: Pick<OpenChat, "hold" | "secrets">,
+): Promise<ModelRuntime> {
+  const models = await modelsOf(options);
   const stream = models.streamSimple.bind(models);
   models.streamSimple = (model, context, request) =>
     lazyStream(

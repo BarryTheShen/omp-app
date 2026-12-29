@@ -105,7 +105,8 @@ export interface OmpHarnessOptions extends Pick<OmpProgramOptions, "chatCommand"
   readonly beside?: (chat: ChatStart) => { readonly args: readonly string[]; readonly env: Env };
 }
 
-export function ompHarness(options: OmpHarnessOptions): Required<Harness> {
+/** Its limits are what its own command prints (`createUsageLimitStore`). */
+export function ompHarness(options: OmpHarnessOptions): Required<Omit<Harness, "limits">> {
   const { agentDir, lease, signedInAt } = options;
   return {
     id: "omp",

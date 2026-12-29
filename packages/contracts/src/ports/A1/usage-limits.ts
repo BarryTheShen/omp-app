@@ -64,6 +64,20 @@ export const UsageLimitsResult = z.discriminatedUnion("state", [
 export type UsageLimitsResult = z.infer<typeof UsageLimitsResult>;
 
 /**
+ * The limits of the accounts another harness's chats spend (`HarnessInfo.id`), which has sign-ins of its own. `ompsToo`: the
+ * providers where it is signed in to the one account that omp is, so that both give the same windows.
+ */
+export const HarnessLimits = z.strictObject({
+  harness: z.string().min(1).max(64),
+  result: UsageLimitsResult,
+  ompsToo: z.array(z.string().min(1).max(128)).max(128),
+});
+export type HarnessLimits = z.infer<typeof HarnessLimits>;
+
+/** Whose accounts are asked about: omp's when left out. A server knows it once its welcome names a harness with limits. */
+const OfHarness = z.strictObject({ harness: z.string().min(1).max(64).optional() });
+
+/**
  * One window's pace (#2836), from the server's own readings of it over the last hour: percent an hour, and where that
  * leads: when the window is full, if before its reset, or how full at its reset.
  */
@@ -111,15 +125,21 @@ export const UsageLimitStore = definePort({
       result: UsageLimitsResult,
       capability: "host.usage-limits",
     },
+    /** Those of every other harness that reads its own: the ones a server's welcome names `limits` for. */
+    others: {
+      args: z.strictObject({}),
+      result: z.strictObject({ harnesses: z.array(HarnessLimits).max(16) }),
+      capability: "host.usage-limits",
+    },
     /** Each window's pace from the server's readings (#2836). */
     pace: {
-      args: z.strictObject({}),
+      args: OfHarness,
       result: UsagePaceResult,
       capability: "host.usage-limits",
     },
     /** Each window's readings over the last day, from the server's own (#15). */
     history: {
-      args: z.strictObject({}),
+      args: OfHarness,
       result: UsageHistoryResult,
       capability: "host.usage-limits",
     },
@@ -128,6 +148,11 @@ export const UsageLimitStore = definePort({
     /** The limits after each fresh read, a page's or the host's own. */
     changed: {
       payload: UsageLimitsResult,
+      capability: "host.usage-limits",
+    },
+    /** The limits of one other harness's accounts after each fresh read of them. */
+    otherChanged: {
+      payload: HarnessLimits,
       capability: "host.usage-limits",
     },
   },
