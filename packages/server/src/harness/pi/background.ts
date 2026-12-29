@@ -4,7 +4,7 @@
  * It would not hand over one that is an agent's, another program that the app knows nothing of: here a job is a command.
  */
 import type { ExtensionFactory, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { withTools } from "./plugins";
+import { without, withTools } from "./plugins";
 
 /** What the agent is not asked for, and what it is instead. */
 const GIVEN = { isAgent: false, surviveReload: true };
@@ -14,29 +14,12 @@ const background: ExtensionFactory = async (pi) => {
     "pi-background-tasks/dist/extensions/background-tasks.js"
   )) as { readonly default: ExtensionFactory };
   return plugin(
-    withTools(pi, (tool) => pi.registerTool(tool.name === "bg_run" ? given(tool) : tool)),
+    withTools(pi, (tool) => pi.registerTool(tool.name === "bg_run" ? aCommand(tool) : tool)),
   );
 };
 export default background;
 
-function given(tool: ToolDefinition): ToolDefinition {
-  const { parameters, promptGuidelines = [], prepareArguments } = tool;
-  const { properties, required } = parameters as unknown as {
-    readonly properties: Readonly<Record<string, unknown>>;
-    readonly required: readonly string[];
-  };
-  const asked = (name: string): boolean => !(name in GIVEN);
-  return {
-    ...tool,
-    parameters: {
-      ...parameters,
-      properties: Object.fromEntries(Object.entries(properties).filter(([name]) => asked(name))),
-      required: required.filter(asked),
-    } as unknown as ToolDefinition["parameters"],
-    promptGuidelines: promptGuidelines.filter((line) => !line.includes("isAgent")),
-    prepareArguments: (args) => {
-      const all = { ...(args as object), ...GIVEN };
-      return prepareArguments === undefined ? all : prepareArguments(all);
-    },
-  };
-}
+const aCommand = (tool: ToolDefinition): ToolDefinition => ({
+  ...without(tool, Object.keys(GIVEN), GIVEN),
+  promptGuidelines: tool.promptGuidelines?.filter((line) => !line.includes("isAgent")),
+});
