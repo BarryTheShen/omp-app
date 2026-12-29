@@ -110,6 +110,7 @@ import {
 } from "../../modules/A1/gateway/command-session";
 import { localFolderOf } from "../../modules/A1/paste-files/paste-file-store";
 import type { OmpProcess, ProcessTimer } from "../../process";
+import { lastWords } from "../../process/omp-process";
 import { programMemory } from "../../process/program-memory";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
@@ -641,11 +642,11 @@ function commandEvent(event: ChatEvent): CommandSessionEvent | undefined {
   }
 }
 
-/** A chat whose process ended before its host's hello: a failed start, in the words omp's RPC port used. */
-function failedStart(): AppError {
+/** A chat whose process ended before its host's hello: a failed start; `words`: what its program said last. */
+function failedStart(words: string | null = null): AppError {
   return {
     code: "omp_exited",
-    message: "The chat's program stopped while it was starting. Try again.",
+    message: `The chat's program stopped while it was starting${words === null ? ". Try again." : `: ${words}`}`,
     retryable: true,
   };
 }
@@ -1666,6 +1667,9 @@ export class ChatSessionPortRuntime {
     // another model; any other reason reaches the browser as a typed reason.
     const { process } = entry;
     await process.stderrSettled?.();
+    // Those reasons are omp's, and mended where omp is set up: any other program's words are said as they are.
+    if (entry.bootstrap.harness !== undefined)
+      return new AppFailure(failedStart(lastWords(process.stderrTail)));
     const savedModel = savedModelFromOmpText(process.stderrTail);
     if (savedModel !== undefined) return modelUnavailableFailure(savedModel);
     if (byId) return notFound(failure.appError.message);

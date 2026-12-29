@@ -35,23 +35,24 @@ const DECIDED_BY = {
 } as const satisfies Record<string, ChatHostMethod>;
 
 /**
- * What rests on omp itself, so that no method says it: its accounts' limits (a pause at a percentage, a budget, a message
- * for when the window resets) and its secrets, which it puts in the place of their names.
+ * What no method says, so that a program names it (`HarnessInfo.features`): its accounts' limits (a pause at a percentage,
+ * a budget, a message for when the window resets), saved secrets, which it puts in the place of their names, and a to-do
+ * list in its chats' state.
  */
-const OMPS_OWN = ["limits", "secrets"] as const;
+const NAMED = ["limits", "secrets", "todos"] as const;
 
-export type ChatFeature = keyof typeof DECIDED_BY | (typeof OMPS_OWN)[number];
+export type ChatFeature = keyof typeof DECIDED_BY | (typeof NAMED)[number];
 export type Lacks = ReadonlySet<ChatFeature>;
 
 /** An omp chat's, and one whose harness nobody named: that is omp's too. */
 export const LACKS_NOTHING: Lacks = new Set();
 
-/** What a chat of another harness lacks, whose program answers `methods`. */
-export function lacksOf(methods: readonly string[]): Lacks {
+/** What a chat of another harness lacks, whose program answers `methods` and names `features`. */
+export function lacksOf(methods: readonly string[], features: readonly string[] = []): Lacks {
   const answered = new Set(methods);
   const decided = Object.entries(DECIDED_BY) as [ChatFeature, string][];
   return new Set([
-    ...OMPS_OWN,
+    ...NAMED.filter((feature) => !features.includes(feature)),
     ...decided.filter(([, method]) => !answered.has(method)).map(([feature]) => feature),
   ]);
 }
