@@ -41,22 +41,25 @@ const HEADER_SCAN_BYTES = 256 * 1024;
  * (`firstPromptTextOf`).
  */
 export function promptLine(content: unknown): string | null {
-  const text =
-    typeof content === "string"
-      ? content
-      : Array.isArray(content)
-        ? content
-            // The texts alone: a picture's place is no part, so nothing trails the last text.
-            .flatMap((part) =>
-              isJsonObject(part) && part.type === "text" && typeof part.text === "string"
-                ? [part.text]
-                : [],
-            )
-            .join(MESSAGE_PART_SEPARATOR)
-        : "";
-  const line = firstPromptTextOf(text).replace(/\s+/g, " ").trim();
+  const line = firstPromptTextOf(textOfContent(content)).replace(/\s+/g, " ").trim();
   if (line.length === 0) return null;
   return line.length > FIRST_PROMPT_MAX ? `${line.slice(0, FIRST_PROMPT_MAX - 1)}…` : line;
+}
+
+/** A message's text. */
+function textOfContent(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return (
+    content
+      // The texts alone: a picture's place is no part, so nothing trails the last text.
+      .flatMap((part) =>
+        isJsonObject(part) && part.type === "text" && typeof part.text === "string"
+          ? [part.text]
+          : [],
+      )
+      .join(MESSAGE_PART_SEPARATOR)
+  );
 }
 
 /** The status a single message entry implies; the file's status is the last message's. */
@@ -320,7 +323,7 @@ export interface FoldRead {
  */
 export async function foldSessionFile(
   sessionFile: string,
-  fold: SummaryFold,
+  fold: Pick<SummaryFold, "push">,
   from = 0,
   until = Number.POSITIVE_INFINITY,
 ): Promise<FoldRead> {
@@ -393,6 +396,27 @@ export async function statusAtEnd(sessionFile: string): Promise<SessionStatus> {
   // The first line is cut, most of the time: no record, so it says nothing.
   const read = await foldSessionFile(sessionFile, fold, Math.max(0, size - END_BYTES), size);
   return fold.result(read.rest).status;
+}
+
+/** What the person said in a chat from `since` on (epoch ms), oldest first, as far as its file's end holds it. */
+export async function saidSince(sessionFile: string, since: number): Promise<string[]> {
+  const { size } = await stat(sessionFile);
+  const said: string[] = [];
+  const push = (line: string): void => {
+    if (!line.includes('"role":"user"')) return;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      // The line cut where the read begins.
+      return;
+    }
+    if (!isJsonObject(entry) || entry.type !== "message" || !isJsonObject(entry.message)) return;
+    if (entry.message.role !== "user" || !(Date.parse(String(entry.timestamp)) >= since)) return;
+    said.push(textOfContent(entry.message.content));
+  };
+  await foldSessionFile(sessionFile, { push }, Math.max(0, size - END_BYTES), size);
+  return said;
 }
 
 /**

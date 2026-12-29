@@ -178,6 +178,8 @@ export interface A0PortContext {
    * nothing did, it was finished while no server was there. Absent: the app's own end.
    */
   readonly cutOffBy?: (sessionFile: SessionFilePath, at: number) => Promise<string | null>;
+  /** What the person said in a chat from `at` on, by its file. Absent: nothing that waited was said without this server. */
+  readonly saidSince?: (sessionFile: SessionFilePath, at: number) => Promise<readonly string[]>;
   /** The clock and timer of those continues; the real ones when absent (tests move them by hand). */
   readonly usageResumeClock?: { readonly now: () => number; readonly timer: ProcessTimer };
   /** The clock and the readings of the chats' memory (`ChatMemory`); the real ones when absent. */

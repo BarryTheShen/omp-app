@@ -3103,11 +3103,14 @@ export class ChatSessionPortRuntime {
   #giveWaiting(entry: ChatEntry): void {
     const kept = this.#waiting?.take(entry.bootstrap.threadId);
     if (kept === undefined) return;
-    const { steering, followUp, images, pausedAt } = kept;
-    entry.queue = { steering, followUp, ...(images === undefined ? {} : { images }) };
+    const { pausedAt } = kept;
+    entry.queue = kept;
     if (pausedAt !== null) entry.pausedAt = pausedAt;
     entry.respawning = this.#keepPause(entry)
-      .then(() => (pausedAt === null ? this.#noteCut(entry, kept) : undefined))
+      .then(async () => {
+        entry.queue = await this.#unsaid(entry.bootstrap, kept);
+        if (pausedAt === null) await this.#noteCut(entry, kept);
+      })
       .then(() => this.#takeUp(entry))
       .catch((error: unknown) => {
         this.#context.logger?.warn("chat_session.give_waiting_failed", {
@@ -3121,6 +3124,30 @@ export class ChatSessionPortRuntime {
         entry.takingUp = false;
         entry.respawning = undefined;
       });
+  }
+
+  /** What waited in a chat and was not said meanwhile: an omp that outlives its server goes on with its queue. */
+  async #unsaid(chat: ThreadBootstrap | undefined, left: LeftWaiting): Promise<WaitingQueue> {
+    const { saidSince } = this.#context;
+    if (saidSince === undefined || chat?.sessionFile == null) return left;
+    if (left.steering.length + left.followUp.length === 0) return left;
+    const said = [...(await saidSince(chat.sessionFile, left.at).catch(() => []))];
+    const rest = (kind: "steering" | "followUp") =>
+      left[kind].flatMap((text, at) => {
+        const found = said.indexOf(text);
+        if (found === -1) return [{ text, images: left.images?.[kind][at] ?? [] }];
+        said.splice(found, 1);
+        return [];
+      });
+    const [steering, followUp] = [rest("steering"), rest("followUp")];
+    return {
+      steering: steering.map(({ text }) => text),
+      followUp: followUp.map(({ text }) => text),
+      images: {
+        steering: steering.map(({ images }) => images),
+        followUp: followUp.map(({ images }) => images),
+      },
+    };
   }
 
   /** What cut off a chat's reply that was under way at `at`; null: nothing, it was finished while no server was there. */
@@ -3149,21 +3176,23 @@ export class ChatSessionPortRuntime {
     const waiting = this.#waiting;
     if (waiting === undefined) return;
     await waiting.read;
-    for (const [threadId, { pausedAt, steering, followUp, at }] of [...waiting.left]) {
-      if (pausedAt !== null) continue;
+    for (const [threadId, left] of [...waiting.left]) {
+      if (left.pausedAt !== null) continue;
       // One whose omp is there still says itself how it stands (`#takeOver`).
       const waits = () =>
         !this.#closed &&
         waiting.left.has(threadId) &&
         this.#entryOrUndefined(threadId) === undefined;
       try {
-        if (steering.length + followUp.length === 0) {
-          const chat = await this.#context.resolveThread(threadId, ownCall().signal);
-          // Finished meanwhile: it is not opened for nothing.
-          if ((await this.#cutOffBy(chat, at)) === null) {
-            if (waits()) waiting.keep(threadId, null);
-            continue;
-          }
+        const chat = await this.#context.resolveThread(threadId, ownCall().signal);
+        const { steering, followUp } = await this.#unsaid(chat, left);
+        // Finished meanwhile, with all that waited behind it: it is not opened for nothing.
+        if (
+          steering.length + followUp.length === 0 &&
+          (await this.#cutOffBy(chat, left.at)) === null
+        ) {
+          if (waits()) waiting.keep(threadId, null);
+          continue;
         }
         const entry = await this.#openToGoOn(threadId, waits);
         if (entry === null) {

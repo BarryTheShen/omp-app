@@ -4211,6 +4211,32 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     }
   });
 
+  test("one that an omp which outlived its server said is not said again, whoever opens the chat", async () => {
+    for (const opened of [false, true]) {
+      const kept = await ended(false, queue(["one"], ["two", "two"]));
+      const said = ["one", "two", "two"];
+      const more = { cutOffBy: async () => null, saidSince: async () => said };
+      const all = server(kept, more);
+      if (opened) await all.open();
+      await all.runtime.goOnWithWaiting();
+      await untilKept(kept, (now) => now === null);
+      expect(all.created.length).toBe(opened ? 1 : 0);
+      expect(paramsOf(all.created[0], "prompt")).toEqual([]);
+      await all.runtime.dispose();
+
+      const left = await ended(false, queue(["one"], ["two", "two"]));
+      said.pop();
+      const part = server(left, more);
+      if (opened) await part.open();
+      await part.runtime.goOnWithWaiting();
+      await until(() => paramsOf(part.created[0], "prompt").length > 0);
+      expect(paramsOf(part.created[0], "prompt")).toEqual([
+        { text: "two", streamingBehavior: "followUp" },
+      ]);
+      await part.runtime.dispose();
+    }
+  });
+
   test("those in a paused chat wait until it is opened, and then in the paused chat again", async () => {
     const kept = await ended(true, queue(["one", "two"]));
     const { created, runtime, open, send } = server(kept);

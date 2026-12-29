@@ -145,7 +145,7 @@ import { hideSecretsThrough, SecretStoreService } from "../src/modules/A1/secret
 import { createSessionImportStore } from "../src/modules/A1/session-import";
 import { createServerSessionFileStore } from "../src/modules/A1/sessions";
 import { newestContinuableChat } from "../src/modules/A1/sessions/latest";
-import { statusAtEnd } from "../src/modules/A1/sessions/summary";
+import { saidSince, statusAtEnd } from "../src/modules/A1/sessions/summary";
 import { sessionDisplayTitle } from "../src/modules/A1/sessions/title-card";
 import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-to-text";
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
@@ -831,6 +831,7 @@ export async function createCompositionServer(
       const finished = detachedHosts && (await statusAtEnd(sessionFile)) === "complete";
       return finished ? null : "the app had ended with it";
     },
+    saidSince,
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
       status: join(appDataDir, "omp-update.json"),

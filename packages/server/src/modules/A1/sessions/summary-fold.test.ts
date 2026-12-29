@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFile, mkdir, mkdtemp, open, stat, truncate, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { removeTree } from "../fs/remove-tree";
-import { statusAtEnd, summarizeSessionFile } from "./summary";
+import { saidSince, statusAtEnd, summarizeSessionFile } from "./summary";
 import { type ResumeState, readSummary, type SummaryRead } from "./summary-resume";
 
 /*
@@ -74,6 +74,24 @@ test("how a chat stands is told by its file's end, with the line cut where the r
   // Its newest message is larger than what is read: nothing is said for sure.
   await appendFile(file, said({ role: "user", content: "x".repeat(5 * 1024 * 1024) }));
   expect(await statusAtEnd(file)).toBe("unknown");
+});
+
+test("what the person said from a time on is told by the file's end", async () => {
+  const file = await tempFile();
+  const said = (minute: number, content: unknown, role = "user"): string =>
+    jsonLine({ type: "message", id: "m", timestamp: at(minute), message: { role, content } });
+  const picture = { type: "image", data: "AA==", mimeType: "image/png" };
+  await writeFile(
+    file,
+    header() +
+      said(1, "before") +
+      said(2, "x".repeat(5 * 1024 * 1024), "assistant") +
+      said(3, "a pear") +
+      said(4, "an answer", "assistant") +
+      said(5, [{ type: "text", text: "a plum" }, picture]),
+  );
+  expect(await saidSince(file, Date.parse(at(0)))).toEqual(["a pear", "a plum"]);
+  expect(await saidSince(file, Date.parse(at(4)))).toEqual(["a plum"]);
 });
 
 /**
