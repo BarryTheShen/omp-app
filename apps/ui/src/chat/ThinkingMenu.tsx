@@ -47,7 +47,7 @@ export function ThinkingMenu({
         // its model yet (just loaded) shows the one it had last, and these are that one's.
         const model =
           controller.store.getSnapshot().model ??
-          keptModelLine(controller.threadId, controller.isNew)?.model;
+          keptModelLine(controller.threadId, controller.isNew, controller.harness)?.model;
         const kept = keptLevels(model?.id);
         setLevels(kept.get() ?? null);
         controller.thinkingLevels().then(
