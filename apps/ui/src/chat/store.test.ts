@@ -846,7 +846,7 @@ describe("ChatStore", () => {
     expect(store.beyondWindow).toBe(true);
   });
 
-  test("the queue shows only messages that can still be taken back: steers already sent into the reply drop out", () => {
+  test("steers already sent into the reply stand apart from the messages that can still be taken back", () => {
     const store = new ChatStore();
     const pixel = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
     store.apply(
@@ -860,12 +860,14 @@ describe("ChatStore", () => {
       } as never),
     );
     expect(store.getSnapshot().queue).toEqual({
+      taken: [{ text: "already sent", images: [] }],
       steering: ["check [Image #1, 1x1] too"],
       followUp: ["then write the docs"],
       images: { steering: [[pixel]], followUp: [[]] },
     });
     store.apply(event({ type: "queue_update", steering: [], followUp: [], liveSteered: 0 }));
     expect(store.getSnapshot().queue).toEqual({
+      taken: [],
       steering: [],
       followUp: [],
       images: { steering: [], followUp: [] },

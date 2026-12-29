@@ -55,6 +55,33 @@ realTest.describe("pausing a chat", () => {
   );
 
   realTest(
+    "a message that a held reply has taken stays in sight, without Edit, until the chat goes on",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      const box = page.getByRole("textbox", { name: "Message" });
+      await box.fill(`call_tool bash ${JSON.stringify({ command: "sleep 8" })}`);
+      await box.press("Enter");
+      await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+      await palette(page, "Pause this chat");
+      await expect(paused(page)).toBeVisible({ timeout: 30_000 });
+      await box.fill("say hello");
+      await box.press("Enter");
+      const row = waiting(page).getByText("say hello", { exact: true });
+      await expect(row).toBeVisible();
+      // The command makes way for it, and the step that takes it is held.
+      const edit = waiting(page).getByRole("button", { name: "Edit queued message" });
+      await expect(edit).toHaveCount(0, { timeout: 30_000 });
+      await expect(row).toBeVisible();
+
+      await paused(page).getByRole("button", { name: "Resume" }).click();
+      await expect(waiting(page)).toHaveCount(0, { timeout: 30_000 });
+      const chat = page.getByRole("region", { name: "Transcript" });
+      await expect(chat.getByText("say hello", { exact: true })).toBeVisible();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a dozen messages that wait leave the box in a low window, the newest in sight",
     async ({ realApp }) => {
       const page = await newChat(realApp);

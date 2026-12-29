@@ -118,7 +118,7 @@ function QueueRows({ queue, going, onEdit }: Queued) {
                 {item.pictures > 0 ? `  · ${item.pictures} 🖼` : ""}
               </Text>
               {item.going ? <Sending /> : null}
-              {item.notice === null ? (
+              {item.notice === null && !item.taken ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Edit queued message: ${words}`}
