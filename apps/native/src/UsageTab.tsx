@@ -16,6 +16,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
+import { useLacks } from "../../ui/src/chat/useLacks";
 import { oldReadingAt, useLimits } from "../../ui/src/dashboard/limits";
 import { percentOf } from "../../ui/src/dashboard/usageControl";
 import { ownLastSeenOf } from "../../ui/src/lastSeen";
@@ -55,17 +56,24 @@ const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumFract
 type ChatUsage = Awaited<ReturnType<NativeChat["usage"]>>;
 
 export function UsageTab({ chat }: { chat: NativeChat }) {
+  const lacks = useLacks(chat);
   return (
     <>
-      <Section title="This chat">
-        <ChatUsageSection chat={chat} />
-      </Section>
-      <Section title="Pause at the limit">
-        <UsagePauseSection chat={chat} />
-      </Section>
-      <Section title="Its own budget">
-        <UsageBudgetSection chat={chat} />
-      </Section>
+      {lacks.has("statistics") ? null : (
+        <Section title="This chat">
+          <ChatUsageSection chat={chat} />
+        </Section>
+      )}
+      {lacks.has("limits") ? null : (
+        <>
+          <Section title="Pause at the limit">
+            <UsagePauseSection chat={chat} />
+          </Section>
+          <Section title="Its own budget">
+            <UsageBudgetSection chat={chat} />
+          </Section>
+        </>
+      )}
       <Section title="Your accounts">
         <AccountsSection client={chat.client} />
       </Section>

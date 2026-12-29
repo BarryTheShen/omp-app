@@ -18,6 +18,7 @@ import {
 } from "@omp-app/contracts";
 import { keepDraftsIn } from "../../ui/src/chat/drafts";
 import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
+import { noteHarnesses } from "../../ui/src/chat/harness";
 import { unsentMessages } from "../../ui/src/chat/unsent";
 import { TakenBack } from "../../ui/src/perf/sends";
 import type { NativeChat as Chat } from "../src/chat";
@@ -88,6 +89,8 @@ function fakeLink(options: {
   wake?: () => Promise<unknown>;
   /** What other requests to omp answer with, by method. */
   answers?: Record<string, () => Promise<unknown>>;
+  /** The programs other than omp that the server runs chats with (`AppClient.harnesses`). */
+  harnesses?: { id: string; name: string; version: string; methods?: string[] }[];
 }) {
   let windowFailures = options.windowFailures ?? 0;
   const calls: Call[] = [];
@@ -149,6 +152,7 @@ function fakeLink(options: {
     },
   };
   const client = {
+    harnesses: options.harnesses ?? [],
     noteSend: () => undefined,
     noteEvent: () => undefined,
     noteTrace: () => undefined,
@@ -1466,6 +1470,80 @@ describe("NativeChat", () => {
     expect(
       link.calls.filter((each) => each.what === "readEntryOutput").map((each) => each.args),
     ).toEqual([{ sessionFile: "/chats/t-1.jsonl", toolCallId: "call-7" }]);
+  });
+});
+
+describe("a chat that another program than omp runs", () => {
+  const ECHO = { id: "echo", name: "Echo", version: "1", methods: ["set_thinking_level"] };
+  const LACKED = [
+    "set_ask_dialog",
+    "set_form_dialog",
+    "get_plan_mode",
+    "goal",
+    "get_subagents",
+    "get_role_models",
+    "get_available_commands",
+    "extension_completions",
+  ];
+  /** The answer to an open that asked whose chat it is. */
+  const echoed = (threadId: string) => async () => ({
+    ...(await opened(threadId)()),
+    harness: "echo",
+    methods: ["set_thinking_level"],
+  });
+  const opens = (link: ReturnType<typeof fakeLink>) =>
+    link.calls.filter(({ what }) => what === "open").map(({ args }) => args);
+
+  test("named by a list, it offers nothing its program lacks from the start and asks for none of it", async () => {
+    noteHarnesses([{ id: "t-1", harness: "echo" }]);
+    const link = fakeLink({ opens: [echoed("t-1")], openEarly: true, harnesses: [ECHO] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: "/work" as never,
+    });
+    expect(["thinking", "plan", "roles", "secrets"].map((each) => chat.can(each as never))).toEqual(
+      [true, false, false, false],
+    );
+    await chat.open();
+    await settle();
+    await chat.refreshRoles();
+    expect([await chat.commands(), await chat.extensionCompletions("@a", 2)]).toEqual([[], []]);
+    expect(LACKED.filter((method) => link.count(method) > 0)).toEqual([]);
+    expect(opens(link)).toEqual([{ threadId: "t-1", harnesses: true }]);
+    noteHarnesses([{ id: "t-1" }]);
+  });
+
+  test("opened by its id alone, it is omp's until its open says whose it is", async () => {
+    const link = fakeLink({ opens: [echoed("t-9")], harnesses: [ECHO] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-9" as never,
+      folder: "/work" as never,
+    });
+    expect([chat.harness, chat.can("plan")]).toEqual([undefined, true]);
+    await chat.open();
+    expect([chat.harness, chat.can("plan")]).toEqual(["echo", false]);
+    expect(link.count("get_plan_mode")).toBe(0);
+    noteHarnesses([{ id: "t-9" }]);
+  });
+
+  test("a new one in a lost one's place begins on the same program; a server of omp alone is asked as before", async () => {
+    const link = fakeLink({ opens: [echoed("t-new")], harnesses: [ECHO] });
+    const folder = "/work" as never;
+    await new NativeChat(link.client, { kind: "new", folder, harness: "echo" }).open();
+    expect(opens(link)).toEqual([
+      { folderPath: "/work", start: "new", harness: "echo", harnesses: true },
+    ]);
+    noteHarnesses([{ id: "t-new" }]);
+
+    const omps = fakeLink({ opens: [opened("t-omp")] });
+    const chat = new NativeChat(omps.client, { kind: "new", folder });
+    await chat.open();
+    await settle();
+    expect(opens(omps)).toEqual([{ folderPath: "/work", start: "new" }]);
+    expect(omps.count("get_plan_mode")).toBe(1);
+    expect(chat.can("secrets")).toBe(true);
   });
 });
 

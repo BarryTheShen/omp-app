@@ -20,6 +20,7 @@ import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store
 import { useTakeBack } from "../../ui/src/chat/takeBack";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
+import { useLacks } from "../../ui/src/chat/useLacks";
 import { TakenBack } from "../../ui/src/perf/sends";
 import { showSheet } from "./actionSheet";
 import { boxAttachments } from "./boxAttachments";
@@ -134,6 +135,7 @@ export const Composer = memo(function Composer({
   panelHeight: SharedValue<number>;
   startsTaller: RefObject<number>;
 }) {
+  const lacks = useLacks(chat);
   const [sheet, setSheet] = useState(false);
   // The sheet opened from the model chip's All models…: straight on the model menu.
   const [sheetPicking, setSheetPicking] = useState(false);
@@ -181,7 +183,10 @@ export const Composer = memo(function Composer({
         ? []
         : [
             { label: "When this chat is free", when: { kind: "free" } },
-            { label: "After its usage window resets", when: { kind: "reset" } },
+            // The app knows when the window of omp's accounts resets.
+            ...(chat.can("limits")
+              ? [{ label: "After its usage window resets", when: { kind: "reset" } as const }]
+              : []),
             ...quickTimes(Date.now()).map((quick) => ({
               label: quick.label,
               when: { kind: "at", at: quick.at } as const,
@@ -278,7 +283,7 @@ export const Composer = memo(function Composer({
       return;
     }
     // omp's `/btw`: a side question, answered beside the chat and kept out of it; `/btw` alone shows them.
-    const question = items.length === 0 ? btwQuestion(typed) : null;
+    const question = items.length === 0 && chat.can("asides") ? btwQuestion(typed) : null;
     if (question !== null) {
       if (question === "") {
         onBtw();
@@ -295,7 +300,7 @@ export const Composer = memo(function Composer({
       return;
     }
     // omp's `!` (bash) and `$` (Python) runs, recorded in the chat; doubled, kept out of the model's context.
-    const run = items.length === 0 ? shellRun(typed) : null;
+    const run = items.length === 0 && chat.can("shell") ? shellRun(typed) : null;
     if (run !== null && run.input !== "") {
       try {
         await chat.runShell(run);
@@ -355,6 +360,7 @@ export const Composer = memo(function Composer({
       to={chat.threadId}
       namesChats
       place={chat}
+      secrets={!lacks.has("secrets")}
       quick={{ sent }}
       gutter={gutter}
       panelHeight={panelHeight}

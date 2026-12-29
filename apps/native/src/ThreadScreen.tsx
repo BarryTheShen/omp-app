@@ -509,9 +509,9 @@ export function ThreadScreen({
                 kept={replyBox}
                 sent={sent}
                 localFolder={localFolder}
+                to={files}
                 onSend={send}
                 chat={mentionChat}
-                to={files}
                 testID="thread-reply"
               />
             </View>

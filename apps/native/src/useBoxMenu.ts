@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useChatsToMention } from "../../ui/src/chat/chatsToMention";
 import { keepFiles, keptCommands, keptFiles } from "../../ui/src/chat/keptMenus";
 import { askedAs, type ExtensionAnswer, offeredRows } from "../../ui/src/chat/triggers";
+import { useLacks } from "../../ui/src/chat/useLacks";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type MenuRow, menuRows, type Trigger, triggerAt } from "./boxMenu";
 import type { NativeChat } from "./chat";
@@ -50,11 +51,13 @@ export function useBoxMenu(
     readonly namesChats: boolean;
   },
 ): BoxMenu {
+  const lacks = useLacks(chat);
+  const noCommands = mentionsOnly || lacks.has("commands");
   const found = useMemo(() => {
     if (chat === null && !namesChats) return null;
     const at = triggerAt(text, caret, taken.keys());
-    return (mentionsOnly || chat === null) && at?.kind === "command" ? null : at;
-  }, [chat, text, caret, taken, mentionsOnly, namesChats]);
+    return (noCommands || chat === null) && at?.kind === "command" ? null : at;
+  }, [chat, text, caret, taken, noCommands, namesChats]);
   /** A mention of words whose answers found nothing: closed, and not searched, while more is typed after those words. */
   const [ended, setEnded] = useState<{ readonly start: number; readonly query: string } | null>(
     null,
@@ -73,8 +76,9 @@ export function useBoxMenu(
   const trigger = live !== null && triggerId !== dismissed ? live : null;
 
   const folder = chat?.folder ?? null;
+  const harness = chat?.harness;
   const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(() =>
-    folder === null ? null : (keptCommands(folder).get() ?? null),
+    folder === null ? null : (keptCommands(folder, harness).get() ?? null),
   );
   /** This box has read omp's commands ahead of the first `/`. */
   const [read, setRead] = useState(false);
@@ -87,15 +91,15 @@ export function useBoxMenu(
 
   /** The folder's commands were never listed on this phone: read once the link is quiet, so the first `/` has them. */
   const [ahead, setAhead] = useState(false);
-  const unlisted = commands === null && !mentionsOnly;
+  const unlisted = commands === null && !noCommands;
   useEffect(() => {
     if (!unlisted || chat === null) return;
     return whenLinkQuiet(chat.client, () => {
-      const kept = folder === null ? undefined : keptCommands(folder).get();
+      const kept = folder === null ? undefined : keptCommands(folder, harness).get();
       if (kept === undefined) setAhead(true);
       else setCommands(kept);
     });
-  }, [unlisted, chat, folder]);
+  }, [unlisted, chat, folder, harness]);
 
   // Asked for each time a `/` opens the menu: the chat holds the list and keeps it current (a tool server's prompts come
   // seconds after the chat, a skill is added later), and one that could not be read over a dead line is read then.
@@ -106,7 +110,7 @@ export function useBoxMenu(
     chat
       .commands()
       .then((list) => {
-        const kept = folder === null ? null : keptCommands(folder);
+        const kept = folder === null ? null : keptCommands(folder, harness);
         if (kept?.get() !== list) kept?.set(list);
         if (alive) setCommands(list);
       })
@@ -115,7 +119,7 @@ export function useBoxMenu(
     return () => {
       alive = false;
     };
-  }, [chat, folder, wantsCommands]);
+  }, [chat, folder, harness, wantsCommands]);
 
   const mention = trigger?.kind === "file" ? trigger : null;
   const mentionStart = mention?.start ?? null;

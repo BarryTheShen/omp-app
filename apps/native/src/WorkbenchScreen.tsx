@@ -524,9 +524,9 @@ export function WorkbenchScreen({
             kept={`compose:${chatId}`}
             sent={null}
             localFolder={localFolder}
+            to={chatId}
             onSend={openFromMessage}
             chat={mentionChat}
-            to={chatId}
             testID="workbench-message"
           />
           <NewThreadSheet
