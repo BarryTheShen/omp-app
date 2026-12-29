@@ -2,13 +2,12 @@
  * Summarises a chat that has gone quiet with much in it (`summarise_when_quiet`; persistent agents), shortly before its
  * provider forgets what it has read of it. Until then the summary reads the chat at a tenth of the price; after it, the
  * next message would have the whole chat read anew: half a million tokens for one line of news. The chat's last messages
- * are put back word for word (`last-messages.ts`).
+ * are put back word for word (`chat-program/last-messages.ts`).
  */
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { isSessionSettled } from "@oh-my-pi/pi-coding-agent/session/session-settle";
-import { withAppNotice } from "@omp-app/contracts/app-notice";
 import type { SummariseWhenQuietParams } from "@omp-app/contracts/chat-host";
-import { LAST_MESSAGES_TYPE, lastMessages, lastMessagesText } from "./last-messages";
+import { LAST_MESSAGES_TYPE, lastMessagesAfter } from "../chat-program/last-messages";
 import type { ScheduledTurnProbe } from "./settle";
 
 const LOOK_MS = 60_000;
@@ -99,19 +98,13 @@ export class QuietSummary {
     }
   }
 
-  /** Puts the last messages that the summary took in after it; the person has them above it already. */
+  /** Puts the last messages that the summary took in after it. */
   async #putBack(keptFrom: string): Promise<void> {
     const session = this.#session;
-    const messages = lastMessages(session.sessionManager.getBranchView(), keptFrom);
-    if (messages.length === 0) return;
+    const message = lastMessagesAfter(session.sessionManager.getBranchView(), keptFrom);
+    if (message === null) return;
     await session.sendCustomMessage(
-      {
-        customType: LAST_MESSAGES_TYPE,
-        content: withAppNotice("summary", lastMessagesText(messages)),
-        display: false,
-        details: { messages },
-        attribution: "agent",
-      },
+      { ...message, attribution: "agent" },
       session.isStreaming ? { deliverAs: "aside" } : undefined,
     );
   }

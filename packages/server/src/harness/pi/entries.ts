@@ -109,6 +109,10 @@ export function counting(entries: readonly AppEntry[]): readonly AppEntry[] {
   return entries.filter((entry) => counted.has(entry));
 }
 
+/** The first entry that the chat's last summary left as it was. */
+export const keptFrom = ({ entries }: ChatFile): string =>
+  `${ofPi(entries.findLast(({ type }) => type === "compaction")).firstKeptEntryId}`;
+
 const ofPi = (entry: object | undefined): OfPi =>
   (entry as { readonly harness?: OfPi } | undefined)?.harness ?? {};
 
