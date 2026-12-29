@@ -153,12 +153,17 @@ export class Turns {
 
   /** Nothing runs, and nothing waits to. */
   get settled(): boolean {
-    return this.#run === undefined && this.#waiting.length === 0 && this.#own.length === 0;
+    return (
+      this.#run === undefined &&
+      this.#alone === undefined &&
+      this.#waiting.length === 0 &&
+      this.#own.length === 0
+    );
   }
 
-  /** The chat's program may end and be started again without a loss: a pause would be forgotten. */
+  /** The chat's program may end and be started again without a loss: a pause would be forgotten, a command cut off. */
   get idle(): boolean {
-    return this.settled && this.#pausedAt === null;
+    return this.settled && this.#pausedAt === null && !this.#options.frame.answering;
   }
 
   /** The chat ends: stops what runs. */
@@ -195,6 +200,7 @@ export class Turns {
     const { promise, resolve } = Promise.withResolvers<void>();
     const stop = new AbortController();
     this.#working = true;
+    this.#unsettled = true;
     this.#alone = { stop, ended: { promise, resolve } };
     try {
       return await work(stop.signal);
@@ -203,6 +209,7 @@ export class Turns {
       this.#alone = undefined;
       resolve();
       this.#goOn();
+      this.#tellSettled();
     }
   };
 
@@ -526,9 +533,14 @@ export class Turns {
         ...outcome,
         sessionSettled: this.settled,
       });
+    this.#tellSettled();
+  }
+
+  /** Tells, once after whatever ran, that nothing runs or waits any more. */
+  #tellSettled(): void {
     if (!this.settled || !this.#unsettled) return;
     this.#unsettled = false;
-    emit({ type: "session_settled" });
+    this.#options.frame.emit({ type: "session_settled" });
   }
 }
 
