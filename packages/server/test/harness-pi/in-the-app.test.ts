@@ -1,5 +1,6 @@
 /** A pi chat as an app has it: a whole server with pi as a harness beside no omp (as `src/harness/echo.test.ts`). */
 import { afterEach, expect } from "bun:test";
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -11,6 +12,7 @@ import {
   type OpenThreadArgs,
   PasteFileStore,
   SecretStore,
+  type SessionFilePath,
   SessionFileStore,
   type ThreadId,
   WorkThreadsPort,
@@ -41,15 +43,15 @@ afterEach(async () => {
 /** A computer with pi and without omp. */
 async function computer(
   answer: (asked: Asked) => Reply | Promise<Reply>,
-  settings: Told["settings"] = {},
-  name?: string,
+  { name, ...more }: Partial<Told> & { readonly name?: string } = {},
 ) {
   const model = startModel(answer, name);
   models.push(model);
   const told: Told = {
     url: model.url,
     window: 100_000,
-    settings: { retry: { baseDelayMs: 1 }, ...settings },
+    ...more,
+    settings: { retry: { baseDelayMs: 1 }, ...more.settings },
   };
   const pc = await setup(
     "60000",
@@ -89,6 +91,7 @@ function appOn({ client }: RunningServer, at: string) {
       await request(threadId, "prompt", { text });
       await settled(threadId);
     },
+    delete: (sessionFile: SessionFilePath) => store.deleteSession({ folder, sessionFile }),
     listed: async () => (await store.listSessions({ folder, harnesses: true })).sessions,
     hear: async (threadId: ThreadId): Promise<ChatEvent[]> => {
       const heard: ChatEvent[] = [];
@@ -110,7 +113,9 @@ const refusal = (call: Promise<unknown>) =>
 test(
   "a chat gets its name from the cheapest model of its provider after its first answer, once, and not while it is paused",
   async () => {
-    const pc = await computer(() => ({ text: "Beans first.", each: 50 }), {}, "The garden");
+    const pc = await computer(() => ({ text: "Beans first.", each: 50 }), {
+      name: "The garden",
+    });
     const app = appOn(await pc.start(), pc.folder);
     const { threadId } = await app.openNew();
     await app.request(threadId, "prompt", { text: "what do I plant" });
@@ -143,7 +148,7 @@ test(
         if (name === undefined || args === undefined) return { text: `re: ${last}` };
         return { calls: [{ name, args: JSON.parse(args) }] };
       },
-      { compaction: { keepRecentTokens: 1 } },
+      { settings: { compaction: { keepRecentTokens: 1 } } },
     );
     const value = "made-up-value-0001";
     const later = "made-up-value-0002-later";
@@ -492,6 +497,32 @@ test(
     // Nothing of a server's in what the chat's program had, or kept.
     expect(JSON.stringify(heard)).not.toContain("made-access");
     web.close();
+  },
+  TEST_MS,
+);
+
+test(
+  "deleted, it takes what its jobs wrote with it",
+  async () => {
+    const pc = await computer(
+      ({ lines }) =>
+        lines.at(-1) === "user go"
+          ? {
+              calls: [
+                { name: "bg_run", args: { name: "dry", command: "echo dry", isAgent: false } },
+              ],
+            }
+          : { text: "done" },
+      { plugins: ["background"] },
+    );
+    const app = appOn(await pc.start(), pc.folder);
+    const { threadId, sessionFile } = await app.openNew();
+    await app.say(threadId, "go");
+    const beside = sessionFile.slice(0, -".jsonl".length);
+    expect(existsSync(join(beside, "jobs"))).toBeTrue();
+    await app.delete(sessionFile);
+    expect([sessionFile, beside].filter(existsSync)).toEqual([]);
+    expect(await app.listed()).toEqual([]);
   },
   TEST_MS,
 );
