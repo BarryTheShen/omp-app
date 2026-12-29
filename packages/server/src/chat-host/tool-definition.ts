@@ -34,8 +34,16 @@ export async function askServer<
 ): Promise<AgentToolResult<unknown>> {
   if (requests === undefined) throw new Error("The app is not ready for this yet.");
   const sent = requests.send(method, params);
-  signal?.addEventListener("abort", () => requests.forget(sent.id), { once: true });
-  const answer = await sent.answer;
+  const { promise: stopped, reject } = Promise.withResolvers<never>();
+  const stop = (): void => {
+    requests.forget(sent.id);
+    // omp waits for a tool it stopped: one that never ended kept the whole chat stopping.
+    reject(new Error("The call was stopped."));
+  };
+  signal?.addEventListener("abort", stop, { once: true });
+  const answer = await Promise.race([sent.answer, stopped]).finally(() =>
+    signal?.removeEventListener("abort", stop),
+  );
   if (answer.isError) {
     const words = answer.content
       .flatMap((part) => (part.type === "text" ? [part.text] : []))
