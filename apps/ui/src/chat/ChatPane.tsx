@@ -174,7 +174,7 @@ export function ChatPane({
       continuesAt: snapshot.continuesAt,
       onDontContinue: () => controller.cancelContinue(),
       onSwitchModel: () => setModelPickerOpen(true),
-      ...(lacks.has("signIn") ? {} : { onSignIn: (name) => controller.signBackIn(name) }),
+      ...(lacks.has("signIn") ? {} : { onSignIn: (name, mcp) => controller.signBackIn(name, mcp) }),
       isSignInMissing: (what) => controller.isSignInMissing(what),
       onStopShell: () => controller.stopShell(),
       onWholeShellOutput: (entryId) => controller.wholeShellOutput(entryId),
