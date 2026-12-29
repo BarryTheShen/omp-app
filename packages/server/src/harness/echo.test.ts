@@ -621,6 +621,16 @@ test(
     const went = await app.request(threadId, "navigate_tree", { entryId: second?.id ?? "" });
     expect(went).toMatchObject({ cancelled: false, editorText: "two", editorImages: [] });
     expect(await words(first)).toEqual(["user one", "assistant one"]);
+    // Nor does an app that opens it now hear of what it left, though that has only just been said.
+    const heard: string[] = [];
+    const follows = await first.client.subscribe(ChatSessionPort, "event", {
+      scope: threadId,
+      afterSeq: 0,
+      onEvent: (payload) => heard.push(JSON.stringify(payload)),
+    });
+    await until(() => heard.some((event) => event.includes('"leaf_changed"')), 10_000);
+    expect(heard.filter((event) => /two|three/.test(event))).toEqual([]);
+    await follows.unsubscribe();
     // Its model is given nothing of what it left.
     expect(await answerTo(app, chat, "earlier")).toBe("one");
     const spent = async ({ client }: RunningServer) =>
