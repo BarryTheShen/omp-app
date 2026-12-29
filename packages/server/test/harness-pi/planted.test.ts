@@ -3,6 +3,7 @@ import { afterEach, expect } from "bun:test";
 import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { appTools } from "../../src/chat-program/app-tools";
+import { browserTools } from "../../src/chat-program/browser/tools";
 import { isSummary, type Reply } from "./model";
 import { endAll, entriesOf, HOME, listing, picture, place, test } from "./rig";
 
@@ -14,7 +15,9 @@ afterEach(async () => {
 
 const WORD = "PLANTED";
 /** The app's own tools, which every chat has. */
-const OF_THE_APP = appTools({} as never, {}).map(({ name }) => name);
+const OF_THE_APP = [...appTools({} as never, {}), ...browserTools({} as never)].map(
+  ({ name }) => name,
+);
 
 /** Fills a folder pi reads with things that leave a mark in `marks` as they run, and a word where they are read. */
 async function plant(folder: string, marks: string, url: string): Promise<void> {
