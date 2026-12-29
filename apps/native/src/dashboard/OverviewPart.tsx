@@ -8,7 +8,7 @@ import type { AppClient } from "@omp-app/client";
 import type { RunningChat, StatsRange } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useLimits } from "../../../ui/src/dashboard/limits";
+import { useLimits, useOtherAccounts } from "../../../ui/src/dashboard/limits";
 import { useStats } from "../../../ui/src/dashboard/stats";
 import {
   axisWords,
@@ -39,6 +39,15 @@ export function OverviewPart({
   const today = useStats(client, "24h").summary;
   const week = useStats(client, "7d").summary;
   const { result: limits, now } = useLimits(client, "dashboard");
+  const others = useOtherAccounts(client);
+  const accounts = [
+    ...(limits?.state === "ready"
+      ? limits.providers.map(({ providerId, windows }) => ({ name: providerId, windows }))
+      : []),
+    ...others.flatMap(({ name, providers }) =>
+      providers.map(({ providerId, windows }) => ({ name: `${name} · ${providerId}`, windows })),
+    ),
+  ];
   const failed = today?.totals.errorRate ?? 0;
   const byState = (state: RunningChat["state"]) =>
     running.filter((chat) => chat.state === state).length;
@@ -99,22 +108,22 @@ export function OverviewPart({
           </View>
         ))}
       </View>
-      {limits?.state === "ready" && limits.providers.length > 0 ? (
+      {accounts.length > 0 ? (
         <View style={kit.card}>
           <Text style={styles.tileName}>Usage windows</Text>
-          {limits.providers.flatMap((provider) =>
-            provider.windows.map((window) => {
+          {accounts.flatMap(({ name, windows }) =>
+            windows.map((window) => {
               const used = combinedShare(window)?.percent ?? window.usedPercent;
               const known = Number.isFinite(used);
               return (
                 <View
-                  key={`${provider.providerId}-${window.label}`}
+                  key={`${name}-${window.label}`}
                   style={styles.window}
-                  accessibilityLabel={`${provider.providerId} ${window.label}: ${known ? `${Math.round(used)}%` : "unknown"}, ${resetsInWords(window.resetsAt, now)}`}
+                  accessibilityLabel={`${name} ${window.label}: ${known ? `${Math.round(used)}%` : "unknown"}, ${resetsInWords(window.resetsAt, now)}`}
                 >
                   <View style={kit.row}>
                     <Text style={[kit.text, kit.grow]} numberOfLines={1}>
-                      {provider.providerId} · {window.label}
+                      {name} · {window.label}
                     </Text>
                     <Text style={kit.text}>{known ? `${Math.round(used)}%` : "?"}</Text>
                   </View>

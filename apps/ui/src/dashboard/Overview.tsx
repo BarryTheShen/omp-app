@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { PolarAngleAxis, RadialBar, RadialBarChart } from "recharts";
 import { ChartContainer } from "@/components/ui/chart";
 import { combinedShare, limitTone, resetsInWords } from "../panels/usage/usage-words";
-import { useLimits } from "./limits";
+import { useLimits, useOtherAccounts } from "./limits";
 import { STATE_DOT, toneColor } from "./palette";
 import { useStats } from "./stats";
 import { compact, costWords, percent, requestWords, whole } from "./words";
@@ -109,6 +109,7 @@ export function Overview({
   const today = useStats(client, "24h").summary;
   const week = useStats(client, "7d").summary;
   const { result: limits, now } = useLimits(client, "dashboard");
+  const others = useOtherAccounts(client);
   const counts = {
     working: running.filter((chat) => chat.state === "working").length,
     waiting: running.filter((chat) => chat.state === "waiting").length,
@@ -116,18 +117,23 @@ export function Overview({
     idle: running.filter((chat) => chat.state === "idle").length,
   };
   const failed = today?.totals.errorRate ?? 0;
-  const gauges =
-    limits?.state === "ready"
-      ? limits.providers.flatMap((provider) =>
-          provider.windows.map((window) => ({
-            key: `${provider.providerId}\u0000${window.label}`,
-            provider: provider.providerId,
-            label: window.label,
-            used: combinedShare(window)?.percent ?? window.usedPercent,
-            note: resetsInWords(window.resetsAt, now),
-          })),
-        )
-      : [];
+  const accounts = [
+    ...(limits?.state === "ready"
+      ? limits.providers.map(({ providerId, windows }) => ({ name: providerId, windows }))
+      : []),
+    ...others.flatMap(({ name, providers }) =>
+      providers.map(({ providerId, windows }) => ({ name: `${name} · ${providerId}`, windows })),
+    ),
+  ];
+  const gauges = accounts.flatMap(({ name, windows }) =>
+    windows.map((window) => ({
+      key: `${name}\u0000${window.label}`,
+      provider: name,
+      label: window.label,
+      used: combinedShare(window)?.percent ?? window.usedPercent,
+      note: resetsInWords(window.resetsAt, now),
+    })),
+  );
 
   return (
     <div className="flex flex-col gap-3">

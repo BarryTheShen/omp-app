@@ -11,6 +11,7 @@ let refused: boolean;
 let slow: Promise<void> | undefined;
 const client = {
   onOutage: () => () => undefined,
+  port: () => ({}),
   subscribe: async () => ({
     onEvent: (listener: () => void) => {
       limits = listener;

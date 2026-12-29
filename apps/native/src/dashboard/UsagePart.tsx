@@ -20,6 +20,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { begun, clock, moment } from "../../../ui/src/clock";
 import { useHistory, useShares } from "../../../ui/src/dashboard/chatsUsage";
+import { useOtherAccounts } from "../../../ui/src/dashboard/limits";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   ACTIVITY_SHOWN,
@@ -67,11 +68,25 @@ export function UsagePart({
   running: readonly RunningChat[];
 }) {
   const control = useUsageControl(client, running);
+  const others = useOtherAccounts(client);
   return (
     <View style={kit.part}>
       <Part title="Usage windows" hint="Your accounts' windows as their providers report them.">
         <AccountsSection client={client} />
       </Part>
+      {others.map(({ harness, name, providers }) => (
+        <Part
+          key={harness}
+          title={`Usage windows in ${name}`}
+          hint={`Of the accounts ${name} is signed in to, where omp is signed in to another.`}
+        >
+          <AccountsSection
+            client={client}
+            harness={harness}
+            only={providers.map(({ providerId }) => providerId)}
+          />
+        </Part>
+      ))}
       <Part
         title="Over the day"
         hint="Each window's use over the last day, from the server's readings."
