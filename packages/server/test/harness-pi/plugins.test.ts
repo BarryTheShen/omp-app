@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Asked, Reply } from "./model";
-import { asksTheSame, endAll, HOME, place, test, until } from "./rig";
+import { asksTheSame, endAll, entriesOf, HOME, place, test, until } from "./rig";
 
 afterEach(endAll);
 
@@ -29,19 +29,35 @@ test("an MCP server's tool, offered to the model as it is", async () => {
   expect(last(at.model.asked[1] as Asked)).toContain("said tree; told of pi: 0");
 });
 
-test("the to-do list, after the next start too", async () => {
+test("the to-do list: in the chat's state and beside its tool's result, after the next start too", async () => {
   const at = await place((asked) => {
-    if (last(asked) === "user go")
-      return call("todo", { action: "create", subject: "Water the tree" });
-    if (last(asked) === "user and now") return call("todo", { action: "list" });
+    const said = last(asked);
+    if (said === "user go")
+      return call("todo", { action: "create", subject: "Water the tree", description: "The old" });
+    if (said === "user begin")
+      return call("todo", { action: "update", id: 1, status: "in_progress" });
+    if (said === "user and now") return call("todo", { action: "list" });
+    if (said === "user forget it") return call("todo", { action: "delete", id: 1 });
     return { text: "done" };
   });
+  const list = (status: string) => [
+    { name: "Tasks", tasks: [{ content: "Water the tree", details: "The old", status }] },
+  ];
   const chat = await at.start({ plugins: ["todo"] });
+  expect(await chat.ask("get_state", {})).toMatchObject({ todoPhases: [] });
   await chat.say("go");
+  expect(await chat.ask("get_state", {})).toMatchObject({ todoPhases: list("pending") });
+  expect(chat.events.find(({ type }) => type === "tool_execution_end")).toMatchObject({
+    result: { details: { phases: list("pending") } },
+  });
+  await chat.say("begin");
   await chat.end();
   const next = await at.start({ plugins: ["todo"] }, chat.file);
+  expect(await next.ask("get_state", {})).toMatchObject({ todoPhases: list("in_progress") });
   await next.say("and now");
   expect(last(at.model.asked.at(-1) as Asked)).toContain("Water the tree");
+  await next.say("forget it");
+  expect(await next.ask("get_state", {})).toMatchObject({ todoPhases: [] });
 });
 
 test("a job in the background: told nothing of pi, and its end wakes the chat", async () => {
@@ -67,6 +83,88 @@ test("a job in the background: told nothing of pi, and its end wakes the chat", 
     "bg_kill",
   ]);
   expect(last(at.model.asked[3] as Asked)).toContain("[]");
+});
+
+/** Begins a job once it is told to, and says that all is done to anything else. */
+const working =
+  (name: string, command: string, more: object = {}) =>
+  (asked: Asked): Reply =>
+    last(asked) === "user go"
+      ? call("bg_run", { name, command, isAgent: false, ...more })
+      : { text: "done" };
+
+test("a job: in the chat's list with what it wrote; no rest and no handing back before it is answered", async () => {
+  const command = "echo dry; until [ -e rain ]; do sleep 0.05; done; echo wet; exit 3";
+  const at = await place(working("Wait for the rain", command));
+  const chat = await at.start({ plugins: ["background"] });
+  await chat.ask("prompt", { text: "go" });
+  await until(() => chat.events.some(({ type }) => type === "prompt_result"));
+  expect(await chat.ask("get_state", {})).toMatchObject({
+    isStreaming: false,
+    hasPendingAsyncWork: true,
+    isSettled: false,
+  });
+  const { jobs } = await chat.ask("get_jobs", {});
+  const label = "Wait for the rain";
+  expect(jobs).toEqual({
+    running: [
+      {
+        id: expect.any(String),
+        type: "bash",
+        status: "running",
+        label,
+        startTime: expect.any(Number),
+        own: true,
+      },
+    ],
+    recent: [],
+  });
+  const jobId = jobs?.running[0]?.id as string;
+  const inspected = async () => (await chat.ask("inspect_job", { jobId })).job;
+  await until(async () => (await inspected())?.output === "dry\n");
+  expect(await inspected()).toEqual({
+    id: jobId,
+    command,
+    cwd: at.folder,
+    pids: [expect.any(Number)],
+    output: "dry\n",
+    outputCut: false,
+  });
+
+  // Another omp is to have the chat, or its server a newer build: it ends once nothing is left of it.
+  await chat.ask("hand_back", {});
+  await Bun.sleep(QUIET_MS);
+  expect(chat.child.exitCode).toBeNull();
+  await Bun.write(join(at.folder, "rain"), "");
+  expect(await chat.child.exited).toBe(0);
+  // It was told of the job's end, and answered, before the chat came to its rest.
+  expect(at.model.asked.length).toBe(3);
+  expect(last(at.model.asked[2] as Asked)).toContain("<exit-code>3</exit-code>");
+  expect(chat.events.filter(({ type }) => type === "session_settled").length).toBe(1);
+  expect((await entriesOf(chat.file)).at(-1)).toMatchObject({
+    message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" },
+  });
+});
+
+test("a job stopped from the app: its end alone is the chat's rest when nothing is to be said of it", async () => {
+  const quietly = { notifyOnCompletion: false, triggerOnCompletion: false };
+  const at = await place(working("Forever", "while true; do sleep 0.05; done", quietly));
+  const chat = await at.start({ plugins: ["background"] });
+  await chat.ask("prompt", { text: "go" });
+  await until(() => chat.events.some(({ type }) => type === "prompt_result"));
+  const { jobs } = await chat.ask("get_jobs", {});
+  const jobId = jobs?.running[0]?.id as string;
+  expect(await chat.ask("cancel_job", { jobId: "another" })).toEqual({ cancelled: false });
+  expect(await chat.ask("inspect_job", { jobId: "another" })).toEqual({ job: null });
+  expect(chat.events.some(({ type }) => type === "session_settled")).toBeFalse();
+  expect(await chat.ask("cancel_job", { jobId })).toEqual({ cancelled: true });
+  await until(() => chat.events.some(({ type }) => type === "session_settled"));
+  expect(await chat.ask("cancel_job", { jobId })).toEqual({ cancelled: false });
+  expect((await chat.ask("get_jobs", {})).jobs).toMatchObject({
+    running: [],
+    recent: [{ id: jobId, status: "cancelled", endTime: expect.any(Number) }],
+  });
+  expect(at.model.asked.length).toBe(2);
 });
 
 test("a page of the web; what lies in the person's folders for it does nothing", async () => {

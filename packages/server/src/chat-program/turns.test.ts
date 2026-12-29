@@ -33,8 +33,12 @@ const say = (run: Run, message: AssistantMessage): void => {
   run.emit({ type: "message_end", message });
 };
 
-/** A chat whose harness does `answer`, and `command` for what a person runs in it. */
-function chat(answer: (run: Run) => Promise<void>, command?: () => Promise<void>) {
+/** A chat whose harness does `answer`, `command` for what a person runs in it, and has jobs while `works` says so. */
+function chat(
+  answer: (run: Run) => Promise<void>,
+  command?: () => Promise<void>,
+  works?: () => boolean,
+) {
   const begin = (): ChatFile =>
     ChatFile.begin(join(folder, "sessions"), "/work", (error) => {
       throw error;
@@ -48,6 +52,7 @@ function chat(answer: (run: Run) => Promise<void>, command?: () => Promise<void>
         another: begin,
         answer,
         state: () => ({ model: { provider: "p", id: "m", name: "M" } }),
+        ...(works === undefined ? {} : { works }),
       });
       const bash = async () => {
         await command?.();
@@ -466,4 +471,45 @@ test("a chat does not rest while its harness sums it up, and is not handed back 
   await ran;
   await at.quiet();
   expect(at.turns.idle).toBe(true);
+});
+
+test("a job that goes on beside the runs keeps the chat from its rest until it has ended, with a run of its own or without", async () => {
+  let works = true;
+  const at = chat(
+    async (run) => say(run, reply("yes")),
+    undefined,
+    () => works,
+  );
+  await at.ask("1", "prompt", { text: "one" });
+  await at.quiet();
+  expect(at.told().slice(-2)).toEqual(["ends", "1 completed"]);
+  expect(await at.state()).toMatchObject({
+    isStreaming: false,
+    hasPendingAsyncWork: true,
+    isSettled: false,
+  });
+  expect(at.turns.idle).toBe(false);
+  // Another of its jobs has ended.
+  at.turns.settle();
+  await at.quiet();
+  expect(at.told()).not.toContain("settled");
+
+  works = false;
+  at.turns.begin(async (run) => {
+    // Told beside the run it began, whose end is the chat's rest.
+    at.turns.settle();
+    say(run, reply("it is done"));
+  });
+  await at.quiet();
+  expect(at.told().slice(-4)).toEqual(["begins", "assistant it is done", "ends", "settled"]);
+  expect(await at.state()).toMatchObject({ hasPendingAsyncWork: false, isSettled: true });
+
+  works = true;
+  await at.ask("2", "prompt", { text: "two" });
+  await at.quiet();
+  works = false;
+  at.turns.settle();
+  at.turns.settle();
+  await at.quiet();
+  expect(at.told().slice(-3)).toEqual(["ends", "2 completed", "settled"]);
 });
