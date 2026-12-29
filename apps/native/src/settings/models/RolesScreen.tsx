@@ -5,8 +5,10 @@
  * reads the roles in the chat's folder.
  */
 
+import type { AppClient } from "@omp-app/client";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { roleGroups, roleTag, roleValueText } from "../../../../ui/src/models/hub";
+import { openAChat } from "../../../../ui/src/settings/openAChat";
 import { showSheet } from "../../actionSheet";
 import { Icon } from "../../chrome";
 import { Button, kit } from "../../dashboard/kit";
@@ -15,14 +17,20 @@ import { useToTop } from "../../toTop";
 import { Section } from "../../UsageTab";
 import { useHub } from "./useHub";
 
-export function RolesScreen({ onRole }: { onRole: (role: string, title: string) => void }) {
+export function RolesScreen({
+  client,
+  onRole,
+}: {
+  client: AppClient;
+  onRole: (role: string, title: string) => void;
+}) {
   const { chat, hub, problem, said, change, busy } = useHub();
   const atTop = useToTop();
   if (chat === null)
     return (
       <View style={styles.screen}>
         <Text style={[kit.muted, styles.pad]}>
-          Open a chat to set the roles: its model hub reads them in the chat's folder.
+          {openAChat(client, "set the roles: its model hub reads them in the chat's folder.")}
         </Text>
       </View>
     );

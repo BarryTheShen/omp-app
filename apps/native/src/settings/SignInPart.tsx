@@ -5,6 +5,7 @@
  * through the chat on screen. Another program's goes through a chat of Settings' own (`ProgramSignIns.tsx`).
  */
 
+import type { AppClient } from "@omp-app/client";
 import { signInWarning } from "@omp-app/contracts";
 import {
   type InputDialog,
@@ -20,6 +21,7 @@ import { Alert, StyleSheet, Text, View } from "react-native";
 import { useSignInEnds } from "../../../ui/src/chat/signInSoon";
 import { timeWords } from "../../../ui/src/chat/taskTime";
 import { OMP } from "../../../ui/src/ompName";
+import { openAChat } from "../../../ui/src/settings/openAChat";
 import {
   type SignInProgram,
   type SignsIn,
@@ -47,12 +49,12 @@ function sourceWords(source: ProviderAuthSource): string {
   }
 }
 
-export function SignInPart() {
+export function SignInPart({ client }: { client: AppClient }) {
   const chat = useFocusedOmpChat();
   return (
     <Section title="Sign-in">
       {chat === null ? (
-        <Text style={kit.muted}>Open a chat to sign in: it is done inside a chat.</Text>
+        <Text style={kit.muted}>{openAChat(client, "sign in: it is done inside a chat.")}</Text>
       ) : (
         <Providers chat={chat} />
       )}

@@ -23,6 +23,7 @@ import {
   MCP_STATUS_WORDS,
   signedInWords,
 } from "../../../ui/src/settings/mcpWords";
+import { openAChat } from "../../../ui/src/settings/openAChat";
 import { useGone } from "../../../ui/src/useAtPress";
 import { AppSwitch } from "../AppSwitch";
 import { Button, Dot, kit } from "../dashboard/kit";
@@ -191,7 +192,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
       <Text style={kit.muted}>
         Programs that give chats more tools. Yours reach every folder; a folder's own reach the
         chats in it.
-        {chat === null ? " Open a chat to see which connect." : ""}
+        {chat === null ? ` ${openAChat(client, "see which connect.")}` : ""}
       </Text>
       <View style={kit.row}>
         <Button label="Add a server" onPress={() => openEditor(null)} />
