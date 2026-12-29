@@ -21,12 +21,16 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Share with a chat"
 - extendedWaitUntil:
-    visible: "Plan the trip"
+    visible: "Search chats"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: thread-share-choice
+# The chat may stand under the screen's edge: the list is as long as the steps before made it.
 - tapOn: "Search chats"
 - inputText: "trip"
+- extendedWaitUntil:
+    visible: "Plan the trip"
+    timeout: 20000
 - tapOn: "Plan the trip"
 - extendedWaitUntil:
     visible: "Stop sharing with Plan the trip"
