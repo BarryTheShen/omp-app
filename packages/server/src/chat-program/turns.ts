@@ -7,7 +7,8 @@
  * - A run shows the messages it answers and has the harness do the rest (`answer`). It ends once, with `agent_end`; then
  *   each prompt it took gets its one `prompt_result`, and once nothing runs or waits any more, `session_settled` is told.
  * - A pause holds a run before its next step, and whatever else the harness asks for beside (`hold`).
- * - A harness may begin a run of its own (`begin`), and do what no run may go beside (`alone`).
+ * - A harness may begin a run of its own (`begin`), do what no run may go beside (`alone`), and have jobs that go on beside
+ *   the runs (`works`), which leave the chat unsettled.
  * - `/retry` alone asks for the last request again: what the apps send for a press on Retry, and the server once a limit
  *   is over. It never reaches a model.
  */
@@ -83,6 +84,8 @@ export interface TurnsOptions {
   readonly answer: (run: Run) => Promise<void>;
   /** What the chat's state says of the harness. */
   readonly state: () => HarnessState;
+  /** Whether jobs of the harness's go on beside the runs. The chat rests once they have ended too (`settle`). */
+  readonly works?: () => boolean;
 }
 
 type HarnessState = Pick<ChatHostState, "model" | "thinkingLevel" | "contextUsage"> &
@@ -157,8 +160,13 @@ export class Turns {
       this.#run === undefined &&
       this.#alone === undefined &&
       this.#waiting.length === 0 &&
-      this.#own.length === 0
+      this.#own.length === 0 &&
+      !this.#works
     );
+  }
+
+  get #works(): boolean {
+    return this.#options.works?.() === true;
   }
 
   /** The chat's program may end and be started again without a loss: a pause would be forgotten, a command cut off. */
@@ -189,6 +197,11 @@ export class Turns {
   readonly begin = (work: Work): void => {
     this.#own = [...this.#own, work];
     if (!this.#working) this.#goOn();
+  };
+
+  /** To be called as a job of the harness's has ended: it may have been the last of what kept the chat from its rest. */
+  readonly settle = (): void => {
+    if (!this.#working) this.#tellSettled();
   };
 
   /**
@@ -298,7 +311,7 @@ export class Turns {
       ...(file.title === "" ? {} : { sessionName: file.title }),
       messageCount: file.messageCount,
       queuedMessageCount: this.#waiting.length,
-      hasPendingAsyncWork: false,
+      hasPendingAsyncWork: this.#works,
       isSettled: this.settled,
       queuedMessages: this.#queue(),
       fastModeEnabled: false,
