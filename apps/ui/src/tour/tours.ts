@@ -5561,7 +5561,7 @@ const IPHONE_FILES_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2027-01-02-iphone-files",
-    when: "2026-12-28T16:53:00Z",
+    when: "2026-12-29T17:10:00Z",
     summary:
       "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too, and photos as an iPhone takes them (HEIC) show.",
     tours: [IPHONE_FILES_TOUR],
