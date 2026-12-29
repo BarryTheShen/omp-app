@@ -1,0 +1,19 @@
+# The same chat once the server went back to a version that does not have its program: what the phone keeps of it shows,
+# with what it needs, and a new chat begins as ever (screenshot other-5-newer).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "This chat needs a newer version.*"
+    timeout: 60000
+- takeScreenshot: other-5-newer
+- assertVisible: "HELLO FROM THE PHONE"
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "hello after going back"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
