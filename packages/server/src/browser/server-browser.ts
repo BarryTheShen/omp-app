@@ -285,6 +285,11 @@ export class ServerBrowser {
     return port === null ? null : `http://127.0.0.1:${port}`;
   }
 
+  /** The folder where what its pages save goes. */
+  get downloads(): string {
+    return this.#options.downloadsDir;
+  }
+
   tabs(): readonly BrowserTab[] {
     return [...this.#tabs.values()];
   }
