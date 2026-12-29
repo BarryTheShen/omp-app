@@ -33,7 +33,7 @@ import { Cards, type PiMessage } from "./cards";
 import { counting } from "./entries";
 import { shownCall } from "./forms";
 import { HelperChats } from "./helper-chats";
-import { giveHelpers } from "./helpers";
+import { giveHelpers, type Refused } from "./helpers";
 import { Jobs } from "./jobs";
 import { AGAIN, Journal } from "./journal";
 import { openModels, openSession, type PiOptions, settled, shell } from "./session";
@@ -47,14 +47,13 @@ const COMMANDS = ["bash"];
 export const piChat =
   (options: PiOptions = {}) =>
   async (chat: OpenChat): Promise<HarnessedChat> => {
-    const { hold } = chat;
     const models = await openModels(options, chat);
     const pi = new PiChat(chat, models, options);
     if (options.plugins?.includes("helpers") === true)
       giveHelpers({
         models: () => openModels(options, chat),
         settings: () => settled(options.settings),
-        hold,
+        before: pi.beforeHelpers,
         own: (session) => pi.isOf(session),
         begins: (session, call) => pi.helpers.begins(session, call),
         over: (call) => pi.helpers.over(call),
@@ -216,6 +215,7 @@ class PiChat implements HarnessedChat {
   readonly methods: HarnessedChat["methods"];
 
   #answers(): HarnessedChat["methods"] {
+    const { hidden, filled } = this.#chat.secrets;
     return {
       set_model: async ({ provider, modelId }) => {
         const model = this.#models.getModel(provider, modelId);
@@ -251,7 +251,6 @@ class PiChat implements HarnessedChat {
           return {};
         }),
       bash: async ({ command, excludeFromContext = false }) => {
-        const { hidden, filled } = this.#chat.secrets;
         const { output, exitCode, cancelled, truncated } = await this.#session.executeBash(
           command,
           undefined,
@@ -265,8 +264,8 @@ class PiChat implements HarnessedChat {
         return {};
       },
       set_thread_tools: async ({ tools }) => ({ toolNames: this.#tools.renew(tools) }),
-      get_jobs: async ({ recentLimit }) => ({ jobs: await this.#jobs.list(recentLimit) }),
-      inspect_job: async ({ jobId }) => ({ job: await this.#jobs.inspect(jobId) }),
+      get_jobs: async ({ recentLimit }) => ({ jobs: hidden(await this.#jobs.list(recentLimit)) }),
+      inspect_job: async ({ jobId }) => ({ job: hidden(await this.#jobs.inspect(jobId)) }),
       cancel_job: async ({ jobId }) => ({ cancelled: await this.#jobs.cancel(jobId) }),
       ...this.helpers.methods,
       ...signInMethods(this.#models, this.#chat),
@@ -326,24 +325,14 @@ class PiChat implements HarnessedChat {
   #hook(pi: ExtensionAPI): void {
     this.#tools.register(pi);
     this.#jobs = new Jobs(pi.events, this.#chat.settle);
-    const { secrets, instructions } = this.#chat;
     pi.on("tool_call", async ({ toolName, input }) => {
       await this.#run?.step();
-      const refusal = secrets.refusal(toolName, input, COMMANDS);
-      if (refusal !== null) return { block: true, reason: refusal };
-      const given = input as { path?: unknown };
-      if (typeof given.path !== "string") return undefined;
-      try {
-        given.path = withSkillPath(given.path, instructions.skills);
-      } catch (error) {
-        return { block: true, reason: (error as Error).message };
-      }
-      return undefined;
+      return this.#ready(toolName, input);
     });
     // As the chat's file has it: a chat that goes on from there is to ask the same.
     pi.on("tool_result", ({ content, details, structuredContent }) => {
       const given = { content, details, structuredContent };
-      const hidden = secrets.hidden(given);
+      const hidden = this.#chat.secrets.hidden(given);
       return hidden === given ? undefined : hidden;
     });
     pi.on("turn_end", async ({ message }) => {
@@ -365,6 +354,36 @@ class PiChat implements HarnessedChat {
       return said.length === messages.length ? undefined : { messages: said };
     });
   }
+
+  /** Makes a call of the model's ready to run: a skill's address becomes its path. Or says why it may not. */
+  #ready(tool: string, args: unknown): Refused | undefined {
+    const { secrets, instructions } = this.#chat;
+    const refusal = secrets.refusal(tool, args, COMMANDS);
+    if (refusal !== null) return { block: true, reason: refusal };
+    const given = args as { path?: unknown };
+    if (typeof given.path !== "string") return undefined;
+    try {
+      given.path = withSkillPath(given.path, instructions.skills);
+    } catch (error) {
+      return { block: true, reason: (error as Error).message };
+    }
+    return undefined;
+  }
+
+  /** A helper's shell is pi's own, which knows no secrets: a command has their values from here on. */
+  readonly beforeHelpers = async (
+    tool: string,
+    args: unknown,
+    signal?: AbortSignal,
+  ): Promise<Refused | undefined> => {
+    await this.#chat.hold(signal);
+    const refused = this.#ready(tool, args);
+    if (refused !== undefined) return refused;
+    const given = args as { command?: unknown };
+    if (COMMANDS.includes(tool) && typeof given.command === "string")
+      given.command = this.#chat.secrets.filled(given.command);
+    return undefined;
+  };
 
   /** Fails, in the app's words, where pi would name commands of its terminal: nobody is signed in. */
   async #checkSignIn(): Promise<void> {

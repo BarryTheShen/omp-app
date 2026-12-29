@@ -28,8 +28,18 @@ export interface ForHelpers {
   readonly over: (call: string) => void;
   readonly models: () => Promise<ModelRuntime>;
   readonly settings: () => SettingsManager;
-  /** Waits while the chat is paused. */
-  readonly hold: (signal?: AbortSignal) => Promise<void>;
+  /** Waits while the chat is paused, and makes a helper's call ready to run; or says why it may not. */
+  readonly before: (
+    tool: string,
+    args: unknown,
+    signal?: AbortSignal,
+  ) => Promise<Refused | undefined>;
+}
+
+/** A call that does not run, and why: for the agent. */
+export interface Refused {
+  readonly block: true;
+  readonly reason: string;
 }
 
 /** The one kind of helper so far; the plugin's own run other companies' programs too. */
@@ -49,7 +59,7 @@ const calls = new AsyncLocalStorage<string>();
 let told: ForHelpers["over"] = () => undefined;
 
 /** Has every helper made from now on take part in the chat. */
-export function giveHelpers({ models, settings, hold, own, begins, over }: ForHelpers): void {
+export function giveHelpers({ models, settings, before, own, begins, over }: ForHelpers): void {
   told = over;
   const write = (path: string, text: string): void => {
     mkdirSync(join(PI_FOLDER, path, ".."), { recursive: true });
@@ -68,8 +78,8 @@ export function giveHelpers({ models, settings, hold, own, begins, over }: ForHe
     if (!own(this)) {
       const { beforeToolCall } = this.agent;
       this.agent.beforeToolCall = async (call, signal) => {
-        await hold(signal);
-        return beforeToolCall?.(call, signal);
+        const refused = await before(call.toolCall.name, call.args, signal);
+        return refused ?? beforeToolCall?.(call, signal);
       };
       begins(this, calls.getStore() ?? "");
     }
