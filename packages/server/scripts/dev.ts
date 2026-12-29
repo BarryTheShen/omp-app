@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { arch, cpus, homedir, hostname, platform, release, totalmem, uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
@@ -845,9 +845,12 @@ export async function createCompositionServer(
     },
     waitingMessagesDir: join(appDataDir, "waiting-messages"),
     cutOffBy: async (sessionFile, at) => {
-      if (at < Date.now() - uptime() * 1_000) return "the computer was started again";
+      const booted = Date.now() - uptime() * 1_000;
+      // Written on since the computer was started, by a version from before these notes: this one is from long ago.
+      const old = at < booted && (await stat(sessionFile)).mtimeMs > booted;
+      if (at < booted && !old) return "the computer was started again";
       // A host that outlives the server finishes its reply, and then hands the chat back.
-      const finished = detachedHosts && (await statusAtEnd(sessionFile)) === "complete";
+      const finished = (detachedHosts || old) && (await statusAtEnd(sessionFile)) === "complete";
       return finished ? null : "the app had ended with it";
     },
     saidSince,

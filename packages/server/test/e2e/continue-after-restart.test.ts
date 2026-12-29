@@ -145,6 +145,34 @@ realTest(
 );
 
 realTest(
+  "a note of a reply under way that a version from before such notes finished long ago begins nothing",
+  async () => {
+    const rig = await setup("60000");
+    const before = await rig.start();
+    const chats = before.client.port(ChatSessionPort);
+    const folder = FolderPath.parse(rig.folder);
+    const { threadId } = await chats.open({ folderPath: folder, start: "new" });
+    await chats.request({ threadId, method: "prompt", params: { text: "hello" } });
+    const textOf = async () => {
+      const file = (await chatFiles(rig)).get(threadId);
+      return file === undefined ? "" : Bun.file(file).text();
+    };
+    await until(async () => (await textOf()).includes('"role":"assistant"'), 60_000);
+    const note = join(rig.appDataDir, "waiting-messages", `${threadId}.json`);
+    await until(async () => !(await Bun.file(note).exists()), 10_000);
+    await Promise.all([crash(rig.folder), rig.stop(before)]);
+    const kept = { version: 1, at: 1, steering: [], followUp: [], pausedAt: null, goal: false };
+    await Bun.write(note, JSON.stringify(kept));
+    const sockets = await rig.sockets();
+    await rig.start();
+    await until(async () => !(await Bun.file(note).exists()), 60_000);
+    // No program was started for it.
+    expect((await rig.sockets()).filter((socket) => !sockets.includes(socket))).toEqual([]);
+  },
+  120_000,
+);
+
+realTest(
   "a goal goes on after the chat's omp ended by itself in the middle of a turn",
   async () => {
     const rig = await setup("60000");
