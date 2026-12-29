@@ -1,6 +1,7 @@
 /** A side question is answered from what a pi chat holds, beside it, and nothing of it gets into the chat. */
 import { afterEach, expect } from "bun:test";
 import { join } from "node:path";
+import { SPENT } from "../../src/chat-program/chat-file";
 import { endAll, entriesOf, listing, place, test, until } from "./rig";
 
 afterEach(endAll);
@@ -67,7 +68,10 @@ test("while the chat works its model answers from the chat's own request, with t
     "assistant → bash",
     expect.stringMatching(/^tool /),
   ]);
-  expect(JSON.stringify(await entriesOf(chat.file))).not.toContain("how far?");
+  const kept = await entriesOf(chat.file);
+  expect(JSON.stringify(kept)).not.toContain("how far?");
+  // What the two used is the chat's.
+  expect(kept.filter(({ customType }) => customType === SPENT)).toHaveLength(2);
 
   await chat.end();
   const next = await at.start({}, chat.file);
