@@ -31,7 +31,7 @@ export interface PanelTab {
 
 /** Every module, in the omp app's order: also the bar's order until the person moves one. */
 export const PANEL_TABS: readonly PanelTab[] = [
-  { id: "progress", title: "Progress", icon: "checklist", needs: ["goal", "plan"] },
+  { id: "progress", title: "Progress", icon: "checklist", needs: ["goal", "plan", "todos"] },
   { id: "workbench", title: "Workbench", icon: "tray.full", needs: ["appTools"] },
   { id: "agents", title: "Subagents", icon: "person.2", needs: ["subagents"] },
   { id: "files", title: "Files", icon: "folder" },

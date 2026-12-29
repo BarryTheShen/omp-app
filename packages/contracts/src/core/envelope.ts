@@ -129,6 +129,8 @@ export const HarnessInfo = z.object({
   version: z.string().nullable(),
   /** The methods its chats answer, for what a chat can do before its open has said it. Left out for omp. */
   methods: z.array(z.string()).optional(),
+  /** What its chats have that no method says: a to-do list (`todos`), saved secrets (`secrets`). Left out for omp. */
+  features: z.array(z.string()).optional(),
 });
 export type HarnessInfo = z.infer<typeof HarnessInfo>;
 

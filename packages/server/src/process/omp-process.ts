@@ -115,21 +115,23 @@ function writeFailure(cause: unknown): AppFailure {
 }
 
 /**
- * Never includes the command line or environment. The message reaches the browser, so it carries at
- * most omp's last stderr line (200 characters), and only when C0's scrub check finds no secret or
- * private path in it; the full bounded tail stays on the server (`stderrTail`).
+ * What a program that ended wrote last, for the person: at most a line (200 characters), and none where C0's scrub check
+ * finds a secret or a private path in it. The whole tail stays on the server (`stderrTail`).
  */
+export function lastWords(stderrTail: string): string | null {
+  const line = (stderrTail.trim().split("\n").at(-1) ?? "").trim().slice(0, 200);
+  return line.length > 0 && checkScrubbed(line).length === 0 ? line : null;
+}
+
+/** Never includes the command line or environment: the message reaches the browser. */
 function crashFailure(
   exitCode: number | null,
   signal: string | null,
   stderrTail: string,
 ): AppFailure {
   const reason = signal !== null ? `signal ${signal}` : `exit code ${exitCode}`;
-  const lastLine = (stderrTail.trim().split("\n").at(-1) ?? "").trim().slice(0, 200);
-  const safe = lastLine.length > 0 && checkScrubbed(lastLine).length === 0;
-  const message = safe
-    ? `The chat's program exited (${reason}): ${lastLine}`
-    : `The chat's program exited (${reason})`;
+  const words = lastWords(stderrTail);
+  const message = `The chat's program exited (${reason})${words === null ? "" : `: ${words}`}`;
   return new AppFailure({ code: "omp_exited", message, retryable: true });
 }
 

@@ -35,8 +35,9 @@ describe("the right panel's tab order", () => {
     expect(tabsOf(order, LACKS_NOTHING)).toEqual(order);
     const shown = tabsOf(order, lacksOf([]));
     expect(shown).toEqual(["files", "usage", "ports", "browser", "access"]);
-    // One of two subjects is enough.
+    // One of its subjects is enough.
     expect(tabsOf(order, lacksOf(["goal"]))).toContain("progress");
+    expect(tabsOf(order, lacksOf([], ["todos"]))).toContain("progress");
     const moved = withOrder(order, moveTab(shown, "ports", 0));
     expect(moved.slice(0, 5)).toEqual(["ports", "agents", "files", "workbench", "usage"]);
     expect([...moved].sort()).toEqual([...all].sort());
