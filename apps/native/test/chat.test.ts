@@ -668,6 +668,55 @@ describe("NativeChat", () => {
     expect(gone).toBe(1);
   });
 
+  test("a way back that the server refuses over a working link is told, and Retry takes up the same chat", async () => {
+    const refusal = new AppFailure({
+      code: "unavailable",
+      message: "This chat needs a newer version.",
+      retryable: false,
+    });
+    const link = fakeLink({
+      opens: [
+        opened("t-1"),
+        async () => {
+          throw new LinkLost("Connection to the app server closed");
+        },
+        async () => {
+          throw refusal;
+        },
+        opened("t-1"),
+      ],
+      windowEntries: [
+        { type: "message", id: "m1", parentId: null, message: { role: "user", content: "hello" } },
+      ],
+    });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const told: unknown[] = [];
+    chat.onRefused((why) => told.push(why));
+    await chat.open();
+    // The link that came back goes again at once: its next return asks again.
+    link.linkDrops();
+    link.linkBack();
+    await settle();
+    expect(told).toEqual([]);
+    link.linkDrops();
+    link.linkBack();
+    await settle();
+    await settle();
+    expect(told).toEqual([refusal]);
+    // Nothing is asked of a chat that is not open, however often the link comes back.
+    link.spareTakesOver();
+    await settle();
+    expect(link.count("open")).toBe(3);
+
+    await chat.open();
+    expect(link.calls.filter(({ what }) => what === "open").at(-1)?.args).toEqual({
+      threadId: "t-1",
+    });
+    expect(texts(chat)).toEqual(["hello"]);
+    expect(chat.store.getSnapshot().phase).toBe("live");
+    await chat.dispose();
+  });
+
   test("a spare that takes the link's place without a drop has the chat held again", async () => {
     const link = fakeLink({ opens: [opened("t1")] });
     const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
