@@ -4,7 +4,8 @@
  * then an entry a line, each naming the one it follows. Pictures lie beside the chats under their hash (`blobs/`), and an
  * entry has the hash in their place.
  *
- * A new chat knows its file from the start and writes it with its first message: one nobody wrote to leaves nothing.
+ * A new chat knows its file from the start and writes it with its first message, said or waiting: one nobody wrote to
+ * leaves nothing.
  *
  * Nothing is ever taken out of the file. A chat that goes back (`rewind`) goes on from an earlier entry, and what came
  * after that one stays there on a branch of its own.
@@ -224,13 +225,21 @@ export class ChatFile {
     } as SessionEntry;
     this.#unsaved.push(entry);
     this.#add(entry);
-    if (this.#size === 0 && type !== "message") return id;
+    if (this.#size > 0 || type === "message") this.#trySave();
+    return id;
+  }
+
+  /** Makes the file of a chat that has none yet: a message waits in it, and is brought back to it by the file. */
+  make(): void {
+    if (this.#size === 0) this.#trySave();
+  }
+
+  #trySave(): void {
     try {
       this.#save();
     } catch (error) {
       this.#failed(error instanceof Error ? error : new Error(String(error)));
     }
-    return id;
   }
 
   /**
