@@ -13,6 +13,9 @@ export function waitOf(errorMessage: string): number | null {
   return wait === undefined ? null : Number(wait);
 }
 
+/** The same without it, as a person reads them: they are told when the chat goes on in words of the app's. */
+export const withoutWait = (errorMessage: string): string => errorMessage.replace(WAIT, "").trim();
+
 /** A failed reply's words with the wait its provider asks for. */
 export const withWait = (words: string, waitMs: number): string =>
   waitOf(words) === null ? `${words} ${NOTE}${Math.max(0, Math.ceil(waitMs))}` : words;
