@@ -138,25 +138,28 @@ test("the real providers' sign-ins begin outside pi's terminal: each gives its p
     if (JSON.stringify(params).includes("blank for github.com")) return { value: "" };
     return new Promise(() => undefined);
   });
-  for (const providerId of ["anthropic", "openai-codex", "openai", "github-copilot"]) {
+  const begun = {
+    anthropic: [/^https:\/\/claude\.ai\/oauth\/authorize\?/, "http://localhost:53692/callback"],
+    "openai-codex": [/^https:\/\/auth\.openai\.com\/oauth\/authorize\?/, "http://localhost:1455/"],
+    openai: [/^https:\/\/auth\.openai\.com\/api\/accounts\/authorize\?/, "http://127.0.0.1:1455/"],
+    // Asked which GitHub it is; its code comes from the network, which there is none of here.
+    "github-copilot": [/^$/, "company.ghe.com"],
+  } as const;
+  for (const [providerId, [page, question]] of Object.entries(begun)) {
     const before = chat.events.length;
     const done = chat.ask("login", { providerId }).then(
-      (result) => JSON.stringify(result),
+      ({ cancelled }) => cancelled,
       (error: Error) => error.message,
     );
     await Promise.race([done, Bun.sleep(1_500)]);
     await chat.ask("cancel_sign_in", {});
     const pages = chat.events
       .slice(before)
-      .flatMap((event) => (event.type === "ui_open_url" ? [event.url.slice(0, 90)] : []));
-    console.log(
-      providerId,
-      "|",
-      pages.join(" "),
-      "|",
-      asked.splice(0).join(" ; "),
-      "|",
-      await done,
+      .flatMap((event) => (event.type === "ui_open_url" ? [event.url] : []));
+    expect(pages.join()).toMatch(page);
+    expect(asked.splice(0).join()).toContain(question);
+    expect(await done).toEqual(
+      providerId === "github-copilot" ? expect.stringContaining("github.com") : true,
     );
   }
 }, 20_000);
