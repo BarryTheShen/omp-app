@@ -175,7 +175,7 @@ async function realListAt(
     | {
         applyOffsetCorrection: () => void;
         releaseHeldItem: () => void;
-        followWidth: () => void;
+        followHeld: () => void;
         handlerMethods: { holdBelow: (key: string, by: number) => void; drawEnd: () => boolean };
       }
     | undefined;
@@ -194,8 +194,22 @@ async function realListAt(
       manager.getRenderStack().values() as Iterable<{ index: number }>,
       ({ index }) => index,
     ).sort((a, b) => a - b);
+  /** The row each view was drawn for last, and how many were drawn. */
+  const shown = new Map<string, string | undefined>();
+  let draws = 0;
+  const draw = (): void => {
+    for (const [view, { index }] of manager.getRenderStack() as Map<string, { index: number }>) {
+      const key = rows[index]?.key;
+      if (shown.get(view) !== key) draws += 1;
+      shown.set(view, key);
+    }
+  };
+  /** The list was given to iOS by the last pass: until then no scroll of iOS's is heard, a pass follows the one before. */
+  let committed = false;
   /** One pass; true while the list has another one to do. */
   const pass = (): boolean => {
+    committed = false;
+    draw();
     manager.updateLayoutParams(view, ROOM);
     const before = drawn();
     const measured = before.flatMap((index) => {
@@ -205,13 +219,15 @@ async function realListAt(
       return [{ index, dimensions: { width: view.width, height } }];
     });
     wide = view.width;
-    if (manager.modifyChildrenLayout(measured, rows.length, hook?.followWidth)) return true;
+    if (manager.modifyChildrenLayout(measured, rows.length, hook?.followHeld)) return true;
+    committed = true;
     hook?.applyOffsetCorrection();
     return drawn().join() !== before.join();
   };
   /** Passes until none is left, `apart` ms between them; the scroll view tells its place in between, as iOS does. */
   const settle = (apart: number): void => {
     for (let left = 40; left > 0 && pass(); left--) {
+      if (!committed) continue;
       jest.advanceTimersByTime(apart);
       if (!manager.ignoreScrollEvents) manager.updateScrollOffset(native);
     }
@@ -228,14 +244,20 @@ async function realListAt(
     settle,
     /** Where the list says it stands, and where the scroll view is. */
     stands: () => ({ list: manager.getAbsoluteLastScrollOffset(), view: native }),
-    land: () => {
+    land: (also: (rows: Row[]) => Row[] = (there) => there) => {
       const older = Array.from({ length: 12 }, (_, at) => ({
         key: `n${at}`,
         height: 300 + (at % 4) * 400,
       }));
-      rows = [...older, ...rows];
+      rows = [...older, ...also(rows)];
       manager.updateProps(props());
       manager.processDataUpdate();
+    },
+    /** How often a view was drawn for a row since the last time this was asked. */
+    draws: (): number => {
+      const count = draws;
+      draws = 0;
+      return count;
     },
     /** Something in a row grows by `by`, above the screen's top edge: the list is told, then the row is drawn so. */
     growAbove: (key: string, by: number) => {
@@ -313,6 +335,48 @@ describe("a busy phone, whose measuring passes come long after the rows landed",
     list.settle(150);
     expect(list.onScreen(key)).toBeCloseTo(before);
   });
+});
+
+describe("older messages land while a chat is read", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  // On the owner's phone every row in view was drawn twice for each window of older ones, 40 to 100 ms (Dec 29).
+  for (const [where, rest, most] of [
+    ["near its top", 1_100, 3],
+    ["in its middle", 2_600, 0],
+    ["at its end", 5_000, 0],
+  ] as const)
+    test(`${where}: of the rows there none is drawn again`, async () => {
+      jest.useFakeTimers();
+      const list = await realListAt(rest);
+      list.settle(16);
+      list.draws();
+      list.land();
+      list.settle(16);
+      expect(list.draws()).toBeLessThanOrEqual(most);
+      expect(list.missing()).toEqual([]);
+    });
+
+  for (const [what, also] of [
+    [
+      "the first of the rows there becomes another",
+      (rows) => [{ key: "f", height: 90 }, ...rows.slice(1)],
+    ],
+    ["an answer comes at the end", (rows) => [...rows, { key: "answer", height: 700 }]],
+    ["the last row becomes another", (rows) => [...rows.slice(0, -1), { key: "done", height: 80 }]],
+  ] as const satisfies readonly (readonly [string, (rows: Row[]) => Row[]])[])
+    test(`and ${what}: the text stays put`, async () => {
+      jest.useFakeTimers();
+      const list = await realListAt(2_600);
+      const read = list.first() ?? "";
+      const before = list.onScreen(read);
+      list.land(also);
+      list.settle(16);
+      expect(list.onScreen(read)).toBeCloseTo(before);
+      expect(list.missing()).toEqual([]);
+    });
 });
 
 describe("a diagram that takes its true height above the screen's top edge", () => {
