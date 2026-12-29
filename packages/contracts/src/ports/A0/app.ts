@@ -467,6 +467,13 @@ export const AppUpdateProgress = z
   .strict();
 export type AppUpdateProgress = z.infer<typeof AppUpdateProgress>;
 
+/**
+ * Where Go back goes when the release from before the last update (`AppUpdates.last`) is not the one: `last.from` names
+ * `to` too then, and `why` says it to the person. A method of its own for the same reason as `AppUpdateProgress`.
+ */
+export const GoesBackTo = z.object({ to: AppVersion, why: z.string().min(1) }).strict();
+export type GoesBackTo = z.infer<typeof GoesBackTo>;
+
 export const AppPort = definePort({
   name: "A0.app",
   methods: {
@@ -560,6 +567,11 @@ export const AppPort = definePort({
     appUpdateProgress: {
       args: EmptyArgs,
       result: AppUpdateProgress.nullable(),
+    },
+    /** Null where Go back installs what ran here before the last update, or there is nothing to go back to. */
+    goesBackTo: {
+      args: EmptyArgs,
+      result: GoesBackTo.nullable(),
     },
   },
   events: {},

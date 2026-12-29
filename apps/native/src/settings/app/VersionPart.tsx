@@ -10,7 +10,7 @@ import { brand } from "@omp-app/contracts/brand";
 import { useIsFocused } from "@react-navigation/native";
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
-import { serverUpdate, versionWords } from "../../../../ui/src/settings/appUpdates";
+import { serverUpdate, useGoesBackTo, versionWords } from "../../../../ui/src/settings/appUpdates";
 import { Button, kit } from "../../dashboard/kit";
 import { ServerUpdateLine } from "../../ServerUpdateLine";
 import { serverUpdateOf, useServerUpdate } from "../../serverUpdate";
@@ -22,6 +22,7 @@ export function VersionPart({ client }: { client: AppClient }) {
   const [server, setServer] = useKept<string>("version");
   useReading(client, "app version", server === null);
   const { updates, step } = useServerUpdate(client);
+  const instead = useGoesBackTo(client, updates);
   const [busy, setBusy] = useState(false);
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -134,7 +135,9 @@ export function VersionPart({ client }: { client: AppClient }) {
           {last !== null && job === null ? (
             <View style={kit.row}>
               <Text style={[kit.muted, kit.grow]}>
-                Updated from {brand.name} {last.from} on {dayOf(last.at)}.
+                {instead === null
+                  ? `Updated from ${brand.name} ${last.from} on ${dayOf(last.at)}.`
+                  : instead.why}
               </Text>
               {can ? (
                 <Button

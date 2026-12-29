@@ -24,6 +24,8 @@ import {
   type AppUpdateProgress,
   type AppUpdates,
   AppVersion,
+  type GoesBackTo,
+  isNewerRelease,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
@@ -46,6 +48,13 @@ const SERVICE = "omp-app.service";
  */
 export const RELEASE_KEY = "MCowBQYDK2VwAyEAr7iju7YdDspD6Xjic2s4JrEkNEUVsUF58jvv1C4lAYU=";
 
+/**
+ * The last release without pi. It is the first that knows what a chat of a harness it does not have is, and leaves it be
+ * (`harness/newer-chat.ts`); to one from before it such a chat is nowhere. FILLED IN AT THE RELEASE OF PI, with the release
+ * published just before that one. While it is null no older release at all is installed over chats on pi.
+ */
+export const RELEASE_BEFORE_PI: string | null = null;
+
 export interface RunResult {
   readonly code: number;
   readonly output: string;
@@ -58,6 +67,10 @@ export interface AppUpdaterOptions {
   readonly installed: string;
   /** omp's update job's status file (`<app data>/omp-update.json`); absent where no such job runs. */
   readonly ompStatus?: string;
+  /** Whether a chat of another harness than omp is on this computer. */
+  readonly othersChats?: () => Promise<boolean>;
+  /** Another release than `RELEASE_BEFORE_PI`, in tests. */
+  readonly beforePi?: string;
   /** Another key than `RELEASE_KEY`, in tests. */
   readonly releaseKey?: string;
   readonly fetch?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -217,6 +230,35 @@ export class AppUpdater {
     return await this.#snapshot();
   }
 
+  /**
+   * Where Go back goes, when not to what ran here before the last update: with a chat on pi on this computer never to a
+   * release from before `RELEASE_BEFORE_PI`, which would not find that chat. An update can pass that release by.
+   */
+  async goesBackTo(): Promise<GoesBackTo | null> {
+    await this.#ready;
+    const from = this.#last?.from;
+    const oldest = await this.#oldest();
+    if (from === undefined || oldest === null || !isNewerRelease(oldest, from)) return null;
+    return {
+      to: oldest,
+      why: `Going back stops at ${brand.name} ${oldest}: ${from}, which ran here before the update, does not know the chats on pi and would lose sight of them.`,
+    };
+  }
+
+  /** The oldest release that may be installed; null: any. */
+  async #oldest(): Promise<string | null> {
+    const { othersChats, installed, beforePi = RELEASE_BEFORE_PI } = this.#options;
+    if ((await othersChats?.()) !== true) return null;
+    return beforePi ?? installed;
+  }
+
+  /** The last update, whose `from` Go back installs; null where there is nothing it may go back to. */
+  async #lastUpdate(): Promise<AppUpdates["last"]> {
+    const instead = await this.goesBackTo();
+    if (this.#last === null || instead?.to === this.#options.installed) return null;
+    return instead === null ? this.#last : { ...this.#last, from: instead.to };
+  }
+
   async #snapshot(): Promise<AppUpdates> {
     return {
       installed: this.#options.installed,
@@ -225,7 +267,7 @@ export class AppUpdater {
       ...(this.#checkProblem === null ? {} : { checkProblem: this.#checkProblem }),
       install: await this.#install(),
       job: this.#job,
-      last: this.#last,
+      last: await this.#lastUpdate(),
     };
   }
 
@@ -353,6 +395,15 @@ export class AppUpdater {
     this.#received = 0;
     this.#total = null;
     this.#canInstall = null;
+    const oldest = await this.#oldest();
+    if (oldest !== null && isNewerRelease(oldest, version)) {
+      this.#job = failedBefore;
+      throw new AppFailure({
+        code: "conflict",
+        message: `${brand.name} ${version} does not know the chats on pi that are on this computer, and would lose sight of them. ${oldest} is the oldest that can be installed.`,
+        retryable: false,
+      });
+    }
     const install = await this.#install();
     if (!install.possible) {
       this.#job = failedBefore;
