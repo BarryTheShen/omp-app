@@ -102,6 +102,7 @@ import {
   liteFrameAncestors,
   parseFrameAncestors,
 } from "../src/frame-ancestors";
+import { createGoOn } from "../src/go-on/runtime";
 import { type Harness, Harnesses } from "../src/harness/harness";
 import { hasOthersChats, NewerChat, newerHarness } from "../src/harness/newer-chat";
 import { ompHarness } from "../src/harness/omp";
@@ -820,16 +821,19 @@ export async function createCompositionServer(
   // The person's persistent agents: chats of theirs that go on for good, marked in the chat list or by themselves.
   const persistentBook = await PersistentBook.open({ appDataDir, logger });
   persistentBook.subscribe((threadId) => a0Runtime.persistentChanged(threadId));
+  /** A chat's row; null while its first reply runs and it has no file; undefined: there is no such chat. */
+  const rowOf = async (threadId: ThreadId): Promise<SessionFile | null | undefined> => {
+    const file = await sessionRowOf(threadId).catch((error: unknown) => {
+      if (error instanceof AppFailure && error.appError.code === "not_found") return undefined;
+      throw error;
+    });
+    if (file === undefined) return processRegistry.has(threadId) ? null : undefined;
+    return SessionFile.safeParse(mapSession({ ...file, subagents: [] })).data;
+  };
   const persistent = createPersistentChats({
     book: persistentBook,
-    rowOf: async (threadId) => {
-      const file = await sessionRowOf(threadId).catch((error: unknown) => {
-        if (error instanceof AppFailure && error.appError.code === "not_found") return undefined;
-        throw error;
-      });
-      if (file === undefined) return processRegistry.has(threadId) ? null : undefined;
-      return SessionFile.safeParse(mapSession({ ...file, subagents: [] })).data;
-    },
+    rowOf,
+    harnessOf: (file) => harnesses.idOf(file),
     onRowChange: (listener) =>
       replay.subscribe(streamKey(SessionFileStorePort.name, "changed"), ({ payload }) => {
         const { id, kind } = payload as SessionFileChanged;
@@ -1676,6 +1680,32 @@ export async function createCompositionServer(
   void queueRead
     .then(workThreads.tellUntold)
     .catch((error: unknown) => logger.warn("threads.left_not_told", { error: String(error) }));
+  // A chat gone on with in a new one, of another program.
+  const goOn = createGoOn({
+    rowOf,
+    harnessOf: (file) => harnesses.idOf(file),
+    isJob: (threadId) => agentChats.agentOf(threadId) !== undefined,
+    nameOf: (id) => (id === undefined ? harnesses.omp.name : (harnesses.named(id)?.name ?? id)),
+    chats: {
+      read: a0Runtime.hostRead,
+      sumUp: a0Runtime.goOn.sumUp,
+      takeWaiting: a0Runtime.goOn.takeWaiting,
+      start: (folder, harness, text) =>
+        a0Runtime.tasks.deliver({ kind: "new", folder, harness }, text, { steer: true }),
+      name: a0Runtime.jobChats.name,
+      tell: (threadId, text, images) => taskQueue.tell(threadId, text, { images }),
+      leave: (threadId, notice) => {
+        persistentBook.keepNews(threadId, notice);
+        a0Runtime.goOn.tell(threadId);
+      },
+    },
+    queue: taskQueue,
+    threads: workThreads,
+    keepPersistent: (from, to) => {
+      if (persistentBook.has(from)) persistentBook.set(to, true, null);
+    },
+    logger,
+  });
   // Ends an agent's chat when nobody looks at it: one it finished with, or (`stopped`) one with work left running in it.
   const endAgentChat = async (threadId: ThreadId, stopped: boolean): Promise<boolean> => {
     if (processRegistry.watched(threadId)) return false;
@@ -2038,6 +2068,7 @@ export async function createCompositionServer(
     broadcasts.registration,
     persistent.registration,
     wakeUps.registration,
+    goOn,
     watches.registration,
     createYourYesRegistration({ list: yourYes, counts: fromUser, publish }),
     questions.registration,

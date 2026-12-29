@@ -555,6 +555,14 @@ function reply(request: Request): Reply {
         ? { streamed: true, begins: 6_000 }
         : {}),
     };
+  // What a chat writes for another that goes on from it (the server's `chat-program/go-on.ts`).
+  if (lastUser >= 0 && text(messages[lastUser]?.content).includes("<summary-for-another-chat>"))
+    return {
+      text: "## Goal\nGo on with the fake chat.",
+      ...(messages.some((message) => text(message.content).includes("slow_summary"))
+        ? { streamed: true, begins: 6_000 }
+        : {}),
+    };
   // omp's handoff (19: a compaction mode) asks for a document and takes it only with a `## Goal` heading.
   if (
     lastUser >= 0 &&

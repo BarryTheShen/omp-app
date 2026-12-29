@@ -280,6 +280,7 @@ const ASKED: readonly (readonly [RegExp, string])[] = [
   [/subagent/i, "the chat's subagents"],
   [/^A0\.agents/, "your agents"],
   [/^A0\.broadcasts/, "the messages to all"],
+  [/^A0\.goOn/, "going on in another program"],
   [/^A0\.persistentChats/, "your persistent agents"],
   [/^A0\.wakeUps/, "the wake-ups"],
   [/^A0\.watches/, "the watches"],

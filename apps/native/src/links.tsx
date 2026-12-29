@@ -144,8 +144,8 @@ export function LinkPlace({
 }
 
 /**
- * Inside this, a thread's link opens the thread (`onOpenThread`), and that of a chat a message names (`chatsAsLinks`) the
- * chat (`onOpenChat`; left out: as around it); any other link is followed from its place (`LinkPlace`).
+ * Inside this, a link to a thread opens it (`onOpenThread`), and that of a chat a message (`chatsAsLinks`) or a notice
+ * names the chat (`onOpenChat`; left out: as around it); any other link is followed from its place (`LinkPlace`).
  */
 export function ThreadLinks({
   onOpenThread,

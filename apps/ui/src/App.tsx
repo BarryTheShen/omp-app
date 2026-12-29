@@ -61,6 +61,7 @@ import {
 } from "./folders/folder";
 import { useFolder } from "./folders/useFolder";
 import { GoalDialog } from "./goal/GoalDialog";
+import { GoOnDialog } from "./goOn/GoOnDialog";
 import { useRunningInbox } from "./inbox/feed";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
 import { useReadElsewhere } from "./inbox/readElsewhere";
@@ -1126,6 +1127,7 @@ function Shell({
                   onOpenChange={setToAll}
                   onChat={openChat}
                 />
+                <GoOnDialog client={client} onOpen={openById} />
                 {settingsLoaded && (
                   <Boundary page="settings" onClose={() => setSettings(false)}>
                     <Suspense fallback={null}>

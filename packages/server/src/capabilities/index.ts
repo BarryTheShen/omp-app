@@ -147,6 +147,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.persistent-chats",
   /** Times at which one of the person's chats is told something (`A0.wakeUps`). */
   "host.wake-ups",
+  /** A chat is gone on with in a new one of another program (`A0.goOn`). */
+  "host.go-on",
   /** Programs that look after something for hours or days, kept running by the server (`A0.watches`). */
   "host.watches",
   "host.mcp",

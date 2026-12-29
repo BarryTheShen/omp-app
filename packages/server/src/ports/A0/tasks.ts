@@ -287,9 +287,29 @@ export class TaskQueue {
 
   /** Whether a task waits to go into this chat (a task that makes a new chat names no chat yet). */
   hasWaitingFor(threadId: ThreadId): boolean {
-    return this.#waiting().some(
-      (task) => task.target.kind === "chat" && task.target.threadId === threadId,
-    );
+    return this.waitingFor(threadId).length > 0;
+  }
+
+  /** What waits to go into this chat, now or at its time. */
+  waitingFor(threadId: ThreadId): readonly string[] {
+    return this.#waiting()
+      .filter(({ target }) => target.kind === "chat" && target.threadId === threadId)
+      .map(({ text }) => text);
+  }
+
+  /** What waits for one chat goes into another instead, each at its own time: those whose text `goes`. */
+  goOver(from: ThreadId, to: ThreadId, goes: (text: string) => boolean): void {
+    const [over, rest]: [QueuedTask[], QueuedTask[]] = [[], []];
+    for (const task of this.#tasks) {
+      const { state, target, text } = task;
+      const its = state === "waiting" && target.kind === "chat" && target.threadId === from;
+      if (its && goes(text)) over.push({ ...task, target: { kind: "chat", threadId: to } });
+      else rest.push(task);
+    }
+    if (over.length === 0) return;
+    this.#tasks = [...rest, ...over];
+    this.#changed();
+    this.#pump();
   }
 
   close(): void {
