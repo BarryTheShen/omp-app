@@ -6,7 +6,9 @@
 # there), stopping it removes its record, and a restart keeps its link. The chat host the package
 # holds is omp's own command line at the pinned release with the app's chat program in front: it passes omp's own
 # smoke test, as a chat (`__omp_app_chat`) with no model it starts, says how to set one up, and ends with its input, and
-# the server and `omp-app debug-report` run omp's commands with it. Nothing outside the temporary folder is touched.
+# the server and `omp-app debug-report` run omp's commands with it. pi, the other program for chats inside the chat host,
+# starts too, and a chat on it opens in the server and says that nobody is signed in (needs `bun` on the path and the
+# repository's packages installed). Nothing outside the temporary folder is touched.
 #
 #   packaging/smoke-test.sh dist/release/omp-app_0.1.451_amd64.deb
 set -euo pipefail
@@ -68,6 +70,18 @@ status=0
   exit 1
 }
 
+# pi, the other program for chats (its `__omp_app_pi` command): a chat's `hello`, with a home that holds nothing, where it
+# leaves nothing either. It ends with its input.
+mkdir "$work/empty"
+(cd "$work/folder" && HOME="$work/empty" timeout 60 "$chat_host" __omp_app_pi "$work/pi-chats" </dev/null \
+  >"$work/pi.out" 2>"$work/pi.err") && grep -q '^{"kind":"hello".*"harness":"pi"' "$work/pi.out" &&
+  [[ -z $(ls -A "$work/empty") ]] || {
+  echo "FAIL: pi did not start in the chat host, or wrote into its home" >&2
+  head -c 2000 "$work/pi.out" >&2
+  tail -n 5 "$work/pi.err" >&2
+  exit 1
+}
+
 # It is started in a folder that would have it run a program of its own, as a cloned project could: before its own code
 # (`bunfig.toml`), or as the chat host (`.env`). It reads neither, or none of what follows holds.
 printf 'preload = ["./first.ts"]\n' >"$work/folder/bunfig.toml"
@@ -91,6 +105,9 @@ cmp -s "$work/ui.html" "$work/root/usr/share/omp-app/ui/index.html" || { echo "F
 script=$(grep -o -E '/assets/[^"]+\.js' "$work/ui.html" | head -1)
 [[ -n $script ]] || { echo "FAIL: the new UI's page names no script" >&2; exit 1; }
 curl -sf -o /dev/null "$base$script" || { echo "FAIL: the new UI's script $script is not served" >&2; exit 1; }
+
+# A chat on pi, as an app asks for one.
+bun "$(dirname "$0")/../packages/server/scripts/smoke-pi.ts" "$address" "$work/folder" || { echo "FAIL: no chat on pi" >&2; tail -n 20 "$work/state/omp-app/omp-app.log" >&2; exit 1; }
 
 # The old UI is gone: /old/ sends the address on to the root with a 308.
 old=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$base/old/")

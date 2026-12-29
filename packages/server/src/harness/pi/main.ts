@@ -1,5 +1,5 @@
-/** What the server starts of pi (`harness.ts`). */
+/** One pi chat, as the server starts it from source; compiled, `compiled.ts` comes first. */
 import "./environment";
-import { run } from "./run";
+import { runPi } from "./run";
 
-run({ plugins: ["web", "background", "todo", "helpers"] });
+runPi({ plugins: ["web", "background", "todo", "helpers"] });
