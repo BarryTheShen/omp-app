@@ -326,15 +326,24 @@ export const ChatScreen = memo(function ChatScreen({
         : String(failure.why);
   // Each try at opening the chat: a failed open is tried again when the link is back, or with Retry.
   const [attempt, setAttempt] = useState(0);
+  const notOpen = useCallback(
+    (why: unknown) => {
+      setFailure({ why });
+      if (chatIsGone(why)) host.gone(paneKey);
+    },
+    [host, paneKey],
+  );
   useEffect(() => {
     const stopGone = chat.onGone(() => host.lost(paneKey));
+    const stopRefused = chat.onRefused(notOpen);
     const stopMoved = chat.onMoved((threadId) => host.named(paneKey, threadId));
     return () => {
       stopGone();
+      stopRefused();
       stopMoved();
       void chat.dispose();
     };
-  }, [chat, host, paneKey]);
+  }, [chat, host, paneKey, notOpen]);
   // omp's roles and models as last read, shown at once; read again in the background once the chat is open.
   const models = useRef<ReturnType<typeof keepModelsOf> | null>(null);
   useEffect(() => {
@@ -353,15 +362,13 @@ export const ChatScreen = memo(function ChatScreen({
         if (current) models.current?.warm();
       },
       (why: unknown) => {
-        if (!current) return;
-        setFailure({ why });
-        if (chatIsGone(why)) host.gone(paneKey);
+        if (current) notOpen(why);
       },
     );
     return () => {
       current = false;
     };
-  }, [chat, attempt, host, paneKey]);
+  }, [chat, attempt, host, paneKey, notOpen]);
   useEffect(() => {
     if (failure === null) return;
     return openAgain(client, failure.why, () => setAttempt((count) => count + 1));
