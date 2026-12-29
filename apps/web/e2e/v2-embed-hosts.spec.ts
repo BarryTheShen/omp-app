@@ -98,7 +98,7 @@ async function serveHost(app: string, port: number): Promise<Server> {
 
 realTest.describe("new UI lite view in another site's panel, its key kept by its host", () => {
   realTest.setTimeout(240_000);
-  const port = 41_000 + Math.floor(Math.random() * 20_000);
+  const port = 20_000 + Math.floor(Math.random() * 12_000);
   realTest.use({ serverEnv: { OMP_APP_FRAME_ANCESTORS: `http://localhost:${port}` } });
 
   realTest(

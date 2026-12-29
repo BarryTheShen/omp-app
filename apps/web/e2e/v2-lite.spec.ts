@@ -15,7 +15,7 @@ import { realTest } from "./real-omp";
  * page the browser counts as public may not frame a loopback one at all, by Local Network Access). Picked once per
  * worker, before the app starts: the app reads the pages it allows at its start.
  */
-const NOTES_PORT = 41_000 + Math.floor(Math.random() * 20_000);
+const NOTES_PORT = 20_000 + Math.floor(Math.random() * 12_000);
 /** The page allowed to frame the lite view. */
 const NOTES_APP = `http://127.0.0.1:${NOTES_PORT}`;
 /** The same server under another name: a page no one named. */

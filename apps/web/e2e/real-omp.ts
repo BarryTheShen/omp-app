@@ -794,6 +794,14 @@ export const realTest = test.extend<{
               found: (one: unknown) => page.__ompMisfit(one),
             };
           });
+          // WebKit on Linux ends the page about every tenth time as a menu that moved in shuts again; the same build on a
+          // Mac did not in 600 times. Here they open without moving.
+          if (context.browser()?.browserType().name() === "webkit" && process.platform === "linux")
+            await context.addInitScript(() => {
+              const still = new CSSStyleSheet();
+              still.replaceSync("[data-open] { animation: none !important; }");
+              document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+            });
         }
         const page = await context.newPage();
         pages.push(page);

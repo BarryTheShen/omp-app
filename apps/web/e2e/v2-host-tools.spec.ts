@@ -8,7 +8,8 @@ import { expect, realTest } from "./real-omp";
  * the host's tools. The panel's chat is an ordinary chat in the app's folder on the server, with omp's own tools for
  * the server's files and shell; the host's tool, beside them, reaches the project on the host's computer.
  */
-const HOST_PORT = 41_000 + Math.floor(Math.random() * 20_000);
+/** Below the ports Linux gives to connections: one of those may be taken already. */
+const HOST_PORT = 20_000 + Math.floor(Math.random() * 12_000);
 const HOST_APP = `http://127.0.0.1:${HOST_PORT}`;
 
 function hostPage(app: string, token: string): string {
