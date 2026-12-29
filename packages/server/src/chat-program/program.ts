@@ -10,6 +10,7 @@ import { appNotes } from "./access-note";
 import type { AppTool } from "./app-tool";
 import { appTools } from "./app-tools";
 import { ChatFile, type Counting } from "./chat-file";
+import { type AskAside, nameAfterFirstAnswer } from "./chat-name";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { type Instructions, readInstructions } from "./instructions";
 import { openLink } from "./link";
@@ -25,6 +26,8 @@ export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state" | "
   readonly methods: ChatMethods;
   /** Those of them that may take long, and what ends one: they are answered whatever else still is. */
   readonly outsideTheOrder?: readonly ChatHostMethod[];
+  /** Asks the cheapest model of the chat's provider something beside the chat: its name. */
+  readonly aside: AskAside;
   /** Ends what of it runs beside the turns, as the chat ends. */
   readonly close?: () => Promise<void>;
 }
@@ -91,6 +94,7 @@ export async function runProgram(
     const file =
       saved === undefined ? begin() : ChatFile.open(saved, failed, counting, secrets.hidden);
     let harness: HarnessedChat | undefined;
+    const ends = new AbortController();
     const turns = new Turns({
       frame,
       file,
@@ -104,7 +108,19 @@ export async function runProgram(
       works: () => harness?.works?.() === true,
       replay: () => harness?.replay?.(),
       secrets,
-      ...(memory === null ? {} : { background: memory.forFirst, answered: memory.answered }),
+      ...(memory === null ? {} : { background: memory.forFirst }),
+      answered: (messages) => {
+        memory?.answered(messages);
+        if (harness === undefined) return;
+        const chat = {
+          file: () => turns.file,
+          hold: turns.hold,
+          ask: harness.aside,
+          name: (title: string) => turns.name(title, "auto"),
+          log: link.log,
+        };
+        void nameAfterFirstAnswer(chat, messages, ends.signal);
+      },
     });
     harness = await harnessed({
       frame,
@@ -136,6 +152,7 @@ export async function runProgram(
         ...outsideTheOrder,
       ]),
       close: async () => {
+        ends.abort();
         await Promise.all([turns.close(), close?.()]);
         await memory?.end();
       },

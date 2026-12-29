@@ -642,6 +642,30 @@ test(
 );
 
 test(
+  "it gets a name after its first answer, which the person's own replaces for good; without one it stands under its first message",
+  async () => {
+    const pc = await computer();
+    const app = appOn(await pc.start(), pc.folder);
+    const [named, unnamed] = [await app.openNew(), await app.openNew()];
+    const titles = async () => {
+      const all = new Map((await app.listed()).map(({ id, title }) => [id, title]));
+      return [named, unnamed].map(({ threadId }) => all.get(threadId) ?? null);
+    };
+    await app.say(unnamed.threadId, "about nothing");
+    await app.say(named.threadId, "about the garden");
+    await until(async () => (await titles())[0] === "the garden", 10_000);
+    expect(await titles()).toEqual(["the garden", null]);
+    expect((await app.request(named.threadId, "get_state", {})).sessionName).toBe("the garden");
+    await app.request(named.threadId, "set_session_name", { name: "Mine" });
+    await app.say(named.threadId, "about the sea");
+    await app.say(unnamed.threadId, "about the sea");
+    await until(async () => (await titles())[0] === "Mine", 10_000);
+    expect(await titles()).toEqual(["Mine", null]);
+  },
+  TEST_MS,
+);
+
+test(
   "a saved secret's value is in nothing it says or keeps, only in its commands, also of one saved or removed meanwhile",
   async () => {
     const pc = await computer();
