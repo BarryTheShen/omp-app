@@ -19,6 +19,7 @@ import { McpServers } from "./mcp";
 import { openMemory } from "./memory";
 import { personsFolders } from "./persons-settings";
 import { Secrets } from "./secrets";
+import { type AnswerBeside, SideQuestions } from "./side-questions";
 import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
 
@@ -31,6 +32,8 @@ export interface HarnessedChat
   readonly outsideTheOrder?: readonly ChatHostMethod[];
   /** Asks the cheapest model of the chat's provider something beside the chat: its name. */
   readonly aside: AskAside;
+  /** Answers a side question from what the chat holds. Left out: the chat takes none. */
+  readonly beside?: AnswerBeside;
   /** Ends what of it runs beside the turns, as the chat ends. */
   readonly close?: () => Promise<void>;
 }
@@ -102,6 +105,7 @@ export async function runProgram(
       saved === undefined ? begin() : ChatFile.open(saved, failed, counting, secrets.hidden);
     const mcpServers = new McpServers(frame.requests, frame.emit);
     let harness: HarnessedChat | undefined;
+    let sideQuestions: SideQuestions | undefined;
     const ends = new AbortController();
     const turns = new Turns({
       frame,
@@ -109,6 +113,7 @@ export async function runProgram(
       another: () => {
         // What is left of the chat that ends here.
         void memory?.end();
+        sideQuestions?.cancel();
         return begin();
       },
       answer: async (run) => harness?.answer(run),
@@ -144,9 +149,14 @@ export async function runProgram(
       secrets,
       mcpServers,
     });
-    const { outsideTheOrder = [], close } = harness;
+    const { outsideTheOrder = [], beside, close } = harness;
+    if (beside !== undefined)
+      sideQuestions = new SideQuestions(
+        { file: () => turns.file, frame, hidden: secrets.hidden },
+        beside,
+      );
     const methods = withCommands(
-      { ...turns.methods, ...harness.methods },
+      { ...turns.methods, ...sideQuestions?.methods, ...harness.methods },
       instructions.skills,
       (message) => frame.emit({ type: "notice", level: "error", message }),
     );
@@ -165,10 +175,12 @@ export async function runProgram(
         "replay_live",
         "live_events",
         "get_model_menu",
+        "btw_cancel",
         ...outsideTheOrder,
       ]),
       close: async () => {
         ends.abort();
+        sideQuestions?.cancel();
         await Promise.all([turns.close(), close?.()]);
         await memory?.end();
       },
