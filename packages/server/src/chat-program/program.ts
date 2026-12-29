@@ -54,6 +54,8 @@ export interface HarnessedChat
    * after the summary (`last-messages.ts`). Left out: its persistent agents are not summed up in a quiet hour.
    */
   readonly sumUpUnasked?: () => Promise<void>;
+  /** The chat begins anew, with another file: what of it runs beside the turns is of the one before. */
+  readonly beginsAnew?: () => void;
   /** Ends what of it runs beside the turns, as the chat ends. */
   readonly close?: () => Promise<void>;
 }
@@ -142,6 +144,7 @@ export async function runProgram(
         void memory?.end();
         void browser?.end();
         sideQuestions?.cancel();
+        harness?.beginsAnew?.();
         return begin();
       },
       answer: async (run) => harness?.answer(run),
