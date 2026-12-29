@@ -23,7 +23,7 @@ import { OMP } from "../../../ui/src/ompName";
 import { showSheet } from "../actionSheet";
 import type { NativeChat } from "../chat";
 import { Button, kit } from "../dashboard/kit";
-import { useFocusedChat } from "../focusedChat";
+import { useFocusedOmpChat } from "../focusedChat";
 import { SignInPage } from "../SignInPage";
 import { colors } from "../theme";
 import { Section } from "../UsageTab";
@@ -44,7 +44,7 @@ function sourceWords(source: ProviderAuthSource): string {
 }
 
 export function SignInPart() {
-  const chat = useFocusedChat();
+  const chat = useFocusedOmpChat();
   return (
     <Section title="Sign-in">
       {chat === null ? (

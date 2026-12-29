@@ -7,7 +7,7 @@ import { LIGHT_WANTS, PING_PATH } from "@omp-app/contracts";
 import * as Updates from "expo-updates";
 import { inflateSync, strFromU8 } from "fflate";
 import { keepLastSeenIn, lastSeenVersion } from "../../ui/src/lastSeen";
-import { keepServerCan, keptServerCan } from "../../ui/src/serverCan";
+import { keepServerCan, keptHarnesses, keptServerCan } from "../../ui/src/serverCan";
 import { lastSeenFiles } from "./lastSeenFiles";
 import type { SavedServer } from "./saved";
 import { watchSmoothness } from "./smoothness";
@@ -49,6 +49,7 @@ export function connect(server: SavedServer, behind = false): AppClient {
     clientName: "@omp-app/native",
     clientVersion: RUNNING,
     knownCapabilities: keptServerCan(),
+    knownHarnesses: keptHarnesses() ?? [],
     wants: LIGHT_WANTS,
     // Its WebSocket (SocketRocket) has no compression: the server deflates the frames and they are inflated here.
     unpackFrames: {

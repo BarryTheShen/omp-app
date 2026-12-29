@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { LACKS_NOTHING, lacksOf } from "../../ui/src/chat/harness";
 import {
   BAR_SLOTS,
   EDIT_LABEL,
@@ -9,6 +10,8 @@ import {
   neighbour,
   normalizeOrder,
   PANEL_TABS,
+  tabsOf,
+  withOrder,
 } from "../src/panelTabs";
 
 const all = PANEL_TABS.map((tab) => tab.id);
@@ -25,6 +28,18 @@ describe("the right panel's tab order", () => {
     expect(moveTab(all, "files", 0).slice(0, 2)).toEqual(["files", "progress"]);
     expect(moveTab(all, "progress", 99).at(-1)).toBe("progress");
     expect(moveTab(all, "progress", -3)).toEqual(all);
+  });
+
+  test("a chat whose program lacks a module's subject has no such module, and moving the others leaves its place", () => {
+    const order = normalizeOrder(["files", "agents", "usage", "workbench", "ports"]);
+    expect(tabsOf(order, LACKS_NOTHING)).toEqual(order);
+    const shown = tabsOf(order, lacksOf([]));
+    expect(shown).toEqual(["files", "usage", "ports", "browser", "access"]);
+    // One of two subjects is enough.
+    expect(tabsOf(order, lacksOf(["goal"]))).toContain("progress");
+    const moved = withOrder(order, moveTab(shown, "ports", 0));
+    expect(moved.slice(0, 5)).toEqual(["ports", "agents", "files", "workbench", "usage"]);
+    expect([...moved].sort()).toEqual([...all].sort());
   });
 
   test("a swipe on the bar goes to the module beside, and nowhere past either end", () => {

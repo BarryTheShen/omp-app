@@ -21,8 +21,11 @@ export interface FailureActions {
   readonly retry: () => Promise<void>;
   readonly dontContinue: () => Promise<void>;
   readonly switchModel: () => void;
-  /** Signs in again to a provider the chat says is signed out, by its name; answers whether it is signed in now. */
-  readonly signIn: (name: string) => Promise<boolean>;
+  /**
+   * Signs in again to a provider the chat says is signed out, by its name; answers whether it is signed in now. Absent in
+   * a chat whose program signs in to none.
+   */
+  readonly signIn?: (name: string) => Promise<boolean>;
   /** Whether a sign-in the chat says is missing still is. */
   readonly isSignInMissing: (what: SignedOut) => Promise<boolean>;
 }
@@ -52,7 +55,8 @@ export function FailureStrip({ error, latest, tries }: FailureStripProps) {
 /**
  * A chat nobody is signed in for (the web app's `SignedOutRow`): what is missing, and Sign in, which signs in through
  * this chat (its page comes as the chat's question). `failed`: a turn ended for it, which then goes on by itself. Signed
- * in from anywhere else, such a turn has Go on instead, and a notice goes. An older one, or a subagent's, is one dim line.
+ * in from anywhere else, such a turn has Go on instead, and a notice goes. An older one, or a subagent's, is one dim line,
+ * as is one in a chat that signs in to nothing.
  */
 export function SignedOutStrip({
   what,
@@ -75,7 +79,8 @@ export function SignedOutStrip({
   useEffect(() => {
     if (over) onDismiss?.();
   }, [over, onDismiss]);
-  if (actions === null || !latest)
+  const signsIn = actions?.signIn;
+  if (actions === null || signsIn === undefined || !latest)
     return (
       <Text style={styles.note}>
         The chat stopped here{tries > 1 ? ` ${tries} times` : ""}: {what.title}.
@@ -89,8 +94,7 @@ export function SignedOutStrip({
   const signIn = (): void => {
     setSigningIn(true);
     setProblem(null);
-    actions
-      .signIn(what.name)
+    signsIn(what.name)
       .then((signedIn) => (signedIn && failed ? retry() : undefined))
       .catch((failure: unknown) => setProblem(`Not signed in: ${say(failure)}`))
       .finally(() => setSigningIn(false));

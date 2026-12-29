@@ -26,7 +26,7 @@ import {
 import { useGone } from "../../../ui/src/useAtPress";
 import { AppSwitch } from "../AppSwitch";
 import { Button, Dot, kit } from "../dashboard/kit";
-import { useFocusedChat } from "../focusedChat";
+import { useFocusedOmpChat } from "../focusedChat";
 import { colors } from "../theme";
 import { Section } from "../UsageTab";
 import { failureWords } from "./app/kit";
@@ -42,7 +42,7 @@ const STATUS_COLOR: Readonly<Record<McpCommandServerSummary["status"], string>> 
 };
 
 export function McpPart({ client, folder }: { client: AppClient; folder: FolderPath }) {
-  const chat = useFocusedChat();
+  const chat = useFocusedOmpChat();
   const [last] = useState(() => lastMcpServers(folder));
   const [servers, setServers] = useState(last.servers);
   /** This run of the app has read the list: what it shows may be changed. */

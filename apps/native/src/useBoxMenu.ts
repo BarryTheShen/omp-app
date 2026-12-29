@@ -10,6 +10,7 @@ import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
 import { keepFiles, keptCommands, keptFiles } from "../../ui/src/chat/keptMenus";
 import { askedAs, type ExtensionAnswer, offeredRows } from "../../ui/src/chat/triggers";
+import { useLacks } from "../../ui/src/chat/useLacks";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type MenuRow, menuRows, type Trigger, triggerAt } from "./boxMenu";
 import type { NativeChat } from "./chat";
@@ -36,11 +37,13 @@ export function useBoxMenu(
   taken: ReadonlyMap<string, string>,
   mentionsOnly = false,
 ): BoxMenu {
+  const lacks = useLacks(chat);
+  const noCommands = mentionsOnly || lacks.has("commands");
   const found = useMemo(() => {
     if (chat === null) return null;
     const at = triggerAt(text, caret, taken.keys());
-    return mentionsOnly && at?.kind === "command" ? null : at;
-  }, [chat, text, caret, taken, mentionsOnly]);
+    return noCommands && at?.kind === "command" ? null : at;
+  }, [chat, text, caret, taken, noCommands]);
   /** A mention of words whose answers found nothing: closed, and not searched, while more is typed after those words. */
   const [ended, setEnded] = useState<{ readonly start: number; readonly query: string } | null>(
     null,
@@ -59,8 +62,9 @@ export function useBoxMenu(
   const trigger = live !== null && triggerId !== dismissed ? live : null;
 
   const folder = chat?.folder ?? null;
+  const harness = chat?.harness;
   const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(() =>
-    folder === null ? null : (keptCommands(folder).get() ?? null),
+    folder === null ? null : (keptCommands(folder, harness).get() ?? null),
   );
   /** This box has read omp's commands: until then the menu shows the folder's list from last time. */
   const [read, setRead] = useState(false);
@@ -73,15 +77,15 @@ export function useBoxMenu(
 
   /** The folder's commands were never listed on this phone: read once the link is quiet, so the first `/` has them. */
   const [ahead, setAhead] = useState(false);
-  const unlisted = commands === null && !mentionsOnly;
+  const unlisted = commands === null && !noCommands;
   useEffect(() => {
     if (!unlisted || chat === null) return;
     return whenLinkQuiet(chat.client, () => {
-      const kept = folder === null ? undefined : keptCommands(folder).get();
+      const kept = folder === null ? undefined : keptCommands(folder, harness).get();
       if (kept === undefined) setAhead(true);
       else setCommands(kept);
     });
-  }, [unlisted, chat, folder]);
+  }, [unlisted, chat, folder, harness]);
 
   const wantsCommands = !read && (ahead || trigger?.kind === "command");
   useEffect(() => {
@@ -90,7 +94,7 @@ export function useBoxMenu(
     chat
       .commands()
       .then((list) => {
-        if (folder !== null) keptCommands(folder).set(list);
+        if (folder !== null) keptCommands(folder, harness).set(list);
         if (alive) setCommands(list);
       })
       .catch(() => alive && setCommands((shown) => shown ?? []))
@@ -98,7 +102,7 @@ export function useBoxMenu(
     return () => {
       alive = false;
     };
-  }, [chat, folder, wantsCommands]);
+  }, [chat, folder, harness, wantsCommands]);
 
   const mention = trigger?.kind === "file" ? trigger : null;
   const mentionStart = mention?.start ?? null;

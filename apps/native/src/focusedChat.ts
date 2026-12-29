@@ -4,6 +4,7 @@
  * side by side it is the one in front, and the side panel shows its details.
  */
 import { useSyncExternalStore } from "react";
+import { useLacks } from "../../ui/src/chat/useLacks";
 import type { NativeChat } from "./chat";
 
 const listeners = new Set<() => void>();
@@ -26,4 +27,10 @@ export function useFocusedChat(): NativeChat | null {
     },
     () => current,
   );
+}
+
+/** The chat on screen where omp runs it: what Settings does in one is omp's, and a chat of another program has none of it. */
+export function useFocusedOmpChat(): NativeChat | null {
+  const chat = useFocusedChat();
+  return useLacks(chat).size === 0 ? chat : null;
 }

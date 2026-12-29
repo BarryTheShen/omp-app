@@ -4,6 +4,7 @@
  * an older order names that this build lacks is dropped.
  */
 import type { SymbolViewProps } from "expo-symbols";
+import type { ChatFeature, Lacks } from "../../ui/src/chat/harness";
 
 /** An SF Symbol's name, as `chrome.tsx`'s `Icon` takes it (that file draws, so tests do not load it). */
 type IconName = SymbolViewProps["name"];
@@ -24,17 +25,19 @@ export interface PanelTab {
   readonly id: DetailsTab;
   readonly title: string;
   readonly icon: IconName;
+  /** What it shows of a chat: a chat with none of these has no such module. Left out: it is every chat's. */
+  readonly needs?: readonly ChatFeature[];
 }
 
 /** Every module, in the omp app's order: also the bar's order until the person moves one. */
 export const PANEL_TABS: readonly PanelTab[] = [
-  { id: "progress", title: "Progress", icon: "checklist" },
-  { id: "workbench", title: "Workbench", icon: "tray.full" },
-  { id: "agents", title: "Subagents", icon: "person.2" },
+  { id: "progress", title: "Progress", icon: "checklist", needs: ["goal", "plan"] },
+  { id: "workbench", title: "Workbench", icon: "tray.full", needs: ["appTools"] },
+  { id: "agents", title: "Subagents", icon: "person.2", needs: ["subagents"] },
   { id: "files", title: "Files", icon: "folder" },
-  { id: "jobs", title: "Jobs", icon: "terminal" },
+  { id: "jobs", title: "Jobs", icon: "terminal", needs: ["jobs"] },
   { id: "usage", title: "Usage", icon: "gauge.with.dots.needle.33percent" },
-  { id: "questions", title: "Questions", icon: "questionmark.bubble" },
+  { id: "questions", title: "Questions", icon: "questionmark.bubble", needs: ["asides"] },
   { id: "ports", title: "Ports", icon: "point.3.connected.trianglepath.dotted" },
   { id: "browser", title: "Browser", icon: "globe" },
   { id: "access", title: "Agent access", icon: "laptopcomputer" },
@@ -57,6 +60,24 @@ export function normalizeOrder(saved: unknown): readonly DetailsTab[] {
   const order = [...new Set(known)];
   for (const tab of PANEL_TABS) if (!order.includes(tab.id)) order.push(tab.id);
   return order;
+}
+
+/** The modules of a chat that lacks `lacks`, in the person's order. */
+export function tabsOf(order: readonly DetailsTab[], lacks: Lacks): readonly DetailsTab[] {
+  if (lacks.size === 0) return order;
+  return order.filter((id) => {
+    const { needs } = tabOf(id);
+    return needs === undefined || needs.some((each) => !lacks.has(each));
+  });
+}
+
+/** The person's whole order once they moved the modules a chat has into `shown`'s: those it lacks keep their places. */
+export function withOrder(
+  order: readonly DetailsTab[],
+  shown: readonly DetailsTab[],
+): readonly DetailsTab[] {
+  const next = shown.values();
+  return order.map((id) => (shown.includes(id) ? (next.next().value ?? id) : id));
 }
 
 /** The order with `id` moved to `to` (clamped to the list); the others keep their order. */
