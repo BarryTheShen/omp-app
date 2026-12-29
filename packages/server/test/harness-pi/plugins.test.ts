@@ -1,8 +1,8 @@
 /** pi's plugins, each at work in a chat; and what a helper does while the chat is paused. */
 import { afterEach, expect } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { Asked, Reply } from "./model";
 import { asksTheSame, endAll, entriesOf, HOME, place, test, until } from "./rig";
 
@@ -201,12 +201,27 @@ test("a job stopped from the app: its end alone is the chat's rest when nothing 
   expect(at.model.asked.length).toBe(2);
 });
 
-test("a page of the web; what lies in the person's folders for it does nothing", async () => {
+/** The smallest PDF with a line of text; whoever reads one finds its parts without a table of them. */
+const pdf = (line: string): string => {
+  const text = `BT /F1 12 Tf 20 100 Td (${line}) Tj ET`;
+  const parts = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ].map((part, index) => `${index + 1} 0 obj\n${part}\nendobj\n`);
+  return `%PDF-1.4\n${parts.join("")}trailer\n<< /Root 1 0 R /Size 6 >>\n%%EOF\n`;
+};
+
+test("a page of the web and a PDF; what lies in the person's folders for it does nothing", async () => {
   const at = await place((asked) => {
     if (last(asked) === "user go") return call("fetch_content", { url: `${at.model.url}/page` });
+    if (last(asked) === "user read") return call("fetch_content", { url: "./trees.pdf" });
     if (last(asked) === "user search") return call("web_search", { query: "trees" });
     return { text: "done" };
   });
+  await Bun.write(join(at.folder, "trees.pdf"), pdf("It loses them all in the end"));
   for (const folder of [".pi", ".pi/agent", ".config/pi"]) {
     await mkdir(join(HOME, folder), { recursive: true });
     const keys = ["exaApiKey", "braveApiKey", "geminiApiKey", "perplexityApiKey", "parallelApiKey"];
@@ -220,6 +235,15 @@ test("a page of the web; what lies in the person's folders for it does nothing",
   // No network here, so no search either: it is said, and the chat goes on.
   expect(last(at.model.asked[3] as Asked)).toContain("search failed");
   expect(existsSync(join(HOME, "ran"))).toBeFalse();
+  // A PDF's text is in a file for the agent to read on in: one that nobody else opens, and that goes with the program.
+  await chat.say("read");
+  const read = last(at.model.asked[5] as Asked);
+  expect(read).toContain("It loses them all in the end");
+  const [, written = ""] = /saved to: (\S.*\.md)/.exec(read) ?? [];
+  expect(await Bun.file(written).text()).toContain("It loses them all in the end");
+  expect(((await stat(dirname(dirname(written)))).mode & 0o077).toString(8)).toBe("0");
+  await chat.end();
+  expect(existsSync(dirname(dirname(written)))).toBeFalse();
 });
 
 const helped = (asked: Asked): Reply => {
