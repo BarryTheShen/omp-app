@@ -3,7 +3,6 @@
  * (`createAgentSession` told nothing) reads plugins, MCP servers, skills, instructions, settings and models from the
  * person's pi folder and from the chat's, and trusts both.
  */
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
 import {
@@ -26,9 +25,9 @@ import type { OpenChat } from "../../chat-program/program";
 import type { Secrets } from "../../chat-program/secrets";
 import { forPi } from "./entries";
 import { PI_FOLDER } from "./environment";
+import { tellInOurWords } from "./failures";
 import { type PluginName, plugin } from "./plugins";
-import { SignIns } from "./sign-ins";
-import { signInsOf } from "./signed-in";
+import { signIns } from "./sign-ins";
 
 /** What a build of the program brings beside this folder's. */
 export interface PiOptions {
@@ -53,7 +52,7 @@ const createModels = ModelRuntime.create.bind(ModelRuntime);
 /** The models of the person's sign-ins. */
 export async function modelsOf({ providers }: PiOptions): Promise<ModelRuntime> {
   const models = await createModels({
-    credentials: new SignIns(signInsOf(homedir())),
+    credentials: signIns,
     modelsPath: null,
     modelsStorePath: join(PI_FOLDER, "models-store.json"),
   });
@@ -81,6 +80,7 @@ export async function openModels(
       undefined,
       request?.signal,
     );
+  tellInOurWords(models, signIns);
   return models;
 }
 
@@ -104,6 +104,8 @@ export interface PiSession {
   readonly given: readonly string[];
   /** The plugins it could not take, and why. */
   readonly missing: readonly { readonly path: string; readonly error: string }[];
+  /** The model the chat had, where pi has it no more: pi's session has another one then, which nobody chose. */
+  readonly gone: string | undefined;
 }
 
 /** What the app brings to a chat's session. */
@@ -132,6 +134,9 @@ export async function openSession(
   const entries = await forPi(file, before);
   // pi goes on with this very list: what it adds is to be told from what it was given.
   const given = entries.map(({ id }) => id);
+  const had = modelIn(file);
+  // Named, or pi takes another provider's for one that is signed out, and says it nowhere.
+  const model = had && models.getModel(had.provider, had.modelId);
   const manager = SessionManager.inMemory(cwd, undefined, entries);
   const settingsManager = settled(settings);
   const resourceLoader = new DefaultResourceLoader({
@@ -166,6 +171,7 @@ export async function openSession(
     cwd,
     agentDir: PI_FOLDER,
     modelRuntime: models,
+    ...(model === undefined ? {} : { model }),
     settingsManager,
     resourceLoader,
     sessionManager: manager,
@@ -173,7 +179,31 @@ export async function openSession(
     customTools: [shellTool(cwd, secrets.filled)],
     sessionStartEvent: { type: "session_start", reason: anew ? "reload" : "startup" },
   });
-  return { session, manager, given, missing: resourceLoader.getExtensions().errors };
+  return {
+    session,
+    manager,
+    given,
+    missing: resourceLoader.getExtensions().errors,
+    gone: had && model === undefined ? `${had.provider}/${had.modelId}` : undefined,
+  };
+}
+
+/**
+ * The model a chat goes on with: the last one chosen, also after what is to be said again, or, where a summary took that
+ * entry's place, the last to answer.
+ */
+function modelIn({ entries }: ChatFile): { provider: string; modelId: string } | undefined {
+  const chosen = entries.findLast((entry) => entry.type === "model_change");
+  if (chosen !== undefined) {
+    const slash = chosen.model.indexOf("/");
+    return { provider: chosen.model.slice(0, slash), modelId: chosen.model.slice(slash + 1) };
+  }
+  const answer = entries.findLast(
+    (entry) => entry.type === "message" && entry.message.role === "assistant",
+  );
+  if (answer?.type !== "message" || answer.message.role !== "assistant") return undefined;
+  const { provider, model: modelId } = answer.message;
+  return provider === undefined || modelId === undefined ? undefined : { provider, modelId };
 }
 
 /** Beside pi's four: those that search need a program each, and are left out where it is missing. */

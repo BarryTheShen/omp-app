@@ -9,6 +9,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { SignInLink } from "@omp-app/contracts/chat-host";
 import type { ChatFrame, ChatMethods } from "../../chat-program/frame";
 import type { OpenChat } from "../../chat-program/program";
+import { signIns } from "./sign-ins";
 import { deviceId, noteSignIn } from "./signed-in";
 
 type SignInMethods = Required<
@@ -32,6 +33,7 @@ export function signInMethods(models: ModelRuntime, { frame, file }: OpenChat): 
       const signedIn = new Set(
         (await models.listCredentials()).map(({ providerId }) => providerId),
       );
+      for (const id of signedIn) if (await signIns.isRefused(id)) signedIn.delete(id);
       return {
         providers: models
           .getProviders()
