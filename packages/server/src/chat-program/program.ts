@@ -6,6 +6,7 @@
  * as far as it came.
  */
 import type { ChatHostHello, ChatHostMethod } from "@omp-app/contracts/chat-host";
+import { appNotes } from "./access-note";
 import type { AppTool } from "./app-tool";
 import { appTools } from "./app-tools";
 import { ChatFile } from "./chat-file";
@@ -34,6 +35,8 @@ export interface OpenChat {
   readonly file: () => ChatFile;
   /** The app's own tools, which the harness gives its agent beside its own. */
   readonly tools: readonly AppTool[];
+  /** What the app tells every chat, for the instructions the harness gives its model. */
+  readonly notes: string;
 }
 
 /** What a chat's program is, as its server knows it (`Harness.program`). */
@@ -57,6 +60,7 @@ export async function runProgram(
         level: "error",
         message: `The chat could not be saved: ${error.message}`,
       });
+    const notes = await appNotes(process.env, TRAITS);
     const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed);
     const file = saved === undefined ? begin() : ChatFile.open(saved, failed);
     const {
@@ -65,7 +69,7 @@ export async function runProgram(
       methods,
       outsideTheOrder = [],
       close,
-    } = harnessed({ frame, file: () => turns.file, tools: appTools(frame, TRAITS) });
+    } = harnessed({ frame, file: () => turns.file, tools: appTools(frame, TRAITS), notes });
     const turns = new Turns({ frame, file, another: begin, answer, state });
     frame.introduce({ ...turns.methods, ...methods }, () => ({
       ...who,
