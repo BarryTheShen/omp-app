@@ -1,7 +1,7 @@
 # A chat that another program than omp runs (the echo of the server's tests, which answers with the words it was sent; the
 # step begins it): the list shows it, it takes another of its models, answers what is sent from the phone, and offers
-# nothing its program lacks: roles, thinking, plan mode, Progress (screenshots other-*). It has Workbench and the saved
-# secrets.
+# nothing its program lacks: roles, thinking, plan mode, Progress (screenshots other-*). It has Workbench, the saved
+# secrets, and the limits of the accounts that program is signed in to.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -76,4 +76,12 @@ appId: app.ompapp.native
 - takeScreenshot: other-4-details
 - assertVisible: "Workbench"
 - assertNotVisible: "Progress"
+- tapOn: "Usage"
+# Each swipe and look takes some 5 s on a busy runner.
+- scrollUntilVisible:
+    element: "echo, 5 hour limit: 60% used, .*"
+    direction: DOWN
+    timeout: 90000
+- assertVisible: "Your accounts in Echo"
+- takeScreenshot: other-5-usage
 - tapOn: "Close the details"
