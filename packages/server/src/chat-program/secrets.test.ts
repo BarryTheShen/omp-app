@@ -8,6 +8,7 @@ import type { SavedSecrets } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { ChatFile } from "./chat-file";
 import { ChatFrame } from "./frame";
+import { HostRequests } from "./requests";
 import { Secrets } from "./secrets";
 import { Turns } from "./turns";
 
@@ -120,4 +121,31 @@ test("a chat waits for the secrets with its first answer; then neither what it t
   expect(written.join("\n")).toContain(`yes: ${long}`);
   expect(file + written.join("\n")).not.toContain(LONG.value);
   await removeTree(folder);
+});
+
+test("secrets the server could not say at first are hidden once it can", async () => {
+  const secrets = new Secrets();
+  const answers = [
+    { ok: false, error: { code: "failed", message: "The settings cannot be read." } },
+    { ok: true, result: { version: "1", hiding: true, secrets: [LONG] } },
+  ] as const;
+  let asked = 0;
+  const heard = Promise.withResolvers<void>();
+  const requests = new HostRequests((request) => {
+    const { id } = request as { readonly id: string };
+    const answer = answers[asked++];
+    if (answer === undefined) heard.resolve();
+    else setImmediate(() => requests.settle({ kind: "response", id, ...answer }));
+    return true;
+  });
+  const logged: string[] = [];
+  const followed = secrets.follow(requests, (line) => logged.push(line), 1);
+  await secrets.known;
+  expect(secrets.hidden(LONG.value)).toBe(LONG.value);
+  await heard.promise;
+  expect(secrets.hidden(LONG.value)).toBe(long);
+  expect(logged).toEqual(["secrets: The app refused app.secrets: The settings cannot be read."]);
+  requests.closeAll("The chat ends.");
+  await followed;
+  expect(logged).toHaveLength(1);
 });
