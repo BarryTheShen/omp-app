@@ -1632,7 +1632,7 @@ export const ChatScreen = memo(function ChatScreen({
             // (Whether anything asked for them yet or not: the reader waits all the same.)
             older={snapshot.hasOlder && olderLoad !== "failed"}
           />
-          <ThreadLinks onOpenThread={openLinkedThread}>
+          <ThreadLinks onOpenThread={openLinkedThread} onOpenChat={host.openChat}>
             <KnownThreadsContext.Provider value={knownThreads}>
               <EditContext.Provider value={canEdit ? edit : null}>
                 <FailureContext.Provider value={failureActions}>

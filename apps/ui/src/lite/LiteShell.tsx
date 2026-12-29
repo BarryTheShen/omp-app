@@ -254,7 +254,7 @@ function LiteChat({
   readonly existing: boolean;
   readonly chats: readonly FolderChat[];
   readonly onNew: () => void;
-  readonly onOpen: (chat: FolderChat) => void;
+  readonly onOpen: (chat: Pick<FolderChat, "id" | "target">) => void;
 }): ReactNode {
   const snapshot = useSyncExternalStore(controller.store.subscribe, controller.store.getSnapshot);
   const title = useChatTitle(controller, snapshot.entries);
@@ -303,7 +303,10 @@ function LiteChat({
     window.history.replaceState(window.history.state, "", address);
   }, [named]);
   return (
-    <LinkEngine client={controller.client}>
+    <LinkEngine
+      client={controller.client}
+      onChat={(id) => onOpen({ id, target: { kind: "existing", threadId: id, sessionFile: null } })}
+    >
       {/* One line in the framing app's muted colour and text size (#2845): the chat's name, New chat, the full app. */}
       <header className="flex h-11 shrink-0 items-center gap-1 px-1 text-t2">
         <h1 className="flex min-w-0 flex-1">
