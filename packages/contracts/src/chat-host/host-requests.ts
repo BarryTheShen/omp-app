@@ -5,6 +5,7 @@
 import { z } from "zod";
 import type { AgentNotesRequest } from "./agent-notes";
 import type { BroadcastRequest } from "./broadcast";
+import { BrowserForChat } from "./browser";
 import {
   ApproveAnswer,
   type ApproveDialog,
@@ -86,6 +87,8 @@ export interface ChatHostHostMethodMap {
     readonly params: McpSignInRequest;
     readonly result: McpSignInAnswer;
   };
+  /** The browser a chat's own tools work in: the server says where it is, and starts the app's; no page sees it. */
+  readonly "app.browser": { readonly params: null; readonly result: BrowserForChat };
 }
 export type ChatHostHostMethod = keyof ChatHostHostMethodMap;
 
@@ -179,6 +182,7 @@ export const HOST_METHOD_ANSWERS: {
   "app.mcp_tools": McpListing,
   "app.mcp_call": ToolCallAnswer,
   "app.mcp_sign_in": McpSignInAnswer,
+  "app.browser": BrowserForChat,
 };
 
 /** Whether a host's request names one of the host's methods; never an object's inherited names. */
