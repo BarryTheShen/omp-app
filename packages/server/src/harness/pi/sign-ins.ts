@@ -6,10 +6,11 @@
  * pi runs a key that begins with `!` as a command. None of those counts here: whoever can write the file could have any
  * chat run anything.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
 import { lock } from "proper-lockfile";
+import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
 
 type Stored = Record<string, Credential>;
 
@@ -78,7 +79,8 @@ export class SignIns implements CredentialStore {
     }
   }
 
-  #write(stored: Stored): Promise<void> {
-    return writeFile(this.#path, JSON.stringify(stored, null, 2), { mode: 0o600 });
+  /** Whole or not at all: half a file would sign the person out everywhere. A link to it stays one. */
+  async #write(stored: Stored): Promise<void> {
+    await writeFileAtomic(await realpath(this.#path), JSON.stringify(stored, null, 2));
   }
 }
