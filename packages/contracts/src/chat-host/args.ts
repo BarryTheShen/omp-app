@@ -26,3 +26,10 @@ export const CHAT_HOST_LEASES_ARG = "__omp_app_leases";
  * server): the wall's file follows, then the whole command of the chat that runs behind it.
  */
 export const CHAT_HOST_WALL_ARG = "__omp_app_wall";
+
+/**
+ * The first argument that makes the chat host program run the person's MCP servers for the chats of other harnesses than
+ * omp, which has them itself: `McpProgramRequest` lines on stdin, `McpProgramLine`s on stdout, until stdin closes. The
+ * server keeps one such program while there are such chats.
+ */
+export const CHAT_HOST_MCP_ARG = "__omp_app_mcp";
