@@ -23,7 +23,8 @@ function Sending(): ReactNode {
  * A message's pictures show beside its words, small, named as in the transcript ("Image 1"), and its files by their
  * names: a press on one opens it in the app's viewer. Edit takes one back into the message box, pictures included, one on
  * its way as soon as omp has it (`useTakeBack`). A notice (`splitAppNotice`: something other than you sent it, a
- * thread's answers among them) shows as one and has no Edit: it is not yours to take into the box.
+ * thread's answers among them) shows as one and has no Edit: it is not yours to take into the box. One that the reply has
+ * taken has none either, and stands here until the chat shows it (`ChatQueue.taken`).
  *
  * About six stand there at once and the others scroll, the newest in sight: a long queue pushed the message box out of a
  * low window.
@@ -43,26 +44,37 @@ export function QueuedMessages({
   const { open, opening } = useMessageFiles(folder);
   const list = useRef<HTMLUListElement>(null);
   const waited = useRef(0);
-  const waits = queue.steering.length + queue.followUp.length + going.length;
+  const waits = queue.taken.length + queue.steering.length + queue.followUp.length + going.length;
   useLayoutEffect(() => {
     if (list.current !== null && waits > waited.current)
       list.current.scrollTop = list.current.scrollHeight;
     waited.current = waits;
   }, [waits]);
   const items = [
+    ...queue.taken.map(({ text, images }) => ({
+      message: text,
+      queue: "steering" as const,
+      images,
+      state: "taken" as const,
+    })),
     ...queue.steering.map((message, index) => ({
       message,
       queue: "steering" as const,
       images: queue.images.steering[index] ?? [],
-      going: false,
+      state: "waits" as const,
     })),
     ...queue.followUp.map((message, index) => ({
       message,
       queue: "followUp" as const,
       images: queue.images.followUp[index] ?? [],
-      going: false,
+      state: "waits" as const,
     })),
-    ...going.map(({ text, queue, images }) => ({ message: text, queue, images, going: true })),
+    ...going.map(({ text, queue, images }) => ({
+      message: text,
+      queue,
+      images,
+      state: "going" as const,
+    })),
   ];
   if (items.length === 0) return null;
   return (
@@ -82,7 +94,8 @@ export function QueuedMessages({
             // Two queued messages can have the same text; their order tells them apart.
             // biome-ignore lint/suspicious/noArrayIndexKey: the queue's order is the identity omp gives them
             key={`${item.queue}-${index}`}
-            data-going={item.going || undefined}
+            data-going={item.state === "going" || undefined}
+            title={item.state === "taken" ? "omp has it: it goes in with the next step" : undefined}
             // On a phone's width each row and the space under it are as high as the keys in it (44 px), which would
             // reach over the next row's.
             className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-l2 bg-raise pr-1 pl-3 text-xs max-sm:h-10"
@@ -131,8 +144,8 @@ export function QueuedMessages({
                 ))}
               </span>
             )}
-            {item.going && <Sending />}
-            {notice === null && (
+            {item.state === "going" && <Sending />}
+            {notice === null && item.state !== "taken" && (
               <Button
                 type="button"
                 variant="ghost"

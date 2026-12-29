@@ -14,6 +14,8 @@ export interface Queued {
   readonly pictures: number;
   /** Still on its way to the server. */
   readonly going: boolean;
+  /** The reply has it, and nobody can take it back: it stands here until the chat shows it (`ChatQueue.taken`). */
+  readonly taken: boolean;
   /** What a notice says; null for a message of yours. */
   readonly notice: AppNotice | null;
 }
@@ -26,9 +28,19 @@ export function queuedMessages(queue: ChatQueue, going: readonly GoingMessage[])
       queue: name,
       pictures: queue.images[name][index]?.length ?? 0,
       going: false,
+      taken: false,
       notice: splitAppNotice(message),
     }));
   const all: Queued[] = [
+    ...queue.taken.map(({ text, images }, index) => ({
+      key: `taken-${index}`,
+      message: text,
+      queue: "steering" as const,
+      pictures: images.length,
+      going: false,
+      taken: true,
+      notice: splitAppNotice(text),
+    })),
     ...waits("steering"),
     ...waits("followUp"),
     ...going.map(({ sendId, text, queue: name, images }) => ({
@@ -37,6 +49,7 @@ export function queuedMessages(queue: ChatQueue, going: readonly GoingMessage[])
       queue: name,
       pictures: images.length,
       going: true,
+      taken: false,
       notice: splitAppNotice(text),
     })),
   ];
