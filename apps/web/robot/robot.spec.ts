@@ -572,6 +572,13 @@ realTest(
     const waits = new Set<string>();
     if (missing().length > 0) {
       await openAnew();
+      // The list comes after the page, and on a phone's width it stands in a drawer: no row would be looked into.
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await rows(page)
+        .first()
+        .waitFor({ timeout: 60_000 })
+        .catch(() => undefined);
+      await page.waitForTimeout(2_000);
       const all = await rows(page).count();
       for (let at = 0; at < all; at += 1) {
         await rows(page)
