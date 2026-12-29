@@ -222,6 +222,45 @@ describe("the secrets of omp's Hide Secrets", () => {
     expect(await fileText()).toBe(broken);
   });
 
+  test("a chat's program gets them with omp's placeholders, its folder's own too, and hears of each change", async () => {
+    const { store, hide, chatObfuscator } = await setup();
+    const never = new AbortController().signal;
+    const folder = join(root as string, "project");
+    await mkdir(join(folder, ".omp"), { recursive: true });
+    const none = await store.forChat(folder, null, never);
+    expect(none).toMatchObject({ hiding: false, secrets: [] });
+
+    const added = store.forChat(folder, none.version, never);
+    const { placeholder } = await store.add({ name: "OURS", value: "made-up-value-0001" });
+    // The file and the setting change one after the other.
+    let now = await added;
+    if (!now.hiding) now = await store.forChat(folder, now.version, never);
+    expect(now).toMatchObject({ hiding: true });
+    expect(now.secrets).toEqual([
+      { name: "OURS", value: "made-up-value-0001", placeholder: placeholder as string },
+    ]);
+
+    const more = store.forChat(folder, now.version, never);
+    await writeFile(
+      join(folder, ".omp/secrets.yml"),
+      YAML.stringify([
+        { type: "plain", content: "made-up-value-0002" },
+        { type: "plain", content: "short" },
+        { type: "regex", content: "tok_[a-z]+" },
+      ]),
+    );
+    const { secrets, version } = await more;
+    const omps = await chatObfuscator();
+    expect(secrets.map(({ value }) => value)).toEqual(["made-up-value-0001", "made-up-value-0002"]);
+    for (const secret of secrets) expect(secret.placeholder).toBe(omps.obfuscate(secret.value));
+
+    const gone = new AbortController();
+    const waiting = store.forChat(folder, version, gone.signal);
+    gone.abort();
+    await expect(waiting).rejects.toThrow();
+    expect(hide.state.on).toBe(true);
+  });
+
   test("a change from anywhere reaches listeners with the names it added, and two writers at once both land", async () => {
     const { store, make } = await setup();
     await store.add({ name: "BEFORE", value: "saved-before-listening" });

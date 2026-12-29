@@ -15,6 +15,7 @@ import {
   FolderPath,
   type OpenThreadArgs,
   PasteFileStore,
+  SecretStore,
   SessionFileStore,
   TasksPort,
   ThreadId,
@@ -254,7 +255,7 @@ test(
     const newer = appOn(await pc.start(), pc.folder);
     await until(async () => {
       const chats = await newer.listed();
-      return chats.length === 2 && chats.every((chat) => (chat.messageCount ?? 0) % 2 === 0);
+      return chats.reduce((all, { messageCount }) => all + (messageCount ?? 0), 0) === 6;
     }, 20_000);
     const chats = await newer.listed();
     expect(chats.map((chat) => [chat.harness, chat.firstPrompt, chat.messageCount])).toEqual(
@@ -589,6 +590,56 @@ test(
     expect(await answerTo(next, chat, "told plainly")).toBe(
       all.replace("Always plainly.", "Always plainly, and briefly."),
     );
+  },
+  TEST_MS,
+);
+
+test(
+  "a saved secret's value is in nothing it says or keeps, only in its commands, also of one saved or removed meanwhile",
+  async () => {
+    const pc = await computer();
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const store = first.client.port(SecretStore);
+    const value = "made-up-value-0001";
+    const { placeholder } = await store.add({ name: "ONE", value });
+    const chat = await app.openNew();
+    // As it is given to a model: the length of the placeholder's words, or of the value's.
+    const length = (of: string | null) => `run printf %s '${of}' | wc -c`;
+    expect((await answerTo(app, chat, length(placeholder))).trim()).toBe(`${value.length}`);
+    await app.say(chat.threadId, `it is ${value}`);
+    expect((await saidIn(chat.sessionFile)).slice(-2)).toEqual([
+      ["user", `it is ${placeholder}`],
+      ["assistant", `it is ${placeholder}`],
+    ]);
+    const todo = { action: "add", text: placeholder };
+    expect(await calling(app, chat, "shared_todos", todo)).toStartWith(
+      "Saved secrets are filled in only for commands (bash), and this shared_todos call holds the placeholder of ONE.",
+    );
+
+    // One saved while the chat runs, under the next server too.
+    await pc.stop(first);
+    const second = await pc.start();
+    const next = appOn(second, pc.folder);
+    await next.open({ threadId: chat.threadId });
+    const stores = second.client.port(SecretStore);
+    const later = "made-up-value-0002-later";
+    const two = await stores.add({ name: "TWO", value: later });
+    await until(
+      async () =>
+        (await answerTo(next, chat, length(two.placeholder))).trim() === `${later.length}`,
+      10_000,
+    );
+    await stores.remove({ name: "ONE" });
+    let answer = "";
+    await until(async () => {
+      answer = await answerTo(next, chat, `run printf %s '${placeholder}'`);
+      return answer !== placeholder;
+    }, 10_000);
+    expect(answer).toStartWith("This uses the secret ONE, which has been removed");
+    const kept = await Bun.file(chat.sessionFile).text();
+    expect(kept).toContain(placeholder as string);
+    for (const each of [value, later]) expect(kept).not.toContain(each);
   },
   TEST_MS,
 );

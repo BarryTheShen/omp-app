@@ -18,7 +18,7 @@ export function echoHarness(server: {
     id: ECHO.harness,
     name: "Echo",
     root,
-    program: { version: ECHO.version, methods: ECHO_METHODS, features: [] },
+    program: { version: ECHO.version, methods: ECHO_METHODS, features: ECHO.features },
     start: async ({ goesOn }) => {
       const file = goesOn === undefined || goesOn === "newest" ? null : goesOn;
       return {
