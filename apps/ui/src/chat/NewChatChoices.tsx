@@ -97,6 +97,7 @@ function RunsOnMenu({ controller }: { readonly controller: ChatController }): Re
             variant="ghost"
             size="sm"
             className="min-w-0 shrink text-xs text-t3 hover:text-t1 max-sm:h-11 tablet:h-11"
+            data-tour="runs-on"
             aria-label={`${RUNS_ON}: ${name}`}
           />
         }
