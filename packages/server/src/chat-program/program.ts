@@ -25,9 +25,6 @@ export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state"> {
   readonly close?: () => Promise<void>;
 }
 
-/** What of the traits holds for the harnesses here: none. The turns name a file by its path (`sent-files.ts`). */
-const TRAITS: HarnessTraits = {};
-
 /** The chat, as its harness has it. */
 export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone"> {
   readonly frame: ChatFrame;
@@ -39,6 +36,13 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone"> {
   readonly notes: string;
 }
 
+/** What a harness says of itself, for what every chat's program does. */
+export interface HarnessWays {
+  /** What of the traits holds for it. A file is not among them: the turns name each by its path (`sent-files.ts`). */
+  readonly traits?: Omit<HarnessTraits, "opensLocal">;
+  readonly counting?: Counting;
+}
+
 /** What a chat's program is, as its server knows it (`Harness.program`). */
 export type ProgramIdentity = Required<Pick<ChatHostHello, "harness" | "version">> &
   Pick<ChatHostHello, "features">;
@@ -46,7 +50,7 @@ export type ProgramIdentity = Required<Pick<ChatHostHello, "harness" | "version"
 export async function runProgram(
   who: ProgramIdentity,
   harnessed: (chat: OpenChat) => HarnessedChat | Promise<HarnessedChat>,
-  counting?: Counting,
+  { traits = {}, counting }: HarnessWays = {},
 ): Promise<never> {
   const opened = await openLink(process.argv.slice(2), () => process.exit(1));
   if (opened === null) return process.exit(1);
@@ -61,7 +65,7 @@ export async function runProgram(
         level: "error",
         message: `The chat could not be saved: ${error.message}`,
       });
-    const notes = await appNotes(process.env, TRAITS);
+    const notes = await appNotes(process.env, traits);
     const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed, counting);
     const file = saved === undefined ? begin() : ChatFile.open(saved, failed, counting);
     let harness: HarnessedChat | undefined;
@@ -78,7 +82,7 @@ export async function runProgram(
       hold: turns.hold,
       begin: turns.begin,
       alone: turns.alone,
-      tools: appTools(frame, TRAITS),
+      tools: appTools(frame, traits),
       notes,
     });
     const { methods, outsideTheOrder = [], close } = harness;

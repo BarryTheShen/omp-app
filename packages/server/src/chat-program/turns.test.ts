@@ -33,8 +33,8 @@ const say = (run: Run, message: AssistantMessage): void => {
   run.emit({ type: "message_end", message });
 };
 
-/** A chat whose harness does `answer`. */
-function chat(answer: (run: Run) => Promise<void>) {
+/** A chat whose harness does `answer`, and `command` for what a person runs in it. */
+function chat(answer: (run: Run) => Promise<void>, command?: () => Promise<void>) {
   const begin = (): ChatFile =>
     ChatFile.begin(join(folder, "sessions"), "/work", (error) => {
       throw error;
@@ -49,9 +49,13 @@ function chat(answer: (run: Run) => Promise<void>) {
         answer,
         state: () => ({ model: { provider: "p", id: "m", name: "M" } }),
       });
-      return turns.methods;
+      const bash = async () => {
+        await command?.();
+        return { output: "", exitCode: 0, cancelled: false, truncated: false };
+      };
+      return { ...turns.methods, bash };
     },
-    ["live_events"],
+    ["live_events", "bash"],
     () => (turns as Turns).close(),
   );
   const state = async (): Promise<ChatHostState> => {
@@ -435,4 +439,31 @@ test("a chat that ends stops what runs, and keeps it", async () => {
   at.end();
   await at.served;
   expect(at.turns.file.messages.at(-1)).toMatchObject({ stopReason: "aborted" });
+});
+
+test("a chat does not rest while its harness sums it up, and is not handed back under a command that runs", async () => {
+  const [summary, command] = [held(), held()];
+  const at = chat(
+    async (run) => say(run, reply("yes")),
+    () => command.wait,
+  );
+  expect(at.turns.idle).toBe(true);
+  const summed = at.turns.alone(() => summary.wait);
+  await at.ask("1", "prompt", { text: "one" });
+  expect(await at.state()).toMatchObject({ isStreaming: false, isSettled: false });
+  await at.ask("2", "remove_queued_message", { message: "one", queue: "steering" });
+  await at.quiet();
+  expect(at.told()).toEqual(["waits: one", "waits: ", "1 aborted"]);
+  summary.finish();
+  await summed;
+  expect(at.told().at(-1)).toBe("settled");
+  expect(await at.state()).toMatchObject({ isSettled: true });
+
+  const ran = at.ask("3", "bash", { command: "make" });
+  await at.quiet();
+  expect(at.turns.idle).toBe(false);
+  command.finish();
+  await ran;
+  await at.quiet();
+  expect(at.turns.idle).toBe(true);
 });
