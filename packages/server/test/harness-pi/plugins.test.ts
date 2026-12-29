@@ -59,6 +59,8 @@ test("a job in the background: told nothing of pi, and its end wakes the chat", 
     return id === undefined ? { text: "done" } : call("bg_logs", { taskId: id });
   });
   const chat = await at.start({ plugins: ["background"] });
+  // A chat without a job has no folder for them.
+  expect(existsSync(chat.file.slice(0, -".jsonl".length))).toBeFalse();
   await chat.say("go");
   await until(() => at.model.asked.length === 4);
   await chat.settled();
@@ -116,6 +118,12 @@ test("a job: in the chat's list with what it wrote; no rest and no handing back 
     output: "dry\n",
     outputCut: false,
   });
+
+  // What it writes lies beside the chat's file, is named to the model by its whole path, and nothing is in the folder.
+  const written = join(chat.file.slice(0, -".jsonl".length), "jobs", `${jobId}.output`);
+  expect(last(at.model.asked[1] as Asked)).toContain(written);
+  expect(await Bun.file(written).text()).toBe("dry\n");
+  expect(await readdir(at.folder)).toEqual(["notes.txt"]);
 
   // Another omp is to have the chat, or its server a newer build: it ends once nothing is left of it.
   await chat.ask("hand_back", {});
