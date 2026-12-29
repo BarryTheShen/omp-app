@@ -12,9 +12,9 @@ import {
   CapabilityMap,
   chatSessionEventStream,
   FolderPath,
+  HELPERS_SECTION,
   PERSISTENT_CHATS_SECTION,
   PersistentChatsPort,
-  HELPERS_SECTION,
   RunningChatsPort,
   SessionFile,
   type SessionFileChanged,
@@ -896,6 +896,7 @@ export async function createCompositionServer(
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),
             },
+            chatFile,
             ...(agent === undefined
               ? {}
               : {
@@ -1449,6 +1450,12 @@ export async function createCompositionServer(
     if (known !== undefined) return sessionFileStore.readSessionRow(known);
     return threadId.startsWith("provisional-") ? undefined : sessionFileStore.findSession(threadId);
   };
+  const chatFile = async (threadId: ThreadId): Promise<SessionFilePath | undefined> => {
+    const file =
+      a0Runtime.sessionFileOf(threadId) ??
+      (await sessionFileStore.findSession(threadId))?.sessionFile;
+    return file === undefined ? undefined : SessionFilePath.parse(file);
+  };
   /** Which entries of threads are the user's own word. */
   const said: AgentsContext["said"] = {
     posted: (thread, entry, connection) => usersWords.posted(thread, entry, deviceOf(connection)),
@@ -1476,6 +1483,7 @@ export async function createCompositionServer(
     },
     tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
     waitsForChat: (thread) => agents.waitsForChat(thread),
+    chatFile,
     pictureFor: async (threadId, file) => {
       const agent = agentChats.agentOf(threadId);
       return agent === undefined ? file : agentStore.pictureFor(agent, file);

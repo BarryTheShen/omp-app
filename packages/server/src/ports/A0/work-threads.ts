@@ -3,6 +3,7 @@ import {
   AppFailure,
   GLANCE_READS,
   RECENT_CLOSED_MS,
+  type SessionFilePath,
   type StreamKey,
   streamKey,
   type ThreadId,
@@ -36,6 +37,7 @@ import { readEta, type ThreadEtas } from "../../threads/etas";
 import type { PutAway } from "../../threads/put-away";
 import type { QuestionClock, QuestionClocks } from "../../threads/question-clocks";
 import type { QuestionTypes } from "../../threads/question-types";
+import { withFilePaths } from "../../threads/sent-files";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
@@ -80,6 +82,8 @@ export interface WorkThreadsContext {
   readonly shared?: SharedThreads;
   /** Whether a thread is an agent's job whose chat has not started: it reads what is written there as it starts. */
   readonly waitsForChat?: (thread: WorkThreadId) => boolean;
+  /** A chat's file, beside which lies what was attached to its messages; undefined for a chat that is gone. */
+  readonly chatFile?: (chat: ThreadId) => Promise<SessionFilePath | undefined>;
   /** Where a chat reads a picture kept in this file: an agent's chat does not reach the threads' own folder. */
   readonly pictureFor?: (chat: ThreadId, file: string) => Promise<string>;
   /** Which of what is posted here is the user's own word (`authority/said.ts`): what came over one of their devices. */
@@ -502,17 +506,23 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   };
   const chatNamed = async (chat: ThreadId): Promise<string> =>
     namedChat(chat, (await chatRead(chat)).title);
-  /** Tells one chat of a thread; one that can never be told (it is gone) is said there, for the person to hand it on. */
+  /**
+   * Tells one chat of a thread; one that can never be told (it is gone) is said there, for the person to hand it on. The
+   * files the person sent lie with the chat that leads it: any other is told where.
+   */
   const tellOne = async (
     summary: WorkThreadSummary,
     chat: ThreadId,
     text: string,
     images: readonly ChatHostImage[] = [],
   ): Promise<void> => {
-    await context.tell(chat, withAppNotice(THREAD_NOTICE_SOURCE, text), {
+    const lead = chatOf(summary);
+    const notice = withAppNotice(THREAD_NOTICE_SOURCE, text);
+    const file = lead === null || lead === chat ? undefined : await context.chatFile?.(lead);
+    await context.tell(chat, file === undefined ? notice : withFilePaths(notice, file), {
       images,
       onFailed: (problem) => {
-        const who = chat === chatOf(summary) ? "Its chat" : "A chat that shares it";
+        const who = chat === lead ? "Its chat" : "A chat that shares it";
         void store
           .post(summary.id, { type: "update", text: `${who} was not told: ${problem}` }, APP)
           .catch(() => undefined);
