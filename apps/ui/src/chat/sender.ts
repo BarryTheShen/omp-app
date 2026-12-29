@@ -318,8 +318,12 @@ export class MessageSender {
     const kept = await unsentMessages.of(home);
     if (kept.length === 0 || !beginsChat(home)) return kept;
     for (const { sendId } of kept) await sentByNone(sendId);
-    // The chat may have its id by now.
-    return unsentMessages.of(this.#chat.home);
+    const now = this.#chat.home;
+    if (now === home) return unsentMessages.of(home);
+    // The chat has its id by now, and its messages went with it; those for another program did not (`begun`).
+    const { harness } = this.#chat;
+    const left = (await unsentMessages.of(home)).filter((each) => each.harness !== harness);
+    return [...(await unsentMessages.of(now)), ...left];
   }
 
   async #resume(): Promise<void> {
@@ -339,7 +343,7 @@ export class MessageSender {
       if (this.#chat.disposed) return;
       if (message.withNextReply || this.#onTheWay.has(message.sendId)) continue;
       if (begins && message.harness !== this.#chat.harness)
-        this.#giveBack(message, "this server does not have the program it was for");
+        this.#handBack(message, "this server does not have the program it was for");
       else if (Date.now() - message.at > UNSENT_FOR_MS)
         this.#giveBack(message, "it waited for a day");
       else
@@ -351,9 +355,14 @@ export class MessageSender {
 
   /** A message of an earlier try that does not go: its words are the box's again, or stay kept until a box is there. */
   #giveBack(message: UnsentMessage, why: string): void {
-    if (this.#chat.store.giveBack({ text: message.text, images: message.images }, why))
-      unsentMessages.drop(message.sendId);
-    else unsentMessages.keep(this.#chat.home, message);
+    if (!this.#handBack(message, why)) unsentMessages.keep(this.#chat.home, message);
+  }
+
+  /** False when no box is there to take it: it stays kept where it is. */
+  #handBack(message: UnsentMessage, why: string): boolean {
+    const taken = this.#chat.store.giveBack({ text: message.text, images: message.images }, why);
+    if (taken) unsentMessages.drop(message.sendId);
+    return taken;
   }
 
   /** `again`: an earlier run of the app sent it, or was about to. */

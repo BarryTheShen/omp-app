@@ -68,7 +68,10 @@ export function NewChatChoices({
         </ToggleGroup>
       )}
       {program && <RunsOnMenu controller={controller} />}
-      {persistent && <p className="min-w-0 flex-1 truncate text-xs text-t3">{PERSISTENT.means}</p>}
+      {/* (Beside both choices a phone has no room for a word of it.) */}
+      {persistent && !(phone && program) && (
+        <p className="min-w-0 flex-1 truncate text-xs text-t3">{PERSISTENT.means}</p>
+      )}
     </div>
   );
   if (phone) return choices;

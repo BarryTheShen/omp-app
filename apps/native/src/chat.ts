@@ -73,6 +73,7 @@ import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { type ChatFeature, harnessOf } from "../../ui/src/chat/harness";
 import { expandMentions } from "../../ui/src/chat/mentionLabels";
+import { OMP_ID } from "../../ui/src/chat/newChatsOn";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { RunsOn } from "../../ui/src/chat/runsOn";
@@ -106,6 +107,7 @@ import { callId } from "./callId";
 import type { ChatCache } from "./chatCache";
 import type { ChatHistory, KeptEntries } from "./chatHistory";
 import { linkSpeed } from "./linkSpeed";
+import { chooseProgram } from "./newChatPrograms";
 import { openChats } from "./openChats";
 
 /** A thinking level omp takes: `off`, then the model's own. */
@@ -165,6 +167,8 @@ export type ChatTarget =
       readonly home?: string;
       /** The program it is to run on, by its name on the server; omp without. */
       readonly harness?: string;
+      /** It becomes a persistent agent with its first message (`beginsPersistent`), as chosen in the one it replaces. */
+      readonly persistent?: boolean;
     };
 
 export class NativeChat {
@@ -232,6 +236,7 @@ export class NativeChat {
   readonly #gone = new Set<() => void>();
   readonly #refused = new Set<(why: unknown) => void>();
   readonly #moved = new Set<(threadId: ThreadId) => void>();
+  readonly #elsewhere = new Set<(program: string) => void>();
   /**
    * When the open started (the screen made for the tap; a retry starts again), and when each of its steps ended (ms
    * after it): the server's log gets them at the end.
@@ -263,6 +268,7 @@ export class NativeChat {
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#folder = target.folder;
+    this.beginsPersistent = target.kind === "new" && target.persistent === true;
     this.#program = new RunsOn(
       client,
       this.store,
@@ -381,6 +387,15 @@ export class NativeChat {
     return () => this.#moved.delete(listener);
   }
 
+  /**
+   * Hears that what this new chat finds on its way was sent to a new chat of another program (`HarnessInfo.id`): the
+   * screen opens it on that one, which sends it. Returns what stops it.
+   */
+  onRunOn(listener: (program: string) => void): () => void {
+    this.#elsewhere.add(listener);
+    return () => this.#elsewhere.delete(listener);
+  }
+
   /** A new chat with nothing in it yet, which the server lost. */
   #lostEmpty(failure: unknown): boolean {
     return (
@@ -394,6 +409,11 @@ export class NativeChat {
   /** The program that runs the chat, by its name on the server; undefined for omp. */
   get harness(): string | undefined {
     return this.#program.harness;
+  }
+
+  /** Whether this new chat can still run on another program: its first message fixes it. */
+  get programOpen(): boolean {
+    return this.target.kind === "new" && !this.#program.fixed;
   }
 
   /** Whether the chat's program can do this of what the app offers: what it cannot is not offered, nor asked for. */
@@ -498,7 +518,6 @@ export class NativeChat {
     noteStep("opens chat");
     notePlace({ chat: target.kind === "existing" ? target.threadId : null });
     if (this.#opens++ > 0) this.#openedAt = performance.now();
-    else if (target.kind === "new") boxAttachments.beginNewChat(this.#newBox);
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
@@ -534,7 +553,7 @@ export class NativeChat {
     notePlace({ chat: opened.threadId });
     if (target.kind === "new") {
       this.draft.keepFor(opened.threadId);
-      unsentMessages.move(this.#newHome, threadHome(opened.threadId));
+      unsentMessages.begun(this.#newHome, threadHome(opened.threadId), target.harness);
     }
     this.#idKnown();
     this.#mark("open_ms");
@@ -640,7 +659,7 @@ export class NativeChat {
   }
 
   /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`). */
-  beginsPersistent = false;
+  beginsPersistent: boolean;
 
   /** Once something is asked in it: one left with nothing said is no agent. */
   #becomesPersistent(): void {
@@ -679,6 +698,15 @@ export class NativeChat {
       get folder() {
         return chat.#folder;
       },
+      get harness() {
+        return chat.harness;
+      },
+      belongsOn: (harness = OMP_ID) => {
+        if (harness !== OMP_ID && !this.client.harnesses.some(({ id }) => id === harness))
+          return false;
+        for (const listener of [...this.#elsewhere]) listener(harness);
+        return true;
+      },
       get home() {
         return chat.#home;
       },
@@ -688,7 +716,12 @@ export class NativeChat {
       whenTaken: () => this.#whenTaken(),
       prompt: (message, sendId) => {
         this.#becomesPersistent();
-        return this.#request("prompt", message, sendId);
+        return this.#request("prompt", message, sendId).then((answer) => {
+          this.#program.fix();
+          // (Left meanwhile, what is under the new chat's name is the next one's.)
+          if (this.target.kind === "new" && !this.#disposed) chooseProgram(this.#newBox, null);
+          return answer;
+        });
       },
       bringBack: (failure) => this.#bringBack(failure),
       readState: () => this.#readState().catch(() => undefined),
