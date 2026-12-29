@@ -42,6 +42,7 @@ export interface Asked {
       readonly tool_call_id?: string;
     }[];
     readonly tools?: readonly { readonly function: { readonly name: string } }[];
+    readonly tool_choice?: unknown;
     /** By what the provider finds what it has stored of the chat. */
     readonly prompt_cache_key?: string;
   };
