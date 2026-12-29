@@ -356,6 +356,28 @@ describe("the app's own retry after a usage limit (#2781)", () => {
     expect(overdue.resumed).toEqual([CHAT]);
   });
 
+  test("a chat that only a newer version of the app can run is looked at once and keeps its retry, for a server that can", async () => {
+    const at = new FakeTimer().now + HOURS;
+    const older = setup("newer", dueAt(at));
+    await older.resume.restore();
+    await older.timer.advance(48 * HOURS);
+    expect(older.resumed).toEqual([CHAT]);
+    expect(older.resume.isWaiting(CHAT)).toBe(true);
+    // Another chat's retry is written beside it, not over it.
+    const other = "01a18633-f642-75c0-b0bd-ad38cbbf8500" as ThreadId;
+    older.resume.onEvent(other, waitStart(HOURS));
+    await Bun.sleep(0);
+    const kept = older.saved.at(-1);
+    if (kept === undefined) throw new Error("nothing was written");
+    expect(kept.chats.get(CHAT)).toEqual({ at, folder: null });
+
+    // Its clock starts where the first one's did.
+    const newer = setup("sent", kept);
+    await newer.resume.restore();
+    await newer.timer.advance(HOURS);
+    expect(newer.resumed).toEqual([CHAT]);
+  });
+
   test("the schedule's file keeps what is due and who is paused and reads back the same, and one from before is read", async () => {
     const folder = join(process.cwd(), ".data", `usage-resume-${crypto.randomUUID()}`);
     try {

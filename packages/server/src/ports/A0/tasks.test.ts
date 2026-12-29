@@ -80,6 +80,7 @@ function setup(more: Partial<TaskQueueDeps> = {}) {
       const outcome = answers.get(key)?.shift() ?? "sent";
       if (outcome === "gone") return { outcome, problem: "The chat is no longer on the server." };
       if (outcome === "shut") return { outcome, problem: "Its omp did not start." };
+      if (outcome === "newer") return { outcome, problem: "This chat needs a newer version." };
       if (outcome !== "sent") return { outcome };
       sent.push(`${key}: ${text}${steer ? " (steered)" : ""}`);
       return {
@@ -174,6 +175,40 @@ describe("the task queue (#14)", () => {
     });
     // An omp is started for each try: few in that hour.
     expect(50 - (answers.get(A)?.length ?? 0)).toBeLessThan(11);
+  });
+
+  test("what waits for a chat that only a newer version of the app can run waits for days, says so, and is sent by a server that can", async () => {
+    let kept: readonly QueuedTask[] = [];
+    const save = async (tasks: readonly QueuedTask[]) => {
+      kept = tasks;
+    };
+    const { timer, sent, answers, queue } = setup({ save });
+    answers.set(A, ["newer"]);
+    const notice = withAppNotice("thread", "An answer.");
+    await queue.add({ text: "one", target: toChat(A), when: free });
+    await queue.add({ text: "two", target: toChat(A), when: free });
+    await queue.add({ text: "for B", target: toChat(B), when: free });
+    await queue.tell(A, notice);
+    await timer.advance(3 * 24 * 60 * MIN);
+    // Asked once: every answer after the first would be "sent".
+    expect(sent).toEqual(["chat-b: for B"]);
+    const waiting = queue.list().filter((task) => task.state === "waiting");
+    expect(waiting.map(({ text, problem }) => [text, problem])).toEqual([
+      ["one", "This chat needs a newer version."],
+      ["two", "This chat needs a newer version."],
+      [notice, "This chat needs a newer version."],
+    ]);
+    await queue.saved();
+    // The next server may be one that can: nothing of it is on disk.
+    expect(kept.every((task) => task.problem === null)).toBe(true);
+
+    const newer = setup({ load: async () => kept });
+    await newer.queue.restore();
+    await settle();
+    expect(newer.sent).toEqual(["chat-a: one", `chat-a: ${notice} (steered)`]);
+    newer.queue.onTurnEnd(A);
+    await settle();
+    expect(newer.sent.at(-1)).toBe("chat-a: two");
   });
 
   test("a chat that stands still holds up no other", async () => {
