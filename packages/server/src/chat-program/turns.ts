@@ -287,7 +287,7 @@ export class Turns {
       sessionId: file.id,
       sessionFile: file.path,
       ...(file.title === "" ? {} : { sessionName: file.title }),
-      messageCount: file.messages.length,
+      messageCount: file.messageCount,
       queuedMessageCount: this.#waiting.length,
       hasPendingAsyncWork: false,
       isSettled: this.settled,

@@ -22,6 +22,8 @@ const HIDDEN: Readonly<Record<string, string>> = {
   PI_CODING_AGENT_DIR: PI_FOLDER,
   // It fetches no `rg` and no `fd`, and asks for no newer pi.
   PI_OFFLINE: "1",
+  // Of the plugin for jobs in the background only that: its other parts start a pi each.
+  PI_BG_FEATURES: "process",
 };
 process.env = new Proxy(told, {
   get: (env, name) => HIDDEN[String(name)] ?? Reflect.get(env, name),

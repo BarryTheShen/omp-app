@@ -136,3 +136,23 @@ test("a chat deleted under its program is not made anew, and a file of another p
   await Bun.write(file.path, '{"type":"note"}\n');
   expect(() => ChatFile.open(file.path, failed)).toThrow("is no chat this program wrote");
 });
+
+test("once it is summed up, a chat holds what its harness still counts, and its file all of it", async () => {
+  const counting = (entries: readonly { readonly type: string }[]) => entries.slice(-2) as never;
+  const file = ChatFile.begin(root, folder, failed, counting);
+  file.append({ type: "message", message: asks("one") });
+  // Longer than what is read at once.
+  file.append({ type: "message", message: says("ß".repeat(3_000_000)) });
+  file.append({ type: "message", message: asks("two", picture(3000)) });
+  file.append({ type: "compaction", summary: "in short", tokensBefore: 9 });
+  file.append({ type: "message", message: says("three") });
+  const again = ChatFile.open(file.path, failed, counting);
+  for (const held of [file, again]) {
+    expect(held.entries.map(({ type }) => type)).toEqual(["message", "compaction", "message"]);
+    expect(held.messageCount).toBe(4);
+  }
+  expect(again.entries).toEqual([...file.entries]);
+  again.append({ type: "message", message: asks("four") });
+  expect(await lines(file)).toHaveLength(2 + 6);
+  expect(ChatFile.open(file.path, failed).messages).toHaveLength(5);
+});
