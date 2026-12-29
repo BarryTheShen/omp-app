@@ -71,7 +71,7 @@ test("each has the card of the app's tool that does the same, with what it did i
   const data = { path: { text: "notes.txt" }, lines: { text: "the words\n" }, line_number: 1 };
   await Bun.write(
     join(bin, "rg"),
-    `#!/bin/sh\necho '${JSON.stringify({ type: "match", data })}'\n`,
+    `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify({ type: "match", data })}'\n`,
   );
   await Bun.write(join(bin, "fd"), `#!/bin/sh\necho ${at.folder}/sub/x.txt\n`);
   for (const name of ["rg", "fd"]) await chmod(join(bin, name), 0o755);
@@ -92,6 +92,7 @@ test("each has the card of the app's tool that does the same, with what it did i
   // An edit says no more than its diff.
   expect(drawn[2]).not.toContain("?");
   expect(drawn[3]).toContain("exit 3");
+  expect(drawn[4]).toContain("notes.txt");
   expect(drawn[3]).toMatch(/wall \d+ms/);
   expect(results.map(({ toolName }) => toolName)).toEqual(SHOWN);
   // What the page hears while they run has the same names.
