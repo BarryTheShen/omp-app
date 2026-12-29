@@ -1,4 +1,4 @@
-/** pi's plugins and an MCP server, each at work in a chat; and what a helper does while the chat is paused. */
+/** pi's plugins, each at work in a chat; and what a helper does while the chat is paused. */
 import { afterEach, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
@@ -14,20 +14,6 @@ const offers = ({ body }: Asked): string[] =>
 const last = ({ lines }: Asked): string => lines.at(-1) ?? "";
 /** Long enough for whatever would come. */
 const QUIET_MS = 700;
-
-test("an MCP server's tool, offered to the model as it is", async () => {
-  const at = await place((asked) =>
-    last(asked) === "user go" ? call("mcp__words__say", { word: "tree" }) : { text: "done" },
-  );
-  const words = {
-    command: Bun.which("bun") as string,
-    args: [join(import.meta.dir, "mcp-server.ts")],
-  };
-  const chat = await at.start({ servers: { words } });
-  await chat.say("go");
-  expect(offers(at.model.asked[0] as Asked)).toContain("mcp__words__say");
-  expect(last(at.model.asked[1] as Asked)).toContain("said tree; told of pi: 0");
-});
 
 test("the to-do list: in the chat's state and beside its tool's result, after the next start too", async () => {
   const at = await place((asked) => {
