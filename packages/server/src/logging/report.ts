@@ -62,11 +62,11 @@ export function buildDebugReport(options: DebugReportOptions): string {
 const OMP_COMMAND = /^omp(\.[cm]?[jt]s)?$/;
 
 /**
- * Whether a command word is the app's chat host, which runs omp's chats: the program the packages install
- * (`chat-host`), or its entry from source (`src/chat-host/main.ts`).
+ * Whether a command word is the app's chat host, which runs the chats: the program the packages install
+ * (`chat-host`), or an entry of it from source (`src/chat-host/main.ts`, `src/harness/pi/main.ts`).
  */
 function isChatHost(token: string): boolean {
-  return basename(token) === "chat-host" || token.endsWith("/chat-host/main.ts");
+  return basename(token) === "chat-host" || /\/(chat-host|harness\/pi)\/main\.ts$/.test(token);
 }
 
 /**
