@@ -4,13 +4,14 @@
  * person's pi folder and from the chat's, and trusts both.
  */
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
 import {
   type AgentSession,
   createAgentSession,
   createBashToolDefinition,
   createLocalBashOperations,
+  createSyntheticSourceInfo,
   DefaultResourceLoader,
   defineTool,
   type InlineExtension,
@@ -21,6 +22,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { brand } from "@omp-app/contracts/brand";
 import type { ChatFile } from "../../chat-program/chat-file";
+import type { Instructions } from "../../chat-program/instructions";
 import { forPi } from "./entries";
 import { PI_FOLDER } from "./environment";
 import { type McpServers, mcp } from "./mcp";
@@ -99,13 +101,15 @@ interface OfTheApp {
   readonly ours: InlineExtension;
   /** What the app tells every chat. */
   readonly notes: string;
+  /** What the person wrote for their chats. */
+  readonly instructions: Instructions;
 }
 
 /** pi's session for the chat with this file, or with what came `before` one of its entries. */
 export async function openSession(
   file: ChatFile,
   models: ModelRuntime,
-  { ours, notes }: OfTheApp,
+  { ours, notes, instructions: { files, skills } }: OfTheApp,
   { plugins = [], servers, settings }: PiOptions,
   before?: string,
 ): Promise<PiSession> {
@@ -124,6 +128,20 @@ export async function openSession(
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
+    agentsFilesOverride: () => ({
+      agentsFiles: files.map(({ path, text }) => ({ path, content: text })),
+    }),
+    skillsOverride: () => ({
+      skills: skills.map(({ name, description, path, listed }) => ({
+        name,
+        description,
+        filePath: path,
+        baseDir: dirname(path),
+        sourceInfo: createSyntheticSourceInfo(path, { source: "omp-app" }),
+        disableModelInvocation: !listed,
+      })),
+      diagnostics: [],
+    }),
     systemPrompt: INSTRUCTIONS,
     appendSystemPrompt: [notes],
     extensionFactories: [
