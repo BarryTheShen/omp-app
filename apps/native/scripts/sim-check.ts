@@ -857,12 +857,24 @@ function calmDown(): void {
   while ((loadavg()[0] ?? 0) > SWAMPED_LOAD && Date.now() < until) spawnSync("sleep", ["5"]);
 }
 
+/** What Maestro keeps of each run: a folder by its time, with the simulator's log of each flow. */
+const MAESTRO_RUNS = join(homedir(), ".maestro/tests");
+/**
+ * Whether the simulator itself lost the lift of a finger as the flow ran last: it calls that touch off, and the app hears
+ * of no press. Three times in two whole checks (2026-12-29), each the first touch of a flow that does not start the app.
+ */
+function pressLost(name: string): boolean {
+  const last = readdirSync(MAESTRO_RUNS).sort().at(-1) ?? "";
+  const kept = join(MAESTRO_RUNS, last, name, "logs/device-simulator.log");
+  return existsSync(kept) && readFileSync(kept).includes("canceling paths contacts: [pathIndex");
+}
+
 /** Runs one Maestro flow on the simulator, its screenshots going to the output folder. A flow that hangs to its
  * time limit (Maestro's iOS driver stuck on a tap, seen 2026-12-01 with the button on screen) runs once more, as does
- * one Maestro itself crashed in (a stack trace and no failed step, seen 2026-12-02), and one that failed on a swamped Mac
- * (2026-12-22: a long press that opened nothing at load 277, a chat that took 81 s to start at 331), once it calmed down:
- * a fault of the app's own fails again. Each stays in the report. One that hangs after its last step completed, none
- * failed (Maestro not exiting, seen in run 46826536840), passed. */
+ * one Maestro itself crashed in (a stack trace and no failed step, seen 2026-12-02), one that failed as the simulator lost
+ * a press, and one that failed on a swamped Mac (2026-12-22: a long press that opened nothing at load 277, a chat that
+ * took 81 s to start at 331), once it calmed down: a fault of the app's own fails again. Each stays in the report. One
+ * that hangs after its last step completed, none failed (Maestro not exiting, seen in run 46826536840), passed. */
 function flow(name: string, env: Record<string, string> = {}, tries = 2): string {
   const limit = flowLimitMs(name);
   const args = ["--device", udid as string, "test", join(FLOWS, `${name}.yaml`)];
@@ -891,6 +903,10 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
       run.status !== 0 && !/\.\.\. FAILED/.test(output) && /\n\s+at maestro\./.test(output);
     if (crashed && attempt < tries) {
       hung = `Maestro crashed in flow ${name}; retried. `;
+      continue;
+    }
+    if (run.status !== 0 && attempt < tries && pressLost(name)) {
+      hung = `the simulator lost a press in flow ${name}; retried. `;
       continue;
     }
     const load = loadavg()[0] ?? 0;
@@ -2925,7 +2941,7 @@ child.kill("SIGTERM");
 provider.kill("SIGTERM");
 // The server's own log is in the output already (`dirs.logs`), there even when the job is stopped at its time limit.
 // Maestro's own debug output (its view hierarchy and driver log for each flow), for a flow that hung or failed.
-spawnSync("cp", ["-R", join(homedir(), ".maestro/tests"), join(OUT, "maestro-debug")]);
+spawnSync("cp", ["-R", MAESTRO_RUNS, join(OUT, "maestro-debug")]);
 // The simulator's crash reports for the app (a crash during a check), if any.
 spawnSync("bash", [
   "-c",
