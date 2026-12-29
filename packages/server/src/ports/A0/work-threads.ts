@@ -5,7 +5,6 @@ import {
   GLANCE_READS,
   READING_A_CHAT,
   RECENT_CLOSED_MS,
-  type SessionFilePath,
   type StreamKey,
   streamKey,
   type ThreadId,
@@ -34,6 +33,7 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { Quotes } from "../../authority/quotes";
+import { withFilePaths } from "../../chat-program/sent-files";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
 import {
   askedFor,
@@ -47,7 +47,6 @@ import { nextAfter, type ThreadPlans } from "../../threads/plans";
 import type { PutAway } from "../../threads/put-away";
 import type { QuestionClock, QuestionClocks } from "../../threads/question-clocks";
 import type { QuestionTypes } from "../../threads/question-types";
-import { withFilePaths } from "../../threads/sent-files";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
@@ -97,7 +96,7 @@ export interface WorkThreadsContext {
   /** Whether a thread is an agent's job whose chat has not started: it reads what is written there as it starts. */
   readonly waitsForChat?: (thread: WorkThreadId) => boolean;
   /** A chat's file, beside which lies what was attached to its messages; undefined for a chat that is gone. */
-  readonly chatFile?: (chat: ThreadId) => Promise<SessionFilePath | undefined>;
+  readonly chatFile?: (chat: ThreadId) => Promise<string | undefined>;
   /** Where a chat reads a picture kept in this file: an agent's chat does not reach the threads' own folder. */
   readonly pictureFor?: (chat: ThreadId, file: string) => Promise<string>;
   /** Which of what is posted here is the user's own word (`authority/said.ts`): what came over one of their devices. */

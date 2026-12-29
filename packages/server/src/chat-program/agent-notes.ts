@@ -2,16 +2,13 @@
  * The notes an agent keeps from job to job: the `agent_notes` tool, which only an agent's chat has. The lines are the
  * server's; the tool passes the agent's call on as an `app.agent_notes` request and gives it the page as it is then.
  */
-import type { TSchema } from "@oh-my-pi/pi-ai";
-import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { AGENT_NOTE_MAX, AGENT_NOTES_MAX } from "@omp-app/contracts";
 import {
   AGENT_NOTES_TOOL,
   AgentNotesAction,
   type AgentNotesRequest,
 } from "@omp-app/contracts/chat-host";
-import type { HostRequests } from "../chat-program/requests";
-import { appToolDefinition, askServer } from "./tool-definition";
+import { type AppTool, askServer, type ServerLine } from "./app-tool";
 
 const AGENT_NOTES_DESCRIPTION = [
   "Your notes for your next jobs, a line each: what this job learned that the next one should know. Every job begins with them.",
@@ -45,24 +42,15 @@ function notesRequest(params: unknown): AgentNotesRequest {
   };
 }
 
-/** The tool, made before the session that holds it; the chat's loop gives it the host's requests to the server. */
-export class AgentNotesTool {
-  #requests: HostRequests | undefined;
-
-  attach(requests: HostRequests): void {
-    this.#requests = requests;
-  }
-
-  readonly definition: ToolDefinition = appToolDefinition({
+export function agentNotesTool(server: ServerLine): AppTool {
+  return {
     name: AGENT_NOTES_TOOL,
     label: "Notes",
     description: AGENT_NOTES_DESCRIPTION,
-    parameters: AGENT_NOTES_PARAMETERS as unknown as TSchema,
-    // It changes the app's page, never the computer.
-    approval: "read",
-    loadMode: "essential",
-    strict: false,
-    execute: (_toolCallId, params, signal) =>
-      askServer(this.#requests, "app.agent_notes", notesRequest(params), signal),
-  });
+    parameters: AGENT_NOTES_PARAMETERS,
+    changesComputer: false,
+    withOwnTools: true,
+    run: async (params, { signal }) =>
+      askServer(server, "app.agent_notes", notesRequest(params), signal),
+  };
 }

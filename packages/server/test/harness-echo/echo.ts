@@ -5,6 +5,8 @@
  * - `read <file>` reads the file with a tool first, and answers with what is in it. So does a message files came with.
  * - It says how many pictures came.
  * - `env <name>` is answered with what that variable is in its program.
+ * - `call_tool <name> <arguments as JSON>` calls one of the app's own tools and answers with what came; `sub_tool` does so
+ *   as a subagent of the chat would.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  */
 import { resolve } from "node:path";
@@ -16,14 +18,17 @@ import type {
   ToolResultMessage,
 } from "@omp-app/contracts/chat";
 import type { ChatHostMethod, QueuedMessage } from "@omp-app/contracts/chat-host";
+import type { AppTool, AppToolResult } from "../../src/chat-program/app-tool";
 import type { HarnessedChat, OpenChat } from "../../src/chat-program/program";
 import { type Run, TURNS_METHODS } from "../../src/chat-program/turns";
+import { renewThreadTools } from "../../src/chat-program/work-threads";
 
 export const ECHO = { harness: "echo", version: "1.0.0" };
 export const ECHO_METHODS: readonly ChatHostMethod[] = [
   ...TURNS_METHODS,
   "set_model",
   "get_model_menu",
+  "set_thread_tools",
 ];
 
 const MODELS: readonly [ChatModel, ...ChatModel[]] = [
@@ -38,7 +43,7 @@ const nameOf = ({ provider, id }: ChatModel): string => `${provider}/${id}`;
 /** How long a word takes. */
 const WORD_MS = Number(process.env.ECHO_WORD_MS ?? 5);
 
-export function echoChat({ frame, file }: OpenChat): HarnessedChat {
+export function echoChat({ frame, file, tools }: OpenChat): HarnessedChat {
   /** The model the chat was last set to. */
   const model = (): ChatModel => {
     const set = file().entries.findLast((entry) => entry.type === "model_change");
@@ -46,7 +51,7 @@ export function echoChat({ frame, file }: OpenChat): HarnessedChat {
   };
   return {
     state: () => ({ model: model() }),
-    answer: (run) => new Answer(run, model(), file().folder).give(),
+    answer: (run) => new Answer(run, model(), file().folder, tools).give(),
     methods: {
       set_model: async ({ provider, modelId }) => {
         const chosen = MODELS.find((each) => each.provider === provider && each.id === modelId);
@@ -59,6 +64,7 @@ export function echoChat({ frame, file }: OpenChat): HarnessedChat {
         models: MODELS.map(({ provider, id, name }) => ({ provider, modelId: id, name })),
         recent: [],
       }),
+      set_thread_tools: async ({ tools: specs }) => ({ toolNames: renewThreadTools(tools, specs) }),
     },
   };
 }
@@ -74,13 +80,15 @@ class Answer {
   readonly #run: Run;
   readonly #model: ChatModel;
   readonly #folder: string;
+  readonly #tools: readonly AppTool[];
   /** What is still to be answered. */
   readonly #asked: QueuedMessage[];
 
-  constructor(run: Run, model: ChatModel, folder: string) {
+  constructor(run: Run, model: ChatModel, folder: string, tools: readonly AppTool[]) {
     this.#run = run;
     this.#model = model;
     this.#folder = folder;
+    this.#tools = tools;
     this.#asked = [...run.messages];
   }
 
@@ -93,6 +101,9 @@ class Answer {
       const said: string[] = [];
       const [, variable] = /^env (\w+)$/.exec(text) ?? [];
       if (variable !== undefined) said.push(`${variable}: ${process.env[variable] ?? "not there"}`);
+      const [, agent, name, args] = /^(call|sub)_tool (\w+) (\{.*\})$/s.exec(text) ?? [];
+      if (name !== undefined && args !== undefined)
+        said.push(await this.#call(agent === "sub" ? "sub" : "main", name, JSON.parse(args)));
       for (const file of filesOf(text)) said.push(await this.#read(file));
       if (said.length === 0) said.push(text);
       if (images.length > 0) said.push(`(pictures: ${images.length})`);
@@ -156,39 +167,59 @@ class Answer {
   }
 
   /** What is in a file, read by a call of the app's `read` tool. */
-  async #read(path: string): Promise<string> {
+  #read(path: string): Promise<string> {
+    return this.#use("read", { path }, async () => {
+      const text = await Bun.file(resolve(this.#folder, path)).text();
+      return { content: [{ type: "text", text }] };
+    });
+  }
+
+  /** What one of the app's own tools answers. */
+  #call(agent: "main" | "sub", name: string, args: Record<string, unknown>): Promise<string> {
+    return this.#use(name, args, async () => {
+      const tool = this.#tools.find((each) => each.name === name);
+      if (tool === undefined) throw new Error(`There is no tool ${name}.`);
+      return tool.run(args, { agent, signal: this.#run.signal });
+    });
+  }
+
+  /** Calls a tool, as the chat shows it, and gives the words it answered or failed with. */
+  async #use(
+    name: string,
+    args: Record<string, unknown>,
+    run: () => Promise<AppToolResult>,
+  ): Promise<string> {
     const { emit } = this.#run;
     const call: ToolCallContent = {
       type: "toolCall",
       id: crypto.randomUUID(),
-      name: "read",
-      arguments: { path },
+      name,
+      arguments: args,
     };
     const reply = this.#reply([call], { stopReason: "toolUse" });
     emit({ type: "message_start", message: reply });
     emit({ type: "message_end", message: reply });
     await this.#step();
     const tool = { toolCallId: call.id, toolName: call.name };
-    emit({ type: "tool_execution_start", ...tool, args: call.arguments });
-    const read = await Bun.file(resolve(this.#folder, path))
-      .text()
-      .then(
-        (text) => ({ text, isError: false }),
-        (error: unknown) => ({ text: String(error), isError: true }),
-      );
-    const content: ToolResultMessage["content"] = [{ type: "text", text: read.text }];
-    const { isError } = read;
-    emit({ type: "tool_execution_end", ...tool, result: { content }, isError });
+    emit({ type: "tool_execution_start", ...tool, args });
+    const { isError, ...result } = await run().then(
+      (given) => ({ ...given, isError: false }),
+      (error: Error): AppToolResult & { isError: boolean } => ({
+        content: [{ type: "text", text: error.message }],
+        isError: true,
+      }),
+    );
+    emit({ type: "tool_execution_end", ...tool, result, isError });
     const message: ToolResultMessage = {
       role: "toolResult",
       ...tool,
-      content,
+      ...result,
       isError,
       timestamp: Date.now(),
     };
     emit({ type: "message_start", message });
     emit({ type: "message_end", message });
     await this.#step();
-    return read.text;
+    return result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
   }
 }
