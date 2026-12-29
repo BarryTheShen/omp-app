@@ -27,13 +27,26 @@ type Reply =
   /** A retryable provider error for the retry-notice e2e. */
   | { retryableFailure: string }
   /** `auth_probe` makes the provider refuse the key with HTTP 401, as a real provider does for a bad key. */
-  | { unauthorized: string };
+  | { unauthorized: string }
+  /** Refused in a provider's own words: what it answers with, headers and all. */
+  | { refused: Refused };
+
+/** `refuse_with <json>`: a refusal as a provider writes one, for what the app makes of it. */
+interface Refused {
+  readonly status: number;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body: unknown;
+}
 
 /** The calls a tool reply makes: one call, or several in one assistant message. */
 function toolCallsOf(
   value: Exclude<
     Reply,
-    { text: string } | { failure: string } | { retryableFailure: string } | { unauthorized: string }
+    | { text: string }
+    | { failure: string }
+    | { retryableFailure: string }
+    | { unauthorized: string }
+    | { refused: Refused }
   >,
 ): readonly ToolCall[] {
   return "tools" in value ? value.tools : [value];
@@ -534,6 +547,14 @@ function reply(request: Request): Reply {
   if (nestedParent !== undefined) return nestedParent;
   const last = messages.at(-1);
   const lastUser = messages.findLastIndex((message) => message.role === "user");
+  // pi's summary asks with the whole chat in the message, whose words are no order here.
+  if (lastUser >= 0 && text(messages[lastUser]?.content).includes("<conversation>"))
+    return {
+      text: "## Goal\nGo on with the fake chat.",
+      ...(text(messages[lastUser]?.content).includes("slow_summary")
+        ? { streamed: true, begins: 6_000 }
+        : {}),
+    };
   // omp's handoff (19: a compaction mode) asks for a document and takes it only with a `## Goal` heading.
   if (
     lastUser >= 0 &&
@@ -890,6 +911,8 @@ function reply(request: Request): Reply {
       streamFailure: LONG_PROVIDER_ERROR,
     };
   if (prompt.includes("provider_failure_long")) return { failure: LONG_PROVIDER_ERROR };
+  const refused = /refuse_with\s+(\{.*\})/.exec(prompt)?.[1];
+  if (refused !== undefined) return { refused: JSON.parse(refused) as Refused };
   if (prompt.includes("auth_probe_long"))
     return {
       unauthorized: `Invalid API key. ${LONG_PROVIDER_ERROR}`,
@@ -1409,6 +1432,7 @@ function usageOf(request: Request) {
     };
   return usage;
 }
+const PAGE = `<html><head><title>Trees</title></head><body><article><h1>Trees</h1>${"<p>A tree has leaves, and in autumn it loses them all again.</p>".repeat(20)}</article></body></html>`;
 /** A held reply streams this many lines before it waits for the spec's release (see holdForRelease). */
 const HELD_AFTER_LINES = 8;
 /** The text of the latest user message, so a keyword in an earlier message cannot hold or steer a later reply. */
@@ -1438,6 +1462,16 @@ const server = Bun.serve({
         object: "list",
         data: [{ id: "fake-model", object: "model", owned_by: "fake" }],
       });
+    // The web, for a chat whose program searches it by itself.
+    if (url.pathname === "/page")
+      return new Response(PAGE, { headers: { "content-type": "text/html" } });
+    if (url.pathname === "/search")
+      return Response.json({
+        results: [
+          { title: "Trees", url: "https://example.com/trees", highlights: ["A tree has leaves."] },
+          { title: "Birds", url: "https://example.org/birds", highlights: ["A bird has wings."] },
+        ],
+      });
     if (!url.pathname.endsWith("/chat/completions"))
       return new Response("not found", { status: 404 });
     const body = (await request.json()) as Request;
@@ -1445,6 +1479,10 @@ const server = Bun.serve({
     await requestLog.flush();
     if (steerStepUndone(body.messages)) await Bun.sleep(1_000);
     const value = reply(body);
+    if ("refused" in value) {
+      const { status, headers = {}, body } = value.refused;
+      return Response.json(body, { status, headers });
+    }
     if ("unauthorized" in value)
       return Response.json(
         {
