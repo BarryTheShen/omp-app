@@ -71,6 +71,6 @@ export class RunsOn {
       return;
     }
     const named = this.#client.harnesses.find(({ id }) => id === harness);
-    this.#store.setLacks(lacksOf(methods ?? named?.methods ?? []));
+    this.#store.setLacks(lacksOf(methods ?? named?.methods ?? [], named?.features));
   }
 }
