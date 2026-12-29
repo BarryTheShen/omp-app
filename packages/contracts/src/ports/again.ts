@@ -18,6 +18,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "setOmpUpdates",
     "appUpdates",
     "appUpdateProgress",
+    "goesBackTo",
   ],
   "A0.broadcasts": ["list", "send", "takeBack"],
   "A0.browser": ["status", "setTarget", "show"],
