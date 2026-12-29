@@ -1,0 +1,14 @@
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Jobs that ended.*"
+- extendedWaitUntil:
+    visible: "All of it is through\\..*"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: zz-jobs

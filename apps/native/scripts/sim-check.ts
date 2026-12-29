@@ -168,6 +168,31 @@ async function seed(
   await utimes(file, at, at);
 }
 
+const ended = (...jobs: Record<string, unknown>[]): Message => ({
+  role: "custom",
+  customType: "async-result",
+  display: true,
+  content: "<system-notice>\nBackground job has completed.\nResume your work using the result below.\nall of it\n</system-notice>",
+  details: { jobs },
+});
+await seed("Jobs that ended", 0.5, [
+  { role: "user", content: "Judge them all" },
+  reply(text("They run.")),
+  ended({ jobId: "jdgb-16073605d03960fd", type: "eval", status: "completed", durationMs: 299 }),
+  reply(text("One is in.")),
+  ended(
+    ...["15e2b960ff", "199a796100", "1d04396101", "2017b96102", "2372796103", "26ad796104"].map((end, at) => ({
+      jobId: `jdgb-160736${end}`,
+      type: "eval",
+      status: at === 3 ? "failed" : "completed",
+      durationMs: 3_100 + at * 100,
+    })),
+  ),
+  reply(text("Six more.")),
+  ended({ jobId: "OpenDeciders", type: "task", status: "completed", durationMs: 257_000 }),
+  ended({ jobId: "sleep", type: "bash", status: "completed", durationMs: 2_000 }, { jobId: "TheReviewerOfEverythingThatWasWrittenInTheLastTwoWeeks", type: "task", status: "cancelled", durationMs: 2_000 }),
+  reply(text("All of it is through.")),
+]);
 await seed("Fix the build", 1, [
   { role: "user", content: "Why does the build fail?" },
   reply([
@@ -1199,6 +1224,8 @@ await step(
     return `${hung}the picture is in the thread`;
   },
 );
+
+await step("trial: jobs that ended", async () => flow("zz-jobs"));
 
 await step(
   "Workbench: a file sent in a thread is in its chat's own folder, named in the message, and opens from there",
