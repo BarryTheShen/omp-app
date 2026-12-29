@@ -96,6 +96,28 @@ test("a stop ends the reply, and the chat goes on from there", async () => {
   await asksTheSame(at, chat, {}, "on");
 });
 
+test("stopped before pi was given it, a message is told with the next one", async () => {
+  const at = await place(() => ({ text: "ok" }));
+  // The chat's first run waits for the person's MCP servers.
+  const answers = ({ method }: { readonly method: string }) =>
+    method === "app.mcp_tools" ? new Promise(() => undefined) : undefined;
+  const chat = await at.start({ answers });
+  for (const text of ["paint the door", "in green"]) {
+    await chat.ask("prompt", { text });
+    await until(async () => (await chat.ask("get_state", {})).messageCount % 2 === 1);
+    await chat.ask("abort", {});
+    await chat.settled();
+  }
+  expect(at.model.asked).toEqual([]);
+  await chat.say("and the wall");
+  expect(at.model.asked.at(-1)?.lines).toEqual([
+    "system",
+    "user paint the door",
+    "user in green",
+    "user and the wall",
+  ]);
+}, 20_000);
+
 test("a notice the app leaves: at rest it stands there and begins nothing, during a run its next step reads it", async () => {
   const at = await place(({ lines }) =>
     lines.at(-1) === "user go" ? bash("sleep 0.4; echo first") : { text: "done", each: 40 },
