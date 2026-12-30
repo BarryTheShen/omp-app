@@ -106,7 +106,7 @@ describe("what does not fit on the phone's screen is found", () => {
   });
 
   test("at a larger type, by the size it then has, and no further than a text lets it grow", () => {
-    const count = (props: object) => text("12 of 368", [20, 20, 90, 60], { props: { ...props } });
+    const count = (props: object) => text("12 of 368", [20, 20, 40, 60], { props: { ...props } });
     // One line, 60 points high at three times the size.
     expect(look([count({})], null, 3)).toEqual([]);
     expect(look([count({ maxFontSizeMultiplier: 1.5 })], null, 3)).toEqual(["broken 30"]);
@@ -160,6 +160,7 @@ describe("what is meant to be so is not", () => {
       }),
       70,
     ],
+    ["a sign as high as the two lines beside it", text("✓", [20, 20, 13, 37]), 11],
     ["Chinese, broken anywhere", text("聊天的问题", [20, 20, 40, 60]), null],
     [
       "a heading with room over it",

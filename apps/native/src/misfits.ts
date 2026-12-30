@@ -218,7 +218,13 @@ function wordsOf(part: Part, frame: Frame, typeScale: number): Misfit | Suspect 
     };
   }
   if (lines < 2 || words.includes("\n")) return null;
-  if (words.length <= LABEL_CHARS && !UNSPACED.test(words)) return say("broken", box.height - line);
+  // (A label that has room is as high as what stands beside it: the ✓ before a notice's two lines.)
+  if (words.length <= LABEL_CHARS && !UNSPACED.test(words))
+    return {
+      words,
+      look,
+      judge: (whole) => (whole > box.width + 1 ? say("broken", box.height - line) : null),
+    };
   if (lines > COLUMN_LINES && box.width < COLUMN_PT && /\s/.test(words))
     return say("squeezed", box.width);
   const word = (words.match(PLAIN_WORD) ?? []).reduce(
