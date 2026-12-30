@@ -812,6 +812,7 @@ export class ChatStore {
     if (this.#olderLoad === "failed") this.#olderLoad = "idle";
     this.#beyondWindow = live.length > 0;
     this.#dropWritten();
+    this.#dropFurtherUp();
     this.#publish();
     if (inFile) this.onSentFound?.();
   }
@@ -982,6 +983,7 @@ export class ChatStore {
         this.#dropWritten();
         // A message still on its way begins a reply yet: the chat goes on saying so.
         if (this.#pendingTaken) this.#stopWorking();
+        this.#dropFurtherUp();
       }
     }
     if (same("compaction") && state.isCompacting !== undefined)
@@ -1076,6 +1078,15 @@ export class ChatStore {
         (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS &&
         splitHostContext(messageText(entry.message as unknown as SessionMessage)).text === text,
     );
+  }
+
+  /**
+   * The message shown since Send goes once the chat rests and all it shows was said later: its own copy is further up, in
+   * a part not read yet. It stood under what came after it, a second time once the reader got to that part.
+   */
+  #dropFurtherUp(): void {
+    if (this.#pending === null || !this.#pendingTaken || this.#working || !this.#hasOlder) return;
+    if ((this.#oldestShown() ?? 0) > this.#pendingAt + CLOCKS_DIFFER_MS) this.#dropPending();
   }
 
   /** The message shown since it was sent goes: omp sent it back, or the turn it started is over or never came. */
