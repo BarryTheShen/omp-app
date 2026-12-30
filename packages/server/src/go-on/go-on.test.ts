@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   FolderPath,
+  firstPromptTextOf,
   type GoOnArgs,
   HarnessId,
   type SessionFile,
@@ -122,6 +123,8 @@ test("a chat goes on in another program: told what it is about, with its threads
   ]);
   const first = at.first();
   expect(first).toContain('source="earlier-chat"');
+  // Until it has its name the chats list says this of it, not the words for its AI.
+  expect(firstPromptTextOf(first)).toBe("The roof");
   expect(first).toContain('the chat "The roof" (chat-roof), which runs on omp.');
   expect(first).toContain("\n# Its summary\n\n  ## Goal\n  A dry house\n\n#");
   expect(first).toContain("Which nails?");
