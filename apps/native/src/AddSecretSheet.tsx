@@ -111,7 +111,6 @@ export function AddSecretSheet({
           value={value}
           placeholder="Paste it here"
           secureTextEntry
-          textContentType="password"
           onChangeText={setValue}
         />
         <Text style={kit.note}>

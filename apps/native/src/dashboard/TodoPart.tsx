@@ -596,6 +596,8 @@ function SiyuanCopy({ client, revision }: { client: AppClient; revision: number 
             value={token}
             onChangeText={setToken}
             secureTextEntry
+            // As the hidden fields of the settings (`Field`).
+            textContentType="oneTimeCode"
             autoCapitalize="none"
             autoCorrect={false}
             placeholder={mirror.tokenSaved ? "Saved; type a new one to change it" : ""}

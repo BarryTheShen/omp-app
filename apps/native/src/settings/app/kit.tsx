@@ -120,7 +120,8 @@ export function Segments<T>({
 /**
  * A labelled text field. A hidden one holds a key, not a password of this phone's: two in a row (Bark's device and
  * encryption keys) read to iOS as a new account's password and its repeat, and it laid its yellow "Automatic Strong
- * Password" cover over both (simulator check, 2026-12-11); marked as a one-time code, iOS offers no password.
+ * Password" cover over both (simulator check, 2026-12-11); and as a secret was saved, it asked to keep it with the
+ * passwords (2026-12-30). Marked as a one-time code, iOS does neither.
  */
 export function Field({
   label,
