@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ChatController, type ChatTarget, type PaneAsk } from "../chat/controller";
 import { LinkReopens } from "../chat/reopens";
@@ -69,7 +69,9 @@ export function useOpenedChat(
   const [opened, setOpened] = useState<(OpenedChat & { readonly id: string }) | null>(null);
   const latest = useRef({ chat, hears });
   latest.current = { chat, hears };
-  useEffect(() => {
+  // Before the page is painted: a chat opened stood without its text and its message box for a picture, at times for a
+  // third of a second.
+  useLayoutEffect(() => {
     let times = 0;
     let leave = (): void => undefined;
     const take = (target: ChatTarget): { chat: ChatController; kept: boolean } => {

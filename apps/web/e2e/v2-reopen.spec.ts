@@ -51,6 +51,44 @@ realTest.describe("new UI reopening and typing ahead", () => {
   }
 
   realTest(
+    "a chat opened from the list stands there at once, message box and all",
+    async ({ realApp }) => {
+      let server: SlowServer | undefined;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: async (opened) => {
+          server = await slowServer(opened, 1_000);
+        },
+      });
+      const box = page.getByRole("textbox", { name: "Message" });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      if (server !== undefined) server.slow = /"method":"get_state"/;
+      // What stood on the page after any of its changes: a picture of it may be drawn after each.
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        Object.assign(window, { seenWrong: seen });
+        new MutationObserver(() => {
+          for (const pane of document.querySelectorAll<HTMLElement>("[data-chat-pane]")) {
+            if (pane.offsetParent === null) continue;
+            if (pane.querySelector("textarea") === null) seen.push("no message box");
+          }
+        }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+      for (const name of ["Seeded chat 1", "Seeded chat 2", "Seeded chat 1"]) {
+        await chats(page).getByRole("button", { name }).click();
+        await expect(transcript(page)).toContainText(name.replace("Seeded chat", "seeded"), {
+          ignoreCase: true,
+        });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      }
+      await expect(page.getByRole("button", { name: /^Model: Fake/ })).toBeVisible();
+      expect(
+        await page.evaluate(() => (window as unknown as { seenWrong: string[] }).seenWrong),
+      ).toEqual([]);
+    },
+  );
+
+  realTest(
     "what is typed as the server comes back stays in the box, and the caret with it",
     async ({ realApp }) => {
       const page = await pairedPage(realApp, "/");
