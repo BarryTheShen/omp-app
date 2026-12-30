@@ -3006,7 +3006,14 @@ export class ChatSessionPortRuntime {
   /** A chat paused in the middle of a reply that was cut off is told so once it is to go on. */
   async #goOn(entry: ChatEntry): Promise<void> {
     try {
-      for (const word of await this.#wordToGoOn(entry)) await entry.client.request("prompt", word);
+      for (const message of await this.#wordToGoOn(entry)) {
+        // It begins a turn, and stands in no file until that begins (`#giveLeft`).
+        const preparing = { message, took: false };
+        if (entry.working !== true) entry.preparing = preparing;
+        await entry.client.request("prompt", message);
+        preparing.took = true;
+        if (entry.preparing === preparing) this.#keepWaiting(entry);
+      }
     } catch (error) {
       this.#context.logger?.warn("chat_session.go_on_failed", {
         threadId: entry.bootstrap.threadId,
