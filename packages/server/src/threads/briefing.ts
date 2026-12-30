@@ -120,14 +120,18 @@ export async function writeBriefing(
     month: "long",
     day: "numeric",
   }).format(now);
-  const focus = [
-    `${questions} question${questions === 1 ? "" : "s"} for you`,
-    ...(things === 0 ? [] : [`${things} thing${things === 1 ? "" : "s"} to do yourself`]),
-    `${going.length} in progress`,
-    `${done.length} done since yesterday`,
-    `${quiet.length} quiet`,
-  ].join(" · ");
-  const parts = [`**${day}:** ${focus}.`];
+  const counts = [
+    [questions, `question${questions === 1 ? "" : "s"} for you`],
+    [things, `thing${things === 1 ? "" : "s"} to do yourself`],
+    [going.length, "in progress"],
+    [done.length, "done since yesterday"],
+    [quiet.length, "quiet"],
+  ] as const;
+  // The text stands all day: "0 questions for you" would stand there beside the first one asked after it was written.
+  const focus = counts
+    .flatMap(([count, of]) => (count === 0 ? [] : [`${count} ${of}`]))
+    .join(" · ");
+  const parts = [`**${day}:** ${focus === "" ? "nothing new" : focus}.`];
   for (const [title, of] of [
     ["Needs you", "answer"],
     ["To do yourself", "toDo"],
