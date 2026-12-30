@@ -65,6 +65,13 @@ describe("omp-app guide", () => {
     expect(guideText([], [page])).toEndWith("Using the app: Chats · Files");
   });
 
+  test("places that have only some of the words are said to be the nearest, not the answer", () => {
+    const nearest = guideText(["rename", "microwave"], [page]);
+    expect(nearest).toStartWith("No place in the guide has all of “rename microwave”.");
+    expect(nearest).toContain("Rename gives a chat another name");
+    expect(guideText(["rename", "chat"], [page])).toStartWith("Using the app › Chats\n");
+  });
+
   test("a long paragraph shows what stands around the words", () => {
     const long = pageOf(
       `# Long\n\n${"Something else. ".repeat(200)}The wake-up stands here. ${"More. ".repeat(500)}`,

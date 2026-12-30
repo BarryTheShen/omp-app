@@ -164,7 +164,16 @@ export function guideText(
     return `Nothing in the guide has “${words.join(" ")}”. Other words may find it; this is what it covers:\n\n${contents(pages)}`;
   const looks = sought(words).map(startsAWord);
   const more = [...new Set(found.slice(SHOWN).map(whereOf))];
+  const whole = found.some(({ under, text }) =>
+    looks.every((look) => look.test(text) || look.test(under.join(" "))),
+  );
   return [
+    // Else four places that have a word of it each read as if the app could do it.
+    ...(whole
+      ? []
+      : [
+          `No place in the guide has all of “${words.join(" ")}”. The nearest, which may tell of something else:`,
+        ]),
     ...found.slice(0, SHOWN).map((place) => `${whereOf(place)}\n${around(place.text, looks)}`),
     ...(more.length === 0
       ? []
