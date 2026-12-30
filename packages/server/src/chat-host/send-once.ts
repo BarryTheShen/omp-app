@@ -1,4 +1,4 @@
-import type { ChatHostError } from "@omp-app/contracts/chat-host";
+import type { ChatHostError, PromptAnswer } from "@omp-app/contracts/chat-host";
 
 /** The id a request was given by its page; undefined: none. */
 export const sendIdOf = (params: unknown): string | undefined => {
@@ -23,6 +23,8 @@ export type HostAnswer =
 export class SendOnce {
   readonly #respond: (id: string, answer: HostAnswer) => void;
   readonly #taken = new Map<string, Promise<HostAnswer>>();
+  /** The messages whose result is still to come, by the request's id. */
+  readonly #open = new Map<string, string>();
   /** Who waits for the answer to a request, by the request's id. */
   readonly #waiting = new Map<string, (answer: HostAnswer) => void>();
 
@@ -42,8 +44,11 @@ export class SendOnce {
     if (first !== undefined) return this.#respond(id, await first);
     const { promise, resolve } = Promise.withResolvers<HostAnswer>();
     this.#taken.set(sendId, promise);
+    this.#open.set(id, sendId);
     this.#waiting.set(id, (answer) => {
       if (!answer.ok) this.#taken.delete(sendId);
+      if (!answer.ok || (answer.result as Partial<PromptAnswer> | null)?.resultFollows !== true)
+        this.#open.delete(id);
       resolve(answer);
     });
     for (const oldest of this.#taken.keys()) {
@@ -51,6 +56,15 @@ export class SendOnce {
       this.#taken.delete(oldest);
     }
     await run();
+  }
+
+  /** A message's result was told (`prompt_result`): none follows a repeat of it, which would be waited for without end. */
+  over(id: string): void {
+    const sendId = this.#open.get(id);
+    this.#open.delete(id);
+    if (sendId === undefined || !this.#taken.has(sendId)) return;
+    const result: PromptAnswer = { resultFollows: false };
+    this.#taken.set(sendId, Promise.resolve({ ok: true, result }));
   }
 
   /** A request was answered: what repeats it gets the same. */
