@@ -2044,6 +2044,8 @@ export class NativeChat {
     });
     const stopLinks = this.client.onNewLink(() => {
       this.#viewHeld = false;
+      // A spare that takes a silent link's place shows no drop, and brings what that one held back all the same.
+      this.store.setLine(false);
       const threadId = this.#threadId;
       if (this.#disposed || !this.#live || threadId === null) return;
       const started = performance.now();
@@ -2092,6 +2094,8 @@ export class NativeChat {
       this.#readAsked(threadId),
     ]);
     if (this.#disposed) return;
+    // What the stream had for this phone came before these answers.
+    if (this.#viewHeld) this.store.setLine(true);
     const failed = [
       ...(window.status === "rejected" ? ["window-failed"] : []),
       ...(state.status === "rejected" ? ["state-failed"] : []),
