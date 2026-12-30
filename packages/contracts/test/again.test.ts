@@ -39,6 +39,8 @@ describe("a call whose answer the link lost", () => {
       "set_model",
       "use_role_model",
       "extension_completions",
+      // The start of the reply being written: without its answer none of it shows.
+      "live_events",
     ])
       expect([method, again(method)]).toEqual([method, true]);
     for (const method of ["prompt", "steer", "abort", "bash", "compact", "cycle_thinking_level"])
