@@ -27,6 +27,7 @@ export const APP = "app.ompapp.native";
 /** XCTest's numbers for what stands on a screen (`XCUIElement.ElementType`), those the robot looks for. */
 const KIND = {
   application: 2,
+  alert: 7,
   button: 9,
   keyboard: 19,
   key: 20,
@@ -63,9 +64,15 @@ interface Element {
   readonly children?: readonly Element[] | null;
 }
 
+/**
+ * What the screen shows, one thing after the other. With an alert up only what is the alert's: it takes every touch, and
+ * a message "sent" behind one never went.
+ */
 export function thingsOf({ axElement }: { readonly axElement: Element }): Thing[] {
   const things: Thing[] = [];
+  let alert: Thing[] | undefined;
   const look = (element: Element): void => {
+    const at = things.length;
     const { X: x, Y: y, Width: width, Height: height } = element.frame;
     things.push({
       kind: element.elementType,
@@ -78,9 +85,12 @@ export function thingsOf({ axElement }: { readonly axElement: Element }): Thing[
       height,
     });
     element.children?.forEach(look);
+    if (element.elementType === KIND.alert) alert = things.slice(at);
   };
   look(axElement);
-  return things;
+  if (alert === undefined) return things;
+  const around = things.filter(({ kind }) => kind === KIND.application || kind === KIND.keyboard);
+  return [...around, ...alert];
 }
 
 /** The app in front, as large as the screen it has; what the screen shows of others (the clock's row) stands beside it. */
@@ -267,7 +277,7 @@ export async function robotUses(
     return false;
   };
 
-  const OUT = /^(Hide keyboard|Done|Cancel|Not now|Close|Close (?!thread).*)$/;
+  const OUT = /^(OK|Hide keyboard|Done|Cancel|Not now|Close|Close (?!thread).*)$/;
   /** Back to a chat with nothing over it, by what a person would try; an app that does not let one out is opened anew. */
   const toChat = async (): Promise<void> => {
     for (let tries = 0; tries < 12; tries += 1) {
