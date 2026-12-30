@@ -745,8 +745,7 @@ export class ChatController {
       this.#copyEnd = kept?.entries.at(-1)?.id ?? null;
       if ((kept !== undefined || left !== undefined) && !this.#disposed) {
         const { entries, hasOlder } = kept ?? { entries: [], hasOlder: false };
-        if (left === undefined) this.store.setWindow(entries, hasOlder);
-        else this.store.takeUp(left, entries, hasOlder);
+        this.store.takeUp(left ?? null, entries, hasOlder);
         this.#shown.resolve();
         this.#mark("kept_window_ms");
       }

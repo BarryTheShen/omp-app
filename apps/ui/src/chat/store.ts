@@ -267,6 +267,8 @@ export interface ChatSnapshot {
   readonly agents: readonly KnownAgent[];
   /** The ended ones that are not in `agents`, as only the newest were read; null before any were. */
   readonly agentsUnread: number | null;
+  /** `agents` were read, or are the ones this device showed last: a chat that shows none has none. */
+  readonly agentsKnown: boolean;
   /** omp's todo list, phase by phase; empty while the chat has none. */
   readonly todos: ChatHostState["todoPhases"];
   /** omp's plan mode for the chat; null until it is read. */
@@ -363,6 +365,7 @@ const EMPTY: ChatSnapshot = {
   toast: null,
   agents: [],
   agentsUnread: null,
+  agentsKnown: false,
   todos: [],
   planMode: null,
   proposal: null,
@@ -707,6 +710,7 @@ export class ChatStore {
   #agents: ReadonlyMap<string, KnownAgent> = new Map();
   #agentList: readonly KnownAgent[] = [];
   #agentsUnread: number | null = null;
+  #agentsKnown = false;
   #todos: ChatHostState["todoPhases"] = [];
   #planMode: PlanModeStatus | null = null;
   #proposal: PlanProposal | null = null;
@@ -945,9 +949,14 @@ export class ChatStore {
    * for its end. Each goes as this run's own would: a row and the message once the file or an event has them, the reply
    * once omp's own is as far, what waited with omp's first word of its queue. What nothing took the place of goes with
    * the first read of the file asked for while the chat is at rest, or of another branch (`#dropLeft`). The marks around
-   * the chat stand until the server says how it is with each.
+   * the chat stand until the server says how it is with each. With no `left`, the chat showed nothing beyond its file.
    */
-  takeUp(left: ChatLeft, entries: readonly SessionEntry[], hasOlder: boolean): void {
+  takeUp(left: ChatLeft | null, entries: readonly SessionEntry[], hasOlder: boolean): void {
+    this.#agentsKnown = true;
+    if (left === null) {
+      this.setWindow(entries, hasOlder);
+      return;
+    }
     this.#entries = left.rows;
     this.#keys = new Set(left.rows.map(entryKey));
     if (left.pending !== null) {
@@ -1591,6 +1600,7 @@ export class ChatStore {
   setAgents(agents: readonly KnownAgent[], unread = 0): void {
     this.#agents = new Map(byStart(agents).map((agent) => [agent.id, agent]));
     this.#agentsUnread = unread;
+    this.#agentsKnown = true;
     this.#listAgents();
     this.#publish();
   }
@@ -2292,6 +2302,7 @@ export class ChatStore {
       toast: this.#toast,
       agents: this.#agentList,
       agentsUnread: this.#agentsUnread,
+      agentsKnown: this.#agentsKnown,
       todos: this.#todos,
       planMode: this.#planMode,
       proposal: this.#proposal,
