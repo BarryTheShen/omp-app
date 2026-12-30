@@ -175,6 +175,24 @@ test(
 );
 
 test(
+  "two pages that open it at once are both told what its program can do",
+  async () => {
+    const pc = await computer();
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const { threadId } = await app.openNew();
+    await app.say(threadId, "hello there");
+    await pc.stop(first);
+    await crash(pc.folder);
+    const next = appOn(await pc.start(), pc.folder);
+    // The second one joins the first one's, whose program is only starting.
+    for (const { methods } of await Promise.all([next.open({ threadId }), next.open({ threadId })]))
+      expect([...methods].sort()).toEqual([...ECHO_METHODS].sort());
+  },
+  TEST_MS,
+);
+
+test(
   "what its program lacks is not sent: what an app reads as it opens a chat is none, the rest is refused in words",
   async () => {
     const pc = await computer();
