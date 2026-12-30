@@ -7,7 +7,7 @@ import { withAppNotice, withAttached } from "@omp-app/contracts";
 import type { ChatMessage } from "@omp-app/contracts/chat";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { ChatFile } from "./chat-file";
-import { nameAfterFirstAnswer } from "./chat-name";
+import { nameAfterAnswer } from "./chat-name";
 
 let folder = "";
 beforeAll(async () => {
@@ -28,7 +28,7 @@ function chat(reply: () => string | Promise<string> = () => "<title>Retry queue<
       { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason, timestamp: 0 },
     ] as ChatMessage[];
     for (const message of said) file.append({ type: "message", message });
-    return nameAfterFirstAnswer(
+    return nameAfterAnswer(
       {
         file: () => file,
         hold: () => hold,
@@ -77,16 +77,29 @@ test("it is asked for once, of what the person said first, and saved as nobody's
   expect(other.asked).toHaveLength(1);
 });
 
-test("a chat for which no name was found is not asked about again, nor one that did not get it", async () => {
+test("one that began with a greeting is named by all that was said once it says what it is about", async () => {
+  const at = chat(() => `<title>${at.asked.length === 1 ? "none" : "Retry queue"}</title>`);
+  await at.answered("hi");
+  expect(at.file().title).toBe("");
+  await at.answered("the retry queue");
+  expect(at.asked).toEqual([
+    "<user>\nhi\n</user>",
+    "<chat>\n<user>\nhi\n</user>\n\n<assistant>\nok\n</assistant>\n\n<user>\nthe retry queue\n</user>\n\n<assistant>\nok\n</assistant>\n</chat>",
+  ]);
+  expect(at.file().title).toBe("Retry queue");
+  await at.answered("and now");
+  expect(at.asked).toHaveLength(2);
+});
+
+test("a chat for which no name was found is asked about with its first three answers only, one that failed no more often", async () => {
   for (const reply of [
     "<title>none</title>",
     "I cannot say.",
     `<title>${"long ".repeat(20)}</title>`,
   ]) {
     const at = chat(() => reply);
-    await at.answered("hi");
-    await at.answered("the retry queue");
-    expect([at.asked.length, at.file().title, at.logged]).toEqual([1, "", []]);
+    for (const text of ["hi", "hm", "ok", "the retry queue"]) await at.answered(text);
+    expect([at.asked.length, at.file().title, at.logged]).toEqual([3, "", []]);
   }
   const at = chat(() => Promise.reject(new Error("no money left")));
   await at.answered("hi");
