@@ -961,6 +961,18 @@ export function TranscriptList({
   const reader = useRef<ReaderScroll>({ at: Number.NEGATIVE_INFINITY, up: false });
   // Not for a chat opened at the place the reader left it.
   const following = useRef(kept === undefined);
+  // A row that changed its height by itself (a figure drawn, a picture loaded) moves the rows below it in the frame that
+  // draws it. TanStack leaves that to React's next turn: the rows stood over each other for a frame, and for 0.2 s where
+  // the figures being drawn kept the page busy. After the page's notice of every changed row, and before it paints.
+  const resized = useRef(false);
+  const redrawInFrame = (): void => {
+    if (resized.current || scrolls(reader.current)) return;
+    resized.current = true;
+    queueMicrotask(() => {
+      resized.current = false;
+      flushSync(redraw);
+    });
+  };
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -986,7 +998,12 @@ export function TranscriptList({
     },
     paddingStart: headRoom + spare.current,
     paddingEnd: 16,
-    measureElement: rowHeight,
+    measureElement: (row, entry, instance) => {
+      const height = rowHeight(row, entry, instance);
+      const key = instance.options.getItemKey(instance.indexFromElement(row));
+      if (entry !== undefined && height !== instance.itemSizeCache.get(key)) redrawInFrame();
+      return height;
+    },
     // Each write is noted for the scroll trace, which tells a jump the list wrote from one the browser made, and which
     // writer: a row's correction (`adjustments`) or a move to a place.
     scrollToFn: (offset, options, instance) => {
