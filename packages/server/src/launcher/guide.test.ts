@@ -77,5 +77,7 @@ describe("omp-app guide", () => {
   test("the app's own pages answer", () => {
     expect(guideText(["pause", "a", "chat"])).toContain("Pause a chat");
     expect(guideText(["pair", "device"])).toContain("Other devices");
+    expect(guideText(["feature", "requests"])).toContain("Takes feature requests");
+    expect(guideText(["plan", "yes", "before", "build"])).toContain("Your yes before a build");
   });
 });

@@ -5526,6 +5526,34 @@ const HELPERS_TOUR: Tour = {
   ],
 };
 
+/** What the app cannot do yet is asked for by the chats, and built after the person's yes (2027-01-02). */
+const REQUESTS_TOUR: Tour = {
+  id: "feature-requests",
+  title: "What the app cannot do yet",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "Ask any chat for it",
+      text: "A chat looks in the app's guide. What the app cannot do yet it asks of the agent that builds the app, in a thread, with what you want in your own words.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "Nothing is built before your yes",
+      text: "The plan comes in that thread as a question: <b>Build it</b>, <b>Change it</b> or <b>Don't build it</b>. Until you said yes the thread takes no steps and no commits, and under its title it says how the plan stands. Once it is built, the chat you asked goes on with what you wanted.",
+      action: next,
+    },
+    {
+      target: CHAT_LIST,
+      title: "Which agent takes them",
+      text: "<b>Takes feature requests</b> in the menu of a persistent agent makes it that one. One agent takes them; without it, a chat only tells you that the app cannot do it.",
+      action: next,
+    },
+  ],
+};
+
 /** The iPhone shows tables, notebooks, JSON, archives, web pages and SVG as what they are; the browser folds (2027-01-02). */
 const IPHONE_FILES_TOUR: Tour = {
   id: "iphone-files",
@@ -5559,6 +5587,13 @@ const IPHONE_FILES_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-02-feature-requests",
+    when: "2026-12-30T20:45:00Z",
+    summary:
+      "Ask any chat for something the app cannot do yet: it asks the agent that builds the app, in a thread, and goes on with what you wanted once it is there. Nothing is built before your yes: the plan comes as a question, and the thread says under its title how it stands. Takes feature requests, in an agent's menu, says which one gets them.",
+    tours: [REQUESTS_TOUR],
+  },
   {
     id: "2027-01-02-iphone-files",
     when: "2026-12-29T17:10:00Z",

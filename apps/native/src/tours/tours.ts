@@ -153,6 +153,29 @@ export const HELPERS_TOUR: PhoneTour = {
   ],
 };
 
+export const REQUESTS_TOUR: PhoneTour = {
+  id: "phone-feature-requests",
+  title: "What the app cannot do yet",
+  steps: [
+    {
+      target: null,
+      title: "Ask any chat for it",
+      text: "A chat looks in the app's guide. What the app cannot do yet it asks of the agent that builds the app, in a thread, with what you want in your own words.",
+    },
+    {
+      target: null,
+      title: "Nothing is built before your yes",
+      text: "The plan comes in that thread as a question: Build it, Change it or Don't build it. Until you said yes the thread takes no steps and no commits, and the bar at its top says how the plan stands. Once it is built, the chat you asked goes on with what you wanted.",
+    },
+    {
+      target: "agents",
+      before: "open-chats",
+      title: "Which agent takes them",
+      text: "Touch and hold a persistent agent here and choose Takes feature requests. One agent takes them; without it, a chat only tells you that the app cannot do it.",
+    },
+  ],
+};
+
 export const PHONE_TOURS: readonly PhoneTour[] = [
   BASICS_TOUR,
   WORKBENCH_TOUR,
@@ -160,6 +183,7 @@ export const PHONE_TOURS: readonly PhoneTour[] = [
   TO_ALL_TOUR,
   WAKE_UPS_TOUR,
   HELPERS_TOUR,
+  REQUESTS_TOUR,
 ];
 
 /** The phone tours that show what an update of What's new brought (by the update's id). */
@@ -168,6 +192,7 @@ export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {
   "2026-12-30-message-to-all": [TO_ALL_TOUR.id],
   "2026-12-31-wake-ups": [WAKE_UPS_TOUR.id],
   "2027-01-02-helpers-in-the-list": [HELPERS_TOUR.id],
+  "2027-01-02-feature-requests": [REQUESTS_TOUR.id],
 };
 
 export function phoneTour(id: string): PhoneTour | undefined {
