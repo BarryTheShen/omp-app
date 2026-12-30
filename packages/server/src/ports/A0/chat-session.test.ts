@@ -254,7 +254,8 @@ class FakeChatHost implements OmpProcess {
     ) {
       this.identity = this.nextIdentity;
     }
-    if (request.method === "prompt" && !refused) this.#promptEvents(request);
+    // Never before who asked knows the request's id, as over a socket.
+    if (request.method === "prompt" && !refused) queueMicrotask(() => this.#promptEvents(request));
     return Promise.resolve();
   }
 
@@ -568,7 +569,11 @@ function runtimeWithIdleClose(created: FakeChatHost[], idleCloseMs: number) {
 function paramsOf(process: FakeChatHost | undefined, method: string): Record<string, unknown>[] {
   return (process?.requests ?? [])
     .filter((item) => item.method === method)
-    .map((item) => item.params);
+    .map(({ params }) => {
+      // The name the server gives a message that waited: another each time.
+      const { sendId, ...rest } = params;
+      return typeof sendId === "string" && sendId.startsWith("left-") ? rest : params;
+    });
 }
 
 const toolOne = {
@@ -4209,6 +4214,54 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([]);
   });
 
+  test("ending or restarted before it began any of the messages it took, the next one gets them all, in their order", async () => {
+    for (const byHand of [false, true]) {
+      const queue = { type: "queue_update", steering: [], followUp: [], liveSteered: 0 };
+      const { created, handlers, timer, first } = await opened((process) => {
+        // Its own queue, empty as it starts, takes nothing away.
+        process.startupEvents = [queue];
+      });
+      const send = (text: string) =>
+        getHandler(handlers, "request")(request(authorityThread, "prompt", { text }), call("one"));
+      const emit = first.emitEvent.bind(first);
+      first.emitEvent = () => undefined;
+      await send("one");
+      await send("two");
+      emit({ ...queue, followUp: ["three"] });
+      if (byHand) await getHandler(handlers, "restart")({ threadId: authorityThread }, call("one"));
+      else {
+        first.crash();
+        timer.fireAll();
+      }
+      await until(() => paramsOf(created[1], "prompt").length === 3);
+      expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual([
+        "one",
+        "two",
+        "three",
+      ]);
+    }
+  });
+
+  test("what the next one refused is given to it again once it comes to rest", async () => {
+    let starts = 0;
+    const { created, timer, first } = await opened((process) => {
+      starts += 1;
+      // As while nobody is signed in.
+      if (starts === 2) process.refuse.set("prompt", 1);
+    });
+    first.emitEvent({ type: "queue_update", steering: ["one"], followUp: [], liveSteered: 0 });
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 1);
+    await ticks();
+    created[1]?.emitEvent({ type: "session_settled" });
+    await until(() => paramsOf(created[1], "prompt").length === 2);
+    await ticks();
+    created[1]?.emitEvent({ type: "session_settled" });
+    await ticks();
+    expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual(["one", "one"]);
+  });
+
   test("a message that waits behind the others in a paused chat is given to the next one once", async () => {
     const { created, handlers, timer, first } = await opened();
     const emit = first.emitEvent.bind(first);
@@ -4696,6 +4749,37 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     expect(paramsOf(created[0], "prompt").map(({ text }) => text)).toEqual(["one"]);
     expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual(["two"]);
     await runtime.dispose();
+  });
+
+  test("a server that ended while it gave a chat what waited leaves the rest to the next one", async () => {
+    const kept = await ended(false, queue(["one", "two"], ["three"]));
+    const file = join(kept, `${authorityThread}.json`);
+    const waiting = (await fileIn(kept)) ?? {};
+    await Bun.write(file, JSON.stringify({ ...waiting, giving: true }));
+    const session = { threadId: authorityThread, sessionFile: authorityFile };
+    const process = new FakeChatHost({ threadId: authorityThread, folder, args: [] }, session);
+    // It said the first one, and the second waits in it.
+    process.extraState = {
+      isStreaming: true,
+      queuedMessages: { steering: ["two"], followUp: [], liveSteered: 0 },
+    };
+    const next = server(kept, { cutOffBy: async () => null, saidSince: async () => ["one"] });
+    next.runtime.adopt(
+      process,
+      {
+        kind: "hello",
+        protocol: 1,
+        ompVersion: "18.12.5",
+        methods: [...CHAT_HOST_METHODS],
+        session: { id: authorityThread, file: authorityFile, cwd: folder },
+      },
+      { restartWhenSettled: false },
+    );
+    await until(() => paramsOf(process, "prompt").length > 0);
+    await ticks();
+    expect(paramsOf(process, "prompt")).toEqual([{ text: "three", streamingBehavior: "followUp" }]);
+    expect(next.created).toHaveLength(0);
+    await next.runtime.dispose();
   });
 
   test("a chat that kept running through the restart says itself what waits in it", async () => {

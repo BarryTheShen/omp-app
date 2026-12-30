@@ -22,6 +22,10 @@ export interface KeptWaiting extends WaitingQueue {
   readonly goal: boolean;
   /** How often that reply was cut off before, each time with the app; absent: never. */
   readonly cuts?: number;
+  /** The chat's omp is being given it, one after another: it has a part of it by now. */
+  readonly giving?: true;
+  /** Since when it waits; absent: now, as it is written. */
+  readonly at?: number;
 }
 
 /** The same, as it is read back. */
@@ -41,6 +45,7 @@ const Kept = z.object({
   goal: z.boolean(),
   idle: z.boolean().optional(),
   cuts: z.number().optional(),
+  giving: z.literal(true).optional(),
   // A server from before kept messages only, without the time.
   at: z.number().default(0),
 });
@@ -60,6 +65,8 @@ export class WaitingMessages {
   readonly #onFailed: (threadId: ThreadId | null, error: unknown) => void;
   /** What waits in chats that have no omp now. */
   readonly #left = new Map<ThreadId, LeftWaiting>();
+  /** Those of them whose omp was said to start (`starts`). */
+  readonly #starting = new Set<ThreadId>();
   /** The chats that may have a file; null: not read yet. */
   #filed: Set<ThreadId> | null = null;
   /** What is still to be written, null for a file to be removed. */
@@ -87,7 +94,7 @@ export class WaitingMessages {
         const kept = await readKept(this.#file(threadId), null, (saved) => Kept.parse(saved));
         // Taken over meanwhile with its omp still running, which knows best.
         if (kept !== null && !this.#toWrite.has(threadId)) {
-          const { version: _, images, cuts = 0, ...rest } = kept;
+          const { version: _, images, giving, cuts = 0, ...rest } = kept;
           if (cuts >= CUTS_TAKEN_UP && rest.steering.length + rest.followUp.length === 0)
             this.keep(threadId, null);
           else
@@ -95,6 +102,7 @@ export class WaitingMessages {
               ...rest,
               cuts,
               ...(images === undefined ? {} : { images }),
+              ...(giving === undefined ? {} : { giving }),
             });
         }
       } catch (error) {
@@ -115,12 +123,21 @@ export class WaitingMessages {
     this.#left.set(threadId, { at: Date.now(), ...waiting });
   }
 
-  /** Counts that such a chat goes on by itself, before its omp starts: that may be what takes the computer down. */
-  async count(threadId: ThreadId): Promise<void> {
+  /**
+   * Such a chat's omp is about to start. Counted before it does, as that may be what takes the computer down. And should
+   * this server end first, the next one finds that omp there, with none or a part of what waits. A start that failed and
+   * is tried again counts once.
+   */
+  async starts(threadId: ThreadId): Promise<void> {
+    await this.read;
     const left = this.#left.get(threadId);
     if (left === undefined) return;
-    this.keep(threadId, { ...left, cuts: (left.cuts ?? 0) + 1 });
-    this.#left.set(threadId, left);
+    if (this.#starting.has(threadId)) return this.written();
+    const cuts = (left.cuts ?? 0) + (left.pausedAt === null ? 1 : 0);
+    const starting: LeftWaiting = { ...left, cuts, giving: true };
+    this.keep(threadId, starting);
+    this.#left.set(threadId, starting);
+    this.#starting.add(threadId);
     await this.written();
   }
 
@@ -128,18 +145,18 @@ export class WaitingMessages {
   take(threadId: ThreadId): LeftWaiting | undefined {
     const kept = this.#left.get(threadId);
     this.#left.delete(threadId);
+    this.#starting.delete(threadId);
     return kept;
   }
 
   /** What waits in the chat now; null: nothing. */
   keep(threadId: ThreadId, waiting: KeptWaiting | null): void {
     this.#left.delete(threadId);
+    this.#starting.delete(threadId);
     const filed = this.#filed?.has(threadId) ?? true;
     if (waiting === null && !filed && !this.#toWrite.has(threadId)) return;
     this.#toWrite.set(threadId, waiting);
-    this.#writing ??= this.#write().finally(() => {
-      this.#writing = undefined;
-    });
+    this.#writing ??= this.#write();
   }
 
   /** Settles once all is written. */
@@ -164,6 +181,8 @@ export class WaitingMessages {
         this.#onFailed(threadId, error);
       }
     }
+    // In the same moment the loop saw no more: what is kept from now on starts a write of its own.
+    this.#writing = undefined;
   }
 
   #file(threadId: ThreadId): string {
