@@ -63,6 +63,7 @@ const page = Object.assign(new EventTarget(), {
   visibilityState: "visible" as "visible" | "hidden",
   hasFocus: () => true,
   querySelector: () => null,
+  documentElement: { hasAttribute: () => false },
 });
 const NAMES = ["document", "window", "indexedDB"] as const;
 const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));

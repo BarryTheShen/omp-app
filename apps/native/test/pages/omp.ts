@@ -72,7 +72,8 @@ export class ChatFile {
   add(parentId: string | null, fields: Json & { readonly type: string }): Entry {
     this.#last += 1;
     const id = `e${String(this.#last).padStart(4, "0")}`;
-    const entry = { ...fields, id, parentId, timestamp: new Date().toISOString() } as Entry;
+    const timestamp = new Date().toISOString();
+    const entry = { timestamp, ...fields, id, parentId } as Entry;
     this.entries.push(entry);
     this.#late += `${JSON.stringify(entry)}\n`;
     return entry;
@@ -317,8 +318,12 @@ export class Omp {
       };
       this.#event({ type: "message_start", message });
       this.#event({ type: "message_end", message });
-      const { role: _, timestamp: __, ...fields } = message;
-      this.#add({ type: "custom_message", ...fields });
+      const { role: _, timestamp, ...fields } = message;
+      this.#add({
+        type: "custom_message",
+        ...fields,
+        timestamp: new Date(timestamp).toISOString(),
+      });
     }
   }
 
