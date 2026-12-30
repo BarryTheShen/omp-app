@@ -525,9 +525,11 @@ export const ChatScreen = memo(function ChatScreen({
   const wantedPlace = useRef<KeptPlace | null | undefined>(undefined);
   if (wantedPlace.current === undefined)
     wantedPlace.current = target.kind === "existing" ? readingPlaceOf(target.threadId) : null;
-  /** That place for the list's own start, which it goes to at each layout of its first tenth of a second. */
+  /** That place for the list's own start, where it stands with its first rows. */
   const startPlace = useRef(wantedPlace.current);
   const [placing, setPlacing] = useState(wantedPlace.current !== null);
+  /** The list starts at that place: with its row not read yet, it starts at the chat's end and is hidden until it is there. */
+  const startsThere = useRef(false);
   const placeWindows = useRef(0);
   const laidOutAt = useRef(0);
   /** Whether FlashList has laid the rows out once (`onLoad`): a place is put back only then. */
@@ -824,7 +826,6 @@ export const ChatScreen = memo(function ChatScreen({
     const timer = setTimeout(() => held.whenThere(() => setPlacing(false)), PLACE_HIDDEN_MS);
     return () => clearTimeout(timer);
   }, [placing, hasRows, laidOut, held]);
-  useWaitProbe(client, "chat: the place it was left at", placing && hasRows, "chat");
   /** The list's foot: room for the box that floats over it, and for what the chat's end lost while omp works. */
   const end = useMemo(
     () =>
@@ -1430,7 +1431,7 @@ export const ChatScreen = memo(function ChatScreen({
     // Where the list is by its own count: iOS may still tell of the place from before rows above it were laid out.
     const stands = list.current?.getAbsoluteLastScrollOffset() ?? contentOffset.y;
     placeThumb(nativeEvent);
-    // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
+    // Until it stands where the chat was left (`placing`) the app takes the list there: no move of its own.
     if (!placing) {
       swing.moved(nativeEvent, hand.moves);
       end.scrolled(nativeEvent, hand.moves);
@@ -1488,8 +1489,12 @@ export const ChatScreen = memo(function ChatScreen({
       ? { at: rows.length > 0 ? rows.length - 1 : undefined, params: AT_END }
       : { at, params: { viewOffset: place.into } };
   }, [rows]);
-  if (!laidOut && wantedPlace.current !== null && start.params !== AT_END)
+  if (!laidOut && wantedPlace.current !== null && start.params !== AT_END) {
+    startsThere.current = true;
     following.current = false;
+  }
+  const hidden = placing && !startsThere.current;
+  useWaitProbe(client, "chat: the place it was left at", hidden && rows.length > 0, "chat");
   // A tap on the clock takes the list to its top, as everywhere in iOS; not while the details lie over it, whose × is
   // right under the clock (11,152 pt, Dec 23).
   const mayGo = useToTop();
@@ -1503,7 +1508,7 @@ export const ChatScreen = memo(function ChatScreen({
         automaticallyAdjustsScrollIndicatorInsets={false}
         showsVerticalScrollIndicator={false}
         ref={list}
-        style={placing ? styles.placing : undefined}
+        style={hidden ? styles.placing : undefined}
         // The side swipes run alongside its scroll and stop it when they take over.
         renderScrollComponent={TranscriptScroll}
         data={rows}
@@ -1571,7 +1576,7 @@ export const ChatScreen = memo(function ChatScreen({
       rows,
       width,
       start,
-      placing,
+      hidden,
       headHeight,
       olderLoad,
       beginning,
