@@ -1,0 +1,11 @@
+# Trial: a tap on the mark ends plan mode.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- tapOn: "Plan mode on; turn it off"
+- extendedWaitUntil:
+    notVisible: "Plan mode on; turn it off"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: trial-plan-off
