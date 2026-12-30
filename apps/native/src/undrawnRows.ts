@@ -22,8 +22,8 @@ const LEAST_MS = 34;
 /** iOS's own way from one width of the window to the next. */
 const TURNS_MS = 1_000;
 
-/** Who took the list there: the reader (a finger, or a tap on the clock), the app, or the app on a long way (`jump`). */
-export type Hand = "reader" | "app" | "jump";
+/** Who took the list there: the reader (a finger, or a tap on the clock) or the app. */
+export type Hand = "reader" | "app";
 
 export class UndrawnRows {
   readonly #tell: (px: number, ms: number, reader: boolean) => void;
@@ -51,7 +51,7 @@ export class UndrawnRows {
   stands(shown: Stretch, high: number, by: Hand): void {
     this.#shown = { from: Math.max(0, shown.from), to: Math.min(high, shown.to) };
     const px = this.#missing();
-    if (by === "jump" || performance.now() < this.#turnsUntil) this.#empty = null;
+    if (performance.now() < this.#turnsUntil) this.#empty = null;
     else if (px < LEAST_PT) this.#filled();
     else
       this.#empty = {
