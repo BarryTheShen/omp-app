@@ -66,6 +66,7 @@ import { useLookPrefs } from "./lookPrefs";
 import { bracketMath } from "./mathDelimiters";
 import { linkMath, TEX_LINK, texOfLink } from "./mathLinks";
 import { openMessageMenu } from "./messageMenu";
+import { useViewOf } from "./otherWords";
 import { PictureView } from "./PictureView";
 import { replyParts } from "./replyParts";
 import { SentFiles } from "./SentFiles";
@@ -294,6 +295,7 @@ export const Md = memo(function Md({
   const follow = useFollowLink();
   const { style } = useLookPrefs();
   const known = useContext(KnownThreadsContext);
+  const view = useViewOf(text);
   // A reply's figures and the charts under its tables are drawn by the web app's code (`FigureView`); a person's own
   // message is drawn as they wrote it.
   const parts = useMemo(
@@ -306,9 +308,9 @@ export const Md = memo(function Md({
       ? ""
       : parts.map((part) => (part.kind === "text" ? part.text : "")).join("\n"),
   );
-  const words = (markdown: string, last: boolean, key?: number) => (
+  const words = (markdown: string, last: boolean, part = 0) => (
     <EnrichedMarkdownText
-      key={key}
+      key={`${view}:${part}`}
       markdown={linkThreadIds(
         linkMath(
           bracketMath(picturesAsLinks(streaming && last ? withoutOpenFormula(markdown) : markdown)),
