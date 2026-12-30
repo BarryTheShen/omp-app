@@ -151,6 +151,7 @@ realTest.describe("new UI before its link is up", () => {
       const before = await lastLine(page);
       await page.reload();
       await expect(said(page, "stream_steady")).toBeVisible({ timeout: 3_000 });
+      await expect(transcript(page)).toContainText("Steady line 5:", { timeout: 3_000 });
       const kept = await lastLine(page);
       expect(kept).toBeGreaterThanOrEqual(before);
       await expect(transcript(page).getByText("Seeded chat 1")).toHaveCount(1);
@@ -165,7 +166,7 @@ realTest.describe("new UI before its link is up", () => {
         const look = (): void => {
           const text =
             document.querySelector("section[aria-label='Transcript']")?.textContent ?? "";
-          const lines = text.split("Steady line ").length - 1;
+          const lines = text.match(/Steady line \d+:/g)?.length ?? 0;
           const sent = text.split("stream_steady").length - 1;
           seen.least = Math.min(seen.least, sent === 0 ? 0 : lines);
           seen.most = Math.max(seen.most, sent);

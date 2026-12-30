@@ -16,7 +16,13 @@ import { forgetWindow, leftOf } from "./windowCache";
 // The browser's IndexedDB, as a map, emptied before each test.
 const db = new Map<string, unknown>();
 vi.mock("idb-keyval", () => ({
-  createStore: () => ({}),
+  createStore: () => async (_mode: string, write: (kept: object) => unknown) =>
+    write({
+      put: (value: unknown, key: string) => db.set(key, structuredClone(value)),
+      delete: (key: string) => db.delete(key),
+      transaction: {},
+    }),
+  promisifyRequest: async () => undefined,
   get: async (key: string) => structuredClone(db.get(key)),
   set: async (key: string, value: unknown) => void db.set(key, structuredClone(value)),
   del: async (key: string) => void db.delete(key),
