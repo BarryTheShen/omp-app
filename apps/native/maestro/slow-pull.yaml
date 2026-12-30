@@ -1,0 +1,45 @@
+# Break it: a chat that omp still writes in is pulled over its end so slowly that the finger lets go of it nearly standing
+# still (84 points in nine seconds), and springs back. sim-check.ts then has omp write on: `slow-pull-after` looks whether
+# the chat goes along. The finger starts on the empty part under the few lines there are: held on a message, it would open
+# that one's menu.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "stream_held ${WORDS}"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+# What omp writes after the held reply is higher than the screen by far: a chat that stays behind shows "Jump to latest".
+- tapOn:
+    id: "message-box"
+- inputText: "long_reply_probe"
+- longPressOn: "Send"
+- tapOn: "After this reply"
+# On a busy runner a long press can open the sheet a second time: pick again while it shows.
+- runFlow:
+    when:
+      visible: "Send it later"
+    commands:
+      - tapOn: "After this reply"
+- tapOn: "Hide keyboard"
+- extendedWaitUntil:
+    notVisible: "Hide keyboard"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "(?s).*Here is the long streamed block.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 3000
+- swipe:
+    start: "50%,${FROM}"
+    end: "50%,${TO}"
+    duration: 9000
+- takeScreenshot: slow-pull-${WORDS}
