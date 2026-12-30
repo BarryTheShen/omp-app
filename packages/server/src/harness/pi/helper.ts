@@ -13,16 +13,19 @@ import type { AgentProgress } from "@omp-app/contracts/chat";
 import type { Browser } from "../../chat-program/browser/browser";
 import { browserTools } from "../../chat-program/browser/tools";
 import type { ChatFile, NewEntry } from "../../chat-program/chat-file";
-import type { HelperEnd, HelperRoster } from "../../chat-program/helpers";
+import type { HelperEnd, HelperHead, HelperRoster } from "../../chat-program/helpers";
+import type { Skill } from "../../chat-program/instructions";
+import { onlyServers } from "../../chat-program/mcp";
 import type { OpenChat } from "../../chat-program/program";
 import { HELPER_DONE } from "../../modules/A1/sessions/parser";
 import { ofTheApp } from "./app-tools";
 import { Cards, type PiMessage } from "./cards";
 import { Journal } from "./journal";
+import { hasTool } from "./kinds";
 import { McpTools } from "./mcp";
-import type { PiSession } from "./session";
+import type { OfAHelper, PiSession } from "./session";
 
-/** The one kind of helper there is, by the name the app shows. */
+/** The kind of a helper that is of none the person wrote, by the name the app shows. */
 export const HELPER = "helper";
 /** The ends of its calls a report has. */
 const RECENT_CALLS = 5;
@@ -35,24 +38,18 @@ export interface Asks {
   readonly thinkingLevel: ThinkingLevel;
 }
 
-export interface HelperOptions {
+export interface HelperOptions extends OfAHelper {
   readonly id: string;
   /** Its place among the chat's helpers. */
   readonly index: number;
-  readonly file: ChatFile;
-  readonly asks: Asks;
   /** The chat's call that started it; one that is woken has none. */
   readonly call?: string;
   readonly chat: OpenChat;
   readonly roster: HelperRoster;
   /** Makes pi's session of its file; `hook`: where it takes part in pi's work. */
-  readonly open: (
-    file: ChatFile,
-    asks: Asks,
-    hook: (pi: ExtensionAPI) => void,
-  ) => Promise<PiSession>;
-  /** Makes a call of its ready to run, or says why it may not. */
-  readonly ready: (tool: string, args: unknown) => Refused | undefined;
+  readonly open: (helper: OfAHelper, hook: (pi: ExtensionAPI) => void) => Promise<PiSession>;
+  /** Makes a call of its ready to run, or says why it may not. `skills`: those it has. */
+  readonly ready: (tool: string, args: unknown, skills: readonly Skill[]) => Refused | undefined;
 }
 
 /** A call that does not run, and why: for the agent. */
@@ -97,8 +94,9 @@ export class Helper {
     this.file = of.file;
     this.#of = of;
     const { mcpServers, browser, file, secrets } = of.chat;
+    const servers = of.kind?.servers;
     this.#mcpTools = new McpTools({
-      servers: mcpServers,
+      servers: servers === undefined ? mcpServers : onlyServers(mcpServers, servers),
       file,
       hidden: secrets.hidden,
       // Of a server that wants a sign-in the person hears once: the chat says it as its next run begins.
@@ -158,15 +156,21 @@ export class Helper {
   }
 
   async #open(): Promise<void> {
-    const { file, asks, open } = this.#of;
-    const { session, manager, given } = await open(file, asks, (pi) => this.#hook(pi));
+    const { file, open, kind } = this.#of;
+    const { session, manager, given } = await open(this.#of, (pi) => this.#hook(pi));
     this.#session = session;
     this.#journal = new Journal(file, manager, given);
-    if (file.entries.length === 0) this.#keep({ type: "session_init", agent: HELPER });
+    if (file.entries.length === 0)
+      this.#keep({ type: "session_init", agent: kind?.name ?? HELPER });
     session.subscribe((event) => this.#hear(event));
     await session.bindExtensions({});
     this.#journal.keep();
     await this.#mcpTools.take(this.#stopped.signal);
+    // By what it may have, not by what it may not: whatever tool there will be, it has it only if its kind names it.
+    if (kind !== undefined)
+      session.setActiveToolsByName(
+        session.getActiveToolNames().filter((name) => hasTool(kind, name)),
+      );
   }
 
   async #work(text: string): Promise<HelperEnd> {
@@ -210,7 +214,7 @@ export class Helper {
     pi.on("context", () => this.#turn.promise);
     pi.on("tool_call", async ({ toolName, input }, { signal }) => {
       await hold(signal);
-      return this.#of.ready(toolName, input);
+      return this.#of.ready(toolName, input, this.#of.instructions.skills);
     });
     hideResults(pi, secrets.hidden);
     // After a stop pi still sums up what is over its limit, for a request that never comes.
@@ -262,11 +266,11 @@ export class Helper {
   }
 
   #named() {
-    const { index, call } = this.#of;
+    const { index, call, kind } = this.#of;
     return {
       index,
-      agent: HELPER,
-      agentSource: "bundled" as const,
+      agent: kind?.name ?? HELPER,
+      agentSource: kind?.source ?? ("bundled" as const),
       description: this.file.title,
       ...(call === undefined ? {} : { parentToolCallId: call }),
       sessionFile: this.file.path,
@@ -304,7 +308,7 @@ export class Helper {
     return `${model?.provider}/${model?.id}${thinkingLevel === "off" ? "" : `:${thinkingLevel}`}`;
   }
 
-  #keep(entry: NewEntry | { readonly type: "session_init"; readonly agent: string }): void {
+  #keep(entry: NewEntry | HelperHead): void {
     this.file.append(entry as NewEntry);
   }
 }

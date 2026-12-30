@@ -66,7 +66,7 @@ function filesFor(folders: PersonsFolders): InstructionFile[] {
  */
 function projectFolders({ folder, home }: PersonsFolders): string[] {
   const top = repositoryOf(folder);
-  const ends = new Set([home, realpathSync(tmpdir()), "/tmp", "/var/tmp"]);
+  const ends = sharedFolders().add(home);
   const found: string[] = [];
   for (const each of upFrom(folder)) {
     if (ends.has(each)) break;
@@ -75,6 +75,10 @@ function projectFolders({ folder, home }: PersonsFolders): string[] {
   }
   return found;
 }
+
+/** The folders that everybody on the computer can write to. */
+export const sharedFolders = (): Set<string> =>
+  new Set([realpathSync(tmpdir()), "/tmp", "/var/tmp"]);
 
 /**
  * The folders whose plain `AGENTS.md` counts, from the chat's up. In the home folder that is every one below it, also those
@@ -96,7 +100,7 @@ function foldersAbove({ folder, home }: PersonsFolders): string[] {
   return found;
 }
 
-function* upFrom(folder: string): Generator<string> {
+export function* upFrom(folder: string): Generator<string> {
   let at = folder;
   yield at;
   for (let above = dirname(at); above !== at; above = dirname(at)) {
@@ -116,7 +120,7 @@ function isIn(folder: string, path: string): boolean {
   return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 
-function namesIn(folder: string): string[] {
+export function namesIn(folder: string): string[] {
   try {
     return readdirSync(folder);
   } catch {
@@ -125,7 +129,7 @@ function namesIn(folder: string): string[] {
 }
 
 /** What is in a file; null for one that is not there, cannot be read or is empty. */
-function textIn(path: string): string | null {
+export function textIn(path: string): string | null {
   try {
     return readFileSync(path, "utf8") || null;
   } catch {
@@ -153,12 +157,12 @@ function withoutRepeats(files: readonly InstructionFile[]): InstructionFile[] {
   );
 }
 
-interface Head {
+export interface Head {
   readonly [name: string]: unknown;
 }
 
 /** A Markdown file's head, the YAML between two lines of `---`, and what follows it. */
-function parted(text: string): { readonly head: Head; readonly body: string } {
+export function parted(text: string): { readonly head: Head; readonly body: string } {
   const [all, yaml = ""] = /^---\r?\n([\s\S]*?)\r?\n---[^\n]*(?:\n|$)/.exec(text) ?? [];
   if (all === undefined) return { head: {}, body: text };
   return { head: headOf(yaml), body: text.slice(all.length).trim() };
