@@ -40,6 +40,29 @@ test("a finger reaches what has its middle on the screen and over the keyboard",
   ]);
 });
 
+test("an iPad on its side tells of its keyboard as if held upright: it covers the foot of the app", () => {
+  const keyboard = element(
+    19,
+    "",
+    [3, 0, 364, 1180],
+    [element(9, "shift", [90, 0, 77.5, 93.5]), element(20, "Q", [279.5, 122.6, 77.5, 93.5])],
+  );
+  const things = thingsOf({
+    axElement: element(
+      2,
+      "omp app",
+      [0, 0, 1180, 820],
+      [
+        element(9, "Details", [1100, 30, 40, 40]),
+        element(9, "Send", [891.5, 347.5, 34, 34]),
+        element(9, "under the keyboard", [741.5, 757.5, 34, 34]),
+        keyboard,
+      ],
+    ),
+  } as never);
+  expect(names(pressable(things))).toEqual(["Details", "Send"]);
+});
+
 test("with an alert up the robot reaches only what the alert holds", () => {
   const things = screen(
     element(9, "Send", [300, 760, 60, 40]),
