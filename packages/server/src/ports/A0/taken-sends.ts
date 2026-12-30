@@ -53,9 +53,18 @@ export class TakenSends {
     }
   }
 
-  /** Sends one; a repeat of it gets the first one's answer (`repeated` hears of it). One that failed is forgotten. */
-  once(id: string, send: () => Promise<unknown>, repeated: () => void): Promise<unknown> {
-    if (this.#reading !== undefined) return this.#reading.then(() => this.once(id, send, repeated));
+  /**
+   * Sends one; a repeat of it gets the first one's answer (`repeated` hears of it). One that failed is forgotten. `kept`:
+   * for the servers after this one too.
+   */
+  once(
+    id: string,
+    send: () => Promise<unknown>,
+    repeated: () => void,
+    kept = true,
+  ): Promise<unknown> {
+    if (this.#reading !== undefined)
+      return this.#reading.then(() => this.once(id, send, repeated, kept));
     const known = this.#answers.get(id);
     if (known !== undefined) {
       repeated();
@@ -68,7 +77,9 @@ export class TakenSends {
       this.#answers.delete(oldest);
     }
     answer.then(
-      (value) => this.#keep(id, value),
+      (value) => {
+        if (kept) this.#keep(id, value);
+      },
       () => {
         if (this.#answers.get(id) === answer) this.#answers.delete(id);
       },
@@ -85,9 +96,7 @@ export class TakenSends {
     if (this.#file === undefined) return;
     this.#answered = [...this.#answered, { id, answer }].slice(-REMEMBERED_SENDS);
     this.#changed = true;
-    this.#writing ??= this.#write(this.#file).finally(() => {
-      this.#writing = undefined;
-    });
+    this.#writing ??= this.#write(this.#file);
   }
 
   async #write(file: string): Promise<void> {
@@ -101,5 +110,7 @@ export class TakenSends {
         this.#onFailed(error);
       }
     }
+    // In the same moment the loop saw no more: what is kept from now on starts a write of its own.
+    this.#writing = undefined;
   }
 }

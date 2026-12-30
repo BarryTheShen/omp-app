@@ -372,6 +372,12 @@ const ONCE_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "remove_queued_message",
 ]);
 
+/**
+ * Those a page asks the next server for as well, when this one ends before its answer (`SENT_ONCE` of the page). It does
+ * not for a command and its output, which can be large.
+ */
+const KEPT_SENDS: ReadonlySet<string> = new Set([...ONCE_METHODS, "navigate_tree"]);
+
 /** The methods that move the chat to another session; omp's own id for the chat changes with them. */
 const SESSION_SWITCH_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "new_session",
@@ -1764,6 +1770,7 @@ export class ChatSessionPortRuntime {
           method: args.method,
           connection: call.connectionId,
         }),
+      KEPT_SENDS.has(args.method),
     );
   }
 
