@@ -1,13 +1,15 @@
 /**
  * What the person wrote for their chats, as omp reads it, for a harness that is not omp and looks in other places: the
- * `AGENTS.md` and `RULES.md` that every chat is told whole, and the skills, of which a chat is told the names. It is given
- * as data, and each harness puts it into its own form. All is read as the chat starts, and what changes later counts from
- * its next start; only a skill's own text is read when the agent opens it.
+ * `AGENTS.md` (or `CLAUDE.md`), `RULES.md` and rules that every chat is told whole, the skills and the other rules, of
+ * which a chat is told the names, and a `SYSTEM.md`. It is given as data, and each harness puts it into its own form. All
+ * is read as the chat starts, and what changes later counts from its next start; only a skill's or a rule's own text is
+ * read when the agent opens it.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { YAML } from "bun";
+import { withImports } from "./imports";
 import { type PersonsFolders, readSettings, settingOf } from "./persons-settings";
 
 export interface Instructions {
@@ -18,12 +20,33 @@ export interface Instructions {
   readonly files: readonly InstructionFile[];
   /** By name. */
   readonly skills: readonly Skill[];
+  /** Those for some of the work: the agent is to read one before it does what that one is about. */
+  readonly rules: readonly Rule[];
+  /** What the person's `SYSTEM.md` has in place of the harness's own first words. */
+  readonly system?: string;
 }
 
-export interface InstructionFile {
+interface OfSomeAgents {
+  /** The agents it is for, by patterns of their names; left out: for all. */
+  readonly agents?: readonly string[];
+}
+
+export interface InstructionFile extends OfSomeAgents {
   readonly path: string;
   readonly text: string;
 }
+
+export interface Rule extends OfSomeAgents {
+  readonly name: string;
+  /** What it is about. */
+  readonly description: string;
+  /** The files it is about, by patterns. */
+  readonly globs: readonly string[];
+  readonly path: string;
+}
+
+/** The chat itself, and a helper of no kind, as the rules name them. */
+export const [THE_CHAT, SOME_HELPER] = ["main", "sub"];
 
 export interface Skill {
   readonly name: string;
@@ -35,27 +58,53 @@ export interface Skill {
   readonly listed: boolean;
 }
 
+/** All there is for a folder; `toldTo` has an agent's part of it. */
 export function readInstructions(folders: PersonsFolders): Instructions {
-  return { files: filesFor(folders), skills: skillsFor(folders) };
-}
-
-function filesFor(folders: PersonsFolders): InstructionFile[] {
-  const { own } = folders;
   const project = projectFolders(folders).find(
     (folder) => namesIn(join(folder, ".omp")).length > 0,
   );
+  const { always, rules } = rulesFor(folders);
+  const system = [...(project === undefined ? [] : [join(project, ".omp")]), folders.own]
+    .map((folder) => told(join(folder, "SYSTEM.md"), folders))
+    .find((file) => file !== null);
+  return {
+    files: filesFor(folders, project, always),
+    skills: skillsFor(folders),
+    rules,
+    ...(system && { system: system.text }),
+  };
+}
+
+/** What is for the agent of this name. */
+export function toldTo(agent: string, all: Instructions): Instructions {
+  const name = agent.toLowerCase();
+  const isFor = ({ agents }: OfSomeAgents): boolean =>
+    agents === undefined || agents.some((each) => each === name || new Bun.Glob(each).match(name));
+  return { ...all, files: all.files.filter(isFor), rules: all.rules.filter(isFor) };
+}
+
+function filesFor(
+  folders: PersonsFolders,
+  project: string | undefined,
+  always: readonly InstructionFile[],
+): InstructionFile[] {
+  const { own } = folders;
   const plain = new Set(foldersAbove(folders));
   const whole = [...upFrom(folders.folder)].reverse().flatMap(
     (folder) =>
       // One file for each folder: the one in its `.omp/` stands for the plain one beside it.
-      (folder === project ? told(join(folder, ".omp", "AGENTS.md")) : null) ??
-      (plain.has(folder) ? told(join(folder, "AGENTS.md")) : null) ??
+      (folder === project ? told(join(folder, ".omp", "AGENTS.md"), folders) : null) ??
+      (folder === folders.folder ? told(join(folder, ".claude", "CLAUDE.md"), folders) : null) ??
+      (plain.has(folder)
+        ? (told(join(folder, "AGENTS.md"), folders) ?? told(join(folder, "CLAUDE.md"), folders))
+        : null) ??
       [],
   );
-  const persons = told(join(own, "AGENTS.md")) ?? [];
+  const persons = told(join(own, "AGENTS.md"), folders) ?? [];
   const rules = [own, ...(project === undefined ? [] : [join(project, ".omp")])];
   return [
     ...withoutRepeats([persons, ...whole].flat()),
+    ...always,
     ...rules.flatMap((folder) => rule(join(folder, "RULES.md")) ?? []),
   ];
 }
@@ -137,9 +186,9 @@ export function textIn(path: string): string | null {
   }
 }
 
-function told(path: string): InstructionFile | null {
+function told(path: string, { home }: PersonsFolders): InstructionFile | null {
   const text = textIn(path);
-  return text === null ? null : { path, text };
+  return text === null ? null : { path, text: withImports(text, path, home) };
 }
 
 /** The rules of a `RULES.md`, whose head may turn them off. */
@@ -149,6 +198,47 @@ function rule(path: string): InstructionFile | null {
   const { head, body } = parted(text);
   return head.enabled === false || body === "" ? null : { path, text: body };
 }
+
+/** What omp checks as the agent writes, and says only then. */
+const ON_SIGHT = ["condition", "ttsr_trigger", "ttsrTrigger", "astCondition", "question"];
+
+/**
+ * The rules in the chat's folder and the person's own, a file each: those that always hold, told whole, and those told by
+ * what they are about. Of two by one name the folder's counts. What omp says only once it sees the agent do something is
+ * left out: other harnesses have nothing that looks.
+ */
+function rulesFor(folders: PersonsFolders) {
+  const { folder, home, own } = folders;
+  const off = settingOf(readSettings(folders), "ttsr.disabledRules");
+  const passed = new Set<unknown>(Array.isArray(off) ? off : []);
+  const always: InstructionFile[] = [];
+  const rules: Rule[] = [];
+  for (const each of [...(folder === home ? [] : [join(folder, ".omp")]), own])
+    for (const file of namesIn(join(each, "rules")).sort()) {
+      const [, name] = /^([^.].*)\.mdc?$/.exec(file) ?? [];
+      const path = join(each, "rules", file);
+      const { head, body } = parted((name !== undefined && textIn(path)) || "");
+      if (name === undefined || body === "" || head.enabled === false || passed.has(name)) continue;
+      passed.add(name);
+      if (ON_SIGHT.some((field) => listOf(head[field]).length > 0)) continue;
+      const named = listOf(head.agents).flatMap((some) => some.toLowerCase().split(OF_A_LIST));
+      const agents = named.length === 0 ? {} : { agents: named };
+      const { description } = head;
+      if (head.alwaysApply === true) always.push({ path, text: body, ...agents });
+      else if (typeof description === "string" && description !== "")
+        rules.push({ name, description, globs: listOf(head.globs), path, ...agents });
+    }
+  return { always, rules };
+}
+
+/** The commas of a list, not those in a pattern like `{a,b}`. */
+const OF_A_LIST = /\s*,\s*(?![^{]*\})/;
+
+/** One or several words of a head. */
+const listOf = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : [value]).filter(
+    (each): each is string => typeof each === "string" && each.trim() !== "",
+  );
 
 /** Without a file whose every word stands in a later one: a worktree inside its repository has the same `AGENTS.md`. */
 function withoutRepeats(files: readonly InstructionFile[]): InstructionFile[] {
