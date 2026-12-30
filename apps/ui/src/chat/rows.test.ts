@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import { signedOutWords } from "@omp-app/contracts/chat-host";
 import { describe, expect, test } from "vitest";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
@@ -58,6 +58,40 @@ describe("buildRows", () => {
     expect(
       buildRows({ ...idle, hasOlder: true, entries: entries.slice(0, 1) }).map((row) => row.kind),
     ).toEqual(["entry"]);
+  });
+
+  test("what was chosen meanwhile stands below what was on the screen by then, live and read from the file", () => {
+    const at = (time: number, value: Record<string, unknown> = {}): SessionEntry =>
+      entry(`c${time}`, {
+        type: "thinking_level_change",
+        thinkingLevel: "high",
+        timestamp: new Date(T + time).toISOString(),
+        ...value,
+      });
+    const user = (id: string, time: number) =>
+      message(id, { role: "user", content: id, timestamp: T + time });
+    const words = [{ type: "text", text: "Long." }];
+    const reply = { role: "assistant", content: words, timestamp: T + 10 } as AssistantMessage;
+    const keys = (entries: SessionEntry[], more: object = {}) =>
+      buildRows({ ...idle, entries, ...more }).map(({ key }) => key);
+    const first = user("u1", 0);
+    const [said, answer] = [`m:user:${T}`, `m:assistant:${T + 10}`];
+
+    // Chosen as the reply was written: the file has the choice first.
+    const written = [first, at(20), message("a1", reply as never)];
+    expect(keys([first, at(20)], { stream: reply, working: true })).toEqual([said, answer, "c20"]);
+    expect(keys(written)).toEqual([said, answer, "c20"]);
+    expect(keys([...written, user("u2", 30)])).toEqual([said, answer, "c20", `m:user:${T + 30}`]);
+    // Chosen before the reply began.
+    expect(keys([first, at(5), message("a1", reply as never)])).toEqual([said, "c5", answer]);
+    // One said at 15 that waited for the reply's end came in after it.
+    expect(keys([...written, user("u2", 15)])).toEqual([said, answer, "c20", `m:user:${T + 15}`]);
+    // omp picked the level for the message itself.
+    expect(keys([first, at(40, { configured: "auto" }), user("u2", 35)])).toEqual([
+      said,
+      `m:user:${T + 35}`,
+      "c40",
+    ]);
   });
 
   test("a message omp shows (a background job's notice) gets its row from the live stream; one it hides does not", () => {

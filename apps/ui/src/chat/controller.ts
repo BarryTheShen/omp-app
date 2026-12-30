@@ -2498,9 +2498,14 @@ export class ChatController {
     if (payload.event.type === "leaf_changed")
       this.#followLeaf(payload.event.leafId, payload.event.atEnd);
     if (payload.event.type === "model_changed") {
-      this.#refreshState().catch(() => undefined);
+      this.#refreshState()
+        .then(() => this.#showChoice(true))
+        .catch(() => undefined);
       this.#refreshRole().catch(() => undefined);
     }
+    if (payload.event.type === "thinking_level_changed")
+      this.#showChoice(payload.event.configured !== "auto");
+    if (payload.event.type === "config_update") this.#showChoice(false);
     // omp cleared finished todos on its own; the list it kept comes with the state.
     if (payload.event.type === "todo_auto_clear") this.#refreshState().catch(() => undefined);
     // Plan mode can change outside this pane (another tab, omp's own commands): read it again when omp settles.
@@ -2515,6 +2520,18 @@ export class ChatController {
         ...(planFilePath === undefined ? {} : { planFilePath }),
       });
     }
+  }
+
+  /**
+   * Shows the line that says which model or thinking level the chat goes on with, where it stands from now on: read at
+   * the turn's end only, it came in above the message sent since, and pushed that and its reply down. omp has written it
+   * by the time it tells of a level, and answers for its state after the model is set. `isWritten`: there is one for
+   * certain, which after an Edit is the branch's end now.
+   */
+  #showChoice(isWritten: boolean): void {
+    if (!this.store.hasMessages) return;
+    if (isWritten) this.#leaf = undefined;
+    this.#refreshWindow("chosen");
   }
 
   /**

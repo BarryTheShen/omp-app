@@ -719,6 +719,36 @@ describe("NativeChat", () => {
     await chat.dispose();
   });
 
+  test("another model or thinking level is read from the chat's file as it is chosen", async () => {
+    const entry = (id: string, value: object) => ({
+      id,
+      parentId: null,
+      timestamp: new Date(1_000).toISOString(),
+      ...value,
+    });
+    const said = { role: "user", content: "hello", timestamp: 1_000 };
+    const windowEntries: unknown[] = [entry("e1", { type: "message", message: said })];
+    const link = fakeLink({ opens: [opened("t-1")], windowEntries: windowEntries as never });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    for (const [at, event] of [
+      { type: "thinking_level_changed", thinkingLevel: "low" },
+      { type: "model_changed" },
+      { type: "config_update" },
+    ].entries()) {
+      const id = `c${at}`;
+      windowEntries.push(entry(id, { type: "thinking_level_change", thinkingLevel: "low" }));
+      link.event(event);
+      await settle();
+      expect(chat.store.getSnapshot().entries.at(-1)?.id).toBe(id);
+    }
+    await chat.dispose();
+  });
+
   test("a spare that takes the link's place without a drop has the chat held again", async () => {
     const link = fakeLink({ opens: [opened("t1")] });
     const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });

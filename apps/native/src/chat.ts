@@ -1961,6 +1961,16 @@ export class NativeChat {
     };
   }
 
+  /**
+   * Shows the line that says which model or thinking level the chat goes on with where it stands from now on, as the web
+   * app does (`ChatController.#showChoice`).
+   */
+  #showChoice(isWritten: boolean): void {
+    if (!this.store.hasMessages) return;
+    if (isWritten) this.#leaf = undefined;
+    this.#refreshWindow("chosen");
+  }
+
   #refreshWindow(cause: string): void {
     this.#readWindow(cause).catch(() => undefined);
   }
@@ -2006,7 +2016,13 @@ export class NativeChat {
     // Nor does an event bring the summary that `/compact` makes between two turns; one within a turn comes with its end.
     if (payload.event.type === "auto_compaction_end" && !this.store.getSnapshot().working)
       this.#refreshWindow("compacted");
-    if (payload.event.type === "model_changed") this.#readState().catch(() => undefined);
+    if (payload.event.type === "model_changed")
+      this.#readState()
+        .then(() => this.#showChoice(true))
+        .catch(() => undefined);
+    if (payload.event.type === "thinking_level_changed")
+      this.#showChoice(payload.event.configured !== "auto");
+    if (payload.event.type === "config_update") this.#showChoice(false);
     // An Edit in any window moved where omp continues.
     if (payload.event.type === "leaf_changed")
       this.#followLeaf(payload.event.leafId, payload.event.atEnd);

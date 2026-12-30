@@ -46,6 +46,28 @@ describe("ChatStore", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  test("what is chosen after a message was sent stands below it from the start, one chosen before above it", () => {
+    const store = new ChatStore();
+    const choice = (id: string, time: number): SessionEntry =>
+      ({
+        type: "thinking_level_change",
+        id,
+        parentId: null,
+        timestamp: new Date(time).toISOString(),
+        thinkingLevel: "high",
+      }) as unknown as SessionEntry;
+    const said = fileEntry("u1", { role: "user", content: "hi", timestamp: T });
+    const ids = (): string[] => store.getSnapshot().entries.map(({ id }) => id.split("-")[0] ?? id);
+    store.setWindow([said, choice("c1", T + 1)], false);
+    store.sendStarted("go on", []);
+    // This device's clock may be ahead: the time of the message shown since Send says nothing.
+    store.extendWindow("c1", [choice("c2", T + 9)]);
+    expect(ids()).toEqual(["u1", "c1", "live", "c2"]);
+    store.extendWindow("c2", []);
+    expect(ids()).toEqual(["u1", "c1", "live", "c2"]);
+    store.dispose();
+  });
+
   test.each([
     // omp's file has a notice's own time; what the app left in a chat has an id, whatever time the file says.
     ["with its time", { source: "job" }, T + 5],

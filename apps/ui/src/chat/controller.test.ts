@@ -49,6 +49,8 @@ function setUp(
   const outages = new Set<() => void>();
   /** The chats the server no longer has. */
   const gone = new Set<ThreadId>();
+  /** What the page does with an event of the chat's. */
+  let tell: (payload: object, seq: number) => void = () => undefined;
   const isThere = (threadId: ThreadId | undefined): void => {
     if (threadId !== undefined && gone.has(threadId))
       throw new AppFailure({ code: "not_found", message: "No open thread", retryable: false });
@@ -152,13 +154,16 @@ function setUp(
     hasCapability: (key: string) => key === "host.window-since" || can.includes(key),
     port: (port: unknown) =>
       port === ChatSessionPort ? chat : port === SessionFileStore ? file : empty,
-    subscribe: async () => ({
-      stream: STREAM,
-      lastSeq: 0,
-      historyLost: false,
-      onEvent: () => () => undefined,
-      unsubscribe: async () => undefined,
-    }),
+    subscribe: async (port: unknown, _: string, by?: { onEvent?: typeof tell }) => {
+      if (port === ChatSessionPort && by?.onEvent !== undefined) tell = by.onEvent;
+      return {
+        stream: STREAM,
+        lastSeq: 0,
+        historyLost: false,
+        onEvent: () => () => undefined,
+        unsubscribe: async () => undefined,
+      };
+    },
     onConnectionState: (listener: (event: { state: string }) => void) => {
       states.add(listener);
       return () => states.delete(listener);
@@ -193,6 +198,8 @@ function setUp(
       chat.opens = next;
     },
     count: (method: string) => asked.filter((each) => each === method).length,
+    /** The chat's program tells something. */
+    tells: (event: object) => tell({ kind: "event", event }, 1),
     shown: () => controller.store.getSnapshot().requests.map(({ id }) => id),
     eventsLost: () => {
       for (const listener of resyncs) listener({ stream: STREAM, reason: "gap" } as never);
@@ -288,6 +295,31 @@ describe("ChatController", () => {
     // The names the server still knows come with the newest alone, and stay.
     expect(known()).toEqual([360, 360, "Work 0"]);
     expect(count("all helpers")).toBe(1);
+    await controller.dispose();
+  });
+
+  test("another model or thinking level is read from the chat's file as it is chosen", async () => {
+    const { controller, file, count, entries, tells } = setUp(undefined, "/s/a.jsonl");
+    await controller.open();
+    await settle();
+    // Nothing was said yet: the chat begins with what is chosen, which no line says.
+    tells({ type: "thinking_level_changed", thinkingLevel: "high" });
+    await settle();
+    const before = count("window");
+    file.written = 2;
+    tells({ type: "agent_end", messages: [] });
+    await settle();
+    expect([count("window"), entries()]).toEqual([before + 1, [1, 2]]);
+    for (const [at, event] of [
+      { type: "thinking_level_changed", thinkingLevel: "low" },
+      { type: "model_changed" },
+      { type: "config_update" },
+    ].entries()) {
+      file.written = 3 + at;
+      tells(event);
+      await settle();
+      expect(entries().at(-1)).toBe(3 + at);
+    }
     await controller.dispose();
   });
 
