@@ -5,12 +5,14 @@ import {
   FolderPath,
   splitAppNotice,
   ThreadId,
+  type WorkThreadAnswer,
   WorkThreadId,
   type WorkThreadQuote,
 } from "@omp-app/contracts";
 import type { Quotes } from "../authority/quotes";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { answerThreadCall } from "./agent";
+import { ThreadPlans } from "./plans";
 import { SharedThreads } from "./shared";
 import { WorkThreadStore } from "./store";
 
@@ -45,6 +47,7 @@ async function setup(taker: ThreadId | null = APP.threadId) {
     },
   });
   const shared = await SharedThreads.open(store);
+  const plans = await ThreadPlans.open(store);
   const told: Record<string, string[]> = {};
   const tell = async (threadId: ThreadId, text: string): Promise<void> => {
     told[threadId] = [...(told[threadId] ?? []), splitAppNotice(text)?.text ?? text];
@@ -85,6 +88,7 @@ async function setup(taker: ThreadId | null = APP.threadId) {
           known: async (threadId) => ALL.some((one) => one.threadId === threadId),
         },
         shared,
+        plans,
         quotes,
         takesRequests: () => taker,
         ...(own === undefined ? {} : { own }),
@@ -94,7 +98,15 @@ async function setup(taker: ThreadId | null = APP.threadId) {
   };
   /** What a chat was told since the last look. */
   const heard = (one: typeof APP): string => (told[one.threadId]?.splice(0) ?? []).join("\n---\n");
-  return { store, shared, agent, heard };
+  /** The person said yes to the plan of the first request. */
+  const saidYes = async (): Promise<void> => {
+    const plan = { id: "plan", type: "decide", question: "Shall I build it?", plan: true };
+    await agent(APP, "thread_ask", { id: T1, questions: [plan] });
+    const ask = store.read(T1)?.entries.at(-1)?.id ?? "";
+    const answer: WorkThreadAnswer = { picked: ["Build it"], skipped: false };
+    await store.post(T1, { type: "answer", ask, questionId: "plan", answer }, { kind: "person" });
+  };
+  return { store, shared, agent, heard, saidYes };
 }
 
 const T1 = WorkThreadId.parse("thread1");
@@ -107,16 +119,18 @@ const WAKES = {
 };
 
 test("a request goes to the chat that takes them, which asks the person before it builds, and its end brings back what was wanted", async () => {
-  const { store, agent, heard } = await setup();
-  const answer = await agent(JOBS, "thread_open", WAKES);
-  expect(answer).toContain('for chat "The app" (chat-app), which builds the app and asks the user');
-  expect(answer).toContain("Once it is closed, finish what the user wanted.");
+  const { store, agent, heard, saidYes } = await setup();
+  const opened = await agent(JOBS, "thread_open", WAKES);
+  expect(opened).toContain('for chat "The app" (chat-app), which builds the app');
+  expect(opened).toContain("asks the user for their yes to its plan before it builds");
+  expect(opened).toContain("Once it is closed, finish what the user wanted.");
   expect(store.read(T1)?.summary.owner).toBe(APP.threadId);
   const asked = heard(APP);
   expect(asked).toContain('by chat "Applications" (chat-jobs) as a feature request');
   expect(asked).toContain("Can you wake up every day?");
-  expect(asked).toContain("build nothing before their yes");
+  expect(asked).toContain("Before their yes build nothing");
 
+  await saidYes();
   await agent(APP, "thread_update", { id: T1, text: "It is there: say “wake up at 9”." });
   await agent(APP, "thread_state", { id: T1, state: "closed" });
   const back = heard(JOBS);
@@ -130,7 +144,7 @@ test("a request goes to the chat that takes them, which asks the person before i
 });
 
 test("a chat that wants the same joins the open request, and is told of the end with its own words", async () => {
-  const { store, shared, agent, heard } = await setup();
+  const { store, shared, agent, heard, saidYes } = await setup();
   await agent(JOBS, "thread_open", WAKES);
   heard(APP);
   const joined = await agent(HOME, "thread_open", {
@@ -147,6 +161,7 @@ test("a chat that wants the same joins the open request, and is told of the end 
     expect(news).toContain("it asks for the same:");
     expect(news).toContain("Look at the disks each morning.");
   }
+  await saidYes();
   await agent(APP, "thread_state", { id: T1, state: "closed" });
   expect(heard(HOME)).toContain("Look at the disks each morning.");
   const first = heard(JOBS);

@@ -1,0 +1,427 @@
+/** A feature one chat asks another for is built only after the person's yes: how its plan stands, and what waits for it. */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  FolderPath,
+  splitAppNotice,
+  ThreadId,
+  type WorkThreadAnswer,
+  WorkThreadId,
+  type WorkThreadQuote,
+} from "@omp-app/contracts";
+import type { Quotes } from "../authority/quotes";
+import { removeTree } from "../modules/A1/fs/remove-tree";
+import { createWorkThreadsRuntime } from "../ports/A0/work-threads";
+import { answerThreadCall } from "./agent";
+import { ThreadPlans } from "./plans";
+import { SharedThreads } from "./shared";
+import { WorkThreadStore } from "./store";
+
+const DATA = join(import.meta.dir, "../../../../.data");
+const chat = (id: string, title: string) => ({
+  threadId: ThreadId.parse(id),
+  folder: FolderPath.parse("/work"),
+  title,
+});
+const APP = chat("chat-app", "The app");
+const JOBS = chat("chat-jobs", "Applications");
+const HOME = chat("chat-home", "Machines");
+const ALL = [APP, JOBS, HOME];
+const START = Date.UTC(2027, 0, 2, 9, 0);
+
+let root: string;
+const ending: (() => void)[] = [];
+beforeEach(async () => {
+  await Bun.write(join(DATA, ".keep"), "");
+  root = await mkdtemp(join(DATA, "threads-plans-"));
+});
+afterEach(async () => {
+  for (const end of ending.splice(0)) end();
+  await removeTree(root);
+});
+
+/** The server on `root`: the chats' tools, the person's side, and what each chat was told. `vouched`: over a device. */
+async function start({ at = START, vouched = true } = {}) {
+  let now = at;
+  const store = await WorkThreadStore.open(root, { now: () => now });
+  const shared = await SharedThreads.open(store);
+  const plans = await ThreadPlans.open(store, () => now);
+  const told: Record<string, string[]> = {};
+  const tell = async (threadId: ThreadId, text: string): Promise<void> => {
+    told[threadId] = [...(told[threadId] ?? []), splitAppNotice(text)?.text ?? text];
+  };
+  const said: { words: string; at: number }[] = [];
+  const quotes = {
+    find: async (places: readonly { words?: string }[], by: ThreadId) => ({
+      quotes: places.map(({ words = "" }): WorkThreadQuote => {
+        const found = said.find((each) => each.words.includes(words));
+        if (found === undefined) throw new Error("no word of the person's");
+        return { chat: by, title: null, ...found };
+      }),
+      places: [],
+    }),
+    keep: async () => undefined,
+    of: async () => ({}),
+  } as unknown as Pick<Quotes, "find" | "keep" | "of">;
+  const titleOf = async (id: ThreadId) =>
+    ALL.find(({ threadId }) => threadId === id)?.title ?? null;
+  const runtime = createWorkThreadsRuntime({
+    store,
+    shared,
+    plans,
+    quotes,
+    titleOf,
+    tell,
+    start: async () => null,
+    publish: () => undefined,
+    said: { posted: () => undefined, holds: async () => vouched },
+  });
+  ending.push(
+    runtime.stop,
+    () => shared.close(),
+    () => plans.close(),
+  );
+  const agent = async (from: typeof APP, tool: string, params: unknown): Promise<string> => {
+    now += 60_000;
+    const { content } = await answerThreadCall(
+      store,
+      from,
+      { tool, agent: "main", params },
+      {
+        relay: {
+          tell,
+          news: async (threadId, text) => tell(threadId, text).then(() => false),
+          titleOf,
+          known: async () => true,
+        },
+        shared,
+        plans,
+        quotes,
+        takesRequests: () => APP.threadId,
+      },
+    );
+    return content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+  };
+  const handlers = runtime.registration.handlers as Record<string, (args: unknown) => unknown>;
+  const person = async (method: string, args: unknown): Promise<unknown> => {
+    now += 60_000;
+    return handlers[method]?.(args);
+  };
+  /** A thread one chat opened for another; its id. */
+  const asked = async (kind = "feature", more: object = { request: true }) => {
+    await agent(JOBS, "thread_open", { title: "Wake up", kind, text: "Each day.", ...more });
+    return WorkThreadId.parse(store.list()[0]?.id);
+  };
+  const plan = (id: WorkThreadId, options?: unknown) =>
+    agent(APP, "thread_ask", { id, questions: [{ ...PLAN, ...(options ? { options } : {}) }] });
+  /** The person answers the newest plan. */
+  const answer = (id: WorkThreadId, given: Partial<WorkThreadAnswer>) => {
+    const ask = store.read(id)?.entries.findLast(({ type }) => type === "question")?.id;
+    return person("answer", {
+      id,
+      ask,
+      questionId: "plan",
+      answer: { picked: [], skipped: false, ...given },
+    });
+  };
+  const heard = (one: typeof APP): string => (told[one.threadId]?.splice(0) ?? []).join("\n---\n");
+  const { hook } = runtime;
+  const time = () => now;
+  return { store, plans, agent, person, asked, plan, answer, heard, hook, said, time };
+}
+type Server = Awaited<ReturnType<typeof start>>;
+
+const PLAN = { id: "plan", type: "decide", question: "Shall I build it?", plan: true };
+const TAKEN = [
+  ["thread_update", { text: "One done.", progress: { done: 1, total: 2 } }, "Posted"],
+  ["thread_link", { kind: "commit", sha: "6d3db1dc2" }, "Linked"],
+  ["thread_link", { kind: "release", version: "1.2" }, "Linked"],
+  [
+    "thread_split",
+    { pieces: ["One", "Two"].map((title) => ({ title, kind: "task", text: "x" })) },
+    "Split",
+  ],
+] as const;
+
+/** Steps, commits, releases and the close, of each chat and of a job: all refused, with nothing posted. */
+async function holds({ store, agent, hook }: Server, id: WorkThreadId, why: string) {
+  const before = store.read(id)?.entries.length;
+  for (const [tool, params] of TAKEN)
+    for (const from of [APP, JOBS])
+      expect(await agent(from, tool, { id, ...params })).toContain(why);
+  expect(await agent(APP, "thread_state", { id, state: "closed" })).toContain(why);
+  for (const word of [{ step: 1 }, { text: "Done.", close: true }])
+    expect(await hook({ id, ...word }).catch((error: Error) => error.message)).toContain(why);
+  expect(store.read(id)?.entries).toHaveLength(before ?? 0);
+}
+/** All of it goes through. */
+async function takes({ store, agent, hook }: Server, id: WorkThreadId) {
+  for (const [tool, params, said] of TAKEN)
+    expect(await agent(APP, tool, { id, ...params })).toContain(said);
+  expect((await hook({ id, step: 2 })).progress?.done).toBe(2);
+  expect(await agent(APP, "thread_state", { id, state: "closed" })).toContain("is closed now");
+  expect(store.read(id)?.summary.state).toBe("closed");
+}
+
+describe("a feature one chat asked another for", () => {
+  test("takes no steps, commits or close before there is a plan; words, questions, a time and pages it takes", async () => {
+    const server = await start();
+    const { plans, agent, asked, heard } = server;
+    const id = await asked();
+    expect(heard(APP)).toContain("a question to them (thread_ask with plan: true)");
+    expect(plans.all()).toEqual({});
+    await holds(server, id, "its plan comes first");
+    expect(await agent(APP, "thread_read", { id })).toContain("its plan comes first");
+
+    expect(await agent(APP, "thread_update", { id, text: "I look into it." })).toContain("Posted");
+    expect(await agent(APP, "thread_link", { id, kind: "url", url: "https://a.b" })).toContain(
+      "Linked",
+    );
+    const { plan: _none, ...ordinary } = PLAN;
+    expect(await agent(APP, "thread_ask", { id, questions: [ordinary] })).toContain("Asked");
+    await server.answer(id, { typed: "Yes" });
+    expect(plans.all()).toEqual({});
+    await holds(server, id, "its plan comes first");
+  });
+
+  test("the plan waits, and the person's yes lets it be built", async () => {
+    const server = await start();
+    const { plans, asked, plan, answer, heard, time } = server;
+    const id = await asked();
+    heard(APP);
+    expect(await plan(id)).toContain("build nothing of it before their yes");
+    expect(heard(JOBS)).toContain("asks the user for their yes to its plan");
+    expect(plans.all()).toEqual({ [id]: { stands: "waits", at: time() } });
+    await holds(server, id, "wait for their answer");
+
+    await answer(id, { picked: ["Build it"] });
+    expect(plans.all()).toEqual({ [id]: { stands: "yes", at: time() } });
+    expect(heard(APP)).toContain("The user said yes: build it.");
+    const news = heard(JOBS);
+    expect(news).toContain("Build it");
+    expect(news).not.toContain("The user said yes");
+    await takes(server, id);
+  });
+
+  test("changes ask for another plan, whose answer counts then", async () => {
+    const server = await start();
+    const { plans, asked, plan, answer, heard } = server;
+    const id = await asked();
+    await plan(id);
+    await answer(id, { picked: ["Change it"], note: "Smaller." });
+    expect(heard(APP)).toContain("The user wants changes first: post the changed plan");
+    expect(plans.all()[id]?.stands).toBe("changes");
+    await holds(server, id, "they asked for changes");
+    await plan(id);
+    expect(plans.all()[id]?.stands).toBe("waits");
+    await holds(server, id, "wait for their answer");
+    await answer(id, { picked: ["Build it"] });
+    await takes(server, id);
+  });
+
+  test.each(["its chat", "a job"])(
+    "a no takes no work, and %s closes it with why",
+    async (closes) => {
+      const { agent, asked, plan, answer, plans, heard, hook } = await start();
+      const id = await asked();
+      await plan(id);
+      await answer(id, { picked: ["Don't build it"] });
+      expect(plans.all()[id]?.stands).toBe("no");
+      expect(heard(APP)).toContain("do not build it, and close the thread with why");
+      for (const [tool, params] of TAKEN)
+        expect(await agent(APP, tool, { id, ...params })).toContain("The user said no to the plan");
+      heard(JOBS);
+      if (closes === "its chat") {
+        await agent(APP, "thread_update", { id, text: "Too dear." });
+        await agent(APP, "thread_state", { id, state: "closed" });
+      } else await hook({ id, text: "Too dear.", close: true });
+      const end = heard(JOBS);
+      expect(end).toContain("  Too dear.");
+      expect(end).toContain("You had asked for:\n\n  Each day.");
+    },
+  );
+
+  test("an answer in the person's own words is theirs to be read: it holds nothing back", async () => {
+    const server = await start();
+    const id = await server.asked();
+    await server.plan(id);
+    await server.answer(id, { typed: "Go on, but in blue." });
+    expect(server.plans.all()[id]?.stands).toBe("answered");
+    expect(server.heard(APP)).toContain("if they ask for something else than the plan, post it");
+    await takes(server, id);
+  });
+
+  test("a plan taken back or skipped is none: the one before it counts", async () => {
+    const server = await start();
+    const { plans, agent, asked, plan, answer } = server;
+    const id = await asked();
+    await plan(id);
+    await agent(APP, "thread_resolve", { id, text: "Something came up.", withdraw: true });
+    expect(plans.all()).toEqual({});
+    await holds(server, id, "its plan comes first");
+    await plan(id);
+    await answer(id, { skipped: true });
+    expect(plans.all()).toEqual({});
+    await plan(id);
+    await answer(id, { picked: ["Build it"] });
+    await plan(id);
+    await holds(server, id, "wait for their answer");
+    await agent(APP, "thread_resolve", { id, text: "Not needed.", withdraw: true });
+    expect(plans.all()[id]?.stands).toBe("yes");
+    await takes(server, id);
+  });
+
+  test("an answer changed before the chat has it counts as it is now", async () => {
+    const { store, plans, agent, asked, person } = await start();
+    const id = await asked();
+    const other = { id: "when", type: "tell", question: "When?" };
+    await agent(APP, "thread_ask", { id, questions: [PLAN, other] });
+    const ask = store.read(id)?.entries.at(-1)?.id;
+    const say = (picked: string) =>
+      person("answer", {
+        id,
+        ask,
+        questionId: "plan",
+        answer: { picked: [picked], skipped: false },
+      });
+    await say("Build it");
+    expect(plans.all()[id]?.stands).toBe("yes");
+    await say("Don't build it");
+    expect(plans.all()[id]?.stands).toBe("no");
+  });
+
+  test("the chat that asked may close it at any time", async () => {
+    const { agent, asked, plan } = await start();
+    const id = await asked();
+    await plan(id);
+    expect(await agent(JOBS, "thread_state", { id, state: "closed" })).toContain("is closed now");
+  });
+
+  test("a chat settles the plan only with the user's own words since it was posted", async () => {
+    const server = await start();
+    const { agent, asked, plan, said, time, plans } = server;
+    const id = await asked();
+    said.push({ words: "Can you wake up every day?", at: time() });
+    await plan(id);
+    const settle = (words?: string) =>
+      agent(APP, "thread_resolve", {
+        id,
+        text: "They said yes.",
+        ...(words === undefined ? {} : { quotes: [{ chat: "this", words }] }),
+      });
+    expect(await settle()).toContain("only the user says yes");
+    expect(await settle("Can you wake up")).toContain("only the user says yes");
+    await holds(server, id, "wait for their answer");
+    said.push({ words: "Yes, build the wake-up.", at: time() });
+    expect(await settle("build the wake-up")).toContain("Resolved");
+    expect(plans.all()[id]?.stands).toBe("answered");
+  });
+
+  test("what a program may have answered is not passed on as the user's yes", async () => {
+    const { asked, plan, answer, heard } = await start({ vouched: false });
+    const id = await asked();
+    await plan(id);
+    heard(APP);
+    await answer(id, { picked: ["Build it"] });
+    const news = heard(APP);
+    expect(news).toContain("a program may have written it");
+    expect(news).not.toContain("The user said yes");
+  });
+});
+
+test("only a feature asked of another chat waits, as its kind is now, and none from before the server had this", async () => {
+  const server = await start();
+  const { store, agent, asked, person, plans } = server;
+  for (const kind of ["bug", "task"])
+    await takes(server, await asked(kind, { chat: APP.threadId }));
+  // What a chat asks of the one that builds the app is a feature, whatever it is called.
+  const request = await asked("task");
+  expect(store.read(request)?.summary.kind).toBe("feature");
+  await agent(APP, "thread_open", { title: "Own", kind: "feature", text: "Mine." });
+  await takes(server, WorkThreadId.parse(store.list()[0]?.id));
+  const { id: theirs } = await store.open(
+    { title: "Theirs", kind: "feature", text: "", owner: APP.threadId },
+    { kind: "person" },
+  );
+  await takes(server, theirs);
+
+  const id = await asked("task", { chat: APP.threadId });
+  expect(
+    await agent(APP, "thread_update", { id, kind: "feature", progress: { done: 0, total: 1 } }),
+  ).toContain("its plan comes first");
+  expect(store.read(id)?.summary.kind).toBe("task");
+  let changes = 0;
+  plans.subscribe(() => {
+    changes += 1;
+  });
+  await server.plan(id);
+  expect(plans.all()).toEqual({});
+  await person("setKind", { id, kind: "feature" });
+  expect(plans.all()[id]?.stands).toBe("waits");
+  expect(changes).toBe(2);
+  await holds(server, id, "wait for their answer");
+  await person("setKind", { id, kind: "task" });
+  await takes(server, id);
+});
+
+test("the moment of the first start is kept, and what was a plan is one after the next", async () => {
+  const old = await WorkThreadStore.open(root, { now: () => START - 60_000 });
+  const { id: before } = await old.open(
+    { title: "Before", kind: "feature", text: "", owner: APP.threadId },
+    { kind: "chat", threadId: JOBS.threadId, title: null },
+  );
+  const first = await start();
+  const id = await first.asked();
+  await first.plan(id);
+  const next = await start({ at: START + 86_400_000 });
+  expect(next.plans.all()[id]?.stands).toBe("waits");
+  await holds(next, id, "wait for their answer");
+  await takes(next, before);
+  const kept = JSON.parse(await readFile(join(root, "threads", "plans.json"), "utf8"));
+  expect(kept).toEqual([
+    { since: START },
+    { thread: id, ask: expect.any(String), question: "plan" },
+  ]);
+});
+
+describe("the plan's question", () => {
+  const options = async (server: Server, id: WorkThreadId, given?: unknown) => {
+    await server.plan(id, given);
+    const asked = server.store.read(id)?.entries.at(-1);
+    return asked?.type === "question"
+      ? asked.questions[0]?.options.map(({ label }) => label)
+      : undefined;
+  };
+  test("has the three options, those the chat left out after its own, and any that begins with Build it says yes", async () => {
+    const server = await start();
+    const id = await server.asked();
+    expect(await options(server, id)).toEqual(["Build it", "Change it", "Don't build it"]);
+    const two = [{ label: "Build it" }, { label: "Build it, for tasks too" }];
+    expect(await options(server, id, [...two, { label: "Don’t build it" }])).toEqual([
+      "Build it",
+      "Build it, for tasks too",
+      "Don’t build it",
+      "Change it",
+    ]);
+    await server.answer(id, { picked: ["Build it, for tasks too"] });
+    expect(server.plans.all()[id]?.stands).toBe("yes");
+  });
+
+  test("is one choice that waits for its answer, with options it is clear about", async () => {
+    const { agent, asked } = await start();
+    const id = await asked();
+    const ask = (...questions: object[]) => agent(APP, "thread_ask", { id, questions });
+    expect(await ask({ ...PLAN, type: "tell" })).toContain('of type "decide"');
+    expect(await ask({ ...PLAN, multi: true })).toContain("takes one option");
+    expect(await ask(PLAN, { ...PLAN, id: "b" })).toContain("one question of an ask");
+    expect(await ask({ ...PLAN, options: [{ label: "Later" }] })).toContain('"Later" does not');
+    const after = {
+      after: "24h",
+      undo: "Say so.",
+      recommended: 0,
+      options: [{ label: "Build it" }],
+    };
+    expect(await ask({ ...PLAN, ...after })).toContain("nothing is built without the user's yes");
+  });
+});

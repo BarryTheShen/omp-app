@@ -195,6 +195,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
       "Asks the user questions in a thread without waiting: they answer when they have time, and the answers reach this chat together as one notice from the thread.",
       "Give options for multiple choice (the user can always write their own answer), or none for a written answer; put in context why you ask, what each choice changes and your pick.",
       'Say with each question\'s type what it needs of them: the app asks "decide" and "tell" one after another wherever they are, and keeps "do" in a list of its own for when they can do it. What you can do or look up yourself is no question.',
+      'A feature that another chat asked this one for is built only after the user\'s yes to its plan: post the plan as one question of type "decide" with plan: true, in context what they get, when they have it, what it does not do, and your pick. Until they said yes the thread takes no steps, commits or close; you are told what they said.',
       "Only the chat that owns the thread, or one that shares it, asks in it.",
     ].join(" "),
     parameters: {
@@ -228,6 +229,11 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
                   properties: { label: { type: "string" }, description: { type: "string" } },
                   required: ["label"],
                 },
+              },
+              plan: {
+                type: "boolean",
+                description:
+                  'This question is the plan of a feature another chat asked for. An option that lets you build begins with "Build it" (there may be several, with what sets each apart after it), the others with "Change it" or "Don\'t build it"; the app adds those of the three you leave out',
               },
               multi: { type: "boolean", description: "Several options may be picked" },
               recommended: {

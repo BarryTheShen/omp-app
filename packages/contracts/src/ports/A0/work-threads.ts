@@ -573,6 +573,24 @@ export const WorkThreadQuestionClocks = z.record(
 export type WorkThreadQuestionClocks = z.infer<typeof WorkThreadQuestionClocks>;
 
 /**
+ * How the plan stands in a feature that one chat asked another for, which is built only after the person's yes: it `waits`
+ * for it, they said `yes`, `answered` in words of their own, want `changes` first, or said `no`. `at`: when they answered,
+ * or when the plan was posted while it waits.
+ */
+export const WorkThreadPlan = z.object({
+  stands: z.enum(["waits", "yes", "answered", "changes", "no"]),
+  at: z.number(),
+});
+export type WorkThreadPlan = z.infer<typeof WorkThreadPlan>;
+/**
+ * The plans by thread, of those that have one: a section of the status hub's scope `threads`, as
+ * `WORK_THREAD_ETAS_SECTION`. One this app cannot read is left out.
+ */
+export const WORK_THREAD_PLANS_SECTION = "thread-plans";
+export const WorkThreadPlans = z.record(z.string(), WorkThreadPlan.nullable().catch(null));
+export type WorkThreadPlans = z.infer<typeof WorkThreadPlans>;
+
+/**
  * When the person will have each open thread's work, by thread id: a section of the status hub's scopes `threads` and
  * `app` (for the apps from before the other), as a field of its own on a thread would make every app from before refuse
  * it. `was`: the time first promised, once it moved.

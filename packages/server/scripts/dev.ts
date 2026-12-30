@@ -28,6 +28,7 @@ import {
   WATCH_COMMAND_PATH,
   WORK_THREAD_ETAS_SECTION,
   WORK_THREAD_HOOK_PATH,
+  WORK_THREAD_PLANS_SECTION,
   WORK_THREAD_QUESTION_CLOCKS_SECTION,
   WORK_THREAD_QUESTION_TYPES_SECTION,
   WORK_THREAD_SHARES_SECTION,
@@ -224,6 +225,7 @@ import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
 import { startLateThreads, ThreadEtas } from "../src/threads/etas";
 import { startIdleQuestionCloser } from "../src/threads/idle";
+import { ThreadPlans } from "../src/threads/plans";
 import { backMessage, PutAway } from "../src/threads/put-away";
 import { QuestionClocks } from "../src/threads/question-clocks";
 import { QuestionTypes } from "../src/threads/question-types";
@@ -746,6 +748,7 @@ export async function createCompositionServer(
   const putAway = await PutAway.open(workThreadStore);
   const questionTypes = await QuestionTypes.open(workThreadStore, putAway);
   const questionClocks = await QuestionClocks.open(workThreadStore, putAway);
+  const threadPlans = await ThreadPlans.open(workThreadStore);
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
     runningChatTitle(threadId, {
@@ -922,6 +925,7 @@ export async function createCompositionServer(
             shared: sharedThreads,
             types: questionTypes,
             clocks: questionClocks,
+            plans: threadPlans,
             quotes,
             takesRequests: () => persistentBook.takesRequests(),
             agents: {
@@ -1398,6 +1402,12 @@ export async function createCompositionServer(
         watch: (_threadId, changed) => questionClocks.subscribe(changed),
       },
       {
+        name: WORK_THREAD_PLANS_SECTION,
+        scope: "threads",
+        read: async () => threadPlans.all(),
+        watch: (_threadId, changed) => threadPlans.subscribe(changed),
+      },
+      {
         // When the providers' sign-ins end, for the chats on them and Settings. omp's file is read again now and then:
         // a sign-in in one chat takes the warning out of all the others.
         name: SIGN_INS_SECTION,
@@ -1504,6 +1514,7 @@ export async function createCompositionServer(
     away: putAway,
     types: questionTypes,
     clocks: questionClocks,
+    plans: threadPlans,
     shared: sharedThreads,
     quotes,
     said,
@@ -2034,6 +2045,7 @@ export async function createCompositionServer(
           sharedThreads.close();
           questionTypes.close();
           questionClocks.close();
+          threadPlans.close();
           putAway.close();
           signInReminders.stop();
           workThreads.stop();

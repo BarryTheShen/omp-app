@@ -27,6 +27,7 @@ import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/c
 import { z } from "zod";
 import { type Found, type Quotes, quoteLines, quotesAsked } from "../authority/quotes";
 import { etaWords, readEta, type ThreadEtas } from "./etas";
+import { planOptions, type ThreadPlans } from "./plans";
 import { type QuestionClocks, readAfter } from "./question-clocks";
 import type { QuestionTypes } from "./question-types";
 import { withFilePaths } from "./sent-files";
@@ -384,21 +385,23 @@ const UNDO_MAX = 300;
 
 /**
  * The questions a `thread_ask` call asks, as a thread keeps them, and what is kept beside them: what each needs of the
- * person (`type`, `QuestionTypes`; a chat of the version before does not say it), and which go ahead by themselves
- * (`after` and `undo`, `QuestionClocks`).
+ * person (`type`, `QuestionTypes`; a chat of the version before does not say it), which go ahead by themselves (`after`
+ * and `undo`, `QuestionClocks`), and which one is the plan (`plan`, `ThreadPlans`).
  */
 function askedIn(params: unknown): {
   readonly questions: unknown;
   readonly asked: ReadonlyMap<string, WorkThreadQuestionType>;
   readonly ahead: ReadonlyMap<string, GoesAhead>;
+  readonly plan: string | null;
 } {
   const { questions = [] } = params as { questions?: unknown };
   const asked = new Map<string, WorkThreadQuestionType>();
   const ahead = new Map<string, GoesAhead>();
-  if (!Array.isArray(questions)) return { questions, asked, ahead };
+  let planned: string | null = null;
+  if (!Array.isArray(questions)) return { questions, asked, ahead, plan: planned };
   const kept = questions.map((question: unknown) => {
     if (typeof question !== "object" || question === null) return question;
-    const { type, after, undo, ...own } = question as Record<string, unknown>;
+    const { type, after, undo, plan, ...own } = question as Record<string, unknown>;
     const id = typeof own.id === "string" ? own.id.trim() : "";
     if (type !== undefined) {
       const read = WorkThreadQuestionType.safeParse(type);
@@ -420,9 +423,22 @@ function askedIn(params: unknown): {
       readAfter(after, Date.now());
       ahead.set(id, { after, undo: undo.trim() });
     }
+    if (plan === true) {
+      if (type !== "decide" || own.multi === true || planned !== null)
+        throw new WorkThreadRefused(
+          'plan: one question of an ask is the plan, of type "decide", and takes one option',
+        );
+      if (after !== undefined)
+        throw new WorkThreadRefused(
+          "plan: nothing is built without the user's yes, so it does not go ahead by itself: leave after and undo out",
+        );
+      planned = id;
+      if (own.options === undefined || Array.isArray(own.options))
+        own.options = planOptions(own.options ?? []);
+    }
     return { options: [], multi: false, ...own };
   });
-  return { questions: kept, asked, ahead };
+  return { questions: kept, asked, ahead, plan: planned };
 }
 
 /** The link a `thread_link` call names, checked by the contract. */
@@ -466,6 +482,7 @@ export interface ThreadCallContext {
   readonly shared?: SharedThreads;
   readonly types?: QuestionTypes;
   readonly clocks?: QuestionClocks;
+  readonly plans?: ThreadPlans;
   readonly agents?: ThreadAgents;
   /**
    * Set for an agent's chat: the threads that are its agent's. It finds no other, and gives no other chat work: that one
@@ -484,6 +501,40 @@ export interface ThreadCallContext {
 
 /** How much of what a chat asked for it is told again as its thread closes, when it gave no words of the user's. */
 const ASKED_FOR = 600;
+
+/**
+ * What each other chat asked for in a thread, for its close: hours may have gone by, and a chat that was summarised
+ * meanwhile no longer knows what of the user's waits for it. The chat that leads the thread asked for nothing.
+ */
+export async function askedFor(
+  store: WorkThreadStore,
+  quotes: Pick<Quotes, "of"> | undefined,
+  id: WorkThreadId,
+): Promise<(to: ThreadId) => string> {
+  const theirs = (await quotes?.of(id)) ?? {};
+  const { entries = [], summary } = store.read(id) ?? {};
+  return (to) => {
+    if (summary === undefined || to === summary.owner) return "";
+    const wrote = entries.flatMap((entry) =>
+      (entry.type === "created" || entry.type === "update") &&
+      entry.by.kind === "chat" &&
+      entry.by.threadId === to
+        ? [{ text: entry.text, quotes: theirs[entry.id] ?? [] }]
+        : [],
+    );
+    const asked = wrote.find((each) => each.quotes.length > 0);
+    const first = wrote[0];
+    const words =
+      asked !== undefined
+        ? `You asked for it as the user had said:\n\n${quoteLines(asked.quotes).join("\n")}`
+        : first !== undefined && to === askerOf(entries[0])
+          ? `You had asked for:\n\n${setIn(first.text.length <= ASKED_FOR ? first.text : `${first.text.slice(0, ASKED_FOR)}…`)}`
+          : null;
+    return words === null
+      ? ""
+      : `\n\n${words}\n\nIf the user still waits for something from you that needed this, finish it now, or tell them why it cannot be.`;
+  };
+}
 
 /** What an agent's chat may not say to other chats. */
 const OWN_CHAT_ONLY =
@@ -508,6 +559,7 @@ export async function answerThreadCall(
     shared,
     types,
     clocks,
+    plans,
     agents,
     own,
     pictureFor,
@@ -530,6 +582,11 @@ export async function answerThreadCall(
     if (summary === undefined || own?.(summary) === false)
       throw new WorkThreadRefused(`There is no thread ${id}; thread_read lists them.`);
     return summary;
+  };
+  /** Refuses, before anything is posted, what a thread takes only after the user's yes to its plan (`ThreadPlans`). */
+  const notHeld = (summary: WorkThreadSummary, closing?: { readonly by: ThreadId }): void => {
+    const why = plans?.heldBack(summary, closing) ?? null;
+    if (why !== null) throw new WorkThreadRefused(why);
   };
   /** One of the things this call does (its entry's type, which of several): the same name when it is asked again. */
   const part = (name: string): string | undefined =>
@@ -669,35 +726,6 @@ export async function answerThreadCall(
       ? `Thread ${id} is shared with ${namedChat(other, title)}, which was told: each of you hears what the other and the user write in it.`
       : `Thread ${id} is shared with ${namedChat(other, title)}, but it could not be told: ${reached}`;
   };
-  /**
-   * What each other chat asked for in a thread, for its close: hours may have gone by, and a chat that was summarised
-   * meanwhile no longer knows what of the user's waits for it. The chat that leads the thread asked for nothing.
-   */
-  const askedFor = async (id: WorkThreadId): Promise<(to: ThreadId) => string> => {
-    const theirs = (await quotes?.of(id)) ?? {};
-    const { entries = [], summary } = store.read(id) ?? {};
-    return (to) => {
-      if (summary === undefined || to === summary.owner) return "";
-      const wrote = entries.flatMap((entry) =>
-        (entry.type === "created" || entry.type === "update") &&
-        entry.by.kind === "chat" &&
-        entry.by.threadId === to
-          ? [{ text: entry.text, quotes: theirs[entry.id] ?? [] }]
-          : [],
-      );
-      const asked = wrote.find((each) => each.quotes.length > 0);
-      const first = wrote[0];
-      const words =
-        asked !== undefined
-          ? `You asked for it as the user had said:\n\n${quoteLines(asked.quotes).join("\n")}`
-          : first !== undefined && to === askerOf(entries[0])
-            ? `You had asked for:\n\n${setIn(first.text.length <= ASKED_FOR ? first.text : `${first.text.slice(0, ASKED_FOR)}…`)}`
-            : null;
-      return words === null
-        ? ""
-        : `\n\n${words}\n\nIf the user still waits for something from you that needed this, finish it now, or tell them why it cannot be.`;
-    };
-  };
   /** Joins an open request for the same: this chat's words go in it, and it is told when it is there. */
   const joinRequest = async (
     id: WorkThreadId,
@@ -771,8 +799,10 @@ export async function answerThreadCall(
           agent,
           request = false,
           same,
-          ...opening
+          ...given
         } = parsed.data;
+        // What the app lacks is a feature, whatever the chat called it: it waits for the user's yes as one.
+        const opening = request ? { ...given, kind: "feature" as const } : given;
         if (own !== undefined) {
           if (agent !== undefined || named !== undefined || sharing !== undefined || request)
             return refused(OWN_CHAT_ONLY);
@@ -873,6 +903,7 @@ export async function answerThreadCall(
               .join(" "),
             summary.id,
           );
+        const held = plans?.needsYes(summary) === true;
         const notice = withAppNotice(
           CHAT_THREAD_NOTICE_SOURCE,
           [
@@ -880,8 +911,8 @@ export async function answerThreadCall(
             "",
             setIn(opening.text) + under(theirs),
             "",
-            request
-              ? `It is this chat's thread. Look into it, then post your plan in it as a question for the user (thread_ask, "decide": what they get, when they have it, what you recommend), and build nothing before their yes. Post updates in it (thread_update); once they have it, post how it is used, then close it (thread_state): that wakes ${self}, which waits for it. It stands in that chat's Workbench too, which hears of each update and question.`
+            held
+              ? `It is this chat's thread, and a feature waits for the user's yes: look into it, then post your plan in it as a question to them (thread_ask with plan: true). Before their yes build nothing: the thread takes no steps, commits or close. Post updates in it (thread_update); once they have it, post how it is used, then close it (thread_state): that wakes ${self}, which waits for it. It stands in that chat's Workbench too, which hears of each update and question.`
               : `It is this chat's thread: do the work, post updates and the result in it (thread_update), ask the user there if you need them (thread_ask), and close it when done (thread_state). It stands in the Workbench of ${self} too, which hears of each update, question and close.`,
           ].join("\n"),
         );
@@ -896,7 +927,7 @@ export async function answerThreadCall(
         const otherName = namedChat(other, await relay.titleOf(other));
         return said(
           reached === null
-            ? `Opened thread ${summary.id} ${titled(summary.title)} for ${otherName}${request ? ", which builds the app and asks the user before it builds this" : ""}; it was told. It stands in the Workbench of both chats; its updates, questions and close reach this chat as notices; post in the thread (thread_update) to add to it.${request ? " Once it is closed, finish what the user wanted." : ""}`
+            ? `Opened thread ${summary.id} ${titled(summary.title)} for ${otherName}${request ? ", which builds the app" : ""}; it was told${held ? ", and asks the user for their yes to its plan before it builds" : ""}. It stands in the Workbench of both chats; its updates, questions and close reach this chat as notices; post in the thread (thread_update) to add to it.${request ? " Once it is closed, finish what the user wanted." : ""}`
             : `Opened thread ${summary.id} ${titled(summary.title)} for ${otherName}, but it could not be told: ${reached}`,
         );
       }
@@ -967,6 +998,7 @@ export async function answerThreadCall(
         return said(
           [
             rowOf(read.summary, chat.threadId, shared?.with(read.summary.id)).slice(2),
+            ...[plans?.heldBack(read.summary) ?? []].flat(),
             ...read.summary.links.map((link) => `link: ${JSON.stringify(link)}`),
             "Each entry begins at the margin with its id, time and author; the words set in under it are that author's.",
             "",
@@ -999,13 +1031,15 @@ export async function answerThreadCall(
         const parsed = UpdateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
         const { id, kind, tags, title, eta, share_with: sharing, unshare: leaving } = parsed.data;
-        const { text } = params as { text?: unknown };
+        const { text, progress: wanted } = params as { text?: unknown; progress?: unknown };
+        const now = thread(id);
+        if (wanted !== undefined) notHeld({ ...now, kind: kind ?? now.kind });
         const at = etaIn(eta);
         const theirs = await quoted();
         if (theirs !== null && text === undefined)
           return refused("quotes: they stand under what you write: give `text` too");
         // A thread the person opened has no kind yet (`new`): the chat gives it one, alone or with an update.
-        if (kind !== undefined && kind !== thread(id).kind) await post(id, { type: "kind", kind });
+        if (kind !== undefined && kind !== now.kind) await post(id, { type: "kind", kind });
         const next = tags === undefined ? undefined : [...new Set(tags)];
         if (next !== undefined && JSON.stringify(next) !== JSON.stringify(thread(id).tags ?? []))
           await post(id, { type: "tags", tags: next });
@@ -1019,7 +1053,7 @@ export async function answerThreadCall(
             await relayPost(id, "title", "it gave the thread that name.");
         }
         const sharedWith = sharing === undefined ? null : await shareWith(id, sharing);
-        const { progress, whose } = stepsIn(id, (params as { progress?: unknown }).progress);
+        const { progress, whose } = stepsIn(id, wanted);
         const lines = [
           kind === undefined ? null : `Thread ${id} is a ${kind} now.`,
           title === undefined
@@ -1067,12 +1101,13 @@ export async function answerThreadCall(
             `Thread ${summary.id} is ${ownerIn(summary, chat.threadId)}'s: only the chat that owns a thread, or shares it, asks in it, so the answers come back to it.`,
           );
         }
-        const { questions, asked, ahead } = askedIn(params);
+        const { questions, asked, ahead, plan } = askedIn(params);
         if (ahead.size > 0 && clocks === undefined)
           throw new WorkThreadRefused("after: this server keeps no times for questions");
         const theirs = await quoted();
         const entry = await post(summary.id, { type: "question", questions }, "", theirs);
         await types?.said(summary.id, entry.id, asked);
+        if (plan !== null) await plans?.said(summary.id, entry.id, plan);
         const goes = (entry.type === "question" ? entry.questions : []).flatMap(
           ({ id, options, recommended }) => {
             const { after, undo } = ahead.get(id) ?? {};
@@ -1086,11 +1121,14 @@ export async function answerThreadCall(
         await relayPost(
           summary.id,
           "question",
-          `it asks the user (ask ${entry.id}); the thread waits on their answer.${under(theirs)}`,
+          `${plan === null ? `it asks the user (ask ${entry.id}); the thread waits on their answer.` : `it asks the user for their yes to its plan (ask ${entry.id}); nothing is built before that.`}${under(theirs)}`,
         );
         return withNeeds(
           [
             `Asked in thread ${summary.id} (ask ${entry.id}). The user answers when they have time; the answers reach this chat as one notice from the thread. Keep working on what does not depend on them, and do not ask again.`,
+            ...(plan === null
+              ? []
+              : ["It is your plan: build nothing of it before their yes, which reaches you so."]),
             ...goes.map(
               ({ question, at, pick }) =>
                 `${question} goes ahead with "${pick}" ${etaWords(at, Date.now())}, unless the user answers it, puts it away or has it wait for them. You are told then: do nothing of it before.`,
@@ -1102,7 +1140,10 @@ export async function answerThreadCall(
       case "thread_state": {
         const parsed = StateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        const was = thread(parsed.data.id).state;
+        const before = thread(parsed.data.id);
+        const was = before.state;
+        if (parsed.data.state === "closed" && was !== "closed")
+          notHeld(before, { by: chat.threadId });
         const set = part("state");
         const again = set !== undefined && store.taken(set) !== null;
         await post(parsed.data.id, { type: "state", state: parsed.data.state });
@@ -1113,7 +1154,9 @@ export async function answerThreadCall(
             parsed.data.state === "closed"
               ? "it closed the thread (thread_read with its id has the whole timeline)."
               : "it opened the thread again.",
-            parsed.data.state === "closed" ? await askedFor(parsed.data.id) : undefined,
+            parsed.data.state === "closed"
+              ? await askedFor(store, quotes, parsed.data.id)
+              : undefined,
           );
         return said(`Thread ${parsed.data.id} is ${parsed.data.state} now.`);
       }
@@ -1137,6 +1180,18 @@ export async function answerThreadCall(
               )
             : [parsed.data.ask];
         const theirs = await quoted();
+        if (withdraw !== true)
+          for (const askId of askIds) {
+            const ask = store.askOf(id, askId);
+            const plan = ask?.questions.find((question) => plans?.isPlan(id, askId, question.id));
+            if (plan === undefined || ask?.answers.has(plan.id) === true) continue;
+            const asked = store.read(id)?.entries.find((entry) => entry.id === askId)?.at ?? 0;
+            // The yes is the user's own to give: what they said before the plan stood there is none.
+            if (theirs?.quotes.some((quote) => (quote.at ?? 0) >= asked) !== true)
+              return refused(
+                `${goingOn(plan.id)} of ask ${askId} is the plan, which only the user says yes to: name with \`quotes\` where they answered it since you posted it, or let them answer in the thread.`,
+              );
+          }
         const resolved: string[] = [];
         const given: string[] = [];
         for (const askId of askIds) {
@@ -1219,6 +1274,7 @@ export async function answerThreadCall(
           link.data.kind === "thread"
             ? { ...link.data, title: link.data.title ?? thread(link.data.id).title }
             : link.data;
+        if (value.kind === "commit" || value.kind === "release") notHeld(thread(parsed.data.id));
         await post(parsed.data.id, { type: "link", link: value });
         return withNeeds(`Linked to thread ${parsed.data.id}.`, parsed.data.id);
       }
@@ -1226,6 +1282,8 @@ export async function answerThreadCall(
         const parsed = SplitParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
         const from = thread(parsed.data.id);
+        // Its pieces are this chat's own threads, which wait for nobody.
+        notHeld(from);
         // One level: a sub-thread's pieces go under its own parent.
         const parent = from.parent ?? from.id;
         const opened: WorkThreadSummary[] = [];

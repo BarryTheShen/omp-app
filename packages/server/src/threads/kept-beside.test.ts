@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ThreadId, type WorkThreadAuthor } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { ThreadEtas } from "./etas";
+import { ThreadPlans } from "./plans";
 import { PutAway } from "./put-away";
 import { QuestionClocks } from "./question-clocks";
 import { QuestionTypes } from "./question-types";
@@ -49,8 +50,9 @@ async function setUp() {
     const away = await PutAway.open(threads, now);
     const types = await QuestionTypes.open(threads);
     const clocks = await QuestionClocks.open(threads, undefined, now);
-    closing.push(etas, shared, away, types, clocks);
-    return { threads, etas, shared, away, types, clocks };
+    const plans = await ThreadPlans.open(threads, now);
+    closing.push(etas, shared, away, types, clocks, plans);
+    return { threads, etas, shared, away, types, clocks, plans };
   };
   return { folder: store.folder, id, ask: entry.id, start };
 }
@@ -83,11 +85,15 @@ test("an entry this version does not know leaves the others be, and is still in 
       { ...one, ...clock, asked: 2 },
       { ...two, ...clock, at: "noon" },
     ],
+    "plans.json": [
+      { ...one, by: "rule" },
+      { thread: id, ask: 2 },
+    ],
   };
   for (const [name, saved] of Object.entries(files))
     await writeFile(join(folder, name), JSON.stringify(saved));
 
-  const { threads, etas, shared, away, types, clocks } = await start();
+  const { threads, etas, shared, away, types, clocks, plans } = await start();
   expect(etas.get(id)).toBe(LATER);
   expect(shared.with(id)).toEqual([OTHER]);
   expect(threads.read(id)?.summary).toMatchObject({ seenAt: NOW, pinnedAt: NOW });
@@ -95,6 +101,7 @@ test("an entry this version does not know leaves the others be, and is still in 
   expect(types.waiting(id).map(({ type }) => type)).toEqual(["tell", "decide"]);
   expect(clocks.of(id, ask, "one")).toMatchObject(clock);
   expect(clocks.of(id, ask, "two")).toBeUndefined();
+  expect(plans.isPlan(id, ask, "one")).toBe(true);
 
   // Each file is written again.
   const { id: next } = await threads.open(
@@ -109,6 +116,7 @@ test("an entry this version does not know leaves the others be, and is still in 
   await away.set(next, "e9", "three", LATER);
   await types.set(next, "e9", "three", "do");
   await clocks.set([{ ...three, ...clock }]);
+  await plans.said(next, "e9", "three");
   const kept = async (name: string) => JSON.parse(await readFile(join(folder, name), "utf8"));
   for (const name of ["etas.json", "shared.json", "seen.json", "pins.json"] as const) {
     const saved = await kept(name);
@@ -121,12 +129,16 @@ test("an entry this version does not know leaves the others be, and is still in 
     expect(saved).toHaveLength(3);
     expect(saved).toEqual(expect.arrayContaining(left.slice()));
   }
+  // Beside those three: since when threads wait for a yes.
+  const saved = await kept("plans.json");
+  expect(saved).toHaveLength(4);
+  expect(saved).toEqual(expect.arrayContaining([{ since: NOW }, three, ...files["plans.json"]]));
   expect((await readdir(folder)).filter((name) => name.includes("unreadable"))).toEqual([]);
 });
 
 test("a file cut short is put aside once, and the next change starts a new one", async () => {
   const { folder, id, ask, start } = await setUp();
-  const names = ["away.json", "etas.json", "pins.json", "question-clocks.json"];
+  const names = ["away.json", "etas.json", "pins.json", "plans.json", "question-clocks.json"];
   names.push("question-types.json", "seen.json", "shared.json");
   for (const name of names) await writeFile(join(folder, name), '{"a": [');
   await start();

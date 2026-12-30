@@ -32,8 +32,15 @@ import {
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { Quotes } from "../../authority/quotes";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
-import { namedChat, sharedRules, stillNeeds } from "../../threads/agent";
+import {
+  askedFor,
+  CHAT_THREAD_NOTICE_SOURCE,
+  namedChat,
+  sharedRules,
+  stillNeeds,
+} from "../../threads/agent";
 import { readEta, type ThreadEtas } from "../../threads/etas";
+import { nextAfter, type ThreadPlans } from "../../threads/plans";
 import type { PutAway } from "../../threads/put-away";
 import type { QuestionClock, QuestionClocks } from "../../threads/question-clocks";
 import type { QuestionTypes } from "../../threads/question-types";
@@ -41,7 +48,7 @@ import { withFilePaths } from "../../threads/sent-files";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
-import { goingOn, titled, unvouched } from "../../threads/words";
+import { goingOn, setIn, titled, unvouched } from "../../threads/words";
 import { REMEMBERED_SENDS } from "./taken-sends";
 import type { NoticeExtras } from "./tasks";
 
@@ -78,6 +85,8 @@ export interface WorkThreadsContext {
   readonly types?: QuestionTypes;
   /** The questions that go ahead by themselves. */
   readonly clocks?: QuestionClocks;
+  /** The features that wait for the person's yes, and which question is their plan. */
+  readonly plans?: ThreadPlans;
   /** Which chats share which threads. */
   readonly shared?: SharedThreads;
   /** Whether a thread is an agent's job whose chat has not started: it reads what is written there as it starts. */
@@ -640,11 +649,17 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         ) ?? [],
     );
     const theirs = await Promise.all(answered.map((entry) => isTheirs(summary.id, entry)));
+    const vouched = theirs.every(Boolean);
     const asker = chats.find((chat) => by?.kind === "chat" && by.threadId === chat) ?? chats[0];
+    const plan = ready.find(({ id }) => context.plans?.isPlan(summary.id, ask, id) === true);
+    const planned = plan === undefined ? undefined : state.answers.get(plan.id);
+    // What a program may have written is not passed on as the person's yes.
+    const next = planned === undefined || !vouched ? null : nextAfter(planned);
     for (const chat of chats) {
       const of = asker === undefined || chat === asker ? undefined : await chatNamed(asker);
-      const text = answersNotice(summary, ready, state.answers, of, theirs.every(Boolean));
-      if (text !== null) await tellOne(summary, chat, text);
+      const text = answersNotice(summary, ready, state.answers, of, vouched);
+      if (text === null) continue;
+      await tellOne(summary, chat, of !== undefined || next === null ? text : `${text}\n\n${next}`);
     }
     const sent = { type: "sent", ask, questionIds: ready.map((question) => question.id) } as const;
     return (await store.post(summary.id, sent, PERSON)).summary;
@@ -1217,6 +1232,22 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return null;
     },
   };
+  /** A job closed a thread: the chats that share it, the one that asked for the work among them, hear of it. */
+  const tellClosed = async (
+    summary: WorkThreadSummary,
+    text: string | undefined,
+  ): Promise<void> => {
+    const [, ...others] = chatsOf(summary);
+    if (others.length === 0) return;
+    const also = await askedFor(store, context.quotes, summary.id);
+    const what = `${named(summary)}: a job closed it as it ended (thread_read with its id has the whole timeline)${text === undefined ? "." : `, with these words:\n\n${setIn(text)}`}`;
+    for (const chat of others)
+      await context.tell(
+        chat,
+        withAppNotice(CHAT_THREAD_NOTICE_SOURCE, `${what}${also(chat)}`),
+        {},
+      );
+  };
   const hook = (args: unknown): Promise<WorkThreadSummary> =>
     forApps(async () => {
       const parsed = WorkThreadHook.safeParse(args);
@@ -1224,6 +1255,12 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         throw new WorkThreadRefused(parsed.error.issues[0]?.message ?? "bad hook");
       const { id, step, text, kind, title, eta, close } = parsed.data;
       let summary = found(id);
+      const kindNow = { ...summary, kind: kind ?? summary.kind };
+      const closes = close === true && summary.state !== "closed";
+      const held =
+        (step === undefined ? null : context.plans?.heldBack(kindNow)) ??
+        (closes ? context.plans?.heldBack(kindNow, { by: null }) : null);
+      if (held != null) throw new WorkThreadRefused(held);
       if (eta !== undefined) await context.etas?.set(summary.id, readEta(eta, now()));
       if (step !== undefined) {
         const progress = summary.progress;
@@ -1252,8 +1289,10 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       // A name the person gave stands, as it does against a chat's.
       if (title !== undefined && summary.title !== title && summary.named !== "person")
         summary = (await store.post(summary.id, { type: "title", title }, APP)).summary;
-      if (close === true && summary.state !== "closed")
+      if (closes) {
         summary = (await store.post(summary.id, { type: "state", state: "closed" }, APP)).summary;
+        await tellClosed(summary, text);
+      }
       return summary;
     });
   return {
