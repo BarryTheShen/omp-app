@@ -333,6 +333,8 @@ function withWidget(
 
 /** What the working line says while the chat is summed up. */
 export const COMPACTING = "Compacting the chat";
+/** How long before the answer to a message its result may be heard, as both come at once. */
+const RESULT_BESIDE_MS = 1_000;
 /** How far the clocks of this device and of the server may be apart. */
 const CLOCKS_DIFFER_MS = 2 * 60_000;
 /** The server's answer to a message goes ahead of the chat's own stream, whose word of the queue follows it. */
@@ -776,6 +778,7 @@ export class ChatStore {
   #toldAgain: PromptResultEvent | null = null;
   /** It was told again as the chat was opened, or late, once the line was back, or as it happened. */
   #told: "again" | "late" | "now" = "now";
+  #toldAt = 0;
   /** The ids of the rows an earlier run of the app left (`takeUp`), and its reply, until omp's own is as far. */
   #leftIds: ReadonlySet<string> = new Set();
   #leftStream: AssistantMessage | null = null;
@@ -1844,7 +1847,11 @@ export class ChatStore {
       message === going ? { ...going, begins: true } : message,
     );
     // Answered in an open chat, it had no result yet as that was opened.
-    if (this.#told === "again" && this.#phase === "live") this.#toldAgain = null;
+    // Nor is one told a while before the answer its result: that of a turn before it, which waited for a summary's end.
+    const isEarlier =
+      this.#told === "again" ||
+      (this.#told === "now" && Date.now() - this.#toldAt > RESULT_BESIDE_MS);
+    if (isEarlier && this.#phase === "live") this.#toldAgain = null;
     this.#letBegin();
   }
 
@@ -2638,6 +2645,7 @@ export class ChatStore {
         if (replayed || !this.#pendingTaken || this.#pending === null) {
           if (replayed || !this.#moreResults) {
             this.#toldAgain = event;
+            this.#toldAt = Date.now();
             this.#told = replayed ? "again" : this.#hearsLate ? "late" : "now";
           }
           return false;

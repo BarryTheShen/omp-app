@@ -2502,6 +2502,29 @@ describe("what is told while an older answer is on its way", () => {
     expect(store.getSnapshot().agents).toEqual([]);
   });
 
+  test("a message that waited for a summary does not get the result of the turn before it", () => {
+    vi.useFakeTimers();
+    try {
+      const store = new ChatStore();
+      const back: string[] = [];
+      store.onSendDropped(({ text }) => back.push(text));
+      store.setPhase("live");
+      store.addGoing({ sendId: "s1", text: "go on", images: [], queue: "steering" });
+      store.apply(
+        event({ type: "prompt_result", requestId: "r1", agentInvoked: true, status: "aborted" }),
+      );
+      vi.advanceTimersByTime(10_000);
+      store.goingAnswered("s1");
+      store.goingBegins("s1");
+      store.setState(state([]), store.activityMark);
+      if (store.windowAsked()()) store.setWindow([], false, true);
+      expect(back).toEqual([]);
+      expect(store.getSnapshot().entries).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("a message omp has stays above the box while its turn is prepared, when the chat works already", () => {
     vi.useFakeTimers();
     try {
