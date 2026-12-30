@@ -174,6 +174,8 @@ export class AgentJobs {
   #ticker: ReturnType<typeof setInterval> | undefined;
   /** Jobs that begin now, or are looked at now: neither is done twice at once. */
   readonly #beginning = new Set<string>();
+  /** What each job that begins still does until it has its chat, or will not get one. */
+  readonly #begins = new Map<string, Promise<void>>();
   readonly #looking = new Map<string, boolean>();
   /** Jobs the person stops now: their threads close with it. */
   readonly #stopping = new Set<string>();
@@ -228,6 +230,18 @@ export class AgentJobs {
   /** The thread of the job a chat was started for. */
   threadOf(chat: ThreadId): WorkThreadId | null {
     return this.#jobs.findLast((job) => job.chat === chat)?.thread ?? null;
+  }
+
+  /** The same for a chat that asks something of its agent: it may as it begins, a moment before its job knows it. */
+  async threadOfCaller(chat: ThreadId, agent: AgentId): Promise<WorkThreadId | null> {
+    for (;;) {
+      const thread = this.threadOf(chat);
+      const begins = this.#jobs.flatMap((job) =>
+        job.agent === agent ? (this.#begins.get(job.id) ?? []) : [],
+      );
+      if (thread !== null || begins.length === 0) return thread;
+      await Promise.race(begins);
+    }
   }
 
   /** Whether a job is in this state still. */
@@ -502,7 +516,7 @@ export class AgentJobs {
           `New in thread ${thread}. ${now.text.slice(job.text.length).trim()}`,
         );
     };
-    void begin()
+    const begins = begin()
       .catch(async (error: unknown) => {
         const problem = error instanceof Error ? error.message : String(error);
         if (!(error instanceof JobMustWait))
@@ -526,9 +540,11 @@ export class AgentJobs {
       })
       .finally(() => {
         this.#beginning.delete(id);
+        this.#begins.delete(id);
         // What happened in its thread meanwhile.
         void this.#look(id);
       });
+    this.#begins.set(id, begins);
   }
 
   /** Whether a thread was closed, or given to another chat: nobody wants its job of the agent any more. */
