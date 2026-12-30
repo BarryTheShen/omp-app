@@ -439,6 +439,11 @@ export class NativeChat {
     return this.#sessionFile;
   }
 
+  /** A chat begun here (New chat), as against one of the list. */
+  get isNew(): boolean {
+    return this.target.kind === "new";
+  }
+
   /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
   get threadId(): ThreadId | null {
     return this.#threadId;

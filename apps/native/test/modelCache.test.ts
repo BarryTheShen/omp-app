@@ -113,4 +113,16 @@ describe("models kept on the phone", () => {
     keepModelsOf(chat.chat, SERVER);
     expect(chat.store.getSnapshot().roles).toEqual([]);
   });
+
+  test("a new chat's line is the last new chat's until it has its own; a chat never shown has none", () => {
+    modelCache(SERVER).keepChip(null, "GPT-6 · high");
+    relaunch();
+    const cache = modelCache(SERVER);
+    expect(cache.chip(null, true)).toBe("GPT-6 · high");
+    // It got its id, and what it runs is not known yet.
+    expect(cache.chip("t1", true)).toBe("GPT-6 · high");
+    expect(cache.chip("t2", false)).toBeNull();
+    cache.keepChip("t1", "GPT-6 mini · low");
+    expect(cache.chip("t1", true)).toBe("GPT-6 mini · low");
+  });
 });

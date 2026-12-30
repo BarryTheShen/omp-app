@@ -104,10 +104,16 @@ export function ModelChip({
   // 45 to 210 px wide, Dec 21).
   const whole = model !== null && thinking !== null;
   const thread = chat.threadId;
-  const kept = modelCache(serverOrigin()).chip(thread);
+  const { isNew } = chat;
+  const kept = modelCache(serverOrigin()).chip(thread, isNew);
   useEffect(() => {
-    if (whole && live !== kept) modelCache(serverOrigin()).keepChip(thread, live);
-  }, [whole, live, kept, thread]);
+    if (!whole) return;
+    const cache = modelCache(serverOrigin());
+    if (live !== cache.chip(thread, false)) cache.keepChip(thread, live);
+    // Before its first message it is what the next new chat starts with, too.
+    if (isNew && chat.store.getSnapshot().entries.length === 0 && live !== cache.chip(null, true))
+      cache.keepChip(null, live);
+  }, [whole, live, thread, isNew, chat]);
   const lines = whole ? live : (kept ?? live);
   const [words = ""] = lines.split("\n");
   // Measured before anything is drawn, so that a line that has to be shorter is so from the start.
