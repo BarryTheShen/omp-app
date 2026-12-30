@@ -1484,9 +1484,13 @@ export class ChatStore {
   /**
    * Whether the chat's own messages hold one the person sent from `at` on, by its words as they were typed: what was open
    * beside them may be another thing now. The clocks may differ a little. The one shown since Send counts only when an
-   * earlier run left it there (`takeUp`), where it has the time it was sent at.
+   * earlier run left it there (`takeUp`), where it has the time it was sent at. So does one that waits already, in what
+   * that run left or in omp's queue.
    */
   showsSaid(text: string, at: number): boolean {
+    const isIt = (words: string): boolean => splitHostContext(words).text === text;
+    if (this.#queued.some(isIt) || this.#going.some((going) => going.before && isIt(going.text)))
+      return true;
     return this.#entries.some(
       (entry) =>
         entry.type === "message" &&
@@ -1591,6 +1595,7 @@ export class ChatStore {
     if (told === null || told.status === "completed" || this.#told !== "late") return;
     this.#sentOver(told);
     this.#publish();
+    this.onSentOver?.();
   }
 
   /** A message goes into the reply that runs: the queue shows it from Send on. */
