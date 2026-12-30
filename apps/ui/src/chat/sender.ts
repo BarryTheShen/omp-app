@@ -434,10 +434,10 @@ export class MessageSender {
         if (!(failure instanceof OpensAgain)) store.goingAnswered(sendId, true);
         throw failure;
       }
-      store.goingAnswered(sendId);
-      if (store.getSnapshot().pausedAt !== null) {
-        if (!stands()) store.holdMessage(dressed.text, sendId);
-      } else if (answer.resultFollows) store.goingBegins(sendId);
+      // A command that was carried out waits for nothing.
+      store.goingAnswered(sendId, !answer.resultFollows);
+      if (store.getSnapshot().pausedAt === null) store.goingBegins(sendId);
+      else if (!stands()) store.holdMessage(dressed.text, sendId);
       // Its reply may be over, before all that the chat shows.
       if (again) void chat.readState?.();
       return "joined";

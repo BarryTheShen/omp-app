@@ -652,6 +652,20 @@ describe("sending a chat's messages", () => {
     expect([going, queue.steering, held]).toEqual([[], ["hello"], []]);
   });
 
+  test("a command sent into a reply is carried out at once: nothing of it waits, also in a chat paused since", async () => {
+    const { sender, store, last } = chatOf();
+    store.markWorking();
+    const sent = sender.send("/compact", "auto", []);
+    await settle();
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, isStreaming: true, pausedAt: 1 } as never,
+      store.activityMark,
+    );
+    last().answer(false);
+    await sent;
+    expect([store.getSnapshot().held, store.getSnapshot().going]).toEqual([[], []]);
+  });
+
   test("a chat found paused holds it; a command shows only once a reply follows it", async () => {
     const { sender, store, last, shown } = chatOf();
     const sent = sender.send("hello", "auto", []);
