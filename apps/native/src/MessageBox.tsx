@@ -171,6 +171,7 @@ export function MessageBox({
   quick,
   below,
   gutter = 0,
+  panelHeight: told,
   label,
   placeholder,
   sendLabel = "Send",
@@ -220,6 +221,8 @@ export function MessageBox({
   readonly below?: SharedValue<number>;
   /** The empty room at each side of it in a wide view: a panel in the keyboard's place fills it too. */
   readonly gutter?: number;
+  /** Set to how tall that panel is, frame by frame, for what stands beside the box. */
+  readonly panelHeight?: SharedValue<number>;
   readonly label: string;
   readonly placeholder: string;
   readonly sendLabel?: string;
@@ -358,7 +361,8 @@ export function MessageBox({
   const inputHeightStyle = useAnimatedStyle(() => ({ height: inputHeight.value }));
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
   // The panel's height now (set below): what it adds under the box is a move the detector expects, as the keyboard's.
-  const panelHeight = useSharedValue(0);
+  const ownPanel = useSharedValue(0);
+  const panelHeight = told ?? ownPanel;
   const insets = useSafeAreaInsets();
   // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
   // plus `UNDER`, with no step when the keyboard is announced (`keyboard.ts`).
