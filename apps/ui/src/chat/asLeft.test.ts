@@ -660,3 +660,64 @@ describe("a chat opened again", () => {
     expect(next.left).toBeNull();
   });
 });
+
+describe("a line that comes back", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** A chat at work on `first`, whose line went down. */
+  const cut = (...told: ChatSessionEvent[]): ChatStore => {
+    const store = new ChatStore();
+    store.setWindow([entry("e1", user("first", T))], false, true);
+    store.setPhase("live");
+    store.apply(event({ type: "agent_start" }));
+    for (const each of told) store.apply(each);
+    store.setLine(false);
+    return store;
+  };
+  const queue = (...steering: string[]) =>
+    event({ type: "queue_update", steering, followUp: [], liveSteered: 0 });
+  const now = (store: ChatStore) => {
+    vi.advanceTimersByTime(50);
+    return store.getSnapshot();
+  };
+
+  test("a message that waited stands once, whichever says first that it was taken", () => {
+    const file = [
+      entry("e1", user("first", T)),
+      entry("e2", user("second", T + 1)),
+      entry("e3", reply("Stopped", T + 2)),
+    ];
+    // The file, while a row after it had come already.
+    let store = cut(queue("second", "third"));
+    store.apply(ended(reply("Stopped", T + 2)));
+    store.setWindow(file, false, true);
+    expect(shown(store)).toEqual(["first", "second", "Stopped", "waits: third"]);
+
+    // The state, or omp's word of its queue: it waits on until the file is read.
+    for (const says of [
+      (chat: ChatStore) =>
+        chat.setState(
+          { queuedMessages: { steering: ["third"], followUp: [] }, isStreaming: true } as never,
+          chat.activityMark,
+        ),
+      (chat: ChatStore) => chat.apply(queue("third")),
+    ]) {
+      store = cut(queue("second", "third"));
+      says(store);
+      now(store);
+      expect(shown(store)).toEqual(["first", "waits: third", "waits: second"]);
+      store.setWindow(file, false, true);
+      expect(shown(store)).toEqual(["first", "second", "Stopped", "waits: third"]);
+    }
+
+    // One taken back on another device: the file never has it.
+    store = cut(queue("second"));
+    store.apply(queue());
+    vi.advanceTimersByTime(5_000);
+    expect(shown(store)).toEqual(["first"]);
+  });
+});
