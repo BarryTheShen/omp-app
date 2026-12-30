@@ -46,6 +46,35 @@ describe("ChatStore", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  test("a reply cut off as the app started anew stands above what the chat is told then", () => {
+    const store = new ChatStore();
+    const half = assistant([{ type: "text", text: "Half of" }], T + 5);
+    const said = { role: "user", content: "go", timestamp: T };
+    const tells = (role: object, id: string) =>
+      store.apply(event({ type: "message_end", messageId: id, message: role }), true);
+    store.setWindow([fileEntry("u1", said)], false);
+    store.apply(event({ type: "message_start", messageId: "a1", message: half }));
+    const shown = () => buildRows(store.getSnapshot()).flatMap(({ key }) => key);
+    const [asked, reply] = shown();
+
+    // The new program's run. What it tells again from before the reply changes nothing.
+    store.apply(event({ type: "agent_start" }), true);
+    tells(said, "u1");
+    expect(shown().slice(0, 2)).toEqual([asked, reply]);
+    tells({ role: "user", content: "The chat was started again", timestamp: T + 9 }, "n1");
+    vi.runAllTimers();
+    expect(shown().slice(0, 3)).toEqual([asked, reply, `m:user:${T + 9}`]);
+    // The file's copy takes its place.
+    const ended = { ...half, stopReason: "aborted" };
+    const note = { role: "user", content: "The chat was started again", timestamp: T + 9 };
+    store.extendWindow("u1", [
+      fileEntry("a1", ended as unknown as Record<string, unknown>),
+      fileEntry("n1", note),
+    ]);
+    expect(store.getSnapshot().entries.map(({ id }) => id)).toEqual(["u1", "a1", "n1"]);
+    store.dispose();
+  });
+
   test("what is chosen after a message was sent stands below it from the start, one chosen before above it", () => {
     const store = new ChatStore();
     const choice = (id: string, time: number): SessionEntry =>

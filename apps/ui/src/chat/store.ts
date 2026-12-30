@@ -656,6 +656,8 @@ export class ChatStore {
   #olderLoad: OlderLoad = "idle";
   #stream: AssistantMessage | null = null;
   #streamDone = false;
+  /** Another run began while it was still being written: its end is told by nobody. */
+  #streamCut = false;
   #activeTools: ReadonlyMap<string, ActiveTool> = new Map();
   #jobs: ReadonlyMap<string, unknown> = new Map();
   #working = false;
@@ -1778,6 +1780,7 @@ export class ChatStore {
         if (event.message.role === "assistant") {
           this.#stream = event.message as unknown as AssistantMessage;
           this.#streamDone = false;
+          this.#streamCut = false;
         }
         return false;
       case "message_update":
@@ -1804,6 +1807,7 @@ export class ChatStore {
           if (!replayed || isCopy) this.#dropPending();
         }
         if (message.role === "user") this.#arrived(messageText(message));
+        this.#settleCut(message);
         this.#append(message, event.messageId);
         if (message.role === "assistant") {
           this.#stream = null;
@@ -1874,6 +1878,7 @@ export class ChatStore {
       }
       case "agent_start":
         if (!replayed) this.#pendingTaken = true;
+        this.#streamCut = this.#stream !== null;
         this.#moved("turn");
         this.#working = true;
         this.#continuing = false;
@@ -2038,6 +2043,17 @@ export class ChatStore {
     const last = this.#entries.at(-1);
     if (this.#stream !== null) return keyOfMessage(this.#stream);
     return last === undefined ? FIRST : entryKey(last);
+  }
+
+  /** A reply of a run that was cut off (the app started anew) stands above what the next run says, not at the end. */
+  #settleCut(next: SessionMessage): void {
+    const cut = this.#stream;
+    if (cut === null || !this.#streamCut || next.role === "assistant") return;
+    // One told again, from before that reply.
+    if ((next.timestamp ?? 0) <= cut.timestamp) return;
+    this.#stream = null;
+    this.#streamCut = false;
+    this.#append(cut, "cut");
   }
 
   /** Adds a finished message from the live stream, unless the transcript already holds it (read from the file). */
