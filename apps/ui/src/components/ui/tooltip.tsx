@@ -6,8 +6,27 @@ function TooltipProvider({ delay = 0, ...props }: TooltipPrimitive.Provider.Prop
   return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} {...props} />;
 }
 
-function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
+/**
+ * Whether the focus was given rather than moved: back from a dialog that closes, or from another window. Its button then
+ * showed its tooltip over what is beside it for as long as it had the focus.
+ */
+const isGiven = ({ reason, event }: TooltipPrimitive.Root.ChangeEventDetails): boolean => {
+  if (reason !== "trigger-focus" || !(event instanceof FocusEvent)) return false;
+  const from = event.relatedTarget;
+  return !(from instanceof Element) || from.closest("[data-closed]") !== null;
+};
+
+function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
+  return (
+    <TooltipPrimitive.Root
+      data-slot="tooltip"
+      onOpenChange={(open, details) => {
+        if (open && isGiven(details)) details.cancel();
+        else onOpenChange?.(open, details);
+      }}
+      {...props}
+    />
+  );
 }
 
 function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {
