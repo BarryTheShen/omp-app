@@ -250,10 +250,16 @@ test("what is changed, switched off or taken away rings as it is then; a time go
   await after(0);
   expect(told).toHaveLength(1);
 
-  // What waits for a paused chat goes with it.
+  // What waits for a paused chat says what stands there now, and goes with it.
   paused.add(jobs);
   await after(DAY);
   expect(queue).toHaveLength(1);
+  await set({ ...PULL, text: "Both boards." });
+  await after(0);
+  expect(queue).toEqual([
+    expect.objectContaining({ text: expect.stringContaining("Both boards.") }),
+  ]);
+  expect(await list()).toMatchObject([{ waits: true, last: START + HOUR + 3 * DAY }]);
   await ask("remove", { id: "pull1" });
   await ask("remove", { id: "pull1" });
   expect(queue).toEqual([]);
@@ -330,7 +336,7 @@ test("one that cannot be handed over is tried again, and one that never reached 
   failing[0]?.("omp did not start.");
   await Bun.sleep(5);
   expect((await list())[0]?.problem).toBe(
-    "The one for Thu, Dec 31, 09:00 did not reach the chat: omp did not start.",
+    "The one for Thu, Dec 31, 09:00 has not reached the chat: omp did not start.",
   );
   // The next one does: that is over.
   await after(DAY);
@@ -338,7 +344,7 @@ test("one that cannot be handed over is tried again, and one that never reached 
   // Known at once, before the notice is kept.
   cannot.open = true;
   await after(DAY);
-  expect((await list())[0]?.problem).toContain("did not reach the chat");
+  expect((await list())[0]?.problem).toContain("has not reached the chat");
   close();
 });
 
@@ -353,7 +359,7 @@ test("a chat sets its own with the tool, changes only what it gives, and takes i
   });
   const [{ id = "" } = {}] = await list();
   expect(set).toBe(
-    `Set: this chat is woken every day at 09:45 (Asia/Shanghai), next Thu, Dec 31, 09:45. Its id is ${id}. The user sees it in this chat's menu, Wake-ups, and in Settings → App → Wake-ups.`,
+    `Set: this chat is woken every day at 09:45 (Asia/Shanghai), next Thu, Dec 31, 09:45, in 1 h 45 min. Its id is ${id}. The user sees it in this chat's menu, Wake-ups, and in Settings → App → Wake-ups.`,
   );
   await tool({ op: "set", id, days: ["fri", "mon", "fri"] });
   expect(await list()).toMatchObject([

@@ -176,7 +176,7 @@ The commands and subagents omp sends to the background, while they run and for a
 
 A chat can get to work by itself at set times. Tell it when ("every weekday at 9:00, look for new papers on this"), and it sets that itself with its `wake_up` tool. Or choose **Wake-ups…** in its menu in the chat list (on a phone also in the one under its title), then **Add a wake-up**: the days, the time, and what it does then. A chat can have up to 20.
 
-At its time that text goes into the chat as a notice of the app's, headed by the time it is for, and the chat begins a turn with it, also while no app is open. A chat at work reads it at its next step. One that is paused, or held by a usage rule, gets it once it goes on, and what was due while the server was off comes when it is back: once, however many times had passed, with how late it is.
+At its time that text goes into the chat as a notice of the app's, headed by the time it is for, and the chat begins a turn with it, also while no app is open. A chat at work reads it at its next step. One that is paused, or held by a usage rule, gets it once it goes on, and what was due while the server was off comes when it is back: once, however many times had passed, with how late it is. So does what a chat could not be given because it stood open in a terminal, or did not start: after an hour its row in the list says why it has not come. A pause ends when the server's computer is started again, and may end once a chat has stood still for a day: to keep a wake-up from ringing, switch it off.
 
 A wake-up goes by the clock of the time zone it was set in, also when you travel. When that is not yours, its form names it, and **Use this device's time zone** changes it.
 

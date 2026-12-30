@@ -176,6 +176,25 @@ describe("the task queue (#14)", () => {
     expect(50 - (answers.get(A)?.length ?? 0)).toBeLessThan(11);
   });
 
+  test("a wake-up waits for its chat for as long as it takes, and says once why it has not come", async () => {
+    const { timer, sent, answers, queue } = setup();
+    const notice = withAppNotice("wake-up", "This chat's wake-up.");
+    const problems: string[] = [];
+    answers.set(
+      A,
+      Array.from({ length: 12 }, () => "shut" as const),
+    );
+    await queue.tell(A, notice, { onFailed: (problem) => problems.push(problem) });
+    await timer.advance(50 * MIN);
+    expect(problems).toEqual([]);
+    await timer.advance(70 * MIN);
+    expect(problems).toEqual(["Its omp did not start."]);
+    expect(queue.hasWaitingFor(A)).toBe(true);
+    await timer.advance(120 * MIN);
+    expect(sent).toEqual([`chat-a: ${notice} (steered)`]);
+    expect(problems).toHaveLength(1);
+  });
+
   test("a chat that stands still holds up no other", async () => {
     const stuck = Promise.withResolvers<TaskDelivery>();
     const went: string[] = [];

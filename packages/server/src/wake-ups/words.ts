@@ -45,7 +45,8 @@ export function ringWords(wakeUp: KeptWakeUp, at: number): string {
   );
 }
 
-const spanWords = (ms: number): string => {
+/** "4 h 30 min". */
+export const spanWords = (ms: number): string => {
   const minutes = Math.round(ms / 60_000);
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);

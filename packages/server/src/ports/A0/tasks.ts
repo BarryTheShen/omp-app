@@ -21,6 +21,7 @@ import type { Logger } from "../../logging/logger";
 import { readKept, writeKept } from "../../modules/A1/fs";
 import type { ProcessTimer } from "../../process/omp-process";
 import type { PortRegistration } from "../../registry/ports";
+import { WAKE_UP_NOTICE_SOURCE } from "../../wake-ups/words";
 
 /** How often waiting tasks are looked at again, for chats that became free without a turn ending (a hold released). */
 export const TASKS_TICK_MS = 30_000;
@@ -30,7 +31,7 @@ export const TASK_RESET_GRACE_MS = 60_000;
 export const TASK_TURN_MS = 15 * 60_000;
 /** A chat that could not be opened is tried again at the next look, then after twice as long each time, up to this. */
 const TASK_SHUT_MOST_MS = 15 * 60_000;
-/** A task whose chat could not be opened for this long has failed. */
+/** A task whose chat could not be opened for this long has failed. A wake-up waits on, and the person reads why. */
 export const TASK_SHUT_FAILS_MS = 60 * 60_000;
 
 /** The global timer, which does not keep the server running by itself. */
@@ -401,6 +402,13 @@ export class TaskQueue {
         problem: delivery.problem,
       });
       if (now - since < TASK_SHUT_FAILS_MS) return;
+      // A chat left open in a terminal overnight cannot be opened here: given up, the day would go by without it.
+      if (splitAppNotice(task.text)?.source === WAKE_UP_NOTICE_SOURCE) {
+        const { onFailed, ...extras } = this.#extras.get(task.id) ?? {};
+        this.#extras.set(task.id, extras);
+        onFailed?.(delivery.problem);
+        return;
+      }
     } else {
       this.#shut.delete(line);
       if (delivery.outcome !== "sent" && delivery.outcome !== "gone") return;

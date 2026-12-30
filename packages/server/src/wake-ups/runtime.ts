@@ -24,7 +24,7 @@ import { refuseOthers } from "../authority/your-yes";
 import type { A0PortContext } from "../ports/A0/context";
 import type { PortHandlerContext, PortRegistration } from "../registry/ports";
 import type { KeptWakeUp, WakeUpBook } from "./book";
-import { dayNumbers, lineOf, markOf, ringWords, timeWords } from "./words";
+import { dayNumbers, lineOf, markOf, ringWords, spanWords, timeWords } from "./words";
 
 /** The longest sleep: a clock that was set, or a computer that slept, is noticed within this. */
 const LOOK_AT_LEAST_MS = 10 * 60_000;
@@ -138,7 +138,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
         id: `wake-up-${id}-${at}`,
         // Also heard before it is noted below that it rang.
         onFailed: (why) => {
-          problem = `The one for ${timeIn(wakeUp.zone, at)} did not reach the chat: ${why}`;
+          problem = `The one for ${timeIn(wakeUp.zone, at)} has not reached the chat: ${why}`;
           void book.note(id, { problem }).then(changed);
         },
       });
@@ -175,13 +175,18 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
     timer.unref?.();
   };
   const look = (): Promise<void> => {
-    looking = looking.then(run);
+    looking = looking.then(run).catch((error: unknown) => {
+      // The others ring all the same.
+      context.onProblem(error instanceof Error ? error.message : String(error));
+      if (!closed) timer = setTimeout(() => void look(), AGAIN_MS);
+    });
     return looking;
   };
 
   /**
-   * Sets one from now on: a time that has passed today is one for the next day, and what waits of it is taken back. It
-   * stays by whoever wrote its text: the chat does what is said there as theirs.
+   * Sets one from now on: a time that has passed today is one for the next day, and what waits of it is taken back; with
+   * another text alone it waits on, as what is said there now. It stays by whoever wrote its text: the chat does what is
+   * said there as theirs.
    */
   const put = async (
     wakeUp: Pick<KeptWakeUp, "id" | "chat" | "days" | "at" | "zone" | "text" | "on" | "by">,
@@ -189,11 +194,14 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
     const before = book.get(wakeUp.id);
     // Asked again after its answer was lost, or saved as it was: what rang meanwhile stays on its way to the chat.
     if (before !== undefined && isSame(before, wakeUp)) return before;
+    const waited = before !== undefined && waits(before) ? before.last : null;
     if (before !== undefined) context.takeBack(before.chat, markOf(before));
+    const isReworded = before !== undefined && isSame({ ...before, text: wakeUp.text }, wakeUp);
     const kept = {
       ...wakeUp,
       by: before?.text === wakeUp.text ? before.by : wakeUp.by,
-      seen: now(),
+      // It rings again for the time it waited for.
+      seen: waited !== null && isReworded ? waited - 1 : now(),
       last: before?.last ?? null,
       problem: null,
     };
@@ -303,7 +311,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
         return answer(
           next === null
             ? `The wake-up ${kept.id} (${timeWords(kept)}) is off.`
-            : `Set: this chat is woken ${timeWords(kept)}, next ${timeIn(zone, next)}. Its id is ${kept.id}. The user sees it in this chat's menu, Wake-ups, and in Settings → App → Wake-ups.`,
+            : `Set: this chat is woken ${timeWords(kept)}, next ${timeIn(zone, next)}, in ${spanWords(next - now())}. Its id is ${kept.id}. The user sees it in this chat's menu, Wake-ups, and in Settings → App → Wake-ups.`,
         );
       },
     },
