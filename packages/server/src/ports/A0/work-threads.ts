@@ -617,6 +617,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   };
   /** Hands an ask's answers that are ready to the chat, then marks them sent. */
   const handOver = async (summary: WorkThreadSummary, ask: string): Promise<WorkThreadSummary> => {
+    // One changed a moment ago is still being written: the chat gets that one.
+    await store.settled();
     const state = store.askOf(summary.id, ask);
     if (state === null) throw new WorkThreadRefused(`there is no ask ${ask}`);
     const ready = state.questions.filter(
@@ -1070,6 +1072,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           answer: WorkThreadAnswer;
         };
         const before = found(id);
+        // Those on their way to the chat are answered: a change of one now would never reach it.
+        await handingOver.get(`${before.id} ${ask}`)?.catch(() => undefined);
         // The same answer again (its page lost the link before it heard that it was taken) is no second one.
         const given = store.askOf(before.id, ask)?.answers.get(questionId);
         const again = given !== undefined && JSON.stringify(given) === JSON.stringify(answer);
@@ -1273,6 +1277,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       }
     },
     goAhead: async ({ thread, ask, question: questionId, pick, undo }) => {
+      // The person's answers on their way, and those given meanwhile: neither tells the chat of this one as theirs.
+      const key = `${thread} ${ask}`;
+      await handingOver.get(key)?.catch(() => undefined);
       const state = store.askOf(thread, ask);
       const question = state?.questions.find(({ id }) => id === questionId);
       const summary = store.read(thread)?.summary;
@@ -1287,15 +1294,15 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           { type: "answer", ask, questionId, answer: { picked: [pick], note, skipped: false } },
           APP,
         );
-      await tellChats(
+      const telling = tellChats(
         summary,
         `${named(summary)}: nobody answered ${titled(question.header ?? question.question)} (${goingOn(questionId)}) in the time you gave, so go on with the option you recommended: ${goingOn(pick)}. How you said it is taken back: ${goingOn(undo)}. The user sees both in the thread and may still want it undone.`,
       );
-      const { summary: after } = await store.post(
-        thread,
-        { type: "sent", ask, questionIds: [questionId] },
-        APP,
-      );
+      const handing = telling
+        .then(() => store.post(thread, { type: "sent", ask, questionIds: [questionId] }, APP))
+        .then((posted) => posted.summary);
+      handingOver.set(key, handing);
+      const after = await handing.finally(() => handingOver.delete(key));
       // What the person answered of the same ask waited for this one.
       const left = store.askOf(thread, ask);
       if (
