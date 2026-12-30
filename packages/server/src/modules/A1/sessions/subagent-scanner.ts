@@ -160,6 +160,7 @@ export async function readTranscriptFacts(
   let carry = "";
   let offset = 0;
   let resume: TranscriptResume;
+  let title: string | undefined;
   try {
     if (prior !== undefined && (await tailHashAt(handle, prior.offset)) === prior.tailHash) {
       state = copyOf(prior.state);
@@ -173,7 +174,12 @@ export async function readTranscriptFacts(
       const bytes = buffer.subarray(0, bytesRead);
       const lines = (carry + decoder.write(bytes)).split("\n");
       carry = lines.pop() ?? "";
+      if (position === 0) title = parseTitleSlotLine(lines[0] ?? "")?.title;
       for (const line of lines) consumeLine(line, false, state);
+      if (title && state.header !== undefined) {
+        state.header = { ...state.header, title };
+        title = undefined;
+      }
       const newline = bytes.lastIndexOf(0x0a);
       if (newline !== -1) offset = position + newline + 1;
       position += bytesRead;

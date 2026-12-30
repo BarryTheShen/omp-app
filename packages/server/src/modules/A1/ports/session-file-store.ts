@@ -48,8 +48,9 @@ function mapSubagent(transcript: InternalSubagentTranscript): ContractSubagentTr
 }
 
 /**
- * One of the newest: with when it started, its description, and its end as its chat's host said it. A transcript does not
- * keep the description, says what the subagent came to only a moment after the end, and is written once more minutes
+ * One of the newest: with when it started, its description, and its end as its chat's host said it. Without the host's
+ * word the description is the transcript's title, which the app's own programs give a helper; omp gives it none. A
+ * transcript says what the subagent came to only a moment after the end, and is written once more minutes
  * later, as omp puts the subagent away. An end nobody told of, with none in the transcript: its omp's end cut it off.
  */
 function mapNewest(
@@ -57,13 +58,14 @@ function mapNewest(
   end: HelpersEvent["ended"][number] | undefined,
 ): ContractSubagentTranscript {
   const startedAt = Date.parse(transcript.header?.timestamp ?? "");
+  const description = end?.name ?? transcript.header?.title;
   const cameTo = end?.status ?? (transcript.status === "unknown" ? "aborted" : undefined);
   return {
     ...mapSubagent(transcript),
     ...(end === undefined ? {} : { endedAt: new Date(end.at).toISOString() }),
     ...(end === undefined || cameTo === undefined ? {} : { recordedStatus: cameTo }),
     ...(Number.isFinite(startedAt) ? { startedAt: new Date(startedAt).toISOString() } : {}),
-    ...(end?.name === undefined ? {} : { description: end.name }),
+    ...(description === undefined ? {} : { description }),
   };
 }
 
