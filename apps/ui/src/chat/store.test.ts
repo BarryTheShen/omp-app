@@ -973,6 +973,23 @@ describe("ChatStore", () => {
     expect(store.beyondWindow).toBe(true);
   });
 
+  test("the queue is omp's again once the file has the message that was leaving it as the line went", () => {
+    const store = new ChatStore();
+    const said = (text: string, at: number) => ({ role: "user", content: text, timestamp: T + at });
+    const waits = (...steering: string[]) =>
+      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered: 0 }));
+    store.setWindow([fileEntry("e1", said("first", 1))], false);
+    waits("second");
+    store.apply(event({ type: "message_start", messageId: "m2", message: { role: "user" } }));
+    waits();
+    // The line went before the message was told to its end: until the file is read it stands where it stood.
+    waits("third");
+    expect(store.getSnapshot().queue.steering).toEqual(["second"]);
+    const file = [fileEntry("e1", said("first", 1)), fileEntry("e2", said("second", 2))];
+    store.setWindow(file, false, true);
+    expect(store.getSnapshot().queue.steering).toEqual(["third"]);
+  });
+
   test("steers already sent into the reply stand apart from the messages that can still be taken back", () => {
     const store = new ChatStore();
     const pixel = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
@@ -1163,6 +1180,27 @@ describe("ChatStore", () => {
     expect(begins(T + 80_000)).toBe(90_000);
   });
 
+  test("a message sent before the page knew that the chat works does not set back the clock of the turn that runs", () => {
+    vi.setSystemTime(T);
+    const store = new ChatStore();
+    const since = () => (store.getSnapshot().activity?.since ?? 0) - T;
+    store.setWindow([fileEntry("e1", { role: "user", content: "go", timestamp: T })], false, true);
+    store.setPhase("live");
+    // The line is back three minutes into another device's turn, and the message is quicker than the chat's state.
+    vi.setSystemTime(T + 180_000);
+    store.sendStarted("and this", []);
+    expect(since()).toBe(180_000);
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+      store.activityMark,
+    );
+    // The server refused it as the chat is busy: it goes into the queue.
+    store.takeBackSent();
+    store.markWorking();
+    expect(since()).toBe(0);
+    store.dispose();
+  });
+
   test("a queued message the chat has by the time a Stop arrives stands there alone, though the queue stays for the Stop", () => {
     const store = new ChatStore();
     const queue = (steering: string[], followUp: string[]) =>
@@ -1258,6 +1296,39 @@ describe("ChatStore", () => {
     store.holdMessage("fourth", "s2");
     expect(places().slice(2, 4)).toEqual([0, ["third"]]);
     expect(store.takeBackSent()).toBe(false);
+  });
+
+  test("a Stop whose end was lost with the line is over once it was answered, though the chat works on something else", () => {
+    const store = new ChatStore();
+    const works = () =>
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+        store.activityMark,
+      );
+    store.apply(event({ type: "agent_start" }));
+    store.setStopping(true);
+    store.letQueueStay(true);
+    store.newsLost();
+    works();
+    expect(store.getSnapshot().stopping).toBe(true);
+    store.letQueueStay(false);
+    works();
+    expect([store.getSnapshot().stopping, store.getSnapshot().working]).toEqual([false, true]);
+    store.dispose();
+  });
+
+  test("a command whose omp ends as it prepares the turn is back in the box, and the chat rests", () => {
+    const store = new ChatStore();
+    const back: string[] = [];
+    store.onSendDropped(({ text }) => back.push(text));
+    store.sendStarted("/say it", [], { taken: true });
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+      store.activityMark,
+    );
+    store.apply({ kind: "process", status: "exited" } as unknown as ChatSessionEvent);
+    expect([back, store.getSnapshot().working]).toEqual([["/say it"], false]);
+    store.dispose();
   });
 
   test("a message sent into a reply that was over by then begins its own turn, and comes back when that is stopped", () => {

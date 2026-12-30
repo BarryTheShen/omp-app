@@ -857,6 +857,8 @@ export class ChatStore {
   #workingSince = 0;
   /** The turn's start was heard here; else the chat was found at work, and its rows say since when (`#dateTurn`). */
   #sawTurnBegin = false;
+  /** The clock counts from a message sent here, whose turn was not heard to begin yet. */
+  #sinceSent = false;
   /** The line was down: what it brings until the view is taken back was sent meanwhile, and happened some time ago. */
   #hearsLate = false;
   #compacting = false;
@@ -1293,6 +1295,8 @@ export class ChatStore {
       if (this.#keys.has(key) || known.has(key) || this.#arrived(text)) continue;
       this.#queue = withoutMessage(this.#queue, text);
       this.#shownQueue = withoutMessage(this.#shownQueue, text);
+      // It was on its way from the queue into the chat as the line went: what omp has told of its queue since counts now.
+      this.#comesIn();
     }
   }
 
@@ -1554,6 +1558,8 @@ export class ChatStore {
     if (same("turn")) {
       if (state.isStreaming === true) {
         this.#turnRuns = true;
+        // Stop was answered, which is with the end of the turn it was for: that end was not heard, and this is the next.
+        if (!this.#queueStays) this.#stopping = false;
         this.#startWorking();
       }
       if (state.isStreaming === false) {
@@ -1641,6 +1647,7 @@ export class ChatStore {
       if (!this.#pendingTaken) this.#publish();
     }, SAID_AFTER_MS);
     this.#moved("turn");
+    this.#sinceSent = !this.#working;
     this.#startWorking(true);
     this.#publish();
   }
@@ -2090,7 +2097,15 @@ export class ChatStore {
 
   /** The message shown since Send is over, and with it the working that it began: not that of a turn that runs. */
   #stopWaiting(): void {
-    if (!this.#turnRuns) this.#stopWorking();
+    if (!this.#turnRuns) {
+      this.#stopWorking();
+      return;
+    }
+    if (!this.#sinceSent) return;
+    // Sent before this page knew that the chat works: the turn that runs began earlier.
+    this.#sinceSent = false;
+    this.#sawTurnBegin = false;
+    this.#dateTurn();
   }
 
   /**
@@ -2106,6 +2121,7 @@ export class ChatStore {
   #stopWorking(): void {
     this.#endTurn();
     this.#working = false;
+    this.#sinceSent = false;
     this.#stopping = false;
   }
 
@@ -2463,11 +2479,11 @@ export class ChatStore {
           // ended before the turn of the message began: the server starts omp again for it, and gives it the message if the
           // one before had it. It was gone until its turn.
           const waits = this.#pending !== null && (replayed || !this.#pendingBegan);
+          if (waits && !replayed) this.#endTurn();
           // (A command is not run a second time: its words go back to the box.)
           if (waits && !replayed && this.#pendingTaken && isCommand(this.#pending?.sent.text ?? ""))
             this.#sentOver({ status: "aborted" });
           else if (!waits) this.#stopWorking();
-          else if (!replayed) this.#endTurn();
           this.#isAnew = !replayed;
           // (Of a process from before: what an earlier run left may be of a later one.)
           const cut = replayed ? this.#stream : this.#shownStream();
@@ -2677,6 +2693,7 @@ export class ChatStore {
         }
         this.#working = true;
         this.#turnRuns = true;
+        this.#sinceSent = false;
         this.#continuing = false;
         this.#retry = null;
         this.#dateTurn();
