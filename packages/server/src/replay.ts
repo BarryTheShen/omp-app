@@ -24,7 +24,8 @@ export type StreamActivityListener = (stream: StreamKey, active: boolean) => voi
  *   or the `latest` (a running tool's output so far) says all of the ones before it, which are left out; a message's
  *   updates before its end are joined into one.
  * - `turn`: it belongs to a turn of the chat. `filed`, the end of one of omp's messages: the file holds it and all of the
- *   turn before it but the `start`; `end`: the turn is over, and the file holds all of it.
+ *   turn before it but the `start`; `end`: the turn is over, and the file holds all of it; `back`: the chat went back to
+ *   an earlier place, and no turn before this is a part of it.
  * - `asked`: a state a page asks for when it needs it. No replay from the start brings it.
  * - `passing`: words of their moment (what a command printed), in no file: once a reply after them is in the file, no
  *   replay from the start brings them. They stood under the newest message of a chat at every opening, hours later.
@@ -35,7 +36,7 @@ export interface ReplayPart {
   readonly latest?: true;
   readonly asked?: true;
   readonly passing?: true;
-  readonly turn?: "start" | "in" | "filed" | "end";
+  readonly turn?: "start" | "in" | "filed" | "end" | "back";
 }
 
 /**
@@ -159,15 +160,18 @@ export class EventReplayHub {
     const isFiled = ({ part, at }: Kept) =>
       (part?.turn === "filed" || part?.turn === "end") && at <= filedBefore;
     const filed = state.frames.findLast(isFiled)?.frame.seq;
-    const filedTo =
-      filed ?? (state.filed !== undefined && state.filed.at <= filedBefore ? state.filed.seq : 0);
+    const back = state.frames.findLast(({ part }) => part?.turn === "back")?.frame.seq ?? 0;
+    const filedTo = Math.max(
+      filed ?? (state.filed !== undefined && state.filed.at <= filedBefore ? state.filed.seq : 0),
+      back,
+    );
     if (state.neededTo > filedTo) return HISTORY_GONE;
-    const endedTo =
-      state.frames.findLast((kept) => kept.part?.turn === "end" && isFiled(kept))?.frame.seq ?? 0;
+    const ended = state.frames.findLast((kept) => kept.part?.turn === "end" && isFiled(kept));
+    const endedTo = Math.max(ended?.frame.seq ?? 0, back);
     const lacking = condensed(state.frames).filter(({ frame, part }) => {
       if (part?.asked === true) return false;
       if (part?.passing === true) return frame.seq > filedTo;
-      if (part?.turn === undefined) return true;
+      if (part?.turn === undefined || part.turn === "back") return true;
       return frame.seq > (part.turn === "start" ? endedTo : filedTo);
     });
     return { frames: numbered(lacking, state.goneTo) };
@@ -184,7 +188,7 @@ export class EventReplayHub {
     for (const { frame, part, at } of over > 0 ? frames.slice(0, over) : []) {
       state.goneTo = frame.seq;
       if (part === undefined) state.neededTo = Number.POSITIVE_INFINITY;
-      if (part?.turn === undefined || part.turn === "start") continue;
+      if (part?.turn === undefined || part.turn === "start" || part.turn === "back") continue;
       state.neededTo = Math.max(state.neededTo, frame.seq);
       if (part.turn !== "in") state.filed = { seq: frame.seq, at };
     }
