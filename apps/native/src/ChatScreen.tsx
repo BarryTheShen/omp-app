@@ -712,7 +712,9 @@ export const ChatScreen = memo(function ChatScreen({
   keepPlaceNow.current = keepPlace;
   useEffect(() => {
     const watch = AppState.addEventListener("change", (state) => {
-      if (state !== "active") keepPlaceNow.current();
+      if (state === "active") return;
+      keepPlaceNow.current();
+      chat.keepAsLeft();
     });
     return () => {
       watch.remove();

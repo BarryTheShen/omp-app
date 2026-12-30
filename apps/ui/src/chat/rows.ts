@@ -286,7 +286,7 @@ export type RowSource = Pick<
   ChatSnapshot,
   "entries" | "stream" | "streamDone" | "activeTools" | "working" | "shell" | "notices" | "hasOlder"
 > &
-  Partial<Pick<ChatSnapshot, "activity">>;
+  Partial<Pick<ChatSnapshot, "activity" | "phase">>;
 export type FailureRow = Extract<TranscriptRow, { kind: "failure" }>;
 
 /**
@@ -436,7 +436,9 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
       tools,
       first: stream === null,
     });
-  if (source.working && stream === null && source.activeTools.size === 0) {
+  // A reply from before the chat was opened again stands still until the server is there: it is not the end of it.
+  const still = stream === null || source.phase === "connecting";
+  if (source.working && still && source.activeTools.size === 0) {
     const label = source.activity?.label;
     rows.push({
       kind: "working",

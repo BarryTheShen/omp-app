@@ -126,6 +126,90 @@ realTest.describe("new UI before its link is up", () => {
   );
 
   realTest(
+    "a page that ended mid-reply is opened again as it was, before a server answers: what was sent, the reply so far, what waits",
+    async ({ realApp }) => {
+      let link!: Link;
+      const beforeLoad = async (target: Page) => {
+        link = await linkOf(target);
+      };
+      const page = await realApp.open({ path: "/", beforeLoad });
+      const queued = (on: Page) => on.getByRole("list", { name: "Queued messages" });
+      const stop = (on: Page) => on.getByRole("button", { name: "Stop", exact: true });
+      const lastLine = async (on: Page) =>
+        [...(await transcript(on).innerText()).matchAll(/Steady line (\d+):/g)]
+          .map((line) => Number(line[1]))
+          .at(-1) ?? -1;
+      await openSeeded(page);
+      await send(page, "stream_steady");
+      await expect(transcript(page).getByText(/Steady line 5:/)).toBeVisible({ timeout: 60_000 });
+      await box(page).fill("for later");
+      await box(page).press("Control+Enter");
+      await expect(queued(page)).toContainText("for later");
+      await expect(queued(page).getByText("Sending…")).toHaveCount(0, { timeout: 10_000 });
+
+      link.dead = true;
+      const before = await lastLine(page);
+      await page.reload();
+      await expect(said(page, "stream_steady")).toBeVisible({ timeout: 3_000 });
+      const kept = await lastLine(page);
+      expect(kept).toBeGreaterThanOrEqual(before);
+      await expect(transcript(page).getByText("Seeded chat 1")).toHaveCount(1);
+      await expect(queued(page)).toContainText("for later");
+      await expect(stop(page)).toBeVisible();
+      await expect(transcript(page).getByText("thinking…")).toBeVisible();
+
+      // The server's answers take its place: nothing said goes from the screen for a moment, and nothing comes twice.
+      await page.evaluate(() => {
+        const seen = { least: Number.POSITIVE_INFINITY, most: 0 };
+        (window as unknown as { seen: typeof seen }).seen = seen;
+        const look = (): void => {
+          const text =
+            document.querySelector("section[aria-label='Transcript']")?.textContent ?? "";
+          const lines = text.split("Steady line ").length - 1;
+          const sent = text.split("stream_steady").length - 1;
+          seen.least = Math.min(seen.least, sent === 0 ? 0 : lines);
+          seen.most = Math.max(seen.most, sent);
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      link.dead = false;
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      await expect.poll(() => lastLine(page), { timeout: 60_000 }).toBeGreaterThan(kept + 5);
+      const seen = await page.evaluate(
+        () => (window as unknown as { seen: { least: number; most: number } }).seen,
+      );
+      expect(seen).toEqual({ least: kept + 1, most: 1 });
+      await expect(said(page, "stream_steady")).toHaveCount(1);
+      await expect(queued(page).getByText("for later")).toHaveCount(1);
+
+      // Ended without a word, as by a crash: what the server had is there all the same.
+      await stop(page).click();
+      await expect(stop(page)).toHaveCount(0, { timeout: 60_000 });
+      await send(page, "stream_steady once more");
+      await expect(transcript(page).getByText(/Steady line 1:/)).toHaveCount(2, {
+        timeout: 60_000,
+      });
+      const context = page.context();
+      await page.close();
+      const again = await realApp.open({
+        path: "/",
+        context,
+        beforeLoad: async (target) => {
+          await beforeLoad(target);
+          link.dead = true;
+        },
+      });
+      await expect(said(again, "stream_steady once more")).toHaveCount(1, { timeout: 10_000 });
+      await expect(stop(again)).toBeVisible();
+      link.dead = false;
+      await expect(box(again)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      await expect(said(again, "stream_steady once more")).toHaveCount(1);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a message on its way in a chat that is not shown after the reload is sent all the same",
     async ({ realApp }) => {
       let link!: Link;
