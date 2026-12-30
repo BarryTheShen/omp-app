@@ -790,6 +790,19 @@ export const ChatScreen = memo(function ChatScreen({
   /** The layouts waited for: the rows' true heights may bring others to the end. */
   const drawingEnd = useRef(0);
   const pinEnd = useCallback(() => {
+    // Trial only: what the list knows each time it is asked for its end.
+    client.noteTrace({
+      marks: {
+        following: Number(following.current),
+        moves: Number(hand.moves),
+        goes: Number(wayToEnd.goes),
+        offset: Math.round(metrics.current.offset),
+        content: Math.round(contentHeight.current),
+        view: Math.round(metrics.current.view),
+      },
+      gaps: [],
+      supported: ["pin-end", "native"],
+    });
     if (!following.current || hand.moves || wayToEnd.goes) return;
     if (drawingEnd.current < DRAWS_OF_END && list.current?.drawEnd() === true) {
       drawingEnd.current += 1;
@@ -801,7 +814,7 @@ export const ChatScreen = memo(function ChatScreen({
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
       animated: false,
     });
-  }, [swing, hand, wayToEnd]);
+  }, [swing, hand, wayToEnd, client]);
   pinned.current = pinEnd;
   /** Where across it a scroll last went that iOS had to answer. */
   const aside = useRef(0);

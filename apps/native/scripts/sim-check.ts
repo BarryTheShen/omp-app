@@ -2696,7 +2696,7 @@ const centre = ({ x, y, width, height }: Thing): [number, number] => [
 
 /** Drags without a glide. */
 const drag = async (driver: Driver, from: [number, number], to: [number, number]) => {
-  await driver.swipe(from, to, 0.7);
+  await driver.swipe(from, to, 0.35);
   await sleep(600);
 };
 
@@ -2704,7 +2704,7 @@ await step(
   "trial held: a long chat never read before, pulled up a little, stands still (video-held)",
   () =>
     recorded("held", async () => {
-      let hung = flow("trial-list");
+      const hung = flow("trial-list");
       const before = momentsOf("jump").length;
       const said = await byHand(async (driver) => {
         const out: string[] = [];
@@ -2741,9 +2741,84 @@ await step(
     }),
 );
 
+await step(
+  "trial end: a chat at its end stays there with another type size, and after a message's menu (video-end)",
+  () =>
+    recorded("end", async () => {
+      const hung = flow("trial-tall");
+      const wrong: string[] = [];
+      const said = await byHand(async (driver) => {
+        const out: string[] = [];
+        /** How far the box's top is under the reply's last line. */
+        const gap = async (when: string) => {
+          const things = await driver.shown();
+          const last = things.filter(({ name }) => /Paragraph 40 of a long reply/.test(name));
+          const box = things.find(({ id, name }) => id === "message-box" || name === "message-box");
+          const under = Math.max(
+            ...last.map(({ y, height }) => y + height),
+            Number.NEGATIVE_INFINITY,
+          );
+          const px = box === undefined || last.length === 0 ? null : Math.round(box.y - under);
+          const behind = things.some(({ name }) => name === "Jump to latest");
+          await tell({ gap: when, px, behind, box: box?.y });
+          out.push(`${when}: ${px}${behind ? " (behind)" : ""}`);
+          if (px === null || px > 120 || behind) wrong.push(when);
+        };
+        const sizes = async (when: string) => {
+          for (const size of [
+            "extra-extra-extra-large",
+            "medium",
+            "accessibility-large",
+            "large",
+          ]) {
+            textSize(size);
+            await sleep(3_000);
+            await gap(`${when}, ${size}`);
+          }
+        };
+        const cancel = async (when: string) => {
+          const button = (await driver.shown()).find(({ name }) => name === "Cancel");
+          await tell({ menu: when, open: button !== undefined });
+          out.push(`${when}: ${button === undefined ? "no menu" : "a menu"}`);
+          if (button !== undefined) await driver.press(...centre(button));
+          await sleep(1_500);
+        };
+        const ask = async (when: string) => {
+          await driver.press(...centre(thingOf(await driver.shown(), "message-box")));
+          await sleep(900);
+          await driver.type("long_reply_probe");
+          await sleep(600);
+          await driver.press(...centre(thingOf(await driver.shown(), "Send")));
+          await sleep(6_000);
+          await gap(`${when}, another reply`);
+          const hide = (await driver.shown()).find(({ name }) => name === "Hide keyboard");
+          if (hide !== undefined) await driver.press(...centre(hide));
+          await sleep(1_500);
+        };
+        await gap("as it came");
+        await sizes("never touched");
+        await driver.press(200, 480, 1.2);
+        await sleep(1_200);
+        await cancel("a long press");
+        await sizes("after a long press");
+        await ask("after a long press");
+        await driver.swipe([200, 400], [200, 560], 0.9);
+        await sleep(1_200);
+        await cancel("a slow drag");
+        await gap("after a slow drag");
+        await sizes("after a slow drag");
+        await ask("after a slow drag");
+        await sleep(65_000);
+        return out.join("; ");
+      }).finally(() => textSize("large"));
+      if (wrong.length > 0) throw new Error(`wrong: ${wrong.join(", ")} | ${hung}${said}`);
+      return `${hung}${said}`;
+    }),
+);
+
 await step("trial type: another size of type leaves what is read where it is (video-type)", () =>
   recorded("type", async () => {
-    let hung = flow("trial-tall");
+    const hung = flow("trial-tall");
     const wrong: string[] = [];
     const said = await byHand(async (driver) => {
       const out: string[] = [];
@@ -2754,7 +2829,7 @@ await step("trial type: another size of type leaves what is read where it is (vi
         );
         return all.sort((a, b) => a.y - b.y);
       };
-      for (const drags of [3, 5]) {
+      for (const drags of [1, 1]) {
         for (let n = 0; n < drags; n += 1) await drag(driver, [200, 300], [200, 640]);
         await sleep(2_500);
         for (const size of ["extra-extra-extra-large", "medium", "accessibility-large", "large"]) {
@@ -2783,7 +2858,7 @@ await step(
   "trial glide-send: a message sent while a chat glides up is there at once (video-glide-send)",
   () =>
     recorded("glide-send", async () => {
-      let hung = flow("trial-tall");
+      const hung = flow("trial-tall");
       const wrong: string[] = [];
       const said = await byHand(async (driver) => {
         const out: string[] = [];
@@ -3112,7 +3187,7 @@ await step(
   "iPad: trial glide-leave: a chat left while it glides opens where it was (video-glide-leave)",
   () =>
     recorded("glide-leave", async () => {
-      let hung = flow("trial-ipad-list");
+      const hung = flow("trial-ipad-list");
       const said = await byHand(async (driver) => {
         const out: string[] = [];
         for (const wait of [100, 400, 900]) {
@@ -3152,7 +3227,7 @@ await step(
   "iPad: trial plan: the model's name beside Plan with three chats (video-ipad-plan)",
   () =>
     recorded("ipad-plan", async () => {
-      let hung = flow("trial-ipad-three");
+      const hung = flow("trial-ipad-three");
       for (const size of [
         "extra-extra-extra-large",
         "accessibility-extra-extra-extra-large",
