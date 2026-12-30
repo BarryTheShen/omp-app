@@ -31,7 +31,9 @@ appId: app.ompapp.native
     id: "message-box"
     index: 2
 - inputText: "/plan"
-- tapOn: "Send"
+# (Each chat has a Send of its own.)
+- tapOn:
+    point: "97%,48%"
 - extendedWaitUntil:
     visible: "Plan mode on; turn it off"
     timeout: 30000
