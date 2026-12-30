@@ -617,7 +617,6 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [client, placeNow],
   );
-  const grew = useCallback((row: string, by: number) => reading.grew(row, by), [reading]);
   useEffect(() => {
     // The keyboard moves the whole screen up or down on purpose; back from the background, the end is pinned again.
     const watches = [
@@ -883,6 +882,13 @@ export const ChatScreen = memo(function ChatScreen({
         },
       ),
     [client, held, hand, swing],
+  );
+  const grew = useCallback(
+    (row: string, by: number) => {
+      reading.grew(row, by);
+      end.grew(by);
+    },
+    [reading, end],
   );
   // A scroll event tells how high all of the list is, its foot included: which rows it is of, the list knows by the
   // heights its foot has had.

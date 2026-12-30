@@ -240,6 +240,21 @@ test("rows further up that turn out shorter move the list's place and no line", 
   expect(told).toEqual([40, 100]);
 });
 
+test("a figure over the text that turns out lower moves the list's place and no line", async () => {
+  const { space, told, draw, at } = chat();
+  await draw({ figure: 1500, reply: 300 }, "reply");
+  space.scrolled(at(1200), false);
+  space.scrolled(at(1208), false);
+  space.grew(-80);
+  await draw({ figure: 1420, reply: 300 }, "reply");
+  space.scrolled(at(1128), false);
+  expect(told).toEqual([]);
+  // What goes back further than that is told.
+  space.grew(-80);
+  space.scrolled(at(1008), false);
+  expect(told).toEqual([40]);
+});
+
 test("a reply that takes the room over a chat of a few lines moves the list's place and no line", async () => {
   const { state, space, told, draw, at } = chat();
   state.first = 500;
