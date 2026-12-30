@@ -906,6 +906,8 @@ export const ChatScreen = memo(function ChatScreen({
     setPlacing(false);
     held.letGo();
     following.current = true;
+    // The place left earlier goes now: an app that iOS ends in front has no later moment for it, and opened there again.
+    keepPlaceNow.current();
     end.sent();
   }, [held, end]);
   /**
@@ -1581,6 +1583,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           );
                                           held.letGo();
                                           following.current = true;
+                                          keepPlaceNow.current();
                                           reading.moves();
                                           jumping.current = true;
                                           // (Its type does not say so: a promise, kept once the last row is reached.)
