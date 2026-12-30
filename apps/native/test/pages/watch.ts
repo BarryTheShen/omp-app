@@ -42,6 +42,8 @@ function readPlaces(now: ChatSnapshot): ReadonlyMap<string, string[]> {
     if (text.startsWith("/") && !text.startsWith("/say ")) return;
     // Nor is the app's own word, which it may say again.
     if (text.startsWith("<app-notice")) return;
+    // What was said in another program may be too much for one window, and what stood above it goes until it is read.
+    if (text.startsWith("elsewhere ")) return;
     const also = places.get(text);
     if (also === undefined) places.set(text, [where]);
     else also.push(where);
