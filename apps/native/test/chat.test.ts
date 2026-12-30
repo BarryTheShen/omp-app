@@ -820,7 +820,14 @@ describe("NativeChat", () => {
       { type: "thinking_level_changed", thinkingLevel: "low" },
       { type: "model_changed" },
       { type: "config_update" },
+      { type: "agent_start" },
+      // A summary made within the turn.
+      { type: "auto_compaction_end", aborted: false },
     ].entries()) {
+      if (event.type === "agent_start") {
+        link.event(event);
+        continue;
+      }
       const id = `c${at}`;
       windowEntries.push(entry(id, { type: "thinking_level_change", thinkingLevel: "low" }));
       link.event(event);

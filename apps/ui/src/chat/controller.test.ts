@@ -299,6 +299,22 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("a summary made within a turn is read from the chat's file at once, as one made between two is", async () => {
+    const { controller, file, entries, tells } = setUp(undefined, "/s/a.jsonl");
+    await controller.open();
+    await settle();
+    file.written = 1;
+    tells({ type: "auto_compaction_end", action: "context-full", aborted: false });
+    await settle();
+    expect(entries()).toEqual([1]);
+    tells({ type: "agent_start" });
+    file.written = 2;
+    tells({ type: "auto_compaction_end", action: "context-full", aborted: false });
+    await settle();
+    expect([controller.store.getSnapshot().working, entries()]).toEqual([true, [1, 2]]);
+    await controller.dispose();
+  });
+
   test("another model or thinking level is read from the chat's file as it is chosen", async () => {
     const { controller, file, count, entries, tells } = setUp(undefined, "/s/a.jsonl");
     await controller.open();

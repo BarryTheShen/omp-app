@@ -2012,9 +2012,9 @@ export class NativeChat {
       return;
     }
     if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
-    // Nor does an event bring the summary that `/compact` makes between two turns; one within a turn comes with its end.
-    if (payload.event.type === "auto_compaction_end" && !this.store.getSnapshot().working)
-      this.#refreshWindow("compacted");
+    // No event brings a summary's line. Read at the end of a long turn only, one made within it came in above all that was
+    // said since, and pushed it down.
+    if (payload.event.type === "auto_compaction_end") this.#refreshWindow("compacted");
     if (payload.event.type === "model_changed")
       this.#readState()
         .then(() => this.#showChoice(true))
