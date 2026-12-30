@@ -25,7 +25,7 @@ import {
 import { Pressable, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
-import { agentsSaid } from "../../ui/src/agents/agentsSaid";
+import { agentsSaid, noAgentsSaid } from "../../ui/src/agents/agentsSaid";
 import { doingNow, helperName, STATE_WORDS } from "../../ui/src/agents/helpers";
 import { parentOf } from "../../ui/src/panels/files/names";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
@@ -142,7 +142,14 @@ export const DetailsPanel = memo(function DetailsPanel({
   const module = (id: DetailsTab): ReactNode => {
     switch (id) {
       case "agents":
-        return body(id, <Subagents agents={agents} unread={unread ?? 0} onOpen={onOpenHelper} />);
+        return body(
+          id,
+          <Subagents
+            agents={agents}
+            unread={threadId === null ? 0 : unread}
+            onOpen={onOpenHelper}
+          />,
+        );
       case "workbench":
         return threadId === null ? (
           <Text style={[styles.empty, styles.pad]}>
@@ -415,22 +422,20 @@ function Subagents({
   onOpen,
 }: {
   agents: readonly SubagentSnapshot[];
-  /** How many more the chat has, still to be read. */
-  unread: number;
+  /** How many more the chat has, still to be read; null before its first read. */
+  unread: number | null;
   onOpen: (agentId: string) => void;
 }) {
   if (agents.length === 0)
     return (
       <Section title="Subagents">
-        <Text style={styles.muted}>
-          No subagents in this chat yet. omp starts them with its task tool.
-        </Text>
+        <Text style={styles.muted}>{noAgentsSaid(unread)}</Text>
       </Section>
     );
   return (
     <Section
       title="Subagents"
-      aside={agentsSaid(agents.filter(agentRuns).length, agents.length + unread)}
+      aside={agentsSaid(agents.filter(agentRuns).length, agents.length + (unread ?? 0))}
     >
       {agents.map((agent) => {
         const said = STATE_WORDS[agent.status];
