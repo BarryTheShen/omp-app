@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { fakeKeeper } from "../chat/fakeKeeper";
-import { AgentBoxes } from "./agentBox";
+import { AgentBoxes, unread } from "./agentBox";
 
 test("a message to an agent leaves the box at Send, goes once, and comes back in front of newer words if it failed", async () => {
   const boxes = new AgentBoxes();
@@ -23,12 +23,39 @@ test("a message to an agent leaves the box at Send, goes once, and comes back in
     draft: "look at the tests\n\nand the docs",
     going: [],
     problem: "Not sent: it has ended",
+    taken: [],
   });
   const again = boxes.send("a", steer);
   answers[1]?.ok();
   await again;
-  expect(boxes.of("a")).toEqual({ draft: "", going: [], problem: null });
+  expect(boxes.of("a")).toEqual({ draft: "", going: [], problem: null, taken: [] });
   expect(boxes.of("b").draft).toBe("");
+});
+
+test("what one at work was sent waits until its log has it, the same words twice as two, and is gone once it is woken", async () => {
+  const boxes = new AgentBoxes();
+  const went = () => Promise.resolve();
+  const said = (...texts: string[]) =>
+    texts.map((content, index) => ({
+      type: "message" as const,
+      id: `${index}`,
+      parentId: null,
+      timestamp: "",
+      message: { role: "user" as const, content, timestamp: 0 },
+    }));
+  const send = async (draft: string, log?: ReturnType<typeof said>) => {
+    boxes.change("a", { draft });
+    await boxes.send("a", went, log);
+  };
+  const waits = (...log: string[]) => unread(boxes.of("a").taken, said(...log));
+  await send("go on", said("the task, go on"));
+  await send("go on", said("the task, go on"));
+  await send("wrap up", said("the task, go on"));
+  expect(waits("the task, go on")).toEqual(["go on", "go on", "wrap up"]);
+  expect(waits("the task, go on", "go on")).toEqual(["go on", "wrap up"]);
+  expect(waits("the task, go on", "go on", "go on", "wrap up")).toEqual([]);
+  await send("once more");
+  expect(boxes.of("a").taken).toEqual([]);
 });
 
 test("what a box held, and what was on its way, is there again after the app ended", async () => {

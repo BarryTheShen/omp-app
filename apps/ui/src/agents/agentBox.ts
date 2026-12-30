@@ -1,12 +1,27 @@
+import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { DraftKeeper } from "../chat/drafts";
+import { userText } from "../chat/userText";
 
 /** The box under a subagent's log: what is typed, what is on its way, and why the last message did not go. */
 export interface AgentBoxState {
   readonly draft: string;
   readonly going: readonly string[];
   readonly problem: string | null;
+  /** What it was sent while it worked, each with how often its log held those words before. */
+  readonly taken: readonly { readonly text: string; readonly before: number }[];
 }
-const EMPTY: AgentBoxState = { draft: "", going: [], problem: null };
+const EMPTY: AgentBoxState = { draft: "", going: [], problem: null, taken: [] };
+
+/** How often its log holds a message with these words. */
+const timesIn = (log: readonly SessionEntry[], text: string): number =>
+  log.filter((entry) => userText(entry)?.includes(text) === true).length;
+
+/** Of what it was sent, what its log does not have yet: it reads a message at its next step, however long this one takes. */
+export const unread = (
+  taken: AgentBoxState["taken"],
+  log: readonly SessionEntry[],
+): readonly string[] =>
+  taken.filter(({ text, before }) => timesIn(log, text) <= before).map(({ text }) => text);
 const keyOf = (agent: string): string => `agent:${agent}`;
 const joined = (texts: readonly string[]): string =>
   texts.filter((text) => text.trim() !== "").join("\n\n");
@@ -69,11 +84,19 @@ export class AgentBoxes {
     for (const listener of this.#listeners) listener();
   }
 
-  /** Sends what the box holds with `steer`. */
-  async send(agent: string, steer: (message: string) => Promise<void>): Promise<void> {
+  /** Sends what the box holds with `steer`. `log`: of one that works, which reads it later. */
+  async send(
+    agent: string,
+    steer: (message: string) => Promise<void>,
+    log?: readonly SessionEntry[],
+  ): Promise<void> {
     const message = this.of(agent).draft.trim();
     if (message === "") return;
     this.change(agent, { draft: "", going: [...this.of(agent).going, message], problem: null });
+    // One that had ended begins with it.
+    const taken = log === undefined ? [] : this.of(agent).taken;
+    const same = taken.filter(({ text }) => text === message).map(({ before }) => before + 1);
+    const before = log === undefined ? null : Math.max(timesIn(log, message), ...same);
     const arrived = (): readonly string[] => {
       const { going } = this.of(agent);
       const at = going.indexOf(message);
@@ -81,7 +104,10 @@ export class AgentBoxes {
     };
     try {
       await steer(message);
-      this.change(agent, { going: arrived() });
+      this.change(agent, {
+        going: arrived(),
+        taken: before === null ? taken : [...this.of(agent).taken, { text: message, before }],
+      });
     } catch (failure) {
       const { draft } = this.of(agent);
       this.change(agent, {

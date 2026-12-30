@@ -191,12 +191,20 @@ realTest.describe("new UI subagents of a chat", () => {
       await box(page).press("Alt+a");
       const agent = viewOf(page, "SteerProbe");
       await expect(agent).toBeFocused();
-      await agent.getByRole("textbox", { name: "Message SteerProbe" }).fill("steer_probe: wrap up");
+      const message = agent.getByRole("textbox", { name: "Message SteerProbe" });
+      await message.fill("please carry on");
+      await agent.getByRole("button", { name: "Send" }).click();
+      // Above its box only until it reads it; its log has it then.
+      await expect(agent.getByText("please carry on", { exact: true })).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(agent.getByText(/It reads this at its next step/)).toHaveCount(0);
+      await message.fill("steer_probe: wrap up");
       await agent.getByRole("button", { name: "Send" }).click();
       // The worker yields once the message reaches it.
       await expect(agent.getByText("Finished", { exact: true })).toBeVisible({ timeout: 60_000 });
 
-      await agent.getByRole("textbox", { name: "Message SteerProbe" }).press("Alt+a");
+      await message.press("Alt+a");
       await expect(agent).toHaveCount(0);
       await expect(box(page)).toBeFocused();
       expect(realApp.problems).toEqual([]);
