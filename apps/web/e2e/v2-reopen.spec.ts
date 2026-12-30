@@ -88,13 +88,23 @@ realTest.describe("new UI reopening and typing ahead", () => {
   );
 
   realTest(
-    "what is typed as the server comes back stays in the box, and the caret with it",
+    "what is typed as the server comes back stays in the box, the caret with it, and the messages above it",
     async ({ realApp }) => {
       const page = await pairedPage(realApp, "/");
       const box = page.getByRole("textbox", { name: "Message" });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
       await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
       await box.fill("in the middle ");
+      await expect(transcript(page)).toContainText("Seeded chat 1");
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        Object.assign(window, { seenEmpty: seen });
+        new MutationObserver(() => {
+          for (const pane of document.querySelectorAll<HTMLElement>("[data-chat-pane]"))
+            if (pane.checkVisibility() && !pane.innerText.includes("Seeded chat 1"))
+              seen.push(pane.innerText);
+        }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
       let restarted = false;
       const restart = realApp.restartServer().then(() => {
         restarted = true;
@@ -115,6 +125,10 @@ realTest.describe("new UI reopening and typing ahead", () => {
       await restart;
       await expect(box).toHaveValue(typed);
       await expect(box).toBeFocused();
+      // Its messages stood there all the while, too.
+      expect(
+        await page.evaluate(() => (window as unknown as { seenEmpty: string[] }).seenEmpty),
+      ).toEqual([]);
     },
   );
 
