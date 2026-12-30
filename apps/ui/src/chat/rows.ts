@@ -408,7 +408,8 @@ export class EntryRows {
  */
 export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
-  const { stream } = source;
+  // A reply that has only begun draws nothing: "thinking…" stands until its first words, or neither would show.
+  const stream = source.stream === null || !hasWords(source.stream) ? null : source.stream;
   if (stream !== null) {
     // The key its entry will have: once it is written the row goes on as it stands. Under a key of its own the whole
     // reply was made again as it ended, its pictures and figures with it.
@@ -438,7 +439,7 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
     });
   // A reply from before the chat was opened again stands still until the server is there: it is not the end of it.
   const still = stream === null || source.phase === "connecting";
-  if (source.working && still && source.activeTools.size === 0) {
+  if (source.working && still && source.activeTools.size === 0 && !replyOver(source)) {
     const label = source.activity?.label;
     rows.push({
       kind: "working",
@@ -465,6 +466,23 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
   for (const notice of source.notices)
     if (!saved.places(notice)) rows.push({ kind: "notice", key: `notice:${notice.id}`, notice });
   return rows;
+}
+
+const hasWords = (message: AssistantMessage): boolean =>
+  message.content.some((block) => {
+    if (block.type === "text") return /\S/.test(block.text);
+    return block.type !== "thinking" || /\S/.test(block.thinking);
+  });
+
+/**
+ * Whether the chat's last word is a reply that ended, or was stopped: omp says a moment later that it rests, and
+ * "thinking…" flashed under the reply until then. One that calls tools goes on, one that failed is tried again.
+ */
+function replyOver({ entries }: RowSource): boolean {
+  const last = entries.at(-1);
+  if (last?.type !== "message" || last.message.role !== "assistant") return false;
+  const { stopReason } = last.message;
+  return stopReason === "stop" || stopReason === "length" || stopReason === "aborted";
 }
 
 /** The failure that is the chat's last word, which offers Retry: none while omp works or writes. */

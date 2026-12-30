@@ -132,6 +132,42 @@ describe("buildRows", () => {
     expect(rows.map((row) => row.kind)).toEqual(["working"]);
   });
 
+  test("under a reply that ended or was stopped nothing says omp thinks, though it has not said yet that it rests", () => {
+    const kinds = (stopReason: string, more: SessionEntry[] = []) =>
+      buildRows({
+        ...idle,
+        working: true,
+        entries: [
+          message("a", {
+            role: "assistant",
+            content: [{ type: "text", text: "Done." }],
+            stopReason,
+            timestamp: T,
+          }),
+          ...more,
+        ],
+      }).map((row) => row.kind);
+    expect(kinds("stop")).toEqual(["entry"]);
+    expect(kinds("aborted")).toEqual(["entry"]);
+    expect(kinds("toolUse")).toEqual(["entry", "working"]);
+    // A message that waited goes in: omp thinks about that one.
+    const next = message("u", { role: "user", content: "and now?", timestamp: T + 1 });
+    expect(kinds("stop", [next])).toEqual(["entry", "entry", "working"]);
+  });
+
+  test("a reply that has begun without a word yet leaves thinking… standing", () => {
+    const kinds = (content: unknown[]) =>
+      buildRows({
+        ...idle,
+        working: true,
+        entries: [],
+        stream: { role: "assistant", content, timestamp: T } as never,
+      }).map((row) => row.kind);
+    expect(kinds([])).toEqual(["working"]);
+    expect(kinds([{ type: "thinking", thinking: "" }])).toEqual(["working"]);
+    expect(kinds([{ type: "thinking", thinking: "Hm" }])).toEqual(["stream"]);
+  });
+
   test("a failed request is one failure row; only the chat's last one can be retried", () => {
     const failed = (id: string, at: number, error: string) =>
       message(id, {

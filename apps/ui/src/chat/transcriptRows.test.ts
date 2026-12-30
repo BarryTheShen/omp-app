@@ -222,11 +222,9 @@ describe("a transcript's rows as the chat goes on", () => {
   test("a change that draws nothing gives back the list it gave before", () => {
     const entries = long(5);
     const rows = new TranscriptRows();
-    const first = rows.update({ ...idle, entries, working: true }, true);
-    expect(rows.update({ ...idle, entries, working: true }, true)).toBe(first);
+    const first = rows.update({ ...idle, entries }, true);
+    expect(rows.update({ ...idle, entries }, true)).toBe(first);
     // A result for a call above: its card reads it from the results, not from the row.
-    expect(
-      rows.update({ ...idle, entries: [...entries, result("l4b")], working: true }, true),
-    ).toBe(first);
+    expect(rows.update({ ...idle, entries: [...entries, result("l4b")] }, true)).toBe(first);
   });
 });
