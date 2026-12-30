@@ -2600,8 +2600,12 @@ export class ChatStore {
         return false;
       case "queue_update": {
         if (replayed && this.#phase === "connecting") this.#queueToldAgain = event;
-        else if (this.#landing === null) this.#setQueue(event);
-        else this.#landing = { queue: event };
+        else {
+          // It is newer than what was told again before the chat is open.
+          this.#queueToldAgain = null;
+          if (this.#landing === null) this.#setQueue(event);
+          else this.#landing = { queue: event };
+        }
         this.#moved("queue");
         return false;
       }

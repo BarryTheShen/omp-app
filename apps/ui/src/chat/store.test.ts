@@ -2450,6 +2450,22 @@ describe("ChatStore", () => {
   });
 });
 
+describe("what is told while an older answer is on its way", () => {
+  const state = (steering: string[], isStreaming = false) =>
+    ({ queuedMessages: { steering, followUp: [], liveSteered: 0 }, isStreaming }) as never;
+
+  test("an older word of the queue, told again as the chat opens, takes nothing of the newer one away", () => {
+    const store = new ChatStore();
+    const queue = (...steering: string[]) =>
+      event({ type: "queue_update", steering, followUp: [], liveSteered: 0 });
+    store.apply(queue("one"), true);
+    store.apply(queue("one", "two"));
+    store.setPhase("live");
+    expect(store.getSnapshot().queue.steering).toEqual(["one", "two"]);
+  });
+
+});
+
 describe("since when a chat found at work is", () => {
   const user = (id: string, text: string, at: number) =>
     fileEntry(id, { role: "user", content: text, timestamp: at });
