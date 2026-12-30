@@ -9,10 +9,18 @@
  * only the one at the top is.
  */
 
+import type { NativeScrollEvent } from "react-native";
+
 /** A drag let go slower than this (points a millisecond) rests where it is; a faster one goes on as a flick. */
 const FLICK = 0.01;
 /** A list this near its place (points) is there. */
 const THERE = 1;
+
+/** What iOS tells as a finger lets go of a list. */
+export type LetGo = Pick<
+  NativeScrollEvent,
+  "velocity" | "contentOffset" | "contentSize" | "layoutMeasurement"
+>;
 
 export class ReaderHand {
   #pulls = false;
@@ -44,10 +52,15 @@ export class ReaderHand {
     this.#goal = null;
   }
 
-  /** The finger let go, the list at `velocity`. Whether it rests there. */
-  letGo(velocity: number | undefined): boolean {
+  /**
+   * The finger let go. Whether the list rests there: one pulled over its end springs back, which iOS tells the end of as of
+   * a momentum's.
+   */
+  letGo({ velocity, contentOffset, contentSize, layoutMeasurement }: LetGo): boolean {
     this.#pulls = false;
-    if (Math.abs(velocity ?? 0) >= FLICK) return false;
+    const lowest = Math.max(0, contentSize.height - layoutMeasurement.height);
+    const past = contentOffset.y < -THERE || contentOffset.y > lowest + THERE;
+    if (past || Math.abs(velocity?.y ?? 0) >= FLICK) return false;
     this.#moves = false;
     return true;
   }
