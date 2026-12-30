@@ -1075,8 +1075,10 @@ export class Omp {
       return;
     }
     if (behavior === undefined && (this.pausedAt === null || this.running)) {
+      // What asked again is refused with the first one.
+      const ids = this.#asking.get(String(params.sendId)) ?? [id];
       this.#asking.delete(String(params.sendId));
-      this.#refuse(id, "Agent is already processing.", "agent_busy");
+      for (const each of ids) this.#refuse(each, "Agent is already processing.", "agent_busy");
       return;
     }
     (behavior === "followUp" ? this.followUp : this.steering).push(message);

@@ -116,10 +116,13 @@ export class Clock {
         this.now = next.at;
         setSystemTime(this.now);
       }
-      // All that is due at the same moment happens in one go, as a page takes what came together.
+      // All that is due at the same moment happens in one go, as a page takes what came together: one after the other, and
+      // what waits for the first of them goes on before the next. With all of them at once, the news behind an answer
+      // was heard before it, which no browser does.
       const due = [...this.#timers.values()].filter(({ at }) => at <= this.now);
-      for (const timer of due) {
+      for (const [index, timer] of due.entries()) {
         if (this.#timers.get(timer.id) !== timer) continue;
+        if (index > 0) await breath();
         if (timer.every === null) this.#timers.delete(timer.id);
         else timer.at = this.now + Math.max(GRAIN_MS, timer.every);
         timer.run();

@@ -534,17 +534,17 @@ export class Line implements WebSocketLike {
     setTimeout(() => this.#arrives(parcels), Math.ceil(at) - now);
   }
 
+  /** The next message is heard, if its time has come: each by itself, as a page and a server hear them. */
   #arrives(parcels: Parcel[]): void {
-    if (this.readyState !== 1) return;
-    if (this.way.still) return;
-    const now = Date.now();
-    while (parcels[0] !== undefined && parcels[0].at <= now) parcels.shift()?.open();
+    if (this.readyState !== 1 || this.way.still) return;
+    if (parcels[0] !== undefined && parcels[0].at <= Date.now()) parcels.shift()?.open();
   }
 
   /** What stood still goes on. */
   goesOn(): void {
-    this.#arrives(this.#up);
-    this.#arrives(this.#down);
+    const now = Date.now();
+    for (const parcels of [this.#up, this.#down])
+      for (const { at } of parcels) if (at <= now) setTimeout(() => this.#arrives(parcels), 0);
   }
 
   get onTheWay(): { readonly up: number; readonly down: number } {
