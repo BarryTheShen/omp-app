@@ -2211,6 +2211,34 @@ describe("ChatStore", () => {
     });
   });
 
+  test("a message said while the chat is summed up stands once: in what waits, and in the chat as its turn comes", () => {
+    const store = new ChatStore();
+    const shown = () => {
+      const { entries, queue } = store.getSnapshot();
+      return [entries.length, queue.steering.length];
+    };
+    store.apply(
+      event({ type: "auto_compaction_start", reason: "threshold", action: "context-full" }),
+    );
+    store.sendStarted("and on", []);
+    expect(shown()).toEqual([1, 0]);
+    store.apply(event({ type: "queue_update", steering: ["and on"], followUp: [] }));
+    store.sentTaken();
+    vi.runAllTimers();
+    expect(shown()).toEqual([0, 1]);
+    expect(store.getSnapshot().activity?.label).toBe("Compacting the chat");
+    store.apply(event({ type: "queue_update", steering: [], followUp: [] }));
+    store.apply(
+      event({
+        type: "message_end",
+        messageId: "msg-1",
+        message: { role: "user", content: "and on", timestamp: T },
+      }),
+    );
+    vi.runAllTimers();
+    expect(shown()).toEqual([1, 0]);
+  });
+
   test("a command's output and omp's errors stay as notices until dismissed; its status lines pass as toasts", () => {
     const store = new ChatStore();
     store.apply(event({ type: "command_output", text: "Active tools: bash, read" }));
