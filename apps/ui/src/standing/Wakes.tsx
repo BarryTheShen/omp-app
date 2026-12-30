@@ -10,10 +10,8 @@ import {
   CircleDot,
   type LucideIcon,
   MessageSquare,
-  Pencil,
   Plus,
   SquareTerminal,
-  Trash2,
 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -24,11 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { TimeOfDay } from "../chat/WhenPicker";
-import { usePhone } from "../phone";
 import {
   kindsToAdd,
   WAKE_HINTS,
@@ -41,7 +35,8 @@ import {
   withWake,
 } from "./forms";
 import { useTyped } from "./typed";
-import { clockWords, WEEK, wakeWords, zoneHere } from "./words";
+import { WakeRow, WakeTime } from "./WakeParts";
+import { wakeWords, zoneHere } from "./words";
 
 const ICONS: Readonly<Record<AgentWakeKind, LucideIcon>> = {
   time: CalendarClock,
@@ -49,8 +44,6 @@ const ICONS: Readonly<Record<AgentWakeKind, LucideIcon>> = {
   program: SquareTerminal,
   chat: MessageSquare,
 };
-
-const two = (value: number): string => String(value).padStart(2, "0");
 
 /** What wakes an agent, as its page lists it: each with a switch; a form to add one or change it. */
 export function Wakes({
@@ -102,63 +95,26 @@ export function Wakes({
         <ul aria-label="What wakes it" className="flex flex-col gap-2">
           {agent.wakes.map((wake) => {
             if (form?.id === wake.id) return <li key={wake.id}>{formOf(form, wake)}</li>;
-            const Icon = ICONS[wake.kind];
-            const words = wakeWords(wake);
-            const failing = problems[wake.id];
             return (
-              <li
+              <WakeRow
                 key={wake.id}
-                className="flex items-start gap-2 rounded-lg border border-l2 py-1.5 pr-1.5 pl-3"
-              >
-                <Icon aria-hidden="true" className="mt-1.5 size-4 shrink-0 text-t3" />
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
-                  <span className="text-[0.8125rem] break-words text-t1">{words}</span>
-                  {wake.text !== "" && (
-                    <span className="line-clamp-2 text-xs whitespace-pre-wrap text-t3">
-                      {wake.text}
-                    </span>
-                  )}
-                  {failing !== undefined && (
-                    <span className="text-xs text-warn-ink">{failing}</span>
-                  )}
-                </div>
-                <div className="flex h-8 shrink-0 items-center gap-1">
-                  <Switch
-                    size="sm"
-                    aria-label={words}
-                    checked={wake.on}
-                    onCheckedChange={(on) =>
-                      act(`wake:${wake.id}`, (wakes) =>
-                        wakes.map((each) => (each.id === wake.id ? { ...each, on } : each)),
-                      )
-                    }
-                  />
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="text-t3 hover:text-t1 max-sm:size-11 tablet:size-11"
-                    aria-label={`Change: ${words}`}
-                    onClick={() =>
-                      setForm({ kind: wake.kind, id: wake.id, typed: wakeTyped(wake) })
-                    }
-                  >
-                    <Pencil />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="text-t3 hover:text-t1 max-sm:size-11 tablet:size-11"
-                    aria-label={`Remove: ${words}`}
-                    onClick={() =>
-                      void act(`wake:${wake.id}`, (wakes) =>
-                        wakes.filter((each) => each.id !== wake.id),
-                      )
-                    }
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              </li>
+                icon={ICONS[wake.kind]}
+                words={wakeWords(wake)}
+                text={wake.text}
+                failing={problems[wake.id]}
+                on={wake.on}
+                onTurn={(on) =>
+                  act(`wake:${wake.id}`, (wakes) =>
+                    wakes.map((each) => (each.id === wake.id ? { ...each, on } : each)),
+                  )
+                }
+                onChange={() => setForm({ kind: wake.kind, id: wake.id, typed: wakeTyped(wake) })}
+                onRemove={() =>
+                  void act(`wake:${wake.id}`, (wakes) =>
+                    wakes.filter((each) => each.id !== wake.id),
+                  )
+                }
+              />
             );
           })}
         </ul>
@@ -213,10 +169,7 @@ function WakeForm({
   readonly onCancel: () => void;
 }): ReactNode {
   const ids = useId();
-  const phone = usePhone();
-  const zone = wake?.kind === "time" ? wake.zone : zoneHere();
   const type = (part: Partial<WakeTyped>): void => onType({ ...typed, ...part });
-  const { days, at } = typed;
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const save = async (): Promise<void> => {
@@ -234,7 +187,6 @@ function WakeForm({
       setSaving(false);
     }
   };
-  const [hour = 9, minute = 0] = at.split(":").map(Number);
   return (
     <form
       aria-label={WAKE_TITLES[kind]}
@@ -246,40 +198,12 @@ function WakeForm({
     >
       <h4 className="text-[0.8125rem] font-medium text-t1">{WAKE_TITLES[kind]}</h4>
       {kind === "time" && (
-        <>
-          <ToggleGroup
-            multiple
-            aria-label="Days"
-            className="flex-wrap"
-            value={days.map(String)}
-            onValueChange={(next: string[]) => type({ days: next.map(Number) })}
-          >
-            {WEEK.map(({ day, name: short }) => (
-              <ToggleGroupItem
-                key={day}
-                value={String(day)}
-                size="sm"
-                className={phone ? "h-11 min-w-11" : ""}
-              >
-                {short}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <div className="flex w-72 max-w-full flex-col gap-2">
-            <TimeOfDay
-              hour={hour}
-              minute={minute}
-              phone={phone}
-              onChange={(nextHour, nextMinute) =>
-                type({ at: `${two(nextHour)}:${two(nextMinute)}` })
-              }
-            />
-            <p role="status" className="text-center text-xs text-t2">
-              {clockWords(at)}
-              {zone === zoneHere() ? "" : `, ${zone}`}
-            </p>
-          </div>
-        </>
+        <WakeTime
+          days={typed.days}
+          at={typed.at}
+          zone={wake?.kind === "time" ? wake.zone : zoneHere()}
+          onType={type}
+        />
       )}
       {kind === "issue" && (
         <>

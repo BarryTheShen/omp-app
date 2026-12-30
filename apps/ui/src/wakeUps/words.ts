@@ -16,6 +16,8 @@ export const WAKE_UPS = {
   add: "Add a wake-up",
   change: "Change the wake-up",
   text: "What it does then",
+  /** Beside the zone of one that goes by another clock than the reader's. */
+  zoneHere: "Use this device's time zone",
   /** The name of a chat that has none yet. */
   unnamed: "New chat",
 } as const;

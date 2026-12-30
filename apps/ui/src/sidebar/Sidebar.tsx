@@ -12,6 +12,7 @@ import type {
 } from "@omp-app/contracts";
 import { cn } from "cn";
 import {
+  AlarmClock,
   Bot,
   ChevronRight,
   CircleStop,
@@ -91,6 +92,9 @@ import { agentHolds } from "../standing/words";
 import { useSwipe } from "../swipe";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { WhatsNew } from "../tour/WhatsNew";
+import { hasWakeUps } from "../wakeUps/useWakeUps";
+import { WakeUpsDialog } from "../wakeUps/WakeUps";
+import { WAKE_UPS } from "../wakeUps/words";
 import { useFolded } from "./folding";
 import { snippet, useMeaningSearch } from "./meaning";
 import { titleOf } from "./title";
@@ -241,6 +245,11 @@ export function Sidebar({
     readonly title: string;
   } | null>(null);
   const [confirmingStop, setConfirmingStop] = useState(false);
+  /** The chat whose wake-ups are open; kept while their dialog closes. */
+  const [waking, setWaking] = useState<{ readonly id: ThreadId; readonly title: string } | null>(
+    null,
+  );
+  const [wakeUpsOpen, setWakeUpsOpen] = useState(false);
   /** On a phone: the row swiped open, showing Pin and Delete; one at a time. */
   const [swiped, setSwiped] = useState<ThreadId | null>(null);
   const needle = query.trim().toLowerCase();
@@ -253,6 +262,7 @@ export function Sidebar({
   const { agents } = useAgents(client);
   const persistent = usePersistentChats(client);
   const canMove = hasPersistentChats(client);
+  const canWake = hasWakeUps(client);
   /** Agents, Pinned and Chats fold; while a search is typed, what it finds shows in each. */
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
@@ -394,6 +404,10 @@ export function Sidebar({
         setProblem(`Could not change it: ${errorText(failure)}`),
       );
     },
+    wakeUps: (id) => {
+      setWaking({ id, title: shownTitleOf(id) });
+      setWakeUpsOpen(true);
+    },
     rename: (id, typed) => {
       const session = sessionOf(id);
       if (session !== undefined) rename(session, typed);
@@ -431,6 +445,7 @@ export function Sidebar({
       saved
       pinned={list.pinned.has(session.id)}
       canMove={canMove}
+      canWake={canWake}
       canStop={runningOf.has(session.id)}
       does={does}
     />
@@ -454,6 +469,7 @@ export function Sidebar({
         persistent
         {...(hasToAll(client) ? { mayToAll: toAll } : {})}
         canMove={canMove}
+        canWake={canWake && session !== null}
         canStop={session !== null && runningOf.has(chat)}
         does={does}
       />
@@ -739,6 +755,15 @@ export function Sidebar({
           </div>
         </div>
       )}
+      {waking !== null && (
+        <WakeUpsDialog
+          client={client}
+          chat={waking.id}
+          title={waking.title}
+          open={wakeUpsOpen}
+          onOpenChange={setWakeUpsOpen}
+        />
+      )}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -954,6 +979,7 @@ interface RowDeeds {
   /** To Agents, as a persistent agent, or back to Chats. */
   readonly move: (id: ThreadId, toAgents: boolean) => void;
   readonly allowToAll: (id: ThreadId, may: boolean) => void;
+  readonly wakeUps: (id: ThreadId) => void;
   readonly rename: (id: ThreadId, typed: string) => void;
   readonly addTodo: (id: ThreadId) => void;
   readonly remove: (id: ThreadId) => void;
@@ -968,6 +994,7 @@ const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
   pin: (id) => now.current?.pin(id),
   move: (id, toAgents) => now.current?.move(id, toAgents),
   allowToAll: (id, may) => now.current?.allowToAll(id, may),
+  wakeUps: (id) => now.current?.wakeUps(id),
   rename: (id, typed) => now.current?.rename(id, typed),
   addTodo: (id) => now.current?.addTodo(id),
   remove: (id) => now.current?.remove(id),
@@ -992,6 +1019,7 @@ const ChatRow = memo(function ChatRow({
   persistent = false,
   mayToAll,
   canMove = false,
+  canWake = false,
   canStop = false,
   does,
 }: {
@@ -1024,6 +1052,8 @@ const ChatRow = memo(function ChatRow({
   readonly mayToAll?: boolean;
   /** Move to Agents, or back to Chats, in its menu. */
   readonly canMove?: boolean;
+  /** Its wake-ups, in its menu. */
+  readonly canWake?: boolean;
   /** Stop running in its menu, for a chat that runs on the server now (D1). */
   readonly canStop?: boolean;
   readonly does: RowDeeds;
@@ -1227,6 +1257,12 @@ const ChatRow = memo(function ChatRow({
                     <Megaphone />
                     {PERSISTENT.mayToAll}
                   </DropdownMenuCheckboxItem>
+                )}
+                {canWake && (
+                  <DropdownMenuItem onClick={() => does.wakeUps(id)}>
+                    <AlarmClock />
+                    {WAKE_UPS.menu}
+                  </DropdownMenuItem>
                 )}
                 {saved && (
                   <DropdownMenuItem onClick={() => setEditing(true)}>

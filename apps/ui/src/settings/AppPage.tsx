@@ -23,6 +23,7 @@ import { SearchSection } from "./SearchSection";
 import { SetupSection } from "./SetupSection";
 import { SharingSection } from "./SharingSection";
 import { VoiceSection } from "./VoiceSection";
+import { WakeUpsSection } from "./WakeUpsSection";
 import { WatchesSection } from "./WatchesSection";
 import { YourYesSection } from "./YourYesSection";
 
@@ -106,6 +107,8 @@ export function AppPage({
       <AgentsSection client={client} />
       <Anchor id="your-yes" />
       <YourYesSection client={client} />
+      <Anchor id="wake-ups" />
+      <WakeUpsSection client={client} />
       <Anchor id="watches" />
       <WatchesSection client={client} />
       <Anchor id="voice" />

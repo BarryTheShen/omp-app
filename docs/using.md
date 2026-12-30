@@ -163,6 +163,16 @@ The first button. **This chat** shows how full its context is (its tokens out of
 
 The commands and subagents omp sends to the background, while they run and for a few minutes after. A click on a command shows its output (its last 64 KiB) and **Cancel job** stops one of this chat's own; a subagent opens in the Agent Hub. An omp extension's own background jobs are in the list too, by their names. At the top are **Pause all chats** and **Resume all**.
 
+### Wake-ups
+
+A chat can get to work by itself at set times. Tell it when ("every weekday at 9:00, look for new papers on this"), and it sets that itself with its `wake_up` tool. Or choose **Wake-ups…** in its menu (its row's in the chat list, or its title's over the chat), then **Add a wake-up**: the days, the time, and what it does then. A chat can have up to 20.
+
+At its time that text goes into the chat as a notice of the app's, headed by the time it is for, and the chat begins a turn with it, also while no app is open. A chat at work reads it at its next step. One that is paused, or held by a usage rule, gets it once it goes on, and what was due while the server was off comes when it is back: once, however many times had passed, with how late it is.
+
+A wake-up goes by the clock of the time zone it was set in, also when you travel. When that is not yours, its form names it, and **Use this device's time zone** changes it.
+
+Settings → App → **Wake-ups** lists those of all your chats, with the same as each chat's own list: when it comes next and came last, a switch, and the ways to change it or take it away. One whose chat was deleted is switched off the next time it is due, and says so.
+
 ### Watches
 
 What a chat starts in the background ends with the computer's next restart at the latest, and nobody hears of it. A **watch** is for what has to go on: waiting for something to come (a certificate, a file, a page that answers), or keeping a program running. A chat starts one with [`omp-app watch add`](configuration.md#subcommands), and the app's server runs it: it goes on after the chat's turn, while the app updates, and again after the computer was restarted.

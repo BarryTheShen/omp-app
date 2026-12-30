@@ -93,7 +93,7 @@ async function rig(clock = { now: START }) {
     /** What the chat's `wake_up` tool says to this. */
     tool: async (request: object, chat = jobs, call = crypto.randomUUID() as string) => {
       const answer: ToolCallAnswer = await wakeUps.ofChat.agentCall(
-        { threadId: chat },
+        { threadId: chat, folder: null },
         request,
         call,
       );
@@ -303,7 +303,7 @@ test("the tool says what is missing or cannot be, and the same call again makes 
   const { zone: _zone, ...noZone } = whole;
   expect(await tool(noZone)).toContain("The app does not know where the user is");
   expect(await tool({ ...whole, zone: "China" })).toContain("There is no time zone “China”");
-  expect(await tool({ ...whole, at: "9:00" })).toStartWith("refused: at: ");
+  expect(await tool({ ...whole, at: "9:00" })).toContain("at: write the time with 24 hours");
   expect(await tool({ ...whole, text: undefined })).toContain("text: say what this chat does then");
   expect(await tool({ op: "remove" })).toContain("id: name the one to remove");
   expect(await tool(whole, anAgentsJob)).toContain("stands on its page");

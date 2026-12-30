@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId } from "@omp-app/contracts";
 import {
+  AlarmClock,
   Bot,
   ChevronDown,
   Megaphone,
@@ -48,6 +49,9 @@ import {
   usePersistentChats,
 } from "../standing/persistentChats";
 import { hasToAll } from "../standing/useToAll";
+import { hasWakeUps } from "../wakeUps/useWakeUps";
+import { WakeUpsDialog } from "../wakeUps/WakeUps";
+import { WAKE_UPS } from "../wakeUps/words";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
 
@@ -84,6 +88,7 @@ export function TitleMenu({
 }): ReactNode {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [waking, setWaking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const title = shownTitle(list, focused, useSavedTitle(focused));
   const agents = usePersistentChats(client);
@@ -146,6 +151,12 @@ export function TitleMenu({
                 {PERSISTENT.mayToAll}
               </DropdownMenuCheckboxItem>
             )}
+            {hasWakeUps(client) && (
+              <DropdownMenuItem onClick={() => setWaking(true)}>
+                <AlarmClock />
+                {WAKE_UPS.menu}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onClick={() => setRenaming(true)}>
               <PencilLine />
               Rename…
@@ -174,6 +185,13 @@ export function TitleMenu({
           </Button>
         </p>
       )}
+      <WakeUpsDialog
+        client={client}
+        chat={saved.id}
+        title={title}
+        open={waking}
+        onOpenChange={setWaking}
+      />
       <Dialog open={renaming} onOpenChange={setRenaming}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
