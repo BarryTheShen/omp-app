@@ -664,6 +664,9 @@ function queueOf(queue: {
   };
 }
 
+/** omp may put it into words of its own: the next message that comes is taken for it. */
+const isCommand = (text: string): boolean => text.trimStart().startsWith("/");
+
 /** The queue without the first message of these words, the one omp takes first. */
 function withoutMessage(queue: ChatQueue, text: string): ChatQueue {
   const drop = <Each>(of: readonly Each[], at: number) => of.filter((_each, index) => index !== at);
@@ -1505,6 +1508,7 @@ export class ChatStore {
     // Without that entry (nothing was shown yet, or it is older than the window) the message's time tells it from the
     // same words said before; the two clocks may differ a little.
     const since = after === -1 ? sent.at - CLOCKS_DIFFER_MS : Number.NEGATIVE_INFINITY;
+    const isOne = isCommand(sent.text);
     const copy = window
       .slice(after + 1)
       .find(
@@ -1513,7 +1517,7 @@ export class ChatStore {
           entry.message.role === "user" &&
           (timeOf(entry) ?? 0) >= since &&
           !isOther(entryKey(entry)) &&
-          messageText(entry.message as unknown as SessionMessage) === sent.text,
+          (isOne || messageText(entry.message as unknown as SessionMessage) === sent.text),
       );
     return copy === undefined ? null : entryKey(copy);
   }
@@ -1753,7 +1757,9 @@ export class ChatStore {
   #arrived(text: string): boolean {
     const held = this.#held.indexOf(text);
     if (held !== -1) this.#held = this.#held.filter((_text, index) => index !== held);
-    const sent = this.#going.find((going) => going.text === text);
+    const sent =
+      this.#going.find((going) => going.text === text) ??
+      this.#going.find((going) => going.taken && isCommand(going.text));
     if (sent !== undefined) this.#going = this.#going.filter((going) => going !== sent);
     return held !== -1 || sent !== undefined;
   }
