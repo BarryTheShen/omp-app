@@ -869,16 +869,51 @@ describe("the chat session runtime: opening a chat", () => {
     expect(created).toHaveLength(1);
   });
 
+  test("a page that joins a chat another page began to open and gave up hears what happens in it", async () => {
+    for (const how of ["the page went", "another chat was picked, then this one again"]) {
+      const created: FakeChatHost[] = [];
+      const runtimeContext = context(created, undefined, { holdHello: true });
+      const chatPort = createA0Runtime(runtimeContext).registrations[0];
+      if (chatPort === undefined) throw new Error("missing registration");
+      const open = (page: string, signal?: AbortSignal) =>
+        Promise.resolve(
+          getHandler(chatPort.handlers as HandlerSet, "open")(
+            { threadId: authorityThread },
+            call(page, signal),
+          ),
+        );
+      const left = new AbortController();
+      const first = open("first", left.signal).catch((error: unknown) => error);
+      await until(() => created.length === 1);
+      left.abort();
+      if (how === "the page went") await chatPort.onConnectionClosed?.("first");
+      const second = open(how === "the page went" ? "second" : "first");
+      await ticks();
+      created[0]?.sendHello();
+      expect(await first).toBeInstanceOf(AppFailure);
+      expect(await second).toMatchObject({ threadId: authorityThread });
+      created[0]?.emitEvent({ type: "agent_start" });
+      await ticks();
+      const told = replayed(runtimeContext, authorityThread).filter(
+        (payload) => payloadKind(payload) === "event",
+      );
+      expect(told).toEqual([{ kind: "event", event: { type: "agent_start" } }]);
+      expect(created).toHaveLength(1);
+    }
+  });
+
   test("a chat whose program ended as two devices opened it is opened again with a new program", async () => {
     const created: FakeChatHost[] = [];
     const handlers = handlersFor(context(created, undefined, { holdHello: true }));
     const open = (device: string) =>
       Promise.resolve(getHandler(handlers, "open")({ threadId: authorityThread }, call(device)));
-    const first = open("phone").catch((error: unknown) => error);
+    const both = ["phone", "desktop"].map((device) =>
+      open(device).catch((error: unknown) => error),
+    );
     await until(() => created.length === 1);
-    await open("desktop");
+    await ticks();
     created[0]?.crash();
-    expect(await first).toBeInstanceOf(AppFailure);
+    for (const outcome of await Promise.all(both)) expect(outcome).toBeInstanceOf(AppFailure);
     const again = open("desktop");
     await until(() => created.length === 2);
     created[1]?.sendHello();
@@ -1715,11 +1750,14 @@ describe("the chat session runtime: opening a chat", () => {
     );
     const host = await spawned.promise;
     // Another tab opens the same chat while the host starts: it is a second view of that host.
-    await getHandler(handlers, "open")({ threadId: authorityThread }, call("other"));
+    const other = getHandler(handlers, "open")({ threadId: authorityThread }, call("other"));
+    await ticks();
     controller.abort("superseded");
     host.sendHello();
 
     await expect(opened).rejects.toMatchObject({ appError: { code: "cancelled" } });
+    // It hears what the chat can do, as the one that began the start would have.
+    expect(await other).toMatchObject({ threadId: authorityThread, methods: host.answers });
     expect(host.status).not.toBe("stopped");
     expect(runtimeContext.processRegistry.has(authorityThread)).toBe(true);
   });
@@ -5736,4 +5774,212 @@ describe("the chat session runtime: what an omp update relies on", () => {
     expect(await hosts).toMatchObject({ chats: [{ threadId: authorityThread, settled: null }] });
     await runtimeContext.processRegistry.closeAll();
   });
+});
+
+/**
+ * Pages that open one chat, give up, close it, lose their line and come back, in any order and at any moment of the chat's
+ * start and stop, as phones on a bad line do. Whoever has it open in the end is answered and hears what happens in it.
+ */
+describe("pages that come and go, at random", () => {
+  /** Numbers from 0 to 1, the same ones for the same seed. */
+  const numbers = (seed: number) => {
+    let state = seed * 2_654_435_761;
+    return (): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+    };
+  };
+
+  interface Asked {
+    /** The line it was asked on, and what tells the server that it is given up, as that line's end does. */
+    readonly line: string;
+    readonly gone: AbortController;
+    readonly result: Promise<unknown>;
+    settled: boolean;
+    /** A program of the chat's ended by itself meanwhile. */
+    crashed: boolean;
+  }
+  interface Opened extends Asked {
+    /** What the page asks beside its open, in the same go. */
+    readonly beside: Promise<unknown>;
+  }
+
+  async function course(seed: number): Promise<void> {
+    const next = numbers(seed);
+    // Its own: a program is made whenever the course gets there.
+    const slowly = numbers(-seed);
+    const pick = <T>(of: readonly T[]): T => of[Math.floor(next() * of.length)] as T;
+    const created: FakeChatHost[] = [];
+    const greeted = new Set<FakeChatHost>();
+    const stops: (() => void)[] = [];
+    const runtimeContext = context(created, undefined, {
+      holdHello: true,
+      onCreate: (process) => {
+        if (slowly() < 0.4) return;
+        const through = Promise.withResolvers<void>();
+        process.stopGate = through.promise;
+        stops.push(through.resolve);
+      },
+    });
+    const chatPort = createA0Runtime(runtimeContext).registrations[0];
+    if (chatPort === undefined) throw new Error("missing registration");
+    const handlers = chatPort.handlers as HandlerSet;
+    const registry = runtimeContext.processRegistry;
+    const ask = (name: string, args: unknown, page: string, signal?: AbortSignal) =>
+      Promise.resolve()
+        .then(() => getHandler(handlers, name)(args, call(page, signal)))
+        .catch((error: unknown) => error);
+    const pages = ["phone", "desktop"].map((name) => ({
+      name,
+      line: 1,
+      opened: null as Opened | null,
+    }));
+    type Page = (typeof pages)[number];
+    const lineOf = (page: Page) => `${page.name}-${page.line}`;
+    const chat = { threadId: authorityThread };
+    /** Names given to the chat from the list: a chat nobody has open is opened for it, and let go of again. */
+    const renames: Asked[] = [];
+    const heard = <A extends Asked>(asked: A): A => {
+      void asked.result.then(() => {
+        asked.settled = true;
+      });
+      return asked;
+    };
+    const open = (page: Page): void => {
+      const line = lineOf(page);
+      const gone = new AbortController();
+      page.opened = heard({
+        line,
+        gone,
+        result: ask("open", chat, line, gone.signal),
+        beside: ask("openRequests", chat, line),
+        settled: false,
+        crashed: false,
+      });
+    };
+    /** The page lets go of the chat: an open that went through although it was given up is closed. */
+    const leave = (page: Page): void => {
+      const { opened } = page;
+      page.opened = null;
+      opened?.gone.abort();
+      void opened?.result.then((result) => {
+        if (!(result instanceof Error)) void ask("close", chat, opened.line);
+      });
+    };
+    const running = () => created.filter((process) => process.status === "running");
+    const greet = () => {
+      const waits = running().find((process) => !greeted.has(process));
+      if (waits === undefined) return;
+      greeted.add(waits);
+      waits.sendHello();
+    };
+    const did: string[] = [];
+    const act: Readonly<Record<string, (page: Page) => void>> = {
+      opens: (page) => {
+        // The page shows it already.
+        if (page.opened?.settled === true) return;
+        leave(page);
+        open(page);
+      },
+      leaves: leave,
+      "loses its line": (page) => {
+        page.opened?.gone.abort();
+        page.opened = null;
+        for (const { gone, line } of renames) if (line === lineOf(page)) gone.abort();
+        void chatPort.onConnectionClosed?.(lineOf(page));
+        page.line += 1;
+      },
+      "names it": (page) => {
+        const line = lineOf(page);
+        const gone = new AbortController();
+        const result = ask("rename", { ...chat, name: page.name }, line, gone.signal);
+        renames.push(heard({ line, gone, result, settled: false, crashed: false }));
+      },
+      "hello comes": greet,
+      "a stop is through": () => stops.shift()?.(),
+      "the program ends": () => {
+        const process = pick(running());
+        if (process === undefined) return;
+        for (const { opened } of pages) if (opened !== null) opened.crashed = true;
+        for (const rename of renames) if (!rename.settled) rename.crashed = true;
+        process.crash();
+      },
+    };
+    const often = ["opens", "opens", "opens", "leaves", "loses its line", "hello comes"];
+    const seldom = ["hello comes", "a stop is through", "the program ends", "names it"];
+    for (let step = 0; step < 14; step += 1) {
+      const page = pick(pages);
+      const what = pick(next() < 0.7 ? often : seldom);
+      did.push(`${page.name} ${what}`);
+      act[what]?.(page);
+      await ticks(Math.floor(next() * 4));
+    }
+    // What was held back goes on.
+    const through = () =>
+      renames.every(({ settled }) => settled) &&
+      pages.every(({ opened }) => opened === null || opened.settled);
+    for (const end = Date.now() + 5_000; Date.now() < end && !(through() && stops.length === 0); ) {
+      greet();
+      stops.shift()?.();
+      await Bun.sleep(1);
+    }
+    greet();
+    await ticks();
+    const wrong: string[] = [];
+    if (!through()) wrong.push("an open or a name never ended");
+    for (const { gone, result, settled, crashed } of renames) {
+      const named = settled ? await result : null;
+      if (named instanceof Error && !crashed && !gone.signal.aborted)
+        wrong.push(`a name was refused: ${named.message}`);
+    }
+    const there: Page[] = [];
+    for (const page of pages) {
+      if (page.opened === null || !page.opened.settled) continue;
+      const result = await page.opened.result;
+      if (result instanceof Error) {
+        if (!page.opened.crashed) wrong.push(`${page.name} was refused: ${result.message}`);
+        continue;
+      }
+      there.push(page);
+      const beside = await page.opened.beside;
+      if (beside instanceof Error && !page.opened.crashed)
+        wrong.push(`${page.name} was refused beside its open: ${beside.message}`);
+    }
+    if (running().length > 1) wrong.push(`${running().length} programs run on one file`);
+    if (registry.watcherCount(authorityThread) !== there.length)
+      wrong.push(`${registry.watcherCount(authorityThread)} views, ${there.length} pages`);
+    for (const page of there) {
+      const said = ask(
+        "request",
+        request(authorityThread, "prompt", { text: page.name }),
+        lineOf(page),
+      );
+      for (let round = 0; round < 10; round += 1) {
+        await ticks(2);
+        greet();
+      }
+      const answer = await said;
+      if (answer instanceof Error) wrong.push(`${page.name} says something: ${answer.message}`);
+    }
+    if (there.length > 0) {
+      const last = running().at(-1);
+      last?.emitEvent({ type: "agent_start", seed });
+      await ticks();
+      const told = replayed(runtimeContext, authorityThread).filter(
+        (payload) =>
+          payloadKind(payload) === "event" &&
+          (payload as { event: { type: string } }).event.type === "agent_start",
+      );
+      if (told.length !== 1) wrong.push(`what happened was heard ${told.length} times`);
+    }
+    // The whole course: a comparison leaves out what is the same.
+    if (wrong.length > 0)
+      throw new Error(`Course ${seed} (${did.join(", ")}): ${wrong.join("; ")}`);
+  }
+
+  test("whoever has the chat open in the end is answered and hears what happens in it", async () => {
+    for (let seed = 1; seed <= 200; seed += 1) await course(seed);
+  }, 60_000);
 });
