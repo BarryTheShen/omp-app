@@ -911,6 +911,42 @@ describe("sending a chat's messages", () => {
     expect(store.getSnapshot().held).toEqual([]);
   });
 
+  test("a command told in the queue before the server's answer waits there, and does not work", async () => {
+    const { sender, store, last, shown } = chatOf();
+    store.setPhase("live");
+    const sent = sender.send("/review", "auto", []);
+    await settle();
+    const queue = { type: "queue_update", steering: ["/review"], followUp: [], liveSteered: 0 };
+    store.apply({ kind: "event", event: queue } as never);
+    last().answer();
+    await sent;
+    expect([shown(), store.getSnapshot().working]).toEqual([[], false]);
+    expect(store.getSnapshot().queue.steering).toHaveLength(1);
+  });
+
+  test("a command stopped before the server's answer is back in the box", async () => {
+    const back: string[] = [];
+    const { sender, store, last } = chatOf({
+      readState: async () => {
+        store.setState(
+          { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never,
+          store.activityMark,
+        );
+        if (store.windowAsked()()) store.setWindow([], false, true);
+      },
+    });
+    store.onSendDropped(({ text }) => back.push(text));
+    store.setPhase("live");
+    const sent = sender.send("/review", "auto", []);
+    await settle();
+    const event = { type: "prompt_result", requestId: "r1", agentInvoked: true, status: "aborted" };
+    store.apply({ kind: "event", event: { ...event, sessionSettled: true } } as never);
+    last().answer();
+    await sent;
+    await settle();
+    expect([back, store.getSnapshot().working]).toEqual([["/review"], false]);
+  });
+
   test("a chat found paused holds it; a command shows only once a reply follows it", async () => {
     const { sender, store, last, shown } = chatOf();
     const sent = sender.send("hello", "auto", []);
