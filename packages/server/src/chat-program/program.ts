@@ -12,7 +12,7 @@ import { appTools } from "./app-tools";
 import { Browser } from "./browser/browser";
 import { browserTools } from "./browser/tools";
 import { ChatFile, type Counting } from "./chat-file";
-import { type AskAside, nameAfterFirstAnswer } from "./chat-name";
+import { type AskAside, nameAfterAnswer } from "./chat-name";
 import { withCommands } from "./commands";
 import { forModel } from "./for-model";
 import { ChatFrame, type ChatMethods } from "./frame";
@@ -175,7 +175,7 @@ export async function runProgram(
           name: (title: string) => turns.name(title, "auto"),
           log: link.log,
         };
-        void nameAfterFirstAnswer(chat, messages, ends.signal);
+        void nameAfterAnswer(chat, messages, ends.signal);
       },
     });
     harness = await harnessed({
