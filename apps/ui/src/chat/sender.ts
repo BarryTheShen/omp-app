@@ -475,6 +475,8 @@ export class MessageSender {
       void chat.readState?.();
       return "none";
     }
+    // Its reply may be over, before all that the chat shows: only the chat's state says whether it is still to come.
+    if (early && again) void chat.readState?.();
     if (early) {
       if (!answer.resultFollows) takeBack();
       else if (store.getSnapshot().pausedAt !== null) {
