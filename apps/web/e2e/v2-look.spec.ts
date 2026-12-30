@@ -82,6 +82,8 @@ realTest.describe("new UI look", () => {
         await page.setViewportSize({ width: 390, height: 844 });
         const chats = page.getByRole("navigation", { name: "Chats" });
         const transcript = page.getByRole("region", { name: "Transcript" });
+        // Until the page is narrow, the button by that name is the list's own heading.
+        await expect(chats).toBeHidden();
 
         await page.getByRole("button", { name: "Chats", exact: true }).click();
         await chats.getByRole("button", { name: "Run the long job" }).click();
