@@ -788,11 +788,15 @@ export class NativeChat {
     entryId: string,
   ): Promise<{ readonly text: string; readonly images: readonly ChatHostImage[] } | null> {
     await this.#whenOpen();
+    const { turn } = this.store.activityMark;
     const result = await this.#request("navigate_tree", { entryId });
     if (result.cancelled) return null;
     // omp's `leaf_changed` may have come first and read the window from there already.
-    if (this.#leaf !== result.leafId) {
+    // A turn that began since goes on from there already.
+    if (this.store.activityMark.turn !== turn) this.#refreshWindow("rewind");
+    else if (this.#leaf !== result.leafId) {
       this.#leaf = result.leafId;
+      this.store.leavesBranch();
       // The message is out of the chat already: its words come back whether or not this read gets through.
       await this.#readWindow().catch(() => this.#refreshWindow("rewind-retry"));
     }
@@ -1891,7 +1895,9 @@ export class NativeChat {
     if (this.#disposed) return;
     this.store.setState(state, asked);
     // An Edit made before this chat opened (or in another window) still decides where the chat continues.
-    if (state.leafId !== undefined && state.leafAtEnd !== undefined)
+    // (Not once a turn began since it was asked, which goes on from the branch's end.)
+    const isNow = this.store.activityMark.turn === asked.turn;
+    if (state.leafId !== undefined && state.leafAtEnd !== undefined && isNow)
       this.#followLeaf(state.leafId, state.leafAtEnd);
     if (this.store.restsUnanswered) this.#refreshWindow("unanswered");
   }
@@ -1912,6 +1918,7 @@ export class NativeChat {
     const next = atEnd ? undefined : leafId;
     if (next === this.#leaf) return;
     this.#leaf = next;
+    if (next !== undefined) this.store.leavesBranch();
     this.#refreshWindow("leaf");
   }
 
@@ -2008,7 +2015,7 @@ export class NativeChat {
       this.store.setWindow(
         window.entries as unknown as SessionEntry[],
         window.hasOlder,
-        this.#leaf === undefined,
+        (leaf ?? this.#leaf) === undefined,
       );
       if (fresh && window.oldestId !== null) {
         if (window.olderEntries !== undefined)
@@ -2102,11 +2109,18 @@ export class NativeChat {
     if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
     // No event brings a summary's line. Read at the end of a long turn only, one made within it came in above all that was
     // said since, and pushed it down.
-    if (payload.event.type === "auto_compaction_end") this.#refreshWindow("compacted");
-    if (payload.event.type === "model_changed")
+    if (payload.event.type === "auto_compaction_end") {
+      // Made after an Edit, it is the branch's end now.
+      if (payload.event.result !== undefined) this.#leaf = undefined;
+      this.#refreshWindow("compacted");
+    }
+    if (payload.event.type === "model_changed") {
+      // (Not once the state is read: an Edit may have moved the chat by then.)
+      if (this.store.hasMessages) this.#leaf = undefined;
       this.#readState()
-        .then(() => this.#showChoice(true))
+        .then(() => this.#showChoice(false))
         .catch(() => undefined);
+    }
     if (payload.event.type === "thinking_level_changed")
       this.#showChoice(payload.event.configured !== "auto");
     if (payload.event.type === "config_update") this.#showChoice(false);
