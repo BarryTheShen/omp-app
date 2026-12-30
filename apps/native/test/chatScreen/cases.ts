@@ -63,3 +63,18 @@ test("a chat left while it glides opens again where it was", async () => {
   await page.pictures(60);
   expect(seen()[0]?.key).toBe(read?.key ?? "");
 });
+
+test("rows that turn out shorter on the way to the latest leave no empty screen", async () => {
+  const first = [...rows(60), row(1_500), row(300)];
+  const chat = chatOf("jump", first);
+  page = await open("jump");
+  await flicks(page, -110);
+  await page.pictures(200);
+  expect(below()).toBeGreaterThan(1_000);
+  await page.presses("Jump to latest");
+  // It goes on to where the end was as it set out.
+  await page.pictures(25);
+  await chat.set(first.map((one) => (one === first.at(-2) ? resized(one, 700) : one)));
+  await page.pictures(80);
+  expect(below()).toBe(0);
+});
