@@ -20,6 +20,7 @@ export const USAGE = `Usage: omp-app [folder] [options]
        omp-app pair
        omp-app devices [remove <device>]
        omp-app relay <app address> [--code <code>] [--port <n>]
+       omp-app guide [<words>]
        omp-app secret [add <name> [--replace] | remove <name>]
        omp-app logs [--lines <n>]
        omp-app debug-report
@@ -45,6 +46,10 @@ Each device that opens the app pairs once, and stays paired until it is removed:
                  a new one, or make a code in Settings → App → Devices.
   devices        list the paired devices; devices remove <device> removes one, by its id (or the
                  start of it) or its name: its key stops working and its open windows close
+
+What the app can do, looked up in its own guide:
+  guide <words>  the places of the guide that have them; without words, what it covers;
+                 for example: omp-app guide queue a message
 
 A job's word to a Workbench thread when it ends, so the thread follows the work by itself:
   thread <thread id> [--step <name or number>] [--text <words>] [--kind <kind>] [--title <name>]
@@ -137,6 +142,7 @@ export type LauncherArgs = {
     | "maintenance"
     | "device-ssh"
     | "relay"
+    | "guide"
     | "thread"
     | "watch"
     | "agent";
@@ -157,6 +163,8 @@ export type LauncherArgs = {
   readonly accessAlias?: string;
   /** For `relay <address>`: the app to carry the relay extension's connection to, and how. */
   readonly relay?: RelayCommand;
+  /** For `guide <words>`: what is looked for. */
+  readonly guide?: readonly string[];
   /** For `thread <id> …`: what a job tells a Workbench thread when it ends. */
   readonly thread?: ThreadHookCommand;
   /** For `agent wake <agent> …`: what a program tells an agent. */
@@ -375,6 +383,8 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
       : { ok: false, message: "Use omp-app devices, or omp-app devices remove <device>." };
   }
   if (argv[0] === "relay") return parseRelay(argv.slice(1));
+  if (argv[0] === "guide")
+    return { ok: true, args: { ...NO_ARGS, command: "guide", guide: argv.slice(1) } };
   if (argv[0] === "maintenance") {
     const parsed = parseMaintenance(argv.slice(1));
     return parsed.ok

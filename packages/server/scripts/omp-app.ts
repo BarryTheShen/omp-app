@@ -31,6 +31,7 @@ import {
   pairingCodeText,
   serverLink,
 } from "../src/launcher/devices-cli";
+import { guideText } from "../src/launcher/guide";
 import {
   clearInstance,
   DEFAULT_PORT,
@@ -207,6 +208,11 @@ if (args.command === "device-ssh" && args.accessAlias !== undefined) {
       stderr: (text) => process.stderr.write(text),
     }),
   );
+}
+
+if (args.command === "guide") {
+  console.log(guideText(args.guide ?? []));
+  process.exit(0);
 }
 
 const home = homedir();
