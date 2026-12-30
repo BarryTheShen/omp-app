@@ -686,6 +686,29 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("an event sent for a caller that has let the stream go does not stand for the ones asked for anew", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    const stream = "A0.testEvents/updated/thread-1";
+    const asked = { scope: "thread-1", afterSeq: 0 };
+    const before = await client.subscribe(EventPort, "updated", asked);
+    for (const seq of [1, 2]) server.emit(stream, seq, { value: `${seq}` });
+    await eventually(() => before.lastSeq === 2);
+    void before.unsubscribe();
+    server.holdNextSubscribe = true;
+    const heard: number[] = [];
+    const again = client.subscribe(EventPort, "updated", {
+      ...asked,
+      onEvent: (_payload, seq) => heard.push(seq),
+    });
+    await eventually(() => server.heldSubscribes.length === 1);
+    for (const seq of [3, 1, 2, 3]) server.emit(stream, seq, { value: `${seq}` });
+    server.answerHeldSubscribe(false);
+    expect((await again).historyLost).toBe(false);
+    expect(heard).toEqual([1, 2, 3]);
+    client.dispose();
+  });
+
   test("a second subscribe that asks for the history says it was lost once the first has had it", async () => {
     const server = new FakeServer();
     const client = await openClient(server);

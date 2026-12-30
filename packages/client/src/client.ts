@@ -1862,7 +1862,11 @@ class AppClientImpl implements AppClient {
     if (!record?.active) return;
     if (frame.seq <= record.lastSeq) return;
     // A replay leaves out pieces of what it carries whole; the frame after them says where they began (`from`).
-    if (record.lastSeq > 0 && (frame.from ?? frame.seq) !== record.lastSeq + 1) {
+    const follows = (frame.from ?? frame.seq) === record.lastSeq + 1;
+    // Still on its way for a caller that let the stream go just now: taken for this one's first, it hid all that the
+    // server tells again (a chat opened again in the middle of a reply showed nothing of it).
+    if (!follows && record.hasCursor && !record.subscribed && !record.historyLost) return;
+    if (record.lastSeq > 0 && !follows) {
       this.emitResync({ reason: "gap", stream: record.stream });
     }
     const payload = record.payload.safeParse(frame.payload);
