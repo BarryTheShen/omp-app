@@ -493,8 +493,10 @@ export function Navigator({
     },
   });
   const openIds = chats.panes.flatMap(({ threadId }) => threadId ?? []).join(" ");
+  const search = useRef("");
   const column = useMemo(
     () => ({
+      search,
       onHide: columnCalls.onHide,
       onBeside: columnCalls.onBeside,
       openIds: new Set(openIds.split(" ")),
