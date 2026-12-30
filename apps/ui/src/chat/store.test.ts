@@ -1173,6 +1173,37 @@ describe("ChatStore", () => {
     expect([entries.length, shown.steering, shown.followUp]).toEqual([1, [], ["later"]]);
   });
 
+  test("a message sent before this page knew that the chat is paused stands in the queue alone", () => {
+    const store = new ChatStore();
+    const places = () => {
+      const { entries, queue, going, held, working } = store.getSnapshot();
+      return [entries.length, queue.steering, going.length, held, working];
+    };
+    const queue = (steering: string[]) =>
+      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered: 0 }));
+    store.sendStarted("hi", []);
+    queue(["hi"]);
+    expect(places()).toEqual([0, ["hi"], 0, [], false]);
+    // Another device's turn goes on working.
+    store.sendStarted("and this", []);
+    store.apply(event({ type: "agent_start" }));
+    queue(["hi", "and this"]);
+    expect(places()).toEqual([0, ["hi", "and this"], 0, [], true]);
+
+    // The server's answer comes before omp's queue: it waits as held, and is not on its way as well.
+    store.addGoing({ sendId: "s1", text: "third", images: [], queue: "steering" });
+    store.goingAnswered("s1");
+    store.holdMessage("third", "s1");
+    expect(places().slice(2, 4)).toEqual([0, ["third"]]);
+    // The answer comes after it, once the line is back: the queue has had it, or the chat has it.
+    store.addGoing({ sendId: "s2", text: "fourth", images: [], queue: "steering" });
+    const message = { role: "user", content: "fourth", timestamp: T };
+    store.apply(event({ type: "message_end", messageId: "u1", message }));
+    store.holdMessage("fourth", "s2");
+    expect(places().slice(2, 4)).toEqual([0, ["third"]]);
+    expect(store.takeBackSent()).toBe(false);
+  });
+
   test("the working row names the most specific step: compaction, a retry, a tool's intent, thinking, writing", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;

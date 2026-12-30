@@ -488,13 +488,16 @@ export class MessageSender {
       if (!answer.resultFollows) takeBack();
       else if (store.getSnapshot().pausedAt !== null) {
         // Sent before this page knew that the chat is paused: it waits, as one sent since does.
-        takeBack();
-        store.holdMessage(dressed.text);
+        if (store.takeBackSent()) store.holdMessage(dressed.text);
       }
     } else if (answer.resultFollows) {
-      if (store.getSnapshot().pausedAt !== null) store.holdMessage(dressed.text);
-      else if (store.activityMark.turn === asked)
+      if (store.getSnapshot().pausedAt !== null)
+        store.holdMessage(dressed.text, waits ? sendId : undefined);
+      else if (store.activityMark.turn === asked) {
+        // The chat went on meanwhile, and it begins a turn: it waits no more.
+        if (waits) store.goingAnswered(sendId, true);
         store.sendStarted(dressed.text, images, { taken: true });
+      }
     }
     return answer.resultFollows ? "began" : "none";
   }

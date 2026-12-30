@@ -751,6 +751,8 @@ export class ChatStore {
   #waitingNotices: readonly SentMessage[] = [];
   /** `#queue` with them. */
   #shownQueue: ChatQueue = NO_QUEUE;
+  /** A turn was heard to begin, or the chat was found in one; else it works for the message shown since Send alone. */
+  #turnRuns = false;
   #workingSince = 0;
   /** The turn's start was heard here; else the chat was found at work, and its rows say since when (`#dateTurn`). */
   #sawTurnBegin = false;
@@ -1277,7 +1279,10 @@ export class ChatStore {
       if (this.#pausedAt === null) this.#held = [];
     }
     if (same("turn")) {
-      if (state.isStreaming === true) this.#startWorking();
+      if (state.isStreaming === true) {
+        this.#turnRuns = true;
+        this.#startWorking();
+      }
       if (state.isStreaming === false) {
         // No reply is being written: a half one shown is what a lost link left of one that ended.
         this.#streamDone = true;
@@ -1295,8 +1300,13 @@ export class ChatStore {
   }
 
   /** A message was sent while the chat is paused: it waits, and the paused row says so unless the queue shows it. */
-  holdMessage(text: string): void {
+  holdMessage(text: string, sendId?: string): void {
     if (this.#queued.includes(text)) return;
+    // One that was on its way (`sendId`) is so no more, and stood there twice until omp's queue was heard. Is it there no
+    // more, omp's queue or the chat has it.
+    const going = this.#going.find((message) => message.sendId === sendId);
+    if (sendId !== undefined && going === undefined) return;
+    this.#going = this.#going.filter((message) => message !== going);
     this.#held = [...this.#held, text];
     this.#publish();
   }
@@ -1453,7 +1463,9 @@ export class ChatStore {
     if (pending === null) return;
     this.#dropPending();
     this.#moved("turn");
-    this.#stopWorking();
+    // A Stop was for this one, though another's turn runs by now.
+    this.#stopping = false;
+    this.#stopWaiting();
     if ((status === "aborted" || status === "error") && !this.handBack(pending.sent))
       this.onNoBox?.(pending.sent);
     if (status === "error" && error !== undefined)
@@ -1528,8 +1540,9 @@ export class ChatStore {
     this.#going = this.#going.filter((going) => going.before === undefined);
     for (const text of this.#queued) {
       const at = before.indexOf(text);
-      if (at === -1) this.#arrived(text);
-      else before.splice(at, 1);
+      if (at !== -1) before.splice(at, 1);
+      // Shown in the chat at Send, before this page knew that the chat is paused: it waits, and stood in both.
+      else if (!this.#arrived(text) && this.#pending?.sent.text === text) this.takeBackSent();
     }
   }
 
@@ -1546,11 +1559,12 @@ export class ChatStore {
   }
 
   /** omp has one message with these words: one of those on their way, as the same words may be sent twice. */
-  #arrived(text: string): void {
+  #arrived(text: string): boolean {
     const held = this.#held.indexOf(text);
     if (held !== -1) this.#held = this.#held.filter((_text, index) => index !== held);
     const sent = this.#going.find((going) => going.text === text);
     if (sent !== undefined) this.#going = this.#going.filter((going) => going !== sent);
+    return held !== -1 || sent !== undefined;
   }
 
   /** The notices that wait here for the next reply. */
@@ -1576,14 +1590,15 @@ export class ChatStore {
 
   /**
    * The message shown at Send goes again, and the chat stops working: shown before omp took it (a new chat still
-   * starting), its send failed or started no reply.
+   * starting), its send failed or started no reply. False when it is not shown any more: omp has it by now.
    */
-  takeBackSent(): void {
-    if (this.#pending === null) return;
+  takeBackSent(): boolean {
+    if (this.#pending === null) return false;
     this.#dropPending();
     this.#moved("turn");
-    this.#stopWorking();
+    this.#stopWaiting();
     this.#publish();
+    return true;
   }
 
   /** Hears a sent message whose turn never started because Stop came first, for the box; returns the stop. */
@@ -1608,8 +1623,14 @@ export class ChatStore {
     if (began !== undefined) this.#workingSince = Math.min(began, Date.now());
   }
 
+  /** The message shown since Send is over, and with it the working that it began: not that of a turn that runs. */
+  #stopWaiting(): void {
+    if (!this.#turnRuns) this.#stopWorking();
+  }
+
   #stopWorking(): void {
     this.#working = false;
+    this.#turnRuns = false;
     this.#failing = false;
     this.#stopping = false;
     this.#activeTools = new Map();
@@ -2060,6 +2081,7 @@ export class ChatStore {
           this.#sawTurnBegin = !replayed && !this.#hearsLate;
         }
         this.#working = true;
+        this.#turnRuns = true;
         this.#continuing = false;
         this.#retry = null;
         this.#dateTurn();
