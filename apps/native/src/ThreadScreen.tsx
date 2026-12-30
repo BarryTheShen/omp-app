@@ -80,6 +80,7 @@ import { useKeyboardKeyRoom } from "./KeyboardKey";
 import { useKeyboardRoom } from "./keyboard";
 import { useLatest } from "./latest";
 import { LinkPlace, ThreadLinks } from "./links";
+import { useTitleRoom } from "./panePlace";
 import { Choice } from "./Questions";
 import { Md } from "./Rows";
 import { ReaderHand } from "./readerHand";
@@ -165,13 +166,16 @@ export function ThreadScreen({
   const navigation = useNavigation();
   const title = summary?.title;
   const [details, setDetails] = useState(false);
+  const titleRoom = useTitleRoom();
   useEffect(() => {
     if (title !== undefined)
       navigation.setOptions({
         title,
-        headerTitle: () => <ThreadTitleButton title={title} onPress={() => setDetails(true)} />,
+        headerTitle: () => (
+          <ThreadTitleButton title={title} maxWidth={titleRoom} onPress={() => setDetails(true)} />
+        ),
       });
-  }, [navigation, title]);
+  }, [navigation, title, titleRoom]);
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
   const { known: knownThreads, open: openLinkedThread } = useThreadLinks(client, onOpenThread);
   const insets = useSafeAreaInsets();
