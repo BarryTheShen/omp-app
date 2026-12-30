@@ -785,4 +785,20 @@ describe("a line that comes back", () => {
     vi.advanceTimersByTime(5_000);
     expect(shown(store)).toEqual(["first"]);
   });
+
+  test("a message sent into a reply that was over, closed before its own turn began, stands there when opened again", () => {
+    const store = cut();
+    store.addGoing({ sendId: "s1", text: "second", images: [], queue: "steering" });
+    store.goingAnswered("s1");
+    store.goingBegins("s1");
+    const next = new ChatStore();
+    next.takeUp(store.left, [entry("e1", user("first", T))], false);
+    next.setPhase("live");
+    next.apply(queue());
+    now(next);
+    expect(shown(next)).toEqual(["first", "second"]);
+    next.apply(ended(user("second", T + 5)));
+    now(next);
+    expect(shown(next)).toEqual(["first", "second"]);
+  });
 });
