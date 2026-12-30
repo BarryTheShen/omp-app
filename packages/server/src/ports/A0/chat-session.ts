@@ -5069,10 +5069,16 @@ export class ChatSessionPortRuntime {
   /** `asks`: the app wants to hear whose chat it is; one that does not would refuse the answer. */
   #openResult(entry: ChatEntry, asks?: boolean): ChatOpenResult {
     const { threadId, sessionFile, harness } = entry.bootstrap;
+    // One that another open is starting has not said its own yet. Told that it has none, a page showed no panel and no
+    // menu of the chat until its next open.
+    const starts = harness !== undefined && entry.methods.length === 0;
+    const methods = starts
+      ? this.#context.harnesses.named(harness)?.program.methods
+      : entry.methods;
     return {
       threadId,
       sessionFile,
-      methods: [...entry.methods],
+      methods: [...(methods ?? [])],
       ...(asks === true && harness !== undefined ? { harness } : {}),
     };
   }
