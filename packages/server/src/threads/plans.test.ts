@@ -126,7 +126,7 @@ async function start({ at = START, vouched = true } = {}) {
     });
   };
   const heard = (one: typeof APP): string => (told[one.threadId]?.splice(0) ?? []).join("\n---\n");
-  const { hook } = runtime;
+  const { hook, tellAnswered } = runtime;
   const time = () => now;
   return {
     store,
@@ -138,6 +138,7 @@ async function start({ at = START, vouched = true } = {}) {
     answer,
     heard,
     hook,
+    tellAnswered,
     said,
     time,
   };
@@ -286,6 +287,24 @@ describe("a feature one chat asked another for", () => {
     await agent(APP, "thread_resolve", { id, text: "Not needed.", withdraw: true });
     expect(plans.all()[id]?.stands).toBe("yes");
     await takes(server, id);
+  });
+
+  test("a yes the server took as it ended reaches the chat that builds at the next start, once", async () => {
+    const first = await start();
+    const id = await first.asked();
+    await first.plan(id);
+    const ask = first.store.read(id)?.entries.at(-1)?.id ?? "";
+    const answer = { picked: ["Build it"], skipped: false };
+    await first.store.post(
+      id,
+      { type: "answer", ask, questionId: "plan", answer },
+      { kind: "person" },
+    );
+    const next = await start();
+    await next.tellAnswered();
+    expect(next.heard(APP)).toContain("The user said yes: build it.");
+    await next.tellAnswered();
+    expect(next.heard(APP)).toBe("");
   });
 
   test("a new plan takes the place of the one that waits: one of them is asked", async () => {

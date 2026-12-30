@@ -1469,7 +1469,8 @@ export async function createCompositionServer(
   });
   a0Runtime.tasks.onTurnEnd((threadId) => taskQueue.onTurnEnd(threadId));
   // What rang before the server stopped waits in the queue: it is known before anything rings again.
-  void taskQueue.restore().then(wakeUps.look);
+  const queueRead = taskQueue.restore();
+  void queueRead.then(wakeUps.look);
   accessNotice = (threadId, text) => {
     const parsed = ThreadId.safeParse(threadId);
     if (!parsed.success) return;
@@ -1546,6 +1547,9 @@ export async function createCompositionServer(
       return null;
     },
   });
+  void queueRead
+    .then(workThreads.tellAnswered)
+    .catch((error: unknown) => logger.warn("threads.answers_not_told", { error: String(error) }));
   // Ends an agent's chat when nobody looks at it: one it finished with, or (`stopped`) one with work left running in it.
   const endAgentChat = async (threadId: ThreadId, stopped: boolean): Promise<boolean> => {
     if (processRegistry.watched(threadId)) return false;

@@ -423,6 +423,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly cameBack: (threads: readonly WorkThreadId[]) => void;
   /** A question's time is over: the option its chat recommended is its answer, and the thread's chats go on with it. */
   readonly goAhead: (clock: QuestionClock) => Promise<void>;
+  /** At a start: hands over the answers to plans that the server before had taken and not told of. */
+  readonly tellAnswered: () => Promise<void>;
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
@@ -1333,6 +1335,19 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const summary = store.read(id)?.summary;
         if (summary !== undefined) tell(summary);
       }
+    },
+    tellAnswered: async () => {
+      for (const summary of store.list().filter(({ state }) => state === "open"))
+        for (const { id: ask, type } of store.read(summary.id)?.entries ?? []) {
+          const state = type === "question" ? store.askOf(summary.id, ask) : null;
+          const left = state?.questions.some(
+            ({ id }) =>
+              context.plans?.isPlan(summary.id, ask, id) === true &&
+              state.answers.has(id) &&
+              !state.sent.has(id),
+          );
+          if (left === true) await sendReady(summary, ask);
+        }
     },
     goAhead: async ({ thread, ask, question: questionId, pick, undo }) => {
       // The person's answers on their way, and those given meanwhile: neither tells the chat of this one as theirs.
