@@ -19,6 +19,7 @@ export interface Plan {
   readonly phone: boolean;
   readonly browser: boolean;
   readonly inOneRead: boolean;
+  readonly eventsKept: number;
   readonly steps: readonly Step[];
 }
 
@@ -75,7 +76,14 @@ export function planOf(seed: number): Plan {
       also: number(),
     };
   });
-  return { seed, phone: pages < 0.7, browser: pages > 0.4, inOneRead: number() < 0.4, steps };
+  return {
+    seed,
+    phone: pages < 0.7,
+    browser: pages > 0.4,
+    inOneRead: number() < 0.4,
+    eventsKept: number() < 0.3 ? 16 : 256,
+    steps,
+  };
 }
 
 const pick = <T>(of: readonly T[], by: number): T | undefined => of[Math.floor(by * of.length)];
@@ -112,7 +120,7 @@ export class Course {
     folder: string,
   ) {
     newDevices();
-    this.place = new Place(clock, folder, `chat-${plan.seed}`, plan.inOneRead);
+    this.place = new Place(clock, folder, `chat-${plan.seed}`, plan.inOneRead, plan.eventsKept);
     this.#began = clock.now;
     clock.onBreath = () => this.#looks();
   }
@@ -583,6 +591,8 @@ export class Course {
     for (const [what, value] of Object.entries(should)) {
       // A run that a page did not hear begin, as its line was down, is told to it by its end only.
       if (what === "shell" && is.shell === null) continue;
+      // Nor to a page opened once the server has let go of its begin.
+      if (what === "shell" && value === null && this.plan.eventsKept < 256) continue;
       // omp writes nowhere that the chat went back: until something is said from there, a page opens at the file's end.
       const { omp, file } = this.place;
       if (what === "entries" && omp !== null && omp.leaf !== file.end) continue;

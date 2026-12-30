@@ -70,7 +70,9 @@ export const { Dispatcher } = await load<{ Dispatcher: new (options: Json) => Di
 export const { createPortRegistry } = await load<{
   createPortRegistry(ports: readonly unknown[]): unknown;
 }>("registry/ports");
-export const { EventReplayHub } = await load<{ EventReplayHub: new () => object }>("replay");
+export const { EventReplayHub } = await load<{ EventReplayHub: new (limit?: number) => object }>(
+  "replay",
+);
 export const { chatAnswersInOrder } = await load<{
   chatAnswersInOrder(fileOf: (id: string) => unknown): unknown;
 }>("answer-order");

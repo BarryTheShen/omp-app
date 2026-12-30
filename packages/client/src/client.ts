@@ -384,6 +384,8 @@ interface PendingRequest {
   readonly kind: string;
   readonly askedAt: number;
   readonly signal?: PortCallOptions["signal"];
+  /** The stream it lets go of: until its answer, what comes of that stream was sent before it. */
+  readonly leaves?: StreamKey;
   abortListener?: () => void;
   settled: boolean;
 }
@@ -1864,8 +1866,9 @@ class AppClientImpl implements AppClient {
     // A replay leaves out pieces of what it carries whole; the frame after them says where they began (`from`).
     const follows = (frame.from ?? frame.seq) === record.lastSeq + 1;
     // Still on its way for a caller that let the stream go just now: taken for this one's first, it hid all that the
-    // server tells again (a chat opened again in the middle of a reply showed nothing of it).
-    if (!follows && record.hasCursor && !record.subscribed && !record.historyLost) return;
+    // server tells again (a chat opened again in the middle of a reply showed nothing of it). Only the answer to that
+    // tells the two apart: what is told again need not begin with the stream's first event.
+    for (const { leaves } of this.pending.values()) if (leaves === record.stream) return;
     if (record.lastSeq > 0 && !follows) {
       this.emitResync({ reason: "gap", stream: record.stream });
     }
@@ -2184,6 +2187,7 @@ class AppClientImpl implements AppClient {
       kind: callKind(frame),
       askedAt: performance.now(),
       signal: options.signal,
+      ...(frame.type === "unsubscribe" ? { leaves: frame.stream } : {}),
       settled: false,
     };
     this.pending.set(id, pending);

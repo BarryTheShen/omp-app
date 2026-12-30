@@ -114,6 +114,8 @@ class FakeServer {
   readonly subscribeAfterSeq: Array<number | undefined> = [];
   /** The streams the client asked the server to stop, in order. */
   readonly unsubscribed: string[] = [];
+  /** What it had sent already as it hears of the next one of these. */
+  beforeUnsubscribed: (() => void) | undefined;
   readonly resyncConflicts = new Set<number>();
   /** Connection indexes whose subscribe requests are refused with `not_found`. */
   readonly refusedSubscriptions = new Set<number>();
@@ -268,6 +270,8 @@ class FakeServer {
     }
     if (frame.type === "unsubscribe") {
       this.unsubscribed.push(frame.stream);
+      this.beforeUnsubscribed?.();
+      this.beforeUnsubscribed = undefined;
       connection.subscriptions.delete(frame.stream);
       socket.deliver({ type: "result", id: frame.id, ok: true, value: null });
       return;
@@ -694,6 +698,7 @@ describe("createAppClient", () => {
     const before = await client.subscribe(EventPort, "updated", asked);
     for (const seq of [1, 2]) server.emit(stream, seq, { value: `${seq}` });
     await eventually(() => before.lastSeq === 2);
+    server.beforeUnsubscribed = () => server.emit(stream, 3, { value: "3" });
     void before.unsubscribe();
     server.holdNextSubscribe = true;
     const heard: number[] = [];
@@ -702,10 +707,33 @@ describe("createAppClient", () => {
       onEvent: (_payload, seq) => heard.push(seq),
     });
     await eventually(() => server.heldSubscribes.length === 1);
-    for (const seq of [3, 1, 2, 3]) server.emit(stream, seq, { value: `${seq}` });
+    for (const seq of [1, 2, 3]) server.emit(stream, seq, { value: `${seq}` });
     server.answerHeldSubscribe(false);
     expect((await again).historyLost).toBe(false);
     expect(heard).toEqual([1, 2, 3]);
+    client.dispose();
+  });
+
+  test("what the server tells again of a stream whose oldest events it has let go of is heard from there on", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    const stream = "A0.testEvents/updated/thread-1";
+    server.replay.push(
+      EventFrame.parse({ type: "event", stream, seq: 401, from: 166, payload: { value: "a" } }),
+      EventFrame.parse({ type: "event", stream, seq: 402, payload: { value: "b" } }),
+    );
+    const heard: number[] = [];
+    const lost: string[] = [];
+    client.onResync(({ reason }) => lost.push(reason));
+    const subscription = await client.subscribe(EventPort, "updated", {
+      scope: "thread-1",
+      afterSeq: 0,
+      onEvent: (_payload, seq) => heard.push(seq),
+    });
+    server.emit(stream, 403, { value: "c" });
+    await eventually(() => subscription.lastSeq === 403);
+    expect(heard).toEqual([401, 402, 403]);
+    expect(lost).toEqual([]);
     client.dispose();
   });
 

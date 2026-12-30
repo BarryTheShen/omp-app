@@ -162,11 +162,12 @@ export class Server {
   alive = true;
   readonly runtime: A0Runtime;
   readonly dispatcher: Dispatcher;
-  readonly replay = new EventReplayHub();
+  readonly replay: object;
   readonly lines = new Set<Line>();
   pipe: Pipe | null = null;
 
   constructor(readonly place: Place) {
+    this.replay = new EventReplayHub(place.eventsKept);
     const chat = {
       threadId: place.threadId,
       folderPath: place.folder,
@@ -278,6 +279,8 @@ export class Place {
     name: string,
     /** omp begins a turn as it answers, and what it says at once comes to the server in one read. */
     readonly inOneRead: boolean,
+    /** How many of the chat's events the server keeps: with a few it is as one that has been at work for hours. */
+    readonly eventsKept: number,
   ) {
     this.file = new ChatFile(`${folder}/${name}.jsonl`, this.threadId, folder);
   }
