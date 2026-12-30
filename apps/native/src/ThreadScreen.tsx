@@ -69,6 +69,7 @@ import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { ago } from "./ChatDrawer";
+import { ClockTap } from "./ClockTap";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
 import { EntryQuotes } from "./EntryQuotes";
@@ -94,6 +95,7 @@ import { colors } from "./theme";
 import { KnownThreadsContext, linkPieces } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { useToTop } from "./toTop";
+import { WayToTop } from "./wayToTop";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -236,6 +238,26 @@ export function ThreadScreen({
   const swing = useSwingWatch(client, "thread");
   const scrollView = () =>
     listRef.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null | undefined;
+  const wayToTop = useMemo(
+    () =>
+      new WayToTop(
+        () => listRef.current,
+        (y, animated) => {
+          swing.put("top");
+          const view =
+            listRef.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null;
+          view?.scrollTo({ y, animated });
+        },
+        () => hand.rests(),
+      ),
+    [swing, hand],
+  );
+  useEffect(() => () => wayToTop.stops(), [wayToTop]);
+  const clockTapped = useCallback(() => {
+    stays.current = false;
+    hand.tapsClock(0);
+    wayToTop.begins(0);
+  }, [hand, wayToTop]);
   /**
    * On the way to the end from further up the last entries are drawn first, as in a chat (`pinEnd`): taken there before,
    * the thread was empty for some pictures. How many layouts are still waited for: the entries' true heights may bring
@@ -273,6 +295,7 @@ export function ThreadScreen({
   };
   const goTo = (place: WorkThreadEntry["id"] | "end") => {
     hand.rests();
+    wayToTop.stops();
     stays.current = true;
     standsOn.current = place;
     drawsOfEnd.current = place === "end" ? DRAWS_OF_END : 0;
@@ -382,6 +405,7 @@ export function ThreadScreen({
     >
       <ThreadLinks onOpenThread={openLinkedThread}>
         <KnownThreadsContext.Provider value={knownThreads}>
+          <ClockTap on={atTop} onTap={clockTapped} />
           <Animated.View style={[styles.screen, room.screenStyle]}>
             {summary === null ? null : (
               <ThreadBar summary={summary} due={due} onOpen={() => setDetails(true)} />
@@ -389,15 +413,16 @@ export function ThreadScreen({
             <FlashList<WorkThreadEntry>
               ref={listRef}
               automaticallyAdjustsScrollIndicatorInsets={false}
-              scrollsToTop={atTop}
+              // The app takes it there (`ClockTap`).
+              scrollsToTop={false}
               data={shown}
               onScrollBeginDrag={() => {
                 hand.pulls();
+                wayToTop.stops();
                 stays.current = false;
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
-                hand.scrolls(nativeEvent);
                 swing.moved(nativeEvent, hand.moves);
                 lookForWaiting();
                 if (!hand.moves) return;
@@ -410,9 +435,8 @@ export function ThreadScreen({
                 hand.letGo(nativeEvent.velocity?.y);
               }}
               onMomentumScrollEnd={({ nativeEvent }) => {
-                hand.momentumEnded(nativeEvent.contentOffset.y);
+                if (hand.momentumEnded(nativeEvent.contentOffset.y)) wayToTop.stops();
               }}
-              onScrollToTop={() => hand.rests()}
               onContentSizeChange={() => {
                 stand();
                 lookForWaiting();
@@ -424,6 +448,7 @@ export function ThreadScreen({
               roomAtEnd={() => (drawsOfEnd.current > 0 && !hand.moves ? keyRoom : undefined)}
               onCommitLayoutEffect={() => {
                 if (drawsOfEnd.current > 0) stand();
+                wayToTop.laidOut();
               }}
               keyExtractor={(entry) => entry.id}
               getItemType={(entry) => entry.type}

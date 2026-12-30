@@ -93,7 +93,7 @@ export interface SwingWatch {
   /** Called at each scroll event of the list: whether a finger is on it, or its scroll has not come to rest. */
   moved(place: ListPlace, finger: boolean): void;
   /** The app moved the list itself: to its end, or to the place it holds. */
-  put(to: "end" | "held"): void;
+  put(to: "end" | "held" | "top"): void;
   /** Rows were laid out, over so much empty room at the end (`endSpace.ts`). */
   laid(room: number): void;
   /** What happened to the list last, in words for a trace. */
@@ -122,7 +122,7 @@ const TOLD_AFTER_MS = 50;
  */
 interface Step {
   readonly ms: number;
-  readonly put?: "end" | "held" | `laid-${number}`;
+  readonly put?: "end" | "held" | "top" | `laid-${number}`;
   readonly place?: { readonly y: number; readonly rows: number; readonly list: number };
 }
 
