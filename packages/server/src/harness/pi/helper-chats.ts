@@ -7,6 +7,7 @@
  */
 import { readdir, realpath, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+import type { JobList, JobRow } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
 import type { ChatMethods } from "../../chat-program/frame";
 import { type HelperKind, isAmong } from "../../chat-program/helper-kinds";
@@ -25,6 +26,8 @@ const TOGETHER_MS = 200;
 const TOLD = "omp-app.helper-told";
 /** So many bytes at a transcript's end hold that entry. */
 const TAIL_BYTES = 1_024;
+/** So long one that ended stands among the chat's jobs, as omp's. */
+const JOB_KEPT_MS = 5 * 60_000;
 const NAME_WORDS = 4;
 const NAME_CHARS = 40;
 const LINE_CHARS = 80;
@@ -79,6 +82,8 @@ export class HelperChats {
   /** Those the chat stops itself: it needs no word of their end. */
   readonly #stoppedByChat = new WeakSet<Helper>();
   #ended: Ended[] = [];
+  /** Those that ended lately, as the Jobs panel has them, the latest first. */
+  #jobs: JobRow[] = [];
   #together: ReturnType<typeof setTimeout> | undefined;
   /** How many were started so far. */
   #started = 0;
@@ -96,6 +101,16 @@ export class HelperChats {
   /** Whether the chat is still to be told of one. */
   get untold(): boolean {
     return this.#ended.length > 0;
+  }
+
+  /** Its helpers as omp's subagents stand among a chat's jobs. */
+  jobs(): JobList {
+    const since = Date.now() - JOB_KEPT_MS;
+    this.#jobs = this.#jobs.filter(({ endTime = 0 }) => endTime > since);
+    return {
+      running: [...this.#helpers.values()].map((helper) => jobOf(helper, "running")),
+      recent: this.#jobs.filter(({ id }) => !this.#helpers.has(id)),
+    };
   }
 
   /** Starts one for each task; where something is wrong with one of them, none. */
@@ -260,6 +275,7 @@ export class HelperChats {
     clearTimeout(this.#together);
     this.#together = undefined;
     this.#ended = [];
+    this.#jobs = [];
     this.#roster.clear();
     await Promise.all([...this.#helpers.values()].map((helper) => helper.leave()));
   }
@@ -325,6 +341,8 @@ export class HelperChats {
 
   #hear(helper: Helper, status: HelperEnd): void {
     const { id, file, tookMs, error } = helper;
+    const job = jobOf(helper, status === "aborted" ? "cancelled" : status);
+    this.#jobs = [{ ...job, endTime: Date.now() }, ...this.#jobs.filter((each) => each.id !== id)];
     const why = { completed: undefined, failed: `It failed: ${error}`, aborted: STOPPED }[status];
     const ended: Ended = { id, status, report: reportOf(why, file), tookMs, file };
     if (this.#stoppedByChat.has(helper)) markTold(ended);
@@ -355,6 +373,16 @@ export class HelperChats {
 function toldTo(kind: HelperKind | undefined, { files, skills }: Instructions): Instructions {
   return { files, skills: skills.filter(({ name }) => isAmong(name, kind?.skills)) };
 }
+
+const jobOf = ({ id, began }: Helper, status: JobRow["status"]): JobRow => ({
+  id,
+  type: "task",
+  status,
+  label: id,
+  startTime: began,
+  agentId: id,
+  own: true,
+});
 
 function markTold(ended: Ended): void {
   ended.file?.append({ type: "custom", customType: TOLD });

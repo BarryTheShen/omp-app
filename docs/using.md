@@ -180,7 +180,7 @@ In the iPhone app a helper is a screen of its own, opened from the chat list, fr
 
 ### Jobs
 
-The commands and subagents omp sends to the background, while they run and for a few minutes after. A click on a command shows its output (its last 64 KiB) and **Cancel job** stops one of this chat's own; a subagent opens in the chat's place. An omp extension's own background jobs are in the list too, by their names. At the top are **Pause all chats** and **Resume all**.
+The commands and subagents omp sends to the background, while they run and for a few minutes after. A click on a command shows its output (its last 64 KiB) and **Cancel job** stops one of this chat's own; a subagent opens in the chat's place. Those of a chat on pi are there too. An omp extension's own background jobs are in the list too, by their names. At the top are **Pause all chats** and **Resume all**.
 
 ### Watches
 

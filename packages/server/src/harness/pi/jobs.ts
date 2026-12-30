@@ -1,5 +1,5 @@
 /**
- * A pi chat's jobs in the background, for the app's Jobs panel and for whether the chat is at rest. They are the plugin's
+ * A pi chat's commands in the background, for the app's Jobs panel and for whether the chat is at rest. They are the plugin's
  * (`pi-background-tasks`), which answers what others ask it on pi's event bus, in a form of its own that has a version.
  */
 import type { EventBus } from "@earendil-works/pi-coding-agent";
@@ -11,6 +11,7 @@ const PAGE = 50;
 const OUTPUT_BYTES = 64 * 1024;
 /** How many jobs that have ended a list carries, as with omp. */
 const RECENT = 10;
+const NONE: JobList = { running: [], recent: [] };
 
 /** A job as the plugin tells of it. */
 export interface Task {
@@ -54,9 +55,20 @@ export class Jobs {
     return this.#lease()?.counts.running ?? 0;
   }
 
-  /** Null in a chat without the plugin. */
-  async list(recent = RECENT): Promise<JobList | null> {
-    if (this.#lease() === null) return null;
+  /** The commands, and `helpers`: the chat's, which are jobs too. */
+  async list(helpers: JobList, recent = RECENT): Promise<JobList> {
+    const commands = await this.#commands();
+    return {
+      running: [...commands.running, ...helpers.running],
+      recent: [...commands.recent, ...helpers.recent]
+        .sort((a, b) => (b.endTime ?? 0) - (a.endTime ?? 0))
+        .slice(0, recent),
+    };
+  }
+
+  /** None in a chat without the plugin. */
+  async #commands(): Promise<JobList> {
+    if (this.#lease() === null) return NONE;
     const rows: JobRow[] = [];
     let cursor: string | null | undefined;
     while (cursor !== null) {
@@ -69,7 +81,7 @@ export class Jobs {
     }
     return {
       running: rows.filter(({ status }) => status === "running"),
-      recent: rows.filter(({ status }) => status !== "running").slice(0, recent),
+      recent: rows.filter(({ status }) => status !== "running"),
     };
   }
 

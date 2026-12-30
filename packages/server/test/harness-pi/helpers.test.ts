@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import type { ChatEvent, JobRow } from "@omp-app/contracts/chat-host";
 import { browserTools } from "../../src/chat-program/browser/tools";
 import { PERSONS_FOLDER_VARIABLE } from "../../src/chat-program/persons-settings";
 import { Spending } from "../../src/harness/spending";
@@ -200,6 +200,47 @@ test("a helper works on beside the chat, whose turn is over; what it found begin
   chat.events.length = 0;
   await chat.ask("replay_live", {});
   expect(told(chat.events).helpers).toEqual(["LookAround completed"]);
+});
+
+test("helpers stand among the chat's jobs: those that work or wait, then those that ended, a woken one once", async () => {
+  const { chat, began, show, calls } = await chatOf();
+  const jobs = async () => (await chat.ask("get_jobs", {})).jobs;
+  expect(await jobs()).toEqual({ running: [], recent: [] });
+  await calls("task", tasks("look left", "look right"));
+  await Promise.all([began("left"), began("right")]);
+  const row = (id: string, status: JobRow["status"]): JobRow => ({
+    id,
+    type: "task",
+    status,
+    label: id,
+    startTime: expect.any(Number),
+    agentId: id,
+    own: true,
+  });
+  expect(await jobs()).toEqual({
+    running: [row("LookLeft", "running"), row("LookRight", "running")],
+    recent: [],
+  });
+  await show("left");
+  await until(async () => (await jobs())?.running.length === 1);
+  await chat.ask("cancel_subagent", { subagentId: "LookRight" });
+  await until(async () => (await jobs())?.running.length === 0);
+  const ended = (id: string, status: JobRow["status"]) => ({
+    ...row(id, status),
+    endTime: expect.any(Number),
+  });
+  expect((await jobs())?.recent).toEqual([
+    ended("LookRight", "cancelled"),
+    ended("LookLeft", "completed"),
+  ]);
+  expect((await chat.ask("get_jobs", { recentLimit: 1 })).jobs?.recent).toHaveLength(1);
+  await chat.settled();
+  await calls("helper_tell", { id: "LookRight", message: "look on" });
+  const again = await jobs();
+  expect([...(again?.running ?? []), ...(again?.recent ?? [])].map(({ id }) => id).sort()).toEqual([
+    "LookLeft",
+    "LookRight",
+  ]);
 });
 
 test("a chat that was stopped stays at rest: what a helper found meanwhile is read with the next message", async () => {
