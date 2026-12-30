@@ -25,6 +25,7 @@ import {
 import { brand } from "@omp-app/contracts/brand";
 import type { ChatFile } from "../../chat-program/chat-file";
 import type { HelperKind } from "../../chat-program/helper-kinds";
+import type { Rule } from "../../chat-program/instructions";
 import type { OpenChat } from "../../chat-program/program";
 import type { Secrets } from "../../chat-program/secrets";
 import type { ModelWindow } from "../../chat-program/summed-up";
@@ -58,6 +59,19 @@ const OF_A_HELPER = `You help a coding agent with one piece of its work. Do it w
 - Nobody answers a question of yours: decide, and say what you decided.
 - Your last message is all that the agent reads of your work.
 - What the user wrote for their chats holds for your work too. What it says about talking with the user is the agent's part.`;
+
+/** The rules the agent is to look up, as it is told of them. */
+const listed = (rules: readonly Rule[]): string[] =>
+  rules.length === 0
+    ? []
+    : [
+        `The user wrote rules for some of the work. Read a rule's file before you do what it is about:\n${rules
+          .map(({ name, description, globs, path }) => {
+            const files = globs.length === 0 ? "" : ` (${globs.join(", ")})`;
+            return `- ${name}${files}: ${description} (${path})`;
+          })
+          .join("\n")}`,
+      ];
 
 /** The models of the person's sign-ins. */
 export async function modelsOf({ providers }: PiOptions): Promise<ModelRuntime> {
@@ -185,8 +199,8 @@ export async function openSession(
     file,
     { ...app, settings, ...(before === undefined ? {} : { before }) },
     {
-      systemPrompt: INSTRUCTIONS,
-      appendSystemPrompt: [notes],
+      systemPrompt: app.instructions.system ?? INSTRUCTIONS,
+      appendSystemPrompt: [notes, ...listed(app.instructions.rules)],
       extensionFactories: [ours, ...(await Promise.all(plugins.map(plugin)))],
     },
     {
@@ -221,7 +235,10 @@ export const openHelper = async (
     file,
     { instructions, secrets, summedUpAt, settings },
     {
-      systemPrompt: [OF_A_HELPER, kind?.instructions].filter(Boolean).join("\n\n"),
+      systemPrompt: [instructions.system, OF_A_HELPER, kind?.instructions]
+        .filter(Boolean)
+        .join("\n\n"),
+      appendSystemPrompt: listed(instructions.rules),
       extensionFactories: [
         { name: brand.name, factory: hook },
         ...(plugins.includes("web") ? [await plugin("web")] : []),

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { removeTree } from "../modules/A1/fs/remove-tree";
-import { readInstructions, withSkillPath } from "./instructions";
+import { readInstructions, SOME_HELPER, THE_CHAT, toldTo, withSkillPath } from "./instructions";
 import { type PersonsFolders, readSettings, settingOf } from "./persons-settings";
 
 let home = "";
@@ -138,22 +138,69 @@ test("skill:// names a skill's file and those in its folder, nothing outside it"
 const OMPS = `
 import { loadCapability } from "@oh-my-pi/pi-coding-agent/discovery";
 import { ruleCapability } from "@oh-my-pi/pi-coding-agent/capability/rule";
+import { bucketRules } from "@oh-my-pi/pi-coding-agent/capability/rule-buckets";
+import { cfgTtsr } from "@oh-my-pi/pi-coding-agent/export/ttsr-settings";
+import { TtsrManager } from "@oh-my-pi/pi-coding-agent/export/ttsr";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgSkills } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 import { loadSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
-import { loadProjectContextFiles } from "@oh-my-pi/pi-coding-agent/system-prompt";
+import { discoverSystemPromptOverride, loadProjectContextFiles } from "@oh-my-pi/pi-coding-agent/system-prompt";
 const told = [];
-for (const cwd of JSON.parse(process.argv.at(-1))) {
+for (const [cwd, agentName] of JSON.parse(process.argv.at(-1))) {
+  const settings = await Settings.loadReadOnly({ cwd });
   const files = await loadProjectContextFiles({ cwd });
-  const rules = (await loadCapability(ruleCapability.id, { cwd })).items.filter(({ path }) => path.endsWith("RULES.md"));
-  const { skills } = await loadSkills({ ...cfgSkills.get(await Settings.loadReadOnly({ cwd })), cwd });
+  const ttsr = cfgTtsr.get(settings);
+  const found = (await loadCapability(ruleCapability.id, { cwd })).items;
+  const rules = bucketRules(found, new TtsrManager(ttsr), { ...ttsr, builtinRules: false, agentName });
+  const { skills } = await loadSkills({ ...cfgSkills.get(settings), cwd });
   told.push({
-    files: [...files, ...rules].map(({ path, content }) => [path, content]),
+    files: [...files, ...rules.alwaysApplyRules].map(({ path, content }) => [path, content]),
+    rules: rules.rulebookRules.map(({ name, description, globs = [], path }) => [name, description, globs, path]),
+    system: (await discoverSystemPromptOverride(cwd))?.content,
     skills: skills.map(({ name, description, filePath, hide }) => [name, description, filePath, hide !== true]),
   });
 }
 console.log("told " + JSON.stringify(told));
 `;
+
+/** What omp makes of these folders, each for an agent of this name, and what we do. */
+async function both(places: readonly (readonly [string, string])[]) {
+  const omp = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      OMPS,
+      JSON.stringify(places.map(([place, agent]) => [join(home, place), agent])),
+    ],
+    {
+      cwd: resolve(import.meta.dir, "../.."),
+      env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() },
+      stderr: "pipe",
+    },
+  );
+  const [said, wrong] = await Promise.all([
+    new Response(omp.stdout).text(),
+    new Response(omp.stderr).text(),
+  ]);
+  const line = said.split("\n").find((each) => each.startsWith("told "));
+  if (line === undefined) throw new Error(wrong);
+  // The tests' own folder may lie in a repository, whose files are above this home.
+  const inHome = ([path]: readonly [string, string]): boolean => path.startsWith(home);
+  const omps = (JSON.parse(line.slice(5)) as { files: [string, string][] }[]).map((each) => ({
+    ...each,
+    files: each.files.filter(inHome),
+  }));
+  const ours = places.map(([place, agent]) => {
+    const { files, skills, rules, system } = toldTo(agent, readInstructions(folders(place)));
+    return {
+      files: files.map(({ path, text }): [string, string] => [path, text]).filter(inHome),
+      rules: rules.map((each) => [each.name, each.description, each.globs, each.path]),
+      ...(system === undefined ? {} : { system }),
+      skills: skills.map((each) => [each.name, each.description, each.path, each.listed]),
+    };
+  });
+  return { omps: omps as unknown, ours: ours as unknown };
+}
 
 test("it is what omp reads itself", async () => {
   await put({
@@ -180,31 +227,136 @@ test("it is what omp reads itself", async () => {
     "work/app/.worktrees/one/AGENTS.md": "For the app, beside.",
   });
   const places = ["", "work", "work/app", "work/app/.config/deep", "work/app/.worktrees/one"];
-  const omp = Bun.spawn(
-    [process.execPath, "-e", OMPS, JSON.stringify(places.map((place) => join(home, place)))],
-    {
-      cwd: resolve(import.meta.dir, "../.."),
-      env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() },
-      stderr: "pipe",
-    },
-  );
-  const [said, wrong] = await Promise.all([
-    new Response(omp.stdout).text(),
-    new Response(omp.stderr).text(),
-  ]);
-  const line = said.split("\n").find((each) => each.startsWith("told "));
-  if (line === undefined) throw new Error(wrong);
-  // The tests' own folder may lie in a repository, whose files are above this home.
-  const inHome = ([path]: readonly [string, string]): boolean => path.startsWith(home);
-  const omps = (
-    JSON.parse(line.slice(5)) as { files: [string, string][]; skills: unknown[] }[]
-  ).map(({ files, skills }) => ({ files: files.filter(inHome), skills }));
-  const ours = places.map((place) => {
-    const { files, skills } = readInstructions(folders(place));
-    return {
-      files: files.map(({ path, text }) => [path, text] as const).filter(inHome),
-      skills: skills.map((each) => [each.name, each.description, each.path, each.listed]),
-    };
+  const { ours, omps } = await both(places.map((place) => [place, THE_CHAT]));
+  expect(ours).toEqual(omps);
+}, 30_000);
+
+test("a CLAUDE.md counts as omp has it: where its folder has no AGENTS.md", async () => {
+  await put({
+    [`${OWN}/CLAUDE.md`]: "Not the person's file for all chats.",
+    ".claude/CLAUDE.md": "Another program's own.",
+    "work/CLAUDE.md": "For all projects.",
+    "work/.claude/CLAUDE.md": "Only for a chat in this very folder.",
+    "work/app/.git": null,
+    "work/app/AGENTS.md": "For the app.",
+    "work/app/CLAUDE.md": "The same in other words.",
+    "work/app/empty/AGENTS.md": "",
+    "work/app/empty/CLAUDE.md": "In place of an empty one.",
+    "work/app/empty/.claude/CLAUDE.md": "Before those beside it.",
+    "work/app/empty/deep/CLAUDE.md": "Deepest.",
   });
-  expect(ours as unknown).toEqual(omps);
+  expect(filesFor("work/app/empty/deep")).toEqual([
+    "work/CLAUDE.md",
+    "work/app/AGENTS.md",
+    "work/app/empty/CLAUDE.md",
+    "work/app/empty/deep/CLAUDE.md",
+  ]);
+  expect(filesFor("work/app/empty").at(-1)).toBe("work/app/empty/.claude/CLAUDE.md");
+  const places = ["work", "work/app", "work/app/empty", "work/app/empty/deep"];
+  const { ours, omps } = await both(places.map((place) => [place, THE_CHAT]));
+  expect(ours).toEqual(omps);
+}, 30_000);
+
+test("@path brings a file in as omp does: from its own folder or the home folder, never in code or in a ring", async () => {
+  await put({
+    "app/.git": null,
+    "app/AGENTS.md": [
+      "See @docs/style.md, @docs/style.md and (@docs/style.md).",
+      "@~/shared.md",
+      `@${join(home, "shared.md")}!`,
+      "Write to me@example.com or git@example.com:x, or @nobody.",
+      "@docs/a\\ b.md\tand @docs/none.md",
+      "`@docs/style.md` and ``a ` @docs/style.md`` then @docs/style.md",
+      "```sh",
+      "@docs/style.md",
+      "~~~",
+      "```",
+      "  ~~~~",
+      "@docs/style.md",
+      "~~~",
+      "~~~~~",
+      "@docs/one.md @docs @docs/empty.md.",
+      "@docs/many.md",
+    ].join("\n"),
+    "app/docs/style.md": "Short words\n",
+    "app/docs/a b.md": "With a space",
+    "app/docs/empty.md": "",
+    "app/docs/one.md": "one, @two.md, @../AGENTS.md",
+    "app/docs/two.md": "two, @three/three.md, @one.md",
+    "app/docs/three/three.md": "three, @four.md",
+    "app/docs/three/four.md": "four, @five.md",
+    "app/docs/three/five.md": "five, @six.md",
+    "app/docs/three/six.md": "six",
+    "app/docs/many.md": "@style.md ".repeat(300),
+    "shared.md": "Of all projects",
+    "app/.omp/RULES.md": "Not in rules: @docs/style.md",
+    "app/.omp/SYSTEM.md": "You are the app's: @../docs/style.md",
+  });
+  const { ours, omps } = await both([["app", THE_CHAT]]);
+  expect(ours).toEqual(omps);
+  const [{ text = "" } = {}] = readInstructions(folders("app")).files;
+  expect(text).toContain("one, two, three, four, five, @six.md, @one.md, @../AGENTS.md");
+}, 30_000);
+
+test("rules are omp's: told whole, told by what they are about, or for some agents alone", async () => {
+  const rule = (head: string, body = "Its words."): string => `---\n${head}\n---\n${body}\n`;
+  await put({
+    [`${OWN}/config.yml`]: "ttsr: { disabledRules: [off-by-name] }",
+    [`${OWN}/rules/plain.md`]: rule("alwaysApply: true", "The person's: always."),
+    [`${OWN}/rules/both.md`]: rule("alwaysApply: true", "The person's, under the project's."),
+    [`${OWN}/rules/off-by-name.md`]: rule("alwaysApply: true"),
+    [`${OWN}/RULES.md`]: "Never lie.",
+    // The home folder is no project.
+    ".omp/rules/home.md": rule("alwaysApply: true"),
+    "app/.git": null,
+    "app/.omp/RULES.md": "Never push.",
+    "app/.omp/rules/both.md": rule("description: The project's"),
+    "app/.omp/rules/types.mdc": rule('description: Types\nglobs: ["*.ts", "*.tsx"]'),
+    "app/.omp/rules/one-glob.md": rule('description: "Use when: styles"\nglobs: "*.css"'),
+    "app/.omp/rules/off.md": rule("enabled: false\nalwaysApply: true"),
+    "app/.omp/rules/silent.md": rule("globs: ['*.md']"),
+    "app/.omp/rules/headless.md": "No head, so nobody knows when.",
+    "app/.omp/rules/empty.md": rule("description: Nothing in it", ""),
+    "app/.omp/rules/notes.txt": rule("alwaysApply: true"),
+    "app/.omp/rules/.hidden.md": rule("alwaysApply: true"),
+    "app/.omp/rules/deep/er.md": rule("alwaysApply: true"),
+    "app/.omp/rules/on-sight.md": rule("description: Once seen\ncondition: console\\.log"),
+    "app/.omp/rules/on-ask.md": rule("alwaysApply: true\nquestion: Is it rude?"),
+    "app/.omp/rules/chat.md": rule("alwaysApply: true\nagents: main", "For the chat."),
+    "app/.omp/rules/helpers.md": rule("description: Helpers\nagents: 'sub, {look,plan}*'"),
+    "app/.omp/rules/lists.md": rule("description: Lists\nagents: [Looker, main]"),
+    "app/part/.omp/config.yml": "ttsr: { disabledRules: [plain] }",
+  });
+  const agents = [THE_CHAT, SOME_HELPER, "looker", "Planner", "other"] as const;
+  const { ours, omps } = await both([
+    ...agents.map((agent) => ["app", agent] as const),
+    // Of the folder itself, not of one above it.
+    ["app/part", THE_CHAT],
+    ["", THE_CHAT],
+  ]);
+  expect(ours).toEqual(omps);
+  const namesFor = (agent: string) =>
+    toldTo(agent, readInstructions(folders("app"))).rules.map(({ name }) => name);
+  expect(namesFor(THE_CHAT)).toEqual(["both", "lists", "one-glob", "types"]);
+  expect(namesFor(SOME_HELPER)).toEqual(["both", "helpers", "one-glob", "types"]);
+}, 30_000);
+
+test("the nearest SYSTEM.md counts, as with omp", async () => {
+  await put({
+    [`${OWN}/SYSTEM.md`]: "You are the person's.",
+    "app/.git": null,
+    "app/.omp/SYSTEM.md": "You are the app's.",
+    "app/part/README.md": "",
+    "app/other/.omp/config.yml": "{}",
+    "app/other/.omp/SYSTEM.md": "",
+  });
+  const places = ["", "app", "app/part", "app/other"];
+  const { ours, omps } = await both(places.map((place) => [place, THE_CHAT]));
+  expect(ours).toEqual(omps);
+  expect(places.map((place) => readInstructions(folders(place)).system)).toEqual([
+    "You are the person's.",
+    "You are the app's.",
+    "You are the app's.",
+    "You are the person's.",
+  ]);
 }, 30_000);
