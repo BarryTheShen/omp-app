@@ -4,7 +4,7 @@
  */
 import { afterEach, expect } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
@@ -504,6 +504,50 @@ test("a helper is told what the person wrote as its chat is, each thing once, an
   expect(wordsOf(woken)).not.toContain("Answer plainly.");
   expect(wordsOf(woken).split("Answer at length.")).toHaveLength(2);
   expect(wordsOf(woken).split("Never shout.")).toHaveLength(2);
+});
+
+test("a helper in another folder is told what is written for that one, not for its chat's, also woken once it is gone", async () => {
+  const { at, chat, calls, of } = await chatOf(
+    (asked) =>
+      last(asked) === "user look skilfully"
+        ? call("read", { path: "skill://boat" })
+        : looking(asked),
+    async (at) => {
+      const skill = (about: string) => `---\ndescription: ${about}\n---\nCaulk it first.\n`;
+      const own = join(at.root, "person");
+      for (const [path, text] of Object.entries({
+        "person/AGENTS.md": "Answer plainly.",
+        "work/.git/HEAD": "ref: refs/heads/main\n",
+        "work/AGENTS.md": "This is the garden's folder.",
+        "work/.omp/skills/garden/SKILL.md": skill("How the garden is kept"),
+        "harbour/.git/HEAD": "ref: refs/heads/main\n",
+        "harbour/AGENTS.md": "This is the harbour.",
+        "harbour/.omp/skills/boat/SKILL.md": skill("How a boat is kept"),
+        "harbour/pier/AGENTS.md": "This is the pier.",
+      }))
+        await Bun.write(join(at.root, path), text);
+      await symlink(join(at.root, "harbour/pier"), join(at.folder, "pier"));
+      return { env: { [PERSONS_FOLDER_VARIABLE]: own } };
+    },
+  );
+  await calls("task", { tasks: [{ task: "look skilfully", cwd: "pier" }] });
+  await chat.settled();
+  const heard = (asked: Asked) => {
+    const words = ["plainly.", "garden", "the harbour.", "the pier.", "How a boat is kept"];
+    return words.filter((each) => wordsOf(asked).includes(each));
+  };
+  const theirs = ["plainly.", "the harbour.", "the pier.", "How a boat is kept"];
+  const [first, second] = of() as [Asked, Asked];
+  expect(heard(first)).toEqual(theirs);
+  expect(last(second)).toContain("Caulk it first.");
+  await chat.ask("wake_subagent", { subagentId: "LookSkilfully", message: "and now" });
+  await chat.settled();
+  expect(heard(of().at(-1) as Asked)).toEqual(theirs);
+  await rm(join(at.root, "harbour"), { recursive: true });
+  await chat.ask("wake_subagent", { subagentId: "LookSkilfully", message: "and then" });
+  await chat.settled();
+  expect(last(of().at(-1) as Asked)).toBe("user and then");
+  expect(heard(of().at(-1) as Asked)).not.toContain("the harbour.");
 });
 
 test("a helper finds and calls the tools of the person's MCP servers, over the chat's line to them; its stop ends a call there", async () => {

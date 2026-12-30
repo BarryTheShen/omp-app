@@ -5,7 +5,7 @@
  * They work beside the chat, over its turns and their Stop, and end with its program. The last entry of a transcript says
  * whether the chat knows how it ended: where it does not, the program ended first, and the next one tells the chat.
  */
-import { readdir, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { ChatFile } from "../../chat-program/chat-file";
 import type { ChatMethods } from "../../chat-program/frame";
@@ -303,7 +303,7 @@ export class HelperChats {
     this.#started += 1;
     const helper = new Helper({
       ...one,
-      instructions: toldTo(one.kind, chat.instructions),
+      instructions: toldTo(one.kind, chat.instructionsFor(one.file.folder)),
       index: this.#started,
       roster: this.#roster,
       chat,
@@ -395,10 +395,10 @@ function unused(name: string, taken: Set<string>): string {
   return free;
 }
 
-/** The folder a helper works in, from the chat's. */
+/** The folder a helper works in, from the chat's, by its real path: what is written for it is looked for above that. */
 async function folderAt(chat: string, cwd = "."): Promise<string> {
   const folder = resolve(chat, cwd);
   const found = await stat(folder).catch(() => undefined);
   if (found?.isDirectory() !== true) throw new Error(`There is no folder ${folder}.`);
-  return folder;
+  return realpath(folder);
 }
