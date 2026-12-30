@@ -4254,6 +4254,31 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await last.runtime.dispose();
   });
 
+  test("what a chat taken up was given goes to it again when the computer goes down before its turn began", async () => {
+    const dir = await ended(false, queue(["and the tests"]));
+    for (const _ of [1, 2]) {
+      const created: FakeChatHost[] = [];
+      let emit: FakeChatHost["emitEvent"] = () => undefined;
+      // It takes what it is given, and prepares its turn for longer than it lives.
+      const processRegistry = registryKeeping(created, (process) => {
+        emit = process.emitEvent.bind(process);
+        process.emitEvent = () => undefined;
+      });
+      const { runtime } = server(dir, { processRegistry });
+      await runtime.goOnWithWaiting();
+      emit(queue(["and the tests"]));
+      const words = (texts: readonly unknown[]) =>
+        texts.map((text) => splitAppNotice(String(text))?.source ?? text);
+      const both = ["restart", "and the tests"];
+      expect(words(paramsOf(created[0], "prompt").map(({ text }) => text))).toEqual(both);
+      await untilKept(dir, (now) => {
+        const { steering = [] } = (now ?? {}) as { steering?: readonly string[] };
+        return JSON.stringify(words(steering)) === JSON.stringify(both);
+      });
+      await runtime.dispose();
+    }
+  });
+
   test("one that takes the computer down as it starts does so three times, and what waits in it goes to it once opened", async () => {
     const dir = await ended(false, queue([], ["then a pear"]));
     for (const _ of [1, 2, 3]) {

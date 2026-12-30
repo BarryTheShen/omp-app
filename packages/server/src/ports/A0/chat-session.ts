@@ -3063,10 +3063,15 @@ export class ChatSessionPortRuntime {
       waiting: left.length,
       cutOff: cutOff ?? null,
     });
-    for (const [at, message] of left.entries())
+    for (const [at, message] of left.entries()) {
+      // The first of them begins a turn, and stands in no file until that begins.
+      const preparing = { message, took: false };
+      if (at === 0 && entry.working !== true) entry.preparing = preparing;
       try {
         await entry.client.request("prompt", message);
+        preparing.took = true;
       } catch (error) {
+        if (entry.preparing === preparing) entry.preparing = undefined;
         // Behind what this process said waits in it: what it took of these stands there, or is said already.
         const told = entry.queue as WaitingQueue | undefined;
         const rest = left.slice(Math.max(at, words));
@@ -3097,6 +3102,7 @@ export class ChatSessionPortRuntime {
         if (entry.process.status === "exited" || entry.process.status === "error") throw error;
         return;
       }
+    }
   }
 
   /** What waits in the chat's queue, behind the message a turn is prepared for: omp took that one, and it is in no file. */
