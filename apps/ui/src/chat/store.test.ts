@@ -1049,6 +1049,58 @@ describe("ChatStore", () => {
     expect(since()).toBe(800_000);
   });
 
+  test("a reply tried again after an error is the same turn: its clock goes on, here and on a page opened meanwhile", () => {
+    vi.setSystemTime(T);
+    const store = new ChatStore();
+    const said = (at: ChatStore) => {
+      const { since, label } = at.getSnapshot().activity ?? {};
+      return [(since ?? 0) - T, label];
+    };
+    const failed = {
+      ...assistant([{ type: "text", text: "half" }], T + 1_000),
+      stopReason: "error",
+    };
+    const asked = { role: "user", content: "go", timestamp: T };
+    const tells = (...events: Record<string, unknown>[]) => {
+      for (const each of events) store.apply(event(each));
+    };
+    tells(
+      { type: "agent_start" },
+      { type: "message_end", messageId: "u1", message: asked },
+      { type: "message_end", messageId: "a1", message: failed },
+      {
+        type: "auto_retry_start",
+        attempt: 1,
+        maxAttempts: 3,
+        delayMs: 60_000,
+        errorMessage: "503",
+      },
+    );
+    expect(said(store)).toEqual([0, "Retrying, attempt 1 of 3"]);
+    vi.setSystemTime(T + 60_000);
+    tells({ type: "agent_end", messages: [], isTerminal: false }, { type: "agent_start" });
+    expect(said(store)).toEqual([0, "Working"]);
+
+    const anew = new ChatStore();
+    const state = { isStreaming: true, queuedMessages: { steering: [], followUp: [] } };
+    anew.setState(state as never, anew.activityMark);
+    const before = fileEntry("a0", { ...assistant([], T - 9_000) });
+    anew.setWindow([before, fileEntry("u1", asked), fileEntry("a1", failed)], false, true);
+    expect(said(anew)).toEqual([0, "Working"]);
+    // The server may tell it of the try alone.
+    anew.apply(event({ type: "auto_retry_start", attempt: 1, maxAttempts: 3 }), true);
+    anew.apply(event({ type: "agent_start" }), true);
+    expect(said(anew)).toEqual([0, "Working"]);
+    // With a message after the error, its turn was over.
+    const next = { role: "user", content: "again", timestamp: T + 30_000 };
+    anew.setWindow(
+      [fileEntry("u1", asked), fileEntry("a1", failed), fileEntry("u2", next)],
+      false,
+      true,
+    );
+    expect(said(anew)).toEqual([30_000, "Working"]);
+  });
+
   test("the working row names the most specific step: compaction, a retry, a tool's intent, thinking, writing", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;
