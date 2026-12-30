@@ -389,6 +389,7 @@ export class MessageSender {
     const { store } = chat;
     // Whether the chat shows it already: the run of the app that sent it did not hear that it had arrived.
     const stands = (): boolean => again && store.showsSaid(text, at);
+    const before = again ? { sentAt: at } : {};
     const dressed = (withNextReply ? undefined : chat.dress?.(text)) ?? { text };
     const line = chat.home;
     const prompt = (more: Partial<Prompt> = {}): ReturnType<SendingChat["prompt"]> =>
@@ -425,15 +426,20 @@ export class MessageSender {
     /** Sends it into the reply that runs: the queue shows it from here on. */
     const join = async (): Promise<SendOutcome> => {
       const queue = mode === "followUp" ? "followUp" : "steering";
-      if (!stands()) store.addGoing({ sendId, text: dressed.text, images, queue });
+      if (!stands()) store.addGoing({ sendId, text: dressed.text, images, queue, ...before });
+      let answer: Awaited<ReturnType<typeof ask>>;
       try {
-        await ask({ streamingBehavior: mode === "followUp" ? "followUp" : "steer" });
+        answer = await ask({ streamingBehavior: mode === "followUp" ? "followUp" : "steer" });
       } catch (failure) {
         if (!(failure instanceof OpensAgain)) store.goingAnswered(sendId, true);
         throw failure;
       }
       store.goingAnswered(sendId);
-      if (store.getSnapshot().pausedAt !== null && !stands()) store.holdMessage(dressed.text);
+      if (store.getSnapshot().pausedAt !== null) {
+        if (!stands()) store.holdMessage(dressed.text, sendId);
+      } else if (answer.resultFollows) store.goingBegins(sendId);
+      // Its reply may be over, before all that the chat shows.
+      if (again) void chat.readState?.();
       return "joined";
     };
     if (store.getSnapshot().working) return join();
