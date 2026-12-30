@@ -4,7 +4,7 @@
  * button; a swipe right on it, a tap on the dimmed chat or its ✕ sends it back. It follows the finger on the UI thread
  * and settles open or shut by how far and how fast the swipe went, as the drawer does.
  */
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -15,6 +15,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useAsShown } from "./asShown";
 import { useLatest } from "./latest";
 import { RIGHT_EDGE, SIDE_START } from "./sideSwipe";
 import { ShutSwipeContext, sideRule, useSideSwipeScroll, useSwipeTrack } from "./sideSwipeScroll";
@@ -128,14 +129,20 @@ export function RightPanel({
   onCovers: (covers: boolean) => void;
   /** What a screen reader says for the dimmed chat behind it. */
   closeLabel: string;
-  /** Drawn while the panel is open or being pulled in. */
+  /** Drawn while the panel is open or being pulled in, and as it was then until it has slid away. */
   children: ReactNode;
 }) {
   const { x, width, dragging, covered, stands, standing } = state;
   const { width: screen } = useWindowDimensions();
+  const shown = useAsShown(open, children);
+  const [drawn, setDrawn] = useState(open);
+  if (open && !drawn) setDrawn(true);
   // Before the panel is seen to move: what it lay over is drawn in the same go as `open` is let go of.
   useLayoutEffect(() => {
-    standing.current = (isOpen) => onCovers(open && isOpen && width >= screen);
+    standing.current = (isOpen) => {
+      onCovers(open && isOpen && width >= screen);
+      if (!open && !isOpen) setDrawn(false);
+    };
     if (!open) onCovers(false);
   }, [open, width, screen, onCovers, standing]);
   useEffect(() => () => onCovers(false), [onCovers]);
@@ -204,8 +211,8 @@ export function RightPanel({
           pointerEvents={open ? "auto" : "none"}
           accessibilityViewIsModal={open}
         >
-          {open ? (
-            <ShutSwipeContext.Provider value={shutting}>{children}</ShutSwipeContext.Provider>
+          {drawn ? (
+            <ShutSwipeContext.Provider value={shutting}>{shown}</ShutSwipeContext.Provider>
           ) : null}
         </Animated.View>
       </GestureDetector>
