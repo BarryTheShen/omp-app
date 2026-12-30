@@ -315,6 +315,24 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("a read of a chat closed meanwhile fails unheard, as nobody waits for it", async () => {
+    const { controller, file, tells } = setUp(undefined, "/s/a.jsonl");
+    await controller.open();
+    await settle();
+    const unheard = vi.fn();
+    process.on("unhandledRejection", unheard);
+    file.answers = async () => {
+      await settle();
+      throw new LinkLost("Connection to the app server closed");
+    };
+    tells({ type: "agent_end", messages: [] });
+    await controller.dispose();
+    await settle();
+    await settle();
+    process.off("unhandledRejection", unheard);
+    expect(unheard).not.toHaveBeenCalled();
+  });
+
   test("another model or thinking level is read from the chat's file as it is chosen", async () => {
     const { controller, file, count, entries, tells } = setUp(undefined, "/s/a.jsonl");
     await controller.open();
