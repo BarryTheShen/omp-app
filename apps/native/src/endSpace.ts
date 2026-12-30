@@ -145,6 +145,14 @@ export class EndSpace {
     this.#draw();
   }
 
+  /** Something above the text grew by `by` within its row, and the list goes along with it (`useHoldBelow`). */
+  grew(by: number): void {
+    if (by >= 0) return;
+    const now = Date.now();
+    const due = now - this.#shorter.at < FOLLOWS_MS ? this.#shorter.px : 0;
+    this.#shorter = { px: due - by, at: now };
+  }
+
   /** Called at each scroll event; `finger`: the list moves by the reader's hand. */
   scrolled(place: ListPlace, finger: boolean): void {
     const was = this.#was;
