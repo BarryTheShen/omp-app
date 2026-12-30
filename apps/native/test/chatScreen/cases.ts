@@ -78,3 +78,20 @@ test("rows that turn out shorter on the way to the latest leave no empty screen"
   await page.pictures(80);
   expect(below()).toBe(0);
 });
+
+test("rows above that turn out shorter leave the text of a reader near the end where it is", async () => {
+  const first = [...rows(40), row(1_500), row(900), row(700)];
+  const chat = chatOf("above", first);
+  page = await open("above");
+  touches(-40);
+  await page.pictures(12);
+  letsGo(0);
+  await page.pictures(40);
+  const read = seen()[0];
+  expect(read?.height).toBe(900);
+  await chat.set(first.map((one) => (one.key === first.at(-3)?.key ? resized(one, 600) : one)));
+  await page.pictures(1);
+  expect(seen().find(({ key }) => key === read?.key)?.top).toBe(read?.top ?? 0);
+  await page.pictures(60);
+  expect(seen().find(({ key }) => key === read?.key)?.top).toBe(read?.top ?? 0);
+});
