@@ -755,6 +755,13 @@ export class ChatStore {
   #landing: { readonly queue: Parameters<typeof queueOf>[0] | null } | null = null;
   /** The words of all in omp's queue as it was heard last, also those it took into the reply. */
   #queued: readonly string[] = [];
+  /**
+   * The queue as the server tells it again at the open, until all of that is through: those before the last are over, and
+   * what waited in them stands in the chat by now, which the file showed already.
+   */
+  #queueToldAgain: Parameters<typeof queueOf>[0] | null = null;
+  /** omp's queue was read or told since this store is. */
+  #queueHeard = false;
   /** Notices a Stop took out of omp's queue, until the next reply takes them: they still wait, so the queue shows them. */
   #waitingNotices: readonly SentMessage[] = [];
   /** `#queue` with them. */
@@ -1078,13 +1085,16 @@ export class ChatStore {
       entry.type === "message" && entry.message.role === "assistant";
     if (entries.some((entry) => isReply(entry) && (timeOf(entry) ?? 0) > written))
       this.#leftStream = null;
-    if (!this.#going.some(({ before }) => before !== undefined)) return;
+    const sentBefore = ({ before, text, sentAt }: GoingMessage) =>
+      before ?? (sentAt === undefined ? null : { text, at: sentAt, after: null });
+    if (this.#going.every((message) => sentBefore(message) === null)) return;
     const pending = this.#pendingCopy(entries);
     const found = new Set(pending === null ? [] : [pending]);
-    this.#going = this.#going.filter(({ before }) => {
+    this.#going = this.#going.filter((message) => {
+      const before = sentBefore(message);
       // Each copy is one message's: the same words may be sent twice.
       const isShown = (key: string): boolean => this.#keys.has(key) || found.has(key);
-      const copy = before === undefined ? null : this.#copyOf(entries, before, isShown);
+      const copy = before === null ? null : this.#copyOf(entries, before, isShown);
       if (copy !== null) found.add(copy);
       return copy === null;
     });
@@ -1105,7 +1115,11 @@ export class ChatStore {
    */
   #shownStream(): AssistantMessage | null {
     const left = this.#leftStream;
-    if (left === null) return this.#stream;
+    if (left === null) {
+      // Told again at the open up to its middle, while the file read beside has it whole.
+      const own = this.#stream === null ? null : keyOfMessage(this.#stream);
+      return own !== null && this.#keys.has(own) ? null : this.#stream;
+    }
     const key = keyOfMessage(left);
     const over =
       (key !== null && this.#keys.has(key)) ||
@@ -1223,9 +1237,11 @@ export class ChatStore {
     if (this.#phase === phase) return;
     if (this.#phase === "connecting" || phase !== "live") this.setLine(phase === "live");
     this.#phase = phase;
+    const queue = this.#queueToldAgain;
+    this.#queueToldAgain = null;
+    if (queue !== null) this.#setQueue(queue);
+    this.#dropWaited();
     this.#letBegin();
-    // Another turn may be under way by the time the line is back.
-    if (phase !== "live") this.#sawTurnBegin = false;
     this.#publish();
   }
 
@@ -1578,13 +1594,23 @@ export class ChatStore {
       this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
     const before = [...this.#queued];
     this.#queued = [...queue.steering, ...queue.followUp];
-    this.#going = this.#going.filter((going) => going.before === undefined);
+    this.#queueHeard = true;
+    this.#dropWaited();
     for (const text of this.#queued) {
       const at = before.indexOf(text);
       if (at !== -1) before.splice(at, 1);
       // Shown in the chat at Send, before this page knew that the chat is paused: it waits, and stood in both.
       else if (!this.#arrived(text) && this.#pending?.sent.text === text) this.takeBackSent();
     }
+  }
+
+  /**
+   * What an earlier run left waiting goes with omp's first word of its queue. While the chat opens it stays until all is
+   * read: the queue may be without it since the chat has it by now, which is read beside, and it stood nowhere between.
+   */
+  #dropWaited(): void {
+    if (this.#queueHeard && this.#phase !== "connecting")
+      this.#going = this.#going.filter((going) => going.before === undefined);
   }
 
   /**
@@ -2186,7 +2212,8 @@ export class ChatStore {
         this.#moved("thinking");
         return false;
       case "queue_update": {
-        if (this.#landing === null) this.#setQueue(event);
+        if (replayed && this.#phase === "connecting") this.#queueToldAgain = event;
+        else if (this.#landing === null) this.#setQueue(event);
         else this.#landing = { queue: event };
         this.#moved("queue");
         return false;

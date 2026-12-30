@@ -335,7 +335,26 @@ describe("a chat opened again", () => {
     test("one taken back on another device is gone with omp's word of its queue", () => {
       const store = again(waiting("for later", "and this"));
       store.apply(event({ type: "queue_update", steering: [], followUp: [], liveSteered: 0 }));
+      store.setPhase("live");
       expect(shown(store)).toEqual(["hello", "Hi."]);
+    });
+
+    test("whose turn came meanwhile: it stands there until the file is read, though omp's queue is without it", () => {
+      const store = again(waiting("for later"));
+      store.setState(state(true), store.activityMark);
+      expect(shown(store)).toEqual(["hello", "Hi.", "waits: for later"]);
+      reads(store, [...FILE, entry("u1", user("for later", T + 62_000))]);
+      store.setPhase("live");
+      expect(shown(store)).toEqual(["hello", "Hi.", "for later"]);
+    });
+
+    test("sent again by this run, as nobody knew that it had arrived: it goes once the file has it", () => {
+      const store = open();
+      const sent = { sendId: "s1", text: "for later", images: [], queue: "steering" } as const;
+      store.addGoing({ ...sent, sentAt: T + 60_000 });
+      store.addGoing({ ...sent, sendId: "s2" });
+      reads(store, [...FILE, entry("u1", user("for later", T + 62_000))]);
+      expect(store.getSnapshot().going.map(({ sendId }) => sendId)).toEqual(["s2"]);
     });
 
     test("of the same words twice, one goes into the chat and one still waits", () => {

@@ -1290,6 +1290,24 @@ describe("ChatStore", () => {
     expect([...says(), ...back]).toEqual([0, 0, false, "go on", "and this"]);
   });
 
+  test("the server's replay of a queue and of a reply shows nothing that the file showed as over already", () => {
+    const store = new ChatStore();
+    const said = { role: "user", content: "go", timestamp: T };
+    const reply = { ...assistant([{ type: "text", text: "Done." }], T + 1) };
+    store.setWindow([fileEntry("u1", said), fileEntry("a1", reply)], false, true);
+    const tells = (value: Record<string, unknown>) => store.apply(event(value), true);
+    const seen = () => {
+      const { queue, stream } = store.getSnapshot();
+      return [queue.steering, stream];
+    };
+    tells({ type: "queue_update", steering: ["go"], followUp: [], liveSteered: 0 });
+    expect(seen()).toEqual([[], null]);
+    const begun = { ...reply, content: [] };
+    tells({ type: "message_start", messageId: "a1", message: begun });
+    store.setPhase("live");
+    expect(seen()).toEqual([["go"], null]);
+  });
+
   test("the working row names the most specific step: compaction, a retry, a tool's intent, thinking, writing", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;
