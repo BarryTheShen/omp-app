@@ -144,6 +144,49 @@ test("a question whose time is over goes ahead with the chat's own pick, once, a
   expect(store.askOf(id, entry.id)?.answers.get("two")).toEqual(answer);
 });
 
+test("the person's last answer while the chat is told that a question's time is over: the chat hears each as what it is", async () => {
+  const begun = Promise.withResolvers<void>();
+  const handedOver = Promise.withResolvers<void>();
+  const { call, store, sent, goAhead } = await setup({
+    handingOver: () => {
+      begun.resolve();
+      return handedOver.promise;
+    },
+  });
+  const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+  const { id } = await store.open({ title: "Plan", kind: "task", text: "", owner: CHAT }, by);
+  const options = [{ label: "Yes" }, { label: "No" }];
+  const questions = ["one", "two"].map((one) => ({
+    id: one,
+    question: `Keep ${one}?`,
+    options,
+    multi: false,
+    recommended: 1,
+  }));
+  const { entry } = await store.post(id, { type: "question", questions }, by);
+  const ahead = goAhead({
+    thread: id,
+    ask: entry.id,
+    question: "one",
+    at: 0,
+    pick: "No",
+    undo: "Say so.",
+  });
+  await begun.promise;
+  const answer = { picked: ["Yes"], skipped: false };
+  const given = call("answer", { id, ask: entry.id, questionId: "two", answer });
+  // Long enough for the answer to be written.
+  await Bun.sleep(20);
+  handedOver.resolve();
+  await Promise.all([ahead, given]);
+  expect(sent).toHaveLength(2);
+  expect(sent[0]?.text).toContain("nobody answered");
+  expect(sent[1]?.text).toEndWith(
+    'the person\'s answer to your question:\n\n"Keep two?" (two):\nYes',
+  );
+  expect(store.askOf(id, entry.id)?.sent.size).toBe(2);
+});
+
 test("the person's answer and the end of a question's time at the same moment: the first is the only one", async () => {
   const { call, store, sent, goAhead } = await setup();
   const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
@@ -1141,6 +1184,45 @@ describe("Workbench's port", () => {
     expect((await again).unanswered).toBe(0);
     expect(sent).toHaveLength(1);
     expect(store.askOf(id, entry.id)?.sent.size).toBe(2);
+  });
+
+  test("an answer changed as the first goes to the chat: the chat gets the one that stands, or the change is refused", async () => {
+    for (const late of [false, true]) {
+      const begun = Promise.withResolvers<void>();
+      const handedOver = Promise.withResolvers<void>();
+      const { call, store, sent } = await setup({
+        handingOver: () => {
+          begun.resolve();
+          return handedOver.promise;
+        },
+      });
+      const by = { kind: "chat", threadId: CHAT, title: null } as const;
+      const { id } = await store.open({ title: "Relay", kind: "task", text: "x", owner: CHAT }, by);
+      const options = [{ label: "Yes" }, { label: "No" }];
+      const questions = [{ id: "one", question: "Keep it?", options, multi: false }];
+      const { entry } = await store.post(id, { type: "question", questions }, by);
+      const give = (label: string) =>
+        call("answer", {
+          id,
+          ask: entry.id,
+          questionId: "one",
+          answer: { picked: [label], skipped: false },
+        });
+      const first = give("Yes");
+      if (late) await begun.promise;
+      const change = give("No").then(
+        () => "taken",
+        (failure: unknown) => String(failure),
+      );
+      await begun.promise;
+      handedOver.resolve();
+      await first;
+      expect(await change).toContain(late ? "was answered and sent already" : "taken");
+      expect(sent).toHaveLength(1);
+      const [stands] = store.askOf(id, entry.id)?.answers.get("one")?.picked ?? [];
+      expect(stands).toBe(late ? "Yes" : "No");
+      expect(sent[0]?.text).toEndWith(`(one):\n${stands}`);
+    }
   });
 
   test("a reply in a closed thread reopens it; closing and reopening by hand tell its chat once", async () => {
