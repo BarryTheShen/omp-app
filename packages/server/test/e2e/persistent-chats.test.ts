@@ -239,7 +239,7 @@ describe("persistent agents, on real omp", () => {
       expect((await read()).entries.at(-1)).toMatchObject({
         type: "update",
         by: { kind: "chat", threadId: second },
-        text: "The oldest first.",
+        text: "Asks for the same:\n\nThe oldest first.",
       });
       await settled(builder);
 
