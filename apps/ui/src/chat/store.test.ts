@@ -1069,6 +1069,28 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().activity).toBeNull();
   });
 
+  test("a summary somebody asked for can be stopped while no reply runs, and is over with its end", () => {
+    const store = new ChatStore();
+    const shown = () => store.getSnapshot();
+    store.setStopping(true);
+    expect(shown().stopping).toBe(false);
+    store.apply(
+      event({ type: "auto_compaction_start", reason: "threshold", action: "context-full" }),
+    );
+    expect(shown().working).toBe(false);
+    store.setStopping(true);
+    expect([shown().stopping, shown().activity?.label]).toEqual([true, "Stopping"]);
+    store.apply(
+      event({
+        type: "auto_compaction_end",
+        action: "context-full",
+        aborted: true,
+        willRetry: false,
+      }),
+    );
+    expect([shown().stopping, shown().activity]).toEqual([false, null]);
+  });
+
   test("a command's output and omp's errors stay as notices until dismissed; its status lines pass as toasts", () => {
     const store = new ChatStore();
     store.apply(event({ type: "command_output", text: "Active tools: bash, read" }));

@@ -251,7 +251,7 @@ export interface ChatSnapshot {
   /** omp's thinking level for the chat; null when the model has none. */
   readonly thinkingLevel: string | null;
   readonly queue: ChatQueue;
-  /** Stop was pressed and the reply has not ended yet. */
+  /** Stop was pressed and the reply, or the summary under way, has not ended yet. */
   readonly stopping: boolean;
   /** Messages of yours on their way into the reply that runs, before omp's queue has them. */
   readonly going: readonly GoingMessage[];
@@ -645,7 +645,7 @@ export class ChatStore {
   #leftStream: AssistantMessage | null = null;
   /** The window that lands was asked for with the chat at rest: the file has all there is. */
   #askedAtRest = false;
-  /** Stop was pressed and the reply has not ended yet. */
+  /** Stop was pressed and the reply, or the summary under way, has not ended yet. */
   #stopping = false;
   #queueStays = false;
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1378,7 +1378,7 @@ export class ChatStore {
 
   /** Stop was pressed (or did not get through): the chat says so until its reply ends. */
   setStopping(stopping: boolean): void {
-    if (this.#stopping === stopping || !this.#working) return;
+    if (this.#stopping === stopping || !(this.#working || this.#compacting)) return;
     this.#stopping = stopping;
     this.#publish();
   }
@@ -1505,6 +1505,7 @@ export class ChatStore {
 
   #setCompacting(compacting: boolean): void {
     if (compacting && !this.#compacting && !this.#working) this.#workingSince = Date.now();
+    if (!compacting && !this.#working) this.#stopping = false;
     this.#compacting = compacting;
     if (compacting) this.#failing = false;
   }
