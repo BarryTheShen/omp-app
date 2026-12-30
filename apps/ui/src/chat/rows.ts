@@ -384,6 +384,12 @@ export class EntryRows {
     if (before + this.#keys.size === 0) this.#place(notices.get(FIRST));
     if (isChoice(entry)) {
       if (this.#started) this.#held = [...this.#held, entry];
+      else {
+        // No row for it, but what came after it stands here.
+        const key = entryKey(entry);
+        this.#keys.add(key);
+        this.#place(notices.get(key));
+      }
       return;
     }
     const held = this.#held;
