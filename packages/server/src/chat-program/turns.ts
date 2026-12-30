@@ -463,6 +463,11 @@ export class Turns {
     return true;
   }
 
+  /** Another run follows at once (`#next`). */
+  get #goesOn(): boolean {
+    return this.#pausedAt === null && this.#own.length + this.#waiting.length > 0;
+  }
+
   /**
    * What begins the next run in a chat that is not paused: the harness's own, whose words the next message is to find
    * there; then the first message that waits.
@@ -531,7 +536,7 @@ export class Turns {
     this.#events.forward({
       type: "agent_end",
       messages: run.messages,
-      isTerminal: true,
+      isTerminal: !this.#goesOn,
       yielded: true,
     });
     run.ended.resolve();
