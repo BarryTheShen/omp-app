@@ -400,6 +400,7 @@ describe("ChatStore", () => {
     ]);
 
     // omp starts the turn seconds later and sends the message back: one message, omp's.
+    store.sentTaken();
     store.apply(event({ type: "agent_start" }));
     const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T };
     store.apply(event({ type: "message_end", messageId: "msg-1", message: user }));
@@ -577,7 +578,7 @@ describe("ChatStore", () => {
 
   test("a message whose prompt never reached the model leaves the chat, and the chat stops working (#2828)", () => {
     const store = new ChatStore();
-    store.sendStarted("hi", []);
+    store.sendStarted("hi", [], { taken: true });
     store.apply(
       event({
         type: "prompt_result",
@@ -595,7 +596,7 @@ describe("ChatStore", () => {
     const store = new ChatStore();
     const back: unknown[] = [];
     store.onSendDropped((sent) => back.push(sent));
-    store.sendStarted("hi", []);
+    store.sendStarted("hi", [], { taken: true });
     store.apply(
       event({
         type: "prompt_result",
@@ -619,7 +620,7 @@ describe("ChatStore", () => {
     const back: unknown[] = [];
     store.onSendDropped((sent) => back.push(sent));
     const image = { type: "image", data: "aGk=", mimeType: "image/png" } as const;
-    store.sendStarted("hi", [image]);
+    store.sendStarted("hi", [image], { taken: true });
     // omp dropped the message: no run, and a result that says the prompt was aborted.
     store.apply(
       event({
@@ -640,6 +641,7 @@ describe("ChatStore", () => {
     const back: unknown[] = [];
     store.onSendDropped((sent) => back.push(sent));
     store.sendStarted("hi", []);
+    store.sentTaken();
     const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T };
     store.apply(event({ type: "agent_start" }));
     store.apply(event({ type: "message_end", messageId: "msg-1", message: user }));
@@ -1173,6 +1175,56 @@ describe("ChatStore", () => {
     expect([entries.length, shown.steering, shown.followUp]).toEqual([1, [], ["later"]]);
   });
 
+  test("a message on its way stays through the turn of another, and the end of that turn", () => {
+    const store = new ChatStore();
+    const back: string[] = [];
+    store.onSendDropped(({ text }) => back.push(text));
+    const says = () => {
+      const { entries, working } = store.getSnapshot();
+      return [
+        ...entries.map((entry) => (entry as { message?: { content?: unknown } }).message?.content),
+        working,
+      ];
+    };
+    const result = (status: string) =>
+      store.apply(
+        event({
+          type: "prompt_result",
+          requestId: "r1",
+          agentInvoked: true,
+          status,
+          sessionSettled: true,
+        }),
+      );
+    const turn = (content: string, at: number) => {
+      store.apply(event({ type: "agent_start" }));
+      const message = { role: "user", content, timestamp: at };
+      store.apply(event({ type: "message_end", messageId: `u${at}`, message }));
+    };
+    vi.setSystemTime(T);
+    store.sendStarted("mine", []);
+    // Sent on another device, and stopped there before its turn.
+    result("aborted");
+    turn("another's", T);
+    store.apply(event({ type: "agent_end", messages: [] }));
+    result("completed");
+    expect(says()).toEqual(["another's", "mine", true]);
+    expect(store.mayBeOver).toBe(true);
+    store.sentTaken();
+    turn("mine", T + 1);
+    expect(says()).toEqual(["another's", "mine", true]);
+    store.apply(event({ type: "agent_end", messages: [] }));
+    expect([...says(), ...back]).toEqual(["another's", "mine", false]);
+
+    // Its own result, told before an answer that came late: the turn of the next message shows whose it was.
+    store.apply(event({ type: "session_settled" }));
+    store.sendStarted("stopped", []);
+    result("aborted");
+    store.sentTaken();
+    turn("the next", T + 2);
+    expect([...says(), ...back]).toEqual(["another's", "mine", "the next", true, "stopped"]);
+  });
+
   test("a message sent before this page knew that the chat is paused stands in the queue alone", () => {
     const store = new ChatStore();
     const places = () => {
@@ -1268,6 +1320,8 @@ describe("ChatStore", () => {
         willRetry: false,
       }),
     );
+    const next = { role: "user", content: "and then", timestamp: Date.now() };
+    store.apply(event({ type: "message_end", messageId: "u2", message: next }));
     store.apply(event({ type: "agent_end", messages: [] }));
     expect(store.getSnapshot().activity).toBeNull();
   });
