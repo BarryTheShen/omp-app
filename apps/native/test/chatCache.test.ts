@@ -162,11 +162,13 @@ describe("chats kept on the phone", () => {
       cache.keepShown(id(77), window("secret") as never);
       cache.keepLeft(id(77), left);
       cache.forget(id(77));
+      cache.keepShown(id(77), window("secret") as never);
       cache.keepLeft(id(77), left);
       expect(names()).toEqual([]);
       expect(cache.window(id(77))).toBeNull();
       files.clear();
       relaunch();
+      cache.keepShown(id(1), window("secret") as never);
       cache.keepLeft(id(1), left);
       expect([...files.keys()]).toEqual([]);
     });
