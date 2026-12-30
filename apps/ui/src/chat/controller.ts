@@ -468,10 +468,18 @@ export class ChatController {
     // omp outlived the old server) is joined again (`#holdAcrossLinks`). The subagents are read again too: a subagent
     // whose end was sent while the link was down showed as running until the page was reloaded.
     this.#stopResync = client.onResync((event) => {
-      if (event.stream !== this.#subscription?.stream) return;
-      if (event.reason === "instance-changed" || event.reason === "stale-resume")
-        this.store.newsLost();
-      this.#readAgain(event.reason === "instance-changed");
+      const instanceChanged = event.reason === "instance-changed";
+      // The chat may still be opening: what it asked may be answered by now, and is of before.
+      const opening = this.#subscription === null && this.#early?.threadId;
+      if (
+        opening
+          ? !event.stream?.endsWith(`/${opening}`)
+          : event.stream !== this.#subscription?.stream
+      )
+        return;
+      if (instanceChanged || event.reason === "stale-resume") this.store.newsLost();
+      if (opening) this.#missedAtOpen = { instanceChanged };
+      else this.#readAgain(instanceChanged);
     });
     this.shown = new ShownSaid({
       client,
@@ -866,9 +874,12 @@ export class ChatController {
     if (this.#disposed) return;
     this.store.setPhase("live");
     this.#mark("live_ms");
+    const missed = this.#missedAtOpen;
+    this.#missedAtOpen = null;
+    if (missed !== null) this.#readAgain(missed.instanceChanged);
     // A message the chat has no copy of yet, after the turns the server told again: only the state read now says
     // whether its own turn is to come.
-    if (this.store.pendingDraw.sending) this.#refreshState().catch(() => undefined);
+    else if (this.store.pendingDraw.sending) this.#refreshState().catch(() => undefined);
     this.#reportTimes();
     // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
     // what the file holds after the newest entry shown is read once more (`#catchUp`).
@@ -1025,6 +1036,9 @@ export class ChatController {
     };
     this.#readUsagePause();
   }
+
+  /** The link was lost while the chat opened, and events with it (`onResync`): all is read again once it is open. */
+  #missedAtOpen: { readonly instanceChanged: boolean } | null = null;
 
   /** How often this chat's usage pause changed: a change heard while it is read is newer than the answer. */
   #usagePauseChanges = 0;

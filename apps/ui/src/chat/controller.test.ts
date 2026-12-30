@@ -488,6 +488,21 @@ describe("ChatController", () => {
     }
   });
 
+  test("a turn's start told as the chat opened, whose end was lost with the server, does not have it work for good", async () => {
+    const { controller, opens, tells, eventsLost } = setUp({ ids: [] }, null, ["host.open-early"]);
+    const answer = Promise.withResolvers<void>();
+    opens(() => answer.promise);
+    const opening = controller.open();
+    await settle();
+    tells({ type: "agent_start" });
+    eventsLost();
+    answer.resolve();
+    await opening;
+    await settle();
+    expect(controller.store.getSnapshot().working).toBe(false);
+    await controller.dispose();
+  });
+
   test("a model picked on another device while the line was down shows with its role", async () => {
     const { controller, answers, eventsLost } = setUp();
     const picked = (id: string, role: string) => {

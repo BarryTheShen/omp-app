@@ -330,9 +330,14 @@ export class NativeChat {
     });
   }
 
+  /** The link was lost while the chat opened, and events with it. */
+  #missedAtOpen = false;
+
   /** Events of this chat were missed: its newest messages, its state and its agents are read again. */
   readonly #readAgain = oneAtATime(async () => {
     const threadId = this.#threadId;
+    // While the chat opens, what it asked may be answered by now, and is of before: read again once it is open.
+    if (this.store.getSnapshot().phase === "connecting") this.#missedAtOpen = true;
     if (!this.#live || this.#disposed || threadId === null) return;
     const live = this.#catchUpLive();
     // The link just came back, and taking the chat's view back reads all of it in a moment: read here too, its newest
@@ -574,9 +579,12 @@ export class NativeChat {
     if (this.#disposed) return;
     this.store.setPhase("live");
     this.#mark("live_ms");
+    const missed = this.#missedAtOpen;
+    this.#missedAtOpen = false;
+    if (missed) void this.#readAgain();
     // A message the chat has no copy of yet, after the turns the server told again: only the state read now says
     // whether its own turn is to come.
-    if (this.store.pendingDraw.sending) this.#readState().catch(() => undefined);
+    else if (this.store.pendingDraw.sending) this.#readState().catch(() => undefined);
     const speed = linkSpeed.kbPerSecond;
     if (speed !== undefined) this.#marks.link_kbps = Math.round(speed);
     this.#openWatch?.live();
