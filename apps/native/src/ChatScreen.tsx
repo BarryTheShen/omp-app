@@ -770,6 +770,8 @@ export const ChatScreen = memo(function ChatScreen({
     });
   }, [swing, hand]);
   pinned.current = pinEnd;
+  /** Where across it a scroll last went that iOS had to answer. */
+  const aside = useRef(0);
   /** Where the list is held while its rows are laid out: the place the chat was left at, or the text being read. */
   const held = useMemo(
     () =>
@@ -788,9 +790,13 @@ export const ChatScreen = memo(function ChatScreen({
               measured: layout.isHeightMeasured === true,
             };
           },
-          scrollTo: (y) => {
+          scrollTo: (y, answers) => {
             swing.put("held");
+            // One to where the list is already gets no answer: that one is to another place, some thousandths of a point
+            // to the side.
+            if (answers) aside.current = aside.current === 0.003 ? 0.006 : 0.003;
             (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
+              x: answers ? aside.current : 0,
               y,
               animated: false,
             });
@@ -1434,6 +1440,7 @@ export const ChatScreen = memo(function ChatScreen({
       view: layoutMeasurement.height,
     };
     contentHeight.current = contentSize.height;
+    held.told(contentOffset.y);
     // The room above the first row, where the spinner is, is in view.
     reached.change({ top: stands < (list.current?.getFirstItemOffset() ?? 0) });
     const below = contentSize.height - (contentOffset.y + layoutMeasurement.height);

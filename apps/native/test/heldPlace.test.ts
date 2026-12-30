@@ -12,6 +12,9 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+/** iOS says so long after a scroll where the list is. */
+const TOLD_MS = 8;
+
 /** A chat's list: rows of 100 pt each once drawn, guessed at 130 until then, below a header, on a screen of 700. */
 function chat(count = 200) {
   const rows = Array.from({ length: count }, (_, at) => ({ key: `r${at}`, drawn: false }));
@@ -36,10 +39,13 @@ function chat(count = 200) {
         const row = rows[at];
         return row === undefined ? null : { y: top(at), height: height(row), measured: row.drawn };
       },
-      scrollTo: (y) => {
-        state.offset = Math.min(y, top(rows.length) - 700);
+      scrollTo: (y, answers) => {
+        const to = Math.min(y, top(rows.length) - 700);
+        if (to === state.offset && !answers) return;
+        state.offset = to;
         state.scrolls++;
         draw();
+        setTimeout(() => held.told(state.offset), TOLD_MS);
       },
       toEnd: () => {
         state.ends++;
