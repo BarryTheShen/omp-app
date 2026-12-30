@@ -2522,10 +2522,11 @@ export class ChatController {
    */
   #refreshWindow(cause: string, retried = false): void {
     this.#reloadWindow(cause).catch((error: unknown) => {
+      // Of a chat closed meanwhile nothing is to be read any more.
+      if (this.#disposed) return;
       if (error instanceof AppFailure && error.appError.code === "not_found") return;
       if (
         !retried &&
-        !this.#disposed &&
         error instanceof AppFailure &&
         error.appError.code === "unavailable"
       ) {
