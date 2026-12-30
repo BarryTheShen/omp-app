@@ -329,6 +329,10 @@ describe("ChatController", () => {
       next.file.written = 2;
       let answer = (): void => undefined;
       next.file.answers = () => new Promise((resolve) => (answer = resolve));
+      next.answers.get_state = {
+        queuedMessages: { steering: [], followUp: [] },
+        isStreaming: true,
+      };
       const opening = next.controller.open();
       await settle();
       expect(lines(next.controller)).toEqual(["m1", "m2", "And now?", "Now"]);
@@ -343,6 +347,24 @@ describe("ChatController", () => {
       await settle();
       expect(lines(next.controller).slice(0, 3)).toEqual(["m1", "m2", "And now?"]);
       await next.controller.dispose();
+    });
+
+    test("a message that got no turn is not left there, so its words come back to the box once", async () => {
+      const page = setUp(undefined, "/s/a.jsonl");
+      page.file.written = 2;
+      page.answers.prompt = { resultFollows: true };
+      await page.controller.open();
+      await settle();
+      await page.controller.send("And now?");
+      expect(await leftOf(THREAD)).toBeDefined();
+      page.controller.store.apply({
+        kind: "event",
+        event: { type: "prompt_result", status: "aborted" },
+      } as never);
+      // The page ends without a word.
+      expect(await leftOf(THREAD)).toBeUndefined();
+      expect(page.controller.draft.shown).toBe("And now?");
+      await page.controller.dispose();
     });
 
     test("nothing of it stays with a chat that is deleted, also when its pane goes after", async () => {
