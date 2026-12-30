@@ -1786,6 +1786,15 @@ export class ChatStore {
     if (!this.#turnRuns) this.#stopWorking();
   }
 
+  /**
+   * omp has nothing at work or waiting. It said that it worked while it prepared a turn that was stopped before it began,
+   * and nothing told of an end: the chat worked on for good.
+   */
+  #settles(): void {
+    this.#turnRuns = false;
+    if (this.#pending === null) this.#stopWorking();
+  }
+
   #stopWorking(): void {
     this.#working = false;
     this.#turnRuns = false;
@@ -2278,7 +2287,11 @@ export class ChatStore {
         if (!isEarlier) this.#dropPending();
         return false;
       }
+      case "session_settled":
+        if (!replayed) this.#settles();
+        return false;
       case "prompt_result": {
+        if (!replayed && event.sessionSettled) this.#settles();
         if (this.#pending === null && this.#going.length === 0) return false;
         // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
         // So it does of one that came before the server's answer to this message: another device's, unless the line dropped
@@ -2298,8 +2311,6 @@ export class ChatStore {
         )
           return false;
         this.#sentOver(event);
-        // omp said that it worked while it prepared this message's turn: that was no other one.
-        if (event.sessionSettled) this.#stopWorking();
         this.onSentOver?.();
         return false;
       }
