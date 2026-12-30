@@ -461,6 +461,7 @@ describe("ChatController", () => {
     refused.reject(new Error("Work is running."));
     await expect(third).rejects.toThrow("Work is running.");
     expect(said).toEqual([false, true, false, true, false, true]);
+    await controller.dispose();
   });
 
   test("a state asked for in a long silence does not take away a message that was queued since", async () => {

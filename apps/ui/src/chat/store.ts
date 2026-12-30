@@ -664,8 +664,8 @@ function queueOf(queue: {
   };
 }
 
-/** omp may put it into words of its own: the next message that comes is taken for it. */
-const isCommand = (text: string): boolean => text.trimStart().startsWith("/");
+/** omp may put it into words of its own: the next message that comes is taken for it. (A path is none.) */
+const isCommand = (text: string): boolean => /^\s*\/[^\s/]+(?:\s|$)/.test(text);
 
 /** The queue without the first message of these words, the one omp takes first. */
 function withoutMessage(queue: ChatQueue, text: string): ChatQueue {
