@@ -11,7 +11,7 @@ import type { HostRequests } from "./ui-context";
 
 const WAKE_UP_DESCRIPTION = [
   'Wakes this chat at a set time, every day or on some days, for as long as you leave it set: at that time your text comes into this chat as an `<app-notice source="wake-up">`, also when nobody has the app open, the chat rests or the server was restarted.',
-  "Use it when the user wants something done again and again at a time, or you have to come back to something on a day.",
+  "Use it when the user wants something done again and again at a time, or you have to come back to something on a day: it comes again each week, so remove it once it came.",
   "A wake-up that fell into a time the server was off, or the chat paused, comes once afterwards and says how late it is.",
   "The user sees them (this chat's menu, Wake-ups) and can change them.",
 ].join(" ");
