@@ -844,6 +844,7 @@ export async function createCompositionServer(
       signedInAt: (provider) => lastSignIn(providerAccountStore.dbPath, provider),
     },
     waitingMessagesDir: join(appDataDir, "waiting-messages"),
+    takenSendsFile: join(appDataDir, "taken-sends.json"),
     cutOffBy: async (sessionFile, at) => {
       const booted = Date.now() - uptime() * 1_000;
       // Written on since the computer was started, by a version from before these notes: this one is from long ago.

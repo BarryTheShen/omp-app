@@ -1,5 +1,8 @@
-import type { WebSocketRoute } from "@playwright/test";
-import { expect, realTest, startNewChat } from "./real-omp";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page, WebSocketRoute } from "@playwright/test";
+import { chatRow } from "./middle";
+import { expect, type RealApp, realTest, startNewChat } from "./real-omp";
 
 /**
  * Sending over a slow link (a cross-border link: round trips near a second, stalls of tens of seconds): what was sent
@@ -19,6 +22,16 @@ function isPrompt(frame: string | Buffer): boolean {
   } catch {
     return false;
   }
+}
+
+/** How often `words` were said, by the chats' files. */
+function saidIn({ agentDir }: RealApp, words: string): number {
+  const sessions = join(agentDir, "sessions");
+  return readdirSync(sessions, { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith(".jsonl"))
+    .flatMap((name) => readFileSync(join(sessions, name), "utf8").split("\n"))
+    .filter((line) => line.includes('"role":"user"') && line.includes(words)).length;
 }
 
 realTest.describe("new UI: sending over a slow link", () => {
@@ -152,6 +165,64 @@ realTest.describe("new UI: sending over a slow link", () => {
       await expect(transcript.getByText("lost on its way", { exact: true })).toHaveCount(1);
       await expect(box).toHaveValue("");
       await expect(page.getByText(/^Not sent:/)).toHaveCount(0);
+    },
+  );
+
+  realTest(
+    "one that arrived unheard is said once, also when the app is opened again only after a restart of the server",
+    async ({ realApp }) => {
+      realApp.allowProblem(/WebSocket|Connection to the app server closed/i);
+      const WORDS = "arrived unheard";
+      /** From then on the page hears nothing of the server, which hears the page. */
+      let deaf = false;
+      /** The request the words went with last, and whether the page heard its answer. */
+      let sent: { readonly id: string; heard: boolean } | null = null;
+      const heard = () => sent?.heard;
+      const beforeLoad = (opened: Page) =>
+        opened.routeWebSocket(/\/ws/, (socket: WebSocketRoute) => {
+          const server = socket.connectToServer();
+          socket.onMessage((frame) => {
+            if (isPrompt(frame) && String(frame).includes(WORDS))
+              sent = { id: (JSON.parse(String(frame)) as { id: string }).id, heard: false };
+            server.send(frame);
+          });
+          server.onMessage((frame) => {
+            if (deaf) return;
+            socket.send(frame);
+            if (sent !== null && String(frame).includes(`"id":"${sent.id}"`)) sent.heard = true;
+          });
+        });
+      const page = await realApp.open({ path: "/", beforeLoad });
+      const pongs = (on: Page) =>
+        on.getByRole("region", { name: "Transcript" }).getByText("pong", { exact: true });
+      const stop = (on: Page) => on.getByRole("button", { name: "Stop", exact: true });
+      await startNewChat(page);
+      const box = page.getByRole("textbox", { name: "Message" }).first();
+      await box.fill("first over a good link");
+      await box.press("Enter");
+      await expect(pongs(page)).toHaveCount(1, { timeout: 90_000 });
+      await expect(stop(page)).toHaveCount(0, { timeout: 60_000 });
+      deaf = true;
+      await box.fill(WORDS);
+      await box.press("Enter");
+      await expect.poll(() => saidIn(realApp, WORDS), { timeout: 60_000 }).toBe(1);
+      expect(heard()).toBe(false);
+      const context = page.context();
+      await page.close();
+      deaf = false;
+      sent = null;
+      await realApp.restartServer();
+
+      // This device still has it on its way, and sends it again as the chat is opened.
+      const again = await realApp.open({ path: "/", context, beforeLoad });
+      await chatRow(again, "first over a good link").click({ timeout: 60_000 });
+      await expect.poll(heard, { timeout: 60_000 }).toBe(true);
+      await expect(stop(again)).toHaveCount(0, { timeout: 60_000 });
+      await expect(pongs(again)).toHaveCount(2);
+      await expect(
+        again.getByRole("region", { name: "Transcript" }).getByText(WORDS, { exact: true }),
+      ).toHaveCount(1);
+      expect(saidIn(realApp, WORDS)).toBe(1);
     },
   );
 });

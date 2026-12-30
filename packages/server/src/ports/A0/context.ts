@@ -174,6 +174,11 @@ export interface A0PortContext {
    */
   readonly waitingMessagesDir?: string;
   /**
+   * Where the app keeps which messages it took lately (`<app data>/taken-sends.json`), for the server after this one: a
+   * client that did not hear so sends them again. Absent: this server's memory only.
+   */
+  readonly takenSendsFile?: string;
+  /**
    * What cut off the reply of a chat with no omp that had one under way at `at` (epoch ms), in words for the chat; null:
    * nothing did, it was finished while no server was there. Absent: the app's own end.
    */

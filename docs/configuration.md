@@ -157,6 +157,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `helpers.json` | Which helpers (subagents) each chat had in the last day, for the count on its row. |
 | `usage-readings.json`, `usage-resume.json`, `sign-in-resume.json`, `usage-pause.json` | The usage numbers behind the dashboard's pace, and the chats the app will continue after a usage limit or a sign-in, or has paused at a usage limit. |
 | `waiting-messages/` | Which chats have a reply under way, and the messages that wait in paused chats or behind a reply, for when the computer is started again. |
+| `taken-sends.json` | The numbers of the last 512 messages the app took, so that one a device sends again (it did not hear that it had arrived) is not said twice, also after a restart. |
 | `todos.json` | The dashboard's to-do list, with its last 200 changes for Undo. A file the app cannot read is moved aside as `todos.unreadable-<time>.json`, and the list starts empty. |
 | `questions.json` | Every chat's questions that wait for an answer, for the dashboard; the chats keep their own questions in their session files. |
 | `siyuan-copy.json` | Where the to-do list's copy in SiYuan goes, with SiYuan's API token: readable by your account only. Deleted when the copy is turned off. |
