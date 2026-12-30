@@ -553,8 +553,10 @@ export async function robotUses(
   }
   const lasted = (Date.now() - began) / 60_000;
   simctl("ui", around.udid, "content_size", "large");
-  // What was sent last still goes, and omp writes a message into its chat's file as its turn ends.
-  const missing = () => sent.filter(({ words }) => around.said(words) === 0);
+  // What was sent last still goes, and omp writes a message into its chat's file as its turn ends: one that had omp ask
+  // something is in no file until the question is answered, and nobody does.
+  const missing = () =>
+    sent.filter(({ words }) => !words.endsWith("ask_user") && around.said(words) === 0);
   launch();
   // One sent into a chat the robot had paused waits there, in no file.
   await around.goOn().catch((failure) => note({ failed: String(failure).slice(0, 200) }));
