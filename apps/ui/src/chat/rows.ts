@@ -48,7 +48,13 @@ export type TranscriptRow =
       readonly first: boolean;
     }
   /** `said`: more than that omp works: a message still on its way, a Stop omp has not followed yet. */
-  | { readonly kind: "working"; readonly key: string; readonly said: string | null }
+  | {
+      readonly kind: "working";
+      readonly key: string;
+      readonly said: string | null;
+      /** The calls of the reply that just ended are about to run. */
+      readonly starts: boolean;
+    }
   | { readonly kind: "shell"; readonly key: string; readonly run: ShellRunView }
   | { readonly kind: "notice"; readonly key: string; readonly notice: ChatNotice }
   | {
@@ -445,6 +451,7 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
       kind: "working",
       key: "live:working",
       said: label === "Sending" || label === "Stopping" ? `${label}…` : null,
+      starts: lastStop(source) === "toolUse",
     });
   }
   if (source.shell !== null) {
@@ -478,11 +485,16 @@ const hasWords = (message: AssistantMessage): boolean =>
  * Whether the chat's last word is a reply that ended, or was stopped: omp says a moment later that it rests, and
  * "thinking…" flashed under the reply until then. One that calls tools goes on, one that failed is tried again.
  */
-function replyOver({ entries }: RowSource): boolean {
+function replyOver(source: RowSource): boolean {
+  const reason = lastStop(source);
+  return reason === "stop" || reason === "length" || reason === "aborted";
+}
+
+/** Why the reply that is the chat's last word ended; undefined when something else is. */
+function lastStop({ entries }: RowSource): string | undefined {
   const last = entries.at(-1);
-  if (last?.type !== "message" || last.message.role !== "assistant") return false;
-  const { stopReason } = last.message;
-  return stopReason === "stop" || stopReason === "length" || stopReason === "aborted";
+  if (last?.type !== "message" || last.message.role !== "assistant") return undefined;
+  return last.message.stopReason;
 }
 
 /** The failure that is the chat's last word, which offers Retry: none while omp works or writes. */
@@ -853,12 +865,17 @@ export function groupRows(
 
 /**
  * One sign that omp works: a group of tool calls last in the chat, while omp works between its steps, shows it in its
- * own head (the spinner a running call gives it) in place of the "thinking…" row under it. The row stays where
- * nothing else shows work (after your message, after a reply's text).
+ * own head (the spinner a running call gives it) in place of the "thinking…" row under it. A single call that is about to
+ * run spins itself in a moment: the row flashed under it. It stays where nothing else shows work (after your message,
+ * after a reply's text).
  */
 export function workingInGroup(rows: readonly TranscriptRow[]): readonly TranscriptRow[] {
   const at = rows.findIndex((row) => row.kind === "working");
   const before = at > 0 ? rows[at - 1] : undefined;
-  if (before?.kind !== "toolgroup") return rows;
+  const working = rows[at];
+  if (before?.kind !== "toolgroup")
+    return working?.kind === "working" && working.starts
+      ? rows.filter((row) => row !== working)
+      : rows;
   return [...rows.slice(0, at - 1), { ...before, busy: true }, ...rows.slice(at + 1)];
 }
