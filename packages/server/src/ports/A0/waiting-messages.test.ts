@@ -52,3 +52,23 @@ test("a file this version cannot make out is set aside, not lost, and keeps none
   const aside = (await readdir(dir)).find((name) => name.startsWith("newer.json.unreadable-"));
   expect(await readFile(join(dir, String(aside)), "utf8")).toContain("later");
 });
+
+test("a start of the chat's omp counts once however often it is tried, and not in a paused chat", async () => {
+  const dir = join(scratch, "starts");
+  const before = new WaitingMessages(dir, () => undefined);
+  before.keep(chat("a"), one("hello"));
+  before.keep(chat("paused"), { ...one("later"), pausedAt: 1_234 });
+  await before.written();
+  for (const cuts of [1, 2]) {
+    const next = new WaitingMessages(dir, () => undefined);
+    for (let tried = 0; tried < 3; tried += 1) {
+      await next.starts(chat("a"));
+      await next.starts(chat("paused"));
+    }
+    const after = new WaitingMessages(dir, () => undefined);
+    await after.read;
+    // The server after it finds that an omp has a part of it by now.
+    expect(after.left.get(chat("a"))).toMatchObject({ steering: ["hello"], cuts, giving: true });
+    expect(after.left.get(chat("paused"))).toMatchObject({ steering: ["later"], cuts: 0 });
+  }
+});
