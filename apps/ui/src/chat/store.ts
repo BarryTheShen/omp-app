@@ -948,7 +948,10 @@ export class ChatStore {
     const live = keepLive ? this.#liveAfter(entries) : [];
     const first = entries[0]?.id;
     const at = first === undefined ? -1 : this.#entries.findIndex((entry) => entry.id === first);
-    const kept = at > 0 ? this.#entries.slice(0, at) : [];
+    // (Not the message shown since Send, which is put in its place below: in a new chat the file may begin behind it.)
+    const kept = this.#entries
+      .slice(0, Math.max(at, 0))
+      .filter((entry) => entry !== this.#pending?.entry);
     const ahead = at < 0 && keepLive && hasOlder ? this.#liveBefore(entries) : [];
     this.#entries = [...kept, ...ahead, ...entries, ...live];
     // The message shown since Send stays below the window while no file holds it (omp writes it with its turn). Its turn
@@ -1186,7 +1189,11 @@ export class ChatStore {
    */
   #liveAfter(window: readonly SessionEntry[]): SessionEntry[] {
     const held = new Set(window.map(keyOfEntry).filter((key) => key !== null));
-    const newest = Math.max(-Infinity, ...window.map((entry) => timeOf(entry) ?? -Infinity));
+    // Of the messages: a run or a choice made since one was sent may be in the file before it.
+    const newest = Math.max(
+      -Infinity,
+      ...window.map((entry) => (isRun(entry) ? -Infinity : (timeOf(entry) ?? -Infinity))),
+    );
     const pending = this.#pending?.entry;
     const oldest = window.map((entry) => timeOf(entry) ?? -Infinity)[0] ?? -Infinity;
     // A run shows from its end as this device's clock has it, always a little later than omp's copy of it has. Of one

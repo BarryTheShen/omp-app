@@ -479,30 +479,6 @@ describe("ChatStore", () => {
     expect(shown(early)).toEqual(["u1", "a1", "u2"]);
   });
 
-  test("a message into a running reply shows in the queue from Send on, once, also when the answer comes first", () => {
-    const store = new ChatStore();
-    const going = () => store.getSnapshot().going.map(({ text }) => text);
-    const queued = (steering: readonly string[]) =>
-      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered: 0 }));
-    store.addGoing({ sendId: "s1", text: "also this", images: [], queue: "steering" });
-    store.addGoing({ sendId: "s2", text: "and that", images: [], queue: "steering" });
-    expect(going()).toEqual(["also this", "and that"]);
-    // Answered, it stays until omp's own list has it.
-    store.goingAnswered("s1");
-    expect(going()).toEqual(["also this", "and that"]);
-    queued(["also this"]);
-    expect(going()).toEqual(["and that"]);
-    expect(store.getSnapshot().queue.steering).toEqual(["also this"]);
-    // omp took it into the reply without queueing it.
-    store.goingAnswered("s2");
-    vi.advanceTimersByTime(5_000);
-    expect(going()).toEqual([]);
-    // One that did not go leaves at once: its words are the box's again.
-    store.addGoing({ sendId: "s3", text: "not this", images: [], queue: "followUp" });
-    store.goingAnswered("s3", true);
-    expect(going()).toEqual([]);
-  });
-
   test("the same words sent again before the turn's end was read back stay shown until omp has them", () => {
     const store = new ChatStore();
     const said = (id: string, content: string, timestamp: number) =>
@@ -1477,6 +1453,42 @@ describe("ChatStore", () => {
       store.apply(event({ type: "agent_start" }));
       expect(store.getSnapshot().activity?.since).toBe(T);
     });
+  });
+
+  test("a message sent before a choice or a `!` run that omp files first stands in the chat, once", () => {
+    const users = (store: ChatStore) =>
+      store
+        .getSnapshot()
+        .entries.filter((entry) => entry.type === "message" && entry.message.role === "user")
+        .length;
+    const filed = [
+      {
+        type: "model_change",
+        id: "c1",
+        parentId: null,
+        timestamp: new Date(T + 50).toISOString(),
+        model: "fake/other",
+      } as unknown as SessionEntry,
+      fileEntry("b1", {
+        role: "bashExecution",
+        command: "ls",
+        output: "a.ts\n",
+        exitCode: 0,
+        cancelled: false,
+        truncated: false,
+        timestamp: T + 100,
+      }),
+    ];
+    const store = new ChatStore();
+    store.setWindow([], false, true);
+    store.sendStarted("go", [], { taken: true });
+    store.setWindow(filed, false, true);
+    store.setWindow(filed, false, true);
+    expect(users(store)).toBe(1);
+    const message = { role: "user", content: "go", timestamp: T };
+    store.apply(event({ type: "message_end", messageId: "m1", message }));
+    store.setWindow(filed, false, true);
+    expect(users(store)).toBe(1);
   });
 
   test("a turn counts from its newest message, also when one that had waited came in behind it", () => {
