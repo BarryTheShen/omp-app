@@ -46,7 +46,11 @@ import {
   View,
 } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import Animated, { useDerivedValue } from "react-native-reanimated";
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { chatIsGone } from "../../ui/src/chat/openFailure";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
@@ -162,6 +166,7 @@ const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 const AT_END = { toEnd: true } as const;
 /** The message box's height until it is laid out. */
 const BOX_HEIGHT = 96;
+const CENTER_PADDING = 24;
 const FROM_THE_END = { startRenderingFromBottom: true } as const;
 /** So much empty room under a chat's last line, for so long, is told. */
 const [EMPTY_PT, EMPTY_MS] = [80, 3_000];
@@ -1074,11 +1079,18 @@ export const ChatScreen = memo(function ChatScreen({
   useTourAction(tourName("open-workbench", front), () => showDetails("workbench"));
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
   const [boxHeight, setBoxHeight] = useState(BOX_HEIGHT);
-  /** Around what stands in the middle of an empty chat: a box grown by its ＋ panel or a long text moves it up. */
-  const middle = {
+  /** The panel in the keyboard's place, of that height, frame by frame; and the box's height without one. */
+  const boxPanel = useSharedValue(0);
+  const boxAlone = useSharedValue(BOX_HEIGHT);
+  /**
+   * Around what stands in the middle of an empty chat: a box grown by its ＋ panel or a long text moves it up. The panel
+   * counts in the same frame as the keyboard: counted later, both had their room at once as one gave way to the other,
+   * and the words left the screen at its top and came back.
+   */
+  const middle = useAnimatedStyle(() => ({
     paddingTop: topHeight,
-    paddingBottom: Math.max(styles.center.padding, boxHeight - BOX_HEIGHT),
-  };
+    paddingBottom: Math.max(CENTER_PADDING, boxAlone.value - BOX_HEIGHT + boxPanel.value),
+  }));
   /** Where the box begins in the window while the keyboard is up: text pulled down onto it closes the keyboard. */
   const boxEdge = useDerivedValue(() => {
     const keyboard = keyboardRoom.height.value;
@@ -1575,7 +1587,7 @@ export const ChatScreen = memo(function ChatScreen({
                                         <GestureDetector gesture={panel.openSwipe}>
                                           <View style={styles.swipeArea}>
                                             {problem !== null && rows.length === 0 ? (
-                                              <View style={[styles.center, middle]}>
+                                              <Animated.View style={[styles.center, middle]}>
                                                 <Text style={styles.problem}>{problem}</Text>
                                                 <Pressable
                                                   accessibilityRole="button"
@@ -1584,19 +1596,19 @@ export const ChatScreen = memo(function ChatScreen({
                                                 >
                                                   <Text style={styles.retry}>Retry</Text>
                                                 </Pressable>
-                                              </View>
+                                              </Animated.View>
                                             ) : snapshot.phase === "connecting" &&
                                               rows.length === 0 &&
                                               target.kind === "existing" ? (
-                                              <View style={[styles.center, middle]}>
+                                              <Animated.View style={[styles.center, middle]}>
                                                 <ActivityIndicator color={colors.muted} />
-                                              </View>
+                                              </Animated.View>
                                             ) : nothingSaid ? (
-                                              <View style={[styles.center, middle]}>
+                                              <Animated.View style={[styles.center, middle]}>
                                                 <Text style={styles.hello}>
                                                   What should omp do?
                                                 </Text>
-                                              </View>
+                                              </Animated.View>
                                             ) : (
                                               transcriptView
                                             )}
@@ -1683,6 +1695,8 @@ export const ChatScreen = memo(function ChatScreen({
                                       onLayout={({ nativeEvent }) => {
                                         end.box(nativeEvent.layout.height);
                                         setBoxHeight(nativeEvent.layout.height);
+                                        if (boxPanel.value === 0)
+                                          boxAlone.value = nativeEvent.layout.height;
                                       }}
                                     >
                                       {snapshot.toast === null ? null : (
@@ -1750,6 +1764,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           onBtw={showQuestions}
                                           onRoles={host.openRoles}
                                           gutter={gutter}
+                                          panelHeight={boxPanel}
                                           pills={pills}
                                         />
                                       </TourTarget>
@@ -1860,7 +1875,7 @@ function ChatWaits({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   listArea: { flex: 1 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: CENTER_PADDING },
   problem: { color: colors.danger, fontSize: 15, textAlign: "center" },
   hello: { color: colors.text, fontSize: 22, fontWeight: "600" },
   older: { paddingVertical: 12 },
