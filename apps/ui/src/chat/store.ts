@@ -2071,7 +2071,8 @@ export class ChatStore {
   #startWorking(begins = false): void {
     if (this.#working) return;
     this.#working = true;
-    this.#workingSince = Date.now();
+    // What is said while the chat is summed up waits for that: the clock stays the summary's until it is through.
+    if (!this.#compacting) this.#workingSince = Date.now();
     this.#sawTurnBegin = begins;
     this.#dateTurn();
   }
@@ -2118,7 +2119,9 @@ export class ChatStore {
   }
 
   #setCompacting(compacting: boolean): void {
-    if (compacting && !this.#compacting && !this.#working) this.#workingSince = Date.now();
+    const waits = this.#working && !this.#turnRuns;
+    if (compacting !== this.#compacting && (compacting ? !this.#working : waits))
+      this.#workingSince = Date.now();
     // The Stop was for the summary, though a message waits for its end.
     if (!compacting && !this.#turnRuns) this.#stopping = false;
     this.#compacting = compacting;

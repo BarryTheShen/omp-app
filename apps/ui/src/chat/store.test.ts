@@ -1404,6 +1404,23 @@ describe("ChatStore", () => {
     expect([shown().stopping, shown().activity]).toEqual([false, null]);
   });
 
+  test("a message said during a summary leaves it its clock, and has its own once the summary is through", () => {
+    const store = new ChatStore();
+    const summary = { reason: "threshold", action: "context-full" };
+    const row = () => store.getSnapshot().activity;
+    store.apply(event({ type: "auto_compaction_start", ...summary }));
+    const since = Date.now();
+    vi.advanceTimersByTime(40_000);
+    store.sendStarted("and then", [], { taken: true });
+    expect(row()).toEqual({ label: "Compacting the chat", since });
+    vi.advanceTimersByTime(20_000);
+    store.apply(
+      event({ type: "auto_compaction_end", ...summary, aborted: false, willRetry: false }),
+    );
+    expect(row()).toEqual({ label: "Working", since: since + 60_000 });
+    store.dispose();
+  });
+
   test("a Stop of a summary is over with it, though a message sent meanwhile has its turn next", () => {
     const store = new ChatStore();
     const summary = { reason: "threshold", action: "context-full" };
