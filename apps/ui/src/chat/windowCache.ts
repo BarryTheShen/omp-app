@@ -1,5 +1,5 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
-import { clear, createStore, del, get, set } from "idb-keyval";
+import { clear, createStore, del, get, promisifyRequest, set } from "idb-keyval";
 import type { ChatLeft } from "./asLeft";
 
 /**
@@ -70,11 +70,21 @@ export async function leftOf(threadId: string): Promise<ChatLeft | undefined> {
 /** Keeps that beside the chat's window; null: its file has all of it. */
 export function keepLeft(threadId: string, left: ChatLeft | null): void {
   if (unpaired || deleted.has(threadId)) return;
-  writing = writing
+  // Asked for now, not after the writes under way, and committed at once: a page that goes does not live to see them end,
+  // and what it has not committed by then is dropped.
+  const written = (async () =>
+    store("readwrite", (kept) => {
+      if (left === null) kept.delete(`left:${threadId}`);
+      else kept.put(left, `left:${threadId}`);
+      const { transaction } = kept;
+      const done = promisifyRequest(transaction);
+      transaction.commit?.();
+      return done;
+    }))();
+  writing = Promise.all([writing, written])
     .then(async () => {
-      if (left === null) return del(`left:${threadId}`, store);
-      await set(`left:${threadId}`, left, store);
-      if (!((await get<string[]>(ORDER, store)) ?? []).includes(threadId)) await putLast(threadId);
+      if (left === null || ((await get<string[]>(ORDER, store)) ?? []).includes(threadId)) return;
+      await putLast(threadId);
     })
     .catch(() => undefined);
 }
