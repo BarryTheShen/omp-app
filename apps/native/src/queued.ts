@@ -1,7 +1,8 @@
 /**
- * What waits for the reply's end, as the rows above the box list it (`QueueRows`): your own messages first, those still
- * on their way last of them, then the notices, each kind in omp's order. In omp's order alone three notices took the
- * rows there are, and the message just sent was the one hidden.
+ * What waits for the reply's end, as the rows above the box list it (`QueueRows`): your own messages first, then the
+ * notices, each kind in omp's order. In omp's order alone three notices took the rows there are, and the message just
+ * sent was the one hidden. One still on its way stands where omp will put it: a steer under the follow-ups changed
+ * places with them once omp had it.
  */
 import { type AppNotice, splitAppNotice } from "@omp-app/contracts";
 import type { ChatQueue, GoingMessage } from "../../ui/src/chat/store";
@@ -31,6 +32,18 @@ export function queuedMessages(queue: ChatQueue, going: readonly GoingMessage[])
       taken: false,
       notice: splitAppNotice(message),
     }));
+  const goes = (name: "steering" | "followUp") =>
+    going
+      .filter((message) => message.queue === name)
+      .map(({ sendId, text, images, taken }) => ({
+        key: sendId,
+        message: text,
+        queue: name,
+        pictures: images.length,
+        going: taken !== true,
+        taken: false,
+        notice: splitAppNotice(text),
+      }));
   const all: Queued[] = [
     ...queue.taken.map(({ text, images }, index) => ({
       key: `taken-${index}`,
@@ -42,16 +55,9 @@ export function queuedMessages(queue: ChatQueue, going: readonly GoingMessage[])
       notice: splitAppNotice(text),
     })),
     ...waits("steering"),
+    ...goes("steering"),
     ...waits("followUp"),
-    ...going.map(({ sendId, text, queue: name, images, taken }) => ({
-      key: sendId,
-      message: text,
-      queue: name,
-      pictures: images.length,
-      going: taken !== true,
-      taken: false,
-      notice: splitAppNotice(text),
-    })),
+    ...goes("followUp"),
   ];
   return [
     ...all.filter((each) => each.notice === null),
