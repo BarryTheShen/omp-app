@@ -68,7 +68,7 @@ describe("the daily briefing", () => {
     expect(written?.at).toBe(clock.now);
     expect(written?.text).toBe(
       [
-        "**Friday, November 27:** 1 question for you · 1 in progress · 0 done since yesterday · 0 quiet.",
+        "**Friday, November 27:** 1 question for you · 1 in progress.",
         ["**Needs you**", `- [Voice mode](omp-thread:${voice.id}) — Approve?`].join("\n"),
         ["**In progress**", `- [Browser relay](omp-thread:${relay.id}) · omp-app · 3/4`].join("\n"),
       ].join("\n\n"),
@@ -203,7 +203,7 @@ describe("the daily briefing", () => {
     await types.said(thread.id, "e2", new Map([["Try it", "do"]]));
     const written = await writeBriefing(store, at(27, 9), titleOf, undefined, undefined, types);
     types.close();
-    expect(written?.text).toContain("1 question for you · 1 thing to do yourself · ");
+    expect(written?.text).toContain("1 question for you · 1 thing to do yourself.");
     expect(written?.text).toMatch(
       /\*\*Needs you\*\*\n- .* — Which\n\n\*\*To do yourself\*\*\n- .* — Try it/,
     );
