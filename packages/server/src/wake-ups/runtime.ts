@@ -30,6 +30,8 @@ import { dayNumbers, lineOf, markOf, ringWords, timeWords } from "./words";
 const LOOK_AT_LEAST_MS = 10 * 60_000;
 /** One that could not be handed over is tried again after this. */
 const AGAIN_MS = 60_000;
+/** One looked at this far ahead of the clock was looked at by a clock that was wrong: it would not ring for days. */
+const WRONG_CLOCK_MS = 24 * 60 * 60_000;
 /** What the app says of a wake-up whose chat is gone. */
 const NO_CHAT = "Its chat is gone.";
 
@@ -96,9 +98,17 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
   let looking: Promise<void> = Promise.resolve();
   let closed = false;
   let waiting = "";
+  /** Since when the clock is that far behind what was looked at; null: it is not. */
+  let behind: number | null = null;
 
+  /**
+   * Until when its times were looked at. By a clock that was wrong they begin where that is noticed; what is kept stays as
+   * it is until it rings, as it may be the clock of now that is wrong, for a moment after the computer started.
+   */
+  const seenOf = ({ seen }: KeptWakeUp): number =>
+    seen - now() < WRONG_CLOCK_MS ? seen : (behind ?? now());
   const nextOf = (wakeUp: KeptWakeUp): number | null =>
-    wakeUp.on ? nextAt(wakeUp, Math.max(now(), wakeUp.seen)) : null;
+    wakeUp.on ? nextAt(wakeUp, Math.max(now(), seenOf(wakeUp))) : null;
   const waits = (wakeUp: KeptWakeUp): boolean => context.waits(wakeUp.chat, markOf(wakeUp));
   const waitingNow = (): string =>
     book
@@ -134,8 +144,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
       });
     }
     // Set anew while its chat was told: its times begin after that.
-    if (book.get(id)?.seen === wakeUp.seen)
-      await book.note(id, { seen: now(), last: at, problem });
+    if (book.get(id)?.seen === wakeUp.seen) await book.note(id, { seen: now(), last: at, problem });
   };
 
   const run = async (): Promise<void> => {
@@ -143,10 +152,13 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
     clearTimeout(timer);
     let soonest = LOOK_AT_LEAST_MS;
     let rang = false;
+    behind = book.list().some(({ seen }) => seen - now() >= WRONG_CLOCK_MS)
+      ? Math.min(behind ?? now(), now())
+      : null;
     for (const { id } of book.list()) {
       // As it is now: one before it in the list took a while to ring.
       const wakeUp = book.get(id);
-      const at = wakeUp === undefined ? null : rungAt(wakeUp, now());
+      const at = wakeUp === undefined ? null : rungAt({ ...wakeUp, seen: seenOf(wakeUp) }, now());
       if (wakeUp === undefined || at === null) continue;
       rang = true;
       await ring(wakeUp, at).catch((error: unknown) => {
@@ -156,7 +168,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
     }
     if (rang) changed();
     if (closed) return;
-    const times = book.list().flatMap((each) => (each.on ? [nextAt(each, each.seen)] : []));
+    const times = book.list().flatMap((each) => (each.on ? [nextAt(each, seenOf(each))] : []));
     // What is due already could not be handed over: that is not tried again at once.
     const next = times.map((at) => (at <= now() ? AGAIN_MS : at - now()));
     timer = setTimeout(() => void look(), Math.min(soonest, ...next));

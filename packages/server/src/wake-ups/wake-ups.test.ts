@@ -191,6 +191,25 @@ test("a server that ended before it kept that one rang has the next ring it unde
   next.close();
 });
 
+test("a clock that was wrong for a while, ahead or behind, neither keeps one from ringing nor rings it twice", async () => {
+  const { set, after, told, list, clock, close } = await rig({ now: START + 10 * DAY });
+  await set(PULL);
+  await after(-10 * DAY);
+  expect(await list()).toMatchObject([{ next: START + HOUR }]);
+  await after(HOUR);
+  expect(told).toHaveLength(1);
+  // Years behind, as after the loss of a battery, until the time is asked for on the net.
+  clock.now -= 2_000 * DAY;
+  await after(0);
+  await after(HOUR);
+  clock.now += 2_000 * DAY;
+  await after(0);
+  expect(told).toHaveLength(1);
+  await after(DAY - HOUR);
+  expect(told).toHaveLength(2);
+  close();
+});
+
 test("a chat that is paused for days is told once, when it goes on", async () => {
   const { set, after, told, queue, paused, goesOn, list, events, close } = await rig();
   await set(PULL);
