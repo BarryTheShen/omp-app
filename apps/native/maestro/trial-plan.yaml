@@ -1,0 +1,31 @@
+# Trial: plan mode on in a new chat.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "hello before a plan"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn:
+    id: "message-box"
+- inputText: "/plan"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Plan mode on; turn it off"
+    timeout: 20000
+- takeScreenshot: trial-plan-on
+- runFlow:
+    when:
+      visible: "Hide keyboard"
+    commands:
+      - tapOn: "Hide keyboard"
+- waitForAnimationToEnd
+- takeScreenshot: trial-plan

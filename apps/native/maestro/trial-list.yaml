@@ -1,0 +1,14 @@
+# Trial: the chat list, with nothing of the long chat read yet.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Long chat, .*"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: trial-list

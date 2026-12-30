@@ -34,7 +34,7 @@ import {
   waitTable,
 } from "./over-line";
 import { pictureOf, plainPdf, plainPng, type Rgb, shareOf } from "./picture";
-import { findDriver, robotUses } from "./robot";
+import { type Driver, findDriver, robotUses, type Thing } from "./robot";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -200,7 +200,7 @@ await seed("Fix the build", 1, [
   ),
 ]);
 // On the iPad, and for the robot, replies of several lines each: they wrap anew as a column beside the chat comes or goes.
-if (process.env.SIM_PART === "ipad" || process.env.SIM_PART === "robot")
+if (process.env.SIM_PART !== "line")
   await seed(
     "Long answers",
     4,
@@ -257,6 +257,11 @@ const provider = spawn("bun", [FAKE_PROVIDER, dirs.agent], {
 });
 await waitForLine(provider, (line) => line.startsWith("READY "), 60_000);
 log("fake model ready");
+{
+  const models = join(dirs.agent, "models.yml");
+  const said = await readFile(models, "utf8");
+  await writeFile(models, said.replace("name: Fake Model", "name: Opus 5.6"));
+}
 
 /**
  * The release the server runs and the newer one it offers, for the check of its own update: written by that step, read by
@@ -2633,6 +2638,215 @@ await step(
     }),
 );
 
+/** Trial: runs with Maestro's driver held open, so touches come in one breath. */
+async function byHand<T>(run: (driver: Driver) => Promise<T>): Promise<T> {
+  const held = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    idleTimeout: 60,
+    fetch: async () => {
+      await sleep(20_000);
+      return new Response("go on");
+    },
+  });
+  const holding = spawn(
+    "maestro",
+    [
+      ...["--device", udid as string, "test", join(FLOWS, "robot.yaml")],
+      ...["-e", `HOLD=http://127.0.0.1:${held.port}`],
+    ],
+    { cwd: OUT, stdio: "ignore" },
+  );
+  try {
+    const driver = await findDriver();
+    await sleep(2_000);
+    return await run(driver);
+  } finally {
+    holding.kill();
+    await held.stop(true);
+    await sleep(2_000);
+  }
+}
+const tell = (what: object) =>
+  appendFile(
+    join(OUT, "trial.jsonl"),
+    `${JSON.stringify({ t: new Date().toISOString(), ...what })}\n`,
+  );
+/** Words on the screen that `like` finds, and where they stand. */
+const placesOf = (things: readonly Thing[], like: RegExp) => {
+  const seen = new Set<string>();
+  return things.flatMap(({ name, y, height }) => {
+    const said = like.exec(name)?.[1];
+    if (said === undefined || seen.has(said)) return [];
+    seen.add(said);
+    return [{ said, y: Math.round(y), height: Math.round(height) }];
+  });
+};
+const thingOf = (things: readonly Thing[], name: string | RegExp): Thing => {
+  const found = things.find((each) =>
+    typeof name === "string" ? each.name === name || each.id === name : name.test(each.name),
+  );
+  if (found === undefined) throw new Error(`${name} is not on the screen`);
+  return found;
+};
+const centre = ({ x, y, width, height }: Thing): [number, number] => [
+  x + width / 2,
+  y + height / 2,
+];
+
+/** Drags without a glide. */
+const drag = async (driver: Driver, from: [number, number], to: [number, number]) => {
+  await driver.swipe(from, to, 0.7);
+  await sleep(600);
+};
+
+await step(
+  "trial held: a long chat never read before, pulled up a little, stands still (video-held)",
+  () =>
+    recorded("held", async () => {
+      let hung = flow("trial-list");
+      const before = momentsOf("jump").length;
+      const said = await byHand(async (driver) => {
+        const out: string[] = [];
+        for (const name of [/^Long answers, /, /^Long chat, /]) {
+          const things = await driver.shown();
+          await tell({ press: String(name) });
+          await driver.press(...centre(thingOf(things, name)));
+          await sleep(700);
+          await tell({ drag: 200 });
+          await driver.swipe([200, 300], [200, 500], 0.35);
+          const seen: string[] = [];
+          for (let n = 0; n < 12; n += 1) {
+            const now = placesOf(await driver.shown(), /^((?:Question|Answer) \d+(?:, part \d)?)/);
+            await tell({ now });
+            seen.push(
+              now
+                .slice(0, 2)
+                .map(({ said: what, y }) => `${what} at ${y}`)
+                .join(", "),
+            );
+            await sleep(300);
+          }
+          out.push(`${name}: ${[...new Set(seen)].join(" | ")}`);
+          const back = (await driver.shown()).find((each) => each.name === "Chats");
+          if (back !== undefined) await driver.press(...centre(back));
+          await sleep(1_500);
+        }
+        return out.join("; ");
+      });
+      const moved = momentsOf("jump")
+        .slice(before)
+        .map(({ name, px }) => `${name} ${px}`);
+      return `${hung}${said}; told: ${moved.join(", ") || "nothing"}`;
+    }),
+);
+
+await step("trial type: another size of type leaves what is read where it is (video-type)", () =>
+  recorded("type", async () => {
+    let hung = flow("trial-tall");
+    const wrong: string[] = [];
+    const said = await byHand(async (driver) => {
+      const out: string[] = [];
+      const like = /Paragraph (\d+) of a long reply/;
+      const top = async () => {
+        const all = placesOf(await driver.shown(), like).filter(
+          ({ y, height }) => y + height > 110,
+        );
+        return all.sort((a, b) => a.y - b.y);
+      };
+      for (const drags of [3, 5]) {
+        for (let n = 0; n < drags; n += 1) await drag(driver, [200, 300], [200, 640]);
+        await sleep(2_500);
+        for (const size of ["extra-extra-extra-large", "medium", "accessibility-large", "large"]) {
+          const [read] = await top();
+          await tell({ size, read });
+          textSize(size);
+          await sleep(3_000);
+          const now = await top();
+          const same = now.find(({ said: what }) => what === read?.said);
+          await tell({ size, same, first: now[0] });
+          out.push(
+            `${size}: ${read?.said} at ${read?.y} -> ${same?.y ?? "gone"} (first ${now[0]?.said})`,
+          );
+          if (same === undefined || Math.abs(same.y - (read?.y ?? 0)) > 150)
+            wrong.push(out.at(-1) ?? "");
+        }
+      }
+      return out.join("; ");
+    }).finally(() => textSize("large"));
+    if (wrong.length > 0) throw new Error(`${hung}${said}`);
+    return `${hung}${said}`;
+  }),
+);
+
+await step(
+  "trial glide-send: a message sent while a chat glides up is there at once (video-glide-send)",
+  () =>
+    recorded("glide-send", async () => {
+      let hung = flow("trial-tall");
+      const wrong: string[] = [];
+      const said = await byHand(async (driver) => {
+        const out: string[] = [];
+        for (const wait of [0, 150, 350, 700]) {
+          const words = `sent in the glide after ${wait}`;
+          await driver.press(...centre(thingOf(await driver.shown(), "message-box")));
+          await sleep(900);
+          await driver.type(words);
+          await sleep(700);
+          const send = centre(thingOf(await driver.shown(), "Send"));
+          await tell({ flick: wait });
+          await driver.swipe([200, 170], [200, 430], 0.05);
+          await sleep(wait);
+          await tell({ send: wait });
+          await driver.press(...send);
+          await tell({ sent: wait });
+          await sleep(1_200);
+          const things = await driver.shown();
+          const [there] = placesOf(things, new RegExp(`(${words})$`));
+          const behind = things.some((each) => each.name === "Jump to latest");
+          out.push(
+            `${wait} ms: ${there === undefined ? "not there" : `at ${there.y}`}${behind ? ", not at the end" : ""}`,
+          );
+          if (there === undefined || behind) wrong.push(words);
+          await tell({ there, behind });
+          await sleep(5_000);
+        }
+        return out.join("; ");
+      });
+      if (wrong.length > 0) throw new Error(`${hung}${said}`);
+      return `${hung}${said}`;
+    }),
+);
+
+await step("trial plan: the model's name beside Plan, in large type too (video-plan)", () =>
+  recorded("plan", async () => {
+    let hung = flow("trial-plan");
+    for (const size of [
+      "extra-extra-extra-large",
+      "accessibility-extra-extra-extra-large",
+      "large",
+    ]) {
+      textSize(size);
+      await sleep(2_500);
+      spawnSync("xcrun", [
+        "simctl",
+        "io",
+        udid as string,
+        "screenshot",
+        join(OUT, `trial-plan-${size}.png`),
+      ]);
+    }
+    textSize("extra-extra-extra-large");
+    await sleep(1_500);
+    try {
+      hung += flow("trial-plan-off");
+    } finally {
+      textSize("large");
+    }
+    return hung;
+  }),
+);
+
 await step("a 1,700-character message sends whole", () =>
   recorded("huge", async () => {
     const hung = flow("break-huge");
@@ -2891,6 +3105,70 @@ await step(
           `the quiet chat was drawn ${beside} times during ${own} draws of the other`,
         );
       return `${hung}drawn ${own} times where it answered, ${beside} beside it`;
+    }),
+);
+
+await step(
+  "iPad: trial glide-leave: a chat left while it glides opens where it was (video-glide-leave)",
+  () =>
+    recorded("glide-leave", async () => {
+      let hung = flow("trial-ipad-list");
+      const said = await byHand(async (driver) => {
+        const out: string[] = [];
+        for (const wait of [100, 400, 900]) {
+          const things = await driver.shown();
+          const [other, mine] = [/^Fix the build, /, /^Long answers, /].map((name) =>
+            centre(thingOf(things, name)),
+          );
+          if (other === undefined || mine === undefined) throw new Error("no rows");
+          await tell({ flick: wait });
+          await driver.swipe([900, 300], [900, 720], 0.05);
+          await sleep(wait);
+          await tell({ leave: wait });
+          await driver.press(...other);
+          await tell({ left: wait });
+          await sleep(2_500);
+          await driver.press(...mine);
+          await tell({ back: wait });
+          await sleep(2_500);
+          const now = await driver.shown();
+          const places = placesOf(now, /^((?:Question|Answer) \d+(?:, part \d)?)/);
+          const behind = now.some((each) => each.name === "Jump to latest");
+          out.push(
+            `${wait} ms: ${places
+              .slice(0, 2)
+              .map(({ said: what, y }) => `${what} at ${y}`)
+              .join(", ")}${behind ? "" : ", at its end"}`,
+          );
+          await tell({ places, behind });
+        }
+        return out.join("; ");
+      });
+      return `${hung}${said}`;
+    }),
+);
+
+await step(
+  "iPad: trial plan: the model's name beside Plan with three chats (video-ipad-plan)",
+  () =>
+    recorded("ipad-plan", async () => {
+      let hung = flow("trial-ipad-three");
+      for (const size of [
+        "extra-extra-extra-large",
+        "accessibility-extra-extra-extra-large",
+        "large",
+      ]) {
+        textSize(size);
+        await sleep(3_000);
+        spawnSync("xcrun", [
+          "simctl",
+          "io",
+          udid as string,
+          "screenshot",
+          join(OUT, `trial-ipad-plan-${size}.png`),
+        ]);
+      }
+      return hung;
     }),
 );
 

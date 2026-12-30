@@ -1,0 +1,19 @@
+# Trial: the list and a chat of long answers beside it, at its end.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
+    timeout: 60000
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 20000
+- tapOn: "Long answers, .*"
+- extendedWaitUntil:
+    visible: "(?s)Answer 40, part.*"
+    timeout: 90000
+- waitForAnimationToEnd
+- takeScreenshot: trial-ipad-list

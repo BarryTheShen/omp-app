@@ -1,0 +1,39 @@
+# Trial: three chats side by side, plan mode on in the last.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Plan the trip, .*"
+    timeout: 60000
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 20000
+- longPressOn: "Plan the trip, .*"
+- extendedWaitUntil:
+    visible: "Open beside"
+    timeout: 10000
+- tapOn: "Open beside"
+- extendedWaitUntil:
+    visible: "Close Plan the trip"
+    timeout: 20000
+- longPressOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "Open beside"
+    timeout: 10000
+- tapOn: "Open beside"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 90000
+- tapOn:
+    id: "message-box"
+    index: 2
+- inputText: "/plan"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Plan mode on; turn it off"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: trial-ipad-three

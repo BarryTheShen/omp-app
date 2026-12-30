@@ -1,0 +1,26 @@
+# Trial: a new chat with one very tall reply, at its end.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "long_reply_probe"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "(?s).*Paragraph 40 of a long reply.*"
+    timeout: 90000
+- extendedWaitUntil:
+    notVisible: "Stop"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Hide keyboard"
+    commands:
+      - tapOn: "Hide keyboard"
+- waitForAnimationToEnd
+- takeScreenshot: trial-tall
