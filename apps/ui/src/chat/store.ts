@@ -3,6 +3,7 @@ import { noteStep } from "@omp-app/client";
 import {
   type ChatSessionEvent,
   type ProcessStatus,
+  splitAppNotice,
   splitHostContext,
   type UiStateEvent,
   type UsagePauseHold,
@@ -620,6 +621,20 @@ const haveRun = (
 const isSaid = (entry: SessionEntry | undefined): boolean =>
   entry?.type === "custom_message" || (entry?.type === "message" && entry.message.role === "user");
 
+/** Whether something was said after the reply `entry` before all its calls had their results: its turn ended with its omp. */
+const wasLeft = (entry: SessionEntry, after: readonly SessionEntry[]): boolean => {
+  if (entry.type !== "message" || entry.message.role !== "assistant") return false;
+  const calls = entry.message.content.filter(({ type }) => type === "toolCall").length;
+  const next = after.findIndex((each) => each.type === "message" && each.message.role === "user");
+  return calls > 0 && next !== -1 && next < calls;
+};
+
+/** The app's word that omp had ended and was started anew, which begins a turn. */
+const isRestart = (entry: SessionEntry | undefined): boolean =>
+  entry?.type === "message" &&
+  entry.message.role === "user" &&
+  splitAppNotice(messageText(entry.message))?.source === "restart";
+
 /**
  * When the turn that `entries` end in began: with the last message before its first reply. Of a turn that is longer than
  * they are, the time of the first of them; undefined when nothing came after the last reply that is over.
@@ -631,7 +646,9 @@ function turnBegan(entries: readonly SessionEntry[]): number | undefined {
   );
   // One that failed is tried again in the same turn; with a message after it, its turn had ended.
   const isOver = (entry: SessionEntry, at: number): boolean =>
-    endsWithReply([entry]) && (!hasFailed(entry) || isSaid(said[at + 1]));
+    isRestart(said[at + 1]) || endsWithReply([entry])
+      ? !hasFailed(entry) || isSaid(said[at + 1])
+      : wasLeft(entry, said.slice(at + 1));
   const turn = said.slice(said.findLastIndex(isOver) + 1);
   const reply = turn.findIndex(
     (entry) => entry.type === "message" && entry.message.role === "assistant",
@@ -982,7 +999,11 @@ export class ChatStore {
     // can be over before this page follows the chat (sent while the link was down, a page just loaded): the server then
     // sends no word of it, and the file's copy takes its place here.
     const inFile = this.#pendingCopy(entries) !== null;
-    if (inFile) this.#dropPending();
+    if (inFile) {
+      // Its turn began unheard: the file says when.
+      if (!this.#pendingBegan) this.#sawTurnBegin = false;
+      this.#dropPending();
+    }
     this.#keys = new Set(this.#entries.map(keyOfEntry).filter((key) => key !== null));
     // (Its key is not among them: omp may stamp its copy with the same millisecond, and that one is to take its place.)
     const pending = this.#pending?.entry;

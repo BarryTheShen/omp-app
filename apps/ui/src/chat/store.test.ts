@@ -2450,6 +2450,65 @@ describe("ChatStore", () => {
   });
 });
 
+describe("since when a chat found at work is", () => {
+  const user = (id: string, text: string, at: number) =>
+    fileEntry(id, { role: "user", content: text, timestamp: at });
+  const calls = (id: string, at: number) =>
+    fileEntry(id, {
+      ...assistant([{ type: "toolCall", id: "c1", name: "bash", arguments: {} }], at),
+      stopReason: "toolUse",
+    });
+  const since = (entries: SessionEntry[]) => {
+    const store = new ChatStore();
+    store.setWindow(entries, false, true);
+    store.setPhase("live");
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+      store.activityMark,
+    );
+    return store.getSnapshot().activity?.since;
+  };
+  const word = '<app-notice source="restart">\nomp ended.\n</app-notice>';
+
+  test("the message after a tool that omp ended in, not the one before it", () => {
+    expect(since([user("e1", "one", T), calls("e2", T + 1), user("e3", "two", T + 5_000)])).toBe(
+      T + 5_000,
+    );
+  });
+
+  test("the app's word that omp was started anew, though the tool had its result", () => {
+    const result = fileEntry("e3", {
+      role: "toolResult",
+      toolCallId: "c1",
+      toolName: "bash",
+      content: [],
+      isError: false,
+      timestamp: T + 2,
+    });
+    expect(
+      since([user("e1", "one", T), calls("e2", T + 1), result, user("e4", word, T + 5_000)]),
+    ).toBe(T + 5_000);
+    // A message that was only sent into the turn began none.
+    expect(
+      since([user("e1", "one", T), calls("e2", T + 1), result, user("e4", "and", T + 5_000)]),
+    ).toBe(T);
+  });
+});
+
+test("a chat whose turn began unheard, as the server was started anew, counts from its message in the file", () => {
+  const store = new ChatStore();
+  const sentAt = Date.now() - 5_000;
+  store.setWindow([], false, true);
+  store.setPhase("live");
+  store.sendStarted("go on", [], { taken: true, at: sentAt });
+  store.setWindow(
+    [fileEntry("e1", { role: "user", content: "go on", timestamp: sentAt })],
+    false,
+    true,
+  );
+  expect(store.getSnapshot().activity?.since).toBe(sentAt);
+});
+
 describe("applyDelta", () => {
   test("a tool call being written shows as a placeholder and becomes the full call at its end", () => {
     const started = applyDelta(assistant([{ type: "text", text: "Let me look." }]), {
