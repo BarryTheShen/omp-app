@@ -65,7 +65,7 @@ const page = Object.assign(new EventTarget(), {
   querySelector: () => null,
   documentElement: { hasAttribute: () => false },
 });
-const NAMES = ["document", "window", "indexedDB"] as const;
+const NAMES = ["document", "window", "matchMedia", "indexedDB"] as const;
 const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
 
 export function beginPages(): void {
@@ -78,7 +78,8 @@ export function beginPages(): void {
     matchMedia: () => ({ matches: false }),
   });
   const values = { document: page, window: Object.assign(frame, { self: frame, top: frame }) };
-  for (const [name, value] of Object.entries({ ...values, indexedDB: database() }))
+  const { matchMedia } = frame;
+  for (const [name, value] of Object.entries({ ...values, matchMedia, indexedDB: database() }))
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
 }
 

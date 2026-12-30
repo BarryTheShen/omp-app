@@ -18,6 +18,7 @@ export interface Plan {
   readonly seed: number;
   readonly phone: boolean;
   readonly browser: boolean;
+  readonly inOneRead: boolean;
   readonly steps: readonly Step[];
 }
 
@@ -51,6 +52,8 @@ const WEIGHTS: Readonly<Record<string, number>> = {
   "shows another chat": 2,
   "the server is started anew": 2,
   "goes back": 3,
+  "omp ends": 2,
+  "sends a command": 3,
   rests: 2,
 };
 const NAMES = Object.keys(WEIGHTS);
@@ -72,7 +75,7 @@ export function planOf(seed: number): Plan {
       also: number(),
     };
   });
-  return { seed, phone: pages < 0.7, browser: pages > 0.4, steps };
+  return { seed, phone: pages < 0.7, browser: pages > 0.4, inOneRead: number() < 0.4, steps };
 }
 
 const pick = <T>(of: readonly T[], by: number): T | undefined => of[Math.floor(by * of.length)];
@@ -109,7 +112,7 @@ export class Course {
     folder: string,
   ) {
     newDevices();
-    this.place = new Place(clock, folder, `chat-${plan.seed}`);
+    this.place = new Place(clock, folder, `chat-${plan.seed}`, plan.inOneRead);
     this.#began = clock.now;
     clock.onBreath = () => this.#looks();
   }
@@ -241,6 +244,8 @@ export class Course {
         return;
       }
       case "sends": {
+        // In the moment in which a stopped message goes back into the box, the next one takes its place.
+        if (this.#stops > 0) return;
         this.#messages += 1;
         const text = `message ${this.#messages}`;
         this.#tells(`${page.name} sends "${text}"`);
@@ -259,6 +264,12 @@ export class Course {
         line.cut(...kept);
         return;
       }
+      case "sends a command":
+        if (this.#stops > 0) return;
+        this.#commands += 1;
+        this.#tells(`${page.name} sends "/say ${this.#commands}"`);
+        page.sends(`/say ${this.#commands}`, also < 0.3);
+        return;
       case "sends for later": {
         this.#messages += 1;
         const text = `message ${this.#messages}`;
@@ -419,7 +430,7 @@ export class Course {
         return;
       }
       case "a helper begins or ends":
-        if (omp === null) return;
+        if (omp === null || Date.now() - omp.born < 1_000) return;
         this.#tells(`a helper begins or ends (${by.toFixed(2)})`);
         omp.helper(by);
         return;
@@ -448,6 +459,21 @@ export class Course {
         });
         return;
       }
+      case "omp ends":
+        // (A reply it was writing is in no file, and a message it was about to answer is sent to it once more.)
+        if (omp?.alive !== true || omp.phase !== "rests" || omp.waits.length > 0) return;
+        // Nor is what was asked of it, or done in it, as it had just begun or was about to end.
+        if (omp.pausedAt !== null || omp.leaf !== this.place.file.end) return;
+        if (Date.now() - Math.max(omp.born, omp.began) < 1_000) return;
+        if (this.#pages.some((each) => (this.#picking.get(each) ?? 0) > 0)) return;
+        this.#tells("omp ends by itself");
+        for (const each of this.#sent.keys())
+          if (
+            !this.place.file.entries.some(({ message }) => textOf(message?.content ?? "") === each)
+          )
+            this.#went.add(each);
+        this.place.crashes();
+        return;
       case "the server is started anew":
         // (An answer to a pick can be lost with it.)
         if (this.#pages.some((each) => (this.#picking.get(each) ?? 0) > 0)) return;

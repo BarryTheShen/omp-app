@@ -134,6 +134,7 @@ export class Omp {
   pausedAt: number | null = null;
   /** When the turn began. */
   began = 0;
+  readonly born = Date.now();
   model: string;
   /** As set (`auto`), and what it comes to. */
   configured: string;
@@ -165,6 +166,8 @@ export class Omp {
     readonly file: ChatFile,
     readonly folder: string,
     readonly names: { next: number },
+    /** It takes no time to begin a turn. */
+    readonly isQuick: boolean,
   ) {
     this.leaf = file.end;
     const branch = file.branch(this.leaf);
@@ -261,7 +264,9 @@ export class Omp {
   /** A message of the person's goes into the chat; out of the queue between its start and its end (`queued`). */
   #user({ text, at, request }: Waiting, queued = false): void {
     if (request !== null) this.#owed.push(request);
-    const content = [{ type: "text", text }];
+    // A command of the chat's own, which omp puts into words.
+    const words = text.replace(/^\/say (\d+)$/, "Say it $1 times.");
+    const content = [{ type: "text", text: words }];
     this.#said(
       { role: "user", content, attribution: "user", timestamp: at },
       queued ? () => this.#queue() : undefined,
@@ -1027,6 +1032,10 @@ export class Omp {
       this.phase = "prepares";
       this.#first = message;
       answer({ resultFollows: true });
+      if (this.isQuick) {
+        this.#begins();
+        return;
+      }
       setTimeout(() => {
         if (this.alive && this.phase === "prepares" && this.#first === message) this.#begins();
       }, PREPARES_MS);
