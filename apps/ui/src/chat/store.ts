@@ -1026,9 +1026,11 @@ export class ChatStore {
       this.#pending === null ? this.#going.find((going) => going.begins === true) : undefined;
     // One the server does not have yet is kept to be sent, and shown by whoever sends it.
     const pending =
-      this.#pending === null || !this.#pendingTaken
-        ? null
-        : { ...this.#pending.sent, at: this.#pendingAt, after: this.#pendingAfter };
+      this.#pending !== null && this.#pendingTaken
+        ? { ...this.#pending.sent, at: this.#pendingAt, after: this.#pendingAfter }
+        : begins === undefined
+          ? null
+          : { text: begins.text, images: begins.images, at: begins.sentAt ?? Date.now(), after };
     const waits = (queue: GoingMessage["queue"], sent: SentMessage): WaitedBefore => ({
       at: Date.now(),
       after,
@@ -1041,7 +1043,7 @@ export class ChatStore {
       ...steering.map((text, at) => waits("steering", { text, images: images.steering[at] ?? [] })),
       ...followUp.map((text, at) => waits("followUp", { text, images: images.followUp[at] ?? [] })),
       ...this.#going
-        .filter((going) => going.taken)
+        .filter((going) => going.taken && going !== begins)
         .map(({ queue, text, images, before }) => before ?? waits(queue, { text, images })),
       ...this.#held.map((text) => waits("steering", { text, images: [] })),
     ];
