@@ -1421,8 +1421,9 @@ export class ChatController {
         await this.#whenTaken();
       },
       prompt: (message, sendId) => {
-        // Named as the server names it: what was typed, or the files' names when only files were sent (#2830).
-        if (this.target.kind === "new" && this.#threadId !== null)
+        // Named as the server names it: what was typed, or the files' names when only files were sent (#2830). Also in
+        // one the page was loaded again on before anything was said, whose row read "New chat" until the server told.
+        if (!this.store.hasMessages && this.#threadId !== null)
           noteFirstPrompt(this.#threadId, firstPromptTextOf(message.text));
         this.#becomesPersistent();
         return this.#request("prompt", message, sendId);
