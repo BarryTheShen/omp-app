@@ -1,5 +1,4 @@
 /** What a chat is called in its top bar (`chatName.ts`), above all one with nothing said in it, opened again by a launch. */
-import "./oneReact";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { AppFailure } from "@omp-app/contracts";
 import { act, createElement } from "react";

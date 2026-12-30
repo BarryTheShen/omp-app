@@ -1,5 +1,4 @@
 /** How many questions wait (`chatAsks.ts`), as the buttons to them say before the questions themselves are read. */
-import "./oneReact";
 import { afterAll, expect, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId, WorkThreadSummary } from "@omp-app/contracts";

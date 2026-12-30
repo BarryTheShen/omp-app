@@ -1,0 +1,4 @@
+[test]
+# Every test has the one React the app is built with, also in what it uses of the web's shared parts: told only by the test
+# that needs it, it came too late where another file had read theirs before.
+preload = ["./test/oneReact.ts"]
