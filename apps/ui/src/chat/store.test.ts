@@ -1400,6 +1400,20 @@ describe("ChatStore", () => {
     expect([shown().stopping, shown().activity]).toEqual([false, null]);
   });
 
+  test("a Stop of a summary is over with it, though a message sent meanwhile has its turn next", () => {
+    const store = new ChatStore();
+    const summary = { reason: "threshold", action: "context-full" };
+    store.apply(event({ type: "auto_compaction_start", ...summary }));
+    store.sendStarted("and then", [], { taken: true });
+    store.setStopping(true);
+    store.apply(
+      event({ type: "auto_compaction_end", ...summary, aborted: true, willRetry: false }),
+    );
+    const { stopping, working } = store.getSnapshot();
+    expect([stopping, working]).toEqual([false, true]);
+    store.dispose();
+  });
+
   test("a command's output and omp's errors stay as notices until dismissed; its status lines pass as toasts", () => {
     const store = new ChatStore();
     store.apply(event({ type: "command_output", text: "Active tools: bash, read" }));
