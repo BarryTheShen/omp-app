@@ -218,6 +218,22 @@ test("the chat that takes them, an agent's chat, and a call that names a chat to
   expect(store.list()).toEqual([]);
 });
 
+test("the end reaches the chat that asked, also when a chat that has no part in it closes it", async () => {
+  const { store, agent, heard } = await setup();
+  const task = { title: "Mend the clock", kind: "task", text: "It is an hour off." };
+  await agent(JOBS, "thread_open", { ...task, chat: HOME.threadId });
+  heard(HOME);
+  await agent(MAIL, "thread_state", { id: T1, state: "closed" });
+  const end = heard(JOBS);
+  expect(end).toContain('chat "Mail" (chat-mail) closed the thread');
+  expect(end).toContain("You had asked for:\n\n  It is an hour off.");
+  expect(heard(HOME)).toContain('which is this chat\'s too: chat "Mail"');
+  // Nobody waits for the end of a chat's own thread.
+  await agent(HOME, "thread_open", task);
+  await agent(MAIL, "thread_state", { id: store.list()[0]?.id, state: "closed" });
+  expect(heard(HOME)).toBe("");
+});
+
 test("the end of any thread a chat opened for another says what it had asked for", async () => {
   const { agent, heard } = await setup();
   await agent(JOBS, "thread_open", {

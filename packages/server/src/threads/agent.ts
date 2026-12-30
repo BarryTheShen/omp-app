@@ -662,7 +662,9 @@ export async function answerThreadCall(
     const asker = askerOf(store.read(id)?.entries[0]);
     const all = new Set(chatsOf(summary));
     const [lead = chat.threadId] = all;
-    if (!all.delete(chat.threadId)) return asleep;
+    const isIn = all.delete(chat.threadId);
+    // A chat that has no part in it is not heard, but for the end that one of them waits for.
+    if (!isIn && (of !== "state" || asker === null)) return asleep;
     const self = namedChat(chat.threadId, chat.title);
     for (const to of all) {
       const role =
@@ -670,7 +672,9 @@ export async function answerThreadCall(
           ? `this chat opened for ${lead === chat.threadId ? self : namedChat(lead, await relay.titleOf(lead))}`
           : chat.threadId === asker && to === lead
             ? `${self} opened for this chat`
-            : `${self} shares with this chat`;
+            : isIn
+              ? `${self} shares with this chat`
+              : "is this chat's too";
       const text = withAppNotice(
         CHAT_THREAD_NOTICE_SOURCE,
         `Thread ${id} ${titled(title)}, which ${role}: ${what}${also(to)}`,
@@ -1175,13 +1179,16 @@ export async function answerThreadCall(
         const set = part("state");
         const again = set !== undefined && store.taken(set) !== null;
         await post(parsed.data.id, { type: "state", state: parsed.data.state });
+        const who = chatsOf(before).includes(chat.threadId)
+          ? "it"
+          : namedChat(chat.threadId, chat.title);
         if (was !== parsed.data.state || again)
           await relayPost(
             parsed.data.id,
             "state",
             parsed.data.state === "closed"
-              ? "it closed the thread (thread_read with its id has the whole timeline)."
-              : "it opened the thread again.",
+              ? `${who} closed the thread (thread_read with its id has the whole timeline).`
+              : `${who} opened the thread again.`,
             parsed.data.state === "closed"
               ? await askedFor(store, quotes, parsed.data.id)
               : undefined,
