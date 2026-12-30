@@ -48,7 +48,7 @@ import { withFilePaths } from "../../threads/sent-files";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
-import { goingOn, setIn, titled, unvouched } from "../../threads/words";
+import { goingOn, noticeId, setIn, titled, unvouched } from "../../threads/words";
 import { REMEMBERED_SENDS } from "./taken-sends";
 import type { NoticeExtras } from "./tasks";
 
@@ -113,6 +113,9 @@ interface SentImages {
   readonly paths: readonly string[];
   readonly inline: readonly ChatHostImage[];
 }
+
+/** How the calls begin under which closes are kept (`WorkThreadStore.taken`). */
+const ENDS = "end:";
 
 /** A page's change is the person's. */
 const PERSON: WorkThreadAuthor = { kind: "person" };
@@ -427,8 +430,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly goAhead: (clock: QuestionClock) => Promise<void>;
   /** An answered question closed by itself: the chat that asked and sleeps is woken, as the answer did not wake it. */
   readonly closedByItself: (thread: WorkThreadId) => Promise<void>;
-  /** At a start: hands over the answers to plans that the server before had taken and not told of. */
-  readonly tellAnswered: () => Promise<void>;
+  /** At a start: the answers to plans, and the closes, that the server before had taken and not told of. */
+  readonly tellUntold: () => Promise<void>;
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
@@ -529,13 +532,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     summary: WorkThreadSummary,
     chat: ThreadId,
     text: string,
-    images: readonly ChatHostImage[] = [],
+    extras: Pick<NoticeExtras, "images" | "id"> = {},
   ): Promise<void> => {
     const lead = chatOf(summary);
     const notice = withAppNotice(THREAD_NOTICE_SOURCE, text);
     const file = lead === null || lead === chat ? undefined : await context.chatFile?.(lead);
     await context.tell(chat, file === undefined ? notice : withFilePaths(notice, file), {
-      images,
+      ...extras,
       onFailed: (problem) => {
         const who = chat === lead ? "Its chat" : "A chat that shares it";
         void store
@@ -561,7 +564,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       words(await Promise.all(paths.map(async (path) => context.pictureFor?.(chat, path) ?? path)));
     const [lead, ...others] = chatsOf(summary);
     if (lead === undefined) return;
-    if (others.length === 0) return tellOne(summary, lead, await textFor(lead), inline);
+    if (others.length === 0) return tellOne(summary, lead, await textFor(lead), { images: inline });
     for (const chat of [lead, ...others]) {
       const rest = await Promise.all(
         [lead, ...others].filter((one) => one !== chat).map(chatNamed),
@@ -574,7 +577,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         summary,
         chat,
         `${await textFor(chat)}\n\nThe thread is shared: ${rest.join(" and ")} got this too. ${answers}`,
-        inline,
+        { images: inline },
       );
     }
   };
@@ -665,6 +668,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     const planned = plan === undefined ? undefined : state.answers.get(plan.id);
     // What a program may have written is not passed on as the person's yes.
     const next = planned === undefined || !vouched ? null : nextAfter(planned);
+    // Its answers' entries: one changed before it was noted as sent is another notice.
+    const given = entries.filter((entry) => entry.type === "answer" && entry.ask === ask);
     for (const chat of chats) {
       const of = asker === undefined || chat === asker ? undefined : await chatNamed(asker);
       const text = answersNotice(summary, ready, state.answers, of, vouched);
@@ -672,7 +677,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       if (words.length === 0) continue;
       // Only a plan that was skipped has no words of the person's.
       const skipped = text === null ? `${named(summary)}: ` : "";
-      await tellOne(summary, chat, `${skipped}${words.join("\n\n")}`);
+      const id = noticeId(...given.map((entry) => entry.id), chat);
+      await tellOne(summary, chat, `${skipped}${words.join("\n\n")}`, { id });
     }
     const sent = { type: "sent", ask, questionIds: ready.map((question) => question.id) } as const;
     return (await store.post(summary.id, sent, PERSON)).summary;
@@ -1140,21 +1146,10 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const { id, state } = args as { id: string; state: WorkThreadState };
         const before = found(id);
         if (before.state === state) return before;
+        if (state === "closed") return closeIt(before.id, PERSON);
         const { summary } = await store.post(before.id, { type: "state", state }, PERSON);
-        // Its chat hears of it, so it stops work on a thread the person closed and takes up one they reopened. One that
-        // asked another for it may have waited for this end.
-        const askedOf =
-          state === "closed" ? await askedFor(store, context.quotes, summary.id) : () => "";
-        for (const chat of chatsOf(summary)) {
-          const asked = askedOf(chat);
-          await tellOne(
-            summary,
-            chat,
-            asked === ""
-              ? stateNotice(summary)
-              : `${named(summary)}: the person closed it: no more work is done in it (thread_read with its id has the whole timeline).${asked}`,
-          );
-        }
+        // Its chat hears of it, so it takes up a thread the person reopened.
+        await tellChats(summary, stateNotice(summary));
         return summary;
       }),
     setKind: (args: unknown): Promise<WorkThreadSummary> =>
@@ -1263,6 +1258,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
    */
   const tellClosed = async (
     summary: WorkThreadSummary,
+    entry: string,
     how: string,
     whom: (chat: ThreadId) => boolean = () => true,
   ): Promise<void> => {
@@ -1271,11 +1267,45 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     const also = await askedFor(store, context.quotes, summary.id);
     const what = `${named(summary)}: ${how}`;
     for (const chat of others)
-      await context.tell(
-        chat,
-        withAppNotice(CHAT_THREAD_NOTICE_SOURCE, `${what}${also(chat)}`),
-        {},
+      await context.tell(chat, withAppNotice(CHAT_THREAD_NOTICE_SOURCE, `${what}${also(chat)}`), {
+        id: noticeId(summary.id, entry, chat),
+      });
+  };
+  /** Tells the chats of a close by the person, so its own stops work on it, or by a job, with its words. */
+  const tellEnd = async (
+    summary: WorkThreadSummary,
+    { id: entry, by }: Pick<WorkThreadEntry, "id" | "by">,
+    text?: string,
+  ): Promise<void> => {
+    if (by.kind !== "person")
+      return tellClosed(
+        summary,
+        entry,
+        `a job closed it as it ended (thread_read with its id has the whole timeline)${text === undefined ? "." : `, with these words:\n\n${setIn(text)}`}`,
       );
+    // One that asked another for it may have waited for this end.
+    const askedOf = await askedFor(store, context.quotes, summary.id);
+    for (const chat of chatsOf(summary)) {
+      const asked = askedOf(chat);
+      const words =
+        asked === ""
+          ? stateNotice(summary)
+          : `${named(summary)}: the person closed it: no more work is done in it (thread_read with its id has the whole timeline).${asked}`;
+      await tellOne(summary, chat, words, { id: noticeId(summary.id, entry, chat) });
+    }
+  };
+  /** Closes a thread and tells its chats; the call it is kept under says to the next server whether they were told. */
+  const closeIt = async (
+    id: WorkThreadId,
+    by: WorkThreadAuthor,
+    text?: string,
+  ): Promise<WorkThreadSummary> => {
+    const call = `${ENDS}${crypto.randomUUID()}`;
+    const closed = { type: "state", state: "closed" } as const;
+    const { summary, entry } = await store.post(id, closed, by, [], call);
+    await tellEnd(summary, entry, text);
+    await store.told(call);
+    return summary;
   };
   const hook = (args: unknown): Promise<WorkThreadSummary> =>
     forApps(async () => {
@@ -1317,13 +1347,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       // A name the person gave stands, as it does against a chat's.
       if (title !== undefined && summary.title !== title && summary.named !== "person")
         summary = (await store.post(summary.id, { type: "title", title }, APP)).summary;
-      if (closes) {
-        summary = (await store.post(summary.id, { type: "state", state: "closed" }, APP)).summary;
-        await tellClosed(
-          summary,
-          `a job closed it as it ended (thread_read with its id has the whole timeline)${text === undefined ? "." : `, with these words:\n\n${setIn(text)}`}`,
-        );
-      }
+      if (closes) summary = await closeIt(summary.id, APP, text);
       // The job is over and comes back no more: what else it had to say stands in the thread by now.
       const why = noClose ?? noStep;
       if (why !== null)
@@ -1360,15 +1384,23 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       }
     },
     closedByItself: async (id) => {
-      const summary = store.read(id)?.summary;
+      const { summary, entries = [] } = store.read(id) ?? {};
       if (summary !== undefined)
         await tellClosed(
           summary,
+          entries.at(-1)?.id ?? "",
           "it is answered, and closed by itself (thread_read with its id has the whole timeline).",
           (chat) => context.sleeps?.(chat) === true,
         );
     },
-    tellAnswered: async () => {
+    tellUntold: async () => {
+      for (const [call, { thread, entry }] of store.untold(ENDS)) {
+        const { summary, entries = [] } = store.read(thread) ?? {};
+        const end = entries.findLast(({ type }) => type === "state");
+        // Opened again since, it did not end.
+        if (summary?.state === "closed" && end?.id === entry) await tellEnd(summary, end);
+        await store.told(call);
+      }
       for (const summary of store.list().filter(({ state }) => state === "open"))
         for (const { id: ask, type } of store.read(summary.id)?.entries ?? []) {
           const state = type === "question" ? store.askOf(summary.id, ask) : null;

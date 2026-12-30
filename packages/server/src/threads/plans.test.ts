@@ -33,9 +33,12 @@ const ALL = [APP, JOBS, HOME];
 const START = Date.UTC(2027, 0, 2, 9, 0);
 
 let root: string;
+/** The notices the chats took, by their ids: they take one once, whichever server hands it over. */
+const taken = new Set<string>();
 const ending: (() => void)[] = [];
 beforeEach(async () => {
   await Bun.write(join(DATA, ".keep"), "");
+  taken.clear();
   root = await mkdtemp(join(DATA, "threads-plans-"));
 });
 afterEach(async () => {
@@ -43,16 +46,20 @@ afterEach(async () => {
   await removeTree(root);
 });
 
-/** The server on `root`: the chats' tools, the person's side, and what each chat was told. `vouched`: over a device. */
-async function start({ at = START, vouched = true } = {}) {
+/** The server on `root`: the chats' tools, the person's side, and what each chat was told. `vouched`: over a device; `ends`: this
+ * server ends as a chat takes a notice, before it can note that. */
+async function start({ at = START, vouched = true, ends = false } = {}) {
   let now = at;
   const store = await WorkThreadStore.open(root, { now: () => now });
   const shared = await SharedThreads.open(store);
   const plans = await ThreadPlans.open(store, () => now);
   const etas = await ThreadEtas.open(store, () => now);
   const told: Record<string, string[]> = {};
-  const tell = async (threadId: ThreadId, text: string): Promise<void> => {
+  const tell = async (threadId: ThreadId, text: string, id?: string): Promise<void> => {
+    if (id !== undefined && taken.has(id)) return;
+    if (id !== undefined) taken.add(id);
     told[threadId] = [...(told[threadId] ?? []), splitAppNotice(text)?.text ?? text];
+    if (ends) await new Promise(() => undefined);
   };
   const asleep = new Set<ThreadId>();
   const said: { words: string; at: number }[] = [];
@@ -76,7 +83,7 @@ async function start({ at = START, vouched = true } = {}) {
     plans,
     quotes,
     titleOf,
-    tell,
+    tell: (threadId, text, { id }) => tell(threadId, text, id),
     start: async () => null,
     publish: () => undefined,
     sleeps: (threadId) => asleep.has(threadId),
@@ -88,7 +95,12 @@ async function start({ at = START, vouched = true } = {}) {
     () => plans.close(),
     () => etas.close(),
   );
-  const agent = async (from: typeof APP, tool: string, params: unknown): Promise<string> => {
+  const agent = async (
+    from: typeof APP,
+    tool: string,
+    params: unknown,
+    call?: string,
+  ): Promise<string> => {
     now += 60_000;
     const { content } = await answerThreadCall(
       store,
@@ -97,10 +109,11 @@ async function start({ at = START, vouched = true } = {}) {
       {
         relay: {
           tell,
-          news: async (threadId, text) => tell(threadId, text).then(() => false),
+          news: async (threadId, text, id) => tell(threadId, text, id).then(() => false),
           titleOf,
           known: async () => true,
         },
+        ...(call === undefined ? {} : { call }),
         shared,
         etas,
         plans,
@@ -133,7 +146,7 @@ async function start({ at = START, vouched = true } = {}) {
     });
   };
   const heard = (one: typeof APP): string => (told[one.threadId]?.splice(0) ?? []).join("\n---\n");
-  const { hook, tellAnswered, closedByItself } = runtime;
+  const { hook, tellUntold, closedByItself } = runtime;
   const time = () => now;
   return {
     store,
@@ -145,7 +158,7 @@ async function start({ at = START, vouched = true } = {}) {
     answer,
     heard,
     hook,
-    tellAnswered,
+    tellUntold,
     closedByItself,
     asleep,
     etas,
@@ -311,10 +324,30 @@ describe("a feature one chat asked another for", () => {
       { kind: "person" },
     );
     const next = await start();
-    await next.tellAnswered();
+    await next.tellUntold();
     expect(next.heard(APP)).toContain("The user said yes: build it.");
-    await next.tellAnswered();
+    await next.tellUntold();
     expect(next.heard(APP)).toBe("");
+  });
+
+  test("an answer the chat took as the server ended is not told again, and one changed since is", async () => {
+    const id = await (async () => {
+      const first = await start();
+      const id = await first.asked();
+      await first.plan(id);
+      return id;
+    })();
+    const ending = await start({ ends: true });
+    void ending.answer(id, { picked: ["Build it"] });
+    while (!ending.heard(APP).includes("build it")) await Bun.sleep(1);
+    const changed = await start({ ends: true });
+    void changed.answer(id, { picked: ["Change it"] });
+    while (!changed.heard(APP).includes("Change it")) await Bun.sleep(1);
+    const next = await start();
+    await next.tellUntold();
+    expect(next.heard(APP)).toBe("");
+    // The one that asked had not been told yet.
+    expect(next.heard(JOBS)).toContain("Change it");
   });
 
   test("a new plan takes the place of the one that waits: one of them is asked", async () => {
@@ -547,6 +580,58 @@ test("a job's words stand in a thread that waits, and the job hears what was not
   );
   expect(store.read(id)?.summary.state).toBe("closed");
   expect(heard(JOBS)).toContain("Dropped.");
+});
+
+describe("a close the server took as it ended", () => {
+  const ends = {
+    person: (server: Server, id: WorkThreadId) =>
+      server.person("setState", { id, state: "closed" }),
+    job: (server: Server, id: WorkThreadId) => server.hook({ id, text: "All green.", close: true }),
+  };
+  test.each(["person", "job"] as const)(
+    "by a %s, is told at the next start, once a chat",
+    async (who) => {
+      const before = await start();
+      const id = await before.asked("task", { chat: APP.threadId });
+      await before.agent(APP, "thread_update", { id, share_with: HOME.threadId });
+      const ending = await start({ ends: true });
+      void ends[who](ending, id);
+      const first = who === "person" ? APP : JOBS;
+      while (!ending.heard(first).includes("closed it")) await Bun.sleep(1);
+      const next = await start();
+      await next.tellUntold();
+      expect(next.heard(first)).toBe("");
+      expect(next.heard(HOME)).toContain("closed it");
+      await next.tellUntold();
+      const last = await start();
+      await last.tellUntold();
+      for (const server of [next, last]) expect(server.heard(HOME)).toBe("");
+    },
+  );
+
+  test("is not told of a thread that is open again", async () => {
+    const id = await (await start()).asked("task", { chat: APP.threadId });
+    const ending = await start({ ends: true });
+    void ends.person(ending, id);
+    while (!ending.heard(APP).includes("closed it")) await Bun.sleep(1);
+    const next = await start();
+    await next.person("setState", { id, state: "open" });
+    for (const one of [APP, JOBS]) next.heard(one);
+    await next.tellUntold();
+    expect(next.heard(JOBS)).toBe("");
+  });
+});
+
+test("what a chat posts, told as the server ended, reaches the other once when the call is asked again", async () => {
+  const id = await (await start()).asked("task", { chat: APP.threadId });
+  const ending = await start({ ends: true });
+  const post = (server: Server) =>
+    server.agent(APP, "thread_update", { id, text: "The first half is in." }, "call-1");
+  void post(ending);
+  while (!ending.heard(JOBS).includes("first half")) await Bun.sleep(1);
+  const next = await start();
+  await post(next);
+  expect(next.heard(JOBS)).toBe("");
 });
 
 test("a question that closes by itself wakes the chat that asked it only where the answer did not", async () => {

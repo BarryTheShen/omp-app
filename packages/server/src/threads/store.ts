@@ -575,6 +575,11 @@ export class WorkThreadStore {
     return this.#calls.get(call) ?? null;
   }
 
+  /** What calls that begin so posted and no notice told of, by the call. */
+  untold(beginning: string): readonly (readonly [string, TakenCall])[] {
+    return [...this.#calls].filter(([call, { told }]) => !told && call.startsWith(beginning));
+  }
+
   /** The notice of what a call posted was handed to its chat (sent, or kept for it): not again. */
   told(call: string): Promise<void> {
     return this.#serial(async () => {

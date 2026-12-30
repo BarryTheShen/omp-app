@@ -794,12 +794,12 @@ export async function createCompositionServer(
   alertReportTimer.unref?.();
   // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
   const threadRelay: ThreadRelay = {
-    tell: (threadId, text) => taskQueue.tell(threadId, text),
-    news: async (threadId, text) => {
+    tell: (threadId, text, id) => taskQueue.tell(threadId, text, id === undefined ? {} : { id }),
+    news: async (threadId, text, id) => {
       const notice = splitAppNotice(text);
       const waits = notice !== null && persistentBook.sleeps(threadId);
       if (waits) persistentBook.keepNews(threadId, notice);
-      else await taskQueue.tell(threadId, text);
+      else await threadRelay.tell(threadId, text, id);
       return waits;
     },
     known: async (threadId) =>
@@ -1549,8 +1549,8 @@ export async function createCompositionServer(
     },
   });
   void queueRead
-    .then(workThreads.tellAnswered)
-    .catch((error: unknown) => logger.warn("threads.answers_not_told", { error: String(error) }));
+    .then(workThreads.tellUntold)
+    .catch((error: unknown) => logger.warn("threads.left_not_told", { error: String(error) }));
   // Ends an agent's chat when nobody looks at it: one it finished with, or (`stopped`) one with work left running in it.
   const endAgentChat = async (threadId: ThreadId, stopped: boolean): Promise<boolean> => {
     if (processRegistry.watched(threadId)) return false;

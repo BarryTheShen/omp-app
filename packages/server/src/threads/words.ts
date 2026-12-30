@@ -1,7 +1,16 @@
+import { createHash } from "node:crypto";
+
 /**
  * Someone's words inside what a chat is told. A thread's notices are as binding as a message of the person's, and
  * `thread_read` says who wrote each entry: a title or an entry's text must not read as a line of either.
  */
+
+/**
+ * The id of a notice, from what it tells of and to whom: a server that ended before it noted that it told it leaves the
+ * next one to tell it again, and the chat takes it once.
+ */
+export const noticeId = (...of: readonly string[]): string =>
+  createHash("sha256").update(of.join("\0")).digest("hex").slice(0, 32);
 
 /** A thread's or a chat's title: in quotes it cannot leave, with no line of its own. */
 export const titled = (title: string): string => JSON.stringify(title);

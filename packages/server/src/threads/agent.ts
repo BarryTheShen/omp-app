@@ -34,7 +34,7 @@ import type { QuestionTypes } from "./question-types";
 import { withFilePaths } from "./sent-files";
 import { askerOf, type SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
-import { goingOn, setIn, titled } from "./words";
+import { goingOn, noticeId, setIn, titled } from "./words";
 
 /** The chat whose agent called: its id, its folder and its name now. */
 export interface ThreadCallingChat {
@@ -96,13 +96,16 @@ const RELAYED_TEXT = 2_000;
  * chat opens threads for itself only.
  */
 export interface ThreadRelay {
-  /** Hands a notice to a chat: now, or once it is free. Throws when the chat is gone. */
-  readonly tell: (threadId: ThreadId, text: string) => Promise<void>;
+  /**
+   * Hands a notice to a chat: now, or once it is free. Throws when the chat is gone. `id`: the same for the same notice,
+   * which the chat takes once (`noticeId`).
+   */
+  readonly tell: (threadId: ThreadId, text: string, id?: string) => Promise<void>;
   /**
    * Hands it one that asks nothing of it: as `tell`, unless the chat is a persistent agent that sleeps (it was summarised
    * in a quiet hour), which reads it with its next turn. Whether it waits for that.
    */
-  readonly news: (threadId: ThreadId, text: string) => Promise<boolean>;
+  readonly news: (threadId: ThreadId, text: string, id?: string) => Promise<boolean>;
   /** Whether there is such a chat. */
   readonly known: (threadId: ThreadId) => Promise<boolean>;
   readonly titleOf: (threadId: ThreadId) => Promise<string | null>;
@@ -601,6 +604,11 @@ export async function answerThreadCall(
   /** One of the things this call does (its entry's type, which of several): the same name when it is asked again. */
   const part = (name: string): string | undefined =>
     call === undefined ? undefined : `${call}:${name}`;
+  /** The id of the notice that tells a chat of it. */
+  const noticeOf = (name: string, to: ThreadId): string | undefined => {
+    const told = part(name);
+    return told === undefined ? undefined : noticeId(told, to);
+  };
   /** Posts an entry; `found`: the user's words to stand under it. */
   const post = async (
     id: WorkThreadId,
@@ -683,8 +691,9 @@ export async function answerThreadCall(
         CHAT_THREAD_NOTICE_SOURCE,
         `Thread ${id} ${titled(title)}, which ${role}: ${what}${also(to)}`,
       );
-      if (!NEWS.has(of)) await relay.tell(to, text).catch(() => undefined);
-      else if (await relay.news(to, text).catch(() => false))
+      const notice = noticeOf(of, to);
+      if (!NEWS.has(of)) await relay.tell(to, text, notice).catch(() => undefined);
+      else if (await relay.news(to, text, notice).catch(() => false))
         asleep.push(namedChat(to, await relay.titleOf(to)));
     }
     if (told !== undefined && all.size > 0) await store.told(told);
@@ -728,7 +737,11 @@ export async function answerThreadCall(
     // What the user sent with those words lies with the chat that leads.
     const file = await chatFile?.(lead);
     const reached = await relay
-      .tell(other, file === undefined ? notice : withFilePaths(notice, file))
+      .tell(
+        other,
+        file === undefined ? notice : withFilePaths(notice, file),
+        noticeOf("update:share", other),
+      )
       .then(
         async () => {
           if (asked !== undefined) await store.told(asked);
@@ -949,7 +962,10 @@ export async function answerThreadCall(
         const told = opened !== undefined && store.taken(opened)?.told === true;
         // On the disk before anybody hears of it: a server that ended now would leave it in one Workbench only.
         if (!told) await shared?.share(summary.id, chat.threadId);
-        const reached = await (told ? Promise.resolve() : relay.tell(other, notice)).then(
+        const reached = await (told
+          ? Promise.resolve()
+          : relay.tell(other, notice, noticeOf("open", other))
+        ).then(
           () => null,
           (error: unknown) => (error instanceof Error ? error.message : String(error)),
         );
