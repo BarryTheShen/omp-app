@@ -309,9 +309,37 @@ describe("a feature one chat asked another for", () => {
     expect(store.read(id)?.entries).toHaveLength(1);
   });
 
-  test("the chat that asked may close it at any time", async () => {
+  test("a yes written in the thread is recorded as the refusal says, and lets go", async () => {
+    const server = await start();
+    const { agent, asked, plan, person, said, time } = server;
+    const id = await asked();
+    await plan(id);
+    await person("message", { id, text: "Yes, build it like that." });
+    said.push({ words: "Yes, build it like that.", at: time() });
+    const held = await agent(APP, "thread_update", {
+      id,
+      text: "x",
+      progress: TAKEN[0][1].progress,
+    });
+    const ask = server.store.read(id)?.entries[1]?.id;
+    expect(held).toContain(`(ask ${ask})`);
+    expect(held).toContain("thread_resolve with this ask, and `quotes`");
+    const words = "build it like that";
+    await agent(APP, "thread_resolve", {
+      id,
+      ask,
+      text: "Yes.",
+      quotes: [{ chat: "this", words }],
+    });
+    await takes(server, id);
+  });
+
+  test("the chat that asked may close it at any time, as the others are told", async () => {
     const { agent, asked, plan } = await start();
     const id = await asked();
+    expect(await agent(APP, "thread_state", { id, state: "closed" })).toContain(
+      "chat chat-jobs, which asked for it, may close it",
+    );
     await plan(id);
     expect(await agent(JOBS, "thread_state", { id, state: "closed" })).toContain("is closed now");
   });

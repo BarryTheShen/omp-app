@@ -161,19 +161,24 @@ export class ThreadPlans {
   heldBack(thread: Held, closing?: { readonly by: ThreadId | null }): string | null {
     if (!this.needsYes(thread)) return null;
     const { id } = thread;
-    if (closing !== undefined && closing.by === this.#askerOf(id)) return null;
+    const asker = this.#askerOf(id);
+    if (closing !== undefined && closing.by === asker) return null;
     const plan = this.#newest(id);
     const nothing = "takes no steps, commits or close before the user's yes";
+    const moot =
+      closing === undefined
+        ? ""
+        : ` If there is nothing to build (the app has it already, or another thread does it), say so in the thread: chat ${asker}, which asked for it, may close it.`;
     switch (plan?.stands) {
       case undefined:
-        return `Thread ${id} is a feature that one chat asked another for and ${nothing}: its plan comes first, as a question to them in it (thread_ask with plan: true).`;
+        return `Thread ${id} is a feature that one chat asked another for and ${nothing}: its plan comes first, as a question to them in it (thread_ask with plan: true).${moot}`;
       case "waits":
-        return `Thread ${id} ${nothing} to the plan in it (ask ${plan.ask}): wait for their answer, which the chat that posted the plan gets as a notice.`;
+        return `Thread ${id} ${nothing} to the plan in it (ask ${plan.ask}): wait for their answer, which the chat that builds gets as a notice. If they answered it in words since, in this thread or in a chat, record that: thread_resolve with this ask, and \`quotes\` of what they said.${moot}`;
       case "changes":
-        return `Thread ${id} ${nothing}, and they asked for changes to the plan: post the changed one in it (thread_ask with plan: true).`;
+        return `Thread ${id} ${nothing}, and they asked for changes to the plan: post the changed one in it (thread_ask with plan: true).${moot}`;
       case "no":
         return closing === undefined
-          ? `The user said no to the plan in thread ${id}: do not build it, and close the thread with why (thread_state).`
+          ? `The user said no to the plan in thread ${id}: do not build it, and close the thread with why (thread_state). If they want it after all, post the plan again (thread_ask with plan: true).`
           : null;
       default:
         return null;
