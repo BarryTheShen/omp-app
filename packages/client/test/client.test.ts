@@ -658,6 +658,34 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("a second subscribe waits with the first one while that is asked for, over a next link too", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    const asked = { scope: "thread-1", afterSeq: 0 };
+    server.holdNextSubscribe = true;
+    const first = settle(client.subscribe(EventPort, "updated", asked));
+    await eventually(() => server.heldSubscribes.length === 1);
+    const second = settle(client.subscribe(EventPort, "updated", asked));
+    await turns(20);
+    expect(second.settled).toBe(false);
+    server.closeCurrent();
+    await eventually(() => first.settled && second.settled);
+    expect(second.error).toBeUndefined();
+
+    // Refused, it asks for itself.
+    const other = { scope: "thread-2", afterSeq: 0 };
+    server.holdNextSubscribe = true;
+    const refused = settle(client.subscribe(EventPort, "updated", other));
+    await eventually(() => server.heldSubscribes.length === 2);
+    const own = settle(client.subscribe(EventPort, "updated", other));
+    server.heldSubscribes.shift();
+    server.answerHeldSubscribe(true);
+    await eventually(() => refused.settled && own.settled);
+    expect(refused.error).toBeDefined();
+    expect(own.error).toBeUndefined();
+    client.dispose();
+  });
+
   test("a second subscribe that asks for the history says it was lost once the first has had it", async () => {
     const server = new FakeServer();
     const client = await openClient(server);

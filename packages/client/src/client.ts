@@ -404,6 +404,8 @@ interface SubscriptionRecord {
   lastSeq: number;
   active: boolean;
   subscribed: boolean;
+  /** The first subscribe is over: whether it was taken. */
+  asked: Deferred<boolean>;
   hasCursor: boolean;
   /** The first subscribe found the asked history gone (`historyLost`). */
   historyLost: boolean;
@@ -920,6 +922,9 @@ class AppClientImpl implements AppClient {
         options.afterSeq !== undefined &&
         (!existing.hasCursor || existing.lastSeq > options.afterSeq);
       const joined = this.addHolder(existing, listener, missed);
+      // Still asked for (the link was lost before the answer): what the server tells again comes ahead of that. Taken for
+      // subscribed at once, a chat heard its whole past as if it happened now.
+      if (!(await existing.asked.promise)) return this.subscribe(port, event, options);
       return this.handleFor(existing, joined) as AppClientSubscription<PortEventValue<P, E>>;
     }
 
@@ -939,6 +944,7 @@ class AppClientImpl implements AppClient {
           record.hasCursor ? record.lastSeq : undefined,
           options.signal,
         );
+        record.asked.resolve(true);
         return this.handleFor(record, own) as AppClientSubscription<PortEventValue<P, E>>;
       } catch (error) {
         // The link was lost before the answer: it subscribes over the next one. Given up here (until 2026-12-22), what
@@ -951,6 +957,7 @@ class AppClientImpl implements AppClient {
         if (this.subscriptions.get(stream) === record) this.subscriptions.delete(stream);
         record.active = false;
         record.holders.clear();
+        record.asked.resolve(false);
         throw error;
       }
     }
@@ -1893,6 +1900,7 @@ class AppClientImpl implements AppClient {
     record.lastSeq = lastSeq;
     record.hasCursor = hasCursor;
     record.subscribed = false;
+    record.asked = createDeferred();
     record.historyLost = false;
     record.active = true;
     return record;
