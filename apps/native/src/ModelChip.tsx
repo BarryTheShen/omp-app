@@ -2,7 +2,8 @@
  * The model chip on the message box, as the desktop's model button: what the chat runs now (its role, model and thinking
  * level) in one line, and on a tap a small menu over the box. omp's roles are pills (a tap switches the chat to the
  * role's model and level and closes the menu: two taps from the box), the thinking levels a row of their own, then All
- * models… (the full picker, in the This chat sheet) and Roles and models… (Settings).
+ * models… (the full picker, in the This chat sheet) and Roles and models… (Settings). Before it stands the mark of plan
+ * mode, which a tap turns off.
  */
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
@@ -36,7 +37,16 @@ import { useKeyboardNow } from "./KeyboardNow";
 import { boxHome } from "./keyboard";
 import { gutterOf } from "./layout";
 import { modelCache } from "./modelCache";
-import { lineIn, modelLines, TYPE_MOST } from "./modelLine";
+import {
+  FULL_SIDES,
+  lineIn,
+  modelLines,
+  PLAN_GAP,
+  PLAN_SIDES,
+  PLAN_SIGN,
+  PLAN_TYPE,
+  TYPE_MOST,
+} from "./modelLine";
 import { usePanePlace } from "./panePlace";
 import { rolesInUse } from "./rolesInUse";
 import { colors } from "./theme";
@@ -49,12 +59,15 @@ export function ModelChip({
   chat,
   model,
   thinking,
+  plans,
   onAllModels,
   onRoles,
 }: {
   chat: NativeChat;
   model: ChatModel | null;
   thinking: string | null;
+  /** omp plans first (plan mode). */
+  plans: boolean;
   /** The full model picker (the This chat sheet's). */
   onAllModels: () => void;
   /** omp's roles and models in Settings. */
@@ -124,7 +137,7 @@ export function ModelChip({
     if (width > 0) setRoom(width);
   }, []);
   const { fontScale } = useWindowDimensions();
-  const fits = lineIn(lines, room, fontScale);
+  const fits = lineIn(lines, room, fontScale, plans);
   shown.current = [
     whole ? "line-live" : kept !== null ? "line-kept" : "line-partial",
     `parts-${fits.line.split(" · ").length}`,
@@ -137,6 +150,27 @@ export function ModelChip({
         style={styles.place}
         onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.width)}
       >
+        {plans ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Plan mode on; turn it off"
+            onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.plan,
+              fits.word && styles.planWord,
+              pressed && styles.pressed,
+            ]}
+          >
+            {fits.word ? (
+              <Text style={styles.planText} maxFontSizeMultiplier={TYPE_MOST}>
+                Plan
+              </Text>
+            ) : (
+              <Icon name="checklist" size={15} color={colors.text} />
+            )}
+          </Pressable>
+        ) : null}
         <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.chipWatch}>
           <Pressable
             accessibilityRole="button"
@@ -152,7 +186,14 @@ export function ModelChip({
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={TYPE_MOST}>
+            <Text
+              style={styles.chipText}
+              numberOfLines={1}
+              maxFontSizeMultiplier={TYPE_MOST}
+              // A name that needs more than all of the place: smaller type, but no smaller than usual.
+              adjustsFontSizeToFit={!fits.sign}
+              minimumFontScale={1 / Math.max(1, Math.min(fontScale, TYPE_MOST))}
+            >
               {fits.line}
             </Text>
             {fits.sign ? (
@@ -364,7 +405,17 @@ function ModelMenu({
 
 const styles = StyleSheet.create({
   // All the room the row has left for the chip, which stands at its start.
-  place: { flex: 1, flexDirection: "row" },
+  place: { flex: 1, flexDirection: "row", alignItems: "center", gap: PLAN_GAP },
+  plan: {
+    height: PLAN_SIGN,
+    minWidth: PLAN_SIGN,
+    borderRadius: PLAN_SIGN / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.border,
+  },
+  planWord: { paddingHorizontal: PLAN_SIDES / 2 },
+  planText: { color: colors.text, fontSize: PLAN_TYPE, fontWeight: "600" },
   chip: {
     flexDirection: "row",
     alignItems: "center",
@@ -376,7 +427,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   // A model's name that needs all of the place, as beside "Plan": the sides are the name's as well.
-  chipFull: { paddingHorizontal: 3 },
+  chipFull: { paddingHorizontal: FULL_SIDES / 2 },
   chipText: { color: colors.muted, fontSize: 13, flexShrink: 1 },
   // The chip's watcher (`viewJumps.ts`) takes the chip's place in the row, shrinking as the chip does.
   chipWatch: { flexShrink: 1 },
