@@ -27,6 +27,7 @@ appId: app.ompapp.native
 - takeScreenshot: f22-job-helpers-big
 - tapOn:
     text: "SecondProbe, .*"
+    below: "Search chats"
     index: 0
 - extendedWaitUntil:
     visible: "Its brief.*"
