@@ -12,7 +12,7 @@ import type { AppClient } from "@omp-app/client";
 import { AppFailure, type TaskWhen } from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { btwQuestion } from "../../ui/src/btw/btw";
@@ -92,6 +92,7 @@ export const Composer = memo(function Composer({
   pills,
   gutter,
   panelHeight,
+  startsTaller,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -126,8 +127,9 @@ export const Composer = memo(function Composer({
   pills: (room: number) => ReactNode;
   /** The empty room at each side of the box in a wide chat: a panel in the keyboard's place fills it too. */
   gutter: number;
-  /** How tall that panel is now (`MessageBox`). */
+  /** How tall that panel is now, and what the kept text adds to the box's first height (`MessageBox`). */
   panelHeight: SharedValue<number>;
+  startsTaller: RefObject<number>;
 }) {
   const [sheet, setSheet] = useState(false);
   // The sheet opened from the model chip's All models…: straight on the model menu.
@@ -349,6 +351,7 @@ export const Composer = memo(function Composer({
       quick={{ sent }}
       gutter={gutter}
       panelHeight={panelHeight}
+      startsTaller={startsTaller}
       label="Message"
       placeholder="Ask omp"
       testID="message-box"

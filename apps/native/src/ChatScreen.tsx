@@ -18,6 +18,7 @@ import {
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import {
+  type ComponentRef,
   memo,
   useCallback,
   useContext,
@@ -1086,6 +1087,21 @@ export const ChatScreen = memo(function ChatScreen({
   /** The panel in the keyboard's place, of that height, frame by frame; and the box's height without one. */
   const boxPanel = useSharedValue(0);
   const boxAlone = useSharedValue(BOX_HEIGHT);
+  const boxIs = (px: number) => {
+    end.box(px);
+    setBoxHeight(px);
+    if (boxPanel.value === 0) boxAlone.value = px;
+  };
+  // As the chat opens: `onLayout` waits its turn among all else a launch does, and a chat with a longer text in its box, or
+  // a row over it, ended behind the box until then (37 points for 0.4 s in the simulator).
+  const boxView = useRef<ComponentRef<typeof View>>(null);
+  const startsTaller = useRef(0);
+  const boxBegan = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, before anything is drawn
+  useLayoutEffect(() => {
+    boxBegan.current = boxView.current?.getBoundingClientRect().height ?? 0;
+    if (boxBegan.current > 0) boxIs(boxBegan.current + startsTaller.current);
+  }, []);
   /**
    * Around what stands in the middle of an empty chat: a box grown by its ＋ panel or a long text moves it up. The panel
    * counts in the same frame as the keyboard: counted later, both had their room at once as one gave way to the other,
@@ -1708,11 +1724,13 @@ export const ChatScreen = memo(function ChatScreen({
                                     <View
                                       style={[styles.bottom, { left: gutter, right: gutter }]}
                                       pointerEvents="box-none"
+                                      ref={boxView}
                                       onLayout={({ nativeEvent }) => {
-                                        end.box(nativeEvent.layout.height);
-                                        setBoxHeight(nativeEvent.layout.height);
-                                        if (boxPanel.value === 0)
-                                          boxAlone.value = nativeEvent.layout.height;
+                                        // (What the chat opened with is told of only now, without its text's height.)
+                                        const { height } = nativeEvent.layout;
+                                        const began = Math.abs(height - boxBegan.current) < 1;
+                                        boxBegan.current = 0;
+                                        if (!began) boxIs(height);
                                       }}
                                     >
                                       {snapshot.toast === null ? null : (
@@ -1781,6 +1799,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           onRoles={host.openRoles}
                                           gutter={gutter}
                                           panelHeight={boxPanel}
+                                          startsTaller={startsTaller}
                                           pills={pills}
                                         />
                                       </TourTarget>

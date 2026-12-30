@@ -18,6 +18,7 @@ import {
   type ComponentRef,
   type ReactNode,
   type Ref,
+  type RefObject,
   useContext,
   useEffect,
   useImperativeHandle,
@@ -174,6 +175,7 @@ export function MessageBox({
   below,
   gutter = 0,
   panelHeight: told,
+  startsTaller,
   label,
   placeholder,
   sendLabel = "Send",
@@ -225,6 +227,8 @@ export function MessageBox({
   readonly gutter?: number;
   /** Set to how tall that panel is, frame by frame, for what stands beside the box. */
   readonly panelHeight?: SharedValue<number>;
+  /** Set, before anything is drawn, to what the text it opens with adds to a box of one line. */
+  readonly startsTaller?: RefObject<number>;
   readonly label: string;
   readonly placeholder: string;
   readonly sendLabel?: string;
@@ -353,12 +357,13 @@ export function MessageBox({
   // lines in one frame after a send was a box-jump report (57 pt, 2026-12-02).
   const inputHeight = useSharedValue(INPUT_MIN);
   const measured = useRef(false);
-  const fitInput = (content: number) => {
+  const fitInput = (content: number): number => {
     const next = Math.min(Math.max(content, INPUT_MIN), INPUT_MAX);
     if (!measured.current) {
       measured.current = true;
       inputHeight.value = next;
     } else inputHeight.value = withTiming(next, { duration: 160 });
+    return next;
   };
   // A box that opens with a kept text is as tall as that from the start: told of by `onLayout`, which waits its turn
   // among all else a launch does, it showed one line of the text for up to 0.3 s and then grew, the chat with it.
@@ -366,7 +371,9 @@ export function MessageBox({
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, before anything is drawn
   useLayoutEffect(() => {
     const height = wholeText.current?.getBoundingClientRect().height ?? 0;
-    if (height > 0) fitInput(height);
+    if (height === 0) return;
+    const drawn = fitInput(height);
+    if (startsTaller !== undefined) startsTaller.current = drawn - INPUT_MIN;
   }, []);
   const inputHeightStyle = useAnimatedStyle(() => ({ height: inputHeight.value }));
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
