@@ -13,6 +13,8 @@
  * A stopped model loop goes out as omp's wires carry it (omp 18.21 `session/loop-end-wire.ts`): the session's
  * `agent_pause` (the run goes on) and its run-ending `agent_end` both become an `agent_end` flagged `isTerminal`,
  * `yielded` and `awaitingAsyncWork`, the shape chat hosts on an older omp send, so the server and pages read both alike.
+ *
+ * A summary somebody asked for (`/compact`) goes out as one omp makes by itself, which every page shows, with its Stop.
  */
 import type { AssistantMessageEvent } from "@oh-my-pi/pi-ai";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
@@ -167,6 +169,18 @@ export class SessionEventStream {
         this.#tools.clear();
         this.#stopPacing(undefined, true);
         this.#emit(toWireEvent(event) as WireAgentEnd);
+        return;
+      case "manual_compaction_start":
+        this.#emit({ type: "auto_compaction_start", reason: "threshold", action: "context-full" });
+        return;
+      case "manual_compaction_end":
+        this.#emit({
+          type: "auto_compaction_end",
+          action: "context-full",
+          aborted: event.aborted,
+          willRetry: false,
+          result: event.result,
+        });
         return;
       default:
         this.#emit(event);

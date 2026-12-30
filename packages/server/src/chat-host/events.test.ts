@@ -109,6 +109,27 @@ describe("the chat's event stream", () => {
     ] as unknown as ChatEvent[]);
   });
 
+  test("a summary somebody asked for goes out as one omp makes by itself does", () => {
+    const { stream, sent } = streamOf();
+    stream.forward(event({ type: "manual_compaction_start", mode: "soft" }));
+    stream.forward(
+      event({
+        type: "manual_compaction_end",
+        aborted: false,
+        skipped: true,
+        errorMessage: "Too small",
+      }),
+    );
+    stream.forward(event({ type: "manual_compaction_end", aborted: true }));
+    const start = { type: "auto_compaction_start", reason: "threshold", action: "context-full" };
+    const end = { type: "auto_compaction_end", action: "context-full", willRetry: false };
+    expect(sent as unknown[]).toEqual([
+      start,
+      { ...end, aborted: false },
+      { ...end, aborted: true },
+    ]);
+  });
+
   test("what is live: a message being written, with what omp has so far, until it ends", () => {
     const { stream } = streamOf();
     stream.setOptions({ messageUpdates: "delta" });

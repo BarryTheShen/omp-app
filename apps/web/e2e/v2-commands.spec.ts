@@ -1,3 +1,5 @@
+import { appendFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expectInNotices } from "./notices";
 import { expect, type RealApp, realTest, startNewChat } from "./real-omp";
@@ -47,6 +49,43 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
         timeout: 60_000,
       });
       await expect(box).toHaveValue("");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "`/compact` says at once that it sums the chat up, a Stop ends that, and its row comes with its end",
+    async ({ realApp }) => {
+      await appendFile(
+        join(realApp.agentDir, "config.yml"),
+        "\ncompaction:\n  keepRecentTokens: 1\n",
+      );
+      const page = await newChat(realApp);
+      const box = page.getByRole("textbox", { name: "Message" });
+      const shown = page.getByRole("region", { name: "Transcript" });
+      const say = async (words: string): Promise<void> => {
+        await box.fill(words);
+        await box.press("Enter");
+      };
+      const replies = page.getByText("pong", { exact: true });
+      // The made-up model takes six seconds over the summary of a chat that says so.
+      await say("slow_summary, please");
+      await expect(replies).toHaveCount(1, { timeout: 60_000 });
+      await say("and more");
+      await expect(replies).toHaveCount(2, { timeout: 60_000 });
+
+      const line = page.getByRole("status").filter({ hasText: "Compacting the chat" });
+      await say("/compact the words");
+      await expect(line).toBeVisible();
+      await page.getByRole("button", { name: "Stop", exact: true }).click();
+      await expect(line).toHaveCount(0, { timeout: 4_000 });
+      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+      await expect(shown).not.toContainText("context compacted");
+
+      await say("/compact the words");
+      await expect(line).toBeVisible();
+      await expect(shown).toContainText("context compacted", { timeout: 30_000 });
+      await expect(line).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );
