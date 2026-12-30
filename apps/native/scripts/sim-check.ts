@@ -2538,6 +2538,10 @@ await step(
   },
 );
 
+await step("a tap on the clock takes a long thread to its first entry (video-wb-top)", () =>
+  recorded("wb-top", async () => flow("wb-top")),
+);
+
 await step(
   "what the server tells your own words by is replaced there: the app says so until you say you know",
   async () => {
