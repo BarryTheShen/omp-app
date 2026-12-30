@@ -38,6 +38,8 @@ function readPlaces(now: ChatSnapshot): ReadonlyMap<string, string[]> {
   const put = (text: string, where: string): void => {
     // A command is no message, and may be sent again.
     if (text.startsWith("/")) return;
+    // Nor is the app's own word, which it may say again.
+    if (text.startsWith("<app-notice")) return;
     const also = places.get(text);
     if (also === undefined) places.set(text, [where]);
     else also.push(where);

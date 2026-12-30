@@ -55,6 +55,7 @@ const WEIGHTS: Readonly<Record<string, number>> = {
   "goes back": 3,
   "omp ends": 2,
   "omp ends at work": 3,
+  "both end": 1,
   "sends a command": 3,
   rests: 2,
 };
@@ -472,19 +473,14 @@ export class Course {
         return;
       }
       case "omp ends":
-        // (A reply it was writing is in no file, and a message it was about to answer is sent to it once more.)
-        if (omp?.alive !== true || omp.phase !== "rests" || omp.waits.length > 0) return;
-        // Nor is what was asked of it, or done in it, as it had just begun or was about to end.
-        if (omp.pausedAt !== null || omp.leaf !== this.place.file.end) return;
-        if (Date.now() - Math.max(omp.born, omp.began) < 1_000) return;
+        if (omp?.alive !== true || omp.phase !== "rests") return;
+        // One that ends as it starts leaves the chat closed, which says so.
+        if (Date.now() - omp.born < 1_000) return;
+        // Where the chat goes on is in no file.
+        if (omp.leaf !== this.place.file.end) return;
         if (this.#pages.some((each) => (this.#picking.get(each) ?? 0) > 0)) return;
         this.#tells("omp ends by itself");
         this.#untold.push(...omp.runs.map(({ command }) => String(command)));
-        for (const each of this.#sent.keys())
-          if (
-            !this.place.file.entries.some(({ message }) => textOf(message?.content ?? "") === each)
-          )
-            this.#went.add(each);
         this.place.crashes();
         return;
       case "omp ends at work":
@@ -494,24 +490,40 @@ export class Course {
         this.#untold.push(...omp.runs.map(({ command }) => String(command)));
         this.place.crashes();
         return;
+      case "both end":
+        // (An empty chat gives way to a new one.)
+        if (omp?.alive !== true || omp.leaf !== this.place.file.end || !this.#isBegun) return;
+        await this.#serverEnds(also, true);
+        return;
       case "the server is started anew":
-        // (An answer to a pick can be lost with it.)
-        if (this.#pages.some((each) => (this.#picking.get(each) ?? 0) > 0)) return;
-        // The end of a `!` run is told to the server that ran it: its row comes with the next read of the file.
-        if (omp?.shell) this.#untold.push(omp.shell.command);
-        this.#untold.push(...(omp?.runs ?? []).map(({ command }) => String(command)));
-        this.#anewAt = Date.now();
-        this.#servedAt = Number.POSITIVE_INFINITY;
-        this.#tells("the server is started anew");
-        this.place.server?.ends();
-        await this.#passes(also < 0.5 ? 200 : 3_000);
-        this.place.serves();
-        this.#servedAt = Date.now();
+        await this.#serverEnds(also, false);
         return;
       case "rests":
         this.#tells("all come to rest");
         return;
     }
+  }
+
+  /** The server is started anew, for an update; omp goes on, or ends too, as the computer is started anew. */
+  async #serverEnds(also: number, withOmp: boolean): Promise<void> {
+    const { omp } = this.place;
+    // (An empty chat with no omp gives way to a new one.)
+    if (omp?.alive !== true && !this.#isBegun) return;
+    // (An answer to a pick can be lost with it.)
+    if (this.#pages.some((each) => (this.#picking.get(each) ?? 0) > 0)) return;
+    // The end of a `!` run is told to the server that ran it: its row comes with the next read of the file.
+    if (omp?.shell) this.#untold.push(omp.shell.command);
+    this.#untold.push(...(omp?.runs ?? []).map(({ command }) => String(command)));
+    this.#anewAt = Date.now();
+    this.#servedAt = Number.POSITIVE_INFINITY;
+    this.#tells(
+      withOmp ? `the server and omp end, while it "${omp?.phase}"` : "the server is started anew",
+    );
+    this.place.server?.ends();
+    if (withOmp) this.place.crashes();
+    await this.#passes(also < 0.5 ? 200 : 3_000);
+    this.place.serves();
+    this.#servedAt = Date.now();
   }
 
   /** All come to rest, and every page is compared with one opened anew, and those with omp and its file. */
