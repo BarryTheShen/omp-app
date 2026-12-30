@@ -7,6 +7,7 @@ import {
   splitAttached,
   ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
+  WORK_THREAD_SHARES_MAX,
   WORK_THREAD_TEXT_MAX,
   WORK_THREAD_TITLE_MAX,
   WORK_THREAD_WITHDRAWN,
@@ -739,11 +740,20 @@ export async function answerThreadCall(
     theirs: Found | null,
   ): Promise<ToolCallAnswer> => {
     const summary = thread(id);
-    if (summary.owner !== taker)
+    // One that went to the chat that took them before is built there.
+    const asked = summary.kind === "feature" && askerOf(store.read(id)?.entries[0]) !== null;
+    if (summary.owner !== taker && !asked)
       return refused(`Thread ${id} is no feature request: leave \`same\` out to open one.`);
     if (summary.state === "closed")
       return refused(
         `Thread ${id} is closed, so the app may have it by now (thread_read, omp-app guide). If it has not, leave \`same\` out to ask for it.`,
+      );
+    if (
+      (shared?.with(id).length ?? 0) >= WORK_THREAD_SHARES_MAX &&
+      !chatsOf(summary).includes(chat.threadId)
+    )
+      return refused(
+        `Thread ${id} asks for the same, but as many chats wait for it as can. Leave \`same\` out to open a request of this chat's own, and name thread ${id} in its text, so that it is built once.`,
       );
     await shared?.share(id, chat.threadId);
     await post(id, { type: "update", text }, ":same", theirs);
@@ -834,7 +844,8 @@ export async function answerThreadCall(
             return said(
               "Nothing was opened: no chat takes feature requests for the app here. Tell the user that the app cannot do this yet, and what you can do instead.",
             );
-          if (same !== undefined) return joinRequest(same, taker, opening.text, await quoted());
+          if (same !== undefined)
+            return await joinRequest(same, taker, opening.text, await quoted());
         }
         const forChat = taker ?? named;
         if (agent !== undefined) {

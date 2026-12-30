@@ -30,7 +30,9 @@ const chat = (id: string, title: string) => ({
 const APP = chat("chat-app", "The app");
 const JOBS = chat("chat-jobs", "Applications");
 const HOME = chat("chat-home", "Machines");
-const ALL = [APP, JOBS, HOME];
+const MAIL = chat("chat-mail", "Mail");
+const TRIP = chat("chat-trip", "Trip");
+const ALL = [APP, JOBS, HOME, MAIL, TRIP];
 
 /** What the person wrote, by a piece of it; what no one wrote is refused, as the app does. */
 const SAID = ["Can you wake up every day?", "Look at the disks each morning."];
@@ -106,7 +108,11 @@ async function setup(taker: ThreadId | null = APP.threadId) {
     const answer: WorkThreadAnswer = { picked: ["Build it"], skipped: false };
     await store.post(T1, { type: "answer", ask, questionId: "plan", answer }, { kind: "person" });
   };
-  return { store, shared, agent, heard, saidYes };
+  /** The person has another chat take them. */
+  const takes = (one: typeof APP): void => {
+    taker = one.threadId;
+  };
+  return { store, shared, agent, heard, saidYes, takes };
 }
 
 const T1 = WorkThreadId.parse("thread1");
@@ -170,6 +176,25 @@ test("a chat that wants the same joins the open request, and is told of the end 
 
   // What is closed may be there by now.
   expect(await agent(HOME, "thread_open", { ...WAKES, same: T1 })).toContain("is closed");
+});
+
+test("a request is joined where it is built, also once another chat takes them, while there is room", async () => {
+  const { shared, agent, heard, takes } = await setup();
+  await agent(JOBS, "thread_open", WAKES);
+  takes(HOME);
+  heard(APP);
+  expect(await agent(MAIL, "thread_open", { ...WAKES, same: T1 })).toContain("Joined thread");
+  expect(heard(APP)).toContain("it asks for the same:");
+  takes(APP);
+  expect(await agent(HOME, "thread_open", { ...WAKES, same: T1 })).toContain("Joined thread");
+  expect(await agent(TRIP, "thread_open", { ...WAKES, same: T1 })).toContain(
+    "name thread thread1 in its text",
+  );
+  expect(shared.with(T1)).toEqual([JOBS.threadId, MAIL.threadId, HOME.threadId]);
+  expect(await agent(MAIL, "thread_open", { ...WAKES, same: T1 })).toContain("Joined thread");
+  expect(await agent(TRIP, "thread_open", { ...WAKES, same: "nothere" })).toContain(
+    "There is no thread nothere",
+  );
 });
 
 test("without a chat that takes them nothing is opened, and the person is told that it cannot be", async () => {
