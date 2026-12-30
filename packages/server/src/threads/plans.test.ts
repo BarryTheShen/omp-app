@@ -272,6 +272,31 @@ describe("a feature one chat asked another for", () => {
     await takes(server, id);
   });
 
+  test("a skipped plan is said to the chat that builds, which would wait for good", async () => {
+    const { asked, plan, answer, heard } = await start();
+    const id = await asked();
+    await plan(id);
+    heard(APP);
+    heard(JOBS);
+    await answer(id, { skipped: true });
+    expect(heard(APP)).toContain("The user skipped the plan");
+    expect(heard(JOBS)).toBe("");
+  });
+
+  test("the yes goes to the chat that builds, also when another one posted the plan", async () => {
+    const { agent, asked, answer, heard } = await start();
+    const id = await asked();
+    await agent(JOBS, "thread_ask", { id, questions: [PLAN] });
+    heard(APP);
+    await answer(id, { picked: ["Build it"] });
+    const builds = heard(APP);
+    expect(builds).toContain("answer to your question");
+    expect(builds).toContain("The user said yes: build it.");
+    const posted = heard(JOBS);
+    expect(posted).toContain('to chat "The app" (chat-app), which goes on with it');
+    expect(posted).not.toContain("The user said yes");
+  });
+
   test("the plan is asked alone, as an answer waits for the others of its ask before the chat is told", async () => {
     const { store, agent, asked } = await start();
     const id = await asked();

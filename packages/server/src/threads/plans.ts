@@ -58,8 +58,8 @@ function standsBy(answer: WorkThreadAnswer): WorkThreadPlan["stands"] | null {
   return pick === undefined ? "answered" : (optionOf(pick)?.stands ?? "changes");
 }
 
-/** What the chat that posted the plan may do now, for the notice with the answer; null for one that says nothing. */
-export function nextAfter(answer: WorkThreadAnswer): string | null {
+/** What the chat that builds may do now that the person answered the plan, for the notice with the answer. */
+export function nextAfter(answer: WorkThreadAnswer): string {
   switch (standsBy(answer)) {
     case "yes":
       return "The user said yes: build it.";
@@ -70,7 +70,7 @@ export function nextAfter(answer: WorkThreadAnswer): string | null {
     case "answered":
       return "The user answered the plan in their own words: do what they say, and if they ask for something else than the plan, post it again (thread_ask with plan: true) before you build.";
     default:
-      return null;
+      return "The user skipped the plan, which is neither a yes nor a no: build nothing of it, and go on with other work. Say in the thread that it rests, and post a plan again (thread_ask with plan: true) once there is something new to decide.";
   }
 }
 

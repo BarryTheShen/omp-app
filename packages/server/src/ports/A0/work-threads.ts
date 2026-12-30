@@ -650,16 +650,23 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     );
     const theirs = await Promise.all(answered.map((entry) => isTheirs(summary.id, entry)));
     const vouched = theirs.every(Boolean);
-    const asker = chats.find((chat) => by?.kind === "chat" && by.threadId === chat) ?? chats[0];
     const plan = ready.find(({ id }) => context.plans?.isPlan(summary.id, ask, id) === true);
+    // A plan's answer is for the chat that builds it, whichever of them posted it.
+    const asker =
+      (plan === undefined
+        ? chats.find((chat) => by?.kind === "chat" && by.threadId === chat)
+        : undefined) ?? chats[0];
     const planned = plan === undefined ? undefined : state.answers.get(plan.id);
     // What a program may have written is not passed on as the person's yes.
     const next = planned === undefined || !vouched ? null : nextAfter(planned);
     for (const chat of chats) {
       const of = asker === undefined || chat === asker ? undefined : await chatNamed(asker);
       const text = answersNotice(summary, ready, state.answers, of, vouched);
-      if (text === null) continue;
-      await tellOne(summary, chat, of !== undefined || next === null ? text : `${text}\n\n${next}`);
+      const words = [text, of === undefined ? next : null].filter((each) => each !== null);
+      if (words.length === 0) continue;
+      // Only a plan that was skipped has no words of the person's.
+      const skipped = text === null ? `${named(summary)}: ` : "";
+      await tellOne(summary, chat, `${skipped}${words.join("\n\n")}`);
     }
     const sent = { type: "sent", ask, questionIds: ready.map((question) => question.id) } as const;
     return (await store.post(summary.id, sent, PERSON)).summary;
