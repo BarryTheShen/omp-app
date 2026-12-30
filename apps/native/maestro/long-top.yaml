@@ -14,8 +14,17 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "Long chat, .*"
 - extendedWaitUntil:
-    visible: "(?s)Answer 100\\..*"
+    visible: "(?s)(Question|Answer) [0-9]+.*"
     timeout: 90000
+# A chat opens where it was read last.
+- runFlow:
+    when:
+      visible: "Jump to latest"
+    commands:
+      - tapOn: "Jump to latest"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 30000
 - repeat:
     times: 3
     commands:
