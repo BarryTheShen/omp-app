@@ -168,7 +168,7 @@ export class ThreadPlans {
       case undefined:
         return `Thread ${id} is a feature that one chat asked another for and ${nothing}: its plan comes first, as a question to them in it (thread_ask with plan: true).`;
       case "waits":
-        return `Thread ${id} ${nothing} to the plan in it (ask ${plan.ask}): wait for their answer, which reaches the chat that asked as a notice.`;
+        return `Thread ${id} ${nothing} to the plan in it (ask ${plan.ask}): wait for their answer, which the chat that posted the plan gets as a notice.`;
       case "changes":
         return `Thread ${id} ${nothing}, and they asked for changes to the plan: post the changed one in it (thread_ask with plan: true).`;
       case "no":
