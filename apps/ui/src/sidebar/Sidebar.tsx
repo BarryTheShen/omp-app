@@ -1159,8 +1159,23 @@ const ChatRow = memo(function ChatRow({
   /** The row has a menu: a saved chat's Rename and Delete, a running chat's Stop running, or both. */
   const hasMenu = saved || canMove || canStop;
   const canPin = saved && !persistent;
+  const now = {
+    saved,
+    canPin,
+    canMove,
+    canStop,
+    canWake,
+    persistent,
+    mayToAll: mayToAll !== undefined,
+  };
+  /** What the open menu offers, as it was when it opened: an entry that came or went moved the others under the pointer. */
+  const [offers, setOffers] = useState(now);
+  const showMenu = (open: boolean): void => {
+    if (open) setOffers(now);
+    setMenuOpen(open);
+  };
   const hold = useLongPress(() => {
-    if (hasMenu) setMenuOpen(true);
+    if (hasMenu) showMenu(true);
   });
   const swipe = useSwipe(
     canPin ? 2 * SWIPE_BUTTON : SWIPE_BUTTON,
@@ -1304,7 +1319,7 @@ const ChatRow = memo(function ChatRow({
                 {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
               </button>
             )}
-            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenu open={menuOpen} onOpenChange={showMenu}>
               <DropdownMenuTrigger
                 aria-label="More"
                 // On a phone the trigger shows nothing and takes no taps: the menu opens on a touch-and-hold, at the
@@ -1325,52 +1340,52 @@ const ChatRow = memo(function ChatRow({
                   had been opened), and the field closed at once. A function here took it from wherever the person had gone
                   meanwhile, the message box too: letters typed there right after went nowhere. */}
               <DropdownMenuContent className="w-auto" finalFocus={editing ? false : undefined}>
-                {phone && canPin && (
+                {phone && offers.canPin && (
                   <DropdownMenuItem onClick={() => does.pin(id)}>
                     {pinned ? <PinOff /> : <Pin />}
                     {pinned ? "Unpin" : "Pin"}
                   </DropdownMenuItem>
                 )}
-                {canMove && (
-                  <DropdownMenuItem onClick={() => does.move(id, !persistent)}>
-                    {persistent ? <MessageSquare /> : <Bot />}
-                    {persistent ? PERSISTENT.toChats : PERSISTENT.toAgents}
+                {offers.canMove && (
+                  <DropdownMenuItem onClick={() => does.move(id, !offers.persistent)}>
+                    {offers.persistent ? <MessageSquare /> : <Bot />}
+                    {offers.persistent ? PERSISTENT.toChats : PERSISTENT.toAgents}
                   </DropdownMenuItem>
                 )}
-                {mayToAll !== undefined && (
+                {offers.mayToAll && (
                   <DropdownMenuCheckboxItem
-                    checked={mayToAll}
+                    checked={mayToAll === true}
                     onCheckedChange={(may) => does.allowToAll(id, may)}
                   >
                     <Megaphone />
                     {PERSISTENT.mayToAll}
                   </DropdownMenuCheckboxItem>
                 )}
-                {canWake && (
+                {offers.canWake && (
                   <DropdownMenuItem onClick={() => does.wakeUps(id)}>
                     <AlarmClock />
                     {WAKE_UPS.menu}
                   </DropdownMenuItem>
                 )}
-                {saved && (
+                {offers.saved && (
                   <DropdownMenuItem onClick={() => setEditing(true)}>
                     <PencilLine />
                     Rename
                   </DropdownMenuItem>
                 )}
-                {canStop && (
+                {offers.canStop && (
                   <DropdownMenuItem onClick={() => does.stop(id)}>
                     <CircleStop />
                     Stop running
                   </DropdownMenuItem>
                 )}
-                {saved && (
+                {offers.saved && (
                   <DropdownMenuItem onClick={() => does.addTodo(id)}>
                     <ListPlus />
                     Add to the to-do list
                   </DropdownMenuItem>
                 )}
-                {saved && (
+                {offers.saved && (
                   <DropdownMenuItem variant="destructive" onClick={() => does.remove(id)}>
                     <Trash2 />
                     Delete…

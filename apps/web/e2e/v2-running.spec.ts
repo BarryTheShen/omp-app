@@ -8,7 +8,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
  * work in one folder stands among another folder's chats with its folder's name and its state, and opens from there. A
  * folder's own running chats are in its list already, so they are not listed twice; one that is done and that is not
  * shown leaves the other folder's list. Stop running ends one: a turn that runs first, after asking; another tab that
- * has it open refuses it.
+ * has it open refuses it. A menu that is open keeps what it offers as the chat starts to run.
  */
 realTest.describe("new UI chats running in other folders", () => {
   realTest.setTimeout(240_000);
@@ -139,6 +139,39 @@ realTest.describe("new UI chats running in other folders", () => {
       await expect(listed).toHaveAccessibleName("Seeded chat 1", { timeout: 30_000 });
       await listed.click();
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "an open menu keeps its entries where they are as the chat starts to run",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      const item = chats(page).getByRole("listitem").filter({ hasText: "Seeded chat 1" });
+      const openMenu = async () => {
+        await item.hover();
+        await item.getByRole("button", { name: "More" }).click();
+        await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+      };
+      await openMenu();
+      const entries = page.getByRole("menuitem");
+      const before = await entries.allInnerTexts();
+      expect(before).not.toContain("Stop running");
+
+      // It starts to run: another tab opens it.
+      const other = await realApp.open({ path: "/" });
+      await chats(other)
+        .getByRole("button", { name: /^Seeded chat 1/ })
+        .click();
+      await expect(box(other)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await page.waitForTimeout(1_500);
+      expect(await entries.allInnerTexts()).toEqual(before);
+
+      // Opened again it offers what there is now.
+      await page.keyboard.press("Escape");
+      await expect(entries).toHaveCount(0);
+      await openMenu();
+      await expect(page.getByRole("menuitem", { name: "Stop running" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );
