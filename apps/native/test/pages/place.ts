@@ -14,7 +14,7 @@ import {
   WelcomeFrame,
 } from "@omp-app/contracts";
 import { type Clock, whose } from "./clock";
-import { ChatFile, type Json, Omp, textOf } from "./omp";
+import { ChatFile, type Json, Omp, REPLY, textOf } from "./omp";
 import {
   type A0Runtime,
   chatAnswersInOrder,
@@ -225,6 +225,9 @@ export class Server {
           sessionFile,
           ...(await readEntryWindow(sessionFile, {
             ...asked,
+            ...(place.windowBytes === null || typeof asked.byteBudget !== "number"
+              ? {}
+              : { byteBudget: Math.min(asked.byteBudget, place.windowBytes) }),
             blobsDir: place.folder,
           } as never)),
         })),
@@ -303,6 +306,8 @@ export class Place {
   /** Where its servers keep their own files. */
   readonly data: string;
   readonly names = { next: 0, retried: [] as string[] };
+  /** How much of the file a page gets at once, in a chat with much said before; null: all of it. */
+  windowBytes: number | null = null;
   omp: Omp | null = null;
   server: Server | null = null;
   servers = 0;
@@ -325,6 +330,22 @@ export class Place {
     this.data = `${folder}/data-${places}`;
     this.file = new ChatFile(`${folder}/${name}.jsonl`, this.threadId, folder);
   }
+
+  /** What was said in the chat with another program, the last of it now. */
+  isSaidElsewhere(turns: number): void {
+    const { file } = this;
+    for (let at = 0; at < turns; at += 1) {
+      this.#elsewhere += 1;
+      const name = `elsewhere ${this.#elsewhere}`;
+      const time = Date.now() - (turns - at) * 1_000;
+      const say = (message: Json): void =>
+        void file.add(file.end, { type: "message", message: { ...message, timestamp: time } });
+      say({ role: "user", content: [{ type: "text", text: name }] });
+      say({ ...REPLY, content: [{ type: "text", text: `reply to ${name}` }] });
+    }
+    file.write();
+  }
+  #elsewhere = 0;
 
   serves(): void {
     this.servers += 1;
