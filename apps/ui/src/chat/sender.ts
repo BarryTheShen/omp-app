@@ -498,9 +498,11 @@ export class MessageSender {
         if (store.takeBackSent()) store.holdMessage(dressed.text);
       }
     } else if (answer.resultFollows) {
-      if (store.getSnapshot().pausedAt !== null)
-        store.holdMessage(dressed.text, waits ? sendId : undefined);
-      else if (store.activityMark.turn === asked) {
+      const isNext = store.activityMark.turn === asked;
+      // (The chat may be paused since: a command's turn that has begun by then waits for nothing.)
+      if (store.getSnapshot().pausedAt !== null) {
+        if (shows || isNext) store.holdMessage(dressed.text, waits ? sendId : undefined);
+      } else if (isNext) {
         // The chat went on meanwhile, and it begins a turn: it waits no more.
         if (waits) store.goingAnswered(sendId, true);
         store.sendStarted(dressed.text, images, { taken: true, at });

@@ -719,6 +719,18 @@ describe("sending a chat's messages", () => {
     expect([store.getSnapshot().held, store.getSnapshot().going]).toEqual([[], []]);
   });
 
+  test("a command whose turn has begun waits for nothing, in a chat paused before the server's answer", async () => {
+    const { sender, store, last } = chatOf();
+    store.setPhase("live");
+    const sent = sender.send("/review", "auto", []);
+    await settle();
+    store.apply({ kind: "event", event: { type: "agent_start" } } as never);
+    store.apply({ kind: "event", event: { type: "pause_changed", pausedAt: 1 } } as never);
+    last().answer();
+    await sent;
+    expect(store.getSnapshot().held).toEqual([]);
+  });
+
   test("a chat found paused holds it; a command shows only once a reply follows it", async () => {
     const { sender, store, last, shown } = chatOf();
     const sent = sender.send("hello", "auto", []);
