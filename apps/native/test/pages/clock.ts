@@ -1,0 +1,138 @@
+/**
+ * The time of a course: nothing waits for real, and a course goes the same way each time. Timers and the clock are the
+ * course's own from `begin` to `end`; what is read from the disk is waited for.
+ */
+import { setSystemTime } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
+
+/** Whose code runs: a page's timers, its messages and what it keeps are its own, though all pages run in one process. */
+export const whose = new AsyncLocalStorage<string>();
+
+interface Timer {
+  readonly id: number;
+  at: number;
+  readonly every: number | null;
+  readonly run: () => void;
+}
+
+const real = {
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+  setInterval: globalThis.setInterval,
+  clearInterval: globalThis.clearInterval,
+  requestAnimationFrame: globalThis.requestAnimationFrame,
+  cancelAnimationFrame: globalThis.cancelAnimationFrame,
+};
+const realNow = Object.getOwnPropertyDescriptor(performance, "now");
+/** What is due within the same few milliseconds happens at once: a third of the time for the same faults. */
+const GRAIN_MS = 4;
+const START = Date.UTC(2026, 0, 5, 8);
+
+const breath = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+export class Clock {
+  now = START;
+  /** What still reads from the disk: the course waits for it. */
+  reading = 0;
+  /** Called whenever the pages may have been drawn. */
+  onBreath: () => void = () => undefined;
+  #last = 0;
+  readonly #timers = new Map<number, Timer>();
+
+  begin(): void {
+    const set = (run: () => void, ms = 0, every: number | null = null) => {
+      this.#last += 1;
+      const id = this.#last;
+      const owner = whose.getStore();
+      const own = owner === undefined ? run : () => whose.run(owner, run);
+      this.#timers.set(id, {
+        id,
+        at: Math.ceil((this.now + Math.max(ms, 1)) / GRAIN_MS) * GRAIN_MS,
+        every,
+        run: own,
+      });
+      const handle = { id, unref: () => handle, ref: () => handle, hasRef: () => false };
+      return handle;
+    };
+    const clear = (handle: { readonly id?: number } | null | undefined) => {
+      if (handle?.id !== undefined) this.#timers.delete(handle.id);
+    };
+    Object.assign(globalThis, {
+      setTimeout: (run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+        set(() => run(...args), ms),
+      setInterval: (run: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) =>
+        set(() => run(...args), ms, ms),
+      requestAnimationFrame: (run: (at: number) => void) => set(() => run(this.now), 16),
+      cancelAnimationFrame: clear,
+      clearTimeout: clear,
+      clearInterval: clear,
+    });
+    Object.defineProperty(performance, "now", {
+      configurable: true,
+      writable: true,
+      value: () => this.now - START,
+    });
+    setSystemTime(this.now);
+  }
+
+  end(): void {
+    Object.assign(globalThis, real);
+    if (realNow === undefined) delete (performance as { now?: unknown }).now;
+    else Object.defineProperty(performance, "now", realNow);
+    setSystemTime();
+    this.#timers.clear();
+  }
+
+  /** Whatever still waits for its time will not come. */
+  clears(): void {
+    this.onBreath = () => undefined;
+    this.#timers.clear();
+  }
+
+  /** Until nothing goes on any more without time passing. */
+  async rests(): Promise<void> {
+    for (let still = 0; still < 2; ) {
+      await breath();
+      this.onBreath();
+      still = this.reading > 0 ? 0 : still + 1;
+    }
+  }
+
+  /** `ms` go by, and what is due in them happens. */
+  async passes(ms: number): Promise<void> {
+    const until = this.now + ms;
+    await this.rests();
+    for (;;) {
+      let next: Timer | undefined;
+      for (const timer of this.#timers.values())
+        if (timer.at <= until && (next === undefined || timer.at < next.at)) next = timer;
+      if (next === undefined) break;
+      if (next.at > this.now) {
+        this.now = next.at;
+        setSystemTime(this.now);
+      }
+      // All that is due at the same moment happens in one go, as a page takes what came together.
+      const due = [...this.#timers.values()].filter(({ at }) => at <= this.now);
+      for (const timer of due) {
+        if (this.#timers.get(timer.id) !== timer) continue;
+        if (timer.every === null) this.#timers.delete(timer.id);
+        else timer.at = this.now + Math.max(GRAIN_MS, timer.every);
+        timer.run();
+      }
+      await this.rests();
+    }
+    this.now = until;
+    setSystemTime(this.now);
+  }
+}
+
+/** Numbers from 0 to 1, the same ones for the same seed. */
+export function numbers(seed: number): () => number {
+  let state = seed * 2_654_435_761;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
