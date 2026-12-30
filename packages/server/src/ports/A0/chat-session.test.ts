@@ -4093,6 +4093,45 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([{ text: "what happened?" }]);
   });
 
+  test("ending soon after each start, it is started again later each time; after a good while it is as before", async () => {
+    const created: FakeChatHost[] = [];
+    const fires = firingTimer();
+    const waits: number[] = [];
+    const timer = {
+      setTimeout: (run: () => void, ms: number) => {
+        waits.push(ms);
+        return fires.setTimeout(run);
+      },
+      clearTimeout: fires.clearTimeout,
+    };
+    const handlers = handlersFor({
+      ...context(created),
+      processRegistry: registryKeeping(created),
+      usageResumeClock: { now: Date.now, timer },
+    });
+    await getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
+    const now = spyOn(Date, "now");
+    try {
+      const ends = async (nth: number) => {
+        waits.length = 0;
+        created[nth]?.crash();
+        await until(() => waits.length === 1);
+        fires.fireAll();
+        await until(() => created.length === nth + 2);
+        await ticks(20);
+        return waits[0];
+      };
+      const waited: (number | undefined)[] = [];
+      for (const nth of [0, 1, 2, 3]) waited.push(await ends(nth));
+      expect(waited).toEqual([2_000, 60_000, 300_000, 300_000]);
+      const real = Date.now();
+      now.mockImplementation(() => real + 60 * 60_000);
+      expect(await ends(4)).toBe(2_000);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   test("a goal it worked on as it ended goes on in the new process; one that rested does not", async () => {
     const { created, timer, first } = await opened();
     const goal = (enabled: boolean) => ({ type: "goal_updated", goal: null, state: { enabled } });
