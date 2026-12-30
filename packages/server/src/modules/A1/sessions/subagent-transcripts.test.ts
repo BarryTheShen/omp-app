@@ -128,6 +128,15 @@ describe("a worker's final status, end time and agent come from its own records"
       expect(Date.parse(worker.endedAt ?? "")).toBeGreaterThan(0);
     }));
 
+  test("one the app's own program wrote has its title, by which the lists name it", () =>
+    withFixture(async (fixture) => {
+      const file = path.join(workerDir(fixture), "Looker.jsonl");
+      await writeWorker(file, [assistant("stop")]);
+      const title = { type: "title", v: 1, title: "Look at the roof", updatedAt: AT, pad: "" };
+      await writeFile(file, `${line(title)}\n${await readFile(file, "utf8")}`, "utf8");
+      expect((await workerNamed(fixture, "Looker")).header?.title).toBe("Look at the roof");
+    }));
+
   test("a worker whose last turn ended in an error failed", () =>
     withFixture(async (fixture) => {
       await writeWorker(path.join(workerDir(fixture), "Broken.jsonl"), [
