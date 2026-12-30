@@ -57,6 +57,11 @@ realTest.describe("persistent agents", () => {
       expect(await messageBox(page).boundingBox()).toEqual(before);
       await page.screenshot({ path: join(screenshots, "persistent-new.png") });
 
+      // Loaded again it is still to be one.
+      await page.reload();
+      await expect(messageBox(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      await expect(agent).toHaveAttribute("aria-pressed", "true");
+
       // Nothing was said in it yet: it is no agent.
       await expect(part(page, "Agents")).toContainText("None yet.");
       await say(page, "keeper");
