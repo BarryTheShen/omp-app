@@ -555,6 +555,14 @@ export class ChatController {
     this.#readerAbove = !follows;
   };
 
+  readonly #sendingListeners = new Set<() => void>();
+
+  /** Hears each message sent from here, at the press: whoever sends one wants to see it, and its reply. */
+  readonly onSending = (listener: () => void): (() => void) => {
+    this.#sendingListeners.add(listener);
+    return () => this.#sendingListeners.delete(listener);
+  };
+
   /** The view has `snapshot` on the screen. */
   readonly noteShown = (snapshot: ChatSnapshot): void => {
     this.#drawn = snapshot;
@@ -1387,6 +1395,7 @@ export class ChatController {
     images: readonly ChatHostImage[] = [],
   ): Promise<void> {
     this.#sentAt = Date.now();
+    for (const listener of this.#sendingListeners) listener();
     await this.#sender.send(text, mode, images);
   }
 

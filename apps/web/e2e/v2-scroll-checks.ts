@@ -268,6 +268,41 @@ export function defineScrollChecks(engine: string): void {
     );
 
     realTest(
+      "a message sent from further up leads to the chat's end, with its reply, after an Edit there too",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        await openLongChat(page);
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        const box = page.getByRole("textbox", { name: "Message" });
+        const readsAbove = async (): Promise<void> => {
+          await transcript.hover();
+          for (let n = 0; n < 6; n += 1) {
+            await page.mouse.wheel(0, -400);
+            await settled(page);
+          }
+          await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+        };
+        const sends = async (text: string): Promise<void> => {
+          await box.fill(text);
+          await box.press("Enter");
+          await expect(transcript.getByText(text, { exact: true })).toBeInViewport();
+          await expect(transcript.getByText("pong", { exact: true }).last()).toBeInViewport({
+            timeout: 60_000,
+          });
+          await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
+        };
+        await readsAbove();
+        await sends("said from above");
+        await transcript.getByText("said from above", { exact: true }).hover();
+        await page.getByRole("button", { name: "Edit this message" }).last().click();
+        await expect(box).toHaveValue("said from above");
+        await readsAbove();
+        await sends("said better");
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    realTest(
       "after the chat's width changed, each wheel step up still moves the line being read as far as it asks",
       async ({ realApp }) => {
         const page = await realApp.open({ path: "/" });

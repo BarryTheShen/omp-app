@@ -581,6 +581,18 @@ describe("ChatController", () => {
     });
   });
 
+  test("the view hears of a message as it is sent, before the server has it", async () => {
+    const { controller, count } = setUp(undefined, "/s/a.jsonl");
+    await controller.open();
+    let heard = 0;
+    const stop = controller.onSending(() => (heard += 1));
+    const sent = controller.send("go on");
+    expect([heard, count("prompt")]).toEqual([1, 0]);
+    await sent;
+    stop();
+    await controller.dispose();
+  });
+
   test("an empty chat gone with its server is begun again once, and a message sent as the new server is there goes to it", async () => {
     const { controller, answers, count, opens, serverRestarts } = setUp({ ids: [] }, "/s/a.jsonl");
     answers.prompt = { resultFollows: true };
