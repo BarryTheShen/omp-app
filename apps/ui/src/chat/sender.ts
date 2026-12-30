@@ -3,7 +3,7 @@
  * `NativeChat`): a message shows from the press on, in a chat still opening and on a dead link too, is kept on the
  * device until the server has it (`unsent.ts`), and is taken once however often it goes out (`sendOnce`).
  */
-import { type AppClient, picturesAhead } from "@omp-app/client";
+import { type AppClient, LinkLost, picturesAhead } from "@omp-app/client";
 import {
   AppFailure,
   type ChatSessionClient,
@@ -18,7 +18,10 @@ import { sendingHere, sentByNone } from "./sendingHere";
 import { newSendId, sendOnce } from "./sendOnce";
 import type { ChatStore } from "./store";
 import {
+  type AskedBack,
+  askedBack,
   beginsChat,
+  threadHome,
   UNSENT_FOR_MS,
   type UnsentHome,
   type UnsentMessage,
@@ -107,12 +110,96 @@ export interface SendingChat {
   taken?(): void;
 }
 
+/** Said as words that an earlier run of the page asked back come into the box. */
+export const TAKEN_BACK = "What you had taken back is in the message box again.";
+
+/** What this page asks messages back with now: the answers are its own. */
+const askingBack = new Set<string>();
+
+/**
+ * Messages are asked back with `asked`, which is kept until their words are here: closed before that, the page had them
+ * nowhere, and neither had the chat (`MessageSender.takeBackLeft`). Returns what to call once that is over, `answered` or
+ * not.
+ */
+function asksBack(threadId: ThreadId, asked: AskedBack): (answered: boolean) => void {
+  const { sendId } = asked;
+  askedBack.keep(threadHome(threadId), asked);
+  askingBack.add(sendId);
+  const through = sendingHere(sendId);
+  return (answered) => {
+    if (answered) askedBack.drop(sendId);
+    askingBack.delete(sendId);
+    through();
+  };
+}
+
+/** Whether the server refused: else it may have done what it was asked, and the answer was lost. */
+const isRefused = (client: AppClient, failure: unknown): boolean =>
+  !(failure instanceof LinkLost) && client.connectionState !== "closed";
+
+/** Takes a message out of omp's queue; null when omp has delivered it already. */
+export async function takeOutOfQueue(
+  client: AppClient,
+  threadId: ThreadId,
+  asked: Extract<AskedBack, { method: "remove_queued_message" }>,
+): Promise<QueuedMessage | null> {
+  const { sendId, method, message, queue } = asked;
+  const over = asksBack(threadId, asked);
+  try {
+    const result = await sendOnce(
+      client,
+      (once) =>
+        (client.port(ChatSessionPort) as ChatSessionClient).request({
+          threadId,
+          method,
+          params: { message, queue },
+          ...(once === undefined ? {} : { sendId: once }),
+        }),
+      Date.now,
+      "host.send-once",
+      sendId,
+    );
+    over(true);
+    if (!result.removed) return null;
+    return { text: result.text, ...(result.images === undefined ? {} : { images: result.images }) };
+  } catch (failure) {
+    over(isRefused(client, failure));
+    throw failure;
+  }
+}
+
 /** How long a Stop waits for its link: one that got through later would stop a reply begun since. */
 const STOP_WITHIN_MS = 60_000;
 
 /** How often, and how many times, a Stop given up looks whether the chat rests (`takenByLostStop`). */
 const LOST_STOP_EVERY_MS = 30_000;
 const LOST_STOP_LOOKS = 40;
+
+/** Asks for a Stop until its answer is here: the messages omp took out of its queue. */
+async function askStop(
+  client: AppClient,
+  threadId: ThreadId,
+  stopId: string,
+  signal?: AbortSignal,
+): Promise<readonly QueuedMessage[]> {
+  const { steering, followUp } = await sendOnce(
+    client,
+    (sendId) =>
+      (client.port(ChatSessionPort) as ChatSessionClient).request(
+        {
+          threadId,
+          method: "abort_and_restore_queue",
+          params: {},
+          ...(sendId === undefined ? {} : { sendId }),
+        },
+        signal === undefined ? {} : { signal },
+      ),
+    Date.now,
+    "host.send-once",
+    stopId,
+  );
+  return [...steering, ...followUp];
+}
 
 /**
  * Stops the chat's reply, which says so from the press on, and returns the messages omp took out of its queue. A Stop
@@ -125,43 +212,40 @@ export async function stopReply(
   threadId: ThreadId,
   late: (messages: readonly QueuedMessage[]) => void,
 ): Promise<readonly QueuedMessage[]> {
+  const asked = {
+    sendId: newSendId(),
+    at: Date.now(),
+    method: "abort_and_restore_queue",
+  } as const;
   store.setStopping(true);
   store.letQueueStay(true);
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), STOP_WITHIN_MS);
   const chat = client.port(ChatSessionPort) as ChatSessionClient;
-  const stopId = newSendId();
+  const over = asksBack(threadId, asked);
   const ask = async (signal?: AbortSignal): Promise<readonly QueuedMessage[]> => {
-    const restored = await sendOnce(
-      client,
-      (sendId) =>
-        chat.request(
-          {
-            threadId,
-            method: "abort_and_restore_queue",
-            params: {},
-            ...(sendId === undefined ? {} : { sendId }),
-          },
-          signal === undefined ? {} : { signal },
-        ),
-      Date.now,
-      "host.send-once",
-      stopId,
-    );
-    return store.givenBack([...restored.steering, ...restored.followUp]);
+    const taken = await askStop(client, threadId, asked.sendId, signal);
+    over(true);
+    return store.givenBack(taken);
   };
   try {
     return await ask(giveUp.signal);
   } catch (failure) {
     store.setStopping(false);
-    if (!giveUp.signal.aborted) throw failure;
+    if (!giveUp.signal.aborted) {
+      over(isRefused(client, failure));
+      throw failure;
+    }
     if (client.hasCapability("host.send-once"))
-      takenByLostStop(chat, store, threadId, ask).then(
-        (taken) => {
-          if (taken.length > 0) late(taken);
-        },
-        () => undefined,
-      );
+      takenByLostStop(chat, store, threadId, ask)
+        .then(
+          (taken) => {
+            if (taken.length > 0) late(taken);
+          },
+          () => undefined,
+        )
+        .finally(() => over(false));
+    else over(true);
     throw new Error("The app's server did not answer.");
   } finally {
     clearTimeout(timer);
@@ -186,6 +270,17 @@ async function takenByLostStop(
     await new Promise((resolve) => setTimeout(resolve, LOST_STOP_EVERY_MS));
   }
   return [];
+}
+
+/** Whether a chat has nothing at work and nothing that waits. */
+async function restsEmpty(client: AppClient, threadId: ThreadId): Promise<boolean> {
+  const chat = client.port(ChatSessionPort) as ChatSessionClient;
+  const { isStreaming, queuedMessages } = await chat.request({
+    threadId,
+    method: "get_state",
+    params: {},
+  });
+  return !isStreaming && queuedMessages.steering.length + queuedMessages.followUp.length === 0;
 }
 
 const errorText = (failure: unknown): string =>
@@ -300,6 +395,44 @@ export class MessageSender {
   async whenSent(): Promise<void> {
     await this.#resuming;
     await Promise.allSettled([...this.#onTheWay.values()].map(({ sent }) => sent));
+  }
+
+  /**
+   * What an earlier run of the page asked back and closed on before the answer: the server gives the same answer again
+   * (`toBox`), or does now what did not reach it. A Stop of a while ago is asked for only in a chat that has nothing for
+   * it to stop: it may not have arrived.
+   */
+  async takeBackLeft(
+    threadId: ThreadId,
+    toBox: (messages: readonly QueuedMessage[]) => void,
+  ): Promise<void> {
+    const { client, store } = this.#chat;
+    if (!client.hasCapability("host.send-once")) return;
+    const home = threadHome(threadId);
+    for (const { sendId } of await askedBack.of(home)) {
+      if (askingBack.has(sendId)) continue;
+      // Another window that asks has its answer by then, or is gone.
+      await sentByNone(sendId);
+      const asked = (await askedBack.of(home)).find((each) => each.sendId === sendId);
+      if (this.#chat.disposed) return;
+      if (asked === undefined || askingBack.has(sendId)) continue;
+      const age = Date.now() - asked.at;
+      if (age > UNSENT_FOR_MS) askedBack.drop(sendId);
+      else if (asked.method === "remove_queued_message") {
+        const back = await takeOutOfQueue(client, threadId, asked);
+        if (back !== null) toBox([back]);
+      } else if (age < STOP_WITHIN_MS || (await restsEmpty(client, threadId))) {
+        // (The chat does not say that it stops: what it was for is over, as a rule, and another turn may run.)
+        const over = asksBack(threadId, asked);
+        const taken = await askStop(client, threadId, sendId).catch((failure: unknown) => {
+          over(isRefused(client, failure));
+          throw failure;
+        });
+        over(true);
+        const back = this.afterStop(store.givenBack(taken));
+        if (back.length > 0) toBox(back);
+      }
+    }
   }
 
   dispose(): void {
