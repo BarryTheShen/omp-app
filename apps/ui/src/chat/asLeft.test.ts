@@ -111,6 +111,29 @@ describe("a chat opened again", () => {
     expect(shown(store)).toEqual(["hello", "Hi.", "And now?", "Now."]);
   });
 
+  test.each([true, false])(
+    "with one whose reply is longer than the chat's newest part: it does not stand under that (still written: %s)",
+    (goesOn) => {
+      const before = open();
+      before.sendStarted("And now?", [], { taken: true });
+      vi.setSystemTime(T + 60 * 60_000);
+      const store = again(before);
+      const newest = [
+        entry("a8", reply("Step", T + 20 * 60_000, "toolUse")),
+        entry("a9", reply("Last", T + 30 * 60_000, goesOn ? "toolUse" : "stop")),
+      ];
+      if (store.windowAsked()()) store.setWindow(newest, true, true);
+      store.setPhase("live");
+      store.setState(state(goesOn), store.activityMark);
+      expect(shown(store)).toEqual(["Step", "Last"]);
+      expect(store.getSnapshot().working).toBe(goesOn);
+      // One sent just now stays, though the file is not as far.
+      store.sendStarted("Thanks", [], { taken: true });
+      store.setState(state(true), store.activityMark);
+      expect(shown(store)).toEqual(["Step", "Last", "Thanks"]);
+    },
+  );
+
   test("with one the server does not have: it is not among what is shown again, as it is sent again", () => {
     const before = open();
     before.sendStarted("And now?", []);

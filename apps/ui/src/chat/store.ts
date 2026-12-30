@@ -1280,10 +1280,13 @@ export class ChatStore {
   /**
    * The message shown since Send goes once all the chat shows was said later: its own copy is further up, in a part not
    * read yet. It stood under what came after it, its own long reply too, and a second time once the reader got to that
-   * part. One sent just now stays while the chat works, whatever the two clocks say.
+   * part. One sent just now stays while the chat works, whatever the two clocks say; so does one that may have got no
+   * turn (`#unanswered`), which is known once all is through that the server tells again at the open.
    */
   #dropFurtherUp(): void {
     if (this.#pending === null || !this.#pendingTaken || !this.#hasOlder) return;
+    if (this.#phase === "connecting" || (this.#toldAgain?.status ?? "completed") !== "completed")
+      return;
     const since = this.#pendingAt + CLOCKS_DIFFER_MS;
     if (this.#working && Date.now() <= since) return;
     if ((this.#oldestShown() ?? 0) > since) this.#dropPending();
