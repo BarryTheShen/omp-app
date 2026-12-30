@@ -20,6 +20,8 @@ export interface EndedList {
   ) =>
     | { readonly y: number; readonly height: number; readonly isHeightMeasured?: boolean }
     | undefined;
+  /** Where the first row starts in what the list scrolls: under its header, and the room over a chat of a few lines. */
+  readonly first: () => number;
   /** The list's own height, the message box that floats over its foot included. */
   readonly height: () => number;
   /** Whether the reader follows the end. */
@@ -61,7 +63,11 @@ export class EndSpace {
   /** The list as it was laid out last, for the next layout to go by once the screen has it. */
   #laid: Laid | null = null;
   /** Where the list stood at the last scroll event that was not the reader's, and the rows it showed. */
-  #was: { readonly place: ListPlace; readonly rows: readonly PlacedRow[] } | null = null;
+  #was: {
+    readonly place: ListPlace;
+    readonly first: number;
+    readonly rows: readonly PlacedRow[];
+  } | null = null;
   /** By how much the rows above the end turned out shorter, until the list's place has followed. */
   #shorter = { px: 0, at: Number.NEGATIVE_INFINITY };
   #movedAt = Number.NEGATIVE_INFINITY;
@@ -149,8 +155,9 @@ export class EndSpace {
     const view = place.layoutMeasurement.height;
     // (On its way to the end from far up it shows none of the rows there.)
     const near = place.contentSize.height - place.contentOffset.y < 2 * view;
-    const rows = near ? this.#rowsFrom(place.contentOffset.y) : [];
-    this.#was = { place, rows };
+    const first = this.#list.first();
+    const rows = near ? this.#rowsFrom(place.contentOffset.y - first) : [];
+    this.#was = { place, first, rows };
     if (was === null || was.place.layoutMeasurement.height !== view) return;
     // The uppermost row that shows in both says how far the text went.
     const starts = new Map(rows.map(({ key, start }) => [key, start]));
@@ -158,8 +165,10 @@ export class EndSpace {
     if (before === undefined) return;
     const now = Date.now();
     // Rows further up take the height they have once they are drawn, less than was reckoned: the list goes back by the
-    // difference, in this event or the next, and no line moves on the screen. (It does at each jump to the latest.)
-    const less = before.start - (starts.get(before.key) ?? before.start);
+    // difference, in this event or the next, and no line moves on the screen. (It does at each jump to the latest.) So it
+    // does as the room over a chat of a few lines gives way to a reply: told as 50, 25, 25 and 14 pt down in one answer
+    // whose lines never moved (the owner's phone, Dec 30).
+    const less = was.first + before.start - first - (starts.get(before.key) ?? before.start);
     const due = now - this.#shorter.at < FOLLOWS_MS ? this.#shorter.px : 0;
     const shorter = Math.max(0, due + less);
     const back = was.place.contentOffset.y - place.contentOffset.y;

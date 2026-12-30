@@ -21,7 +21,7 @@ interface Row {
 
 /** A chat's list that stands at its end: rows of the given heights, a message box over its foot. */
 function chat(box = 96) {
-  const state = { rows: [] as readonly Row[], following: true, atEnd: true, free: true };
+  const state = { rows: [] as readonly Row[], first: 0, following: true, atEnd: true, free: true };
   const told: number[] = [];
   const top = (at: number) => state.rows.slice(0, at).reduce((sum, row) => sum + row.height, 0);
   const all = () => top(state.rows.length);
@@ -32,6 +32,7 @@ function chat(box = 96) {
         const row = state.rows[at];
         return row && { y: top(at), height: row.height, isHeightMeasured: row.guessed !== true };
       },
+      first: () => state.first,
       height: () => LIST,
       following: () => state.following,
       atEnd: () => state.atEnd,
@@ -225,4 +226,20 @@ test("rows further up that turn out shorter move the list's place and no line", 
   jest.advanceTimersByTime(600);
   space.scrolled(at(1760), false);
   expect(told).toEqual([40, 100]);
+});
+
+test("a reply that takes the room over a chat of a few lines moves the list's place and no line", async () => {
+  const { state, space, told, draw, at } = chat();
+  state.first = 500;
+  await draw({ question: 60, reply: 26 }, "question");
+  jest.advanceTimersByTime(5_000);
+  space.scrolled(at(222), false);
+  // The reply's next line stands in the room under the one before: the rows begin 25 higher, and so does what shows.
+  state.first = 475;
+  await draw({ question: 60, reply: 51 }, "question");
+  space.scrolled(at(197), false);
+  expect(told).toEqual([]);
+  // The list alone going back is lines going down.
+  space.scrolled(at(172), false);
+  expect(told).toEqual([25]);
 });
