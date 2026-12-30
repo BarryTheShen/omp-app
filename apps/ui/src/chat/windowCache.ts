@@ -1,5 +1,6 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { clear, createStore, del, get, set } from "idb-keyval";
+import type { ChatLeft } from "./asLeft";
 
 /**
  * The newest window of each recently opened chat, and of the list's first ones (`keepCurrent.ts`), kept in this browser so
@@ -31,6 +32,7 @@ let writing = Promise.resolve();
 
 /** Keeps a chat's newest window, and forgets the least recently opened chats beyond {@link KEPT_CHATS}. */
 export function keepWindow(threadId: string, window: CachedWindow): void {
+  unpaired = false;
   // One write after another, so the order of chats is never written from two places at once.
   writing = writing
     .then(async () => {
@@ -40,12 +42,54 @@ export function keepWindow(threadId: string, window: CachedWindow): void {
     .catch(() => undefined);
 }
 
+async function forget(threadId: string): Promise<void> {
+  await Promise.all([del(`chat:${threadId}`, store), del(`left:${threadId}`, store)]);
+}
+
 async function putLast(threadId: string): Promise<void> {
   const order = ((await get<string[]>(ORDER, store)) ?? []).filter((id) => id !== threadId);
   order.push(threadId);
-  for (const gone of order.splice(0, Math.max(0, order.length - KEPT_CHATS)))
-    await del(`chat:${gone}`, store);
+  for (const gone of order.splice(0, Math.max(0, order.length - KEPT_CHATS))) await forget(gone);
   await set(ORDER, order, store);
+}
+
+/** Chats deleted from here, and whether the pairing ended: a pane that goes after that leaves nothing behind. */
+const deleted = new Set<string>();
+let unpaired = false;
+
+/** What a chat showed beyond its file when this browser had it on screen last (`asLeft.ts`). */
+export async function leftOf(threadId: string): Promise<ChatLeft | undefined> {
+  try {
+    await writing;
+    return await get<ChatLeft>(`left:${threadId}`, store);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keeps that beside the chat's window; null: its file has all of it. */
+export function keepLeft(threadId: string, left: ChatLeft | null): void {
+  if (unpaired || deleted.has(threadId)) return;
+  writing = writing
+    .then(async () => {
+      if (left === null) return del(`left:${threadId}`, store);
+      await set(`left:${threadId}`, left, store);
+      if (!((await get<string[]>(ORDER, store)) ?? []).includes(threadId)) await putLast(threadId);
+    })
+    .catch(() => undefined);
+}
+
+/** Calls `keep` as the page leaves the front, where a browser may end it, and as it goes; returns the stop. */
+export function asPageGoes(keep: () => void): () => void {
+  const hidden = (): void => {
+    if (document.visibilityState === "hidden") keep();
+  };
+  document.addEventListener("visibilitychange", hidden);
+  window.addEventListener("pagehide", keep);
+  return () => {
+    document.removeEventListener("visibilitychange", hidden);
+    window.removeEventListener("pagehide", keep);
+  };
 }
 
 /**
@@ -95,9 +139,10 @@ export function updateWindow(
 
 /** Forgets the window kept for a chat that was deleted. */
 export function forgetWindow(threadId: string): void {
+  deleted.add(threadId);
   writing = writing
     .then(async () => {
-      await del(`chat:${threadId}`, store);
+      await forget(threadId);
       const order = (await get<string[]>(ORDER, store)) ?? [];
       await set(
         ORDER,
@@ -113,5 +158,6 @@ export function forgetWindow(threadId: string): void {
  * came, a secret's value among it, and they belonged to the pairing that ended.
  */
 export function forgetAllWindows(): void {
+  unpaired = true;
   writing = writing.then(() => clear(store)).catch(() => undefined);
 }

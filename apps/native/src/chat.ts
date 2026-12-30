@@ -163,6 +163,12 @@ export type ChatTarget =
       readonly home?: string;
     };
 
+/** What the phone keeps of the chats, as a chat on screen uses it. */
+type ChatCopies = Pick<
+  ChatCache,
+  "window" | "newest" | "keepShown" | "history" | "left" | "keepLeft"
+>;
+
 export class NativeChat {
   readonly store = new ChatStore();
   /**
@@ -249,12 +255,12 @@ export class NativeChat {
   #retaking: symbol | null = null;
 
   /** What the phone keeps of the chat: its last entries, shown before the open answers, and its older parts. */
-  readonly #windows: Pick<ChatCache, "window" | "keepShown" | "history"> | null;
+  readonly #windows: ChatCopies | null;
 
   constructor(
     readonly client: AppClient,
     private readonly target: ChatTarget,
-    windows: Pick<ChatCache, "window" | "keepShown" | "history"> | null = null,
+    windows: ChatCopies | null = null,
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#folder = target.folder;
@@ -262,9 +268,13 @@ export class NativeChat {
     openChats(client).add(this);
     // What the phone kept of this chat shows at once instead of a spinner (over a slow link the open takes seconds to
     // minutes); the server's window replaces it, keeping only kept entries older than its own first one.
+    // What stood below that when the chat was last seen comes back with it (`asLeft.ts`).
     const kept = target.kind === "existing" ? windows?.window(target.threadId) : null;
-    if (kept !== null && kept !== undefined && kept.window.entries.length > 0) {
-      this.store.setWindow(kept.window.entries as unknown as SessionEntry[], kept.window.hasOlder);
+    const left = target.kind === "existing" ? (windows?.left(target.threadId) ?? null) : null;
+    const entries = (kept?.window.entries ?? []) as unknown as SessionEntry[];
+    if (left !== null) this.store.takeUp(left, entries, kept?.window.hasOlder ?? false);
+    if (kept !== null && kept !== undefined && entries.length > 0) {
+      if (left === null) this.store.setWindow(entries, kept.window.hasOlder);
       if (kept.window.oldestId !== null && kept.window.olderEntries !== undefined)
         this.olderCount = { above: kept.window.oldestId, entries: kept.window.olderEntries };
       this.#marks.kept_window_ms = 0;
@@ -560,6 +570,9 @@ export class NativeChat {
     if (this.#disposed) return;
     this.store.setPhase("live");
     this.#mark("live_ms");
+    // A message the chat has no copy of yet, after the turns the server told again: only the state read now says
+    // whether its own turn is to come.
+    if (this.store.pendingDraw.sending) this.#readState().catch(() => undefined);
     const speed = linkSpeed.kbPerSecond;
     if (speed !== undefined) this.#marks.link_kbps = Math.round(speed);
     this.#openWatch?.live();
@@ -669,6 +682,7 @@ export class NativeChat {
       },
       bringBack: (failure) => this.#bringBack(failure),
       readState: () => this.#readState().catch(() => undefined),
+      taken: () => this.keepAsLeft(true),
     });
   }
 
@@ -1586,7 +1600,23 @@ export class NativeChat {
     return follow(this.client.subscribe(UsageLimitStore, "changed"), listener);
   }
 
+  /**
+   * Keeps what the chat shows beyond its file (`asLeft.ts`): as the app leaves the front, where iOS may end it, as the
+   * chat is left, and as the server has a message (`sent`). After an Edit the chat goes on from there with that one, so
+   * the copy is of that branch from now on; until then the file's end is what opens.
+   */
+  keepAsLeft(sent = false): void {
+    const threadId = this.#threadId;
+    const copies = this.#windows;
+    if (threadId === null || copies === null || (!sent && this.#leaf !== undefined)) return;
+    const { left } = this.store;
+    if (left !== null && left.after !== null && copies.newest(threadId) !== left.after)
+      this.#keepCopy(threadId);
+    copies.keepLeft(threadId, left);
+  }
+
   async dispose(): Promise<void> {
+    this.keepAsLeft();
     this.#disposed = true;
     this.#sender.dispose();
     this.#idKnown(new OpensAgain());
@@ -1804,10 +1834,15 @@ export class NativeChat {
   /** Keeps what is shown of the file, up to its end, for the chat's next open. */
   #keepShown(): void {
     if (this.#threadId === null || this.#leaf !== undefined) return;
+    this.#keepCopy(this.#threadId);
+    this.keepAsLeft();
+  }
+
+  #keepCopy(threadId: ThreadId): void {
     const entries = this.store.fileEntries;
     const oldestId = (entries[0]?.id ?? null) as EntryId | null;
     const above = this.olderCount;
-    this.#windows?.keepShown(this.#threadId, {
+    this.#windows?.keepShown(threadId, {
       entries: entries as unknown as KeptEntries["entries"],
       hasOlder: this.store.getSnapshot().hasOlder,
       oldestId,

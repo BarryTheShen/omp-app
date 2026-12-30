@@ -497,11 +497,12 @@ export function useChatList(client: AppClient): ChatList {
             if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
               throw failure;
           });
+        cache.forget(row.id);
         drop(row.id);
         await reread.current();
       });
     },
-    [client, drop, away],
+    [client, cache, drop, away],
   );
 
   const stop = useCallback(
