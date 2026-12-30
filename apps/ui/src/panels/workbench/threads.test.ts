@@ -315,6 +315,68 @@ describe("the list this device keeps", () => {
     }
   });
 
+  test("is read as the link of a page just begun turns out to be near", async () => {
+    vi.useFakeTimers();
+    try {
+      keepLastSeenIn({
+        getItem: () =>
+          JSON.stringify({ threads: [], mainChat: null, chats: [], briefing: null, stamp: "s:1" }),
+        setItem: () => undefined,
+        removeItem: () => undefined,
+      });
+      const { client, asked } = page(false);
+      let welcomed: (event: { state: string }) => void = () => undefined;
+      Object.assign(client, {
+        welcomeMs: undefined,
+        onConnectionState: (listener: typeof welcomed) => {
+          welcomed = listener;
+          return () => undefined;
+        },
+      });
+      const stop = sharedListOf(client).subscribe(() => undefined);
+      expect(asked).toEqual([]);
+      Object.assign(client, { welcomeMs: 40 });
+      welcomed({ state: "open" });
+      expect(asked).toEqual([{ closed: "recent", since: "s:1" }]);
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(asked.length).toBe(1);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a page that goes keeps what it holds, however short ago it changed", async () => {
+    const going = new Set<() => void>();
+    vi.stubGlobal("window", {
+      addEventListener: (_: string, run: () => void) => going.add(run),
+      removeEventListener: (_: string, run: () => void) => going.delete(run),
+    });
+    try {
+      const { client, answers, linkBack } = page(false);
+      const stop = sharedListOf(client).subscribe(() => undefined);
+      const list = (...some: string[]) => ({
+        threads: some.map((id) => summary({ id })),
+        mainChat: null,
+        left: [],
+        stamp: "s:1",
+      });
+      answers[0]?.(list("one"));
+      await settle();
+      await settle();
+      linkBack();
+      await settle();
+      answers[1]?.(list("one", "just opened"));
+      await settle();
+      expect(ids(sharedListKept())).toEqual(["one"]);
+      for (const run of going) run();
+      expect(ids(sharedListKept())).toEqual(["one", "just opened"]);
+      stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("is kept as soon as it is read, and also once a view has asked for every thread", async () => {
     vi.useFakeTimers();
     try {
