@@ -101,6 +101,22 @@ export interface SentMessage {
   readonly images: readonly ChatHostImage[];
 }
 
+/**
+ * omp's copy of a message sent from here, with the pictures that stood there since Send: omp makes its own of them, and in
+ * their place each was gone for a moment.
+ */
+function withPictures(copy: SessionMessage, own: readonly ChatHostImage[]): SessionMessage {
+  const { content } = copy as { readonly content?: unknown };
+  if (!Array.isArray(content)) return copy;
+  const isPicture = (part: { readonly type: string }) => part.type === "image";
+  if (own.length === 0 || content.filter(isPicture).length !== own.length) return copy;
+  let at = 0;
+  return {
+    ...copy,
+    content: content.map((part) => (isPicture(part) ? own[at++] : part)),
+  } as SessionMessage;
+}
+
 /** A message on its way into the reply that runs: the queue shows it until omp's own list has it. */
 export interface GoingMessage extends SentMessage {
   readonly sendId: string;
@@ -1763,7 +1779,7 @@ export class ChatStore {
         this.#streamDone = false;
         return true;
       case "message_end": {
-        const message = event.message as unknown as SessionMessage;
+        let message = event.message as unknown as SessionMessage;
         // omp's copy of the message just sent takes the place of the one shown as it was sent (#2828): the prompt, or a
         // skill's prompt omp sends as a message of its own in the person's name.
         if (
@@ -1771,8 +1787,10 @@ export class ChatStore {
           (message.role === "custom" && message.attribution === "user")
         ) {
           const said = [{ type: "message", id: "", message } as unknown as SessionEntry];
+          const isCopy = this.#pendingCopy(said) !== null;
+          if (isCopy) message = withPictures(message, this.#pending?.sent.images ?? []);
           // Replayed history is also of messages from before it, which leave it where it is.
-          if (!replayed || this.#pendingCopy(said) !== null) this.#dropPending();
+          if (!replayed || isCopy) this.#dropPending();
         }
         if (message.role === "user") this.#arrived(messageText(message));
         this.#append(message, event.messageId);

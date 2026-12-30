@@ -329,6 +329,26 @@ describe("ChatStore", () => {
     expect(entries[0]).toMatchObject({ message: user });
   });
 
+  test("a picture sent stays the one that was sent as omp's copy of the message takes its place", () => {
+    const picture = (data: string) => ({ type: "image" as const, data, mimeType: "image/png" });
+    const copy = (...pictures: string[]) => ({
+      role: "user",
+      content: [{ type: "text", text: "look" }, ...pictures.map(picture)],
+      timestamp: Date.now(),
+    });
+    const shownAfter = (message: ReturnType<typeof copy>): unknown => {
+      const store = new ChatStore();
+      store.sendStarted("look", [picture("own 1"), picture("own 2")]);
+      store.apply(event({ type: "message_end", messageId: "msg-1", message }));
+      const { entries } = store.getSnapshot();
+      expect(entries).toHaveLength(1);
+      return (entries[0] as unknown as { readonly message: unknown }).message;
+    };
+    expect(shownAfter(copy("omp's 1", "omp's 2"))).toEqual(copy("own 1", "own 2"));
+    // One that omp left out: which is which nobody can say here.
+    expect(shownAfter(copy("omp's 1"))).toEqual(copy("omp's 1"));
+  });
+
   test("a message the server does not have after a second is said to be sending, until it has it", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;
