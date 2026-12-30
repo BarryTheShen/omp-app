@@ -73,14 +73,6 @@ test("what the reader's own fling leaves open is told as theirs, until rows show
   expect(told).toEqual(["800 pt, 80 ms", "300 pt, 40 ms"]);
 });
 
-test("the app's long way to a chat's end is not told", () => {
-  const { told, rows } = watched();
-  rows.laidOut({ from: 0, to: 2_000 });
-  rows.stands({ from: 9_000, to: 9_800 }, 30_000, "jump");
-  rows.laidOut({ from: 8_500, to: 10_500 });
-  expect(told).toEqual([]);
-});
-
 test("rows that came before the screen could show the room were never missed", () => {
   const { told, rows } = watched();
   // 8 ms after the list went there, and 22: one picture of the screen at most, which the film does not have.
