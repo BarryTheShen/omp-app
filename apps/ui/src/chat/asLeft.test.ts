@@ -838,6 +838,46 @@ describe("a line that comes back", () => {
       expect(shown(store)).toEqual(["first", "second", "Half a"]);
     });
 
+    test("the server ended with it: it is no reply under way once the chat is at rest, or goes on", () => {
+      const file = [...FILED, entry("e3", word)];
+      for (const [works, entries] of [
+        [false, FILED],
+        [true, file],
+      ] as const) {
+        for (const store of [writing(), again(writing(), FILED)]) {
+          store.setState(state(works), store.activityMark);
+          reads(store, entries);
+          expect(now(store).stream).toBeNull();
+          expect(shown(store).slice(0, 3)).toEqual(["first", "second", "Half a"]);
+        }
+      }
+    });
+
+    test("one whose end was not heard goes above the word that omp was started anew, or the next reply", () => {
+      for (const [says, next] of [
+        ["the app's word", word],
+        ["I go on.", reply("I go on.", T + 10_000)],
+      ] as const) {
+        const store = writing();
+        store.apply(ended(next));
+        expect(at(store)).toEqual(["first", "second", "Half a", says]);
+        expect(store.getSnapshot().stream).toBeNull();
+      }
+    });
+
+    test("it is there when the chat is opened again within the hour, once and in its place", () => {
+      const store = writing();
+      store.apply(exits);
+      const file = [...FILED, entry("e3", word)];
+      reads(store, file);
+      const next = again(store, file);
+      expect(at(next)).toEqual(["first", "second", "Half a", "the app's word"]);
+      reads(next, file);
+      expect(at(next)).toEqual(["first", "second", "Half a", "the app's word"]);
+      vi.advanceTimersByTime(61 * 60_000);
+      expect(next.left).toBeNull();
+    });
+
     test("a command it had taken goes back to the box, as nothing runs one twice", () => {
       const store = writing();
       store.apply(event({ type: "agent_end", isTerminal: true }));

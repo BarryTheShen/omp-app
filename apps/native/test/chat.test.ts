@@ -1349,7 +1349,11 @@ describe("a chat kept on the phone", () => {
       const leftFile = () =>
         [...files].filter(([name]) => name.includes("~left")).map(([, content]) => content)[0];
       const sent = leftFile();
-      const reply = { role: "assistant", content: [{ type: "text", text: "" }], timestamp: 5 };
+      const reply = {
+        role: "assistant",
+        content: [{ type: "text", text: "" }],
+        timestamp: Date.now(),
+      };
       link.event({ type: "agent_start" });
       link.event({ type: "message_start", messageId: "m", message: reply });
       link.event({

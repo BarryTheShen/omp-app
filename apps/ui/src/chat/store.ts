@@ -31,6 +31,7 @@ import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
 import {
   type ChatLeft,
+  type CutReply,
   endsWithReply,
   lightAgents,
   lightReply,
@@ -537,12 +538,6 @@ type MessageUpdate = Extract<ChatEvent, { type: "message_update" }>;
 type StreamDelta = Extract<MessageUpdate, { messageId: string }>["assistantMessageEvent"];
 type ContentBlock = AssistantMessage["content"][number];
 
-/** A reply that was cut off, and the key of the message it stands under. */
-interface CutReply {
-  readonly entry: SessionEntry;
-  readonly under: string;
-}
-
 /** A window that took the newest rows off the screen (`ChatStore.onTailLost`). */
 export interface TailLost {
   /** Rows shown before, newest first, that the new list has neither as themselves nor as the same message. */
@@ -588,6 +583,8 @@ function tailLost(
 const LIVE_ID = "live-";
 /** That of a reply that was cut off: omp ended, or another run began. The file has it only if its end was just missed. */
 const CUT_ID = `${LIVE_ID}cut-`;
+/** For how long a device keeps one after it was seen last: the chat has gone on by then. */
+const CUT_KEPT_MS = 60 * 60_000;
 /** That of a `!` run: its time here is not the one omp gives its own copy. */
 const LIVE_SHELL_ID = `${LIVE_ID}shell-`;
 
@@ -808,8 +805,6 @@ export class ChatStore {
   #olderLoad: OlderLoad = "idle";
   #stream: AssistantMessage | null = null;
   #streamDone = false;
-  /** Another run began while it was still being written: its end is told by nobody. */
-  #streamCut = false;
   #failing = false;
   #activeTools: ReadonlyMap<string, ActiveTool> = new Map();
   #jobs: ReadonlyMap<string, unknown> = new Map();
@@ -1001,6 +996,8 @@ export class ChatStore {
     const cuts = this.#cuts();
     const unanswered = this.#unanswered(entries, hasOlder);
     if (unanswered !== null) this.#sentOver(unanswered);
+    // (Another branch: its reply is not of this one.)
+    if (!keepLive) this.#leftStream = null;
     if (!keepLive || this.#askedAtRest) this.#dropLeft();
     this.#askedAtRest = false;
     const before = this.#entries;
@@ -1058,6 +1055,20 @@ export class ChatStore {
     if (this.#olderLoad === "failed") this.#olderLoad = "idle";
     this.#beyondWindow = live.length > 0;
     this.#dropWritten();
+    // Its end was told to nobody, as omp ended with the server, and the file, which does not have it, has the chat at rest
+    // or going on with what was said later.
+    const cut = this.#shownStream();
+    if (
+      cut !== null &&
+      // (Further up than the window begins, the file may have it.)
+      (!hasOlder || entries[0] === undefined || (timeOf(entries[0]) ?? 0) <= cut.timestamp) &&
+      (!this.#working ||
+        entries.some((entry) => isSaid(entry) && (timeOf(entry) ?? 0) > cut.timestamp))
+    ) {
+      this.#stream = null;
+      this.#leftStream = null;
+      this.#cutOff(cut);
+    }
     this.#dropFurtherUp();
     this.#publish();
     if (inFile) this.onSentFound?.();
@@ -1110,8 +1121,10 @@ export class ChatStore {
       const at = others.findIndex((other) => entryKey(other) === under);
       const next = others.slice(at + 1).find((other) => this.#isInFile(other));
       const isOver = next?.type === "message" && next.message.role === "assistant";
-      this.#entries =
-        at === -1 || isOver ? others : [...others.slice(0, at + 1), entry, ...others.slice(at + 1)];
+      this.#entries = others;
+      if (at === -1 || isOver) continue;
+      this.#entries = [...others.slice(0, at + 1), entry, ...others.slice(at + 1)];
+      if (key !== null) this.#keys.add(key);
     }
   }
 
@@ -1133,7 +1146,6 @@ export class ChatStore {
       message: reply,
     } as unknown as SessionEntry;
     this.#putCuts([{ entry, under: entryKey(above) }]);
-    if (this.#entries.includes(entry)) this.#keys.add(key);
   }
 
   /** What looked cut off goes on, or is told in full: it makes way. */
@@ -1152,7 +1164,15 @@ export class ChatStore {
     const after = this.newestFileId;
     const rows = this.#entries
       .slice(this.#entries.findLastIndex((entry) => this.#ofFile(entry)) + 1)
-      .filter((entry) => entry !== this.#pending?.entry && !entry.id.startsWith(LIVE_SHELL_ID));
+      .filter(
+        (entry) =>
+          entry !== this.#pending?.entry &&
+          !entry.id.startsWith(LIVE_SHELL_ID) &&
+          !entry.id.startsWith(CUT_ID),
+      );
+    const cuts = this.#cuts().filter(
+      ({ entry }) => Date.now() - Date.parse(entry.timestamp) < CUT_KEPT_MS,
+    );
     const begins =
       this.#pending === null ? this.#going.find((going) => going.begins === true) : undefined;
     // One the server does not have yet is kept to be sent, and shown by whoever sends it.
@@ -1182,7 +1202,7 @@ export class ChatStore {
     const working = this.#working && this.#pendingTaken;
     const planMode = this.#planMode?.enabled === true ? this.#planMode : null;
     if (
-      rows.length + queue.length === 0 &&
+      rows.length + queue.length + cuts.length === 0 &&
       pending === null &&
       stream === null &&
       !working &&
@@ -1196,6 +1216,7 @@ export class ChatStore {
       pending,
       queue,
       stream: stream === null ? null : lightReply(stream),
+      cuts,
       working,
       planMode,
       agents: lightAgents(this.#agentList, this.#agentsUnread ?? 0),
@@ -1239,6 +1260,7 @@ export class ChatStore {
     this.#planMode = left.planMode;
     if (left.agents.known.length > 0) this.setAgents(left.agents.known, left.agents.unread);
     this.setWindow(entries, hasOlder, true);
+    this.#putCuts(left.cuts ?? []);
     // The copy was brought up to date since, and has the end of the reply.
     if (
       left.after !== this.newestFileId &&
@@ -1292,9 +1314,8 @@ export class ChatStore {
     return found;
   }
 
-  /** The file has all there is: what an earlier run left and the file does not have, the chat does not have either. */
+  /** The file has all there is: a row an earlier run left and the file does not have, the chat does not have either. */
   #dropLeft(): void {
-    this.#leftStream = null;
     if (this.#leftIds.size === 0) return;
     if (this.#pending !== null && this.#leftIds.has(this.#pending.entry.id)) this.#dropPending();
     this.#entries = this.#entries.filter(
@@ -2490,7 +2511,6 @@ export class ChatStore {
           this.#dropCut(next);
           this.#stream = next;
           this.#streamDone = false;
-          this.#streamCut = false;
           this.#failing = false;
         } else if (event.message.role === "user") {
           this.#landing = { queue: null };
@@ -2607,7 +2627,6 @@ export class ChatStore {
         this.#turnsHeard += 1;
         // The server answers a message before its turn begins: until then this is another's, sent on another device.
         if (!replayed && this.#pendingTaken) this.#pendingBegan = true;
-        this.#streamCut = this.#stream !== null;
         this.#failing = false;
         this.#moved("turn");
         // A reply that failed is tried again in the same turn: its clock goes on.
@@ -2827,14 +2846,14 @@ export class ChatStore {
     return last === undefined ? FIRST : entryKey(last);
   }
 
-  /** A reply of a run that was cut off (the app started anew) stands above what the next run says, not at the end. */
+  /** A reply whose end was not heard as more is said (omp ended, or the line was down) stands above that, not at the end. */
   #settleCut(next: SessionMessage): void {
-    const cut = this.#stream;
-    if (cut === null || !this.#streamCut || next.role === "assistant") return;
-    // One told again, from before that reply.
-    if ((next.timestamp ?? 0) <= cut.timestamp) return;
+    if (next.role !== "user" && next.role !== "assistant") return;
+    const cut = this.#shownStream();
+    // (Or it is told again, from before that reply.)
+    if (cut === null || (next.timestamp ?? 0) <= cut.timestamp) return;
     this.#stream = null;
-    this.#streamCut = false;
+    this.#leftStream = null;
     this.#cutOff(cut);
   }
 

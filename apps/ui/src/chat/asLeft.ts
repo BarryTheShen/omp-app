@@ -26,6 +26,12 @@ export interface WaitedBefore extends SaidBefore {
   readonly queue: "steering" | "followUp";
 }
 
+/** A reply that was cut off, and the key of the message it stands under. */
+export interface CutReply {
+  readonly entry: SessionEntry;
+  readonly under: string;
+}
+
 export interface ChatLeft {
   /** The file's newest entry shown: all of this comes after it. */
   readonly after: string | null;
@@ -35,6 +41,8 @@ export interface ChatLeft {
   readonly pending: SaidBefore | null;
   readonly queue: readonly WaitedBefore[];
   readonly stream: AssistantMessage | null;
+  /** The replies that omp ended in, which no file has. (Not in one kept by an app from before.) */
+  readonly cuts?: readonly CutReply[];
   readonly working: boolean;
   /** Plan mode while it is on: without its mark the chat looks as if omp may change files. */
   readonly planMode: PlanModeStatus | null;
