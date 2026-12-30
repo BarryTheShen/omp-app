@@ -845,13 +845,16 @@ function edgesOf(...named: readonly RegExp[]): (Edges | null)[] {
  * The app opened again, and how far over its message box the chat ends then: right over it. With the heights of its
  * other rows guessed too high the list held up to half a screen of room there, on the phone and the iPad (Dec 27).
  */
-function opensAtItsEnd(): string {
-  const hung = flow("open-end");
+const opensAtItsEnd = (): string =>
+  `${flow("open-end")}it ends ${endOverBox()} points over the box`;
+
+/** How far over its message box the chat on the screen ends: a gap, or it stands too high. */
+function endOverBox(): number {
   const [last, box] = edgesOf(/^Copy reply$/, /^Message /);
-  if (last == null || box == null) throw new Error(`${hung}no reply over a message box`);
+  if (last == null || box == null) throw new Error("no reply over a message box");
   const over = box.top - last.bottom;
-  if (over > 80) throw new Error(`${hung}it ends ${over} points over the message box`);
-  return `${hung}it ends ${over} points over the box`;
+  if (over > 80) throw new Error(`it ends ${over} points over the message box`);
+  return over;
 }
 
 /** What moved under someone who did not touch it, for whoever reads the report. */
@@ -1130,6 +1133,19 @@ await step("lists the chats newest first, opens one and swipes back", async () =
 });
 
 await step("a chat opens with its end on the message box", async () => opensAtItsEnd());
+
+await step("a long chat's end stays on the message box as the type gets smaller", async () => {
+  const hung = flow("long-end");
+  try {
+    textSize("extra-extra-extra-large");
+    await sleep(3_000);
+    textSize("medium");
+    await sleep(3_000);
+    return `${hung}it ends ${endOverBox()} points over the box`;
+  } finally {
+    textSize("large");
+  }
+});
 
 await step("opens a long chat at its end and loads its start while scrolling up", async () => {
   return flow("long");
