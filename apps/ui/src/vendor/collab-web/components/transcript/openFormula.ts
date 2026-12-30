@@ -11,9 +11,27 @@ const LONGEST = { display: 1_000, inline: 200 };
 /** Two words one after the other are a sentence, not a formula. */
 const SENTENCE = /(?<![\\\p{L}])\p{L}{3,}[,;:]? +\p{L}{3,}/u;
 const FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/gm;
+const inFence = (text: string): boolean => (text.match(FENCE_LINE)?.length ?? 0) % 2 === 1;
+const CODE = /(`+).*?(?:\1(?!`)|$)/g;
 
-export function withoutOpenFormula(text: string): string {
-  if (!text.includes("$") && !text.includes("\\")) return text;
+/**
+ * Up to the sign in code that is not closed yet, where the line has another before the code: they stood as one formula,
+ * from a price to the code, until the code's end came.
+ */
+function withoutSignInOpenCode(text: string): string {
+  const start = text.lastIndexOf("\n") + 1;
+  const line = text.slice(start);
+  for (const { 0: code, 1: ticks = "", index } of line.matchAll(CODE)) {
+    const sign = code.indexOf("$");
+    if (sign === -1 || code.slice(ticks.length).endsWith(ticks)) continue;
+    if (line.slice(0, index).includes("$") && !inFence(text)) return text.slice(0, start + index + sign);
+  }
+  return text;
+}
+
+export function withoutOpenFormula(whole: string): string {
+  if (!whole.includes("$") && !whole.includes("\\")) return whole;
+  const text = withoutSignInOpenCode(whole);
   const start = text.lastIndexOf("\n\n") + 1;
   const last = text.slice(start);
   NEXT.lastIndex = 0;
@@ -35,8 +53,7 @@ export function withoutOpenFormula(text: string): string {
     }
     if (inline && (line !== -1 || SENTENCE.test(rest))) continue;
     if (rest.length > (display ? LONGEST.display : LONGEST.inline)) continue;
-    const inCode = (text.match(FENCE_LINE)?.length ?? 0) % 2 === 1;
-    return inCode ? text : text.slice(0, start + found.index);
+    return inFence(text) ? text : text.slice(0, start + found.index);
   }
   return text;
 }
