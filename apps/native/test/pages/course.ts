@@ -3,7 +3,7 @@ import { type Clock, numbers } from "./clock";
 import { type Json, MODELS, PROVIDER, ROLES, textOf } from "./omp";
 import { Browser, FreshPhone, newDevices, type Page, Phone } from "./pages";
 import { Place } from "./place";
-import { FRAME_MS, linesOf, placesOf, saysOf, Watch } from "./watch";
+import { FRAME_MS, isReplyOf, linesOf, placesOf, saysOf, Watch } from "./watch";
 
 export interface Step {
   readonly what: string;
@@ -54,6 +54,7 @@ const WEIGHTS: Readonly<Record<string, number>> = {
   "the server is started anew": 2,
   "goes back": 3,
   "omp ends": 2,
+  "omp ends at work": 3,
   "sends a command": 3,
   rests: 2,
 };
@@ -108,6 +109,8 @@ export class Course {
   readonly #picking = new Map<Page, number>();
   readonly #moving = new Map<string, number>();
   #anewAt = 0;
+  /** Since when the server of the moment is there. */
+  #servedAt = 0;
   /** `!` runs that went on while the server was started anew, or were not in the file yet. */
   readonly #untold: string[] = [];
   #messages = 0;
@@ -461,6 +464,7 @@ export class Course {
         this.#tells(`${page.name} goes back to before "${text}"`);
         for (const each of this.#sent.keys()) this.#went.add(each);
         this.#sent.clear();
+        for (const cut of this.place.cuts) cut.mayGo = true;
         page.does(async (chat) => {
           const back = await chat.rewind(to.id);
           if (back !== null) page.box.push(back.text);
@@ -475,11 +479,19 @@ export class Course {
         if (Date.now() - Math.max(omp.born, omp.began) < 1_000) return;
         if (this.#pages.some((each) => (this.#picking.get(each) ?? 0) > 0)) return;
         this.#tells("omp ends by itself");
+        this.#untold.push(...omp.runs.map(({ command }) => String(command)));
         for (const each of this.#sent.keys())
           if (
             !this.place.file.entries.some(({ message }) => textOf(message?.content ?? "") === each)
           )
             this.#went.add(each);
+        this.place.crashes();
+        return;
+      case "omp ends at work":
+        if (omp?.alive !== true || !omp.running) return;
+        if (this.#pages.some((each) => (this.#picking.get(each) ?? 0) > 0)) return;
+        this.#tells(`omp ends by itself, while it "${omp.phase}"`);
+        this.#untold.push(...omp.runs.map(({ command }) => String(command)));
         this.place.crashes();
         return;
       case "the server is started anew":
@@ -489,10 +501,12 @@ export class Course {
         if (omp?.shell) this.#untold.push(omp.shell.command);
         this.#untold.push(...(omp?.runs ?? []).map(({ command }) => String(command)));
         this.#anewAt = Date.now();
+        this.#servedAt = Number.POSITIVE_INFINITY;
         this.#tells("the server is started anew");
         this.place.server?.ends();
         await this.#passes(also < 0.5 ? 200 : 3_000);
         this.place.serves();
+        this.#servedAt = Date.now();
         return;
       case "rests":
         this.#tells("all come to rest");
@@ -535,6 +549,8 @@ export class Course {
     await this.#passes(4_000);
     for (const [page, anew] of opened) {
       const says = saysOf(anew);
+      this.#cutsStand(page, false);
+      this.#cutsStand(anew, true);
       this.#differ(page.name, saysOf(page), "a page opened anew", says);
       fresh.set(page.name, says);
       anew.ends();
@@ -545,6 +561,37 @@ export class Course {
       this.#differ("a new phone", phone, "a new browser", browser);
     this.#isLost();
     this.#isTrue([...fresh.values()][0] ?? {});
+  }
+
+  /** A reply that omp was writing as it ended stands where it was written, also on a page opened soon after (`anew`). */
+  #cutsStand(page: Page, anew: boolean): void {
+    const { file, cuts } = this.place;
+    // (A `!` run is filed later than it is shown, and a pick stands above a message still on its way.)
+    const isSaid = (line: unknown): boolean => /^(user|assistant|result|custom)/.test(String(line));
+    const lines = linesOf(page.now.entries).filter(isSaid);
+    for (const cut of cuts) {
+      const { after, at, mayGo } = cut;
+      const id = cut.name ?? cut.time;
+      const here = lines.findIndex((line) => isReplyOf(line, cut));
+      if (here === -1) {
+        // (One that ended before the server that had just begun was linked with it said nothing to that, and a server that
+        // keeps few of a chat's events has it no more.)
+        if (
+          anew &&
+          !mayGo &&
+          this.plan.eventsKept === 256 &&
+          at > this.#servedAt + 100 &&
+          Date.now() - at < 28_000
+        )
+          this.#isWrong(`${page.name} lacks the reply ${id}, cut off as omp ended`);
+        continue;
+      }
+      const isCut = (line: unknown): boolean => cuts.some((each) => isReplyOf(line, each));
+      const above = lines.slice(0, here).findLast((line) => !isCut(line)) ?? null;
+      const should = linesOf(file.branch(after)).findLast(isSaid) ?? null;
+      if (above !== should)
+        this.#isWrong(`${page.name}: the reply ${id} stands under ${above}, not ${should}`);
+    }
   }
 
   /** Each message stands in the chat or its queue, or its words are in a box again. */
@@ -590,7 +637,13 @@ export class Course {
     const unfiled = [...runs, ...this.#untold].map((command) => `! ${command}:`);
     const filed = (lines: unknown): unknown =>
       Array.isArray(lines)
-        ? lines.filter((line) => !unfiled.some((run) => String(line).startsWith(run)))
+        ? lines.filter(
+            (line) =>
+              !unfiled.some((run) => String(line).startsWith(run)) &&
+              // A pick shows below what was said only, a run among it.
+              !(unfiled.length > 0 && /^(model|thinking_level)_change /.test(String(line))) &&
+              !this.place.cuts.some((cut) => isReplyOf(line, cut)),
+          )
         : lines;
     for (const [what, value] of Object.entries(should)) {
       // A run that a page did not hear begin, as its line was down, is told to it by its end only.
@@ -607,6 +660,7 @@ export class Course {
       if (what === "since" && [is, should].every(({ since }) => this.#isSince(since))) continue;
       // Nothing says since when a summary is made: a page that finds one counts from there.
       if (what === "since" && this.place.omp?.phase === "summary") continue;
+      if (what === "since" && this.place.isUnsaid) continue;
       if (what === "role" && is.role === undefined) continue;
       if (a !== b) this.#isWrong(`${what}: ${name} says ${a}, ${other} ${b}`);
     }

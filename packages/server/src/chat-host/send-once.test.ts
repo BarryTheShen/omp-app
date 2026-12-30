@@ -28,6 +28,22 @@ test("a message sent again is told that a result follows only while it does", as
   expect(answers.at(-1)).toEqual(["3", none]);
 });
 
+test("a message sent again before the first has its answer is taken once: both get it", async () => {
+  const { answers, sends, ask } = host();
+  // One said during a summary waits for its end, and the server may be another one by then.
+  await sends.take("1", "a", async () => undefined);
+  const again = ask("2", "a", none);
+  await Promise.resolve();
+  expect(answers).toEqual([]);
+  answers.push(["1", follows]);
+  sends.answered("1", follows);
+  await again;
+  expect(answers).toEqual([
+    ["1", follows],
+    ["2", follows],
+  ]);
+});
+
 test("what else is taken once keeps its answer, and a refused one goes through again", async () => {
   const { answers, sends, ask } = host();
   const removed: HostAnswer = { ok: true, result: { removed: true, text: "one" } };

@@ -137,6 +137,16 @@ export class Watch {
       if (was.key !== null && is.key !== null && was.key !== is.key && this.#isOmps(was.key, id))
         this.#says(`the row of "${id}" had the key ${was.key} and has ${is.key}`);
     }
+    for (const { name: id, mayGo } of this.page.place.cuts)
+      if (
+        id !== null &&
+        !mayGo &&
+        !shown.has(id) &&
+        Date.now() - (this.#gone.get(id) ?? Infinity) >= FRAME_MS
+      ) {
+        this.#gone.delete(id);
+        this.#says(`the reply ${id}, cut off as omp ended, went from the chat`);
+      }
     for (const id of shown.keys()) {
       const gone = this.#gone.get(id);
       this.#gone.delete(id);
@@ -193,6 +203,10 @@ const entryOf = (entry: unknown, thinks = false): unknown => {
   if (type === "thinking_level_change") return `${type} ${String(rest.configured)}`;
   return type;
 };
+
+/** Whether a chat's line is the reply of that time. */
+export const isReplyOf = (line: unknown, { time }: { readonly time: number }): boolean =>
+  String(line).startsWith("assistant") && String(line).endsWith(` at ${time}`);
 
 /** The lines of a chat. What was picked before the first message is no line of it: the chat begins with that. */
 export const linesOf = (entries: readonly unknown[]): unknown[] => {

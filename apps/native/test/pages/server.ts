@@ -2,6 +2,7 @@
  * The app's own server parts that a course runs on. They are typed for Bun and these tests for a page, whose timers
  * differ, so they are loaded by their path, and their types said here as far as a course uses them.
  */
+import { open } from "node:fs/promises";
 import type { ServerFrame, StreamKey } from "@omp-app/contracts";
 
 type Json = Record<string, unknown>;
@@ -51,6 +52,12 @@ interface PacedLink {
   release(stream: StreamKey): unknown;
 }
 
+/** `ports/A0`: what a server keeps of its chats' messages for the next one. */
+interface Keeps {
+  written(): Promise<void>;
+}
+type Keeper = { readonly prototype: Keeps };
+
 const SOURCES = "../../../../packages/server/src";
 const load = async <Parts>(path: string): Promise<Parts> =>
   (await import(`${SOURCES}/${path}`)) as Parts;
@@ -79,6 +86,15 @@ export const { chatAnswersInOrder } = await load<{
 export const { readEntryWindow } = await load<{
   readEntryWindow(file: string, asked: Json): Promise<object>;
 }>("modules/A1/sessions/window");
+export const { saidSince, statusAtEnd } = await load<{
+  saidSince(file: string, at: number): Promise<string[]>;
+  statusAtEnd(file: string): Promise<string>;
+}>("modules/A1/sessions/summary");
+const { WaitingMessages } = await load<{ WaitingMessages: Keeper }>("ports/A0/waiting-messages");
+const { TakenSends } = await load<{ TakenSends: Keeper }>("ports/A0/taken-sends");
+const { writesDone } = await load<{ writesDone(withinMs: number): Promise<void> }>(
+  "modules/A1/fs/atomic-file",
+);
 export const { PacedLink } = await load<{
   PacedLink: new (options: {
     write(frame: ServerFrame): number;
@@ -89,3 +105,89 @@ export const { LinkBeat, LINK_BEAT_LOOK_MS } = await load<{
   LinkBeat: new () => { due(now: number, last: number): ServerFrame | null };
   LINK_BEAT_LOOK_MS: number;
 }>("link-beat");
+
+type Does = (this: object, ...args: unknown[]) => unknown;
+
+/** What the servers of a course read and write of their own files: a course goes on once that is through. */
+export class Disk {
+  /** A server that just began still reads what the one before it kept. */
+  isBeginning = false;
+  /** Sends that wait for what that one had taken. */
+  #sends = 0;
+  readonly #keepers = new Set<Keeps>();
+  #restore: (() => void)[] = [];
+
+  /** `any`: a file to try the disk on. */
+  async begins(any: string): Promise<void> {
+    const file = await open(any, "w");
+    // It is not waited for: a course writes dozens of files.
+    this.#instead(Object.getPrototypeOf(file), "sync", () => async () => undefined);
+    await file.close();
+    const { prototype: waiting } = WaitingMessages;
+    this.#instead(waiting, "keep", (does) => this.#heard(does));
+    this.#instead(waiting, "starts", (does) => this.#heard(does));
+    this.#instead(TakenSends.prototype, "once", (does) => this.#heard(this.#once(does)));
+    const left = Object.getOwnPropertyDescriptor(waiting, "left") as PropertyDescriptor;
+    const disk = this;
+    Object.defineProperty(waiting, "left", {
+      ...left,
+      get(this: object) {
+        // Looked at as soon as it is read.
+        disk.isBeginning = false;
+        return left.get?.call(this);
+      },
+    });
+    this.#restore.push(() => Object.defineProperty(waiting, "left", left));
+  }
+
+  #instead(of: object, name: string, by: (does: Does) => Does): void {
+    const methods = of as Record<string, Does>;
+    const does = methods[name] as Does;
+    methods[name] = by(does);
+    this.#restore.push(() => {
+      methods[name] = does;
+    });
+  }
+
+  #heard(does: Does): Does {
+    const keepers = this.#keepers;
+    return function (...args) {
+      keepers.add(this as Keeps);
+      return does.apply(this, args);
+    };
+  }
+
+  /** A send may wait for what the server before had taken. */
+  #once(does: Does): Does {
+    const disk = this;
+    return function (id, send, repeated, ...more) {
+      disk.#sends += 1;
+      let waits = true;
+      const goes = (then: unknown) => () => {
+        if (waits) disk.#sends -= 1;
+        waits = false;
+        return (then as () => unknown)();
+      };
+      return does.apply(this, [id, goes(send), goes(repeated), ...more]);
+    };
+  }
+
+  ends(): void {
+    for (const restore of this.#restore.splice(0)) restore();
+  }
+
+  clears(): void {
+    this.isBeginning = false;
+    this.#sends = 0;
+    this.#keepers.clear();
+  }
+
+  get isRead(): boolean {
+    return !this.isBeginning && this.#sends === 0;
+  }
+
+  async rests(): Promise<void> {
+    for (const keeper of this.#keepers) await keeper.written();
+    await writesDone(1_000);
+  }
+}

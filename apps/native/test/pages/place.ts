@@ -14,7 +14,7 @@ import {
   WelcomeFrame,
 } from "@omp-app/contracts";
 import { type Clock, whose } from "./clock";
-import { ChatFile, type Json, Omp } from "./omp";
+import { ChatFile, type Json, Omp, textOf } from "./omp";
 import {
   type A0Runtime,
   chatAnswersInOrder,
@@ -27,6 +27,8 @@ import {
   OmpProcessRegistry,
   PacedLink,
   readEntryWindow,
+  saidSince,
+  statusAtEnd,
 } from "./server";
 
 export const HOST_CAN: readonly CapabilityKey[] = [
@@ -85,6 +87,7 @@ class Pipe {
   }
 
   #arrives(): void {
+    if (this.#late === "") return;
     const bytes = this.#text.encode(this.#late);
     this.#late = "";
     if (this.server.alive) for (const listener of [...this.#chunks]) listener(bytes);
@@ -121,6 +124,7 @@ class Pipe {
   }
 
   ended(status: "stopped" | "exited"): void {
+    this.#arrives();
     this.status = status;
     this.#tell(status);
     for (const listener of [...this.#closes]) listener();
@@ -195,6 +199,14 @@ export class Server {
         omp: null,
       },
       health: { status: "ok" },
+      waitingMessagesDir: `${place.data}/waiting-messages`,
+      takenSendsFile: `${place.data}/taken-sends.json`,
+      // A program that outlives its server may have finished the reply.
+      cutOffBy: (file: string) =>
+        place.reads(async () =>
+          (await statusAtEnd(file)) === "complete" ? null : "the app had ended with it",
+        ),
+      saidSince: (file: string, at: number) => place.reads(() => saidSince(file, at)),
     };
     this.runtime = createA0Runtime(context);
     const files: Handlers = {
@@ -247,6 +259,7 @@ export class Server {
         restartWhenSettled: false,
       });
     }
+    place.clock.disk.isBeginning = true;
     void this.runtime.goOnWithWaiting();
   }
 
@@ -259,10 +272,26 @@ export class Server {
   }
 }
 
+let places = 0;
+
+/** A reply omp was writing as it ended: no file has it. */
+interface Cut {
+  /** What its words begin with; null when it had said nothing but its thoughts. */
+  readonly name: string | null;
+  readonly time: number;
+  /** The entry it stands under. */
+  readonly after: string | null;
+  readonly at: number;
+  /** The chat went back to an earlier message since, maybe to before it. */
+  mayGo: boolean;
+}
+
 /** The machine: one chat's file, its omp, and the server of the moment. */
 export class Place {
   readonly threadId = "chat-1";
   readonly file: ChatFile;
+  /** Where its servers keep their own files. */
+  readonly data: string;
   readonly names = { next: 0 };
   omp: Omp | null = null;
   server: Server | null = null;
@@ -282,6 +311,8 @@ export class Place {
     /** How many of the chat's events the server keeps: with a few it is as one that has been at work for hours. */
     readonly eventsKept: number,
   ) {
+    places += 1;
+    this.data = `${folder}/data-${places}`;
     this.file = new ChatFile(`${folder}/${name}.jsonl`, this.threadId, folder);
   }
 
@@ -299,11 +330,31 @@ export class Place {
   /** How often omp ended by itself. */
   ended = 0;
 
+  readonly cuts: Cut[] = [];
+
+  #endedAt = 0;
+
+  /** It ended in a turn, and the next was given a message, not the app's word of it: no file says that a turn ended. */
+  get isUnsaid(): boolean {
+    return (
+      this.#endedAt > 0 &&
+      !this.file.entries.some(
+        ({ message }) =>
+          Number(message?.timestamp) > this.#endedAt &&
+          textOf(message?.content ?? "").startsWith('<app-notice source="restart"'),
+      )
+    );
+  }
+
   /** omp ends by itself. */
   crashes(): void {
     const { omp } = this;
     if (omp?.alive !== true) return;
     this.ended += 1;
+    if (omp.running) this.#endedAt = Date.now();
+    const { writing } = omp;
+    if (writing !== null)
+      this.cuts.push({ ...writing, after: omp.leaf, at: Date.now(), mayGo: false });
     omp.dies();
     const pipe = this.server?.pipe;
     if (pipe?.omp === omp) pipe.ended("exited");

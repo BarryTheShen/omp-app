@@ -21,7 +21,8 @@ const folder = mkdtempSync(join(tmpdir(), "pages-at-random-"));
 let unheard: ((failure: unknown) => void) | null = null;
 const hears = (failure: unknown): void => unheard?.(failure);
 
-beforeAll(() => {
+beforeAll(async () => {
+  await clock.disk.begins(join(folder, "any"));
   process.on("unhandledRejection", hears);
   beginPages();
   clock.begin();
@@ -29,6 +30,7 @@ beforeAll(() => {
 afterAll(() => {
   process.off("unhandledRejection", hears);
   clock.end();
+  clock.disk.ends();
   endPages();
   rmSync(folder, { recursive: true, force: true });
 });

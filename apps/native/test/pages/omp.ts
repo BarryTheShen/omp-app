@@ -43,6 +43,14 @@ const USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
+/** What it takes once, however often it is asked. */
+const ONCE = new Set([
+  "prompt",
+  "steer",
+  "follow_up",
+  "abort_and_restore_queue",
+  "remove_queued_message",
+]);
 /** How long omp gets a turn ready before it says that it begins. */
 const PREPARES_MS = 200;
 /** How long after saying a message it has written it into the chat's file. */
@@ -161,6 +169,8 @@ export class Omp {
   /** The words of a turn that begins by itself. */
   #byItself: string | null = null;
   readonly #sent = new Map<string, Json>();
+  /** The requests that wait for a message's answer, by the id it was sent with. */
+  readonly #asking = new Map<string, string[]>();
 
   constructor(
     readonly file: ChatFile,
@@ -175,6 +185,10 @@ export class Omp {
     this.model = typeof model === "string" ? (model.split("/")[1] ?? MODELS[1]) : MODELS[1];
     const level = branch.findLast(({ type }) => type === "thinking_level_change");
     this.configured = String(level?.configured ?? level?.thinkingLevel ?? "medium");
+    this.todos = branch.reduce<Json[]>((todos, { message }) => {
+      const { phases } = (message as { details?: { phases?: Json[] } } | undefined)?.details ?? {};
+      return phases ?? todos;
+    }, []);
     this.#events = new SessionEventStream((event) => this.#say(event as Json));
   }
 
@@ -184,6 +198,14 @@ export class Omp {
 
   get running(): boolean {
     return this.phase !== "rests" && !(this.phase === "summary" && this.#before === "rests");
+  }
+
+  /** The reply being written, once it has words: its name (`r12`), if it said more than its thoughts, and its time. */
+  get writing(): { readonly name: string | null; readonly time: number } | null {
+    const content = (this.#reply?.content ?? []) as Json[];
+    if (content.every(({ text, thinking }) => (text ?? thinking ?? "") === "")) return null;
+    const words = content.map(({ text }) => String(text ?? "")).find((text) => text !== "");
+    return { name: words?.split(".")[0] ?? null, time: Number(this.#reply?.timestamp) };
   }
 
   /** The words the chat holds, sent or waiting: what a page may show of the person's. */
@@ -818,10 +840,21 @@ export class Omp {
       this.#answer(id, known);
       return;
     }
+    // Nor is one that is still on its way taken twice (`chat-host/send-once.ts`).
+    const asking = sendId === null ? undefined : this.#asking.get(sendId);
+    if (asking !== undefined) {
+      asking.push(id);
+      return;
+    }
+    const ids = [id];
+    if (sendId !== null && ONCE.has(String(said.method))) this.#asking.set(sendId, ids);
     /** What asked again gets the first one's answer. */
     const once = (result: Json): void => {
-      if (sendId !== null) this.#sent.set(sendId, result);
-      this.#answer(id, result);
+      if (sendId !== null) {
+        this.#sent.set(sendId, result);
+        this.#asking.delete(sendId);
+      }
+      for (const each of ids) this.#answer(each, result);
     };
     switch (said.method) {
       case "prompt":
@@ -1042,6 +1075,7 @@ export class Omp {
       return;
     }
     if (behavior === undefined && (this.pausedAt === null || this.running)) {
+      this.#asking.delete(String(params.sendId));
       this.#refuse(id, "Agent is already processing.", "agent_busy");
       return;
     }

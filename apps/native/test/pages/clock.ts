@@ -4,6 +4,7 @@
  */
 import { setSystemTime } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { Disk } from "./server";
 
 /** Whose code runs: a page's timers, its messages and what it keeps are its own, though all pages run in one process. */
 export const whose = new AsyncLocalStorage<string>();
@@ -34,6 +35,8 @@ export class Clock {
   now = START;
   /** What still reads from the disk: the course waits for it. */
   reading = 0;
+  /** The servers' own files: waited for as well. */
+  readonly disk = new Disk();
   /** Called whenever the pages may have been drawn. */
   onBreath: () => void = () => undefined;
   #last = 0;
@@ -85,6 +88,7 @@ export class Clock {
 
   /** Whatever still waits for its time will not come. */
   clears(): void {
+    this.disk.clears();
     this.onBreath = () => undefined;
     this.#timers.clear();
   }
@@ -93,8 +97,9 @@ export class Clock {
   async rests(): Promise<void> {
     for (let still = 0; still < 2; ) {
       await breath();
+      await this.disk.rests();
       this.onBreath();
-      still = this.reading > 0 ? 0 : still + 1;
+      still = this.reading > 0 || !this.disk.isRead ? 0 : still + 1;
     }
   }
 
