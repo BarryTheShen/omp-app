@@ -314,6 +314,11 @@ otherTest(
   "its to-do list, a background job and a helper are in the panels, stopped, written to and woken from there",
   async ({ realApp, newChatOf }) => {
     realApp.allowProblem(/ERR_CONNECTION|WebSocket/);
+    const kinds = join(realApp.folder, ".omp/agents");
+    mkdirSync(kinds, { recursive: true });
+    const looker =
+      "---\nname: looker\ndescription: Looks at things\ntools: [bash]\n---\nLook well.\n";
+    writeFileSync(join(kinds, "looker.md"), looker);
     const page = await signedIn(realApp);
     await show(page, realApp, await newChatOf("pi"));
     const tasks = [{ subject: "Dig the hole" }, { subject: "Plant the tree" }];
@@ -359,10 +364,10 @@ otherTest(
     // Its end is a line of the chat, as any background job's.
     await said(page, /Background job cancelled\s*\[bash\]\s*Long job[\s\S]*pong\s*$/);
 
-    const helper = (text: string) => call("task", { tasks: [{ task: text }] });
+    const helper = (task: string, of: object = {}) => call("task", { tasks: [{ task, ...of }] });
     const helpers = chatList(page).getByRole("list", { name: /^Helpers of/ });
     const log = page.getByRole("region", { name: /'s log$/ });
-    await send(page, helper("slow_tool 9 and look"));
+    await send(page, helper("slow_tool 9 and look", { agent: "looker" }));
     // The chat's turn is over while its helper works.
     await said(page, "tool said: Started SlowTool9And.");
     await chatList(page)
@@ -379,7 +384,9 @@ otherTest(
     const found = transcript(page).getByText(/Background job completed\s*\[task\]\s*SlowTool9And/);
     await expect(found).toHaveCount(1, { timeout: MINUTE });
     await said(page, /SlowTool9And[^[]*pong\s*$/);
-    expect((await openCards(page)).at(-1)).toMatch(/^task .*SlowTool9And ↗ started slow_tool 9/);
+    expect((await openCards(page)).at(-1)).toMatch(
+      /^task looker .*SlowTool9And ↗ started slow_tool 9/,
+    );
     // It is done, and goes on with a message.
     await helpers.getByRole("button", { name: /^slow_tool 9/ }).click({ timeout: MINUTE });
     await box.fill("and once more");
@@ -387,6 +394,8 @@ otherTest(
     await expect(log).toContainText(/and once more[\s\S]*pong/, { timeout: MINUTE });
     await page.goBack();
     await expect(found).toHaveCount(2, { timeout: MINUTE });
+    await panel(page, "Subagents").click();
+    await expect(beside(page)).toContainText(/slow_tool 9 and look\s*looker\s*·\s*Finished/);
 
     await send(page, helper("slow_tool 40 and look"));
     await helpers.getByRole("button", { name: /^slow_tool 40/ }).click({ timeout: MINUTE });

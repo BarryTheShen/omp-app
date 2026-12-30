@@ -131,6 +131,36 @@ export class McpServers {
   }
 }
 
+/** What a chat's agent has of the servers, and a helper of its. */
+export type TheirTools = Pick<McpServers, "heard" | "listing" | "call">;
+
+/** Of these servers the ones by these names alone: of any other nothing is said, and none of its tools is called. */
+export function onlyServers(servers: McpServers, names: readonly string[]): TheirTools {
+  const listing = (): McpListing | undefined => {
+    const all = servers.listing;
+    return (
+      all && {
+        ...all,
+        servers: all.servers.filter(({ name }) => names.includes(name)),
+        tools: all.tools.filter(({ server }) => names.includes(server)),
+      }
+    );
+  };
+  return {
+    get listing() {
+      return listing();
+    },
+    heard: async (signal) => {
+      if (names.length > 0) await servers.heard(signal);
+    },
+    call: async (call, signal) => {
+      if (listing()?.servers.some(({ prefix }) => call.tool.startsWith(prefix)) !== true)
+        throw new Error("The tools of this server are not for you.");
+      return servers.call(call, signal);
+    },
+  };
+}
+
 const ended = (name: string, status: McpSignInAnswer["status"]) => ({
   name,
   status: status ?? null,

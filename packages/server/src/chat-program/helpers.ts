@@ -26,6 +26,16 @@ interface HeldProgress {
   timer: unknown;
 }
 
+/** At the head of a helper's transcript: its kind, by the name the app shows. A chat's file has no such entry. */
+export interface HelperHead {
+  readonly type: "session_init";
+  readonly agent: string;
+}
+export const isHelperHead = (entry: { readonly type: string }): entry is HelperHead =>
+  entry.type === "session_init";
+export const kindIn = (transcript: readonly { readonly type: string }[]): string | undefined =>
+  transcript.find(isHelperHead)?.agent;
+
 /** What a helper came to. */
 export type HelperEnd = "completed" | "failed" | "aborted";
 

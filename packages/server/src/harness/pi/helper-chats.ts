@@ -9,10 +9,13 @@ import { readdir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { ChatFile } from "../../chat-program/chat-file";
 import type { ChatMethods } from "../../chat-program/frame";
-import { type HelperEnd, HelperRoster } from "../../chat-program/helpers";
+import { type HelperKind, isAmong } from "../../chat-program/helper-kinds";
+import { type HelperEnd, HelperRoster, kindIn } from "../../chat-program/helpers";
+import type { Instructions } from "../../chat-program/instructions";
 import { HELPER_DONE } from "../../modules/A1/sessions/parser";
 import { readSubagentPage } from "../../modules/A1/sessions/subagent-read";
-import { type Asks, Helper, type HelperOptions } from "./helper";
+import { type Asks, HELPER, Helper, type HelperOptions } from "./helper";
+import { levelOf } from "./kinds";
 
 /** How many work at once; the others wait. */
 const AT_ONCE = 6;
@@ -33,6 +36,8 @@ const STOPPED = "The user stopped it. helper_tell wakes it, with all it knew.";
 export interface Task {
   readonly task: string;
   readonly name?: string;
+  /** Its kind, by name. */
+  readonly agent?: string;
   readonly model?: string;
   readonly cwd?: string;
 }
@@ -50,8 +55,18 @@ interface Ended {
 
 /** What the chat gives its helpers. */
 export interface ForHelpers extends Pick<HelperOptions, "chat" | "open" | "ready"> {
-  /** With what one asks: the model by this name, or the chat's own. Fails, in words, where that one cannot be asked. */
-  readonly asks: (model?: string) => Promise<Asks>;
+  /** With what one asks: the chat's own model. Fails, in words, where that one cannot be asked. */
+  readonly own: () => Promise<Asks>;
+  /**
+   * With what one asks that has the first of these models that there is, each maybe with a thinking level at its end;
+   * `level`: for one without. undefined: there is none of them.
+   */
+  readonly asks: (
+    models: readonly string[],
+    level?: Asks["thinkingLevel"],
+  ) => Promise<Asks | undefined>;
+  /** The names of all models that can be asked. */
+  readonly models: () => Promise<readonly string[]>;
   /** One ended, and the chat is to be told (`take`). */
   readonly ended: () => void;
 }
@@ -87,26 +102,68 @@ export class HelperChats {
   async start(call: string, tasks: readonly Task[], context = "") {
     const chat = this.#of.chat.file();
     const ready = await Promise.all(
-      tasks.map(async ({ task, name, model, cwd }) => ({
-        task,
-        name,
-        asks: await this.#of.asks(model),
-        folder: await folderAt(chat.folder, cwd),
-      })),
+      tasks.map(async ({ task, name, agent = HELPER, model, cwd }) => {
+        const kind = this.#kind(agent);
+        return {
+          task,
+          name,
+          kind,
+          ...(await this.#asksFor(kind, model)),
+          folder: await folderAt(chat.folder, cwd),
+        };
+      }),
     );
     const names = await this.#names();
     const taken = new Set([...names, ...this.#helpers.keys()].map((name) => name.toLowerCase()));
-    const started = ready.map(({ task, name = "", asks, folder }) => {
+    const started = ready.map(({ task, name = "", kind, asks, without, folder }) => {
       const title = firstLine(task);
       const id = unused(nameFrom(name) || nameFrom(title) || "Helper", taken);
       const file = chat.helper(id, folder);
       file.rename(title, "auto");
       // The task first: by its first line the user knows it.
       const text = [task.trim(), context.trim()].filter(Boolean).join("\n\n");
-      return this.#work(text, { id, file, asks, call });
+      const { opened } = this.#work(text, { id, file, asks, kind, call });
+      const { name: agent, source: agentSource } = kind ?? { name: HELPER, source: "bundled" };
+      return { id, title, agent, agentSource, without, opened };
     });
     await Promise.all(started.map(({ opened }) => opened));
-    return started.map(({ id, file: { title } }) => ({ id, title }));
+    return started;
+  }
+
+  /** The kind by this name; undefined for a helper of none. Fails, in words, where there is no such kind. */
+  #kind(name: string): HelperKind | undefined {
+    const { kinds } = this.#of.chat;
+    // One the person calls as the app calls a helper of none: it is what every such helper is then.
+    const kind = kinds.find((each) => each.name === name);
+    if (kind !== undefined || name === HELPER) return kind;
+    const there = kinds.map((each) => each.name).join(", ");
+    throw new Error(
+      `There is no kind of helpers "${name}". ${there === "" ? "There is none." : `There are: ${there}.`}`,
+    );
+  }
+
+  /**
+   * With what a helper asks: the model the chat names, else the first of its kind's that there is, else the chat's own.
+   * `without`: its kind's, where it goes without any of them.
+   */
+  async #asksFor(
+    kind: HelperKind | undefined,
+    named?: string,
+  ): Promise<{ readonly asks: Asks; readonly without?: readonly string[] }> {
+    const { own, asks, models } = this.#of;
+    const wanted = named === undefined ? (kind?.models ?? []) : [named];
+    const level = levelOf(kind?.thinkingLevel);
+    const found = await asks(wanted, level);
+    if (found !== undefined) return { asks: found };
+    if (named !== undefined) {
+      const there = (await models()).join(", ");
+      throw new Error(`There is no model "${named}". There are: ${there}.`);
+    }
+    const its = await own();
+    return {
+      asks: level === undefined ? its : { ...its, thinkingLevel: level },
+      ...(wanted.length === 0 ? {} : { without: wanted }),
+    };
   }
 
   /** Says something to one. True: it works, and reads it at its next step; false: it had ended, and goes on with it. */
@@ -117,14 +174,17 @@ export class HelperChats {
       for (const ended of this.#ended) if (ended.id === id) markTold(ended);
       const file = this.#of.chat.file().helper(id);
       const { model, thinkingLevel } = file.setTo;
+      const kind = this.#kind(kindIn(file.entries) ?? HELPER);
       // Its own model may be gone since, or signed out.
-      const now = await this.#of.asks(model).catch(() => this.#of.asks());
+      const now =
+        (await this.#of.asks(model === undefined ? [] : [model])) ??
+        (await this.#asksFor(kind)).asks;
       const level = thinkingLevel === null ? "off" : thinkingLevel;
       const asks: Asks =
         level === undefined ? now : { ...now, thinkingLevel: level as Asks["thinkingLevel"] };
       // Nobody else has woken it meanwhile.
       if (!this.#helpers.has(id)) {
-        await this.#work(message, { id, file, asks }).opened;
+        await this.#work(message, { id, file, asks, kind }).opened;
         return false;
       }
     }
@@ -238,11 +298,12 @@ export class HelperChats {
   } satisfies ChatMethods;
 
   /** Has one work, now or once it has a place, and hears how it ends. */
-  #work(text: string, one: Pick<HelperOptions, "id" | "file" | "asks" | "call">): Helper {
+  #work(text: string, one: Pick<HelperOptions, "id" | "file" | "asks" | "kind" | "call">): Helper {
     const { chat, open, ready } = this.#of;
     this.#started += 1;
     const helper = new Helper({
       ...one,
+      instructions: toldTo(one.kind, chat.instructions),
       index: this.#started,
       roster: this.#roster,
       chat,
@@ -288,6 +349,11 @@ export class HelperChats {
     const names = await readdir(this.#of.chat.file().helpers).catch(() => []);
     return names.filter((name) => name.endsWith(".jsonl")).map((name) => basename(name, ".jsonl"));
   }
+}
+
+/** What a helper of the kind is told: of the skills those its kind names. */
+function toldTo(kind: HelperKind | undefined, { files, skills }: Instructions): Instructions {
+  return { files, skills: skills.filter(({ name }) => isAmong(name, kind?.skills)) };
 }
 
 function markTold(ended: Ended): void {

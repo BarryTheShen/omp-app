@@ -17,6 +17,7 @@ import { withCommands } from "./commands";
 import { forModel } from "./for-model";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { sumUpForAnother } from "./go-on";
+import { type HelperKind, readKinds } from "./helper-kinds";
 import { type Instructions, readInstructions } from "./instructions";
 import { type LeftNotice, leavingNotices } from "./left-notices";
 import { openLink } from "./link";
@@ -72,6 +73,8 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "sett
   readonly notes: string;
   /** What the person wrote for their chats, as it was when this program started. */
   readonly instructions: Instructions;
+  /** The kinds of helpers they wrote, for a harness whose chats have helpers. */
+  readonly kinds: readonly HelperKind[];
   /**
    * The person's saved secrets. The chat's events and its file have none of their values already; the harness takes them out
    * of each request to its model and of what its own methods answer, asks before each tool whether it may run (`refusal`),
@@ -192,6 +195,7 @@ export async function runProgram(
       ],
       notes: notes.join("\n\n"),
       instructions,
+      kinds: readKinds(folders),
       secrets,
       mcpServers,
       browser,
