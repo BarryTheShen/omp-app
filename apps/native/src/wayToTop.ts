@@ -46,8 +46,12 @@ export class WayToTop {
     this.#ended = ended;
   }
 
+  told: ((marks: Record<string, number>, words: string) => void) | undefined;
+  #began = 0;
+
   /** The list is to go to `goal`, which is its top or what is to be read first there. */
   begins(goal: number): void {
+    this.#began = performance.now();
     this.stops();
     const list = this.#list();
     const at = list?.getAbsoluteLastScrollOffset() ?? goal;
@@ -61,7 +65,9 @@ export class WayToTop {
     const drawn = list.getDrawnStretch();
     const drawnFrom = drawn === undefined ? at : list.getFirstItemOffset() + drawn.from;
     this.#scroll(Math.max(goal, Math.min(at, drawnFrom)), true);
-    if (!list.drawTop(from)) this.laidOut();
+    const draws = list.drawTop(from);
+    this.told?.({ at, goal, from: from ?? -1, drawn_from: drawnFrom }, `begins-${draws}`);
+    if (!draws) this.laidOut();
   }
 
   /** The list laid its rows out. */
@@ -71,7 +77,11 @@ export class WayToTop {
     this.#last = null;
     if (from !== undefined) this.#scroll(from, false);
     this.#scroll(goal, true);
-    this.#over = setTimeout(this.#ended, GLIDES_MS);
+    this.told?.({ ms: performance.now() - this.#began }, "laid");
+    this.#over = setTimeout(() => {
+      this.told?.({ ms: performance.now() - this.#began }, "untold");
+      this.#ended();
+    }, GLIDES_MS);
   }
 
   /** It is over, or something else takes the list. */

@@ -1374,6 +1374,8 @@ export const ChatScreen = memo(function ChatScreen({
     [swing, cameToTop],
   );
   useEffect(() => () => wayToTop.stops(), [wayToTop]);
+  wayToTop.told = (marks, words) =>
+    client.noteTrace({ marks: Object.fromEntries(Object.entries(marks).map(([name, value]) => [name, Math.max(0, Math.round(value))])), gaps: [], supported: ["to-top", "chat", words] });
   /** The reader takes the list: no place the app had in mind for it holds any more. */
   const taken = () => {
     wantedPlace.current = null;
@@ -1428,6 +1430,7 @@ export const ChatScreen = memo(function ChatScreen({
     if (hand.letGo(nativeEvent.velocity?.y)) settledAt(nativeEvent);
   });
   const momentumEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (hand.toTop) wayToTop.told?.({ y: nativeEvent.contentOffset.y }, "momentum");
     if (hand.momentumEnded(nativeEvent.contentOffset.y)) settledAt(nativeEvent);
   });
   // While older messages are left, a screen of room above the first one read: a finger dragging at the very top kept

@@ -253,6 +253,8 @@ export function ThreadScreen({
     [swing, hand],
   );
   useEffect(() => () => wayToTop.stops(), [wayToTop]);
+  wayToTop.told = (marks, words) =>
+    client.noteTrace({ marks: Object.fromEntries(Object.entries(marks).map(([name, value]) => [name, Math.max(0, Math.round(value))])), gaps: [], supported: ["to-top", "thread", words] });
   const clockTapped = useCallback(() => {
     stays.current = false;
     hand.tapsClock(0);
