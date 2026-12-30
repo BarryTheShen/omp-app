@@ -18,17 +18,25 @@ import { useThreads } from "./inView";
 import { useToDoAsked } from "./toDoAsked";
 
 /**
- * How many wait in `chat()`, of each type; null for a new chat and until the types are read, so that no number shrinks as
- * they come. Drawn again only with another number: the threads change with each thing any agent writes.
+ * How many wait in `chat()`, or in every chat, of each type; null for a new chat and until the types are read, so that no
+ * number shrinks as they come. Drawn again only with another number: the threads change with each thing any agent writes.
  */
-export function useChatAsks(client: AppClient, chat: () => ThreadId | null): QuestionCounts | null {
+export function useChatAsks(
+  client: AppClient,
+  chat: (() => ThreadId | null) | "every",
+): QuestionCounts | null {
   const types = useQuestionTypes(client);
   const reading = types === null && sortsQuestions(client);
   const last = useRef<QuestionCounts | null>(null);
   return useThreads(client, (threads) => {
-    const here = chat();
+    const here = chat === "every" ? null : chat();
     // A server from before the round cannot say which they are.
-    if (here === null || reading || !client.hasCapability("host.threads-waiting")) return null;
+    if (
+      (here === null && chat !== "every") ||
+      reading ||
+      !client.hasCapability("host.threads-waiting")
+    )
+      return null;
     last.current = sameCounts(last.current, asksIn(here, threads, types));
     return last.current;
   });
