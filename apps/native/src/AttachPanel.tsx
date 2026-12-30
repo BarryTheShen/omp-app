@@ -75,7 +75,8 @@ export function AttachPanel({
   onSettings?: () => void;
 }) {
   const [access, setAccess] = useState<Access>("asking");
-  const [assets, setAssets] = useState<MediaLibrary.Asset[]>([]);
+  /** The photos read so far; null until the first of them are there. */
+  const [assets, setAssets] = useState<readonly MediaLibrary.Asset[] | null>(null);
   /** The photos chosen from the row, in order: their asset and their key in the box. */
   const [chosen, setChosen] = useState<readonly { readonly id: string; readonly key: string }[]>(
     [],
@@ -98,8 +99,9 @@ export function AttachPanel({
       });
       after.current = page.endCursor;
       more.current = page.hasNextPage;
-      setAssets((current) => (fresh ? page.assets : [...current, ...page.assets]));
+      setAssets((current) => (fresh ? page.assets : [...(current ?? []), ...page.assets]));
     } catch (error) {
+      setAssets((current) => current ?? []);
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {
       loading.current = false;
@@ -162,9 +164,11 @@ export function AttachPanel({
 
   const tiles: Tile[] = [
     { kind: "camera" },
-    ...(access === "asking" ? [{ kind: "waiting" as const }] : []),
-    ...(access === "refused" ? [{ kind: "allow" as const }] : []),
-    ...assets.map((asset) => ({ kind: "photo" as const, asset })),
+    ...(access === "refused"
+      ? [{ kind: "allow" as const }]
+      : (assets?.map((asset) => ({ kind: "photo" as const, asset })) ?? [
+          { kind: "waiting" as const },
+        ])),
     ...(access === "limited" ? [{ kind: "more" as const }] : []),
   ];
 
