@@ -151,6 +151,16 @@ const agentPage = loadable("agent", () =>
 );
 const AgentPage = agentPage.Component;
 
+/**
+ * What nearly every formula is set in, 60 kB: a browser fetches a font once something is written in it, and the first
+ * bracket or integral of each page was missing until its font was there.
+ */
+const FORMULA_FONTS = [
+  "1em KaTeX_Main",
+  "italic 1em KaTeX_Math",
+  ...[1, 2, 3, 4].map((size) => `1em KaTeX_Size${size}`),
+];
+
 /** How long the page may wait for an idle moment once the link is quiet. */
 const PRELOAD_IDLE_MS = 2_000;
 
@@ -158,7 +168,7 @@ const PRELOAD_IDLE_MS = 2_000;
  * Loads Settings, omp's settings (about 260 kB) and the dashboard in the background once the app has settled, so that
  * their first open draws at once instead of fetching them first (about 400 ms on a fast network, more over a slower
  * one, and again after every release, which renames the files) and then waiting out React's hold on content that was
- * loading (`loadable`). They wait for the link to go quiet (`whenLinkQuiet`): on a slow one the 140 kB they download
+ * loading (`loadable`); with them the fonts of formulas. They wait for the link to go quiet (`whenLinkQuiet`): on a slow one the 140 kB they download
  * went beside the chat's open. Returns what cancels it.
  */
 function preloadPages(client: AppClient): () => void {
@@ -170,6 +180,7 @@ function preloadPages(client: AppClient): () => void {
     void agentPage.preload().catch(() => undefined);
     void agentPlace.preload().catch(() => undefined);
     void questionRound.preload().catch(() => undefined);
+    for (const font of FORMULA_FONTS) void document.fonts.load(font).catch(() => undefined);
   };
   let idle: number | undefined;
   const stop = whenLinkQuiet(client, () => {
