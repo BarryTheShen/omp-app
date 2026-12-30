@@ -77,9 +77,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
       });
       for (const name of ["Seeded chat 1", "Seeded chat 2", "Seeded chat 1"]) {
         await chats(page).getByRole("button", { name }).click();
-        await expect(transcript(page)).toContainText(name.replace("Seeded chat", "seeded"), {
-          ignoreCase: true,
-        });
+        await expect(transcript(page)).toContainText(name);
         await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
       }
       await expect(page.getByRole("button", { name: /^Model: Fake/ })).toBeVisible();
