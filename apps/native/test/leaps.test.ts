@@ -19,6 +19,11 @@ test("a list that goes along with them is none, however quick the finger", () =>
   expect(told([6_000, 5_000], [5_600, 5_000], [5_500, 5_300], [5_060, 5_300])).toEqual([]);
 });
 
+test("a flick that begins just as rows above are measured is none, with the list gone along", () => {
+  // From 20 points an event to 150: 242 are the rows'.
+  expect(told([6_000, 5_000], [5_980, 5_000], [6_072, 5_242], [5_922, 5_242])).toEqual([]);
+});
+
 test("a finger that turns round or stops is none", () => {
   expect(told([6_000, 5_000], [5_700, 5_000], [5_990, 5_000], [5_990, 5_000])).toEqual([]);
 });
