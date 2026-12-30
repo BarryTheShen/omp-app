@@ -297,6 +297,7 @@ describe("sending a chat's messages", () => {
         await settle();
         await settle();
         expect(after.shown().at(-1)).toBe("hello");
+        after.store.setPhase("live");
         after.last().answer();
         await after.sender.whenSent();
         if (readLater) readFile();
