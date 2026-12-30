@@ -5589,21 +5589,21 @@ const IPHONE_FILES_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2027-01-02-feature-requests",
-    when: "2026-12-30T20:45:00Z",
+    when: "2026-12-30T22:45:00Z",
     summary:
       "Ask any chat for something the app cannot do yet: it asks the agent that builds the app, in a thread, and goes on with what you wanted once it is there. Nothing is built before your yes: the plan comes as a question, and the thread says under its title how it stands. Takes feature requests, in an agent's menu, says which one gets them.",
     tours: [REQUESTS_TOUR],
   },
   {
     id: "2027-01-02-iphone-files",
-    when: "2026-12-30T20:25:00Z",
+    when: "2026-12-30T22:25:00Z",
     summary:
       "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too, and photos as an iPhone takes them (HEIC) show.",
     tours: [IPHONE_FILES_TOUR],
   },
   {
     id: "2027-01-02-helpers-in-the-list",
-    when: "2026-12-30T20:20:00Z",
+    when: "2026-12-30T22:20:00Z",
     summary:
       "A chat's helpers (its subagents) stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. Open one like a chat: read along, write to it, stop it, or wake a finished one with a message. And a chat is named after what it is about, and keeps its name while the work in it changes.",
     tours: [HELPERS_TOUR],
