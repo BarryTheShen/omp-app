@@ -2188,7 +2188,16 @@ export class ChatStore {
     switch (event.type) {
       case "message_start":
         if (event.message.role === "assistant") {
-          this.#stream = event.message as unknown as AssistantMessage;
+          const next = event.message as unknown as AssistantMessage;
+          // The end of the one before was not heard: it stays until the file is read, where it was gone meanwhile.
+          const before = this.#stream;
+          if (before !== null && keyOfMessage(before) !== keyOfMessage(next)) {
+            if (saidLength(before) > 0) this.#append(before, "unheard");
+          } else if (before !== null && saidLength(before) > saidLength(next)) {
+            // The same one told again, from its start.
+            this.#leftStream = before;
+          }
+          this.#stream = next;
           this.#streamDone = false;
           this.#streamCut = false;
           this.#failing = false;
