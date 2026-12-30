@@ -155,7 +155,8 @@ export class WaitingMessages {
     this.#starting.delete(threadId);
     const filed = this.#filed?.has(threadId) ?? true;
     if (waiting === null && !filed && !this.#toWrite.has(threadId)) return;
-    this.#toWrite.set(threadId, waiting);
+    // Since when it waits is now, not when it is written: what is said in between does not wait.
+    this.#toWrite.set(threadId, waiting === null ? null : { at: Date.now(), ...waiting });
     this.#writing ??= this.#write();
   }
 
@@ -175,7 +176,7 @@ export class WaitingMessages {
           this.#filed?.delete(threadId);
         } else {
           this.#filed?.add(threadId);
-          await writeKept(this.#file(threadId), { version: 1, at: Date.now(), ...waiting });
+          await writeKept(this.#file(threadId), { version: 1, ...waiting });
         }
       } catch (error) {
         this.#onFailed(threadId, error);
