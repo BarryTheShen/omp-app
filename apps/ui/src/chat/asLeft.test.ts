@@ -841,6 +841,18 @@ describe("a line that comes back", () => {
     expect(shown(store).toSorted()).toContain("and this");
   });
 
+  test("a message that nothing is heard of waits for the next word, without looking again and again", () => {
+    const store = cut();
+    store.addGoing({ sendId: "s1", text: "second", images: [], queue: "steering" });
+    store.goingAnswered("s1");
+    vi.advanceTimersByTime(10_000);
+    expect(shown(store)).toEqual(["first", "waits: second"]);
+    expect(vi.getTimerCount()).toBe(0);
+    store.apply(event({ type: "session_settled" }));
+    vi.advanceTimersByTime(5_000);
+    expect(shown(store)).toEqual(["first"]);
+  });
+
   test("a message sent into a reply that was over, closed before its own turn began, stands there when opened again", () => {
     const store = cut();
     store.addGoing({ sendId: "s1", text: "second", images: [], queue: "steering" });
