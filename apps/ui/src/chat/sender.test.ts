@@ -128,6 +128,24 @@ describe("stopping a chat's reply", () => {
     expect(label()).toBeUndefined();
   });
 
+  test("what waits in the queue stands there until the Stop hands it over", async () => {
+    const { store, asked, stopped } = setUp();
+    const queue = (steering: string[]) =>
+      store.apply({
+        kind: "event",
+        event: { type: "queue_update", steering, followUp: [], liveSteered: 0 },
+      } as never);
+    const shown = () => store.getSnapshot().queue.steering;
+    queue(["queued"]);
+    // omp empties the queue, and its reply ends, before the answer is here.
+    queue([]);
+    store.apply({ kind: "event", event: { type: "agent_end", messages: [] } } as never);
+    expect(shown()).toEqual(["queued"]);
+    asked[0]?.answer();
+    await stopped;
+    expect(shown()).toEqual([]);
+  });
+
   test("a Stop given up gives back what it took out of the queue once the link is back, however late", async () => {
     vi.useFakeTimers();
     try {

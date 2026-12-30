@@ -628,6 +628,7 @@ export class ChatStore {
   #askedAtRest = false;
   /** Stop was pressed and the reply has not ended yet. */
   #stopping = false;
+  #queueStays = false;
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
   #going: readonly GoingMessage[] = [];
   /** The message boxes that put a sent message back when Stop came before omp started its turn. */
@@ -1383,7 +1384,8 @@ export class ChatStore {
   /** What waits in omp's queue now; a message that came there is on its way no more. */
   #setQueue(queue: Parameters<typeof queueOf>[0]): void {
     this.#queue = queueOf(queue);
-    this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
+    if (!this.#queueStays || queue.steering.length + queue.followUp.length > 0)
+      this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
     const before = [...this.#queued];
     this.#queued = [...queue.steering, ...queue.followUp];
     this.#going = this.#going.filter((going) => going.before === undefined);
@@ -1392,6 +1394,18 @@ export class ChatStore {
       if (at === -1) this.#arrived(text);
       else before.splice(at, 1);
     }
+  }
+
+  /**
+   * Stop empties the queue into the message box, but omp tells of the empty queue some time before it hands the messages
+   * over: they were nowhere meanwhile. While `stays`, they stand where they stood.
+   */
+  letQueueStay(stays: boolean): void {
+    if (this.#queueStays === stays) return;
+    this.#queueStays = stays;
+    if (stays) return;
+    this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
+    this.#publish();
   }
 
   /** omp has one message with these words: one of those on their way, as the same words may be sent twice. */

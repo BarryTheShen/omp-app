@@ -126,6 +126,7 @@ export async function stopReply(
   late: (messages: readonly QueuedMessage[]) => void,
 ): Promise<readonly QueuedMessage[]> {
   store.setStopping(true);
+  store.letQueueStay(true);
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), STOP_WITHIN_MS);
   const chat = client.port(ChatSessionPort) as ChatSessionClient;
@@ -164,6 +165,7 @@ export async function stopReply(
     throw new Error("The app's server did not answer.");
   } finally {
     clearTimeout(timer);
+    store.letQueueStay(false);
   }
 }
 
