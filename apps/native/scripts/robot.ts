@@ -542,35 +542,48 @@ export async function robotUses(
   const done = new Map<string, number>();
   let failed = 0;
   let told = before;
-  while (Date.now() - began < minutes * 60_000) {
+  // TRIAL: a question's card over the box is put away and shown again, and messages wait over the box, all on film.
+  const says = async (words: string) => {
+    const into = box(await driver.shown());
+    if (into === undefined) return note({ noBox: words });
+    await tap(into);
+    await driver.type(words);
+    await presses(/^Send$/, 4_000);
+    note({ said: words });
+  };
+  const marks = async (name: RegExp, ms?: number) => {
+    note({ looksFor: String(name) });
+    const pressed = await presses(name, ms);
+    note({ pressed: String(name), there: pressed });
+    await Bun.sleep(1_400);
+    return pressed;
+  };
+  if (named(await driver.shown(), /^Long chat, /) === undefined) await marks(/^Chats$/, 2_000);
+  await marks(/^Long chat, /);
+  await Bun.sleep(1_500);
+  await marks(/^Jump to latest/, 1_000);
+  await says("ask_user please");
+  await marks(/^Hide$/, 60_000);
+  for (let n = 0; n < 7; n += 1) {
     count += 1;
-    const doing = pick(random, doings, ({ often }) => often);
-    if (doing === undefined) break;
-    note({ doing: doing.name });
-    done.set(doing.name, (done.get(doing.name) ?? 0) + 1);
-    try {
-      await doing.run();
-      await Bun.sleep(between(30, 900));
-      await looks();
-      // Every now and then the robot is to find back by itself, wherever it came.
-      if (count % 40 === 0) await toChat();
-      failed = 0;
-    } catch (failure) {
-      note({ failed: String(failure).slice(0, 300) });
-      failed += 1;
-      if (failed === 8) {
-        finds(`the driver does not answer any more: ${String(failure).slice(0, 200)}`, "driver");
-        break;
-      }
-      await Bun.sleep(2_000);
-    }
-    const moments = around.moments();
-    const worth = moments
-      .slice(told)
-      .find(({ type, px = 0 }) => (type === "jump" && px >= 60) || type === "misfit");
-    if (worth !== undefined) note({ told: worth, picture: picture(worth.type) });
-    told = moments.length;
+    await marks(/^Show$/);
+    await marks(/^Hide$/);
   }
+  await marks(/^Show$/);
+  await marks(/^Skip$/);
+  await Bun.sleep(4_000);
+  await says("stream_steady");
+  await Bun.sleep(3_000);
+  for (const words of ["one that waits", "another that waits"]) {
+    await says(words);
+    await Bun.sleep(2_000);
+  }
+  await marks(/^Hide keyboard$/, 2_000);
+  await Bun.sleep(3_000);
+  await marks(/^Edit queued message/, 3_000);
+  await Bun.sleep(3_000);
+  finds("the end of the trial", "end");
+  void [doings, looks, told, done, failed];
   const lasted = (Date.now() - began) / 60_000;
   simctl("ui", around.udid, "content_size", "large");
   // What was sent last still goes, and omp writes a message into its chat's file as its turn ends: one that had omp ask
