@@ -872,8 +872,10 @@ function calmDown(): void {
 const MAESTRO_RUNS = join(homedir(), ".maestro/tests");
 /**
  * Whether the simulator itself lost the lift of a finger as the flow ran last: it calls that touch off, and the app hears
- * of no press. Three times in two whole checks (2026-12-29), each the first touch of a flow that does not start the app.
+ * of no press. Three times in two whole checks (2026-12-29), each the first touch of a flow that does not start the app;
+ * twice in a row in another (2026-12-30), so such a flow is given `LOST_PRESSES` more tries.
  */
+const LOST_PRESSES = 3;
 function pressLost(name: string): boolean {
   const last = readdirSync(MAESTRO_RUNS).sort().at(-1) ?? "";
   const kept = join(MAESTRO_RUNS, last, name, "logs/device-simulator.log");
@@ -916,7 +918,7 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
       hung = `Maestro crashed in flow ${name}; retried. `;
       continue;
     }
-    if (run.status !== 0 && attempt < tries && pressLost(name)) {
+    if (run.status !== 0 && attempt <= LOST_PRESSES && pressLost(name)) {
       hung = `the simulator lost a press in flow ${name}; retried. `;
       continue;
     }
