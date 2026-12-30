@@ -39,12 +39,18 @@ export class ReaderHand {
   /** iOS told of the list being at its top while it was not. */
   #cut = false;
   #goesOn = false;
+  #toTop = false;
   #clockAt = Number.NEGATIVE_INFINITY;
   #y = 0;
 
   /** The list moves by the reader's hand, or goes on from it. */
   get moves(): boolean {
     return this.#moves || Date.now() - this.#clockAt < GLIDES_WITHIN_MS;
+  }
+
+  /** The list glides to its top, for a tap on the clock. */
+  get toTop(): boolean {
+    return this.#moves && this.#toTop;
   }
 
   /** A finger came down on the clock. */
@@ -68,11 +74,13 @@ export class ReaderHand {
     if (this.#moves) return null;
     if (cut && up < 0 && responderIgnoreScroll !== false) {
       this.#moves = true;
+      this.#toTop = true;
       this.#goesOn = true;
       return "cut short";
     }
     if (up <= 0 || responderIgnoreScroll !== false) return null;
     this.#moves = true;
+    this.#toTop = true;
     return "begins";
   }
 
@@ -92,6 +100,7 @@ export class ReaderHand {
   pulls(): void {
     this.#pulls = true;
     this.#moves = true;
+    this.#toTop = false;
     this.#cut = false;
     this.#goesOn = false;
   }

@@ -45,8 +45,14 @@ test("iOS's glide to the list's top, for a tap on the clock, is the reader's unt
   expect(hand.moves).toBe(true);
   // It begins once, and goes on.
   expect(hand.scrolls(at(2_100, true))).toBeNull();
+  expect(hand.toTop).toBe(true);
   hand.rests();
   expect(hand.moves).toBe(false);
+  expect(hand.toTop).toBe(false);
+  // A finger that takes the list over in the middle of a glide goes where it likes.
+  hand.scrolls(at(2_000, true));
+  hand.pulls();
+  expect(hand.toTop).toBe(false);
 });
 
 test("a finger's own pull up is no glide, and neither is a way down", () => {
