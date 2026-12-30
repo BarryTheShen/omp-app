@@ -515,6 +515,7 @@ export class ChatController {
   #readNow(instanceChanged: boolean): Promise<void> {
     const asked = this.#stateOfLink?.link === this.#link ? this.#stateOfLink : null;
     this.#stateOfLink = null;
+    const { model } = this.store.getSnapshot();
     const of = asked === null ? this.#threadId : asked.threadId;
     const state = asked?.read ?? this.#stateFirst();
     this.#catchUpLive();
@@ -528,6 +529,9 @@ export class ChatController {
         if (threadId === null || this.#disposed) return;
         this.#readRequests(threadId).catch(() => undefined);
         this.#readModes().catch(() => undefined);
+        // Picked elsewhere meanwhile, a model stood there under the role of the one before.
+        if (this.store.getSnapshot().model?.id !== model?.id)
+          this.#refreshRole().catch(() => undefined);
         await this.#followAgents(threadId).catch(() => undefined);
       },
       async (failure: unknown) => {
