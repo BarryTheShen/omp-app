@@ -1879,6 +1879,25 @@ describe("ChatStore", () => {
     });
   });
 
+  test("what waited as the server was replaced stands there until the file says where it went", () => {
+    const store = new ChatStore();
+    const queue = (steering: string[]) =>
+      ({ queuedMessages: { steering, followUp: [], liveSteered: 0 }, isStreaming: true }) as never;
+    const waits = () => {
+      const { queue: shown, going } = store.getSnapshot();
+      return shown.steering.length + going.length;
+    };
+    store.setPhase("live");
+    store.setState(queue(["and the tests"]), store.activityMark);
+    expect(waits()).toBe(1);
+    store.newsLost();
+    store.setState(queue([]), store.activityMark);
+    expect(waits()).toBe(1);
+    const message = { role: "user", content: "and the tests", timestamp: Date.now() };
+    store.setWindow([{ type: "message", id: "e1", message } as never], false, true);
+    expect([waits(), store.getSnapshot().entries.length]).toEqual([0, 1]);
+  });
+
   describe("a message stopped before its turn began", () => {
     beforeEach(() => void vi.useFakeTimers());
     afterEach(() => void vi.useRealTimers());
@@ -1955,6 +1974,35 @@ describe("ChatStore", () => {
         expect(says()).toEqual([1, 0, true, "go on"]);
         expect(store.getSnapshot().stopping).toBe(false);
       }
+    });
+
+    test("goes back to the box in a chat paused since", () => {
+      const { store, says } = opened();
+      store.sendStarted("go on", []);
+      store.apply(stopped);
+      store.apply(event({ type: "pause_changed", pausedAt: 5 }));
+      store.sentTaken();
+      store.setState(
+        {
+          queuedMessages: { steering: [], followUp: [] },
+          isStreaming: false,
+          pausedAt: 5,
+        } as never,
+        store.activityMark,
+      );
+      if (store.windowAsked()()) store.setWindow([], false, true);
+      expect(says()).toEqual([0, 0, false, "go on"]);
+    });
+
+    test("a command does so when omp ends as it prepares the turn", () => {
+      const { store, says } = opened();
+      store.sendStarted("/review", [], { taken: true });
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+        store.activityMark,
+      );
+      store.apply({ kind: "process", status: "exited" } as unknown as ChatSessionEvent);
+      expect(says()).toEqual([0, 0, false, "/review"]);
     });
 
     test("goes back to the box when the next one is sent before the file was read", () => {
