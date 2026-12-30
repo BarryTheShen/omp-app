@@ -542,35 +542,121 @@ export async function robotUses(
   const done = new Map<string, number>();
   let failed = 0;
   let told = before;
+  // TRIAL: two long chats are opened in turn, each where it was left, while the driver's own look keeps iOS busy.
+  const titles = ["Long chat", "Long answers"] as const;
+  await driver.turn("landscapeLeft");
+  await Bun.sleep(2_500);
+  /** The chat's texts on the screen by their words, and where each one's top is. */
+  const textsOf = (things: readonly Thing[]): Map<string, number> => {
+    const app = appOf(things);
+    const texts = new Map<string, number>();
+    const twice = new Set<string>();
+    if (app === undefined) return texts;
+    for (const { kind, name, x, y, height } of inReach(things)) {
+      if (kind === KIND.application || kind === KIND.scroll || name.length < 4) continue;
+      if (x < app.width * 0.3 || y + height < 90 || y > app.height - 190) continue;
+      if (texts.has(name)) twice.add(name);
+      else texts.set(name, y);
+    }
+    for (const name of twice) texts.delete(name);
+    return texts;
+  };
+  const kept = new Map<string, Map<string, number>>();
+  const opens = async (title: string, busy: boolean) => {
+    const row = named(await driver.shown(), new RegExp(`^${title}, `));
+    if (row === undefined) {
+      note({ noRow: title });
+      await toChat();
+      return null;
+    }
+    await driver.press(row.x + row.width * 0.4, row.y + row.height / 2);
+    const waited = busy ? Math.round(between(0, 260)) : 0;
+    let looked = 0;
+    if (busy) {
+      await Bun.sleep(waited);
+      const from = Date.now();
+      await driver.shown();
+      looked = Date.now() - from;
+    }
+    await Bun.sleep(busy ? 2_600 : 1_500);
+    return { waited, looked, texts: textsOf(await driver.shown()) };
+  };
+  const scrollsSome = async (times: number) => {
+    for (let time = 0; time < times; time += 1) {
+      const app = appOf(await driver.shown());
+      if (app === undefined) return;
+      const x = app.width * between(0.5, 0.9);
+      const up = random() < 0.75;
+      const [a, b] = [app.height * between(0.2, 0.3), app.height * between(0.6, 0.75)];
+      await driver.swipe([x, up ? a : b], [x, up ? b : a], between(0.08, 0.4));
+      await Bun.sleep(700);
+    }
+    await Bun.sleep(1_500);
+  };
+  for (const title of titles) {
+    await opens(title, false);
+    await scrollsSome(5);
+    kept.set(title, textsOf(await driver.shown()));
+  }
+  const offs: string[] = [];
+  let openings = 0;
   while (Date.now() - began < minutes * 60_000) {
     count += 1;
-    const doing = pick(random, doings, ({ often }) => often);
-    if (doing === undefined) break;
-    note({ doing: doing.name });
-    done.set(doing.name, (done.get(doing.name) ?? 0) + 1);
+    const title = titles[count % 2] ?? "Long chat";
     try {
-      await doing.run();
-      await Bun.sleep(between(30, 900));
-      await looks();
-      // Every now and then the robot is to find back by itself, wherever it came.
-      if (count % 40 === 0) await toChat();
+      const again = count % 12 === 0;
+      if (again) {
+        // The app starts with the chat it showed last.
+        terminate();
+        await Bun.sleep(600);
+        launch();
+        await Bun.sleep(between(100, 1_200));
+        await driver.shown();
+        await Bun.sleep(3_000);
+        const shown = titles[(count + 1) % 2] ?? "Long chat";
+        const now = textsOf(await driver.shown());
+        note({ started: shown, common: [...now.keys()].filter((name) => kept.get(shown)?.has(name)).length });
+        kept.set(shown, now);
+      }
+      const opened = await opens(title, true);
+      if (opened === null) continue;
+      openings += 1;
+      const before = kept.get(title) ?? new Map<string, number>();
+      const moves = [...opened.texts]
+        .flatMap(([name, y]) => {
+          const was = before.get(name);
+          return was === undefined ? [] : [y - was];
+        })
+        .sort((one, other) => one - other);
+      const by = moves.length === 0 ? null : (moves[Math.floor(moves.length / 2)] ?? 0);
+      const isOff = by === null ? opened.texts.size > 0 || before.size > 0 : Math.abs(by) > 8;
+      note({
+        opened: title,
+        waited: opened.waited,
+        looked: opened.looked,
+        texts: opened.texts.size,
+        before: before.size,
+        common: moves.length,
+        by,
+        ...(isOff ? { OFF: true, picture: picture("off") } : {}),
+      });
+      if (isOff) offs.push(`${title} at ${count}: ${by === null ? "elsewhere" : Math.round(by)}`);
+      kept.set(title, opened.texts);
+      if (count % 5 === 0) {
+        await scrollsSome(2);
+        kept.set(title, textsOf(await driver.shown()));
+      }
       failed = 0;
     } catch (failure) {
       note({ failed: String(failure).slice(0, 300) });
       failed += 1;
-      if (failed === 8) {
-        finds(`the driver does not answer any more: ${String(failure).slice(0, 200)}`, "driver");
-        break;
-      }
+      if (failed === 8) break;
       await Bun.sleep(2_000);
     }
-    const moments = around.moments();
-    const worth = moments
-      .slice(told)
-      .find(({ type, px = 0 }) => (type === "jump" && px >= 60) || type === "misfit");
-    if (worth !== undefined) note({ told: worth, picture: picture(worth.type) });
-    told = moments.length;
   }
+  note({ openings, offs });
+  finds(`${offs.length} of ${openings} openings off: ${offs.join("; ")}`, "sum");
+  void [doings, looks, told, done];
   const lasted = (Date.now() - began) / 60_000;
   simctl("ui", around.udid, "content_size", "large");
   // What was sent last still goes, and omp writes a message into its chat's file as its turn ends: one that had omp ask
