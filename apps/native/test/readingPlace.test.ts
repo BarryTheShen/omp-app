@@ -160,6 +160,17 @@ describe("text that moves by itself in the chat", () => {
     expect(told).toEqual([["the text being read", 180]]);
   });
 
+  test("a figure that grows in the row under the first one, behind the top bar, is no move of the first", () => {
+    const { state, place, told } = setup();
+    place.rests();
+    place.grew("z", 300);
+    state.rows = state.rows.map((row) => (row.key === "z" ? { ...row, height: 1_200 } : row));
+    state.offset += 300;
+    place.changed();
+    jest.advanceTimersByTime(2_000);
+    expect(told).toEqual([]);
+  });
+
   test("a row that is gone (its steps joined into one) says nothing", () => {
     const { state, place, told } = setup();
     place.rests();
