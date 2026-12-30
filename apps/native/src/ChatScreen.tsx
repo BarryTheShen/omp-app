@@ -1041,6 +1041,11 @@ export const ChatScreen = memo(function ChatScreen({
   useTourAction(tourName("open-workbench", front), () => showDetails("workbench"));
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
   const [boxHeight, setBoxHeight] = useState(BOX_HEIGHT);
+  /** Around what stands in the middle of an empty chat: a box grown by its ＋ panel or a long text moves it up. */
+  const middle = {
+    paddingTop: topHeight,
+    paddingBottom: Math.max(styles.center.padding, boxHeight - BOX_HEIGHT),
+  };
   /** Where the box begins in the window while the keyboard is up: text pulled down onto it closes the keyboard. */
   const boxEdge = useDerivedValue(() => {
     const keyboard = keyboardRoom.height.value;
@@ -1523,9 +1528,7 @@ export const ChatScreen = memo(function ChatScreen({
                                         <GestureDetector gesture={panel.openSwipe}>
                                           <View style={styles.swipeArea}>
                                             {problem !== null && rows.length === 0 ? (
-                                              <View
-                                                style={[styles.center, { paddingTop: topHeight }]}
-                                              >
+                                              <View style={[styles.center, middle]}>
                                                 <Text style={styles.problem}>{problem}</Text>
                                                 <Pressable
                                                   accessibilityRole="button"
@@ -1538,15 +1541,11 @@ export const ChatScreen = memo(function ChatScreen({
                                             ) : snapshot.phase === "connecting" &&
                                               rows.length === 0 &&
                                               target.kind === "existing" ? (
-                                              <View
-                                                style={[styles.center, { paddingTop: topHeight }]}
-                                              >
+                                              <View style={[styles.center, middle]}>
                                                 <ActivityIndicator color={colors.muted} />
                                               </View>
                                             ) : nothingSaid ? (
-                                              <View
-                                                style={[styles.center, { paddingTop: topHeight }]}
-                                              >
+                                              <View style={[styles.center, middle]}>
                                                 <Text style={styles.hello}>
                                                   What should omp do?
                                                 </Text>
