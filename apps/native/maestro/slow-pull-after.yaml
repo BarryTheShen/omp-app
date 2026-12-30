@@ -1,0 +1,14 @@
+# After `slow-pull`, with omp's long reply there in full: the chat went along to its end. (One that still took the finger
+# for being on it stayed where it was until the next touch.)
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "(?s).*Paragraph 40 of a long reply.*"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: "Stop"
+    timeout: 30000
+- assertNotVisible: "Jump to latest"
+- takeScreenshot: slow-pull-${WORDS}-after

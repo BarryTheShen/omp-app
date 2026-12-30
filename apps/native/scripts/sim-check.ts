@@ -2619,6 +2619,30 @@ await step(
     }),
 );
 
+await step(
+  "slow-pull: a chat pulled over its end or its beginning, let go nearly still, goes along with the reply (video-slow-pull)",
+  () =>
+    recorded("slow-pull", async () => {
+      const release = join(dirs.agent, "release-held-reply");
+      let hung = "";
+      try {
+        for (const WORDS of ["pulled-up", "pulled-down"]) {
+          await rm(release, { force: true });
+          hung += flow("slow-pull", { WORDS });
+          // The list springs back, and iOS tells of it.
+          await sleep(2_000);
+          await writeFile(release, "");
+          await chatHolds(`stream_held ${WORDS}`, "Paragraph 40 of a long reply", 120_000);
+          hung += flow("slow-pull-after", { WORDS });
+        }
+      } finally {
+        // The next held reply is held again.
+        await rm(release, { force: true });
+      }
+      return hung;
+    }),
+);
+
 await step("a 1,700-character message sends whole", () =>
   recorded("huge", async () => {
     const hung = flow("break-huge");
