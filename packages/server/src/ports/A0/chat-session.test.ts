@@ -874,6 +874,40 @@ describe("the chat session runtime: opening a chat", () => {
     expect(created).toHaveLength(1);
   });
 
+  test("a running reply told again to a server that takes its chat over replaces the pieces that came just before", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    await getHandler(handlersFor(runtimeContext), "open")(
+      { threadId: authorityThread },
+      call("one"),
+    );
+    const host = created[0];
+    const message = (text: string) => ({
+      role: "assistant",
+      content: text === "" ? [] : [{ type: "text", text }],
+      timestamp: 1_000,
+    });
+    const piece = (delta: string) => ({
+      type: "message_update",
+      messageId: "msg-1",
+      message: { role: "assistant" },
+      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta },
+    });
+    const told = [
+      piece("One"),
+      { type: "agent_start" },
+      { type: "message_start", messageId: "msg-1", message: message("One") },
+      piece(" two."),
+    ];
+    for (const each of told) host?.emitEvent(each as never);
+    await ticks();
+    const events = replayed(runtimeContext, authorityThread).flatMap((payload) =>
+      payloadKind(payload) === "event" ? [(payload as { readonly event: unknown }).event] : [],
+    );
+    expect(events).toEqual(told.slice(1));
+    await runtimeContext.processRegistry.closeAll();
+  });
+
   test("a page that joins a chat another page began to open and gave up hears what happens in it", async () => {
     for (const how of ["the page went", "another chat was picked, then this one again"]) {
       const created: FakeChatHost[] = [];
