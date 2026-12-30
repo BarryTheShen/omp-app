@@ -458,6 +458,7 @@ export class MessageSender {
         text: dressed.text,
         images,
         queue: mode === "followUp" ? "followUp" : "steering",
+        ...before,
       });
     const takeBack = (): void => {
       if (early) store.takeBackSent();
