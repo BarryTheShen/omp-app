@@ -617,7 +617,7 @@ export const ChatScreen = memo(function ChatScreen({
           });
         },
       ),
-    [client],
+    [client, placeNow],
   );
   const grew = useCallback((row: string, by: number) => reading.grew(row, by), [reading]);
   useEffect(() => {
@@ -1032,10 +1032,12 @@ export const ChatScreen = memo(function ChatScreen({
   if (resizing && !held.held && !following.current) {
     const read = (retyped ? reading.place : null) ?? placeNow();
     if (read !== null && read.height > 0) {
-      const part = -read.y / read.height;
+      const into = -read.y;
+      const part = into / read.height;
       held.keep({
         row: () => rowsNow.current.findIndex((row) => row.key === read.key),
-        into: (height) => part * height,
+        // (Over the first row of all there is only room, which stays as high as it is.)
+        into: (height) => (into < 0 ? into : part * height),
       });
     }
   }
@@ -1044,9 +1046,11 @@ export const ChatScreen = memo(function ChatScreen({
     const { current: was } = drawnSize;
     if (was.width === width && was.headRoom === headRoom && was.fontScale === fontScale) return;
     drawnSize.current = { width, headRoom, fontScale };
+    // What the end lost as its rows were laid out before the app heard of the new size is no room for the next ones.
+    end.laidOut();
     reading.moves();
     held.hold();
-  }, [width, headRoom, fontScale, held, reading]);
+  }, [width, headRoom, fontScale, held, reading, end]);
   // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
   useEffect(() => {
     const watch = AppState.addEventListener("change", (state) => {
@@ -1416,10 +1420,9 @@ export const ChatScreen = memo(function ChatScreen({
     if (shown === null || view === 0 || following.current || hand.moves || held.held) return;
     const rowsEnd = shown.getFirstItemOffset() + shown.getChildContainerDimensions().height;
     const lowest = rowsEnd + end.foot() - view;
-    const y = shown.getAbsoluteLastScrollOffset();
-    if (offset <= lowest || y > lowest) return;
+    if (offset <= lowest) return;
     (shown.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
-      y,
+      y: Math.max(0, Math.min(lowest, shown.getAbsoluteLastScrollOffset())),
       animated: false,
     });
   };
