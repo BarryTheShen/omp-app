@@ -722,10 +722,16 @@ function replayPart(payload: ChatSessionEvent): ReplayPart {
       return { turn: "start" };
     case "agent_end":
       return { turn: "end" };
+    case "leaf_changed":
+      return { turn: "back" };
     case "message_start":
       // One that holds words already is a running reply told again, as this server took its chat over: pieces that came
       // just before are in it, and a page that opened the chat then read them twice.
-      if ("messageId" in event && event.message.role === "assistant" && event.message.content.length > 0)
+      if (
+        "messageId" in event &&
+        event.message.role === "assistant" &&
+        event.message.content.length > 0
+      )
         return { key: event.messageId, whole: true, turn: "in" };
       return { turn: "in" };
     case "turn_start":

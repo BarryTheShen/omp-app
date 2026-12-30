@@ -149,6 +149,21 @@ describe("a replay leaves out the pieces of what it carries whole", () => {
     });
   });
 
+  test("a chat that went back to an earlier message: a replay from the start brings what was said since alone", () => {
+    const { hub, turn } = turnHub();
+    turn("a", "msg-1"); // 1-4
+    hub.publish(stream, { n: 5 }, { turn: "back" });
+    expect(hub.replay(stream, 0)).toEqual({ frames: [frame(5, 1)] });
+    turn("b", "msg-2"); // 6-9
+    expect(hub.replay(stream, 0)).toEqual({
+      frames: [frame(5, 1), frame(6), frame(8, 7), frame(9)],
+    });
+    // One that heard some of it hears the rest as ever.
+    expect(hub.replay(stream, 4)).toEqual({
+      frames: [frame(5), frame(6), frame(8, 7), frame(9)],
+    });
+  });
+
   test("a turn that ended under FILED_AFTER_MS ago stays whole in a replay from the start", () => {
     const { hub, clock, turn } = turnHub();
     turn("a", "msg-1");
