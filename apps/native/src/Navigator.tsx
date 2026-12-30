@@ -951,7 +951,7 @@ export function Navigator({
                 setSettingsOpen(chatsRoute.current?.getState().routes.some(isSettings) ?? false);
                 const shown = `${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`;
                 crumb(`screen ${shown}`);
-                smoothScreen(shown);
+                smoothScreen(shown, chatsRoute.current?.getState().index ?? 0);
               }}
             >
               <ColumnLines

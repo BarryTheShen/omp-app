@@ -25,8 +25,11 @@ let smooth: Smoothness | undefined;
 let framing = false;
 /** The screen on show, for a rage tap's name: a bare "tap" left open where the finger kept trying (2026-12-21). */
 let screen = "";
-/** Where the finger went down, and whether it moved away from there; null once something took it (a scroll, a swipe). */
-let down: { readonly x: number; readonly y: number; away: boolean } | null = null;
+/** How many screens are under it: none, and a swipe back has nowhere to go. */
+let under = 0;
+/** Where and when the finger went down, and whether it moved away from there; null once a scroll or a swipe took it. */
+let down: { readonly x: number; readonly y: number; readonly at: number; away: boolean } | null =
+  null;
 /** When a finger or a key was last on the app. */
 let touched = Number.NEGATIVE_INFINITY;
 
@@ -86,9 +89,10 @@ export function smoothKey(): void {
   requestAnimationFrame(frame);
 }
 
-/** The screen now on show (the navigator's name for it, as the crash steps have it). */
-export function smoothScreen(name: string): void {
+/** The screen now on show (the navigator's name for it, as the crash steps have it), and how many are under it. */
+export function smoothScreen(name: string, screensUnder: number): void {
   screen = name;
+  under = screensUnder;
   noteStep(`screen ${name}`);
   notePlace({ screen: name });
 }
@@ -97,7 +101,7 @@ export function smoothScreen(name: string): void {
 export function smoothTap(x: number, y: number, on?: TouchedElement | null): void {
   touched = performance.now();
   if (smooth === undefined) return;
-  down = { x, y, away: false };
+  down = { x, y, at: touched, away: false };
   const named = touchedName(on);
   const place = touchedPlace(x, y, Dimensions.get("window"));
   noteStep(`tap ${named ?? place}`);
@@ -143,7 +147,10 @@ export function smoothEnds(x: number, y: number): void {
   const sideways = Math.abs(across) >= SWIPE_PT && Math.abs(across) > Math.abs(y - from.y);
   if (!sideways || inFrom > RIGHT_EDGE) return;
   const way = across > 0 ? "right" : "left";
-  noteStep(`swipe ${way} that nothing took`);
+  const took = Math.round(performance.now() - from.at);
+  noteStep(
+    `swipe ${way} that nothing took: ${Math.round(Math.abs(across))} pt in ${took} ms, ${under} screens under it`,
+  );
   smooth?.lostSwipe(
     performance.now(),
     way,
