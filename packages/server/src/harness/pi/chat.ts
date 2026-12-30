@@ -437,7 +437,9 @@ class PiChat implements HarnessedChat {
         this.#renew(async () => ({
           toolNames: this.#tools.give(pageTools(tools, this.#chat.frame)),
         })),
-      get_jobs: async ({ recentLimit }) => ({ jobs: hidden(await this.#jobs.list(recentLimit)) }),
+      get_jobs: async ({ recentLimit }) => ({
+        jobs: hidden(await this.#jobs.list(this.helpers.jobs(), recentLimit)),
+      }),
       inspect_job: async ({ jobId }) => ({ job: hidden(await this.#jobs.inspect(jobId)) }),
       cancel_job: async ({ jobId }) => ({ cancelled: await this.#jobs.cancel(jobId) }),
       ...this.helpers.methods,
