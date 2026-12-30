@@ -1,7 +1,7 @@
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { agentRuns } from "../../agents/agentOrder";
-import { agentsSaid } from "../../agents/agentsSaid";
+import { agentsSaid, noAgentsSaid } from "../../agents/agentsSaid";
 import { doingNow, helperName, STATE_WORDS } from "../../agents/helpers";
 import type { ChatController } from "../../chat/controller";
 import { openInChat } from "../panel-state";
@@ -33,6 +33,10 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
     chat.store.subscribe,
     () => chat.store.getSnapshot().agentsUnread,
   );
+  const known = useSyncExternalStore(
+    chat.store.subscribe,
+    () => chat.store.getSnapshot().agentsKnown,
+  );
   // The chat came with its newest only; again after a read that failed.
   useEffect(() => {
     if (unread !== null && unread > 0) chat.readAllAgents();
@@ -40,7 +44,7 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
   if (agents.length === 0) {
     return (
       <p className="px-4 py-3 text-[0.8125rem] text-t3">
-        No subagents in this chat yet. omp starts them with its task tool.
+        {noAgentsSaid(chat.threadId === null || known)}
       </p>
     );
   }

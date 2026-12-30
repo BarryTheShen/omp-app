@@ -272,9 +272,9 @@ export class NativeChat {
     const kept = target.kind === "existing" ? windows?.window(target.threadId) : null;
     const left = target.kind === "existing" ? (windows?.left(target.threadId) ?? null) : null;
     const entries = (kept?.window.entries ?? []) as unknown as SessionEntry[];
-    if (left !== null) this.store.takeUp(left, entries, kept?.window.hasOlder ?? false);
+    if (left !== null || entries.length > 0)
+      this.store.takeUp(left, entries, kept?.window.hasOlder ?? false);
     if (kept !== null && kept !== undefined && entries.length > 0) {
-      if (left === null) this.store.setWindow(entries, kept.window.hasOlder);
       if (kept.window.oldestId !== null && kept.window.olderEntries !== undefined)
         this.olderCount = { above: kept.window.oldestId, entries: kept.window.olderEntries };
       this.#marks.kept_window_ms = 0;

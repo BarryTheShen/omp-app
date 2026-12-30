@@ -111,6 +111,16 @@ describe("a chat opened again", () => {
     expect(shown(store)).toEqual(["hello", "Hi.", "And now?", "Now."]);
   });
 
+  test("with no subagents: it is known to have none, and is not said to be read; one never shown here is not known", () => {
+    const { left } = open();
+    expect(left).toBeNull();
+    const store = new ChatStore();
+    expect(store.getSnapshot().agentsKnown).toBe(false);
+    store.takeUp(left, FILE, false);
+    expect(shown(store)).toEqual(["hello", "Hi."]);
+    expect(store.getSnapshot()).toMatchObject({ agentsKnown: true, agentsUnread: null });
+  });
+
   test.each([true, false])(
     "with one whose reply is longer than the chat's newest part: it does not stand under that (still written: %s)",
     (goesOn) => {

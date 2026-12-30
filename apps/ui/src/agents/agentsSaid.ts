@@ -4,3 +4,9 @@ export function agentsSaid(running: number, total: number): string {
   if (running === 0) return said;
   return running === total ? `${said} running` : `${running} of ${said} running`;
 }
+
+/** What stands for the list of a chat that shows no subagents. `known`: it has none, and is not only still to be read. */
+export const noAgentsSaid = (known: boolean): string =>
+  known
+    ? "No subagents in this chat yet. omp starts them with its task tool."
+    : "Reading the subagents…";

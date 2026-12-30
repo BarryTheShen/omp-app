@@ -122,8 +122,8 @@ export function useOpenedChat(
         next.chat.draft.goesOnFrom(before.draft);
         // It is as the one before from its first picture: what this browser kept of it is read a moment later (up to
         // 0.4 s on a busy page), and the chat was empty until then.
-        if (left !== null) next.chat.store.takeUp(left, fileEntries, hasOlder);
-        else if (fileEntries.length > 0) next.chat.store.setWindow(fileEntries, hasOlder);
+        if (left !== null || fileEntries.length > 0)
+          next.chat.store.takeUp(left, fileEntries, hasOlder);
       }
       times += 1;
       // Followed before it is drawn: the panels beside it stood for a moment as with no chat open.

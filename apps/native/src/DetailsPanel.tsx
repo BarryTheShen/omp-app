@@ -25,7 +25,7 @@ import {
 import { Pressable, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
-import { agentsSaid } from "../../ui/src/agents/agentsSaid";
+import { agentsSaid, noAgentsSaid } from "../../ui/src/agents/agentsSaid";
 import { doingNow, helperName, STATE_WORDS } from "../../ui/src/agents/helpers";
 import { parentOf } from "../../ui/src/panels/files/names";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
@@ -95,6 +95,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   const { dir, open } = useFilesPlace(folder);
   const agents = useChatPart(chat.store, ({ agents }) => agents);
   const unread = useChatPart(chat.store, ({ agentsUnread }) => agentsUnread);
+  const known = useChatPart(chat.store, ({ agentsKnown }) => agentsKnown);
   // The chat reads its newest ones as it opens; their list is of all.
   useEffect(() => {
     if (tab === "agents" && unread !== null) chat.readAllAgents();
@@ -142,7 +143,15 @@ export const DetailsPanel = memo(function DetailsPanel({
   const module = (id: DetailsTab): ReactNode => {
     switch (id) {
       case "agents":
-        return body(id, <Subagents agents={agents} unread={unread ?? 0} onOpen={onOpenHelper} />);
+        return body(
+          id,
+          <Subagents
+            agents={agents}
+            unread={unread ?? 0}
+            known={threadId === null || known}
+            onOpen={onOpenHelper}
+          />,
+        );
       case "workbench":
         return threadId === null ? (
           <Text style={[styles.empty, styles.pad]}>
@@ -412,19 +421,20 @@ const DOT: Record<SubagentSnapshot["status"], string> = {
 function Subagents({
   agents,
   unread,
+  known,
   onOpen,
 }: {
   agents: readonly SubagentSnapshot[];
   /** How many more the chat has, still to be read. */
   unread: number;
+  /** With no `agents`, it has none, and they are not only still to be read. */
+  known: boolean;
   onOpen: (agentId: string) => void;
 }) {
   if (agents.length === 0)
     return (
       <Section title="Subagents">
-        <Text style={styles.muted}>
-          No subagents in this chat yet. omp starts them with its task tool.
-        </Text>
+        <Text style={styles.muted}>{noAgentsSaid(known)}</Text>
       </Section>
     );
   return (
