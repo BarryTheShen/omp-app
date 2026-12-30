@@ -942,7 +942,9 @@ export class ChatStore {
    */
   setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
     noteStep("newest messages landed", { n: entries.length });
-    if (keepLive) this.#goesOn(entries);
+    if (keepLive) {
+      this.#waitsNoMore(entries, this.#goesOn(entries));
+    }
     const unanswered = this.#unanswered(entries, hasOlder);
     if (unanswered !== null) this.#sentOver(unanswered);
     if (!keepLive || this.#askedAtRest) this.#dropLeft();
@@ -1020,6 +1022,8 @@ export class ChatStore {
     const rows = this.#entries
       .slice(this.#entries.findLastIndex((entry) => this.#ofFile(entry)) + 1)
       .filter((entry) => entry !== this.#pending?.entry && !entry.id.startsWith(LIVE_SHELL_ID));
+    const begins =
+      this.#pending === null ? this.#going.find((going) => going.begins === true) : undefined;
     // One the server does not have yet is kept to be sent, and shown by whoever sends it.
     const pending =
       this.#pending === null || !this.#pendingTaken
@@ -1115,8 +1119,24 @@ export class ChatStore {
     this.#publish();
   }
 
-  /** The chat went on by `entries` since an earlier run left it: what waited and is among them waits no more. */
-  #goesOn(entries: readonly SessionEntry[]): void {
+  /**
+   * A message that the file has and the chat did not show yet has left omp's queue, though nobody told of that: the line
+   * was down, or the server ended. It stood in both until the chat's state was read.
+   */
+  #waitsNoMore(window: readonly SessionEntry[], known: ReadonlySet<string>): void {
+    const newest = this.newestFileId;
+    for (const entry of window.slice(window.findLastIndex(({ id }) => id === newest) + 1)) {
+      if (entry.type !== "message" || entry.message.role !== "user") continue;
+      const key = keyOfEntry(entry) ?? "";
+      const text = messageText(entry.message as unknown as SessionMessage);
+      if (this.#keys.has(key) || known.has(key) || this.#arrived(text)) continue;
+      this.#queue = withoutMessage(this.#queue, text);
+      this.#shownQueue = withoutMessage(this.#shownQueue, text);
+    }
+  }
+
+  /** The chat went on by `entries` since an earlier run left it: what waited and is among them (the keys of these) waits no more. */
+  #goesOn(entries: readonly SessionEntry[]): ReadonlySet<string> {
     // With a reply after it, the one being written then is over, whether or not the file has it.
     const written = this.#leftStream?.timestamp ?? Number.POSITIVE_INFINITY;
     const isReply = (entry: SessionEntry): boolean =>
@@ -1125,7 +1145,7 @@ export class ChatStore {
       this.#leftStream = null;
     const sentBefore = ({ before, text, sentAt }: GoingMessage) =>
       before ?? (sentAt === undefined ? null : { text, at: sentAt, after: null });
-    if (this.#going.every((message) => sentBefore(message) === null)) return;
+    if (this.#going.every((message) => sentBefore(message) === null)) return new Set();
     const pending = this.#pendingCopy(entries);
     const found = new Set(pending === null ? [] : [pending]);
     this.#going = this.#going.filter((message) => {
@@ -1136,6 +1156,7 @@ export class ChatStore {
       if (copy !== null) found.add(copy);
       return copy === null;
     });
+    return found;
   }
 
   /** The file has all there is: what an earlier run left and the file does not have, the chat does not have either. */
@@ -1676,6 +1697,7 @@ export class ChatStore {
   /** What waits in omp's queue now; a message that came there is on its way no more. */
   #setQueue(queue: Parameters<typeof queueOf>[0]): void {
     this.#landing = null;
+    const was = this.#queue;
     this.#queue = queueOf(queue);
     if (!this.#queueStays || queue.steering.length + queue.followUp.length > 0)
       this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
@@ -1689,6 +1711,8 @@ export class ChatStore {
       // Shown in the chat at Send, before this page knew that the chat is paused: it waits, and stood in both.
       else if (!this.#arrived(text) && this.#pending?.sent.text === text) this.takeBackSent();
     }
+    // (A Stop on its way empties it, and has what waited stand there.)
+    if (this.#hearsLate && !this.#queueStays) this.#leftQueue(was);
   }
 
   /**
@@ -1719,6 +1743,36 @@ export class ChatStore {
     const sent = this.#going.find((going) => going.text === text);
     if (sent !== undefined) this.#going = this.#going.filter((going) => going !== sent);
     return held !== -1 || sent !== undefined;
+  }
+
+  /**
+   * The line was down, and what waited in omp's queue then (`before`) waits there no more: it stands there until the file
+   * has been read, which says where it went. It stood nowhere in between.
+   */
+  #leftQueue(before: ChatQueue): void {
+    const waits = [...this.#queued];
+    const left = (text: string, image: readonly ChatHostImage[] = [], follows = false): void => {
+      const at = waits.indexOf(text);
+      if (at !== -1) {
+        waits.splice(at, 1);
+        return;
+      }
+      if (this.showsSaid(text, 0)) return;
+      const sendId = `${LIVE_ID}left-${this.#heard}-${this.#going.length}`;
+      const queue = follows ? "followUp" : "steering";
+      this.#going = [...this.#going, { sendId, text, images: image, queue, taken: true }];
+      setTimeout(() => {
+        this.#going = this.#going.filter((going) => going.sendId !== sendId);
+        this.#publish();
+      }, GOING_STAYS_MS);
+    };
+    for (const { text, images } of before.taken) left(text, images);
+    before.steering.forEach((text, index) => {
+      left(text, before.images.steering[index]);
+    });
+    before.followUp.forEach((text, index) => {
+      left(text, before.images.followUp[index], true);
+    });
   }
 
   /** The notices that wait here for the next reply. */
