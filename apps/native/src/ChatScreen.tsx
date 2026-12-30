@@ -810,6 +810,7 @@ export const ChatScreen = memo(function ChatScreen({
         {
           rows: () => list.current?.props.data ?? [],
           layout: (row) => list.current?.getLayout(row),
+          first: () => list.current?.getFirstItemOffset() ?? 0,
           height: () => list.current?.getWindowSize().height ?? 0,
           following: () => following.current,
           atEnd: () => {
