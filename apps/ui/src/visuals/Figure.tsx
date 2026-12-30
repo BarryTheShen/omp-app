@@ -131,8 +131,26 @@ const FIGURE_NAMES = {
   widget: "Interactive figure",
 } as const;
 
-/** The heights figures had last time they were drawn, by key. */
-const heights = new Map<string, number>();
+const HEIGHTS_KEY = "omp-app:figure-heights";
+/** The heights figures had last time they were drawn, by key; the tab keeps them for the page's next load. */
+const heights = new Map<string, number>(keptHeights());
+
+function keptHeights(): [string, number][] {
+  try {
+    const kept: unknown = JSON.parse(sessionStorage.getItem(HEIGHTS_KEY) ?? "[]");
+    return Array.isArray(kept) ? kept : [];
+  } catch {
+    return [];
+  }
+}
+// An estimate is some lines off: loaded again, the page moved the text under a figure as that was drawn.
+globalThis.addEventListener?.("pagehide", () => {
+  try {
+    sessionStorage.setItem(HEIGHTS_KEY, JSON.stringify([...heights].slice(-200)));
+  } catch {
+    // No session storage: the estimate stands in.
+  }
+});
 
 export function rememberHeight(key: string, height: number): void {
   if (height > 0) heights.set(key, Math.round(height));
