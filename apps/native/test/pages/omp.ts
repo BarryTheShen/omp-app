@@ -1025,6 +1025,8 @@ export class Omp {
   #compact(): void {
     if (this.phase === "summary") return;
     this.#stops("aborted");
+    // Gone back to before the first message: omp has nothing to sum up, and says so.
+    if (this.leaf === null) return;
     this.#summary(true);
   }
 
