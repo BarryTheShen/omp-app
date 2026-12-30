@@ -835,6 +835,12 @@ describe("a line that comes back", () => {
     store.apply(ended(user("Run its tests.", T + 1_150)));
     now(store);
     expect(shown(store).slice(2)).toEqual(["Run its tests."]);
+    // So does one that came ahead of the server's answer.
+    store.addGoing({ sendId: "s2", text: "/ship it", images: [], queue: "steering" });
+    store.apply(ended(user("Send it out.", T + 1_160)));
+    store.goingAnswered("s2");
+    now(store);
+    expect(shown(store).slice(2)).toEqual(["Run its tests.", "Send it out."]);
     // Other words stay until their own copy is there.
     store.sendStarted("and this", [], { taken: true });
     store.setWindow([...file, entry("e3", user("from a phone", T + 1_200))], false, true);
