@@ -13,6 +13,7 @@ import { useLate } from "../late";
 import { ChatName } from "../place/ShownChat";
 import { matchesHotkey } from "../tour/keys";
 import { WholeEntryContext, WholeStepContext } from "../vendor/collab-web/lib/whole";
+import { unread } from "./agentBox";
 import { useAgentLog } from "./agentLog";
 import { agentRuns } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
@@ -174,7 +175,7 @@ export function HelperView({
         )}
       </div>
       {controller !== null && agent !== undefined && (
-        <Box controller={controller} agent={agent} name={name} running={running} />
+        <Box controller={controller} agent={agent} name={name} running={running} log={entries} />
       )}
     </section>
   );
@@ -360,20 +361,26 @@ function Box({
   agent,
   name,
   running,
+  log,
 }: {
   readonly controller: ChatController;
   readonly agent: KnownAgent;
   readonly name: string;
   readonly running: boolean;
+  readonly log: readonly SessionEntry[];
 }): ReactNode {
   const boxKey = boxOf(controller, agent.id);
-  const { draft, going, problem } = useAgentBox(boxKey);
+  const { draft, going, problem, taken } = useAgentBox(boxKey);
+  const waits = running ? unread(taken, log) : [];
   const wakes = controller.wakesSubagents;
   const send = (): void => {
-    void agentBoxes.send(boxKey, (message) =>
-      running
-        ? controller.steerSubagent(agent.id, message)
-        : controller.wakeSubagent(agent.id, message),
+    void agentBoxes.send(
+      boxKey,
+      (message) =>
+        running
+          ? controller.steerSubagent(agent.id, message)
+          : controller.wakeSubagent(agent.id, message),
+      running ? log : undefined,
     );
   };
   return (
@@ -384,6 +391,11 @@ function Box({
         </p>
       )}
       {going.length > 0 && <Going key={going.length} />}
+      {waits.length > 0 && (
+        <p className="line-clamp-3 whitespace-pre-line pb-1 text-t3">
+          It reads this at its next step: {waits.join("\n")}
+        </p>
+      )}
       {/* Words that did not go stay in reach when it has ended by then. */}
       {(running || wakes || draft !== "") && (
         <form

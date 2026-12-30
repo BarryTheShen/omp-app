@@ -20,6 +20,7 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { unread as notRead } from "../../ui/src/agents/agentBox";
 import { useAgentLog } from "../../ui/src/agents/agentLog";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import type { KnownAgent } from "../../ui/src/agents/endedAgent";
@@ -112,7 +113,7 @@ export function HelperScreen({
   const rows = useMemo(() => transcript.update(snapshot, true), [snapshot, transcript]);
   const results = useMemo(() => toolResults(snapshot.entries, snapshot.jobs), [snapshot]);
   const boxKey = `${threadId}:${id}`;
-  const { draft, going, problem } = useAgentBox(boxKey);
+  const { draft, going, problem, taken } = useAgentBox(boxKey);
   const room = useKeyboardRoom(useSafeAreaInsets().bottom, 0);
   const atTop = useToTop();
   const box = useRef<MessageBoxHandle>(null);
@@ -140,6 +141,7 @@ export function HelperScreen({
         `You left ${name} before the recording was written out. Its words are in the box there.`,
       );
   };
+  const waits = running ? notRead(taken, entries) : [];
   const wakes = chat.wakesSubagents;
   return (
     <Animated.View style={[styles.view, room.screenStyle]}>
@@ -222,6 +224,11 @@ export function HelperScreen({
         )}
         {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
         {going.length === 0 ? null : <Going key={going.length} />}
+        {waits.length === 0 ? null : (
+          <Text style={styles.muted} numberOfLines={3}>
+            It reads this at its next step: {waits.join("\n")}
+          </Text>
+        )}
       </View>
       {/* Words that did not go stay in reach when it has ended by then, and so does a recording. */}
       {agent !== undefined && (running || wakes || draft !== "" || recording) ? (
@@ -242,8 +249,11 @@ export function HelperScreen({
           testID="agent-message"
           onSend={({ typed }) => {
             agentBoxes.change(boxKey, { draft: typed });
-            void agentBoxes.send(boxKey, (message) =>
-              running ? chat.steerSubagent(id, message) : chat.wakeSubagent(id, message),
+            void agentBoxes.send(
+              boxKey,
+              (message) =>
+                running ? chat.steerSubagent(id, message) : chat.wakeSubagent(id, message),
+              running ? entries : undefined,
             );
           }}
           onSpoken={spoken}
