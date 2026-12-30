@@ -5,7 +5,7 @@
  * - `hello` resolves with the host's first line, and rejects if the host ends before sending it.
  * - `request` resolves with the method's result, or rejects with `ChatHostRequestError` (the host's code and message,
  *   or `closed` when the host ended first). Requests may be answered out of order; each answer carries its id.
- * - Events reach `onEvent` listeners in the order the host wrote them.
+ * - Events reach `onEvent` listeners in the order the host wrote them, and after the answers it wrote before them.
  * - The host's own requests (its dialogs, SDK plan H5.2d) go to the `onRequest` handler, whose result or error is sent
  *   back as the response. Without a handler, or for a method the host does not have, the answer is `unknown_method`.
  */
@@ -65,6 +65,9 @@ export class ChatHostClient {
   readonly #decoder = new TextDecoder();
   /** The pieces of a line whose end has not come yet. */
   #parts: string[] = [];
+  /** Lines that came and are not handled yet, and whether an answer before them is still on its way (`#goOn`). */
+  readonly #lines: string[] = [];
+  #answering = false;
   readonly #ids: string;
   /** The line that comes: how long its parts are together, and whether it was let go as too long. */
   #length = 0;
@@ -98,7 +101,10 @@ export class ChatHostClient {
     this.#helloSettled = hello;
     this.#unsubscribe = [
       duplex.onChunk((chunk) => this.#read(chunk)),
-      duplex.onClose(() => this.#end(new ChatHostRequestError("closed", "The chat host ended."))),
+      duplex.onClose(() => {
+        for (const line of this.#lines.splice(0)) this.#handle(line);
+        this.#end(new ChatHostRequestError("closed", "The chat host ended."));
+      }),
     ];
   }
 
@@ -165,9 +171,25 @@ export class ChatHostClient {
       this.#parts = [];
       this.#length = 0;
       this.#tooLong = false;
-      if (line.trim() !== "") this.#handle(line);
+      if (line.trim() !== "") this.#lines.push(line);
     }
     if (from < text.length) this.#keep(text.slice(from));
+    if (!this.#answering) this.#goOn();
+  }
+
+  /**
+   * Handles the lines that came. A listener hears an event at once, but who asked goes on only when this is through: of an
+   * answer and the events behind it in one piece, an app was told the events first, and then the older answer took their
+   * place (a side answer lost a word until its end). So those events wait until the answer has gone out.
+   */
+  #goOn(): void {
+    this.#answering = false;
+    for (let line = this.#lines.shift(); line !== undefined; line = this.#lines.shift()) {
+      if (this.#handle(line) !== "answer" || this.#lines.length === 0) continue;
+      this.#answering = true;
+      setImmediate(() => this.#goOn());
+      return;
+    }
   }
 
   #keep(part: string): void {
@@ -182,7 +204,7 @@ export class ChatHostClient {
     this.#onInvalidLine(`a line of more than ${this.#longestLine} characters`);
   }
 
-  #handle(line: string): void {
+  #handle(line: string): "answer" | undefined {
     const parsed = parseHostLine(line);
     if (!parsed.ok) {
       this.#onInvalidLine(parsed.error.message);
@@ -198,7 +220,7 @@ export class ChatHostClient {
           if (message.ok) pending.resolve(message.result);
           else pending.reject(new ChatHostRequestError(message.error.code, message.error.message));
         });
-        return;
+        return "answer";
       case "event": {
         // The host writes the events it builds; the envelope check above is the boundary.
         const event = message.event as ChatEvent;
@@ -262,5 +284,6 @@ export class ChatHostClient {
     this.#helloSettled.reject(reason);
     for (const pending of this.#pending.values()) pending.reject(reason);
     this.#pending.clear();
+    this.#lines.length = 0;
   }
 }

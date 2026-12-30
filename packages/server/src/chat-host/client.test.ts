@@ -59,6 +59,52 @@ describe("the chat host client", () => {
     expect(seen).toEqual(["1:agent_start", "2:turn_start"]);
   });
 
+  /** One piece of the host's output that holds an answer to `client`'s request between two events. */
+  const atOnce = (host: FakeHost, client: ChatHostClient): { readonly seen: string[] } => {
+    const seen: string[] = [];
+    client.onEvent((event) => seen.push(event.type));
+    const answered = client.request("get_state", {});
+    void answered.then(async () => {
+      // What an answer passes through on its way to the app.
+      for (let at = 0; at < 20; at++) await undefined;
+      seen.push("answer");
+    });
+    host.send(
+      [
+        { kind: "event", seq: 1, event: { type: "agent_start" } },
+        { kind: "response", id: host.requests[0]?.id, ok: true, result: {} },
+        { kind: "event", seq: 2, event: { type: "turn_start" } },
+        { kind: "event", seq: 3, event: { type: "turn_end" } },
+      ]
+        .map((line) => `${JSON.stringify(line)}\n`)
+        .join(""),
+    );
+    return { seen };
+  };
+
+  test("an answer is there before the events that came after it, also when all came at once", async () => {
+    const host = new FakeHost();
+    const { seen } = atOnce(host, new ChatHostClient(host));
+    host.line({ kind: "event", seq: 4, event: { type: "agent_end" } });
+    await Bun.sleep(5);
+    expect(seen).toEqual(["agent_start", "answer", "turn_start", "turn_end", "agent_end"]);
+  });
+
+  test("the events after an answer are told when the host ends right after them, and none once the client is closed", async () => {
+    const ending = new FakeHost();
+    const told = atOnce(ending, new ChatHostClient(ending));
+    ending.end();
+    await Bun.sleep(5);
+    expect(told.seen).toEqual(["agent_start", "turn_start", "turn_end", "answer"]);
+
+    const host = new FakeHost();
+    const client = new ChatHostClient(host);
+    const closed = atOnce(host, client);
+    client.dispose();
+    await Bun.sleep(5);
+    expect(closed.seen).toEqual(["agent_start", "answer"]);
+  });
+
   test("a refused request rejects with the host's code and message", async () => {
     const host = new FakeHost();
     const client = new ChatHostClient(host);
