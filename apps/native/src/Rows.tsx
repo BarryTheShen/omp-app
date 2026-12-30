@@ -36,6 +36,7 @@ import type { ChatNotice } from "../../ui/src/chat/store";
 import { readsSame } from "../../ui/src/chat/transcriptRows";
 import { useRowDrawn } from "../../ui/src/perf/drawn";
 import { linkedServices } from "../../ui/src/shares/chatServices";
+import { withoutOpenFormula } from "../../ui/src/vendor/collab-web/components/transcript/openFormula";
 import { picturesAsLinks } from "../../ui/src/vendor/collab-web/components/transcript/pictureText";
 import {
   contentText,
@@ -308,7 +309,12 @@ export const Md = memo(function Md({
   const words = (markdown: string, last: boolean, key?: number) => (
     <EnrichedMarkdownText
       key={key}
-      markdown={linkThreadIds(linkMath(bracketMath(picturesAsLinks(markdown))), known)}
+      markdown={linkThreadIds(
+        linkMath(
+          bracketMath(picturesAsLinks(streaming && last ? withoutOpenFormula(markdown) : markdown)),
+        ),
+        known,
+      )}
       resolveImageSource={neverLoaded}
       flavor="github"
       markdownStyle={markdownFor(style, bubble)}
