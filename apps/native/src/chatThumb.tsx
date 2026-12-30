@@ -2,7 +2,8 @@
  * The chat's own scroll thumb (2026-12-09). iOS places its bar at offset / (content - view), and a chat's content
  * height is a guess until its rows are drawn: rows measured at other heights than guessed moved it by 200,000 pt in one
  * frame, and each older window read in above moved and shrank it, so the bar jumped while the text under the reader
- * stayed (bar-jump traces, test iPhone). This thumb is placed by entries instead (`thumbPlace.ts`), shows while the list
+ * stayed (bar-jump traces, test iPhone). This thumb is placed by entries instead (`thumbPlace.ts`; by points only where
+ * every row of the chat is there and measured), shows while the list
  * moves and fades as iOS's does, and tells any jump of its own (a `jump` event), its numbers in a `bar-jump` trace.
  */
 import type { AppClient } from "@omp-app/client";
@@ -10,12 +11,10 @@ import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 import { StyleSheet } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { colors } from "./theme";
-import { type ThumbPlace, thumbJumped } from "./thumbPlace";
+import { SHOWN_MS, type ThumbPlace, thumbJumped } from "./thumbPlace";
 
 /** The thumb's shortest length, as iOS's. */
 const MIN_THUMB = 36;
-/** How long the thumb stays after the list comes to rest. */
-const SHOWN_MS = 900;
 const REPORT_GAP_MS = 2000;
 const MOST_REPORTS = 40;
 
