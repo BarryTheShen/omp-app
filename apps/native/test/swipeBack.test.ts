@@ -22,7 +22,7 @@ test("a quick swipe from the left edge that nothing took closes the page in fron
   expect(closed).toBe(1);
 });
 
-test("one in a sheet over the page, or in a file's long lines, does not close the page", () => {
+test("one in a sheet over the page, or in what scrolls sideways itself, does not close the page", () => {
   const nothing = () => undefined;
   const client = { noteEvent: nothing, noteUse: nothing, noteInFront: nothing };
   watchSmoothness(client as unknown as AppClient);
@@ -41,8 +41,15 @@ test("one in a sheet over the page, or in a file's long lines, does not close th
   };
   swipe({}, { visible: true, onRequestClose: nothing }, { value: "typed words" });
   swipe({}, { horizontal: true }, {});
+  // What scrolls in native code or in a page of its own, and says nothing of it.
+  swipe({}, { markdown: "Run it:\n\n```sh\ncat a-long-line\n```" }, {});
+  swipe({}, { markdown: "a | b\n--- | ---\n1 | 2" }, {});
+  swipe({}, { markdown: "> | a | b |\n> |---|---|\n> | 1 | 2 |" }, {});
+  swipe({}, { markdown: "So\n$$E = mc^2$$" }, {});
+  swipe({}, { dom: { scrollEnabled: false } }, {});
   expect(closed).toBe(0);
   swipe({}, { horizontal: false }, {});
-  expect(closed).toBe(1);
+  swipe({}, { markdown: "Two words - or `three` | four, for $5" }, {});
+  expect(closed).toBe(2);
   gone();
 });
