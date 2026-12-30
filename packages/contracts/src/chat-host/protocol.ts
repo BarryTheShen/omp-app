@@ -868,11 +868,21 @@ export interface NavigateTreeResult {
 export const QueueName = z.enum(["steering", "followUp"]);
 export type QueueName = z.infer<typeof QueueName>;
 
-export const RemoveQueuedMessageParams = z.object({ message: z.string(), queue: QueueName });
+/** The id a page gave its request, which takes messages out of the queue: the same again gets the first one's answer. */
+const TakenOnce = z.string().min(1).max(128).optional();
+
+export const RemoveQueuedMessageParams = z.object({
+  message: z.string(),
+  queue: QueueName,
+  sendId: TakenOnce,
+});
 export type RemoveQueuedMessageParams = z.infer<typeof RemoveQueuedMessageParams>;
 
 export const PromoteQueuedMessageParams = z.object({ message: z.string() });
 export type PromoteQueuedMessageParams = z.infer<typeof PromoteQueuedMessageParams>;
+
+export const RestoreQueueParams = z.object({ sendId: TakenOnce });
+export type RestoreQueueParams = z.infer<typeof RestoreQueueParams>;
 
 /** A queued message handed back, with its images (omp's `RestoredQueuedMessage`). */
 export interface QueuedMessage {
@@ -969,7 +979,7 @@ export interface ChatHostMethodMap {
   };
   /** Takes every queued message back, then stops the reply, as omp's Escape does. */
   readonly abort_and_restore_queue: {
-    readonly params: EmptyParams;
+    readonly params: RestoreQueueParams;
     readonly result: RestoredQueue;
   };
   /** The chat's scratch folder (omp's `local://`), where files attached to a message are put for omp's tools. */
@@ -1503,7 +1513,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   set_event_options: EventOptions,
   remove_queued_message: RemoveQueuedMessageParams,
   promote_queued_message: PromoteQueuedMessageParams,
-  abort_and_restore_queue: EmptyParams,
+  abort_and_restore_queue: RestoreQueueParams,
   local_folder: EmptyParams,
   extension_completions: ExtensionCompletionsParams,
   get_search_engines: EmptyParams,

@@ -366,6 +366,13 @@ const OWN_TOOLS: Partial<
 /** The methods that give the chat a message, which its host takes once (`PromptParams.sendId`). */
 const MESSAGE_METHODS: ReadonlySet<ChatHostMethod> = new Set(["prompt", "steer", "follow_up"]);
 
+/** Those a host takes once: a message, and what takes messages out of its queue, as its answer alone has them then. */
+const ONCE_METHODS: ReadonlySet<ChatHostMethod> = new Set([
+  ...MESSAGE_METHODS,
+  "abort_and_restore_queue",
+  "remove_queued_message",
+]);
+
 /** The methods that move the chat to another session; omp's own id for the chat changes with them. */
 const SESSION_SWITCH_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "new_session",
@@ -1875,7 +1882,7 @@ export class ChatSessionPortRuntime {
         entry,
         method,
         // The host takes a message once by this id: it lives through the server's update, `#sends` does not.
-        (args.sendId !== undefined && MESSAGE_METHODS.has(method)
+        (args.sendId !== undefined && ONCE_METHODS.has(method)
           ? { ...(params.value as object), sendId: args.sendId }
           : params.value) as ChatHostMethodMap[typeof method]["params"],
       );
