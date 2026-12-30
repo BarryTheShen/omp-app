@@ -5412,6 +5412,30 @@ describe("the chat session runtime: what an omp update relies on", () => {
     await runtimeContext.processRegistry.closeAll();
   });
 
+  test("a chat closed while it is restarted, and opened again at once, runs in the omp the server holds for it", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const { processRegistry } = runtimeContext;
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    const ask = (handler: string, more: object = {}) =>
+      getHandler(handlers, handler)({ threadId: authorityThread, ...more }, call("one"));
+    await ask("open");
+    const ended = Promise.withResolvers<void>();
+    if (created[0] !== undefined) created[0].stopGate = ended.promise;
+    const restarted = Promise.resolve(ask("restart")).catch(() => "stopped");
+    await until(() => created.length === 2);
+    await processRegistry.stop(authorityThread, 1);
+    const opened = ask("open");
+    await ticks();
+    ended.resolve();
+    await Promise.all([restarted, opened]);
+    await ask("request", { method: "prompt", params: { text: "hello" } });
+    const held = processRegistry.get(authorityThread) as FakeChatHost | undefined;
+    expect(held?.methods).toContain("prompt");
+    await runtime.dispose();
+  });
+
   test("a chat paused in the moment its omp is stopped for a restart is paused in its new omp", async () => {
     const created: FakeChatHost[] = [];
     const runtime = createA0Runtime(context(created));
