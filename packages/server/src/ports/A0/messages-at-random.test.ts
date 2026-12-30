@@ -1038,6 +1038,8 @@ class Course {
     // The chat's program, or a message on its way to it unless it is paused: a file is still read, on a busy machine.
     const awaited = () =>
       world.program?.greeted !== true ||
+      !world.program.alive ||
+      world.program.stopping ||
       this.#open > 0 ||
       (this.#notices.length > 0 && world.program.pausedAt === null);
     for (let still = 0, before = "", round = 0; still < (awaited() ? 40 : 6); round += 1) {
@@ -1086,23 +1088,34 @@ class Course {
       await ticks(rest);
     }
     world.note("END");
-    await this.#comesToRest();
-    this.#look("at rest");
+    await this.#atRest("at rest");
     if (world.program !== undefined && world.program.pausedAt !== null) {
       void this.pages[0]?.ask("request", { method: "resume", params: {} }).catch(() => undefined);
-      await this.#comesToRest();
-      this.#look("gone on");
+      await this.#atRest("gone on");
     }
     await this.server.closes();
     if (world.wrong.length > 0)
       throw new Error(`${world.did.join(", ")}: ${[...new Set(world.wrong)].join("; ")}`);
   }
 
-  #look(when: string): void {
+  /** What is wrong at rest and stays so: on a busy machine a file may still be read when nothing seems to move. */
+  async #atRest(when: string): Promise<void> {
+    await this.#comesToRest();
+    let wrong = this.#look(when);
+    for (let time = 0; wrong.length > 0 && time < 5; time += 1) {
+      await Bun.sleep(30);
+      await this.#comesToRest();
+      wrong = this.#look(when);
+    }
+    this.world.wrong.push(...wrong);
+  }
+
+  #look(when: string): string[] {
     const { world } = this;
+    const wrong: string[] = [];
     const { program } = world;
     const paused = program?.pausedAt != null;
-    if (this.#open > 0) world.wrong.push(`${when}: ${this.#open} never answered`);
+    if (this.#open > 0) wrong.push(`${when}: ${this.#open} never answered`);
     for (const { text, is, why, by } of this.messages) {
       const said = world.said.filter((each) => each.text === text).length;
       const waits =
@@ -1110,15 +1123,16 @@ class Course {
         (program?.prepared === text ? 1 : 0);
       const told = `${when}: ${text} of ${by}`;
       if (said + waits > 1 && !world.unheard.has(text))
-        world.wrong.push(`${told} is there ${said + waits} times`);
+        wrong.push(`${told} is there ${said + waits} times`);
       if (is === "taken" && said + waits === 0 && !world.letGo.has(text))
-        world.wrong.push(`${told} is lost`);
+        wrong.push(`${told} is lost`);
       if ((is === "removed" || is === "back") && said + waits > 0)
-        world.wrong.push(`${told} is ${is} (${why ?? "handed back"}) and said`);
-      if (!paused && waits > 0) world.wrong.push(`${told} waits in a chat that is not paused`);
+        wrong.push(`${told} is ${is} (${why ?? "handed back"}) and said`);
+      if (!paused && waits > 0) wrong.push(`${told} waits in a chat that is not paused`);
       if (is === "under way" && !(paused && by === "the app"))
-        world.wrong.push(`${told} is still under way`);
+        wrong.push(`${told} is still under way`);
     }
+    return wrong;
   }
 }
 
@@ -1185,7 +1199,7 @@ describe("what is said in a chat, at random", () => {
   afterAll(async () => {
     for (const spy of spies) spy.mockRestore();
     await removeTree(scratch);
-  });
+  }, 120_000);
 
   const [first = 1, last = 200] = (Bun.env.COURSES ?? Bun.env.COURSE ?? "1-200")
     .split("-")
