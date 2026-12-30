@@ -2204,6 +2204,10 @@ export class ChatStore {
             this.#dropPending();
           }
           this.#compacting = false;
+          // Its subagents ended with it, which nothing else tells: they ran on until the chat was opened again.
+          if (!replayed)
+            for (const agent of this.#agents.values())
+              if (agent.status === "running") this.#putAgent({ ...agent, status: "aborted" });
           // A process that has ended waits on nothing, and its extensions show nothing.
           this.#requests = [];
           this.#widgets = [];

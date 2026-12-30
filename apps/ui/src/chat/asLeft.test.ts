@@ -750,6 +750,24 @@ describe("a line that comes back", () => {
     expect(shown(store)).toEqual(["first", "One two three. Four."]);
   });
 
+  test("omp ends by itself: its subagents ended with it", () => {
+    const store = new ChatStore();
+    store.setWindow([entry("e1", user("first", T))], false, true);
+    store.setPhase("live");
+    const agent = { index: 0, agent: "task", agentSource: "bundled", lastUpdate: T, task: "look" };
+    store.setAgents([
+      { ...agent, id: "Helper1", status: "running" },
+      { ...agent, id: "Helper2", status: "completed" },
+    ] as KnownAgent[]);
+    store.apply({ kind: "process", status: "exited" } as never);
+    expect(
+      store
+        .getSnapshot()
+        .agents.map(({ id, status }) => `${id} ${status}`)
+        .toSorted(),
+    ).toEqual(["Helper1 aborted", "Helper2 completed"]);
+  });
+
   test("omp ends by itself as a message is on its way: it stays, as the server starts omp again for it", () => {
     const store = new ChatStore();
     store.setWindow([entry("e1", user("first", T))], false, true);
