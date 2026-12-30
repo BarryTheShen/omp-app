@@ -452,7 +452,11 @@ describe("a reply cut at its figures", () => {
 
   test("while streaming, a figure's fence line is held back until its language is known", () => {
     expect(splitFigures("Look:\n\n```mer", true)).toEqual([{ kind: "text", text: "Look:\n\n" }]);
-    expect(splitFigures("Look:\n\n```", true)).toEqual([{ kind: "text", text: "Look:\n\n" }]);
+    for (const signs of ["`", "``", "```", "~", "~~"])
+      expect(splitFigures(`Look:\n\n${signs}`, true)).toEqual([
+        { kind: "text", text: "Look:\n\n" },
+      ]);
+    expect(splitFigures("Look:\n\n`c", true)).toEqual([{ kind: "text", text: "Look:\n\n`c" }]);
     expect(splitFigures("Look:\n\n```ts", true)).toEqual([
       { kind: "text", text: "Look:\n\n```ts" },
     ]);
