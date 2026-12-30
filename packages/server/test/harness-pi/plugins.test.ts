@@ -183,6 +183,15 @@ test("a job: in the chat's list with what it wrote; no rest and no handing back 
       event.type === "message_end" && event.message.role === "custom" ? [event.message] : [],
     ),
   ).toMatchObject([end]);
+  // A page that reads both knows them for one by their time.
+  const row = (await entriesOf(chat.file)).find(({ type }) => type === "custom_message");
+  expect(
+    chat.events.flatMap((event) =>
+      event.type === "message_end" && event.message.role === "custom"
+        ? [event.message.timestamp]
+        : [],
+    ),
+  ).toEqual([Date.parse(`${row?.timestamp}`)]);
   const next = await at.start({ plugins: ["background"] }, chat.file);
   await next.say("and on");
   expect(at.model.asked.at(-1)?.lines.join("\n")).toContain("<exit-code>3</exit-code>");
