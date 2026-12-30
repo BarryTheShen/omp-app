@@ -310,6 +310,8 @@ export class NativeChat {
       const threadId = this.#threadId;
       if (threadId === null) return;
       if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
+      if (event.reason === "instance-changed" || event.reason === "stale-resume")
+        this.store.newsLost();
       this.#readAgain();
     });
     this.shown = new ShownSaid({
@@ -1821,7 +1823,7 @@ export class NativeChat {
   async #catchUpLive(): Promise<void> {
     const answer = await this.#request("live_events", {}).catch(() => undefined);
     if (this.#disposed) return;
-    for (const event of answer?.events ?? []) this.store.apply({ kind: "event", event });
+    if (answer?.events !== undefined) this.store.worksOn(answer.events);
   }
 
   /** Shows the chat from where omp continues: the file's last entry, or the entry an Edit moved back to. */

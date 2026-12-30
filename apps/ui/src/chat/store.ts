@@ -2116,6 +2116,52 @@ export class ChatStore {
   }
 
   /**
+   * What omp has at work now, asked for since news of the chat was lost: a tool that is not among it has ended. It stood
+   * there until the turn was over.
+   */
+  worksOn(live: readonly ChatEvent[]): void {
+    // What ended while the answer was on its way was told before it.
+    const events = live.filter((event) => !this.#hasEnded(event));
+    const runs = new Set(
+      events.flatMap((event) => (event.type === "tool_execution_start" ? [event.toolCallId] : [])),
+    );
+    const known = new Map([...this.#activeTools].filter(([id]) => runs.has(id)));
+    this.#activeTools = known;
+    if (events.length > 0) {
+      this.#turnRuns = true;
+      this.#startWorking();
+    }
+    this.#publish();
+    for (const event of events)
+      if (event.type !== "tool_execution_start" || !known.has(event.toolCallId))
+        this.apply({ kind: "event", event });
+  }
+
+  #hasEnded(event: ChatEvent): boolean {
+    if (event.type === "message_start")
+      return this.#keys.has(keyOfMessage(event.message as unknown as SessionMessage) ?? "");
+    if (event.type !== "tool_execution_start") return false;
+    return this.#entries.some(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.role === "toolResult" &&
+        entry.message.toolCallId === event.toolCallId,
+    );
+  }
+
+  /**
+   * What the server told of the chat was lost: another one took its place, or so much went by that it has it no more. The
+   * end of a `!` run is told once, so one shown as running stood there for good. One that runs on shows with its end. The
+   * wait before another try is over by then as likely as not, and its end is told once too.
+   */
+  newsLost(): void {
+    if (this.#shell === null && this.#retry === null) return;
+    this.#shell = null;
+    this.#retry = null;
+    this.#publish();
+  }
+
+  /**
    * Applies an event or status of the chat. `replayed`: it is history the server replays at the chat's open, shown with
    * the rest of it at the next frame rather than drawn on its own; drawing each one cost an open about 75 draws of the
    * chat, 5 to 7 ms each in WebKit. `seq`: the event's number on the chat's stream, by which a notice is closed.
