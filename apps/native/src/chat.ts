@@ -1893,7 +1893,8 @@ export class NativeChat {
     // Moved back to before the first entry: nothing to show from there.
     if (this.#leaf === null) {
       this.#windowCause = cause;
-      if (!this.#disposed) this.store.setWindow([], false);
+      // An answer asked for before is of before.
+      if (!this.#disposed && this.store.windowAsked()()) this.store.setWindow([], false);
       return;
     }
     // The file's newest entry shown already (the kept copy, or the window before a turn ended): from the file's end

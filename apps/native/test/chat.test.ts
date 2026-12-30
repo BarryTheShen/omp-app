@@ -62,6 +62,8 @@ function fakeLink(options: {
   continuing?: { id: string; continuesAt: number }[];
   /** What a file read answers (none: no entries). */
   windowEntries?: Record<string, unknown>[];
+  /** What each file read waits for before it answers. */
+  windowsWait?: () => Promise<void>;
   /** Whether a file read says older entries remain. */
   windowHasOlder?: boolean;
   /** The server lets a chat's requests go beside its open (`host.open-early`). */
@@ -157,6 +159,7 @@ function fakeLink(options: {
               windowFailures -= 1;
               throw new Error("Connection to the app server closed");
             }
+            await options.windowsWait?.();
             return {
               entries: options.windowEntries ?? [],
               hasOlder: options.windowHasOlder ?? false,
@@ -981,6 +984,37 @@ describe("NativeChat", () => {
     link.event({ type: "agent_end", messages: [] });
     await settle();
     expect(link.windowLeaves().at(-1)).toBeUndefined();
+  });
+
+  test("a read of the file asked for before an Edit of the first message does not bring the messages back", async () => {
+    let answer = (): void => undefined;
+    let waits: Promise<void> | undefined;
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      windowEntries: [
+        { type: "message", id: "e1", parentId: null, message: { role: "user", content: "hi" } },
+      ],
+      windowsWait: () => waits ?? Promise.resolve(),
+      navigate: { cancelled: false, leafId: null, editorText: "hi", editorImages: [] },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    await settle();
+    expect(texts(chat)).toEqual(["hi"]);
+    waits = new Promise((done) => {
+      answer = done;
+    });
+    link.resync({ reason: "gap", stream: "A0.chatSession/event/t-1" } as never);
+    await settle();
+    await chat.rewind("e1");
+    answer();
+    await settle();
+    expect(texts(chat)).toEqual([]);
+    await chat.dispose();
   });
 
   test("Edit gives the message back when the link drops before the answer", async () => {

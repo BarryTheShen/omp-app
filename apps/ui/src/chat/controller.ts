@@ -2633,7 +2633,8 @@ export class ChatController {
     if (sessionFile === null) return;
     if (this.#leaf === null) {
       this.#windowCause = cause;
-      this.store.setWindow([], false);
+      // An answer asked for before is of before.
+      if (this.store.windowAsked()()) this.store.setWindow([], false);
       return;
     }
     // The file's newest entry shown already: from the file's end only what is after it comes (a turn's end, a chat

@@ -744,6 +744,29 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("a read of the file asked for before an Edit of the first message does not bring the messages back", async () => {
+    const { answers, controller, count, entries, eventsLost, file } = setUp(
+      { ids: [] },
+      "/chats/a.jsonl",
+    );
+    file.written = 4;
+    await controller.open();
+    await settle();
+    let answer = (): void => undefined;
+    file.answers = () => new Promise<undefined>((done) => (answer = () => done(undefined)));
+    const reads = count("window");
+    file.written = 6;
+    eventsLost();
+    await vi.waitUntil(() => count("window") > reads);
+    answers.navigate_tree = { cancelled: false, leafId: null, editorText: "m1" };
+    await controller.rewind("e1");
+    expect(entries()).toEqual([]);
+    answer();
+    await settle();
+    expect(entries()).toEqual([]);
+    await controller.dispose();
+  });
+
   describe("after a time away in which more came than one window holds", () => {
     const numbers = (from: number, to: number) =>
       Array.from({ length: to - from + 1 }, (_, n) => from + n);
