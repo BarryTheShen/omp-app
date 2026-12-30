@@ -266,6 +266,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   };
   const emit = (event: ChatEvent): void => {
     if (writeMessage({ kind: "event", seq: seq + 1, event })) seq++;
+    if (event.type === "prompt_result") sends.over(event.requestId);
   };
   const write = (id: string, answer: HostAnswer): void => {
     writeMessage({ kind: "response", id, ...answer });
