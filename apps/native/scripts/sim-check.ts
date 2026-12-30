@@ -1233,6 +1233,23 @@ await step(
   },
 );
 
+await step("flick-back: quick flicks in from the edge leave a thread (video-flick-back)", () =>
+  recorded("flick-back", async () => {
+    flow("wb-open");
+    const { threads } = (await port("WorkThreadsPort").list?.({})) as {
+      threads: { id: string; title: string }[];
+    };
+    const thread = threads.find((each) => each.title === "Native check");
+    if (thread === undefined) throw new Error("the chat's thread was not opened");
+    for (let part = 1; part <= 14; part++)
+      await port("WorkThreadsPort").update?.({
+        id: thread.id,
+        text: `**Part ${part}** says in two lines on a phone what was done in it and what came of that.`,
+      });
+    return flow("flick-back");
+  }),
+);
+
 await step(
   "Workbench: a thread's box: ＋ with a photo that goes with the message, ⚡ with what was sent there",
   async () => {

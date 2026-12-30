@@ -1,0 +1,78 @@
+# Trial: quick flicks in from the left edge of a thread, its list at rest and on its way.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Native check.*"
+    timeout: 20000
+- repeat:
+    times: 5
+    commands:
+      - tapOn: "Native check.*"
+      - extendedWaitUntil:
+          visible:
+            id: "thread-reply"
+          timeout: 10000
+      - swipe:
+          start: "0%,70%"
+          end: "45%,70%"
+          duration: 60
+      - extendedWaitUntil:
+          notVisible:
+            id: "thread-reply"
+          timeout: 4000
+      - tapOn: "Native check.*"
+      - extendedWaitUntil:
+          visible:
+            id: "thread-reply"
+          timeout: 10000
+      - swipe:
+          start: "30%,60%"
+          end: "30%,35%"
+          duration: 80
+      - swipe:
+          start: "0%,70%"
+          end: "45%,68%"
+          duration: 60
+      - extendedWaitUntil:
+          notVisible:
+            id: "thread-reply"
+          timeout: 4000
+      - tapOn: "Native check.*"
+      - extendedWaitUntil:
+          visible:
+            id: "thread-reply"
+          timeout: 10000
+      - swipe:
+          start: "0%,60%"
+          end: "40%,57%"
+          duration: 140
+      - extendedWaitUntil:
+          notVisible:
+            id: "thread-reply"
+          timeout: 4000
+      - tapOn: "Native check.*"
+      - extendedWaitUntil:
+          visible:
+            id: "thread-reply"
+          timeout: 10000
+      - swipe:
+          start: "30%,60%"
+          end: "30%,35%"
+          duration: 80
+      - swipe:
+          start: "0%,60%"
+          end: "40%,63%"
+          duration: 140
+      - extendedWaitUntil:
+          notVisible:
+            id: "thread-reply"
+          timeout: 4000
