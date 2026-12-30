@@ -19,7 +19,7 @@ import {
 import { limitMcpContent, normalizeMcpInputSchema } from "@earendil-works/pi-mcp";
 import { type McpListing, type McpTool, mcpSignedOutWords } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
-import type { McpServers } from "../../chat-program/mcp";
+import type { TheirTools } from "../../chat-program/mcp";
 import type { Secrets } from "../../chat-program/secrets";
 
 const SEARCH = "tool_search";
@@ -31,7 +31,7 @@ const WANTS_SIGN_IN = "(the person has to sign in to it first)";
 const THEIRS = "mcp__";
 
 interface OfTheChat {
-  readonly servers: McpServers;
+  readonly servers: TheirTools;
   readonly file: () => ChatFile;
   readonly hidden: Secrets["hidden"];
   readonly notice: (message: string) => void;

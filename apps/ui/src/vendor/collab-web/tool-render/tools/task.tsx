@@ -9,6 +9,8 @@ const MISSING_YIELD_PREFIX = "SYSTEM WARNING: Subagent exited without calling yi
 /** One spawned unit of work, normalized across the batch and flat/legacy arg shapes. */
 interface TaskItemView {
 	id: string | null;
+	/** The kind of agent it asks for. */
+	agent: string | null;
 	description: string | null;
 	assignment: string | null;
 	isolated: boolean;
@@ -27,6 +29,7 @@ function taskItem(entry: Record<string, unknown>): TaskItemView {
 	const [line = ""] = task.split("\n", 1);
 	return {
 		id: str(entry.id) ?? str(entry.name),
+		agent: str(entry.agent),
 		description: str(entry.description) ?? (line || null),
 		assignment: str(entry.assignment) ?? (line === task ? null : task),
 		isolated: entry.isolated === true,
@@ -59,10 +62,10 @@ function resultStatus(res: Record<string, unknown>): { label: string; tone: "ok"
 }
 
 function Summary({ args }: ToolRenderProps): ReactNode {
-	const agent = str(args.agent);
 	const resume = str(args.resume);
 	const tasks = taskItems(args);
 	const first = tasks.length > 0 ? tasks[0] : null;
+	const agent = str(args.agent) ?? (tasks.length === 1 ? first?.agent : null);
 	const label = first ? (first.description ?? first.id) : null;
 	return (
 		<>
@@ -225,7 +228,7 @@ function Body({ args, result, host }: ToolRenderProps): ReactNode {
 									)
 								}
 							>
-								{t.isolated && <Badge>isolated</Badge>}{" "}
+								{t.agent && <Badge>{t.agent}</Badge>} {t.isolated && <Badge>isolated</Badge>}{" "}
 								{t.description && <span>{truncate(normalizeWs(t.description), 120)}</span>}
 							</Row>
 							{t.assignment && <Output text={t.assignment} maxLines={6} title="assignment" />}
