@@ -106,3 +106,23 @@ test("a scroll told late, from before older messages landed, does not take the l
   expect(list.onScreen()).toEqual(before);
   await list.close();
 });
+
+test("a chat of a few lines keeps them over the message box, however far up it is scrolled", async () => {
+  const [header, foot] = [130, 170];
+  const list = await wholeList(
+    { header, foot, heightOf: () => 60 },
+    {
+      ...atItsEnd(all.slice(0, 3)),
+      maintainVisibleContentPosition: { startRenderingFromBottom: true },
+      footHeight: () => foot,
+    },
+  );
+  await list.scroll(0);
+  const last = () => (list.onScreen().at(-1)?.top ?? Number.NaN) + 60;
+  expect(last()).toBeCloseTo(screen.height - foot);
+  await list.draw({ data: all.slice(0, 5) });
+  await list.wait(500);
+  expect(list.onScreen().map(({ key }) => key)).toEqual(["r0", "r1", "r2", "r3", "r4"]);
+  expect(last()).toBeCloseTo(screen.height - foot);
+  await list.close();
+});
