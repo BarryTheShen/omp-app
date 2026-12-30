@@ -57,7 +57,7 @@ import { markOf, rowLabel, rowLine, weekWords } from "../../ui/src/standing/word
 import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
-import { Icon } from "./chrome";
+import { Icon, type IconName } from "./chrome";
 import { type DrawerItem, drawerItems, helpersKey, noChats } from "./drawerItems";
 import { FolderPicker } from "./FolderPicker";
 import { useFolded, useUnfoldedHelpers } from "./foldedSections";
@@ -636,16 +636,11 @@ const ChatDrawer = memo(function ChatDrawer({
           onPress={() => setInboxOpen(true)}
           style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
         >
-          <Icon
+          <CountedIcon
             name="bell"
-            size={16}
             color={inboxRows.some((row) => row.state === "waiting") ? colors.warning : colors.muted}
+            count={inboxRows.length}
           />
-          {inboxRows.length > 0 ? (
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{inboxRows.length}</Text>
-            </View>
-          ) : null}
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -692,16 +687,30 @@ function DashboardKey({ client, onPress }: { client: AppClient; onPress: () => v
       onPress={onPress}
       style={({ pressed }) => [styles.item, styles.foot, styles.grow, pressed && styles.pressed]}
     >
-      <Icon name="gauge.with.dots.needle.50percent" size={16} color={colors.muted} />
+      <CountedIcon name="gauge.with.dots.needle.50percent" color={colors.muted} count={waiting} />
       <Text style={styles.footText} numberOfLines={1} maxFontSizeMultiplier={1.6}>
         Dashboard
       </Text>
-      {waiting > 0 ? (
+    </Pressable>
+  );
+}
+
+/**
+ * The picture of one of the foot's keys, with how many wait there at its corner. Beside it, two of them left the list's
+ * column on an iPad too little room: "Dashbo…", with its number over the bell.
+ */
+function CountedIcon({ name, color, count }: { name: IconName; color: string; count: number }) {
+  return (
+    <View>
+      <Icon name={name} size={16} color={color} />
+      {count > 0 ? (
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>{waiting}</Text>
+          <Text style={styles.badgeText} maxFontSizeMultiplier={1.2}>
+            {count}
+          </Text>
         </View>
       ) : null}
-    </Pressable>
+    </View>
   );
 }
 
@@ -1024,17 +1033,21 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   },
-  foot: { borderRadius: 10 },
+  /** The number at a picture's corner ends before the word. */
+  foot: { borderRadius: 10, gap: 16 },
   grow: { flex: 1 },
-  footText: { color: colors.muted, fontSize: 15 },
+  footText: { color: colors.muted, fontSize: 15, flexShrink: 1 },
   badge: {
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 6,
-    borderRadius: 10,
+    position: "absolute",
+    top: -8,
+    left: 8,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.warning,
   },
-  badgeText: { color: colors.onAccent, fontSize: 12, fontWeight: "700" },
+  badgeText: { color: colors.onAccent, fontSize: 11, fontWeight: "700" },
 });
