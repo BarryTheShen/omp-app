@@ -1054,6 +1054,10 @@ describe("ChatStore", () => {
       event({ type: "auto_compaction_start", reason: "threshold", action: "context-full" }),
     );
     expect(label()).toBe("Compacting the chat");
+    // One said meanwhile waits for its end, not for the line.
+    store.sendStarted("and then", []);
+    vi.advanceTimersByTime(5_000);
+    expect(label()).toBe("Compacting the chat");
     // The time counts from the start of the turn, whatever the step.
     expect(store.getSnapshot().activity?.since).toBe(since);
 

@@ -62,6 +62,7 @@ import type {
   SentMessage,
   RoleTrack as Track,
 } from "./store";
+import { COMPACTING } from "./store";
 import { ThinkingMenu } from "./ThinkingMenu";
 import { lastQueued, useTakeBack } from "./takeBack";
 import { shellRun } from "./triggers";
@@ -624,10 +625,14 @@ export const Composer = memo(function Composer({
    * empty box, and Queue once something is typed, which hands the message to omp as Enter does (omp takes it in at once
    * or after its current step, by its Interrupt Mode) without ending the reply, so a phone, whose return key adds a
    * line, queues without stopping omp. A message on its way (the box is empty already) keeps the button, turning, until
-   * the server has it: Stop shows only then. A summary under way (`activity` without `working`) can be stopped too.
+   * the server has it: Stop shows only then. A summary under way (`activity` without `working`) can be stopped too, also
+   * once a message waits for its end.
    */
   const sendOrStop =
-    (working || activity !== null) && !box.typed && !justQueued && !sending ? (
+    (working || activity !== null) &&
+    !box.typed &&
+    !justQueued &&
+    (!sending || activity?.label === COMPACTING) ? (
       <Tooltip>
         <TooltipTrigger
           render={
