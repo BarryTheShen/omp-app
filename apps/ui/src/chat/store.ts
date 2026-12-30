@@ -1002,6 +1002,7 @@ export class ChatStore {
       ...this.#going
         .filter((going) => going.taken)
         .map(({ queue, text, images, before }) => before ?? waits(queue, { text, images })),
+      ...this.#held.map((text) => waits("steering", { text, images: [] })),
     ];
     const stream = this.#shownStream();
     const working = this.#working && this.#pendingTaken;

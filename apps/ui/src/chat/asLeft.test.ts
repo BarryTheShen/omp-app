@@ -366,6 +366,16 @@ describe("a chat opened again", () => {
       expect(shown(store)).toEqual(["hello", "Hi.", "go on", "Yes.", "waits: go on"]);
     });
 
+    test("in a paused chat, before omp told of it", () => {
+      const store = open();
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, pausedAt: T } as never,
+        store.activityMark,
+      );
+      store.holdMessage("for later");
+      expect(shown(again(store))).toEqual(["hello", "Hi.", "waits: for later"]);
+    });
+
     test("one the server took before omp told of its queue is kept; one on its way is not", () => {
       const store = open();
       store.apply(event({ type: "agent_start" }));
