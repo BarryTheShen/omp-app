@@ -96,7 +96,7 @@ export function ThinkingMenu({
               }}
             >
               {levels.map((name) => (
-                <DropdownMenuRadioItem key={name} value={name}>
+                <DropdownMenuRadioItem key={name} value={name} closeOnClick>
                   {name}
                 </DropdownMenuRadioItem>
               ))}
