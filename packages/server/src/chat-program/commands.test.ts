@@ -39,6 +39,7 @@ test("the commands of a chat are each of the person's skills, and /compact where
   const compact = async (params: unknown) => {
     summed.push(params);
     if (summed.length === 3) throw new Error("The chat is at work.");
+    if (summed.length === 4) throw new DOMException("Stopped", "AbortError");
     return {};
   };
   const able = chat({ compact } as ChatMethods);
@@ -46,6 +47,8 @@ test("the commands of a chat are each of the person's skills, and /compact where
   expect(await able.say("/compact")).toEqual({ resultFollows: false });
   expect(await able.say(" /compact the\nnames \n")).toEqual({ resultFollows: false });
   expect(summed).toEqual([{}, { customInstructions: "the\nnames" }]);
+  await able.say("/compact");
+  // Whoever stops one knows it.
   await able.say("/compact");
   await Bun.sleep(0);
   expect(able.failures).toEqual(["The chat was not summed up: The chat is at work."]);
