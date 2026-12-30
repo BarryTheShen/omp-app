@@ -821,18 +821,21 @@ describe("SessionFileStore", () => {
         timestamp: "2026-10-01T08:00:00.000Z",
       });
       const store = new SessionFileStore({ sessionsRoot, home, tempRoot: path.join(root, "tmp") });
-      const openSpy = spyOn(fs, "open").mockImplementation(async () => {
-        throw Object.assign(new Error("Too many open files"), { code: "EMFILE" });
-      });
-      try {
-        const failure = await store.resolveThread("asked-for").then(
-          () => undefined,
-          (error: unknown) => error,
-        );
-        if (!(failure instanceof AppFailure)) throw new Error("expected an AppFailure");
-        expect(failure.appError).toMatchObject({ code: "unavailable", retryable: true });
-      } finally {
-        openSpy.mockRestore();
+      // Neither its file, nor the folder it may be in.
+      for (const reading of ["open", "readdir"] as const) {
+        const spy = spyOn(fs, reading).mockImplementation((async () => {
+          throw Object.assign(new Error("Too many open files"), { code: "EMFILE" });
+        }) as never);
+        try {
+          const failure = await store.resolveThread("asked-for").then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+          if (!(failure instanceof AppFailure)) throw new Error("expected an AppFailure");
+          expect(failure.appError).toMatchObject({ code: "unavailable", retryable: true });
+        } finally {
+          spy.mockRestore();
+        }
       }
       // Read again, the same question has its plain answer: no chat has that id.
       expect(await store.resolveThread("asked-for")).toBeUndefined();

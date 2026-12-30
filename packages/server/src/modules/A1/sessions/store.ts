@@ -687,8 +687,9 @@ export class SessionFileStore {
   }
   /**
    * Resolves only the cwd and session path from each candidate's bounded header scan. A file that cannot be read for a
-   * reason other than being gone (too many open files, no permission) may be the chat's, so when nothing else matches the
-   * answer is a retryable `unavailable`, not "no such chat": the chat is not said to be gone on a doubt.
+   * reason other than being gone (too many open files, no permission) may be the chat's, and a folder that cannot may
+   * hold it, so when nothing else matches the answer is a retryable `unavailable`, not "no such chat": the chat is not
+   * said to be gone on a doubt.
    */
   async resolveThread(
     sessionId: string,
@@ -713,9 +714,11 @@ export class SessionFileStore {
       const match = await readHeader(candidate);
       if (match !== undefined) return match;
     }
-    const headers = await inBatches(await this.#candidates(undefined, [], false), readHeader);
+    const notListed: ParseWarning[] = [];
+    const candidates = await this.#candidates(undefined, notListed, false);
+    const headers = await inBatches(candidates, readHeader);
     const found = headers.find((candidate) => candidate !== undefined);
-    if (found === undefined && unreadable !== undefined) {
+    if (found === undefined && (unreadable !== undefined || notListed.length > 0)) {
       throw appFailure(
         "unavailable",
         "The server could not read every chat file just now, so it cannot say whether this chat exists. Try again in a moment.",
