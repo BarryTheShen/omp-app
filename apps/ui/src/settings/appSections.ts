@@ -30,6 +30,11 @@ export const APP_SECTIONS: readonly AppSection[] = [
     words: "permission approve allow ask first authority money delete list chats agents",
   },
   {
+    id: "wake-ups",
+    title: "Wake-ups",
+    words: "wake up every day daily morning schedule set time repeat alarm chat by itself",
+  },
+  {
     id: "watches",
     title: "Watches",
     words: "watch programs that go on keep running background stop looks after",

@@ -5476,11 +5476,40 @@ const TO_ALL_TOUR: Tour = {
   ],
 };
 
+/** Set times at which a chat gets to work by itself (2026-12-31). */
+const WAKE_UPS_TOUR: Tour = {
+  id: "wake-ups",
+  title: "Wake-ups",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "Say when",
+      text: "Tell a chat when it is to get to work by itself: “every day at 9:00, look for new papers”. It sets that time, and from then on starts by itself, also while no app is open.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "See and change them",
+      text: "<b>Wake-ups…</b> in a chat's menu has its times, each with a switch, and adds one. <b>Settings → App → Wake-ups</b> lists those of all your chats.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-31-wake-ups",
+    when: "2026-12-30T20:15:00Z",
+    summary:
+      "A chat can get to work by itself at set times, every day or on some: tell it when, or choose Wake-ups… in its menu. It starts also while no app is open, and a time that passed while the server was off comes once afterwards. Settings → App → Wake-ups lists those of all your chats.",
+    tours: [WAKE_UPS_TOUR],
+  },
   {
     id: "2026-12-30-persistent-agents",
     when: "2026-12-29T17:08:00Z",

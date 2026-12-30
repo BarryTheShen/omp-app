@@ -131,6 +131,7 @@ const APP_NOTICE_SOURCES: Readonly<Record<string, string>> = {
 	restart: "omp was started again",
 	broadcast: "To all agents and chats",
 	persistent: "Persistent agent",
+	"wake-up": "Wake-up",
 };
 
 /** omp-app: whether a chat is a persistent agent now (`markWords`, the server's `persistent/words.ts`), as the person reads it. */
@@ -155,6 +156,17 @@ function toAll(text: string): Pick<NoticeView, "heading" | "body"> | null {
 	};
 }
 
+/** The app's first line of a wake-up (`ringWords`, the server's `wake-ups/words.ts`), over the words set in. */
+const WAKE_UP = /^This chat's wake-up for ([^(\n]+?) \([^)\n]*\)\.[^\n]*\n\n/;
+
+/** omp-app: a wake-up as the person reads it: the time it is for, then what the chat is to do. */
+function wakeUp(text: string): Pick<NoticeView, "heading" | "body"> | null {
+	const said = WAKE_UP.exec(text);
+	return said === null
+		? null
+		: { heading: `Wake-up for ${said[1]}`, body: text.slice(said[0].length).replace(/^ {2}/gm, "") };
+}
+
 export function describeNotice(customType: string, details: unknown, text: string): NoticeView {
 	const record = asRecord(details);
 	const said = (key: string): string | undefined => textOf(record?.[key])?.trim() || undefined;
@@ -165,10 +177,10 @@ export function describeNotice(customType: string, details: unknown, text: strin
 			const source = said("source") ?? "";
 			// One that was left in the chat without a turn (`leave_notice`) comes in its block.
 			const words = splitAppNotice(text)?.text ?? text;
-			const all = source === "broadcast" ? toAll(words) : null;
+			const own = source === "broadcast" ? toAll(words) : source === "wake-up" ? wakeUp(words) : null;
 			return note(
-				all?.heading ?? APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`,
-				all?.body ?? (source === "persistent" ? switched(words) : words),
+				own?.heading ?? APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`,
+				own?.body ?? (source === "persistent" ? switched(words) : words),
 			);
 		}
 		case "irc:incoming": {

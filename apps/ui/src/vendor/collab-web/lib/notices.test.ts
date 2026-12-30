@@ -120,6 +120,19 @@ describe("omp's other messages (#2827)", () => {
 		});
 	});
 
+	test("a wake-up is headed by the time it is for, over what the chat does then and how late it comes", () => {
+		const rang =
+			"This chat's wake-up for Thu, Dec 31, 09:00, Asia/Shanghai (2026-12-31T01:00Z, id k3f9). The user set it; the wake_up tool changes it.\n\n  Pull the job boards.\n\n  - all of them\n\nIt comes 1 h 30 min late; any that were due in between are left out.";
+		expect(describeNotice("app-notice", { source: "wake-up" }, rang)).toMatchObject({
+			heading: "Wake-up for Thu, Dec 31, 09:00, Asia/Shanghai",
+			body: "Pull the job boards.\n\n- all of them\n\nIt comes 1 h 30 min late; any that were due in between are left out.",
+		});
+		expect(describeNotice("app-notice", { source: "wake-up" }, "Good morning.")).toMatchObject({
+			heading: "Wake-up",
+			body: "Good morning.",
+		});
+	});
+
 	test("a kind it does not know keeps its type as a chip and its text without omp's tag", () => {
 		expect(describeNotice("something-new", undefined, "<system-notice>\nHello.\n</system-notice>")).toEqual({
 			known: false,
