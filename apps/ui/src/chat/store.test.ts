@@ -1540,6 +1540,19 @@ describe("ChatStore", () => {
       expect(says()).toEqual([0, 0, false]);
     });
 
+    test("goes back to the box though the server ended with the word of it", () => {
+      const { store, says } = opened();
+      store.sendStarted("go on", [], { taken: true });
+      store.setStopping(true);
+      store.newsLost();
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never,
+        store.activityMark,
+      );
+      if (store.windowAsked()()) store.setWindow([], false, true);
+      expect(says()).toEqual([0, 0, false, "go on"]);
+    });
+
     test("leaves every other page at rest too, which knows of nothing but that omp worked", () => {
       const { store, says } = opened();
       store.setState(

@@ -335,6 +335,8 @@ function withWidget(
 export const COMPACTING = "Compacting the chat";
 /** How long before the answer to a message its result may be heard, as both come at once. */
 const RESULT_BESIDE_MS = 1_000;
+/** The result of a message that a Stop ended before its turn. */
+const STOPPED_UNBEGUN = { status: "aborted" } as const;
 /** How far the clocks of this device and of the server may be apart. */
 const CLOCKS_DIFFER_MS = 2 * 60_000;
 /** The server's answer to a message goes ahead of the chat's own stream, whose word of the queue follows it. */
@@ -763,6 +765,8 @@ export class ChatStore {
   #pendingTaken = true;
   /** A turn began since it is shown: the end of one that began before is not its own turn's. */
   #pendingBegan = false;
+  /** A Stop was asked for here while it stood there. */
+  #pendingStopped = false;
   /** omp has come to rest since it is shown, and before the server's answer to it. */
   #pendingSettled = false;
   /** A turn's end was the last that was heard: its result comes next. */
@@ -1634,6 +1638,7 @@ export class ChatStore {
     this.#pendingBeside = new Set(this.#keys);
     this.#pendingAt = when.at;
     this.#pendingBegan = false;
+    this.#pendingStopped = false;
     this.#pendingSettled = false;
     this.#entries = [...this.#entries, entry];
   }
@@ -1722,8 +1727,13 @@ export class ChatStore {
    * last one told again at the open was its own, and it never got its turn. Null where it says that it had one, where the
    * window does not reach back to when it was sent, and while omp holds it for later.
    */
-  #unanswered(window: readonly SessionEntry[], hasOlder: boolean): PromptResultEvent | null {
-    const told = this.#toldAgain;
+  #unanswered(
+    window: readonly SessionEntry[],
+    hasOlder: boolean,
+  ): Pick<PromptResultEvent, "status" | "error"> | null {
+    // The server may have ended with the result: a Stop asked for here since says as much.
+    const told =
+      this.#toldAgain ?? (this.#pendingTaken && this.#pendingStopped ? STOPPED_UNBEGUN : null);
     if (!this.#askedAtRest || this.#pending === null) return null;
     if (told === null || told.status === "completed") return null;
     if (this.#pausedAt !== null || this.#queued.includes(this.#pending.sent.text)) return null;
@@ -1769,6 +1779,7 @@ export class ChatStore {
   setStopping(stopping: boolean): void {
     if (this.#stopping === stopping || !(this.#working || this.#compacting)) return;
     this.#stopping = stopping;
+    this.#pendingStopped = stopping && this.#pending !== null;
     this.#publish();
   }
 
