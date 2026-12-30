@@ -1157,6 +1157,22 @@ describe("ChatStore", () => {
     expect(begins(T + 80_000)).toBe(90_000);
   });
 
+  test("a queued message the chat has by the time a Stop arrives stands there alone, though the queue stays for the Stop", () => {
+    const store = new ChatStore();
+    const queue = (steering: string[], followUp: string[]) =>
+      store.apply(event({ type: "queue_update", steering, followUp, liveSteered: 0 }));
+    store.apply(event({ type: "agent_start" }));
+    queue(["first"], ["later"]);
+    store.letQueueStay(true);
+    // The Stop takes them both out, as the reply had taken the first.
+    store.apply(event({ type: "message_start", messageId: "u1", message: { role: "user" } }));
+    queue([], []);
+    const message = { role: "user", content: "first", timestamp: T };
+    store.apply(event({ type: "message_end", messageId: "u1", message }));
+    const { entries, queue: shown } = store.getSnapshot();
+    expect([entries.length, shown.steering, shown.followUp]).toEqual([1, [], ["later"]]);
+  });
+
   test("the working row names the most specific step: compaction, a retry, a tool's intent, thinking, writing", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;

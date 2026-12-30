@@ -632,6 +632,18 @@ function queueOf(queue: {
   };
 }
 
+/** The queue without the first message of these words, the one omp takes first. */
+function withoutMessage(queue: ChatQueue, text: string): ChatQueue {
+  const drop = <Each>(of: readonly Each[], at: number) => of.filter((_each, index) => index !== at);
+  const taken = queue.taken.findIndex((message) => message.text === text);
+  if (taken !== -1) return { ...queue, taken: drop(queue.taken, taken) };
+  const name = queue.steering.includes(text) ? "steering" : "followUp";
+  const at = queue[name].indexOf(text);
+  if (at === -1) return queue;
+  const images = { ...queue.images, [name]: drop(queue.images[name], at) };
+  return { ...queue, [name]: drop(queue[name], at), images };
+}
+
 function withNotices(queue: ChatQueue, notices: readonly SentMessage[]): ChatQueue {
   if (notices.length === 0) return queue;
   // omp may name no pictures for a queue: a notice's stand at its own place all the same.
@@ -1496,10 +1508,13 @@ export class ChatStore {
    * The message stands in the chat, so the queue is without it. omp tells of the queue first: between the two the message
    * stood nowhere, for a moment, and until the line was back when it dropped there.
    */
-  #comesIn(): void {
+  #comesIn(text?: string): void {
     const queue = this.#landing?.queue ?? null;
     this.#landing = null;
     if (queue !== null) this.#setQueue(queue);
+    // Nor does it stay there for a Stop under way.
+    if (this.#queueStays && text !== undefined)
+      this.#shownQueue = withoutMessage(this.#shownQueue, text);
   }
 
   /** What waits in omp's queue now; a message that came there is on its way no more. */
@@ -1957,7 +1972,7 @@ export class ChatStore {
           if (!replayed || isCopy) this.#dropPending();
         }
         if (message.role === "user") {
-          this.#comesIn();
+          this.#comesIn(messageText(message));
           this.#arrived(messageText(message));
         }
         this.#settleCut(message);
