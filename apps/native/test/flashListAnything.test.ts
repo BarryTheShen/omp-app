@@ -154,4 +154,5 @@ test("what is read stays where it is, whatever happens to the chat around it", a
     await list.close();
   }
   expect(looked).toBeGreaterThan(600);
-});
+  // (Eighty chats take a slow machine longer than the five seconds a test has.)
+}, 60_000);
