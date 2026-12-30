@@ -2,6 +2,7 @@
 import { expect, it, vi } from "vitest";
 import { testPage } from "../testPage";
 import type { ChatController } from "./controller";
+import { NewChatChoices } from "./NewChatChoices";
 import { ThinkingMenu } from "./ThinkingMenu";
 
 it("a model's levels in another program's chat are not shown in omp's", async () => {
@@ -35,18 +36,45 @@ it("a model's levels in another program's chat are not shown in omp's", async ()
 
 it("choosing what is chosen already closes the menu, as any other choice does", async () => {
   vi.stubGlobal("matchMedia", () => new EventTarget());
+  const programs = [
+    { id: "omp", name: "omp", version: null, methods: [], newChats: true },
+    { id: "pi", name: "pi", version: null, methods: [], newChats: true },
+  ];
   const controller = {
+    harness: "omp",
+    client: {
+      harnesses: programs,
+      onConnectionState: () => () => undefined,
+      onOutage: () => () => undefined,
+      port: () => ({ read: () => Promise.resolve({ harness: "omp" }) }),
+      subscribe: () => new Promise(() => undefined),
+    },
     store: { getSnapshot: () => ({ model: null }) },
     thinkingLevels: () => Promise.resolve(["low", "high"]),
   } as unknown as ChatController;
-  const { page, now, draw } = await testPage(
-    <ThinkingMenu controller={controller} level="low" disabled={false} onError={() => undefined} />,
-  );
-  await now(() => page.querySelector("button")?.click());
-  const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
-  const item = items().find((each) => each.textContent === "low");
-  expect(item?.getAttribute("aria-checked")).toBe("true");
-  await now(() => item?.click());
-  expect(items().filter((each) => each.closest("[data-closed]") === null)).toEqual([]);
-  await draw(null);
+  for (const [menu, chosen] of [
+    [
+      <ThinkingMenu
+        key="level"
+        controller={controller}
+        level="low"
+        disabled={false}
+        onError={() => undefined}
+      />,
+      "low",
+    ],
+    [
+      <NewChatChoices key="program" controller={controller} phone={false} kind={false} program />,
+      "omp",
+    ],
+  ] as const) {
+    const { page, now, draw } = await testPage(menu);
+    await now(() => page.querySelector("button")?.click());
+    const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
+    const item = items().find((each) => each.textContent === chosen);
+    expect(item?.getAttribute("aria-checked")).toBe("true");
+    await now(() => item?.click());
+    expect(items().filter((each) => each.closest("[data-closed]") === null)).toEqual([]);
+    await draw(null);
+  }
 });
