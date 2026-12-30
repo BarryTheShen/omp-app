@@ -27,6 +27,8 @@ export async function askServer<
   signal: AbortSignal | undefined,
 ): Promise<AgentToolResult<unknown>> {
   if (requests === undefined) throw new Error("The app is not ready for this yet.");
+  // Its "abort" was told already, and would be waited for without end.
+  if (signal?.aborted === true) throw new Error("The call was stopped.");
   const sent = requests.send(method, params);
   const { promise: stopped, reject } = Promise.withResolvers<never>();
   const stop = (): void => {
