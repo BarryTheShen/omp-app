@@ -140,3 +140,26 @@ export function withOwnRows(
   const own = new Map(sessions.map((session) => [session.id, session]));
   return chats.map((each) => ({ ...each, session: own.get(each.chat) ?? each.session }));
 }
+
+const AGENT_KEY = "omp-app:new-chat-is-agent";
+
+/**
+ * Keeps in the tab that the new chat of the message box `box` begins as a persistent agent. Loaded again, or opened
+ * afresh as the server came back, it was a plain chat again, and its first message went as one.
+ */
+export function noteAgent(box: string, is: boolean): void {
+  try {
+    if (is) sessionStorage.setItem(AGENT_KEY, box);
+    else if (isNotedAgent(box)) sessionStorage.removeItem(AGENT_KEY);
+  } catch {
+    // No session storage: the choice holds for as long as the page.
+  }
+}
+
+export function isNotedAgent(box: string): boolean {
+  try {
+    return sessionStorage.getItem(AGENT_KEY) === box;
+  } catch {
+    return false;
+  }
+}

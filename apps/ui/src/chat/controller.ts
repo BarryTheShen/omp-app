@@ -77,7 +77,7 @@ import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
 import { followChatServices } from "../shares/chatServices";
 import { slowLink } from "../slowLink";
-import { beginPersistent } from "../standing/persistentChats";
+import { beginPersistent, isNotedAgent, noteAgent } from "../standing/persistentChats";
 import { backToBox } from "./backToBox";
 import { ChatDraft } from "./drafts";
 import { noteFirstPrompt } from "./firstPrompts";
@@ -414,6 +414,7 @@ export class ChatController {
 
   /** The pane's name for the chat: what a new one has on its way is kept under it until it has an id. */
   readonly #paneChat: string;
+  #beginsPersistent: boolean;
   readonly #sender: MessageSender;
   /** The open's answer, for what waits for it (`#whenTaken`). */
   #openTaken = (): void => undefined;
@@ -430,6 +431,7 @@ export class ChatController {
     this.#openAnswer.catch(() => undefined);
     this.#sender = this.#newSender();
     this.target = target;
+    this.#beginsPersistent = target.kind === "new" && isNotedAgent(paneChat);
     this.folder = folder;
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#sessionFile = target.kind === "existing" ? target.sessionFile : null;
@@ -596,8 +598,14 @@ export class ChatController {
     return this.target.kind === "new";
   }
 
-  /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`). */
-  beginsPersistent = false;
+  /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`); the tab keeps it. */
+  get beginsPersistent(): boolean {
+    return this.#beginsPersistent;
+  }
+  set beginsPersistent(is: boolean) {
+    this.#beginsPersistent = is;
+    noteAgent(this.#paneChat, is);
+  }
 
   /** Once something is asked in it: one left with nothing said is no agent. */
   #becomesPersistent(): void {
