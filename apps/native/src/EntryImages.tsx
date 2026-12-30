@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { type PictureEntry, readPicture } from "../../ui/src/panels/workbench/pictures";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useAsShown } from "./asShown";
 import { colors } from "./theme";
 
 export function EntryImages({
@@ -20,6 +21,7 @@ export function EntryImages({
   entry: PictureEntry;
 }) {
   const [full, setFull] = useState<string | null>(null);
+  const shown = useAsShown(full !== null, full);
   const images = entry.images ?? [];
   return (
     <View style={styles.row} accessibilityLabel="Images">
@@ -46,8 +48,8 @@ export function EntryImages({
           style={styles.full}
           onPress={() => setFull(null)}
         >
-          {full === null ? null : (
-            <Image source={{ uri: full }} style={styles.fullImage} resizeMode="contain" />
+          {shown === null ? null : (
+            <Image source={{ uri: shown }} style={styles.fullImage} resizeMode="contain" />
           )}
         </Pressable>
       </Modal>

@@ -8,6 +8,7 @@
  */
 import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useAsShown } from "./asShown";
 import { KeyboardKeyPlace } from "./KeyboardKey";
 import { colors } from "./theme";
 
@@ -29,6 +30,7 @@ export function Sheet({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const shown = useAsShown(visible, children);
   return (
     <Modal
       visible={visible}
@@ -37,7 +39,7 @@ export function Sheet({
       onRequestClose={onClose}
     >
       <View style={styles.sheet}>
-        <KeyboardKeyPlace>{children}</KeyboardKeyPlace>
+        <KeyboardKeyPlace>{shown}</KeyboardKeyPlace>
       </View>
     </Modal>
   );
