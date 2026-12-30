@@ -22,7 +22,7 @@ import {
   type QueuedMessage,
 } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
-import { withSkillPath } from "../../chat-program/instructions";
+import { type Skill, withSkillPath } from "../../chat-program/instructions";
 import { lastMessagesAfter } from "../../chat-program/last-messages";
 import type { LeftNotice } from "../../chat-program/left-notices";
 import { RECALLED } from "../../chat-program/memory";
@@ -44,6 +44,7 @@ import { HelperChats } from "./helper-chats";
 import { registerHelperTools } from "./helpers";
 import { Jobs } from "./jobs";
 import { AGAIN, Journal } from "./journal";
+import { firstOf } from "./kinds";
 import { McpTools } from "./mcp";
 import {
   askedBeside,
@@ -129,9 +130,22 @@ class PiChat implements HarnessedChat {
     });
     this.helpers = new HelperChats({
       chat,
-      open: (file, asks, hook) => openHelper(file, models, hook, chat, options, asks),
-      ready: (tool, args) => this.#ready(tool, args),
-      asks: this.#asksWith,
+      open: (helper, hook) => openHelper(helper, models, hook, chat, options),
+      ready: (tool, args, skills) => this.#ready(tool, args, skills),
+      own: this.#own,
+      asks: async (names, level) => {
+        if (names.length === 0) return undefined;
+        const found = firstOf(names, await models.getAvailable(), this.#model()?.provider);
+        const { thinkingLevel } = this.#session;
+        return (
+          found && {
+            model: found.model,
+            thinkingLevel: found.thinkingLevel ?? level ?? thinkingLevel,
+          }
+        );
+      },
+      models: async () =>
+        (await models.getAvailable()).map(({ provider, id }) => `${provider}/${id}`),
       ended: this.#reportHelpers,
     });
     this.#cards = new Cards({ task: (id) => taskOf(chat.file(), id) });
@@ -252,22 +266,12 @@ class PiChat implements HarnessedChat {
     void this.helpers.leave();
   };
 
-  /** With what a helper asks: the model by this name, or the chat's own. */
-  readonly #asksWith = async (name?: string): Promise<Asks> => {
-    const { thinkingLevel } = this.#session;
-    const own = this.#model();
-    if (name === undefined) {
-      const refusal = await this.#refusal();
-      if (refusal !== undefined || own === undefined) throw new Error(refusal ?? NO_MODEL);
-      return { model: own, thinkingLevel };
-    }
-    const available = await this.#models.getAvailable();
-    const model =
-      available.find(({ provider, id }) => `${provider}/${id}` === name) ??
-      available.find(({ provider, id }) => id === name && provider === own?.provider);
-    if (model !== undefined) return { model, thinkingLevel };
-    const names = available.map(({ provider, id }) => `${provider}/${id}`);
-    throw new Error(`There is no model "${name}". There are: ${names.join(", ")}.`);
+  /** With what the chat itself asks, for a helper. */
+  readonly #own = async (): Promise<Asks> => {
+    const refusal = await this.#refusal();
+    const model = this.#model();
+    if (refusal !== undefined || model === undefined) throw new Error(refusal ?? NO_MODEL);
+    return { model, thinkingLevel: this.#session.thinkingLevel };
   };
 
   /** Nobody chose a model for the chat, nor could pi: nobody was signed in to a provider. */
@@ -550,11 +554,11 @@ class PiChat implements HarnessedChat {
   #hook(pi: ExtensionAPI): void {
     this.#tools.register(pi);
     this.#mcpTools.register(pi);
-    registerHelperTools(pi, this.helpers);
+    registerHelperTools(pi, this.helpers, this.#chat.kinds);
     this.#jobs = new Jobs(pi.events, this.#chat.settle);
     pi.on("tool_call", async ({ toolName, input }) => {
       await this.#run?.step();
-      return this.#ready(toolName, input);
+      return this.#ready(toolName, input, this.#chat.instructions.skills);
     });
     hideResults(pi, this.#chat.secrets.hidden);
     pi.on("turn_end", async ({ message }) => {
@@ -585,14 +589,14 @@ class PiChat implements HarnessedChat {
   }
 
   /** Makes a call of the model's ready to run: a skill's address becomes its path. Or says why it may not. */
-  #ready(tool: string, args: unknown): Refused | undefined {
-    const { secrets, instructions } = this.#chat;
+  #ready(tool: string, args: unknown, skills: readonly Skill[]): Refused | undefined {
+    const { secrets } = this.#chat;
     const refusal = secrets.refusal(tool, args, COMMANDS);
     if (refusal !== null) return { block: true, reason: refusal };
     const given = args as { path?: unknown };
     if (typeof given.path !== "string") return undefined;
     try {
-      given.path = withSkillPath(given.path, instructions.skills);
+      given.path = withSkillPath(given.path, skills);
     } catch (error) {
       return { block: true, reason: (error as Error).message };
     }

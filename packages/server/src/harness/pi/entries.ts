@@ -12,6 +12,7 @@ import type { CompactionEntry, FileEntry, SessionEntry } from "@earendil-works/p
 import type { SessionEntry as AppEntry, ChatMessage, UserMessage } from "@omp-app/contracts/chat";
 import { type ChatFile, type NewEntry, SPENT, WENT_BACK } from "../../chat-program/chat-file";
 import { forModel } from "../../chat-program/for-model";
+import { isHelperHead } from "../../chat-program/helpers";
 import { asCalled, asTold, noticeOf } from "./forms";
 import { Pictures } from "./pictures";
 
@@ -157,7 +158,8 @@ function lastOf(entry: AppEntry): string | undefined {
     case "thinking_level_change":
       return entry.type;
     default:
-      return undefined;
+      // Which kind of helper it is a transcript of: a helper's summary must not make another one of it.
+      return isHelperHead(entry) ? "head" : undefined;
   }
 }
 
