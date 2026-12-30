@@ -91,6 +91,7 @@ import { onDetailsAsked } from "./detailsAsked";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { EndSpace } from "./endSpace";
 import { type FailureActions, FailureContext } from "./FailureStrip";
+import { GrewContext } from "./FigureView";
 import { setFocusedChat } from "./focusedChat";
 import { Held } from "./held";
 import { HeldPlace } from "./heldPlace";
@@ -606,6 +607,7 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [client],
   );
+  const grew = useCallback((row: string, by: number) => reading.grew(row, by), [reading]);
   useEffect(() => {
     // The keyboard moves the whole screen up or down on purpose; back from the background, the end is pinned again.
     const watches = [
@@ -1621,210 +1623,212 @@ export const ChatScreen = memo(function ChatScreen({
                         <WholeStepContext.Provider value={chat.wholeStep}>
                           <WholeEntryContext.Provider value={wholeEntry}>
                             <ReaderToggleContext.Provider value={readerToggled}>
-                              <SightContext.Provider value={sight}>
-                                <ClockTap on={goesToTop} onTap={clockTapped} />
-                                {/* The list and the box move up with the keyboard; the box stays right above it. */}
-                                <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
-                                  <View style={styles.listArea}>
-                                    <BoxEdgeContext.Provider value={boxEdge}>
-                                      <PanelSwipeContext.Provider value={panel.openSwipe}>
-                                        <GestureDetector gesture={panel.openSwipe}>
-                                          <View style={styles.swipeArea}>
-                                            {problem !== null && rows.length === 0 ? (
-                                              <Animated.View style={[styles.center, middle]}>
-                                                <Text style={styles.problem}>{problem}</Text>
-                                                <Pressable
-                                                  accessibilityRole="button"
-                                                  onPress={retry}
-                                                  hitSlop={10}
-                                                >
-                                                  <Text style={styles.retry}>Retry</Text>
-                                                </Pressable>
-                                              </Animated.View>
-                                            ) : snapshot.phase === "connecting" &&
-                                              rows.length === 0 &&
-                                              target.kind === "existing" ? (
-                                              <Animated.View style={[styles.center, middle]}>
-                                                <ActivityIndicator color={colors.muted} />
-                                              </Animated.View>
-                                            ) : nothingSaid ? (
-                                              <Animated.View style={[styles.center, middle]}>
-                                                <Text style={styles.hello}>
-                                                  What should omp do?
-                                                </Text>
-                                              </Animated.View>
-                                            ) : (
-                                              transcriptView
-                                            )}
-                                          </View>
-                                        </GestureDetector>
-                                      </PanelSwipeContext.Provider>
-                                    </BoxEdgeContext.Provider>
-                                    <ChatThumb
-                                      ref={thumb}
-                                      top={topHeight}
-                                      bottom={boxHeight + 10}
-                                      client={client}
-                                    />
-                                    {away ? (
-                                      <Pressable
-                                        accessibilityRole="button"
-                                        accessibilityLabel="Jump to latest"
-                                        onPress={() => {
-                                          void Haptics.impactAsync(
-                                            Haptics.ImpactFeedbackStyle.Light,
-                                          );
-                                          held.letGo();
-                                          hand.rests();
-                                          wayToTop.stops();
-                                          following.current = true;
-                                          keepPlaceNow.current();
-                                          reading.moves();
-                                          jumping.current = true;
-                                          // (Its type does not say so: a promise, kept once the last row is reached.)
-                                          const way: unknown = list.current?.scrollToEnd({
-                                            animated: true,
-                                          });
-                                          void Promise.resolve(way).then(() =>
-                                            setTimeout(() => {
-                                              jumping.current = false;
-                                              reading.rests();
-                                              pinEnd();
-                                            }, JUMPED_MS),
-                                          );
-                                        }}
-                                        style={[styles.jump, { bottom: boxHeight + 10 }]}
-                                      >
-                                        <Glass style={styles.jumpGlass}>
-                                          <Icon name="arrow.down" size={16} />
-                                        </Glass>
-                                      </Pressable>
-                                    ) : null}
-                                    {/* The details over the chat have their own. */}
-                                    {details === null ? <KeyboardKey bottom={boxHeight} /> : null}
-                                    {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
-              frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
-                                    {several ? (
-                                      <PaneHead
-                                        words={
-                                          reconnecting
-                                            ? `${status ?? ""} Tap to retry`
-                                            : (status ?? title)
-                                        }
-                                        title={title}
-                                        front={front}
-                                        badge={detailsBadge}
-                                        onChats={listButton ? host.showChats : null}
-                                        onName={pressName}
-                                        onDetails={pressDetails}
-                                        onClose={pressClose}
-                                      />
-                                    ) : (
-                                      <ChatTop
+                              <GrewContext.Provider value={grew}>
+                                <SightContext.Provider value={sight}>
+                                  <ClockTap on={goesToTop} onTap={clockTapped} />
+                                  {/* The list and the box move up with the keyboard; the box stays right above it. */}
+                                  <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
+                                    <View style={styles.listArea}>
+                                      <BoxEdgeContext.Provider value={boxEdge}>
+                                        <PanelSwipeContext.Provider value={panel.openSwipe}>
+                                          <GestureDetector gesture={panel.openSwipe}>
+                                            <View style={styles.swipeArea}>
+                                              {problem !== null && rows.length === 0 ? (
+                                                <Animated.View style={[styles.center, middle]}>
+                                                  <Text style={styles.problem}>{problem}</Text>
+                                                  <Pressable
+                                                    accessibilityRole="button"
+                                                    onPress={retry}
+                                                    hitSlop={10}
+                                                  >
+                                                    <Text style={styles.retry}>Retry</Text>
+                                                  </Pressable>
+                                                </Animated.View>
+                                              ) : snapshot.phase === "connecting" &&
+                                                rows.length === 0 &&
+                                                target.kind === "existing" ? (
+                                                <Animated.View style={[styles.center, middle]}>
+                                                  <ActivityIndicator color={colors.muted} />
+                                                </Animated.View>
+                                              ) : nothingSaid ? (
+                                                <Animated.View style={[styles.center, middle]}>
+                                                  <Text style={styles.hello}>
+                                                    What should omp do?
+                                                  </Text>
+                                                </Animated.View>
+                                              ) : (
+                                                transcriptView
+                                              )}
+                                            </View>
+                                          </GestureDetector>
+                                        </PanelSwipeContext.Provider>
+                                      </BoxEdgeContext.Provider>
+                                      <ChatThumb
+                                        ref={thumb}
+                                        top={topHeight}
+                                        bottom={boxHeight + 10}
                                         client={client}
-                                        title={title}
-                                        status={status}
-                                        reconnecting={reconnecting}
-                                        front={front}
-                                        wide={wide}
-                                        listButton={listButton}
-                                        badge={detailsBadge}
-                                        onChats={host.showChats}
-                                        onName={pressName}
-                                        onDetails={pressDetails}
-                                        onNew={host.newChat}
                                       />
-                                    )}
-                                    <BoxSizedContext.Provider value={measuresBox}>
-                                      <View
-                                        style={[styles.bottom, { left: gutter, right: gutter }]}
-                                        pointerEvents="box-none"
-                                        ref={boxView}
-                                        onLayout={({ nativeEvent }) => {
-                                          // (What the chat opened with is told of only now, without its text's height.)
-                                          const { height } = nativeEvent.layout;
-                                          const began =
-                                            Math.abs(height - (boxBegan.current ?? 0)) < 1;
-                                          boxBegan.current = 0;
-                                          if (!began) boxIs(height);
-                                        }}
-                                      >
-                                        {snapshot.toast === null ? null : (
-                                          <ToastLine
-                                            toast={snapshot.toast}
-                                            onDone={(id) => chat.store.dismissToast(id)}
-                                          />
-                                        )}
-                                        {snapshot.proposal !== null ? (
-                                          <PlanCard
-                                            key={snapshot.proposal.planFilePath}
-                                            chat={chat}
-                                            proposal={snapshot.proposal}
-                                          />
-                                        ) : snapshot.requests[0] === undefined ? null : (
-                                          <QuestionCard
-                                            client={client}
-                                            chat={chat.threadId ?? ""}
-                                            onAnswer={(id, answer) => chat.answer(id, answer)}
-                                            request={snapshot.requests[0]}
-                                          />
-                                        )}
-                                        {problem !== null && rows.length > 0 ? (
-                                          <Pressable
-                                            accessibilityRole="button"
-                                            onPress={retry}
-                                            style={styles.banner}
-                                          >
-                                            <Text style={styles.bannerText} numberOfLines={2}>
-                                              {problem} Tap to retry.
-                                            </Text>
-                                          </Pressable>
-                                        ) : null}
-                                        <SignInSoonStrip
-                                          chat={chat}
-                                          provider={snapshot.model?.provider}
-                                          hidden={
-                                            snapshot.requests.length > 0 ||
-                                            snapshot.proposal !== null
+                                      {away ? (
+                                        <Pressable
+                                          accessibilityRole="button"
+                                          accessibilityLabel="Jump to latest"
+                                          onPress={() => {
+                                            void Haptics.impactAsync(
+                                              Haptics.ImpactFeedbackStyle.Light,
+                                            );
+                                            held.letGo();
+                                            hand.rests();
+                                            wayToTop.stops();
+                                            following.current = true;
+                                            keepPlaceNow.current();
+                                            reading.moves();
+                                            jumping.current = true;
+                                            // (Its type does not say so: a promise, kept once the last row is reached.)
+                                            const way: unknown = list.current?.scrollToEnd({
+                                              animated: true,
+                                            });
+                                            void Promise.resolve(way).then(() =>
+                                              setTimeout(() => {
+                                                jumping.current = false;
+                                                reading.rests();
+                                                pinEnd();
+                                              }, JUMPED_MS),
+                                            );
+                                          }}
+                                          style={[styles.jump, { bottom: boxHeight + 10 }]}
+                                        >
+                                          <Glass style={styles.jumpGlass}>
+                                            <Icon name="arrow.down" size={16} />
+                                          </Glass>
+                                        </Pressable>
+                                      ) : null}
+                                      {/* The details over the chat have their own. */}
+                                      {details === null ? <KeyboardKey bottom={boxHeight} /> : null}
+                                      {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
+              frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
+                                      {several ? (
+                                        <PaneHead
+                                          words={
+                                            reconnecting
+                                              ? `${status ?? ""} Tap to retry`
+                                              : (status ?? title)
                                           }
+                                          title={title}
+                                          front={front}
+                                          badge={detailsBadge}
+                                          onChats={listButton ? host.showChats : null}
+                                          onName={pressName}
+                                          onDetails={pressDetails}
+                                          onClose={pressClose}
                                         />
-                                        {asksKind ? (
-                                          <TourTarget name={tourName("new-chat-kind", front)}>
-                                            <NewChatKind chat={chat} />
-                                          </TourTarget>
-                                        ) : null}
-                                        <TourTarget name={tourName("message-box", front)}>
-                                          <Composer
-                                            client={client}
+                                      ) : (
+                                        <ChatTop
+                                          client={client}
+                                          title={title}
+                                          status={status}
+                                          reconnecting={reconnecting}
+                                          front={front}
+                                          wide={wide}
+                                          listButton={listButton}
+                                          badge={detailsBadge}
+                                          onChats={host.showChats}
+                                          onName={pressName}
+                                          onDetails={pressDetails}
+                                          onNew={host.newChat}
+                                        />
+                                      )}
+                                      <BoxSizedContext.Provider value={measuresBox}>
+                                        <View
+                                          style={[styles.bottom, { left: gutter, right: gutter }]}
+                                          pointerEvents="box-none"
+                                          ref={boxView}
+                                          onLayout={({ nativeEvent }) => {
+                                            // (What the chat opened with is told of only now, without its text's height.)
+                                            const { height } = nativeEvent.layout;
+                                            const began =
+                                              Math.abs(height - (boxBegan.current ?? 0)) < 1;
+                                            boxBegan.current = 0;
+                                            if (!began) boxIs(height);
+                                          }}
+                                        >
+                                          {snapshot.toast === null ? null : (
+                                            <ToastLine
+                                              toast={snapshot.toast}
+                                              onDone={(id) => chat.store.dismissToast(id)}
+                                            />
+                                          )}
+                                          {snapshot.proposal !== null ? (
+                                            <PlanCard
+                                              key={snapshot.proposal.planFilePath}
+                                              chat={chat}
+                                              proposal={snapshot.proposal}
+                                            />
+                                          ) : snapshot.requests[0] === undefined ? null : (
+                                            <QuestionCard
+                                              client={client}
+                                              chat={chat.threadId ?? ""}
+                                              onAnswer={(id, answer) => chat.answer(id, answer)}
+                                              request={snapshot.requests[0]}
+                                            />
+                                          )}
+                                          {problem !== null && rows.length > 0 ? (
+                                            <Pressable
+                                              accessibilityRole="button"
+                                              onPress={retry}
+                                              style={styles.banner}
+                                            >
+                                              <Text style={styles.bannerText} numberOfLines={2}>
+                                                {problem} Tap to retry.
+                                              </Text>
+                                            </Pressable>
+                                          ) : null}
+                                          <SignInSoonStrip
                                             chat={chat}
-                                            title={title}
-                                            working={snapshot.working}
-                                            queue={snapshot.queue}
-                                            going={snapshot.going}
-                                            stopping={snapshot.stopping}
-                                            draft={draft}
-                                            onDraft={keepTyped}
-                                            onSending={sending}
-                                            model={snapshot.model}
-                                            thinking={snapshot.thinkingLevel}
-                                            planMode={snapshot.planMode}
-                                            mention={mention}
-                                            sheetAsked={sheetAsked}
-                                            pausedAt={snapshot.pausedAt}
-                                            sent={sent}
-                                            onBtw={showQuestions}
-                                            onRoles={host.openRoles}
-                                            gutter={gutter}
-                                            panelHeight={boxPanel}
-                                            startsTaller={startsTaller}
-                                            pills={pills}
+                                            provider={snapshot.model?.provider}
+                                            hidden={
+                                              snapshot.requests.length > 0 ||
+                                              snapshot.proposal !== null
+                                            }
                                           />
-                                        </TourTarget>
-                                      </View>
-                                    </BoxSizedContext.Provider>
-                                  </View>
-                                </Animated.View>
-                              </SightContext.Provider>
+                                          {asksKind ? (
+                                            <TourTarget name={tourName("new-chat-kind", front)}>
+                                              <NewChatKind chat={chat} />
+                                            </TourTarget>
+                                          ) : null}
+                                          <TourTarget name={tourName("message-box", front)}>
+                                            <Composer
+                                              client={client}
+                                              chat={chat}
+                                              title={title}
+                                              working={snapshot.working}
+                                              queue={snapshot.queue}
+                                              going={snapshot.going}
+                                              stopping={snapshot.stopping}
+                                              draft={draft}
+                                              onDraft={keepTyped}
+                                              onSending={sending}
+                                              model={snapshot.model}
+                                              thinking={snapshot.thinkingLevel}
+                                              planMode={snapshot.planMode}
+                                              mention={mention}
+                                              sheetAsked={sheetAsked}
+                                              pausedAt={snapshot.pausedAt}
+                                              sent={sent}
+                                              onBtw={showQuestions}
+                                              onRoles={host.openRoles}
+                                              gutter={gutter}
+                                              panelHeight={boxPanel}
+                                              startsTaller={startsTaller}
+                                              pills={pills}
+                                            />
+                                          </TourTarget>
+                                        </View>
+                                      </BoxSizedContext.Provider>
+                                    </View>
+                                  </Animated.View>
+                                </SightContext.Provider>
+                              </GrewContext.Provider>
                             </ReaderToggleContext.Provider>
                           </WholeEntryContext.Provider>
                         </WholeStepContext.Provider>
