@@ -507,6 +507,8 @@ export interface ThreadCallContext {
 
 /** How much of what a chat asked for it is told again as its thread closes, when it gave no words of the user's. */
 const ASKED_FOR = 600;
+/** How the entry of a chat begins that joined a request for the same: by it the end knows what that chat had asked for. */
+const ASKS_THE_SAME = "Asks for the same:\n\n";
 
 /**
  * What each other chat asked for in a thread, for its close: hours may have gone by, and a chat that was summarised
@@ -529,12 +531,14 @@ export async function askedFor(
         : [],
     );
     const asked = wrote.find((each) => each.quotes.length > 0);
-    const first = wrote[0];
+    const joined = wrote.find(({ text }) => text.startsWith(ASKS_THE_SAME));
+    const first =
+      to === askerOf(entries[0]) ? wrote[0]?.text : joined?.text.slice(ASKS_THE_SAME.length);
     const words =
       asked !== undefined
         ? `You asked for it as the user had said:\n\n${quoteLines(asked.quotes).join("\n")}`
-        : first !== undefined && to === askerOf(entries[0])
-          ? `You had asked for:\n\n${setIn(first.text.length <= ASKED_FOR ? first.text : `${first.text.slice(0, ASKED_FOR)}…`)}`
+        : first !== undefined
+          ? `You had asked for:\n\n${setIn(first.length <= ASKED_FOR ? first : `${first.slice(0, ASKED_FOR)}…`)}`
           : null;
     return words === null
       ? ""
@@ -762,7 +766,7 @@ export async function answerThreadCall(
         `Thread ${id} asks for the same, but as many chats wait for it as can. Leave \`same\` out to open a request of this chat's own, and name thread ${id} in its text, so that it is built once.`,
       );
     await shared?.share(id, chat.threadId);
-    await post(id, { type: "update", text }, ":same", theirs);
+    await post(id, { type: "update", text: `${ASKS_THE_SAME}${text}` }, ":same", theirs);
     await relayPost(
       id,
       "update:same",

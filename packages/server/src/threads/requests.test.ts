@@ -223,6 +223,22 @@ test("a fault of the app is a bug for the chat that takes them, which waits for 
   ).toEqual(["bug", "feature"]);
 });
 
+test("a chat that joined without the person's words is told of the end with its own; one that helps is not", async () => {
+  const { agent, heard, saidYes } = await setup();
+  await agent(JOBS, "thread_open", WAKES);
+  const { quotes: _none, ...same } = { ...WAKES, text: "For the disks, each morning.", same: T1 };
+  await agent(HOME, "thread_open", same);
+  await agent(APP, "thread_update", { id: T1, share_with: MAIL.threadId });
+  await agent(MAIL, "thread_update", { id: T1, text: "I take the clock." });
+  await saidYes();
+  for (const one of [HOME, MAIL]) heard(one);
+  await agent(APP, "thread_state", { id: T1, state: "closed" });
+  const end = heard(HOME);
+  expect(end).toContain("You had asked for:\n\n  For the disks, each morning.");
+  expect(end).toContain("finish it now");
+  expect(heard(MAIL)).not.toContain("You had asked for");
+});
+
 test("without a chat that takes them nothing is opened, and the person is told that it cannot be", async () => {
   for (const nobody of [null, ThreadId.parse("chat-gone")]) {
     const { store, agent } = await setup(nobody);
