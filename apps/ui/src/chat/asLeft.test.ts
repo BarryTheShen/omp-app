@@ -358,4 +358,18 @@ describe("a chat opened again", () => {
       expect(shown(compacted)).toEqual(["Days later"]);
     });
   });
+
+  test("plan mode stands from the first frame, and goes once the server says that it is off", () => {
+    const store = new ChatStore();
+    store.setWindow([entry("e1", user("first", T))], false);
+    store.setPlanMode({ enabled: false, available: true });
+    expect(store.left).toBeNull();
+    store.setPlanMode({ enabled: true, available: true, planFilePath: "local://PLAN.md" });
+    const next = new ChatStore();
+    next.takeUp(store.left as ChatLeft, [entry("e1", user("first", T))], false);
+    expect(next.getSnapshot().planMode?.enabled).toBe(true);
+    expect(next.getSnapshot().working).toBe(false);
+    next.setPlanMode({ enabled: false, available: true });
+    expect(next.left).toBeNull();
+  });
 });

@@ -870,7 +870,14 @@ export class ChatStore {
     ];
     const stream = this.#shownStream();
     const working = this.#working && this.#pendingTaken;
-    if (rows.length + queue.length === 0 && pending === null && stream === null && !working)
+    const planMode = this.#planMode?.enabled === true ? this.#planMode : null;
+    if (
+      rows.length + queue.length === 0 &&
+      pending === null &&
+      stream === null &&
+      !working &&
+      planMode === null
+    )
       return null;
     return {
       after,
@@ -879,6 +886,7 @@ export class ChatStore {
       queue,
       stream: stream === null ? null : lightReply(stream),
       working,
+      planMode,
     };
   }
 
@@ -887,7 +895,8 @@ export class ChatStore {
    * the rows that came by events, the message shown since Send, the reply being written, and above the box what waited
    * for its end. Each goes as this run's own would: a row and the message once the file or an event has them, the reply
    * once omp's own is as far, what waited with omp's first word of its queue. What nothing took the place of goes with
-   * the first read of the file asked for while the chat is at rest, or of another branch (`#dropLeft`).
+   * the first read of the file asked for while the chat is at rest, or of another branch (`#dropLeft`). The marks around
+   * the chat stand until the server says how it is with each.
    */
   takeUp(left: ChatLeft, entries: readonly SessionEntry[], hasOlder: boolean): void {
     this.#entries = left.rows;
@@ -909,6 +918,7 @@ export class ChatStore {
       before,
     }));
     if (left.working) this.#startWorking();
+    this.#planMode = left.planMode;
     this.setWindow(entries, hasOlder, true);
     // The copy was brought up to date since, and has the end of the reply.
     if (
