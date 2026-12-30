@@ -125,13 +125,17 @@ export function inReach(things: readonly Thing[]): Thing[] {
   });
 }
 
+/** What takes a message of the robot's away, which is then looked for in the chats and is in none. */
+const TAKES_AWAY = /^(Delete$|Edit queued message)/;
+
 export const pressable = (things: readonly Thing[]): Thing[] =>
   inReach(things).filter(
     ({ kind, name, enabled }) =>
       enabled &&
       (kind === KIND.button || kind === KIND.link || kind === KIND.switch || kind === KIND.cell) &&
       name !== "" &&
-      !LEFT_ALONE.test(name),
+      !LEFT_ALONE.test(name) &&
+      !TAKES_AWAY.test(name),
   );
 
 /** Maestro's driver in the simulator (`maestro-ios-xctest-runner`): JSON over HTTP. */
@@ -289,7 +293,9 @@ export async function robotUses(
     return false;
   };
 
-  const OUT = /^(OK|Hide keyboard|Done|Cancel|Not now|Close|Close (?!thread).*)$/;
+  // ("dismiss popup" is what iOS calls the page behind a menu on an iPad.)
+  const OUT =
+    /^(OK|Hide keyboard|Done|Cancel|Not now|Keep paused|dismiss popup|Close|Close (?!thread).*)$/;
   /** Back to a chat with nothing over it, by what a person would try; an app that does not let one out is opened anew. */
   const toChat = async (): Promise<void> => {
     for (let tries = 0; tries < 12; tries += 1) {
