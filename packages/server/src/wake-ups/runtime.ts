@@ -43,11 +43,14 @@ export interface WakeUpsContext {
   readonly titleOf: (chat: ThreadId) => Promise<string | null>;
   /** Whether a chat is a job of an agent with a folder of its own: what wakes that agent stands on its page. */
   readonly isJob: (chat: ThreadId) => boolean;
-  /** Hands the chat a notice, on disk once this returns; hears when the chat could not be opened for it. */
+  /**
+   * Hands the chat a notice, on disk once this returns; `onFailed` hears when the chat could not be opened for it. The chat
+   * takes the notice with this `id` once.
+   */
   readonly tell: (
     chat: ThreadId,
     text: string,
-    onFailed: (problem: string) => void,
+    extras: { readonly id: string; readonly onFailed: (problem: string) => void },
   ) => Promise<void>;
   /** Whether a notice with these words still waits for the chat. */
   readonly waits: (chat: ThreadId, words: string) => boolean;
@@ -119,9 +122,13 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
         await book.note(id, { on: false, seen: now(), problem: NO_CHAT });
         return;
       }
-      await context.tell(chat, ringWords(wakeUp, at), (problem) => {
-        const said = `The one for ${timeIn(wakeUp.zone, at)} did not reach the chat: ${problem}`;
-        void book.note(id, { problem: said }).then(changed);
+      await context.tell(chat, ringWords(wakeUp, at), {
+        // A server that ends after the chat took it and before the book has it leaves the next one to ring it again.
+        id: `wake-up-${id}-${at}`,
+        onFailed: (problem) => {
+          const said = `The one for ${timeIn(wakeUp.zone, at)} did not reach the chat: ${problem}`;
+          void book.note(id, { problem: said }).then(changed);
+        },
       });
     }
     // Set anew while its chat was told: its times begin after that.

@@ -35,6 +35,8 @@ async function rig(clock = { now: START }) {
   const queue: { chat: ThreadId; text: string }[] = [];
   const told: { chat: ThreadId; text: string }[] = [];
   const failing: ((problem: string) => void)[] = [];
+  /** The id each was told under. */
+  const ids: string[] = [];
   const events: unknown[] = [];
   const problems: string[] = [];
   const cannot = { tell: false };
@@ -48,8 +50,9 @@ async function rig(clock = { now: START }) {
     },
     titleOf: async (chat) => (chat === jobs ? "Internships" : null),
     isJob: (chat) => chat === anAgentsJob,
-    tell: async (chat, text, onFailed) => {
+    tell: async (chat, text, { id, onFailed }) => {
       if (cannot.tell) throw new Error("the disk is full");
+      ids.push(id);
       failing.push(onFailed);
       (paused.has(chat) ? queue : told).push({ chat, text });
     },
@@ -76,6 +79,7 @@ async function rig(clock = { now: START }) {
     queue,
     told,
     failing,
+    ids,
     events,
     problems,
     cannot,
@@ -169,6 +173,21 @@ test("days without the app ring once at its start, for the last of them, and say
   );
   expect(await list()).toMatchObject([{ next: START + 4 * DAY + HOUR }]);
   close();
+});
+
+test("a server that ended before it kept that one rang has the next ring it under the same id, which the chat takes once", async () => {
+  const first = await rig();
+  await first.set(PULL);
+  const before = await readFile(file(), "utf8");
+  await first.after(HOUR);
+  first.close();
+  await writeFile(file(), before);
+  const next = await rig({ now: START + HOUR + MINUTE });
+  await next.after(0);
+  expect(next.ids).toEqual(first.ids);
+  await next.after(DAY);
+  expect(new Set(next.ids).size).toBe(2);
+  next.close();
 });
 
 test("a chat that is paused for days is told once, when it goes on", async () => {

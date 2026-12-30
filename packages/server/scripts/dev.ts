@@ -808,7 +808,7 @@ export async function createCompositionServer(
       (await sessionFileStore.resolveThread(threadId)) !== undefined,
     titleOf: chatTitle,
     isJob: (threadId) => agentChats.agentOf(threadId) !== undefined,
-    tell: (threadId, text, onFailed) => taskQueue.tell(threadId, text, { onFailed }),
+    tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
     waits: (threadId, words) => taskQueue.noticeWaits(threadId, words),
     takeBack: (threadId, words) => taskQueue.takeBackNotice(threadId, words),
     counts: fromUser,

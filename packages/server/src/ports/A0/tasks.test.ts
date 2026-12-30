@@ -379,6 +379,23 @@ describe("the task queue (#14)", () => {
     }
   });
 
+  test("a notice told under an id of its own goes under it, and told again takes the place of the one before", async () => {
+    const ids: string[] = [];
+    const { queue } = setup({
+      deliver: async (_target, _text, _steer, _images, sendId) => {
+        ids.push(sendId);
+        return { outcome: "gone", problem: "The chat is no longer on the server." };
+      },
+    });
+    const notice = withAppNotice("wake-up", "Look.");
+    await queue.tell(A, notice, { id: "wake-up-a1-9" });
+    await settle();
+    await queue.tell(A, notice, { id: "wake-up-a1-9" });
+    await settle();
+    expect(ids).toEqual(["task:wake-up-a1-9", "task:wake-up-a1-9"]);
+    expect(queue.list()).toHaveLength(1);
+  });
+
   test("a moved task goes before the one it was put before, and the waiting tasks outlive a restart", async () => {
     const dir = await mkdtemp(join(tmpdir(), "omp-app-tasks-"));
     try {

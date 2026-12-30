@@ -80,6 +80,8 @@ export interface TaskQueueDeps {
 
 /** What goes with a notice while this server runs: its images (its words name their files too), and who hears it failed. */
 export interface NoticeExtras {
+  /** The same for the same notice when a next server may tell it again: the chat takes it once. Else one is made. */
+  readonly id?: string;
   readonly images?: readonly ChatHostImage[];
   readonly onFailed?: (problem: string) => void;
 }
@@ -162,7 +164,7 @@ export class TaskQueue {
       }
     }
     const task = KeptTask.parse({
-      id: this.#deps.newId?.() ?? crypto.randomUUID(),
+      id: extras?.id ?? this.#deps.newId?.() ?? crypto.randomUUID(),
       text: args.text,
       target: args.target,
       label: args.label ?? null,
@@ -174,7 +176,8 @@ export class TaskQueue {
       sentTo: null,
       problem: null,
     });
-    this.#tasks.push(task);
+    // Told again, it takes the place of the one before, which failed or was sent.
+    this.#tasks = [...this.#tasks.filter((each) => each.id !== task.id), task];
     if (extras !== undefined) this.#extras.set(task.id, extras);
     this.#trim();
     this.#changed();
