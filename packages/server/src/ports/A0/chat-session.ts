@@ -231,6 +231,8 @@ interface ChatEntry {
   firstPrompt?: string;
   /** What waits in omp's queue, as it last said: omp keeps it in memory only, so the next process gets it (`#takeUp`). */
   queue?: WaitingQueue;
+  /** The pages show what waited in the queue of the process before; this one has not said a word of its own yet. */
+  queueOfBefore?: boolean;
   /** The process is being given what waited: until then its queue holds a part of it only (`#keepWaiting`). */
   takingUp?: boolean;
   /**
@@ -2879,6 +2881,7 @@ export class ChatSessionPortRuntime {
         if (event.pausedAt === null && entry.respawning === undefined) void this.#goOn(entry);
       } else if (event.type === "queue_update") {
         entry.queue = event;
+        entry.queueOfBefore = false;
         // One given into a turn, or to a paused chat, waits there now, in the one or the other.
         this.#isGiven(
           entry,
@@ -3274,6 +3277,7 @@ export class ChatSessionPortRuntime {
     entry.working = false;
     // A message it had taken and begun no turn for goes to the new one, with those that waited behind it.
     entry.left = messagesOf(this.#queueOf(entry));
+    entry.queueOfBefore ||= messagesOf(entry.queue).length > 0;
     entry.queue = undefined;
     entry.preparing = [];
     entry.takingUp = true;
@@ -3399,6 +3403,7 @@ export class ChatSessionPortRuntime {
       names.set(name, nth + 1);
       try {
         await this.#give(entry, { ...next, sendId: `left-${at}-${name}-${nth}` }, true);
+        if (!words.includes(next)) this.#tellLeft(entry);
       } catch (error) {
         // The app's own word is told anew, not given once more.
         if (words.includes(next)) {
@@ -3414,6 +3419,25 @@ export class ChatSessionPortRuntime {
         return;
       }
     }
+  }
+
+  /**
+   * omp says nothing of its queue where the first that waited begins a turn at once: that one stood in the pages' queue for
+   * good, below itself in the chat.
+   */
+  #tellLeft(entry: ChatEntry): void {
+    if (entry.queueOfBefore !== true) return;
+    const later = ({ streamingBehavior }: PromptParams) => streamingBehavior === "followUp";
+    const texts = (of: readonly PromptParams[]) => of.map(({ text }) => text);
+    this.#publish(entry, {
+      kind: "event",
+      event: {
+        type: "queue_update",
+        steering: texts(entry.left.filter((each) => !later(each))),
+        followUp: texts(entry.left.filter(later)),
+        liveSteered: 0,
+      },
+    });
   }
 
   /** What waits in the chat: what omp took and says nothing of yet, its queue, and what it was not given yet. */

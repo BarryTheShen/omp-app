@@ -337,6 +337,8 @@ export const COMPACTING = "Compacting the chat";
 const CLOCKS_DIFFER_MS = 2 * 60_000;
 /** The server's answer to a message goes ahead of the chat's own stream, whose word of the queue follows it. */
 const GOING_STAYS_MS = 1_500;
+/** How long a message stands above the box while omp prepares the turn it begins. */
+const PREPARING_STAYS_MS = 15_000;
 
 const NO_IMAGES: QueuedImages = { steering: [], followUp: [] };
 const NO_QUEUE: ChatQueue = { taken: [], steering: [], followUp: [], images: NO_IMAGES };
@@ -830,6 +832,8 @@ export class ChatStore {
   #queueToldAgain: Parameters<typeof queueOf>[0] | null = null;
   /** An end of omp was told here. */
   #hasEndedOnce = false;
+  /** omp was started anew, and no turn of it began yet: one that waits is given to it, and may begin that turn. */
+  #isAnew = false;
   /** omp's queue was read or told since this store is. */
   #queueHeard = false;
   /** Notices a Stop took out of omp's queue, until the next reply takes them: they still wait, so the queue shows them. */
@@ -838,6 +842,8 @@ export class ChatStore {
   #shownQueue: ChatQueue = NO_QUEUE;
   /** A turn was heard to begin, or the chat was found in one; else it works for the message shown since Send alone. */
   #turnRuns = false;
+  /** How many turns were heard to begin. */
+  #turnsHeard = 0;
   #workingSince = 0;
   /** The turn's start was heard here; else the chat was found at work, and its rows say since when (`#dateTurn`). */
   #sawTurnBegin = false;
@@ -1768,12 +1774,25 @@ export class ChatStore {
   /** The server took it, or did not (`failed`). Taken, it stays until omp's queue or the chat has it, a moment later. */
   goingAnswered(sendId: string, failed = false): void {
     const heard = this.#heard;
+    const turns = this.#turnsHeard;
+    const longest = Date.now() + PREPARING_STAYS_MS;
     const over = (): void => {
       const going = this.#going.find((message) => message.sendId === sendId);
       if (going === undefined) return;
       // The line stands still: the news of it is on its way, as is all else. It goes a while after the next that comes.
       if (!failed && this.#heard === heard) {
         this.#onHeard.push(over);
+        return;
+      }
+      // The chat works, and no turn was heard to begin: omp may be preparing this one's, for some seconds at times.
+      if (
+        !failed &&
+        going.begins &&
+        this.#working &&
+        this.#turnsHeard === turns &&
+        Date.now() < longest
+      ) {
+        setTimeout(over, GOING_STAYS_MS);
         return;
       }
       this.#going = this.#going.filter((message) => message !== going);
@@ -1850,6 +1869,8 @@ export class ChatStore {
     }
     // (A Stop on its way empties it, and has what waited stand there.)
     if (this.#hearsLate && !this.#queueStays) this.#leftQueue(was);
+    // (Or it is about to begin a turn, which omp may prepare for some seconds.)
+    else if (this.#isAnew && !this.#queueStays) this.#leftQueue(was, PREPARING_STAYS_MS);
   }
 
   /**
@@ -1888,7 +1909,7 @@ export class ChatStore {
    * The line was down, and what waited in omp's queue then (`before`) waits there no more: it stands there until the file
    * has been read, which says where it went. It stood nowhere in between.
    */
-  #leftQueue(before: ChatQueue): void {
+  #leftQueue(before: ChatQueue, stays = GOING_STAYS_MS): void {
     const waits = [...this.#queued];
     const left = (text: string, image: readonly ChatHostImage[] = [], follows = false): void => {
       const at = waits.indexOf(text);
@@ -1903,7 +1924,7 @@ export class ChatStore {
       setTimeout(() => {
         this.#going = this.#going.filter((going) => going.sendId !== sendId);
         this.#publish();
-      }, GOING_STAYS_MS);
+      }, stays);
     };
     for (const { text, images } of before.taken) left(text, images);
     before.steering.forEach((text, index) => {
@@ -2351,6 +2372,7 @@ export class ChatStore {
             this.#sentOver({ status: "aborted" });
           else if (!waits) this.#stopWorking();
           else if (!replayed) this.#endTurn();
+          this.#isAnew = !replayed;
           // (Of a process from before: what an earlier run left may be of a later one.)
           const cut = replayed ? this.#stream : this.#shownStream();
           this.#stream = null;
@@ -2465,6 +2487,7 @@ export class ChatStore {
           }
         }
         if (message.role === "user") {
+          this.#isAnew = false;
           this.#comesIn(messageText(message));
           this.#arrived(messageText(message));
         }
@@ -2541,6 +2564,7 @@ export class ChatStore {
         return false;
       }
       case "agent_start":
+        this.#turnsHeard += 1;
         // The server answers a message before its turn begins: until then this is another's, sent on another device.
         if (!replayed && this.#pendingTaken) this.#pendingBegan = true;
         this.#streamCut = this.#stream !== null;

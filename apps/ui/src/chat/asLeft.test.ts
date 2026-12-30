@@ -849,6 +849,18 @@ describe("a line that comes back", () => {
       expect(store.getSnapshot().working).toBe(false);
     });
 
+    test("one that waited stays above the box while the next omp prepares the turn it begins", () => {
+      const store = writing();
+      store.apply(queue("third"));
+      store.apply(exits);
+      store.apply(queue());
+      expect(shown(store).at(-1)).toBe("waits: third");
+      vi.advanceTimersByTime(5_000);
+      expect(shown(store).at(-1)).toBe("waits: third");
+      store.apply(event({ type: "agent_start" }));
+      store.apply(ended(user("third", T + 12_000)));
+      expect(shown(store)).toEqual(["first", "second", "Half a", "third"]);
+    });
   });
 
   test("a message that waited stands once, whichever says first that it was taken", () => {

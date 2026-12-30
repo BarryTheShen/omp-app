@@ -4116,6 +4116,25 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(JSON.stringify(events())).toContain("half a reply");
   });
 
+  test("the pages are told that a message waits no more, once a new omp begins its turn with it", async () => {
+    const { created, timer, first, events } = await opened();
+    first.emitEvent({
+      type: "queue_update",
+      steering: [],
+      followUp: ["the tests", "then stop"],
+      liveSteered: 0,
+    });
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 2);
+    await ticks();
+    expect(
+      events()
+        .filter(({ type }) => type === "queue_update")
+        .map(({ followUp }) => followUp),
+    ).toEqual([["the tests", "then stop"], ["then stop"], []]);
+  });
+
 
   test("starts again, goes on with the reply it was cut off in, and gets what waited in its queue, in order", async () => {
     const { created, handlers, timer, first } = await opened();

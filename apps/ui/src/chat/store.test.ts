@@ -2476,6 +2476,27 @@ describe("what is told while an older answer is on its way", () => {
     expect(store.getSnapshot().agents).toEqual([]);
   });
 
+  test("a message omp has stays above the box while its turn is prepared, when the chat works already", () => {
+    vi.useFakeTimers();
+    try {
+      const store = new ChatStore();
+      store.setPhase("live");
+      store.setState(state([], true), store.activityMark);
+      store.addGoing({ sendId: "s1", text: "go on", images: [], queue: "steering" });
+      store.goingAnswered("s1");
+      store.goingBegins("s1");
+      const waits = () => store.getSnapshot().going.length;
+      vi.advanceTimersByTime(1_000);
+      store.apply(event({ type: "thinking_level_changed", thinkingLevel: "low" }));
+      vi.advanceTimersByTime(9_000);
+      expect(waits()).toBe(1);
+      store.apply(event({ type: "agent_start" }));
+      vi.advanceTimersByTime(2_000);
+      expect(waits()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("since when a chat found at work is", () => {
