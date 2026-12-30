@@ -585,6 +585,24 @@ const hasFailed = (entry: SessionEntry | undefined): boolean =>
   entry?.type === "message" &&
   entry.message.role === "assistant" &&
   entry.message.stopReason === "error";
+/** Whether `entries` have omp's own copy of a run that began at `startedAt`. */
+const haveRun = (
+  entries: readonly SessionEntry[],
+  run: { readonly role: string; readonly input: string; readonly output: string },
+  startedAt: number,
+): boolean =>
+  entries.some((entry) => {
+    if (entry.type !== "message") return false;
+    const message = entry.message as unknown as Record<string, unknown>;
+    return (
+      message.role === run.role &&
+      (run.role === "bashExecution" ? message.command : message.code) === run.input &&
+      message.output === run.output &&
+      typeof message.timestamp === "number" &&
+      message.timestamp >= startedAt
+    );
+  });
+
 /** Whether an entry is a message to omp: what a turn begins with. */
 const isSaid = (entry: SessionEntry | undefined): boolean =>
   entry?.type === "custom_message" || (entry?.type === "message" && entry.message.role === "user");
@@ -1160,7 +1178,21 @@ export class ChatStore {
     const held = new Set(window.map(keyOfEntry).filter((key) => key !== null));
     const newest = Math.max(-Infinity, ...window.map((entry) => timeOf(entry) ?? -Infinity));
     const pending = this.#pending?.entry;
+    const oldest = window.map((entry) => timeOf(entry) ?? -Infinity)[0] ?? -Infinity;
+    // A run shows from its end as this device's clock has it, always a little later than omp's copy of it has. Of one
+    // that ended while a reply was written there is no copy before the next message: it went with that reply's end, and
+    // came back a turn later.
+    const isUnfiledRun = (entry: SessionEntry): boolean => {
+      const { role, command, code, output } = (entry as { message?: unknown }).message as Record<
+        "role" | "command" | "code" | "output",
+        string
+      >;
+      const startedAt = Number(entry.id.slice(LIVE_SHELL_ID.length));
+      const run = { role, input: command ?? code, output };
+      return (timeOf(entry) ?? -Infinity) >= oldest && !haveRun(window, run, startedAt);
+    };
     return this.#entries.filter((entry) => {
+      if (entry.id.startsWith(LIVE_SHELL_ID)) return isUnfiledRun(entry);
       const key = keyOfEntry(entry);
       return (
         entry !== pending &&
@@ -2471,18 +2503,7 @@ export class ChatStore {
     },
   ): void {
     const role = method === "bash" ? "bashExecution" : "pythonExecution";
-    const saved = this.#entries.some((entry) => {
-      if (entry.type !== "message") return false;
-      const message = entry.message as unknown as Record<string, unknown>;
-      return (
-        message.role === role &&
-        (method === "bash" ? message.command : message.code) === input &&
-        message.output === result.output &&
-        typeof message.timestamp === "number" &&
-        message.timestamp >= startedAt
-      );
-    });
-    if (saved) return;
+    if (haveRun(this.#entries, { role, input, output: result.output }, startedAt)) return;
     if (replayed && this.fileEntries.some((entry) => (timeOf(entry) ?? -Infinity) > startedAt))
       return;
     // Of one told again only its start is known; a window read after it drops it by that.

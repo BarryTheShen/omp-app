@@ -1414,6 +1414,53 @@ describe("ChatStore", () => {
     store.dispose();
   });
 
+  describe("a `!` run", () => {
+    const run = (startedAt: number) =>
+      ({
+        kind: "shell",
+        method: "bash",
+        input: "ls",
+        status: "ended",
+        startedAt,
+        result: { output: "a.ts\n", exitCode: 0, cancelled: false, truncated: false },
+      }) as unknown as ChatSessionEvent;
+    const filed = (timestamp: number) =>
+      fileEntry("b1", {
+        role: "bashExecution",
+        command: "ls",
+        output: "a.ts\n",
+        exitCode: 0,
+        cancelled: false,
+        truncated: false,
+        timestamp,
+      });
+    const said = fileEntry("u1", { role: "user", content: "go", timestamp: T });
+
+    test("stands in the chat once and throughout, whenever omp files it", () => {
+      vi.setSystemTime(T + 5_000);
+      const store = new ChatStore();
+      const ids = () => store.getSnapshot().entries.map(({ id }) => id);
+      store.setWindow([said], false);
+      store.apply(run(T + 4_000));
+      vi.runAllTimers();
+      const [, own] = ids();
+      // The reply that was written meanwhile is over: omp files the run with the next message.
+      const reply = assistant([{ type: "text", text: "Done." }], T + 9_000);
+      const answered = fileEntry("a1", reply as unknown as Record<string, unknown>);
+      store.setWindow([said, answered], false, true);
+      expect(ids()).toEqual(["u1", "a1", own]);
+      store.setWindow([said, answered, filed(T + 4_990)], false, true);
+      expect(ids()).toEqual(["u1", "a1", "b1"]);
+
+      // Filed at once, and read before anything else is said.
+      const other = new ChatStore();
+      other.setWindow([said], false);
+      other.apply(run(T + 4_000));
+      other.setWindow([said, filed(T + 4_990)], false, true);
+      expect(other.getSnapshot().entries.map(({ id }) => id)).toEqual(["u1", "b1"]);
+    });
+  });
+
   describe("a message whose turn is still to come stays, though a result was told that was not its own:", () => {
     const stopped = event({
       type: "prompt_result",
