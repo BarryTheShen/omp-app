@@ -1745,7 +1745,7 @@ describe("applyDelta", () => {
       type: "toolcall_start",
       contentIndex: 1,
     });
-    expect(started.content[1]).toMatchObject({ type: "toolCall", name: "" });
+    expect(started.content[1]).toMatchObject({ type: "toolCall", name: "writing a tool call…" });
     const call = {
       type: "toolCall",
       id: "call-1",

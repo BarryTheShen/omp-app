@@ -2316,8 +2316,14 @@ export function applyDelta(message: AssistantMessage, delta: StreamDelta): Assis
       next = delta.content as unknown as ContentBlock;
       break;
     case "toolcall_start":
-      // The call's id and name come with its end; until then it shows as a call being written.
-      next = { type: "toolCall", id: `pending-${index}`, name: "", arguments: {} } as ContentBlock;
+      // The call's id and name come with its end, for a long file to write only after a minute: until then its card says
+      // in the name's place what goes on, or it stood there without a word.
+      next = {
+        type: "toolCall",
+        id: `pending-${index}`,
+        name: "writing a tool call…",
+        arguments: {},
+      } as ContentBlock;
       break;
     case "toolcall_end":
       next = delta.toolCall as unknown as ContentBlock;
