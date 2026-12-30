@@ -1,6 +1,6 @@
 /** What the lists of wakes have in common, an agent's own (`Wakes.tsx`) and those of a chat (`wakeUps/WakeUps.tsx`). */
 import { type LucideIcon, Pencil, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -10,6 +10,7 @@ import { clockWords, WEEK, zoneHere } from "./words";
 
 /** One wake in its list: when it comes and what is done then, with a switch, and the ways to change it or take it away. */
 export function WakeRow({
+  ref,
   icon: Icon,
   words,
   text,
@@ -20,6 +21,7 @@ export function WakeRow({
   onChange,
   onRemove,
 }: {
+  readonly ref?: Ref<HTMLLIElement>;
   readonly icon: LucideIcon;
   readonly words: string;
   readonly text: string;
@@ -34,7 +36,7 @@ export function WakeRow({
   readonly onRemove: () => void;
 }): ReactNode {
   return (
-    <li className="flex items-start gap-2 rounded-lg border border-l2 py-1.5 pr-1.5 pl-3">
+    <li ref={ref} className="flex items-start gap-2 rounded-lg border border-l2 py-1.5 pr-1.5 pl-3">
       <Icon aria-hidden="true" className="mt-1.5 size-4 shrink-0 text-t3" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
         <span className="text-[0.8125rem] break-words text-t1">{words}</span>

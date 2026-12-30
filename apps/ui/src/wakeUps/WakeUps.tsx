@@ -7,7 +7,7 @@ import {
   type WakeUpId,
 } from "@omp-app/contracts";
 import { AlarmClock, Plus } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -104,6 +104,22 @@ export function WakeUps({
     open === null || open.of === null || its.some(({ id }) => id === open.of) ? open : null;
   const [problem, setProblem] = useState<string | null>(null);
   const now = useMinute();
+  /**
+   * The form is taller than a row: opened by a press it reached below the page's end, and what it changed stood above the
+   * page's top once it was shut. What takes the other's place comes in sight.
+   */
+  const placed = useRef<WakeUpId | "new" | null>(null);
+  const put = (next: NonNullable<typeof form> | null): void => {
+    placed.current = (next ?? form)?.of ?? "new";
+    setForm(next);
+  };
+  const comes =
+    (of: WakeUpId | "new") =>
+    (place: HTMLElement | null): void => {
+      if (place === null || placed.current !== of) return;
+      placed.current = null;
+      place.scrollIntoView({ block: "nearest" });
+    };
   const act = (sent: Promise<null>): Promise<void> => {
     setProblem(null);
     return sent.then(
@@ -117,12 +133,12 @@ export function WakeUps({
       isNew={of === null}
       typed={typed}
       onType={(next) => setForm({ of, typed: next })}
-      onCancel={() => setForm(null)}
+      onCancel={() => put(null)}
       onSave={async () => {
         const asked = wakeUpOf(typed, chat);
         if (typeof asked === "string") throw new Error(asked);
         await setWakeUp(client, asked);
-        setForm(null);
+        put(null);
       }}
     />
   );
@@ -135,10 +151,13 @@ export function WakeUps({
         <ul aria-label={WAKE_UPS.title} className="flex flex-col gap-2">
           {its.map((wakeUp) =>
             form?.of === wakeUp.id ? (
-              <li key={wakeUp.id}>{formOf(form)}</li>
+              <li key={wakeUp.id} ref={comes(wakeUp.id)}>
+                {formOf(form)}
+              </li>
             ) : (
               <WakeRow
                 key={wakeUp.id}
+                ref={comes(wakeUp.id)}
                 icon={AlarmClock}
                 words={wakeUpTime(wakeUp)}
                 text={wakeUp.text}
@@ -146,19 +165,21 @@ export function WakeUps({
                 failing={wakeUp.problem ?? undefined}
                 on={wakeUp.on}
                 onTurn={(on) => act(setWakeUp(client, wakeUpTurned(wakeUp, on)))}
-                onChange={() => setForm({ of: wakeUp.id, typed: wakeUpTyped(wakeUp) })}
+                onChange={() => put({ of: wakeUp.id, typed: wakeUpTyped(wakeUp) })}
                 onRemove={() => void act(removeWakeUp(client, wakeUp.id))}
               />
             ),
           )}
         </ul>
       )}
-      {form?.of === null && formOf(form)}
+      {form?.of === null && <div ref={comes("new")}>{formOf(form)}</div>}
       {form === null && its.length < WAKE_UPS_MAX && (
         <Button
+          // The one just added stands over it.
+          ref={comes("new")}
           variant="secondary"
-          className="self-start max-sm:h-11 tablet:h-11"
-          onClick={() => setForm({ of: null, typed: wakeUpTyped() })}
+          className="scroll-mt-24 self-start max-sm:h-11 tablet:h-11"
+          onClick={() => put({ of: null, typed: wakeUpTyped() })}
         >
           <Plus />
           {WAKE_UPS.add}

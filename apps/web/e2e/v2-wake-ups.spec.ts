@@ -93,6 +93,16 @@ realTest.describe("a chat's wake-ups", () => {
       await expect(rows(its)).toContainText(/Next: /);
       await all.scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(screenshots, "wake-ups-settings.png") });
+      // On a low page the form is taller than what is left of it: what it changed is in sight once it is shut.
+      const size = page.viewportSize() ?? { width: 1280, height: 720 };
+      await page.setViewportSize({ ...size, height: 560 });
+      const again = rows(its).getByRole("button", { name: /^Change: / });
+      await again.click();
+      const low = its.getByRole("form", { name: "Change the wake-up" });
+      await expect(low.getByRole("button", { name: "Mon" })).toBeInViewport();
+      await low.getByRole("button", { name: "Save" }).click();
+      await expect(again).toBeInViewport();
+      await page.setViewportSize(size);
       link.stall();
       await rows(its)
         .getByRole("button", { name: /^Remove: / })
