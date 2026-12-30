@@ -1,5 +1,6 @@
 /** The whole list (`patches/@shopify%2Fflash-list`) as older messages land above the reader. Its parts: `flashListHold.test.ts`. */
 import { afterAll, expect, test } from "bun:test";
+import { screen, scrollTo } from "./fakeViews";
 import { openPage, type Row, wholeList } from "./wholeList";
 
 const page = openPage();
@@ -66,5 +67,42 @@ test("the reader at the top of a window that is higher than it was taken for get
   await list.scroll(0);
   expect(list.onScreen()[0]?.key).toBe("r92");
   expect(asked).toBeGreaterThan(1);
+  await list.close();
+});
+
+test("a quick scroll that ends just after older messages landed shows the rows it ended at", async () => {
+  const list = await wholeList(CHAT, atItsEnd(all.slice(100, 160)));
+  await list.scroll(8_000);
+  await list.draw(atItsEnd(all.slice(60, 160)));
+  // Three pictures more, well within the time in which the list takes no scroll for the reader's own.
+  for (let pictures = 3; pictures > 0; pictures--) {
+    scrollTo(screen.offset - 1_500);
+    await list.wait(16);
+  }
+  const rested = screen.offset;
+  await list.wait(500);
+  expect(screen.offset).toBe(rested);
+  const shown = list.onScreen();
+  expect(shown[0]?.top).toBeLessThanOrEqual(0);
+  expect((shown.at(-1)?.top ?? 0) + ofAllKinds(shown.at(-1)?.key ?? "r0")).toBeGreaterThanOrEqual(
+    screen.height,
+  );
+  await list.close();
+});
+
+test("a scroll told late, from before older messages landed, does not take the list to where nothing is", async () => {
+  const list = await wholeList(CHAT, atItsEnd(all.slice(100, 160)));
+  await list.scroll(8_000);
+  const before = list.onScreen();
+  const event = {
+    contentOffset: { x: 0, y: screen.offset },
+    contentSize: { width: screen.width, height: screen.header + screen.rows },
+    layoutMeasurement: { width: screen.width, height: screen.height },
+  };
+  await list.draw(atItsEnd(all.slice(60, 160)));
+  await list.wait(16);
+  screen.onScroll?.({ nativeEvent: event });
+  await list.wait(500);
+  expect(list.onScreen()).toEqual(before);
   await list.close();
 });
