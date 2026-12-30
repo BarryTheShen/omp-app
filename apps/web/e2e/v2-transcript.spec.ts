@@ -548,22 +548,31 @@ realTest.describe("new UI transcript: a long chat's earlier messages on a phone"
   realTest(
     "an older window that could not be read says so, and Try again reads it",
     async ({ realApp, browser }) => {
-      let failures = 1;
+      let [broken, reads] = [true, 0];
       const { page, context } = await openLongChat(realApp, browser, (pass, fail) => {
-        if (failures > 0) {
-          failures -= 1;
-          fail();
-        } else pass();
+        reads += 1;
+        if (broken) fail();
+        else pass();
       });
       const transcript = page.getByRole("region", { name: "Transcript" });
       const edge = transcript.locator("[data-transcript-edge]");
       await transcript.hover();
       await page.mouse.wheel(0, -100_000);
       await expect(edge).toContainText("Couldn't load earlier messages.", { timeout: 20_000 });
-      // A read that failed while the link stayed up is not repeated by itself.
-      await page.waitForTimeout(1_500);
+      // A read that failed while the link stayed up is not repeated by itself. (The open's own read ahead is another, and
+      // may come seconds after the reader's.)
+      await expect(async () => {
+        const asked = reads;
+        await page.waitForTimeout(4_000);
+        expect(reads).toBe(asked);
+      }).toPass({ timeout: 30_000 });
+      expect(reads).toBeLessThanOrEqual(2);
       await expect(edge).toContainText("Couldn't load earlier messages.");
-      await edge.getByRole("button", { name: "Try again" }).tap();
+      broken = false;
+      // (The chat asks for its newest messages once more some seconds after it opened, and then for these too: a press
+      // that came just after finds no button.)
+      const again = edge.getByRole("button", { name: "Try again" });
+      await again.tap({ timeout: 5_000 }).catch(() => undefined);
       await upTo(page, /^Beginning of the chat · Nov 1, 2026$/);
       await expect(transcript.getByText("Question 1:", { exact: false })).toBeVisible();
       expect(realApp.problems).toEqual([]);

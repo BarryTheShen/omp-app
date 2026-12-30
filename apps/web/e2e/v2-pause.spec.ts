@@ -122,8 +122,10 @@ realTest.describe("pausing a chat", () => {
     async ({ realApp }) => {
       const page = await newChat(realApp);
       const box = page.getByRole("textbox", { name: "Message" });
-      // As every command in the box: Enter picks it in the `/` menu, Enter again sends it.
+      // As every command in the box: Enter picks it in the `/` menu, Enter again sends it. (Before the menu is there the
+      // first one sends it, and the second, in an empty box, goes on again.)
       await box.fill("/pause");
+      await expect(page.getByRole("option", { name: /^\/pause/ })).toBeVisible({ timeout: 30_000 });
       await box.press("Enter");
       await expect(box).toHaveValue(/^\/pause\s*$/);
       await box.press("Enter");
