@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { chatList, transcript } from "./middle";
 import { expectInNotices } from "./notices";
-import { expect, realTest, screenshots } from "./real-omp";
+import { expect, realTest, screenshots, waitForFiniteAnimations } from "./real-omp";
 
 /**
  * A feature one chat asks another for, on real omp: it goes to the agent whose menu has the mark, which builds nothing
@@ -66,7 +66,8 @@ realTest.describe("feature requests", () => {
       await expect(mark(page)).toHaveAttribute("aria-checked", "true");
       await page.keyboard.press("Escape");
 
-      const words = "I want my threads in the order of their age.";
+      // Its quotes stand otherwise in a call's text: the app finds them where they were said, not in the call.
+      const words = 'I want my threads in the order of their age, the "oldest" first.';
       await openChat(page, "Seeded chat 2");
       await box(page).fill(words);
       await box(page).press("Enter");
@@ -145,10 +146,12 @@ realTest.describe("feature requests", () => {
         await page.screenshot({ path: join(screenshots, `requests-line-${look}.png`) });
         await more("Seeded chat 1");
         await expect(mark(page)).toHaveAttribute("aria-checked", "true");
+        await waitForFiniteAnimations(page);
         await page.screenshot({ path: join(screenshots, `requests-menu-${look}.png`) });
         await page.keyboard.press("Escape");
         await title.tap();
         await expect(mark(phone)).toHaveAttribute("aria-checked", "true");
+        await waitForFiniteAnimations(phone);
         await phone.screenshot({ path: join(screenshots, `requests-menu-phone-${look}.png`) });
         await phone.keyboard.press("Escape");
         await expect(mark(phone)).toHaveCount(0);
@@ -163,7 +166,7 @@ realTest.describe("feature requests", () => {
       // The app added the two the chat left out.
       await expect(card.getByRole("radio", { name: "Change it" })).toBeVisible();
       await expect(card.getByRole("radio", { name: "Don't build it" })).toBeVisible();
-      await card.getByRole("radio", { name: "Build it", exact: true }).click();
+      await card.getByRole("radio", { name: /^Build it/ }).click();
       await card.getByRole("button", { name: /^Send/ }).click();
       await expect(thread.getByText(/^You said yes, /)).toBeVisible({ timeout: 30_000 });
       await expectInNotices(transcript(page), "The user said yes: build it.");
