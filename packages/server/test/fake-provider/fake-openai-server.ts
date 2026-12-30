@@ -534,6 +534,14 @@ function reply(request: Request): Reply {
   if (nestedParent !== undefined) return nestedParent;
   const last = messages.at(-1);
   const lastUser = messages.findLastIndex((message) => message.role === "user");
+  // A summary asks with the whole chat in the message, whose words are no order here.
+  if (lastUser >= 0 && text(messages[lastUser]?.content).includes("<conversation>"))
+    return {
+      text: "## Goal\nGo on with the fake chat.",
+      ...(text(messages[lastUser]?.content).includes("slow_summary")
+        ? { streamed: true, begins: 6_000 }
+        : {}),
+    };
   // omp's handoff (19: a compaction mode) asks for a document and takes it only with a `## Goal` heading.
   if (
     lastUser >= 0 &&
