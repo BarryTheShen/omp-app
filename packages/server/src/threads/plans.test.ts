@@ -128,7 +128,19 @@ async function start({ at = START, vouched = true } = {}) {
   const heard = (one: typeof APP): string => (told[one.threadId]?.splice(0) ?? []).join("\n---\n");
   const { hook } = runtime;
   const time = () => now;
-  return { store, plans, agent, person, asked, plan, answer, heard, hook, said, time };
+  return {
+    store,
+    plans,
+    agent,
+    person,
+    asked,
+    plan,
+    answer,
+    heard,
+    hook,
+    said,
+    time,
+  };
 }
 type Server = Awaited<ReturnType<typeof start>>;
 
@@ -273,6 +285,22 @@ describe("a feature one chat asked another for", () => {
     await holds(server, id, "wait for their answer");
     await agent(APP, "thread_resolve", { id, text: "Not needed.", withdraw: true });
     expect(plans.all()[id]?.stands).toBe("yes");
+    await takes(server, id);
+  });
+
+  test("a new plan takes the place of the one that waits: one of them is asked", async () => {
+    const server = await start();
+    const { store, asked, plan, answer, plans } = server;
+    const id = await asked();
+    await plan(id);
+    await plan(id);
+    const [left, ...others] = store.unansweredOf(id);
+    expect(others).toEqual([]);
+    expect(plans.all()[id]?.stands).toBe("waits");
+    expect(store.read(id)?.entries.findLast(({ type }) => type === "question")?.id).toBe(
+      left?.ask ?? "",
+    );
+    await answer(id, { picked: ["Build it"] });
     await takes(server, id);
   });
 
@@ -453,7 +481,7 @@ test("the moment of the first start is kept, and what was a plan is one after th
 describe("the plan's question", () => {
   const options = async (server: Server, id: WorkThreadId, given?: unknown) => {
     await server.plan(id, given);
-    const asked = server.store.read(id)?.entries.at(-1);
+    const asked = server.store.read(id)?.entries.findLast(({ type }) => type === "question");
     return asked?.type === "question"
       ? asked.questions[0]?.options.map(({ label }) => label)
       : undefined;

@@ -1125,7 +1125,17 @@ export async function answerThreadCall(
         const theirs = await quoted();
         const entry = await post(summary.id, { type: "question", questions }, "", theirs);
         await types?.said(summary.id, entry.id, asked);
-        if (plan !== null) await plans?.said(summary.id, entry.id, plan);
+        if (plan !== null) {
+          await plans?.said(summary.id, entry.id, plan);
+          // It takes the place of one that still waits: a yes to that one would let nothing go on.
+          for (const { ask, question } of store.unansweredOf(summary.id)) {
+            if (ask === entry.id || plans?.isPlan(summary.id, ask, question.id) !== true) continue;
+            const note = `${WORK_THREAD_WITHDRAWN} a newer plan takes its place.`;
+            const answer = { picked: [], note, skipped: true };
+            await post(summary.id, { type: "answer", ask, questionId: question.id, answer }, ask);
+            await post(summary.id, { type: "sent", ask, questionIds: [question.id] }, ask);
+          }
+        }
         const goes = (entry.type === "question" ? entry.questions : []).flatMap(
           ({ id, options, recommended }) => {
             const { after, undo } = ahead.get(id) ?? {};
