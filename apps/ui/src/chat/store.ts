@@ -577,13 +577,24 @@ function timeOf(entry: SessionEntry): number | undefined {
   return (entry.message as { readonly timestamp?: number }).timestamp;
 }
 
+const hasFailed = (entry: SessionEntry | undefined): boolean =>
+  entry?.type === "message" &&
+  entry.message.role === "assistant" &&
+  entry.message.stopReason === "error";
+/** Whether an entry is a message to omp: what a turn begins with. */
+const isSaid = (entry: SessionEntry | undefined): boolean =>
+  entry?.type === "custom_message" || (entry?.type === "message" && entry.message.role === "user");
+
 /**
  * When the turn that `entries` end in began: with the last message before its first reply. Of a turn that is longer than
  * they are, the time of the first of them; undefined when nothing came after the last reply that is over.
  */
 function turnBegan(entries: readonly SessionEntry[]): number | undefined {
   const said = entries.filter(({ type }) => type === "message" || type === "custom_message");
-  const turn = said.slice(said.findLastIndex((entry) => endsWithReply([entry])) + 1);
+  // One that failed is tried again in the same turn; with a message after it, its turn had ended.
+  const isOver = (entry: SessionEntry, at: number): boolean =>
+    endsWithReply([entry]) && (!hasFailed(entry) || isSaid(said[at + 1]));
+  const turn = said.slice(said.findLastIndex(isOver) + 1);
   const reply = turn.findIndex(
     (entry) => entry.type === "message" && entry.message.role === "assistant",
   );
@@ -1994,24 +2005,34 @@ export class ChatStore {
         this.#streamCut = this.#stream !== null;
         this.#failing = false;
         this.#moved("turn");
+        // A reply that failed is tried again in the same turn: its clock goes on.
+        if (
+          !this.#continuing ||
+          !hasFailed(this.#entries.findLast(({ type }) => type === "message"))
+        ) {
+          this.#workingSince = Date.now();
+          this.#sawTurnBegin = !replayed;
+        }
         this.#working = true;
         this.#continuing = false;
-        this.#workingSince = Date.now();
-        this.#sawTurnBegin = !replayed;
+        this.#retry = null;
         this.#dateTurn();
         // A retried tool batch (omp's tool replay): the calls run again, so their old results go.
         if (event.resumedToolCallIds !== undefined && event.resumedToolCallIds.length > 0)
           this.#dropReplayed(new Set(event.resumedToolCallIds));
         return false;
-      case "agent_end":
+      case "agent_end": {
         this.#moved("turn");
+        const worked = this.#working;
         // Told again, it is the end of a turn from before a message that still waits for its copy.
         if (!replayed || this.#pending === null) this.#stopWorking();
         this.#continuing = event.isTerminal === false && event.awaitingAsyncWork !== true;
         // The next turn begins in a moment: at rest until then, the chat's last line and the Stop button went and came back.
-        if (this.#continuing) this.#startWorking(true);
+        if (this.#continuing && worked) this.#working = true;
+        else if (this.#continuing) this.#startWorking(true);
         if (!replayed) this.#dropPending();
         return false;
+      }
       case "prompt_result": {
         if (this.#pending === null) return false;
         // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
