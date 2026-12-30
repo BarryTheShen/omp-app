@@ -1,11 +1,15 @@
 /** What a reader does with a chat, on the whole screen; run by `chatScreen.test.ts`, in a process of its own. */
 import { afterEach, expect, test } from "bun:test";
-import { below, empty, letsGo, phone, seen, touches } from "./phone";
+import { below, empty, letsGo, phone, seen, touches, type } from "./phone";
 import { chatOf, open, resized, row, rows } from "./screen";
 
 type Page = Awaited<ReturnType<typeof open>>;
 let page: Page;
-afterEach(() => page.close());
+afterEach(async () => {
+  await page.close();
+  type.drawn.is(1);
+  type.told.is(1);
+});
 
 const flicks = async ({ pictures }: Page, by: number) => {
   touches(by);
@@ -156,3 +160,23 @@ test("a finger on the way to the latest keeps the list", async () => {
   expect(await latest(90)).toBe(0);
   expect(seen()[0]).toEqual(read as NonNullable<typeof read>);
 });
+
+for (const first of ["told", "drawn"] as const)
+  test(`another size of type leaves the text being read at the top of the screen (${first} first)`, async () => {
+    const tall = Array.from({ length: 40 }, (_, at) => row(at % 2 === 0 ? 1_400 : 60));
+    chatOf(`type ${first}`, tall);
+    page = await open(`type ${first}`);
+    await flicks(page, -90);
+    await page.pictures(200);
+    for (const size of [1.6, 0.8, 1]) {
+      const [read] = seen();
+      if (read === undefined) throw new Error("nothing is read");
+      const part = -read.top / read.height;
+      await page.typeIs(size, first);
+      await page.pictures(90);
+      const [now] = seen();
+      expect(now?.key).toBe(read.key);
+      expect(-(now?.top ?? 0) / (now?.height ?? 1)).toBeCloseTo(part, 2);
+      expect(empty()).toBe(0);
+    }
+  });

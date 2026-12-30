@@ -30,7 +30,8 @@ function setup() {
       top: () => {
         let y = 0;
         for (const row of state.rows) {
-          if (y + row.height > state.offset) return { key: row.key, y: y - state.offset };
+          if (y + row.height > state.offset)
+            return { key: row.key, y: y - state.offset, height: row.height };
           y += row.height;
         }
         return null;

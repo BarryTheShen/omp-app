@@ -13,6 +13,7 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useRef,
+  useSyncExternalStore,
 } from "react";
 
 export interface ShownRow {
@@ -46,6 +47,26 @@ export const phone = {
   finger: null as number | null,
   momentum: 0,
 };
+/** A size of type: iOS draws all text in it at once, and tells the app of it on its own. */
+const typeSize = () => {
+  const hears = new Set<() => void>();
+  let size = 1;
+  return {
+    is: (now: number) => {
+      size = now;
+      for (const hear of hears) hear();
+    },
+    use: () =>
+      useSyncExternalStore(
+        (hear) => {
+          hears.add(hear);
+          return () => hears.delete(hear);
+        },
+        () => size,
+      ),
+  };
+};
+export const type = { drawn: typeSize(), told: typeSize() };
 let glide: { readonly to: number; readonly pictures: number } | null = null;
 /** React Native takes the reader to have the list: content that gets shorter leaves it where it is. */
 let byReader = false;
@@ -345,5 +366,5 @@ mock.module("react-native", () => ({
   },
   Platform: { OS: "ios", select: (of: { readonly ios: unknown }) => of.ios },
   StyleSheet: { create: (styles: unknown) => styles, flatten: flat, absoluteFill: {} },
-  useWindowDimensions: () => VIEW,
+  useWindowDimensions: () => ({ ...VIEW, fontScale: type.told.use() }),
 }));

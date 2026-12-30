@@ -127,7 +127,7 @@ import {
   ShellStopContext,
 } from "./Rows";
 import { ReaderHand } from "./readerHand";
-import { ReadingPlace } from "./readingPlace";
+import { type Place, ReadingPlace } from "./readingPlace";
 import {
   type KeptPlace,
   keepReadingPlace,
@@ -560,22 +560,22 @@ export const ChatScreen = memo(function ChatScreen({
   const pinned = useRef(() => {});
   // How smoothly it scrolls under the finger, and whether what is read stays put while nobody moves it.
   const scrollFrames = useScrollFrames(client);
+  /** The row at the top of the screen. (Of the list's own rows: those drawn next may hold others above.) */
+  const placeNow = useCallback((): Place | null => {
+    const shown = list.current;
+    if (shown === null) return null;
+    const at = shown.computeVisibleIndices().startIndex;
+    const row = shown.props.data?.[at];
+    const layout = shown.getLayout(at);
+    if (row === undefined || layout === undefined) return null;
+    const y = shown.getFirstItemOffset() + layout.y - shown.getAbsoluteLastScrollOffset();
+    return { key: row.key, y, height: layout.height };
+  }, []);
   const reading = useMemo(
     () =>
       new ReadingPlace(
         {
-          top: () => {
-            const shown = list.current;
-            if (shown === null) return null;
-            const at = shown.computeVisibleIndices().startIndex;
-            const row = rowsNow.current[at];
-            const layout = shown.getLayout(at);
-            if (row === undefined || layout === undefined) return null;
-            return {
-              key: row.key,
-              y: shown.getFirstItemOffset() + layout.y - shown.getAbsoluteLastScrollOffset(),
-            };
-          },
+          top: placeNow,
           of: (key) => {
             const at = rowsNow.current.findIndex((row) => row.key === key);
             const layout = at < 0 ? undefined : list.current?.getLayout(at);
@@ -1006,45 +1006,45 @@ export const ChatScreen = memo(function ChatScreen({
   };
   /**
    * The chat got wider or narrower (the iPad turned, a column came or went, a line was dragged), or the room above its
-   * first row did (`headRoom`: the iPad turned with this column as wide as before): its rows take other heights and
-   * places, and the text being read stays at the top of the screen, or the end in view. The place is read as the new
-   * size comes in, while the list still stands at the old one, as a part of its row: the row's height changes too.
+   * first row did (`headRoom`: the iPad turned with this column as wide as before), or all type another size: its rows
+   * take other heights and places, and the text being read stays at the top of the screen, or the end in view. The place
+   * is read as the new size comes in, while the list still stands at the old one, as a part of its row: the row's height
+   * changes too. Type is drawn in its new size by iOS itself, and the rows may be laid out for it before the app hears of
+   * it: there the place is the one of the last rest (the text moved by 493 to 533 points, the robot in the simulator).
    *
    * It is held until the list has been quiet for a moment, not put back at set times: the list is laid out more than
    * once then, and a chat left at one question came back seven further down (iPad, 2026-12-23).
    */
-  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth, fontScale } = useWindowDimensions();
   const windowWas = useRef(windowWidth);
   useLayoutEffect(() => {
     if (windowWas.current !== windowWidth) undrawn.turned();
     windowWas.current = windowWidth;
   }, [undrawn, windowWidth]);
   const headRoom = topHeight + windowHeight;
-  const drawnSize = useRef({ width, headRoom });
-  const resizing = drawnSize.current.width !== width || drawnSize.current.headRoom !== headRoom;
-  if (drawnSize.current.width !== width) end.wraps();
+  const drawnSize = useRef({ width, headRoom, fontScale });
+  const { current: was } = drawnSize;
+  const retyped = was.fontScale !== fontScale;
+  const resizing = was.width !== width || was.headRoom !== headRoom || retyped;
+  if (was.width !== width || retyped) end.wraps();
   if (resizing && !held.held && !following.current) {
-    const shown = list.current;
-    const at = shown?.computeVisibleIndices().startIndex ?? -1;
-    // (The list's own rows: those drawn next may hold others above.)
-    const key = shown?.props.data?.[at]?.key;
-    const layout = shown?.getLayout(at);
-    if (shown !== null && key !== undefined && layout !== undefined && layout.height > 0) {
-      const into = shown.getAbsoluteLastScrollOffset() - (shown.getFirstItemOffset() + layout.y);
-      const part = into / layout.height;
+    const read = (retyped ? reading.place : null) ?? placeNow();
+    if (read !== null && read.height > 0) {
+      const part = -read.y / read.height;
       held.keep({
-        row: () => rowsNow.current.findIndex((row) => row.key === key),
+        row: () => rowsNow.current.findIndex((row) => row.key === read.key),
         into: (height) => part * height,
       });
     }
   }
   // (Held before the list lays its rows out for the new width, which it does before any of this shows.)
   useLayoutEffect(() => {
-    if (drawnSize.current.width === width && drawnSize.current.headRoom === headRoom) return;
-    drawnSize.current = { width, headRoom };
+    const { current: was } = drawnSize;
+    if (was.width === width && was.headRoom === headRoom && was.fontScale === fontScale) return;
+    drawnSize.current = { width, headRoom, fontScale };
     reading.moves();
     held.hold();
-  }, [width, headRoom, held, reading]);
+  }, [width, headRoom, fontScale, held, reading]);
   // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
   useEffect(() => {
     const watch = AppState.addEventListener("change", (state) => {

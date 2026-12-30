@@ -14,6 +14,7 @@ export interface Place {
   readonly key: string;
   /** Where the row's top stands on the screen, in points from the list's own top. */
   readonly y: number;
+  readonly height: number;
 }
 
 /** The list as it is now. */
@@ -53,6 +54,11 @@ export class ReadingPlace {
     this.#tell = tell;
   }
 
+  /** The row being read as the list last rested: rows that changed since are not counted yet. */
+  get place(): Place | null {
+    return this.#place;
+  }
+
   /** Someone moves the list from now on: a finger, the keyboard coming up, the app going to a place it kept. */
   moves(): void {
     this.stop();
@@ -71,7 +77,8 @@ export class ReadingPlace {
    * and the text being read does not. Every figure a reader passed on the way up was told as a move of its own growth.
    */
   grew(key: string, by: number): void {
-    if (this.#place?.key === key) this.#place = { key, y: this.#place.y - by };
+    const place = this.#place;
+    if (place?.key === key) this.#place = { key, y: place.y - by, height: place.height + by };
   }
 
   /** Rows landed, grew, shrank or went. */

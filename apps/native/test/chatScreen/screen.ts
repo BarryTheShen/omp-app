@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import "../fakeFiles";
-import { buttons, drew, nextPicture, phone, ScrollView, tells, View } from "./phone";
+import { buttons, drew, nextPicture, phone, ScrollView, tells, type, View } from "./phone";
 
 const PICTURE_MS = 16;
 const BOX = 88;
@@ -118,7 +118,10 @@ const ours: Readonly<Record<string, object>> = {
     SelectTextContext: context(),
     ShellStopContext: context(),
     RowView: ({ row: { key } }: { readonly row: Row }) =>
-      createElement(View, { rowKey: key, style: { height: heights.get(key) } }),
+      createElement(View, {
+        rowKey: key,
+        style: { height: (heights.get(key) ?? 0) * type.drawn.use() },
+      }),
   },
   SentFiles: { opensSent: () => undefined, SentPlace: context() },
   Sheet: { Sheet: nothing, SheetHead: nothing },
@@ -290,6 +293,12 @@ export async function open(first: string) {
   return {
     show,
     pictures,
+    /** Another size of type, which iOS tells of before or after the rows are as high as it makes them. */
+    typeIs: async (size: number, first: "told" | "drawn") => {
+      await work(() => type[first].is(size));
+      await pictures(2);
+      await work(() => type[first === "told" ? "drawn" : "told"].is(size));
+    },
     sends: () => work(() => parts.sending()),
     tapsClock: () => work(() => parts.clock()),
     presses: (label: string) => work(() => buttons.get(label)?.()),
