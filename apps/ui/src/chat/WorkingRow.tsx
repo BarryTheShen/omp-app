@@ -2,6 +2,25 @@ import { type ReactNode, useEffect, useState } from "react";
 import { workingClock } from "./pauseClock";
 import type { ChatActivity } from "./store";
 
+/** What the store says of omp between two steps of its work, or while it writes a call (`ChatStore`'s activity). */
+const NO_STEP = "Working";
+const NO_STEP_AFTER_MS = 400;
+
+/**
+ * The step to name. Between two steps there is none for a tenth of a second, and with each call the line ran through
+ * "Thinking", "Working", "Running bash", "Working": the step before stands until there has been none for a while.
+ */
+function useStep(label: string): string {
+  const [step, setStep] = useState(label);
+  if (label !== NO_STEP && label !== step) setStep(label);
+  useEffect(() => {
+    if (label !== NO_STEP) return;
+    const timer = setTimeout(() => setStep(label), NO_STEP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [label]);
+  return step;
+}
+
 /**
  * What omp is doing and how long it has been at it. The Stop button beside the box stops it (Esc does not: a stray Esc
  * stopped chats). Pause (`onPause`) holds every agent at its next step, as omp's `/pause`; a phone has it in its ＋
@@ -17,6 +36,7 @@ export function WorkingRow({
   readonly activity: ChatActivity;
   readonly onPause?: () => void;
 }): ReactNode {
+  const step = useStep(activity.label);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -29,7 +49,7 @@ export function WorkingRow({
         role="status"
       >
         <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
-        <span className="truncate text-t2">{activity.label}</span>
+        <span className="truncate text-t2">{step}</span>
         <span className="whitespace-nowrap tabular-nums">{workingClock(now - activity.since)}</span>
       </span>
       {onPause !== undefined && (
