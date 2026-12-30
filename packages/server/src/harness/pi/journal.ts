@@ -5,12 +5,21 @@
  * What a person said, the replies and the tools' results are in the file already: the turns write them as they are told
  * (`chat-program/turns.ts`). Here is kept which of pi's entries those are, since entries name one another.
  */
-import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentSessionEvent,
+  SessionEntry,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import type { ChatFile } from "../../chat-program/chat-file";
 import { forFile, type PiEntry } from "./entries";
 
 /** The kind of the message that only makes pi's session run once more (`session.ts`): no word of it is the chat's. */
 export const AGAIN = "omp-app.again";
+
+type PiNotice = Extract<
+  Extract<AgentSessionEvent, { type: "message_start" }>["message"],
+  { role: "custom" }
+>;
 
 export class Journal {
   readonly #file: ChatFile;
@@ -19,6 +28,8 @@ export class Journal {
   readonly #ids = new Map<string, string | null>();
   /** What the turns have written, by the message as pi has it. */
   readonly #written = new WeakMap<object, string>();
+  /** The notices told whose entries are not written yet. */
+  #told: PiNotice[] = [];
   /** The last one written that stands further up than the file's end. */
   #placed: string | undefined;
 
@@ -32,6 +43,26 @@ export class Journal {
   /** The turns have written `message` of pi's as this entry; the last one, where none is named. */
   wrote(message: object, id = this.#file.leafId): void {
     if (id !== null) this.#written.set(message, id);
+  }
+
+  /**
+   * pi tells of `notice`. Its entry gets the time told: the page knows a notice by it, and showed one again below the
+   * chat's end when the chat was opened anew.
+   */
+  told(notice: PiNotice): void {
+    this.#told.push(notice);
+  }
+
+  /** The time a notice was told, for its entry; nothing for any other entry. */
+  #timeOf(entry: SessionEntry): { readonly timestamp?: string } {
+    if (entry.type !== "custom_message") return {};
+    const notice = this.#told.find(
+      ({ customType, content, details }) =>
+        customType === entry.customType && content === entry.content && details === entry.details,
+    );
+    if (notice === undefined) return {};
+    this.#told = this.#told.filter((each) => each !== notice);
+    return { timestamp: new Date(notice.timestamp).toISOString() };
   }
 
   /** Whether pi's session has this entry of the file. */
@@ -61,10 +92,12 @@ export class Journal {
     const said = this.#named(entry);
     if (said === null) return null;
     const follows = this.#before(entry);
+    const time = this.#timeOf(entry);
     const { leafId } = this.#file;
     // What follows one that stands further up does so too.
-    if (follows === leafId && leafId !== this.#placed) return this.#file.append(forFile(said));
-    this.#placed = this.#file.append(forFile(said, follows));
+    if (follows === leafId && leafId !== this.#placed)
+      return this.#file.append({ ...forFile(said), ...time });
+    this.#placed = this.#file.append({ ...forFile(said, follows), ...time });
     return this.#placed;
   }
 

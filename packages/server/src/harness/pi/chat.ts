@@ -661,6 +661,8 @@ class PiChat implements HarnessedChat {
 
   /** What pi's session tells, told to the chat. */
   #hear(event: AgentSessionEvent): void {
+    if (event.type === "message_start" && event.message.role === "custom")
+      this.#journal.told(event.message);
     this.#journal.keep();
     const emit = (told: RunEvent): void => this.#run?.emit(told);
     switch (event.type) {
