@@ -48,10 +48,14 @@ const never = new Promise<never>(() => {});
 const NeverReady = () => use(never);
 
 export async function wholeList(
-  at: { readonly header: number; readonly heightOf: (key: string) => number },
+  at: {
+    readonly header: number;
+    readonly foot?: number;
+    readonly heightOf: (key: string) => number;
+  },
   first: Props,
 ) {
-  Object.assign(screen, { rows: 0, offset: 0, ...at });
+  Object.assign(screen, { rows: 0, over: 0, offset: 0, foot: 0, ...at });
   const dist = "../node_modules/@shopify/flash-list/dist";
   const { PlatformConfig } = await import(`${dist}/native/config/PlatformHelper.js`);
   PlatformConfig.supportsOffsetCorrection = true;
@@ -82,7 +86,7 @@ export async function wholeList(
       screen.onScroll?.({
         nativeEvent: {
           contentOffset: { x: 0, y: screen.offset },
-          contentSize: { width: screen.width, height: screen.header + screen.rows },
+          contentSize: { width: screen.width, height: screen.header + screen.rows + screen.foot },
           layoutMeasurement: { width: screen.width, height: screen.height },
         },
       });
@@ -126,7 +130,7 @@ export async function wholeList(
       [...page.querySelectorAll("[data-row]")]
         .map((row) => ({
           key: row.querySelector("[data-key]")?.getAttribute("data-key") ?? "",
-          top: screen.header + Number(row.getAttribute("data-top")) - screen.offset,
+          top: screen.header + screen.over + Number(row.getAttribute("data-top")) - screen.offset,
         }))
         .filter(({ key, top }) => top < screen.height && top + screen.heightOf(key) > 0)
         .sort((a, b) => a.top - b.top),

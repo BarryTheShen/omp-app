@@ -10,7 +10,7 @@ diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
      } | null | undefined;
      /**
       * Used to extract a unique key for a given item at the specified index.
-@@ -318,6 +320,16 @@
+@@ -318,6 +320,18 @@
       * Doing set state inside the callback can lead to infinite loops. Make sure FlashList's props are memoized.
       */
      onCommitLayoutEffect?: () => void;
@@ -24,6 +24,8 @@ diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
 +     * not. When the list gets another width, the rows at the end are drawn at once, before it is taken there.
 +     */
 +    roomAtEnd?: () => number | undefined;
++    /** omp-app: the footer's height, for a list rendered from the bottom whose items do not fill the screen. */
++    footHeight?: () => number;
      /**
       * Callback invoked when the currently displayed sticky header changes.
       * Receives the current sticky header index and the previous sticky header index.
@@ -62,7 +64,7 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
      var _a, _b, _c, _d, _e;
      // Destructure props and initialize refs
 -    const { horizontal, renderItem, data, extraData, onLoad, CellRendererComponent, overrideProps, refreshing, onRefresh, progressViewOffset, ListEmptyComponent, ListHeaderComponent, ListHeaderComponentStyle, ListFooterComponent, ListFooterComponentStyle, ItemSeparatorComponent, renderScrollComponent, style, stickyHeaderIndices, maintainVisibleContentPosition, onCommitLayoutEffect, onChangeStickyIndex, stickyHeaderConfig, inverted, ...rest } = props;
-+    const { horizontal, renderItem, data, extraData, onLoad, CellRendererComponent, overrideProps, refreshing, onRefresh, progressViewOffset, ListEmptyComponent, ListHeaderComponent, ListHeaderComponentStyle, ListFooterComponent, ListFooterComponentStyle, ItemSeparatorComponent, renderScrollComponent, style, stickyHeaderIndices, maintainVisibleContentPosition, onCommitLayoutEffect, onWillCommitLayout, roomAtEnd, onChangeStickyIndex, stickyHeaderConfig, inverted, ...rest } = props;
++    const { horizontal, renderItem, data, extraData, onLoad, CellRendererComponent, overrideProps, refreshing, onRefresh, progressViewOffset, ListEmptyComponent, ListHeaderComponent, ListHeaderComponentStyle, ListFooterComponent, ListFooterComponentStyle, ItemSeparatorComponent, renderScrollComponent, style, stickyHeaderIndices, maintainVisibleContentPosition, onCommitLayoutEffect, onWillCommitLayout, roomAtEnd, footHeight, onChangeStickyIndex, stickyHeaderConfig, inverted, ...rest } = props;
      const [renderTimeTracker] = useState(() => new RenderTimeTracker());
      renderTimeTracker.startTracking();
      // Sticky header config
@@ -132,6 +134,20 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
                  scrollAnchor,
                  isHorizontalRTL && viewToMeasureBoundedSize,
                  renderHeader,
+@@ -369,9 +392,12 @@
+                         const childContainerSize = horizontal
+                             ? recyclerViewManager.getChildContainerDimensions().width
+                             : recyclerViewManager.getChildContainerDimensions().height;
++                        // omp-app: with the footer's height: without it the list was higher than the screen by that much, however few
++                        // the items, and scrolled up they went under what stands over the footer, with nothing left to read.
+                         return Math.max(0, windowSize -
+                             childContainerSize -
+-                            recyclerViewManager.firstItemOffset);
++                            recyclerViewManager.firstItemOffset -
++                            (footHeight === null || footHeight === void 0 ? 0 : footHeight()));
+                     }, refHolder: refHolder, onSizeChanged: validateItemSize, renderItem: renderItem, extraData: extraData, onCommitLayoutEffect: () => {
+                         applyInitialScrollIndex();
+                         parentRecyclerViewContext === null || parentRecyclerViewContext === void 0 ? void 0 : parentRecyclerViewContext.unmarkChildLayoutAsPending(recyclerViewId);
 diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/RecyclerViewManager.js
 --- a/dist/recyclerview/RecyclerViewManager.js
 +++ b/dist/recyclerview/RecyclerViewManager.js

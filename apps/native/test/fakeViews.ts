@@ -19,8 +19,11 @@ export const screen = {
   /** The height of the list's header, and of a row by its key. */
   header: 0,
   heightOf: (_key: string): number => 50,
-  /** How high the list last drew its rows, together. */
+  /** The height of the list's footer. */
+  foot: 0,
+  /** How high the list last drew its rows, together, with the room it keeps over the first (`over`). */
   rows: 0,
+  over: 0,
   /** How far the scroll view stands from its top. */
   offset: 0,
   onScroll: undefined as ((event: unknown) => void) | undefined,
@@ -28,7 +31,7 @@ export const screen = {
 
 /** Nothing scrolls past the last row. */
 export const scrollTo = (offset: number): void => {
-  const furthest = Math.max(0, screen.header + screen.rows - screen.height);
+  const furthest = Math.max(0, screen.header + screen.rows + screen.foot - screen.height);
   screen.offset = Math.max(0, Math.min(furthest, offset));
 };
 
@@ -63,7 +66,10 @@ const View = forwardRef<unknown, ViewProps>(({ style: given, index, children }, 
       screen.offset += top - anchored.current;
       anchored.current = top;
     }
-    if (part === "rows") screen.rows = Number(style.height) + Number(style.marginTop ?? 0);
+    if (part === "rows") {
+      screen.over = Number(style.marginTop ?? 0);
+      screen.rows = Number(style.height) + screen.over;
+    }
   });
   useImperativeHandle(ref, () => ({
     measureLayout: (_from: unknown, measured: Measured) => {
