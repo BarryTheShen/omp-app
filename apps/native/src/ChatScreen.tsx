@@ -845,6 +845,9 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [client, held, hand, swing],
   );
+  // A scroll event tells how high all of the list is, its foot included: which rows it is of, the list knows by the
+  // heights its foot has had.
+  useEffect(() => end.subscribe(() => list.current?.noteFoot()), [end]);
   const undrawn = useMemo(
     () =>
       new UndrawnRows((px, ms, reader) =>

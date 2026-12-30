@@ -141,13 +141,16 @@ export async function wholeList(
     },
     /** The rows on the screen, from its top: each with the place its top stands at. */
     onScreen: () =>
-      [...page.querySelectorAll("[data-row]")]
-        .map((row) => ({
-          key: row.querySelector("[data-key]")?.getAttribute("data-key") ?? "",
-          top: screen.header + screen.over + Number(row.getAttribute("data-top")) - screen.offset,
-        }))
+      list
+        .views()
         .filter(({ key, top }) => top < screen.height && top + screen.heightOf(key) > 0)
         .sort((a, b) => a.top - b.top),
+    /** All rows it has views of, those out of sight too, in no order. */
+    views: () =>
+      [...page.querySelectorAll("[data-row]")].map((row) => ({
+        key: row.querySelector("[data-key]")?.getAttribute("data-key") ?? "",
+        top: screen.header + screen.over + Number(row.getAttribute("data-top")) - screen.offset,
+      })),
     /** The longest stretch of the screen where a row belongs and none is drawn. */
     empty: () => {
       let drawnTo = Math.max(0, screen.header + screen.over - screen.offset);

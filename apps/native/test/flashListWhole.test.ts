@@ -101,6 +101,59 @@ test("a scroll told late, from before older messages landed, does not take the l
   await list.close();
 });
 
+test("a scroll told late is known by the room under the messages it was told with", async () => {
+  let foot = 170;
+  const ref: { current: { noteFoot(): void } | null } = { current: null };
+  const list = await wholeList(
+    { ...CHAT, foot },
+    { ...atItsEnd(all.slice(100, 160)), ref, footHeight: () => foot },
+  );
+  const footIs = (height: number) => {
+    foot = height;
+    screen.foot = height;
+    ref.current?.noteFoot();
+  };
+  await list.scroll(8_000);
+  const before = list.onScreen();
+  // The message box grows by a line, and by another as older messages land: iOS still tells of the room in between.
+  footIs(192);
+  const place = list.place();
+  footIs(214);
+  await list.draw(atItsEnd(all.slice(60, 160)));
+  await list.tell(place);
+  expect(list.empty()).toBeLessThan(1);
+  await list.wait(500);
+  expect(list.onScreen()).toEqual(before);
+  await list.close();
+});
+
+test("the row at the top of the screen goes: the one under it stays where it is", async () => {
+  const list = await wholeList(CHAT, atItsEnd(all.slice(100, 160)));
+  await list.scroll(8_000);
+  const [first, ...rest] = list.onScreen();
+  expect(rest.length).toBeGreaterThan(0);
+  await list.draw({ data: all.slice(100, 160).filter(({ key }) => key !== first?.key) });
+  await list.wait(300);
+  for (const { key, top } of rest)
+    expect(list.onScreen().find((row) => row.key === key)?.top).toBeCloseTo(top);
+  await list.close();
+});
+
+test("a row of which half a point shows at the top of the screen grows: what is read under it stays", async () => {
+  const taller = new Map<string, number>();
+  const heightOf = (key: string) => taller.get(key) ?? ofAllKinds(key);
+  const list = await wholeList({ ...CHAT, heightOf }, atItsEnd(all.slice(100, 160)));
+  await list.scroll(8_000);
+  await list.scroll(screen.offset + (list.onScreen()[1]?.top ?? 0) - 0.5);
+  const [first, second] = list.onScreen();
+  expect(second?.top).toBeCloseTo(0.5);
+  taller.set(first?.key ?? "", 900);
+  await list.draw({ extraData: 1 });
+  await list.wait(300);
+  expect(list.onScreen().find(({ key }) => key === second?.key)?.top).toBeCloseTo(0.5);
+  await list.close();
+});
+
 test("a chat of a few lines keeps them over the message box, however far up it is scrolled", async () => {
   const [header, foot] = [130, 170];
   const list = await wholeList(
