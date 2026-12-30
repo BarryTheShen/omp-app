@@ -1394,7 +1394,14 @@ export class ChatSessionPortRuntime {
     for (;;) {
       await registry.whenGone(bootstrap.threadId, "opened");
       step("gone");
-      if (this.#entries.has(bootstrap.threadId)) break;
+      const held = this.#entries.get(bootstrap.threadId);
+      if (held !== undefined && !registry.has(bootstrap.threadId)) {
+        // Stopped while it was started again: its restart ends with that, and a new omp beside it had nobody to use it.
+        await held.respawning?.catch(() => undefined);
+        if (!registry.has(bootstrap.threadId)) this.#forget(held);
+        continue;
+      }
+      if (held !== undefined) break;
       const refused = await this.#refuseChatHeldElsewhere(bootstrap).then(
         () => undefined,
         (failure: unknown) => ({ failure }),
@@ -3048,6 +3055,9 @@ export class ChatSessionPortRuntime {
     entry.client = new ChatHostClient(process, { ids: REQUEST_IDS });
     entry.startedAt = Date.now();
     entry.unsubscribe = this.#listen(entry);
+    // Stopped before this chat had it as its process, so nobody heard of that end (`#forgetStopped`).
+    if (registry.get(threadId) !== process && !registry.isStopping(threadId)) this.#forget(entry);
+    this.#entry(threadId);
     await this.#start(entry);
     // omp's pause gate lives in its process: a chat paused before (by hand, Pause all, a usage rule or an omp update),
     // or asked to pause while it restarted, is paused first, so a restart never lets its agents go. A pause that cannot
