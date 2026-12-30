@@ -12,18 +12,18 @@ export interface HelpersOf {
 }
 
 /**
- * The room each chat gets now: as many rows as it wants, except that a block whose top is above the view (`above`) keeps
- * what it had, as everything in view would move with it.
+ * The room each chat gets now: as many rows as it wants, except that a block keeps what it had (`stays`) while its top is
+ * above the view, as everything in view would move with it, and while a finger is on the list.
  */
 export function helperRooms(
   before: ReadonlyMap<string, number>,
   wanted: ReadonlyMap<string, number>,
-  above: (chat: string) => boolean,
+  stays: (chat: string) => boolean,
 ): ReadonlyMap<string, number> {
   return new Map(
     [...wanted].map(([chat, rows]) => {
       const had = before.get(chat);
-      return [chat, had !== undefined && had !== rows && above(chat) ? had : rows];
+      return [chat, had !== undefined && had !== rows && stays(chat) ? had : rows];
     }),
   );
 }

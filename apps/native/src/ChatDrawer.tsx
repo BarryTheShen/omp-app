@@ -232,6 +232,7 @@ function useListedHelpers(told: ReadonlyMap<ThreadId, ChatHelpers>) {
     ),
   );
   rooms.current = helperRooms(rooms.current, wanted, (chat) => {
+    if (touched.get()) return true;
     const at = drawn.current.findIndex(({ key }) => key === helpersKey(chat));
     const top = at === -1 ? undefined : list.current?.getLayout(at)?.y;
     return top !== undefined && top < (list.current?.getAbsoluteLastScrollOffset() ?? 0);
@@ -315,9 +316,15 @@ const ChatDrawer = memo(function ChatDrawer({
   const finger = useRef(false);
   const touchedAt = useRef(Number.NEGATIVE_INFINITY);
   /** The finger left the list, or the list came to rest. */
-  const mayRest = () => {
+  const mayRest = useLatest(() => {
     if (!finger.current && !scrolling.current) helpers.rests();
-  };
+  });
+  // Another folder's chats that are still to be read take the list away, and with it the end of a flick.
+  useEffect(() => {
+    if (list.loaded) return;
+    scrolling.current = false;
+    mayRest();
+  }, [list.loaded, mayRest]);
   const firstJumps = useViewJumps(client, "chat-list-first", {
     // While they search, the list is what their words find: it moves with each letter. What a tap folds or opens moves
     // the rest of it.
