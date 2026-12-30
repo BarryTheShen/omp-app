@@ -1,5 +1,5 @@
 /** The sheet every form of an agent is: Cancel at the left, the deed at the right, and what is missing over its fields. */
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { kit } from "../dashboard/kit";
@@ -7,6 +7,21 @@ import { sayFailure } from "../panelReads";
 import { Sheet, SheetHead } from "../Sheet";
 
 export function FormSheet({
+  onPulled,
+  ...form
+}: ComponentProps<typeof FormInSheet> & {
+  /** The sheet pulled down, where that is not the same as Cancel. */
+  onPulled?: () => void;
+}) {
+  return (
+    <Sheet onClose={onPulled ?? form.onCancel}>
+      <FormInSheet {...form} />
+    </Sheet>
+  );
+}
+
+/** What stands in that sheet: also in one that shows something else before, as iOS shows no sheet while one closes. */
+export function FormInSheet({
   title,
   deed,
   busy = false,
@@ -14,7 +29,6 @@ export function FormSheet({
   typed,
   onDeed,
   onCancel,
-  onPulled = onCancel,
   children,
 }: {
   title: string;
@@ -29,8 +43,6 @@ export function FormSheet({
   /** Does it, or gives back in words what is missing. */
   onDeed: () => string | null;
   onCancel: () => void;
-  /** The sheet pulled down, where that is not the same as Cancel. */
-  onPulled?: () => void;
   children: ReactNode;
 }) {
   const [missing, setMissing] = useState<{ words: string; typed: unknown } | null>(null);
@@ -39,7 +51,7 @@ export function FormSheet({
   // Its line stays, empty: the fields do not move at the first letter typed.
   const line = said ?? missing?.words ?? null;
   return (
-    <Sheet onClose={onPulled}>
+    <>
       <SheetHead
         title={title}
         left={{ label: "Cancel", onPress: onCancel }}
@@ -70,7 +82,7 @@ export function FormSheet({
       >
         {children}
       </ScrollView>
-    </Sheet>
+    </>
   );
 }
 

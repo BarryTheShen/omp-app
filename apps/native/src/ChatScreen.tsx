@@ -65,6 +65,7 @@ import { keepSameList } from "../../ui/src/same";
 import { hasPersistentChats } from "../../ui/src/standing/persistentChats";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
+import { hasWakeUps } from "../../ui/src/wakeUps/useWakeUps";
 import { stepDone } from "./appTimes";
 import { backToBox } from "./boxBack";
 import { ChatPills } from "./ChatPills";
@@ -148,6 +149,7 @@ import { touchedControl, touchedElement } from "./touched";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
 import { UndrawnRows } from "./undrawnRows";
 import type { ChatList } from "./useChatList";
+import { type WakeUpsFor, WakeUpsSheet } from "./wakeUps/WakeUpsSheet";
 
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
 const FOLLOW_WITHIN = 0.1;
@@ -1115,6 +1117,8 @@ export const ChatScreen = memo(function ChatScreen({
       (each) => each.id === chat.threadId,
     );
   };
+  /** Its wake-ups are open, from that menu. */
+  const [waking, setWaking] = useState<WakeUpsFor | null>(null);
   const row = menuOpen ? rowNow() : undefined;
   const runAction = (what: string, action: () => Promise<void>) => {
     action().then(
@@ -1125,7 +1129,13 @@ export const ChatScreen = memo(function ChatScreen({
   const menuItems: PopMenuItem[] =
     row === undefined
       ? []
-      : chatActions(row, host.chats(), runAction, () => host.deleted(paneKey)).map((action) => ({
+      : chatActions(
+          row,
+          host.chats(),
+          runAction,
+          hasWakeUps(client) ? () => setWaking(row) : null,
+          () => host.deleted(paneKey),
+        ).map((action) => ({
           icon: action.icon,
           label: action.label,
           onPress: action.act,
@@ -1718,6 +1728,7 @@ export const ChatScreen = memo(function ChatScreen({
               items={menuItems}
               onClose={() => setMenuOpen(false)}
             />
+            <WakeUpsSheet client={client} chat={waking} onClose={() => setWaking(null)} />
             {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
             <Sheet visible={selecting !== null} onClose={() => setSelecting(null)}>
               <SheetHead

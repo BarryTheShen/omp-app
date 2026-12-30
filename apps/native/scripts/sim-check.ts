@@ -2149,6 +2149,17 @@ await step(
   },
 );
 
+await step(
+  "F22: a chat's wake-ups: one is added from its menu, switched off, changed, and taken away in Settings",
+  async () => {
+    const hung = flow("f22-wake-ups");
+    const list = (await port("WakeUpsPort").list?.({})) as { wakeUps: unknown[] };
+    if (list.wakeUps.length > 0)
+      throw new Error(`${hung}the server has ${JSON.stringify(list.wakeUps).slice(0, 300)}`);
+    return hung;
+  },
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

@@ -17,21 +17,11 @@ import {
   wakeOf,
 } from "../../../ui/src/standing/forms";
 import { useTyped } from "../../../ui/src/standing/typed";
-import { clockWords, WEEK, zoneHere } from "../../../ui/src/standing/words";
+import { zoneHere } from "../../../ui/src/standing/words";
 import { Button, kit } from "../dashboard/kit";
 import { Command, Field } from "../settings/app/kit";
 import { FormSheet } from "./FormSheet";
-import { Pick, TimeOfDay } from "./TimeOfDay";
-
-const DAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-] as const;
+import { WakeTime } from "./WakeTime";
 
 export function WakeSheet({
   agent,
@@ -60,7 +50,6 @@ export function WakeSheet({
   const typed = changed ?? first;
   const [copied, setCopied] = useState(false);
   const type = (part: Partial<WakeTyped>) => setChanged({ ...typed, ...part });
-  const zone = wake?.kind === "time" ? wake.zone : zoneHere();
   const command = wakeCommand(agent, typed.name);
   return (
     <FormSheet
@@ -81,33 +70,12 @@ export function WakeSheet({
       }}
     >
       {kind === "time" ? (
-        <>
-          <View style={styles.days} accessibilityLabel="Days">
-            {WEEK.map(({ day, name }) => {
-              const on = typed.days.includes(day);
-              return (
-                <Pick
-                  key={day}
-                  label={name}
-                  says={DAY_NAMES[day] ?? name}
-                  role="checkbox"
-                  chosen={on}
-                  style={styles.day}
-                  onPress={() =>
-                    type({
-                      days: on ? typed.days.filter((each) => each !== day) : [...typed.days, day],
-                    })
-                  }
-                />
-              );
-            })}
-          </View>
-          <Text style={[kit.text, styles.clock]}>
-            {clockWords(typed.at)}
-            {zone === zoneHere() ? "" : `, ${zone}`}
-          </Text>
-          <TimeOfDay at={typed.at} onChange={(at) => type({ at })} />
-        </>
+        <WakeTime
+          days={typed.days}
+          at={typed.at}
+          zone={wake?.kind === "time" ? wake.zone : zoneHere()}
+          onType={type}
+        />
       ) : null}
       {kind === "issue" ? (
         <>
@@ -184,9 +152,6 @@ export function WakeSheet({
 }
 
 const styles = StyleSheet.create({
-  days: { flexDirection: "row" },
-  day: { flex: 1 },
-  clock: { textAlign: "center", fontSize: 20, fontVariant: ["tabular-nums"] },
   command: { gap: 8 },
   // Of one height: a field that grew with its words pushed what is under it down with each line.
   text: { height: 110, textAlignVertical: "top" },

@@ -13,7 +13,7 @@ import { Line } from "./kit";
 
 export function WatchesPart({ client }: { client: AppClient }) {
   const { watches, stop, problem } = useWatches(client);
-  const now = useMinutes();
+  const now = useMinutes() * 60_000;
   const words = !hasWatches(client)
     ? "This server is older than watches: update it, and they stand here."
     : watches === null

@@ -1,0 +1,86 @@
+# A chat's wake-ups: one is added from the chat's menu in the list and switched off there, then changed (which switches it
+# on again) and taken away on their page in Settings. When it comes next, only the server says.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "look after the boards, .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- longPressOn:
+    text: "look after the boards, .*"
+    below:
+      text: "Agents"
+- extendedWaitUntil:
+    visible: "Wake-ups…"
+    timeout: 5000
+- tapOn: "Wake-ups…"
+- extendedWaitUntil:
+    visible: "None yet."
+    timeout: 10000
+- tapOn: "Add a wake-up"
+- extendedWaitUntil:
+    visible: "What it does then"
+    timeout: 10000
+- tapOn: "Saturday"
+- tapOn: "Sunday"
+- tapOn: "30 minutes"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Write what it does then."
+    timeout: 5000
+- takeScreenshot: f22-wake-up-form
+- tapOn:
+    id: "wake-up-text"
+- inputText: "Look at the boards"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Weekdays at 9:30.AM, Look at the boards, Next: .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f22-wake-ups
+- tapOn: "On: Weekdays at 9:30.AM"
+- extendedWaitUntil:
+    visible: "Weekdays at 9:30.AM, Look at the boards, Off"
+    timeout: 5000
+- takeScreenshot: f22-wake-up-off
+- tapOn: "Done"
+- waitForAnimationToEnd
+- tapOn: "Settings"
+- tapOn: "App"
+- tapOn: "Wake-ups"
+- extendedWaitUntil:
+    visible: "Weekdays at 9:30.AM, Look at the boards, Off"
+    timeout: 20000
+- assertVisible: "look after the boards"
+- takeScreenshot: f22-wake-ups-settings
+- tapOn: "Weekdays at 9:30.AM, Look at the boards, Off"
+- extendedWaitUntil:
+    visible: "Change the wake-up"
+    timeout: 10000
+- tapOn:
+    id: "wake-up-text"
+- inputText: " first"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Weekdays at 9:30.AM, Look at the boards first, Next: .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f22-wake-up-changed
+- tapOn: "Weekdays at 9:30.AM, Look at the boards first, Next: .*"
+- extendedWaitUntil:
+    visible: "Change the wake-up"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Remove"
+    direction: DOWN
+- tapOn: "Remove"
+- extendedWaitUntil:
+    visible: "None yet."
+    timeout: 20000
+- takeScreenshot: f22-wake-up-gone

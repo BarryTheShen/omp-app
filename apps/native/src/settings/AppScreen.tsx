@@ -22,6 +22,7 @@ import { DebugPart, QuickPromptsPart, ServerPart, SharingPart } from "./app/Smal
 import { StayPart } from "./app/StayPart";
 import { VersionPart } from "./app/VersionPart";
 import { VoicePart } from "./app/VoicePart";
+import { WakeUpsPart } from "./app/WakeUpsPart";
 import { WatchesPart } from "./app/WatchesPart";
 import { YourYesPart } from "./app/YourYesPart";
 import { APP_PARTS, type AppPart } from "./appParts";
@@ -138,6 +139,8 @@ function partOn(part: string, client: AppClient, origin: string, onForget: () =>
       return <SharingPart client={client} />;
     case "omp":
       return <OmpPart client={client} />;
+    case "wake-ups":
+      return <WakeUpsPart client={client} />;
     case "watches":
       return <WatchesPart client={client} />;
     case "search":

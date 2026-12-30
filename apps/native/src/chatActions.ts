@@ -1,10 +1,11 @@
 /**
  * A chat's own actions, as the web's chat menu has them (`Sidebar.tsx`): Pin or Unpin, Move to Agents (or, for a
- * persistent agent, back to Chats, and whether it may message everyone), Rename, Stop running while it runs, Add to the to-do list, and Delete once omp wrote
+ * persistent agent, back to Chats, and whether it may message everyone), its wake-ups, Rename, Stop running while it runs, Add to the to-do list, and Delete once omp wrote
  * its file. The chat list's touch-and-hold menu and the chat's title menu show the same ones.
  */
 import { Alert } from "react-native";
 import { PERSISTENT } from "../../ui/src/standing/persistentChats";
+import { WAKE_UPS } from "../../ui/src/wakeUps/words";
 import type { ChatRow } from "./chatRows";
 import type { IconName } from "./chrome";
 import type { ChatList } from "./useChatList";
@@ -24,6 +25,8 @@ export function chatActions(
   row: ChatRow,
   list: ChatList,
   run: (what: string, action: () => Promise<void>) => void,
+  /** Opens its wake-ups (`WakeUpsSheet`); null: the server has none. */
+  wakeUps: (() => void) | null,
   deleted?: () => void,
 ): ChatAction[] {
   return [
@@ -55,6 +58,9 @@ export function chatActions(
           },
         ]
       : []),
+    ...(wakeUps === null || row.file === null
+      ? []
+      : [{ label: WAKE_UPS.menu, icon: "alarm" as const, act: wakeUps }]),
     {
       label: "Rename",
       icon: "pencil",

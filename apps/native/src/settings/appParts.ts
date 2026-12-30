@@ -26,6 +26,7 @@ export const APP_PARTS: readonly (readonly AppPart[])[] = [
   ],
   [
     part("omp", "omp"),
+    part("wake-ups", "Wake-ups"),
     part("watches", "Watches"),
     part("search", "Search by meaning"),
     part("debug-log", "Debug log"),

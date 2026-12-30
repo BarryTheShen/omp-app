@@ -118,17 +118,36 @@ export const TO_ALL_TOUR: PhoneTour = {
   ],
 };
 
+export const WAKE_UPS_TOUR: PhoneTour = {
+  id: "phone-wake-ups",
+  title: "Wake-ups",
+  steps: [
+    {
+      target: null,
+      title: "Say when",
+      text: "Tell a chat when it is to get to work by itself: “every day at 9:00, look for new papers”. It sets that time, and from then on starts by itself, also while no app is open.",
+    },
+    {
+      target: null,
+      title: "See and change them",
+      text: "Touch and hold a chat in the list and choose Wake-ups…: its times, each with a switch, and a button that adds one. Settings → App → Wake-ups lists those of all your chats.",
+    },
+  ],
+};
+
 export const PHONE_TOURS: readonly PhoneTour[] = [
   BASICS_TOUR,
   WORKBENCH_TOUR,
   AGENTS_TOUR,
   TO_ALL_TOUR,
+  WAKE_UPS_TOUR,
 ];
 
 /** The phone tours that show what an update of What's new brought (by the update's id). */
 export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {
   "2026-12-30-persistent-agents": [AGENTS_TOUR.id],
   "2026-12-30-message-to-all": [TO_ALL_TOUR.id],
+  "2026-12-31-wake-ups": [WAKE_UPS_TOUR.id],
 };
 
 export function phoneTour(id: string): PhoneTour | undefined {

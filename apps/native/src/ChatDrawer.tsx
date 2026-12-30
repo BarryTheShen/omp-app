@@ -43,6 +43,7 @@ import { TO_ALL } from "../../ui/src/standing/toAll";
 import { useAgents } from "../../ui/src/standing/useAgents";
 import { hasToAll } from "../../ui/src/standing/useToAll";
 import { markOf, rowLabel, rowLine, weekWords } from "../../ui/src/standing/words";
+import { hasWakeUps } from "../../ui/src/wakeUps/useWakeUps";
 import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
@@ -64,6 +65,7 @@ import { useToTop } from "./toTop";
 import { TourTarget } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
+import { type WakeUpsFor, WakeUpsSheet } from "./wakeUps/WakeUpsSheet";
 
 /** "now", "5 min", "3 h", "Yesterday", or the date: how long ago a chat last changed. */
 export function ago(iso: string, now = Date.now()): string {
@@ -193,6 +195,8 @@ const ChatDrawer = memo(function ChatDrawer({
   const inboxRows = usePart(inbox, wholeInbox);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [toAll, setToAll] = useState(false);
+  /** The chat whose wake-ups are open. */
+  const [waking, setWaking] = useState<WakeUpsFor | null>(null);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -244,7 +248,7 @@ const ChatDrawer = memo(function ChatDrawer({
       ...(column === null || column.openIds.has(row.id)
         ? []
         : [{ label: "Open beside", destructive: false, act: () => column.onBeside(row) }]),
-      ...chatActions(row, list, run),
+      ...chatActions(row, list, run, hasWakeUps(client) ? () => setWaking(row) : null),
     ];
     const labels = [...options.map((option) => option.label), "Cancel"];
     const destructive = options.findIndex((option) => option.destructive === true);
@@ -526,6 +530,7 @@ const ChatDrawer = memo(function ChatDrawer({
         onClose={() => setToAll(false)}
         onOpenChat={onOpenChatId}
       />
+      <WakeUpsSheet client={client} chat={waking} onClose={() => setWaking(null)} />
     </View>
   );
 });

@@ -6,16 +6,15 @@ import {
   type AgentWakeKind,
 } from "@omp-app/contracts";
 import { memo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { kindsToAdd, type WakeTyped, wakeTyped, withWake } from "../../../ui/src/standing/forms";
 import { wakeWords } from "../../../ui/src/standing/words";
-import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
-import { Icon, type IconName } from "../chrome";
+import type { IconName } from "../chrome";
 import { Button, kit } from "../dashboard/kit";
-import { colors } from "../theme";
 import { sendForm } from "./FormSheet";
 import { useSaid } from "./useSaid";
+import { WakeRow } from "./WakeRow";
 import { WakeSheet } from "./WakeSheet";
 
 const ICONS: Readonly<Record<AgentWakeKind, IconName>> = {
@@ -66,47 +65,24 @@ export const WakesPart = memo(function WakesPart({
       {wakes.length === 0 ? (
         <Text style={kit.muted}>Nothing yet: it works when you give it a job.</Text>
       ) : null}
-      {wakes.map((wake) => {
-        const words = wakeWords(wake);
-        const failing = problems[wake.id];
-        return (
-          <View key={wake.id} style={styles.row}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={[words, wake.text, failing ?? ""]
-                .filter((part) => part !== "")
-                .join(", ")}
-              accessibilityHint="Opens its form"
-              onPress={() => setForm({ kind: wake.kind, wake, typed: wakeTyped(wake) })}
-              style={({ pressed }) => [styles.words, pressed && styles.pressed]}
-            >
-              <View style={styles.icon}>
-                <Icon name={ICONS[wake.kind]} size={17} color={colors.muted} />
-              </View>
-              <View style={kit.grow}>
-                <Text style={kit.text}>{words}</Text>
-                {wake.text === "" ? null : (
-                  <Text style={styles.text} numberOfLines={2}>
-                    {wake.text}
-                  </Text>
-                )}
-                {failing === undefined ? null : <Text style={styles.failing}>{failing}</Text>}
-              </View>
-            </Pressable>
-            <AppSwitch
-              accessibilityLabel={`On: ${words}`}
-              value={wake.on}
-              onValueChange={(on) =>
-                act(
-                  onChange(`wake:${wake.id}`, (now) =>
-                    now.map((each) => (each.id === wake.id ? { ...each, on } : each)),
-                  ),
-                )
-              }
-            />
-          </View>
-        );
-      })}
+      {wakes.map((wake) => (
+        <WakeRow
+          key={wake.id}
+          icon={ICONS[wake.kind]}
+          words={wakeWords(wake)}
+          text={wake.text}
+          failing={problems[wake.id]}
+          on={wake.on}
+          onOpen={() => setForm({ kind: wake.kind, wake, typed: wakeTyped(wake) })}
+          onTurn={(on) =>
+            act(
+              onChange(`wake:${wake.id}`, (now) =>
+                now.map((each) => (each.id === wake.id ? { ...each, on } : each)),
+              ),
+            )
+          }
+        />
+      ))}
       {wakes.length < AGENT_WAKES_MAX ? (
         <View style={styles.add}>
           <Button label="Add" accessibilityLabel="Add what wakes it" onPress={add} />
@@ -136,27 +112,4 @@ export const WakesPart = memo(function WakesPart({
   );
 });
 
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingRight: 12,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-  },
-  words: {
-    flex: 1,
-    flexDirection: "row",
-    gap: 10,
-    minHeight: 52,
-    paddingVertical: 12,
-    paddingLeft: 12,
-    borderRadius: 12,
-  },
-  pressed: { opacity: 0.6 },
-  icon: { width: 20, alignItems: "center", paddingTop: 1 },
-  text: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 2 },
-  failing: { color: colors.warning, fontSize: 13, lineHeight: 18, marginTop: 2 },
-  add: { alignItems: "flex-start" },
-});
+const styles = StyleSheet.create({ add: { alignItems: "flex-start" } });
