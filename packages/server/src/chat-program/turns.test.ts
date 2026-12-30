@@ -497,7 +497,11 @@ test("a chat that ends stops what runs, and keeps it", async () => {
   await at.ask("1", "prompt", { text: "one" });
   at.end();
   await at.served;
-  expect(at.turns.file.messages.at(-1)).toMatchObject({ stopReason: "aborted" });
+  // Not "Stopped": nobody pressed Stop.
+  expect(at.turns.file.messages.at(-1)).toMatchObject({
+    stopReason: "aborted",
+    errorMessage: "The chat's program ended",
+  });
 });
 
 test("a chat does not rest while its harness sums it up, and is not handed back under a command that runs", async () => {
