@@ -158,6 +158,16 @@ export function defineFigureChecks(engine: "chromium" | "webkit"): void {
           path: join(screenshots, "v2-figures", `${engine}-reloaded.png`),
           fullPage: true,
         });
+
+        // Large, a figure whose source is one long line stands whole in its dialog, which does not go sideways.
+        const small = again.getByRole("button", { name: "Open Two boxes" });
+        await wheelTo(page, small);
+        await small.click();
+        const large = page.getByRole("dialog", { name: "Two boxes" });
+        await expect(large.locator("img")).toBeVisible();
+        expect(
+          await large.evaluate((element) => element.scrollWidth - element.clientWidth),
+        ).toBeLessThanOrEqual(0);
         expect(realApp.problems).toEqual([]);
       },
     );
