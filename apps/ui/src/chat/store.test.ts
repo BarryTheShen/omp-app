@@ -1435,6 +1435,7 @@ describe("ChatStore", () => {
         timestamp,
       });
     const said = fileEntry("u1", { role: "user", content: "go", timestamp: T });
+    const failed = { ...assistant([], T + 9), stopReason: "error", errorMessage: "503" };
 
     test("stands in the chat once and throughout, whenever omp files it", () => {
       vi.setSystemTime(T + 5_000);
@@ -1459,6 +1460,37 @@ describe("ChatStore", () => {
       other.setWindow([said, filed(T + 4_990)], false, true);
       expect(other.getSnapshot().entries.map(({ id }) => id)).toEqual(["u1", "b1"]);
     });
+
+    test("does not set the clock of the turn that it ends in, nor that of a try after an error", () => {
+      vi.setSystemTime(T + 60_000);
+      const store = new ChatStore();
+      store.setWindow([said, filed(T + 30_000)], false, true);
+      store.setPhase("live");
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+        store.activityMark,
+      );
+      expect(store.getSnapshot().activity?.since).toBe(T);
+      store.apply(event({ type: "message_end", messageId: "a1", message: failed }));
+      store.apply(run(T + 50_000));
+      store.apply(event({ type: "agent_end", messages: [], isTerminal: false }));
+      store.apply(event({ type: "agent_start" }));
+      expect(store.getSnapshot().activity?.since).toBe(T);
+    });
+  });
+
+  test("a turn counts from its newest message, also when one that had waited came in behind it", () => {
+    vi.setSystemTime(T + 60_000);
+    const store = new ChatStore();
+    const said = (id: string, timestamp: number) =>
+      fileEntry(id, { role: "user", content: id, timestamp });
+    store.setWindow([said("u1", T + 30_000), said("u2", T)], false, true);
+    store.setPhase("live");
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+      store.activityMark,
+    );
+    expect(store.getSnapshot().activity?.since).toBe(T + 30_000);
   });
 
   describe("a message whose turn is still to come stays, though a result was told that was not its own:", () => {
