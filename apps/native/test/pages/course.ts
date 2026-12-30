@@ -50,6 +50,7 @@ const WEIGHTS: Readonly<Record<string, number>> = {
   "a helper begins or ends": 3,
   "shows another chat": 2,
   "the server is started anew": 2,
+  "goes back": 3,
   rests: 2,
 };
 const NAMES = Object.keys(WEIGHTS);
@@ -428,6 +429,25 @@ export class Course {
         if (page.parked) page.unparks();
         else page.parks();
         return;
+      case "goes back": {
+        // To before an earlier message, whose words come into the box; what was said since is no part of the chat then.
+        if (omp === null || omp.phase !== "rests" || omp.waits.length > 0 || page.now.working)
+          return;
+        const said = page.now.entries.flatMap((entry) =>
+          entry.type === "message" && entry.message.role === "user" ? [entry] : [],
+        );
+        const to = pick(said, by);
+        if (to === undefined || !this.place.file.entries.some(({ id }) => id === to.id)) return;
+        const text = textOf((to.message as unknown as Json).content);
+        this.#tells(`${page.name} goes back to before "${text}"`);
+        for (const each of this.#sent.keys()) this.#went.add(each);
+        this.#sent.clear();
+        page.does(async (chat) => {
+          const back = await chat.rewind(to.id);
+          if (back !== null) page.box.push(back.text);
+        });
+        return;
+      }
       case "the server is started anew":
         // (An answer to a pick can be lost with it.)
         if (this.#pages.some((each) => (this.#picking.get(each) ?? 0) > 0)) return;
@@ -537,6 +557,9 @@ export class Course {
     for (const [what, value] of Object.entries(should)) {
       // A run that a page did not hear begin, as its line was down, is told to it by its end only.
       if (what === "shell" && is.shell === null) continue;
+      // omp writes nowhere that the chat went back: until something is said from there, a page opens at the file's end.
+      const { omp, file } = this.place;
+      if (what === "entries" && omp !== null && omp.leaf !== file.end) continue;
       const [a, b] =
         what === "entries"
           ? [JSON.stringify(filed(is[what])), JSON.stringify(filed(value))]
