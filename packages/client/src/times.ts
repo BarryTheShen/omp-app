@@ -223,13 +223,20 @@ export class CallTimes {
   ): Promise<void> {
     const device = this.#device;
     if (await reporter.takesMoments()) {
+      const app = reporter.app === undefined ? {} : { app: reporter.app };
+      const misfits = events.filter((event) => event.type === "misfit");
       await reporter.send({
         device,
-        events,
-        ...(reporter.app === undefined ? {} : { app: reporter.app }),
+        events: misfits.length === 0 ? events : events.filter((event) => event.type !== "misfit"),
+        ...app,
         useMs,
         ...(traces.length === 0 ? {} : { traces }),
       });
+      // On their own: a server older than this kind refuses the whole report it is in.
+      if (misfits.length > 0)
+        await reporter.send({ device, events: misfits, ...app, useMs: 0 }).catch((failure) => {
+          if (isLinkLost(failure)) throw failure;
+        });
       return;
     }
     const plain = events.flatMap(plainEvent);

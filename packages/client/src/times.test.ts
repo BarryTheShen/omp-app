@@ -59,6 +59,18 @@ function setup(
 }
 
 describe("a device's smoothness events", () => {
+  test("a server that does not know what does not fit on a screen still gets the rest of the minute", async () => {
+    const { times, sentEvents, pass } = setup();
+    times.event({ type: "scroll", frames: 40, worstMs: 180, slowFrames: 3 });
+    times.event({ type: "misfit", name: "cut: composer › button", px: 12 });
+    times.used(5_000);
+    await pass(60_000);
+    expect(sentEvents.map((one) => [one.events.map((event) => event.type), one.useMs])).toEqual([
+      [["scroll"], 5_000],
+      [["misfit"], 0],
+    ]);
+  });
+
   test("go with the minute's report, a freeze within a second; one across a sleep is dropped; 60 a minute at most", async () => {
     const { times, sentEvents, pass, sleep } = setup();
     times.event({ type: "scroll", frames: 40, worstMs: 180, slowFrames: 3 });
