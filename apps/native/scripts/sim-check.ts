@@ -2531,6 +2531,10 @@ await step("a tap on the clock takes a long thread to its first entry (video-wb-
   recorded("wb-top", async () => flow("wb-top")),
 );
 
+await step("flick-glide: quick flicks back while a long thread still glides (video-flick-glide)", () =>
+  recorded("flick-glide", async () => flow("flick-glide")),
+);
+
 await step(
   "what the server tells your own words by is replaced there: the app says so until you say you know",
   async () => {

@@ -1,0 +1,59 @@
+# Trial: a quick flick in from the left edge of a long thread while its list still glides, as a phone told of (nothing took
+# two of them). One that leaves the thread open is counted by its picture and by what the app tells its server.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- repeat:
+    times: 10
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "thread-reply"
+          timeout: 20000
+      - swipe:
+          start: "50%,30%"
+          end: "50%,75%"
+          duration: 60
+      - swipe:
+          start: "0%,70%"
+          end: "45%,68%"
+          duration: 60
+      - extendedWaitUntil:
+          notVisible:
+            id: "thread-reply"
+          timeout: 4000
+          optional: true
+      - runFlow:
+          when:
+            visible:
+              id: "thread-reply"
+          commands:
+            - takeScreenshot: flick-stuck
+            - tapOn: "Chat"
+      - tapOn: "A question further up.*"
+      - extendedWaitUntil:
+          visible:
+            id: "thread-reply"
+          timeout: 20000
+      - swipe:
+          start: "50%,70%"
+          end: "50%,25%"
+          duration: 60
+      - swipe:
+          start: "0%,60%"
+          end: "40%,57%"
+          duration: 140
+      - extendedWaitUntil:
+          notVisible:
+            id: "thread-reply"
+          timeout: 4000
+          optional: true
+      - runFlow:
+          when:
+            visible:
+              id: "thread-reply"
+          commands:
+            - takeScreenshot: flick-stuck-slow
+            - tapOn: "Chat"
+      - tapOn: "A question further up.*"
