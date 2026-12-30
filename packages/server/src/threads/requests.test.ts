@@ -197,6 +197,32 @@ test("a request is joined where it is built, also once another chat takes them, 
   );
 });
 
+test("a fault of the app is a bug for the chat that takes them, which waits for no yes and can be joined", async () => {
+  const { store, agent, heard } = await setup();
+  const fault = { ...WAKES, title: "Wakes an hour late", kind: "bug", text: "In summer time." };
+  const opened = await agent(JOBS, "thread_open", fault);
+  expect(opened).toContain("which builds the app");
+  expect(opened).not.toContain("their yes");
+  expect(store.read(T1)?.summary).toMatchObject({ kind: "bug", owner: APP.threadId });
+  const asked = heard(APP);
+  expect(asked).toContain("the app itself has this fault:");
+  expect(asked).toContain("do the work");
+  expect(asked).not.toContain("plan");
+  expect(await agent(HOME, "thread_open", { ...fault, same: T1 })).toContain("Joined thread");
+  expect(await agent(APP, "thread_link", { id: T1, kind: "commit", sha: "6d3db1dc2" })).toContain(
+    "Linked",
+  );
+  await agent(APP, "thread_state", { id: T1, state: "closed" });
+  for (const one of [JOBS, HOME]) expect(heard(one)).toContain("finish it now");
+  await agent(JOBS, "thread_open", { ...WAKES, kind: "question" });
+  expect(
+    store
+      .list()
+      .map(({ kind }) => kind)
+      .toSorted(),
+  ).toEqual(["bug", "feature"]);
+});
+
 test("without a chat that takes them nothing is opened, and the person is told that it cannot be", async () => {
   for (const nobody of [null, ThreadId.parse("chat-gone")]) {
     const { store, agent } = await setup(nobody);

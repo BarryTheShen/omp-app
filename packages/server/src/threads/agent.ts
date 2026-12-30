@@ -80,7 +80,7 @@ const OpenParams = z.object({
   share_with: ThreadId.optional(),
   /** An agent, by its name or id, that gets this as a job: a fresh chat of its own does it in this thread. */
   agent: z.string().trim().min(1).max(64).optional(),
-  /** The app itself lacks this: the thread is for the chat that takes the feature requests. */
+  /** The app itself lacks this, or has it with a fault: the thread is for the chat that takes the feature requests. */
   request: z.boolean().optional(),
   /** An open request that asks for the same: the chat joins it instead of opening another. */
   same: WorkThreadId.optional(),
@@ -745,9 +745,11 @@ export async function answerThreadCall(
   ): Promise<ToolCallAnswer> => {
     const summary = thread(id);
     // One that went to the chat that took them before is built there.
-    const asked = summary.kind === "feature" && askerOf(store.read(id)?.entries[0]) !== null;
+    const asked =
+      (summary.kind === "feature" || summary.kind === "bug") &&
+      askerOf(store.read(id)?.entries[0]) !== null;
     if (summary.owner !== taker && !asked)
-      return refused(`Thread ${id} is no feature request: leave \`same\` out to open one.`);
+      return refused(`Thread ${id} asks nothing of the app: leave \`same\` out to open one.`);
     if (summary.state === "closed")
       return refused(
         `Thread ${id} is closed, so the app may have it by now (thread_read, omp-app guide). If it has not, leave \`same\` out to ask for it.`,
@@ -820,15 +822,17 @@ export async function answerThreadCall(
           same,
           ...given
         } = parsed.data;
-        // What the app lacks is a feature, whatever the chat called it: it waits for the user's yes as one.
-        const opening = request ? { ...given, kind: "feature" as const } : given;
+        // A fault in what the app has is mended without asking. All else it lacks is a feature, whatever the chat called
+        // it: it waits for the user's yes as one.
+        const isFault = request && given.kind === "bug";
+        const opening = request && !isFault ? { ...given, kind: "feature" as const } : given;
         if (own !== undefined) {
           if (agent !== undefined || named !== undefined || sharing !== undefined || request)
             return refused(OWN_CHAT_ONLY);
           if (opening.parent !== undefined) thread(opening.parent);
         }
         if (same !== undefined && !request)
-          return refused("`same` names an open feature request: give it with `request`.");
+          return refused("`same` names an open request for the app: give it with `request`.");
         const taker = request ? (takesRequests?.() ?? null) : null;
         if (request) {
           if (
@@ -842,11 +846,11 @@ export async function answerThreadCall(
             );
           if (taker === chat.threadId)
             return refused(
-              "The feature requests come to this chat: open a thread of its own for this one, without `request`.",
+              "The requests for the app come to this chat: open a thread of its own for this one, without `request`.",
             );
           if (taker === null || !(await relay?.known(taker)))
             return said(
-              "Nothing was opened: no chat takes feature requests for the app here. Tell the user that the app cannot do this yet, and what you can do instead.",
+              `Nothing was opened: no chat takes requests for the app here. Tell the user that the app ${isFault ? "has this fault" : "cannot do this yet"}, and what you can do instead.`,
             );
           if (same !== undefined)
             return await joinRequest(same, taker, opening.text, await quoted());
@@ -929,7 +933,7 @@ export async function answerThreadCall(
         const notice = withAppNotice(
           CHAT_THREAD_NOTICE_SOURCE,
           [
-            `Thread ${summary.id} ${titled(summary.title)} (${summary.kind}) was opened for this chat by ${self}${request ? " as a feature request: the app itself lacks this" : ""}:`,
+            `Thread ${summary.id} ${titled(summary.title)} (${summary.kind}) was opened for this chat by ${self}${isFault ? ": the app itself has this fault" : request ? " as a feature request: the app itself lacks this" : ""}:`,
             "",
             setIn(opening.text) + under(theirs),
             "",

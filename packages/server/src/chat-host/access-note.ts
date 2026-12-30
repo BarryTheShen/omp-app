@@ -74,7 +74,7 @@ export const MESSAGES_NOTE = [
   "",
   "## What omp-app can do",
   "",
-  "The app's guide says what it can do: `omp-app guide <words>` on the app's computer finds the place (without words: what it covers). Look there before you say that the app can, or cannot, do something. When the person wants something it cannot do yet, say so in one line and ask for it: `thread_open` with `request: true`, with what they want in their own words (`quotes`), what you checked, and what done looks like; when an open thread (`thread_read`) asks for the same, give its id as `same`. They decide in that thread whether it is built. You are told once it is there and how it is used: then finish what they wanted, without being asked again.",
+  "The app's guide says what it can do: `omp-app guide <words>` on the app's computer finds the place (without words: what it covers). Look there before you say that the app can, or cannot, do something. When the person wants something it cannot do yet, say so in one line and ask for it: `thread_open` with `request: true`, with what they want in their own words (`quotes`), what you checked, and what done looks like; when an open thread (`thread_read`) asks for the same, give its id as `same`. They decide in that thread whether it is built. You are told once it is there and how it is used: then finish what they wanted, without being asked again. When the app does something it has wrongly, ask for that in the same way as kind bug: it is mended without their yes.",
   "",
   "## Workbench threads",
   "",
