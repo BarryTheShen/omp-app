@@ -249,6 +249,8 @@ interface ChatEntry {
   goalCut?: boolean;
   /** When a reply that was cut off was last told to go on. */
   wentOnAt?: number;
+  /** How often in a row the chat's process ended by itself soon after its start. */
+  endedSoon?: number;
   /** How often the reply under way was cut off with the app itself (`#noteCut`). */
   cuts?: number;
   /** From how many tokens its program summarises itself in a quiet hour, as it was told; null: not at all. */
@@ -373,6 +375,8 @@ const REQUEST_IDS = `${crypto.randomUUID().slice(0, 8)}-`;
  * longer, then no more by itself: a chat that worked on was found dead 80 minutes later (2026-12-23).
  */
 const RESTART_AFTER_MS = [2_000, 60_000, 5 * 60_000];
+/** One that started and ended again within this waits longer each time too: what ended it may well be in the chat. */
+const RAN_WELL_MS = 10 * 60_000;
 /** A reply cut off by that is told to go on at most this often: what ended it may well end it again. */
 const GO_ON_EVERY_MS = 30 * 60_000;
 /** Where that word comes from (an app notice's source). */
@@ -2839,7 +2843,10 @@ export class ChatSessionPortRuntime {
     }
     entry.working = false;
     // One that ended while it was being started again is that start's to try once more.
-    if (entry.respawning === undefined) this.#startAgainSoon(entry);
+    if (entry.respawning !== undefined) return;
+    const before = Date.now() - entry.startedAt < RAN_WELL_MS ? (entry.endedSoon ?? 0) : 0;
+    entry.endedSoon = before + 1;
+    this.#startAgainSoon(entry, Math.min(before, RESTART_AFTER_MS.length - 1));
   }
 
   #receive(entry: ChatEntry, received: ChatSessionEvent): void {
