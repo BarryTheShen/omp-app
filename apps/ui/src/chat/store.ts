@@ -1211,7 +1211,10 @@ export class ChatStore {
       const run = { role, input: command ?? code, output };
       return (timeOf(entry) ?? -Infinity) >= oldest && !haveRun(window, run, startedAt);
     };
-    return this.#entries.filter((entry) => {
+    // A message that waited in the queue has the time it was sent at, from before the reply it follows.
+    const last = window.map(keyOfEntry).findLast((key) => key !== null);
+    const behind = this.#entries.findLastIndex((entry) => keyOfEntry(entry) === last);
+    return this.#entries.filter((entry, at) => {
       if (entry.id.startsWith(LIVE_SHELL_ID)) return isUnfiledRun(entry);
       const key = keyOfEntry(entry);
       return (
@@ -1219,7 +1222,7 @@ export class ChatStore {
         entry.id.startsWith(LIVE_ID) &&
         key !== null &&
         !held.has(key) &&
-        (timeOf(entry) ?? -Infinity) >= newest
+        ((timeOf(entry) ?? -Infinity) >= newest || (behind !== -1 && at > behind))
       );
     });
   }
