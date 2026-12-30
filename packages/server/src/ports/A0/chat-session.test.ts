@@ -4183,6 +4183,120 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     ).toEqual([["the tests", "then stop"], ["then stop"], []]);
   });
 
+  test("what a new omp is still to be given stands in the pages' queue, whatever that omp says of its own", async () => {
+    const { created, timer, first, events } = await opened((process) => {
+      const result = process.resultOf.bind(process);
+      const has: string[] = [];
+      process.resultOf = (asked) => {
+        if (asked.method === "prompt" && created.length > 1) {
+          has.push(String((asked.params as { text: string }).text));
+          process.emitEvent({
+            type: "queue_update",
+            steering: [...has],
+            followUp: [],
+            liveSteered: 0,
+          });
+        }
+        return result(asked);
+      };
+    });
+    const picture = { type: "image", data: "cGljdHVyZQ==", mimeType: "image/png" };
+    first.emitEvent({
+      type: "queue_update",
+      steering: ["one", "two", "three"],
+      followUp: [],
+      liveSteered: 0,
+      images: { steering: [[], [], [picture]], followUp: [] },
+    });
+    const before = events().length;
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 3);
+    await ticks();
+    const told = events()
+      .slice(before)
+      .filter(({ type }) => type === "queue_update");
+    expect(told.map(({ steering }) => steering)).toEqual([
+      ["one", "two", "three"],
+      ["one", "two", "three"],
+      ["one", "two", "three"],
+    ]);
+    expect(told[0]?.images).toEqual({ steering: [[], [], [picture]], followUp: [] });
+  });
+
+  test("a message that waited and was ended before its turn, by a summary say, waits on and is given again once omp rests", async () => {
+    let quiet = true;
+    const { created, handlers, timer, first, events } = await opened((process) => {
+      const result = process.resultOf.bind(process);
+      process.resultOf = (asked) =>
+        asked.method === "abort_and_restore_queue" ? { steering: [], followUp: [] } : result(asked);
+      const emit = process.emitEvent.bind(process);
+      process.emitEvent = (event) => {
+        if (!quiet || !["prompt_result", "session_settled"].includes(String(event.type)))
+          emit(event);
+      };
+    });
+    const waiting = () =>
+      events()
+        .filter(({ type }) => type === "queue_update")
+        .at(-1)?.followUp;
+    first.emitEvent({
+      type: "queue_update",
+      steering: [],
+      followUp: ["the tests"],
+      liveSteered: 0,
+    });
+    first.crash();
+    timer.fireAll();
+    const prompts = () => created[1]?.requests.filter(({ method }) => method === "prompt") ?? [];
+    await until(() => prompts().length === 1);
+    await ticks();
+    expect(waiting()).toEqual([]);
+
+    quiet = false;
+    const noTurn = () =>
+      created[1]?.emitEvent({
+        type: "prompt_result",
+        requestId: prompts().at(-1)?.id,
+        agentInvoked: true,
+        status: "aborted",
+        sessionSettled: false,
+      });
+    noTurn();
+    expect(waiting()).toEqual(["the tests"]);
+    quiet = true;
+    created[1]?.emitEvent({
+      type: "auto_compaction_start",
+      reason: "manual",
+      action: "context-full",
+    });
+    quiet = false;
+    created[1]?.emitEvent({ type: "session_settled" });
+    quiet = true;
+    await until(() => prompts().length === 2);
+    await ticks();
+    expect(waiting()).toEqual([]);
+
+    // The app's own stop, as of a job, gives nothing back: it waits on.
+    quiet = false;
+    noTurn();
+    quiet = true;
+    await getHandler(handlers, "request")(request(authorityThread, "abort", {}), call("one"));
+    expect(waiting()).toEqual(["the tests"]);
+    // A Stop gives it back, and it begins no turn after it.
+    expect(
+      await getHandler(handlers, "request")(
+        request(authorityThread, "abort_and_restore_queue", {}),
+        call("one"),
+      ),
+    ).toEqual({ steering: [{ text: "the tests" }], followUp: [] });
+    expect(waiting()).toEqual([]);
+    quiet = false;
+    created[1]?.emitEvent({ type: "session_settled" });
+    await ticks();
+    expect(prompts().length).toBe(2);
+  });
+
   test("a Stop gives back a message that waited, though the new omp had taken it and begun no turn", async () => {
     let begins = false;
     const { created, handlers, timer, first } = await opened((process) => {

@@ -90,6 +90,7 @@ import {
   type PromptParams,
   type PromptResultEvent,
   parseChatHostParams,
+  type QueuedImages,
   type RemoveQueuedMessageResult,
   type RestoredQueue,
   type ShellRunResult,
@@ -140,6 +141,8 @@ interface Given {
   took: boolean;
   /** Nobody else sends it again: one that waited, given to a new process (`#giveLeft`). */
   readonly owed: boolean;
+  /** A Stop is ending it, whose answer gives it back. */
+  stopped?: boolean;
   /** omp began its turn: it stands in the chat. */
   begun?: true;
 }
@@ -238,6 +241,8 @@ interface ChatEntry {
   queueOfBefore?: boolean;
   /** The process is being given what waited: until then its queue holds a part of it only (`#keepWaiting`). */
   takingUp?: boolean;
+  /** How often what waited was ended before its turn since one last began (`#gotNoTurn`). */
+  noTurn?: number;
   /**
    * Its omp is started anew and gets what waits: since when that waits. Should this server end before it has it all, the
    * next one gives it the rest (`KeptWaiting.giving`).
@@ -350,6 +355,33 @@ function messagesOf(queue: WaitingQueue | undefined): PromptParams[] {
   return [...of("steering", "steer"), ...of("followUp", "followUp")];
 }
 
+type QueueUpdate = Extract<ChatEvent, { readonly type: "queue_update" }> & {
+  readonly images?: QueuedImages;
+};
+
+/** omp's queue as the pages are told it: what omp is still to be given waits behind it, and was gone and back otherwise. */
+function withLeft(event: QueueUpdate, left: readonly PromptParams[]): QueueUpdate {
+  const his = left.filter((message) => !isAppsWord(message));
+  const of = (kind: "steering" | "followUp") =>
+    his.filter((each) => (each.streamingBehavior === "followUp") === (kind === "followUp"));
+  const texts = (kind: "steering" | "followUp") => [
+    ...event[kind],
+    ...of(kind).map(({ text }) => text),
+  ];
+  const pictures = (kind: "steering" | "followUp") => [
+    ...event[kind].map((_text, at) => event.images?.[kind][at] ?? []),
+    ...of(kind).map(({ images = [] }) => images),
+  ];
+  return {
+    ...event,
+    steering: texts("steering"),
+    followUp: texts("followUp"),
+    ...(event.images === undefined && his.every(({ images = [] }) => images.length === 0)
+      ? {}
+      : { images: { steering: pictures("steering"), followUp: pictures("followUp") } }),
+  };
+}
+
 /** What `promise` gives within `ms` on `timer`; undefined when it takes longer (it goes on, unheard). */
 function within<T>(promise: Promise<T>, ms: number, timer: ProcessTimer): Promise<T | undefined> {
   let handle: unknown;
@@ -380,6 +412,8 @@ const REQUEST_IDS = `${crypto.randomUUID().slice(0, 8)}-`;
  * longer, then no more by itself: a chat that worked on was found dead 80 minutes later (2026-12-23).
  */
 const RESTART_AFTER_MS = [2_000, 60_000, 5 * 60_000];
+/** What waited and got no turn this often in a row is given again only once another turn has run. */
+const NO_TURN_TRIES = 3;
 /** One that started and ended again within this waits longer each time too: what ended it may well be in the chat. */
 const RAN_WELL_MS = 10 * 60_000;
 /** A reply cut off by that is told to go on at most this often: what ended it may well end it again. */
@@ -2025,11 +2059,18 @@ export class ChatSessionPortRuntime {
       this.#context.processRegistry.setBusy(threadId, true);
     }
     const stops = STOP_METHODS.has(method);
+    // (The app's own stop, of a job say, gives nothing back: what waits then waits on.)
+    const givesBack = method === "abort_and_restore_queue";
     // Those the server itself gave the chat's new omp: no page hears that a Stop ended one before its turn.
-    const owed = stops
+    const owed = givesBack
       ? entry.preparing.filter(({ owed, message }) => owed && !isAppsWord(message))
       : [];
+    for (const given of owed) given.stopped = true;
+    // And those it still has for that omp, which would begin a turn after the Stop.
+    const held = givesBack ? entry.left.filter((message) => !isAppsWord(message)) : [];
     if (stops) {
+      entry.left = entry.left.filter((message) => !held.includes(message));
+      if (held.length > 0) this.#tellLeft(entry);
       entry.stopping = entry.working;
       entry.cutOff = undefined;
       this.#keepWaiting(entry);
@@ -2062,15 +2103,19 @@ export class ChatSessionPortRuntime {
       result = await answer;
     } catch (error) {
       unmark();
+      for (const given of owed) given.stopped = false;
+      entry.left = [...held, ...entry.left];
+      if (held.length > 0) this.#tellLeft(entry);
       throw requestFailure(method, error);
     }
     if (markedFromPrompt && (result as { readonly resultFollows?: unknown }).resultFollows !== true)
       unmark();
     this.#tookBack(entry, method, params.value, result);
-    const unbegun = owed
-      .filter(({ took, begun }) => took && begun !== true)
-      .map(({ message }) => message);
-    if (method === "abort_and_restore_queue" && unbegun.length > 0) {
+    const unbegun = [
+      ...owed.filter(({ took, begun }) => took && begun !== true).map(({ message }) => message),
+      ...held,
+    ];
+    if (unbegun.length > 0) {
       const { steering, followUp } = result as RestoredQueue;
       const back = unbegun.map(({ text, images }) => ({ text, ...(images && { images }) }));
       result = { steering: [...back, ...steering], followUp } satisfies RestoredQueue;
@@ -2145,6 +2190,19 @@ export class ChatSessionPortRuntime {
     const still = messagesOf(entry.queue).filter(({ text }) => !back.includes(text));
     entry.queue = undefined;
     entry.left = [...still, ...entry.left];
+  }
+
+  /**
+   * A message that waited, and that omp took from the server itself, was ended before its turn and nobody pressed Stop: a
+   * summary was asked for in that moment, say. No page has it to give it back, so omp gets it again once it rests
+   * (`session_settled`); until then it waits.
+   */
+  #gotNoTurn(entry: ChatEntry, { message, owed, begun, stopped }: Given): void {
+    if (!owed || begun === true || stopped === true || isAppsWord(message)) return;
+    entry.noTurn = (entry.noTurn ?? 0) + 1;
+    entry.left = [message, ...entry.left];
+    entry.queueOfBefore = true;
+    this.#tellLeft(entry);
   }
 
   /** Leaves those of the messages given to omp that still stand nowhere else. */
@@ -2919,12 +2977,15 @@ export class ChatSessionPortRuntime {
         );
         this.#keepWaiting(entry);
       } else if (event.type === "prompt_result") {
+        const given = entry.preparing.find(({ id }) => id === event.requestId);
         this.#isGiven(entry, ({ id }) => id !== event.requestId);
+        if (given !== undefined && event.status === "aborted") this.#gotNoTurn(entry, given);
         this.#keepWaiting(entry);
       } else if (event.type === "goal_updated") entry.goalOn = event.state?.enabled === true;
       else if (event.type === "agent_start") {
         entry.working = true;
         entry.stopping = false;
+        entry.noTurn = 0;
         for (const given of entry.preparing) if (given.took) given.begun = true;
         this.#isGiven(entry, ({ took }) => !took);
         this.#keepWaiting(entry);
@@ -2938,7 +2999,12 @@ export class ChatSessionPortRuntime {
         this.#isGiven(entry, ({ took }) => !took);
         this.#keepWaiting(entry);
         // omp refused what waited, as when nobody was signed in: it takes messages again.
-        if (entry.left.length > 0 && entry.respawning === undefined && entry.takingUp !== true)
+        if (
+          entry.left.length > 0 &&
+          entry.respawning === undefined &&
+          entry.takingUp !== true &&
+          (entry.noTurn ?? 0) < NO_TURN_TRIES
+        )
           void this.#takeUp(entry, Date.now()).catch(() => undefined);
       } else if (event.type === "auto_compaction_start")
         entry.quietSummary = event.reason === "idle";
@@ -2948,7 +3014,10 @@ export class ChatSessionPortRuntime {
         entry.quietSummary = false;
       }
       // A run's end goes out without the run's messages, a compaction's end without its result: either can be megabytes.
-      payload = { ...payload, event: lightEvent(payload.event) };
+      payload = {
+        ...payload,
+        event: event.type === "queue_update" ? withLeft(event, entry.left) : lightEvent(event),
+      };
     }
     if (!entry.rekeyed) {
       entry.startupEvents.push(payload);
@@ -3457,17 +3526,15 @@ export class ChatSessionPortRuntime {
    */
   #tellLeft(entry: ChatEntry): void {
     if (entry.queueOfBefore !== true) return;
-    const later = ({ streamingBehavior }: PromptParams) => streamingBehavior === "followUp";
-    const texts = (of: readonly PromptParams[]) => of.map(({ text }) => text);
-    this.#publish(entry, {
-      kind: "event",
-      event: {
-        type: "queue_update",
-        steering: texts(entry.left.filter((each) => !later(each))),
-        followUp: texts(entry.left.filter(later)),
-        liveSteered: 0,
-      },
-    });
+    const { steering = [], followUp = [], images } = entry.queue ?? {};
+    const queue = {
+      type: "queue_update" as const,
+      steering: [...steering],
+      followUp: [...followUp],
+      liveSteered: 0,
+      ...(images === undefined ? {} : { images }),
+    };
+    this.#publish(entry, { kind: "event", event: withLeft(queue, entry.left) });
   }
 
   /** What waits in the chat: what omp took and says nothing of yet, its queue, and what it was not given yet. */
