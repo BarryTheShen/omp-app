@@ -134,6 +134,18 @@ test("a chat just opened stands on its message box, however high its other rows 
   expect(room()).toBe(40);
 });
 
+test("a reader back at the end by hand: what it loses next takes no line down", async () => {
+  const { state, space, room, draw } = chat();
+  await draw({ question: 60, reply: 900 }, "reply");
+  // Rows land below while they read further up, and they come down to the last of them.
+  state.following = false;
+  await draw({ question: 60, reply: 900, next: 500, working: 38 }, "next");
+  state.following = true;
+  space.rests(0);
+  expect(await draw({ question: 60, reply: 900, next: 500 }, "next")).toBe(0);
+  expect(room()).toBe(38);
+});
+
 test("a sent message empties its box without taking the lines down with it", async () => {
   const { space, room, draw, stands } = chat(160);
   await draw({ reply: 900 }, "reply");
