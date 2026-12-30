@@ -38,9 +38,14 @@ async function rig(clock = { now: START }) {
   const events: unknown[] = [];
   const problems: string[] = [];
   const cannot = { tell: false };
+  /** What happens while the server looks for a chat's file. */
+  const meanwhile: (() => unknown)[] = [];
   const wakeUps = createWakeUps({
     book: await WakeUpBook.open({ appDataDir }),
-    known: async (chat) => chats.has(chat),
+    known: async (chat) => {
+      await meanwhile.shift()?.();
+      return chats.has(chat);
+    },
     titleOf: async (chat) => (chat === jobs ? "Internships" : null),
     isJob: (chat) => chat === anAgentsJob,
     tell: async (chat, text, onFailed) => {
@@ -74,6 +79,7 @@ async function rig(clock = { now: START }) {
     events,
     problems,
     cannot,
+    meanwhile,
     ask,
     set: (wakeUp: object) => ask<null>("set", wakeUp),
     list: async () => (await ask<WakeUpsResult>("list", {})).wakeUps,
@@ -215,6 +221,34 @@ test("what is changed, switched off or taken away rings as it is then; a time go
   expect(await list()).toEqual([]);
   await after(3 * DAY);
   expect(told).toHaveLength(1);
+  close();
+});
+
+test("one taken away, changed or moved with its chat just as it is due does not ring as it was", async () => {
+  const { set, ask, after, told, meanwhile, chats, ofChat, list, close } = await rig();
+  await set(PULL);
+  await set({ ...PULL, id: "second2", text: "The second." });
+  await set({ ...PULL, id: "third3", text: "The third." });
+  // The person takes the first and the third away, and writes the second anew, while the first one's chat is looked for.
+  meanwhile.push(async () => {
+    await ask("remove", { id: "pull1" });
+    await ask("remove", { id: "third3" });
+    await set({ ...PULL, id: "second2", text: "Later now.", at: "10:00" });
+  });
+  await after(HOUR);
+  expect(told).toEqual([]);
+  await after(HOUR);
+  expect(told.map(({ text }) => splitAppNotice(text)?.text.split("\n\n  ")[1])).toEqual([
+    "Later now.",
+  ]);
+  meanwhile.push(() => {
+    ofChat.moved(jobs, other);
+    chats.delete(jobs);
+  });
+  await after(DAY);
+  await after(MINUTE);
+  expect(told.map(({ chat }) => chat)).toEqual([jobs, other]);
+  expect(await list()).toMatchObject([{ chat: other, on: true, problem: null }]);
   close();
 });
 

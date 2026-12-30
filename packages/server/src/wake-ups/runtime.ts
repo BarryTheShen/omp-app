@@ -107,7 +107,10 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
     const { id, chat } = wakeUp;
     // One that still waits is told once: a chat that was paused for days hears no more of them than that.
     if (!waits(wakeUp)) {
-      if (!(await context.known(chat))) {
+      const known = await context.known(chat);
+      // Changed, taken away or moved with its chat while that was read: it is looked at again as it is now.
+      if (closed || book.get(id) !== wakeUp) return;
+      if (!known) {
         await book.note(id, { on: false, seen: now(), problem: NO_CHAT });
         return;
       }
@@ -126,9 +129,11 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
     clearTimeout(timer);
     let soonest = LOOK_AT_LEAST_MS;
     let rang = false;
-    for (const wakeUp of book.list()) {
-      const at = rungAt(wakeUp, now());
-      if (at === null) continue;
+    for (const { id } of book.list()) {
+      // As it is now: one before it in the list took a while to ring.
+      const wakeUp = book.get(id);
+      const at = wakeUp === undefined ? null : rungAt(wakeUp, now());
+      if (wakeUp === undefined || at === null) continue;
       rang = true;
       await ring(wakeUp, at).catch((error: unknown) => {
         soonest = AGAIN_MS;
