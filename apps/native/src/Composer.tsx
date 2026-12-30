@@ -13,7 +13,7 @@ import { AppFailure, type TaskWhen } from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
@@ -370,29 +370,17 @@ export const Composer = memo(function Composer({
         run: queueLater,
       }}
       chips={
-        <>
-          {planMode?.enabled === true ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Plan mode on; turn it off"
-              onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
-              hitSlop={8}
-              style={({ pressed }) => [styles.chip, pressed && boxKey.pressed]}
-            >
-              <Text style={styles.chipText}>Plan</Text>
-            </Pressable>
-          ) : null}
-          <ModelChip
-            chat={chat}
-            model={model}
-            thinking={thinking}
-            onAllModels={() => {
-              setSheetPicking(true);
-              setSheet(true);
-            }}
-            onRoles={onRoles}
-          />
-        </>
+        <ModelChip
+          chat={chat}
+          model={model}
+          thinking={thinking}
+          plans={planMode?.enabled === true}
+          onAllModels={() => {
+            setSheetPicking(true);
+            setSheet(true);
+          }}
+          onRoles={onRoles}
+        />
       }
       keys={
         working || pausedAt !== null ? (
@@ -434,15 +422,4 @@ export const Composer = memo(function Composer({
       />
     </MessageBox>
   );
-});
-
-const styles = StyleSheet.create({
-  chip: {
-    height: 30,
-    borderRadius: 15,
-    paddingHorizontal: 12,
-    justifyContent: "center",
-    backgroundColor: colors.border,
-  },
-  chipText: { color: colors.text, fontSize: 14, fontWeight: "600" },
 });
