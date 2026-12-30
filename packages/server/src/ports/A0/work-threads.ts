@@ -1285,13 +1285,12 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       const { id, step, text, kind, title, eta, close } = parsed.data;
       let summary = found(id);
       const kindNow = { ...summary, kind: kind ?? summary.kind };
-      const closes = close === true && summary.state !== "closed";
-      const held =
-        (step === undefined ? null : context.plans?.heldBack(kindNow)) ??
-        (closes ? context.plans?.heldBack(kindNow, { by: null }) : null);
-      if (held != null) throw new WorkThreadRefused(held);
+      const noStep = step === undefined ? null : (context.plans?.heldBack(kindNow) ?? null);
+      const toClose = close === true && summary.state !== "closed";
+      const noClose = toClose ? (context.plans?.heldBack(kindNow, { by: null }) ?? null) : null;
+      const closes = toClose && noClose === null;
       if (eta !== undefined) await context.etas?.set(summary.id, readEta(eta, now()));
-      if (step !== undefined) {
+      if (step !== undefined && noStep === null) {
         const progress = summary.progress;
         if (progress === null) throw new WorkThreadRefused(`thread ${id} has no steps to tick`);
         const at =
@@ -1325,6 +1324,19 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           `a job closed it as it ended (thread_read with its id has the whole timeline)${text === undefined ? "." : `, with these words:\n\n${setIn(text)}`}`,
         );
       }
+      // The job is over and comes back no more: what else it had to say stands in the thread by now.
+      const why = noClose ?? noStep;
+      if (why !== null)
+        throw new WorkThreadRefused(
+          [
+            text === undefined ? null : "The words were posted.",
+            noStep === null ? null : "The step was not ticked.",
+            noClose === null ? null : "The thread was not closed.",
+            why,
+          ]
+            .filter((part) => part !== null)
+            .join(" "),
+        );
       return summary;
     });
   return {

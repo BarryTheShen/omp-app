@@ -171,7 +171,7 @@ async function holds({ store, agent, hook }: Server, id: WorkThreadId, why: stri
   const part = { title: "Part", kind: "task", text: "x", parent: id };
   expect(await agent(APP, "thread_open", part)).toContain(why);
   expect(await agent(APP, "thread_state", { id, state: "closed" })).toContain(why);
-  for (const word of [{ step: 1 }, { text: "Done.", close: true }])
+  for (const word of [{ step: 1 }, { close: true }])
     expect(await hook({ id, ...word }).catch((error: Error) => error.message)).toContain(why);
   expect(store.read(id)?.entries).toHaveLength(before ?? 0);
 }
@@ -480,6 +480,28 @@ test("only a feature asked of another chat waits, as its kind is now, and none f
   await holds(server, id, "wait for their answer");
   await person("setKind", { id, kind: "task" });
   await takes(server, id);
+});
+
+test("a job's words stand in a thread that waits, and the job hears what was not done", async () => {
+  const { store, asked, plan, answer, hook, heard } = await start();
+  const id = await asked();
+  const ends = (words: object) => hook({ id, ...words }).catch((error: Error) => error.message);
+  const both = await ends({ step: "Build", text: "The build is green.", close: true });
+  expect(both).toStartWith(
+    "The words were posted. The step was not ticked. The thread was not closed. Thread",
+  );
+  expect(store.read(id)?.entries.at(-1)).toMatchObject({ text: "The build is green." });
+  expect(store.read(id)?.summary.state).toBe("open");
+  expect(await ends({ close: true })).toStartWith("The thread was not closed. Thread");
+  // After a no the end goes through, and the step alone does not.
+  await plan(id);
+  await answer(id, { picked: ["Don't build it"] });
+  heard(JOBS);
+  expect(await ends({ step: 1, text: "Dropped.", close: true })).toStartWith(
+    "The words were posted. The step was not ticked. The user said no",
+  );
+  expect(store.read(id)?.summary.state).toBe("closed");
+  expect(heard(JOBS)).toContain("Dropped.");
 });
 
 test("a question that closes by itself wakes the chat that asked it only where the answer did not", async () => {
