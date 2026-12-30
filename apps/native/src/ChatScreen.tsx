@@ -1386,6 +1386,25 @@ export const ChatScreen = memo(function ChatScreen({
     [chat, showAsks, showTodos, showAgents],
   );
 
+  /**
+   * Rows above a reader who rests near the chat's end turned out so much shorter that the list stood lower than it now
+   * goes. iOS puts it at its lowest place first and moves it up by the rows' difference after, twice as far as they went:
+   * it is told where it belongs. (Under a finger it keeps its place, and a list held or at its end is taken there anyway.)
+   */
+  const putBack = () => {
+    const shown = list.current;
+    const { offset, view } = metrics.current;
+    if (shown === null || view === 0 || following.current || hand.moves || jumping.current) return;
+    if (held.held) return;
+    const rowsEnd = shown.getFirstItemOffset() + shown.getChildContainerDimensions().height;
+    const lowest = rowsEnd + end.foot() - view;
+    const y = shown.getAbsoluteLastScrollOffset();
+    if (offset <= lowest || y > lowest) return;
+    (shown.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
+      y,
+      animated: false,
+    });
+  };
   // The list is handed the same functions from one draw to the next, and is drawn again only for what it shows
   // (`transcriptView`): each piece of a reply that changes no row drew the whole of it.
   const rowsLaidOut = useLatest((loaded: boolean) => {
@@ -1395,6 +1414,7 @@ export const ChatScreen = memo(function ChatScreen({
     else {
       reading.changed();
       held.laid();
+      putBack();
     }
     swing.laid(end.left);
     pinEnd();
