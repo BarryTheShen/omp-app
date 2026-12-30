@@ -10,7 +10,7 @@ diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
      } | null | undefined;
      /**
       * Used to extract a unique key for a given item at the specified index.
-@@ -318,6 +320,21 @@
+@@ -318,6 +320,22 @@
       * Doing set state inside the callback can lead to infinite loops. Make sure FlashList's props are memoized.
       */
      onCommitLayoutEffect?: () => void;
@@ -26,7 +26,8 @@ diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
 +    roomAtEnd?: () => number | undefined;
 +    /**
 +     * omp-app: the footer's height, for a list rendered from the bottom whose items do not fill the screen, and to know
-+     * which layout a scroll event tells of (`noteFoot`).
++     * which layout a scroll event tells of (`noteFoot`). With it the list stands at its start (`initialScrollIndex`) in its
++     * first picture already.
 +     */
 +    footHeight?: () => number;
      /**
@@ -82,7 +83,15 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
      const [renderTimeTracker] = useState(() => new RenderTimeTracker());
      renderTimeTracker.startTracking();
      // Sticky header config
-@@ -59,7 +59,7 @@
+@@ -54,12 +54,15 @@
+     // State for managing layout and render updates
+     const [_, setLayoutTreeId] = useLayoutState(0);
+     const [__, setRenderId] = useState(0);
++    // omp-app: where the list stands at first, given with its rows: asked for once they were there, the list showed nothing until
++    // iOS had gone to them, and then the text in another place for a moment.
++    const [start, setStart] = useState(undefined);
+     const [currentStickyIndex, setCurrentStickyIndex] = useState(-1);
+     // Map to store refs for each item in the list
      const refHolder = useMemo(() => new Map(), []);
      // Initialize core RecyclerView manager and content offset management
      const { recyclerViewManager, velocityTracker } = useRecyclerViewManager(props);
@@ -91,7 +100,7 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
      // Initialize view holder collection ref
      const viewHolderCollectionRef = useRef(null);
      // Hook to handle list loading
-@@ -125,8 +125,9 @@
+@@ -125,14 +128,20 @@
          if (hasExceededMaxRendersWithoutCommit) {
              console.warn(WarningMessages.exceededMaxRendersWithoutCommit);
          }
@@ -103,7 +112,18 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
              // Trigger re-render if layout modifications were made
              setRenderId((prev) => prev + 1);
          }
-@@ -158,6 +159,13 @@
+         else {
+             (_b = viewHolderCollectionRef.current) === null || _b === void 0 ? void 0 : _b.commitLayout();
+             applyOffsetCorrection();
++            const y = recyclerViewManager.getIsFirstLayoutComplete() ? recyclerViewManager.startOffset() : undefined;
++            if (y !== undefined && y !== (start === null || start === void 0 ? void 0 : start.y)) {
++                setStart({ x: 0, y });
++                recyclerViewManager.updateScrollOffset(y);
++            }
+         }
+         if (horizontal &&
+             recyclerViewManager.hasLayout() &&
+@@ -158,6 +167,13 @@
          if (isHorizontalRTL) {
              scrollOffset = adjustOffsetForRTL(scrollOffset, event.nativeEvent.contentSize.width, event.nativeEvent.layoutMeasurement.width);
          }
@@ -117,7 +137,7 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
          velocityTracker.computeVelocity(scrollOffset, recyclerViewManager.getAbsoluteLastScrollOffset(), Boolean(horizontal), (velocity, isMomentumEnd) => {
              if (recyclerViewManager.ignoreScrollEvents) {
                  return;
-@@ -170,7 +178,12 @@
+@@ -170,7 +186,12 @@
                  recyclerViewManager.resetVelocityCompute();
              }
              // Update scroll position and trigger re-render if needed
@@ -131,7 +151,16 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
                  setRenderId((prev) => prev + 1);
              }
          });
-@@ -369,9 +382,12 @@
+@@ -354,7 +375,7 @@
+                     recyclerViewContext.layout();
+                 }
+             } },
+-            React.createElement(CompatScrollView, { ...rest, horizontal: horizontal, ref: scrollViewRef, onScroll: animatedEvent, maintainVisibleContentPosition: maintainVisibleContentPositionInternal, removeClippedSubviews: false, refreshControl: refreshControl, ...overrideProps },
++            React.createElement(CompatScrollView, { ...rest, horizontal: horizontal, ref: scrollViewRef, onScroll: animatedEvent, maintainVisibleContentPosition: maintainVisibleContentPositionInternal, contentOffset: start, removeClippedSubviews: false, refreshControl: refreshControl, ...overrideProps },
+                 scrollAnchor,
+                 isHorizontalRTL && viewToMeasureBoundedSize,
+                 renderHeader,
+@@ -369,9 +390,12 @@
                          const childContainerSize = horizontal
                              ? recyclerViewManager.getChildContainerDimensions().width
                              : recyclerViewManager.getChildContainerDimensions().height;
@@ -317,7 +346,28 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
      recomputeEngagedIndices() {
          return this.updateScrollOffset(this.getAbsoluteLastScrollOffset());
      }
-@@ -293,7 +417,9 @@
+@@ -253,6 +377,20 @@
+             ? this.getDataLength() - 1
+             : undefined));
+     }
++    // omp-app: where the list stands from its first rows on, until they have settled; undefined after that, and for a list that
++    // does not say how high its footer is (`footHeight`).
++    startOffset() {
++        const { horizontal, footHeight, initialScrollIndexParams } = this.propsRef;
++        const at = this.getInitialScrollIndex();
++        if (horizontal || footHeight === undefined || this.isInitialScrollComplete || !this.layoutManager ||
++            at === undefined || at < 0 || at >= this.layoutManager.getLayoutCount()) {
++            return undefined;
++        }
++        const { toEnd, viewOffset = 0 } = initialScrollIndexParams !== null && initialScrollIndexParams !== void 0 ? initialScrollIndexParams : {};
++        const end = this.firstItemOffset + this.getChildContainerDimensions().height + footHeight() - this.getWindowSize().height;
++        const place = this.firstItemOffset + this.getLayout(at).y + viewOffset;
++        return Math.max(0, toEnd ? end : Math.min(end, place));
++    }
+     shouldMaintainVisibleContentPosition() {
+         var _a;
+         // Return true if maintainVisibleContentPosition is enabled
+@@ -293,12 +431,20 @@
              // re-estimate unmeasured items with an updated average height, changing
              // the target item's position. Reading before recompute would capture a
              // stale offset, causing the wrong items to be rendered.
@@ -328,6 +378,17 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
              const initialItemLayout = this.layoutManager.getLayout(initialScrollIndex);
              const initialItemOffset = this.propsRef.horizontal
                  ? initialItemLayout.x
+                 : initialItemLayout.y;
+             this.engagedIndicesTracker.scrollOffset = initialItemOffset;
++            // omp-app: all that is on the screen is in its first picture. From the item's own top on, it was empty over a
++            // short last item, and at its foot when the item is read from further down: how far, its own height says.
++            const start = initialItemLayout.isHeightMeasured ? this.startOffset() : undefined;
++            if (start !== undefined) {
++                this.engagedIndicesTracker.scrollOffset = start - this.firstItemOffset;
++            }
+         }
+         else {
+             const initialItemLayout = this.layoutManager.getLayout(0);
 diff --git a/dist/recyclerview/RenderStackManager.js b/dist/recyclerview/RenderStackManager.js
 --- a/dist/recyclerview/RenderStackManager.js
 +++ b/dist/recyclerview/RenderStackManager.js
@@ -713,57 +774,18 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              getWindowSize: () => {
                  return recyclerViewManager.getWindowSize();
              },
-@@ -473,23 +632,38 @@
+@@ -473,6 +632,10 @@
                  pauseOffsetCorrection.current = false;
              }, 100);
              pauseOffsetCorrection.current = true;
-+            // omp-app: the end itself. The top of the last item, gone to twice, stood there for a frame when that item is
-+            // taller than the screen.
-+            if (initialScrollIndexParams === null || initialScrollIndexParams === void 0 ? void 0 : initialScrollIndexParams.toEnd) {
-+                const toEnd = () => { var _a; return (_a = scrollViewRef.current) === null || _a === void 0 ? void 0 : _a.scrollToEnd({ animated: false }); };
-+                toEnd();
-+                setTimeout(toEnd, 0);
++            // omp-app: it stands there with its items already, and goes by them (`RecyclerView`).
++            if (recyclerViewManager.startOffset() !== undefined) {
 +                return;
 +            }
              const additionalOffset = (_c = initialScrollIndexParams === null || initialScrollIndexParams === void 0 ? void 0 : initialScrollIndexParams.viewOffset) !== null && _c !== void 0 ? _c : 0;
--            const offset = horizontal
--                ? recyclerViewManager.getLayout(initialScrollIndex).x + additionalOffset
--                : recyclerViewManager.getLayout(initialScrollIndex).y +
--                    additionalOffset;
--            handlerMethods.scrollToOffset({
--                offset,
--                animated: false,
--                skipFirstItemOffset: false,
--            });
--            setTimeout(() => {
-+            // omp-app: where the item is by then. Its place of a layout ago, gone to after the newer one, flung the text
-+            // back by what the rows above it had grown.
-+            const toItem = () => {
-+                var _a;
-+                const at = (_a = recyclerViewManager.getInitialScrollIndex()) !== null && _a !== void 0 ? _a : -1;
-+                if (at < 0 || at >= recyclerViewManager.getDataLength()) {
-+                    return;
-+                }
-+                const layout = recyclerViewManager.getLayout(at);
-+                const offset = (horizontal ? layout.x : layout.y) + additionalOffset;
-                 handlerMethods.scrollToOffset({
-                     offset,
-                     animated: false,
-                     skipFirstItemOffset: false,
-                 });
--            }, 0);
-+                // It stands at its very top from the start and tells no scroll for it: counted at its first item, it
-+                // said it was the header's height further down, and the text stayed hidden until that was given up.
-+                if (offset + recyclerViewManager.firstItemOffset < 1) {
-+                    updateScrollOffsetWithCallback(0, () => { });
-+                }
-+            };
-+            toItem();
-+            setTimeout(toItem, 0);
-         }
-     }, [handlerMethods, recyclerViewManager, setTimeout]);
-     // Expose imperative methods through the ref
-@@ -509,6 +683,7 @@
+             const offset = horizontal
+                 ? recyclerViewManager.getLayout(initialScrollIndex).x + additionalOffset
+@@ -509,6 +672,7 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,

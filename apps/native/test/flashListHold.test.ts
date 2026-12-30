@@ -27,18 +27,16 @@ async function listAt(header: number, offset: number, rows: Row[]) {
   const { useRecyclerViewController } = await import(
     "../node_modules/@shopify/flash-list/dist/recyclerview/hooks/useRecyclerViewController.js"
   );
-  const state = { rows, header, native: offset, known: offset - header, params: {} };
+  const state = { rows, header, native: offset, known: offset - header };
   const top = (index: number) =>
     state.rows.slice(0, index).reduce((sum, row) => sum + row.height, 0);
   const manager = {
-    isInitialScrollComplete: false,
-    getInitialScrollIndex: () => state.rows.length - 1,
     animationOptimizationsEnabled: false,
     get firstItemOffset() {
       return state.header;
     },
     get props() {
-      return { horizontal: false, data: state.rows, initialScrollIndexParams: state.params };
+      return { horizontal: false, data: state.rows };
     },
     getIsFirstLayoutComplete: () => true,
     hasStableDataKeys: () => true,
@@ -73,39 +71,25 @@ async function listAt(header: number, offset: number, rows: Row[]) {
     },
   };
   let commit = () => {};
-  let first = () => {};
-  /** Where the list sent its scroll view, in order. */
-  const scrolls: (number | "end")[] = [];
   const Probe = () => {
     const anchor = useRef({
       scrollBy: (by: number) => {
         state.native += by;
       },
     });
-    const view = useRef({
-      scrollTo: ({ y }: { y: number }) => scrolls.push(y),
-      scrollToEnd: () => scrolls.push("end"),
-    });
     const hook = useRecyclerViewController(
       manager as never,
       null as never,
-      view as never,
+      { current: null } as never,
       anchor as never,
     );
     commit = hook.applyOffsetCorrection;
-    first = hook.applyInitialScrollIndex;
     return null;
   };
   renderToString(createElement(Probe));
   commit();
   return {
     state,
-    scrolls,
-    /** The list goes to its first place, the last row's (`params`). */
-    first: (params: { readonly toEnd?: true; readonly viewOffset?: number }) => {
-      state.params = params;
-      first();
-    },
     commit: () => commit(),
     /** Where a row's top is on the screen. */
     onScreen: (key: string) =>
@@ -508,56 +492,6 @@ test("the list knows where it stands after rows landed, though it hears no scrol
     const { list: said, view } = list.stands();
     expect(view).not.toBe(1_200);
     expect(said).toBeCloseTo(view);
-  } finally {
-    jest.useRealTimers();
-  }
-});
-
-test("a chat opens at its end, not at the top of its last reply, however often the list goes to its first place", async () => {
-  jest.useFakeTimers();
-  try {
-    const list = await listAt(0, 0, [
-      { key: "a", height: 300 },
-      { key: "long", height: 4_000 },
-    ]);
-    list.first({ toEnd: true });
-    jest.advanceTimersByTime(50);
-    expect(list.scrolls).toEqual(["end", "end"]);
-    list.scrolls.length = 0;
-    list.first({ viewOffset: 40 });
-    jest.advanceTimersByTime(50);
-    expect(list.scrolls).toEqual([340, 340]);
-  } finally {
-    jest.useRealTimers();
-  }
-});
-
-test("a chat opens where it was left: rows above that measured meanwhile do not send it back to the older place", async () => {
-  jest.useFakeTimers();
-  try {
-    const above = { key: "above", height: 300 };
-    const list = await listAt(0, 0, [above, { key: "left", height: 4_000 }]);
-    list.first({ viewOffset: 40 });
-    // The next layout of the same turn: the row above is measured.
-    above.height = 900;
-    list.first({ viewOffset: 40 });
-    jest.advanceTimersByTime(50);
-    expect(list.scrolls).toEqual([340, 940, 940, 940]);
-  } finally {
-    jest.useRealTimers();
-  }
-});
-
-test("a chat left at its very first words opens there and says so, though a list at its top tells no scroll", async () => {
-  jest.useFakeTimers();
-  try {
-    const list = await listAt(158, 0, [{ key: "first", height: 300 }]);
-    // As FlashList counts itself before anything scrolled: at its first row, below the header.
-    list.state.known = 0;
-    list.first({ viewOffset: -158 });
-    jest.advanceTimersByTime(50);
-    expect(list.scrolls).toEqual([0, 0]);
-    expect(list.state.known).toBe(-158);
   } finally {
     jest.useRealTimers();
   }

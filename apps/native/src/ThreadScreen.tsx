@@ -219,9 +219,8 @@ export function ThreadScreen({
   });
   // The thread opens on its latest entry, or while it waits on the person on the first words they have not read
   // (`opensAt`), and stays there while its entries arrive and their heights settle (Markdown, pictures and question
-  // cards measure taller than the list's first guess), until the person scrolls it themselves. `initialScrollIndex` alone
-  // lands part-way down: it is placed once, by estimated heights, and not at all when the entries come after the list's
-  // first layout.
+  // cards measure taller than the list's first guess), until the person scrolls it themselves. The list starts there by
+  // itself (`initialScrollIndex`), and goes by its first tenth of a second only.
   const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
   const stays = useRef(true);
   /** What the thread stands on: an entry, its end, or the place it is at. Chosen once it is as the server has it. */
@@ -450,6 +449,7 @@ export function ThreadScreen({
                 lookForWaiting();
               }}
               roomAtEnd={() => (drawsOfEnd.current > 0 && !hand.moves ? keyRoom : undefined)}
+              footHeight={() => keyRoom}
               onCommitLayoutEffect={() => {
                 if (drawsOfEnd.current > 0) stand();
                 wayToTop.laidOut();
@@ -458,12 +458,9 @@ export function ThreadScreen({
               getItemType={(entry) => entry.type}
               // A thread shorter than the screen starts right under its head, as written, with no gap above it
               // (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
+              // (-1: its entries are not read yet, and it starts once they are.)
               initialScrollIndex={
-                shown.length === 0
-                  ? undefined
-                  : standingAt() === -1
-                    ? shown.length - 1
-                    : standingAt()
+                shown.length === 0 ? -1 : standingAt() === -1 ? shown.length - 1 : standingAt()
               }
               // At the end itself: the list went to the top of its last entry and `stand` to the end, in turns for the
               // first tenth of a second, so an entry taller than the screen flashed (Dec 26).

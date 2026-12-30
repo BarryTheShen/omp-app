@@ -59,6 +59,8 @@ export async function wholeList(
     readonly header: number;
     readonly foot?: number;
     readonly heightOf: (key: string) => number;
+    /** What the list asks of iOS comes a picture after its rows. */
+    readonly late?: boolean;
   },
   first: Props,
   settles = 500,
@@ -70,6 +72,8 @@ export async function wholeList(
     foot: 0,
     glide: null,
     busy: false,
+    late: false,
+    shown: false,
     answers: false,
     ...at,
   });
