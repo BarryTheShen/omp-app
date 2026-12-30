@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ChatController } from "./controller";
 import { keepDraftsIn } from "./drafts";
 import { fakeKeeper } from "./fakeKeeper";
+import { firstPromptOf } from "./firstPrompts";
 import { forgetWindow, leftOf } from "./windowCache";
 
 // The browser's IndexedDB, as a map, emptied before each test.
@@ -579,6 +580,18 @@ describe("ChatController", () => {
       expect(entries()).toEqual(numbers(491, 500));
       await controller.dispose();
     });
+  });
+
+  test("a new chat loaded again before its first message has that as its name as it is sent, and no later one", async () => {
+    const { controller, answers } = setUp({ ids: [] }, "/s/a.jsonl");
+    answers.prompt = { resultFollows: true };
+    await controller.open();
+    await settle();
+    await controller.send("hello there");
+    expect(firstPromptOf(THREAD)).toBe("hello there");
+    await controller.send("and on");
+    expect(firstPromptOf(THREAD)).toBe("hello there");
+    await controller.dispose();
   });
 
   test("the view hears of a message as it is sent, before the server has it", async () => {
