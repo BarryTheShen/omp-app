@@ -254,6 +254,47 @@ describe("sending a chat's messages", () => {
         }
   });
 
+  test("one that arrived unheard, with more said after it than the chat's newest part holds, is not shown at its end", async () => {
+    for (const readLater of [false, true]) {
+      chatOf()
+        .sender.send("hello", "auto", [])
+        .catch(() => undefined);
+      await settle();
+      const rests = {
+        model: undefined,
+        thinkingLevel: undefined,
+        queuedMessages: { steering: [], followUp: [], liveSteered: 0 },
+        isStreaming: false,
+      };
+      const after = chatOf({
+        readState: async () => after.store.setState(rests, after.store.activityMark),
+      });
+      const readFile = (): void =>
+        after.store.setWindow(
+          [
+            {
+              type: "message",
+              id: "later",
+              parentId: "said",
+              timestamp: new Date().toISOString(),
+              message: { role: "user", content: "thanks", timestamp: Date.now() + 60 * 60_000 },
+            } as SessionEntry,
+          ],
+          true,
+          true,
+        );
+      if (!readLater) readFile();
+      after.sender.resume();
+      await settle();
+      await settle();
+      expect(after.shown().at(-1)).toBe("hello");
+      after.last().answer();
+      await after.sender.whenSent();
+      if (readLater) readFile();
+      expect([after.shown(), after.store.getSnapshot().working]).toEqual([["thanks"], false]);
+    }
+  });
+
   test("the first message of a new chat is sent by one window: another takes it up only once that one is gone", async () => {
     const home = newChatHome("two-windows");
     const one = chatOf({ home });
