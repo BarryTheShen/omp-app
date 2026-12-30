@@ -40,12 +40,22 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Bun's release asset, as text or bytes: the download is checked by its checksum, never trusted by its address. */
+/**
+ * Bun's release asset, as text or bytes: the download is checked by its checksum, never trusted by its address. GitHub
+ * refuses one now and then (403, with many machines behind one address), so it is asked for a few times.
+ */
 async function download(file: string): Promise<Uint8Array> {
   const url = `https://github.com/oven-sh/bun/releases/download/bun-v${CHAT_HOST_BUN_VERSION}/${file}`;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
+  for (let wait = 2_000; ; wait *= 2) {
+    const got = await fetch(url).then(
+      async (response) =>
+        response.ok ? new Uint8Array(await response.arrayBuffer()) : `HTTP ${response.status}`,
+      String,
+    );
+    if (typeof got !== "string") return got;
+    if (wait > 16_000) throw new Error(`${url}: ${got}`);
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
 }
 
 /** The Bun that compiles the chat host: `OMP_APP_CHAT_HOST_BUN`, else Bun's release, downloaded once into `dir`. */
