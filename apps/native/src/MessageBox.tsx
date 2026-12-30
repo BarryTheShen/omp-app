@@ -15,11 +15,13 @@ import {
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import {
+  type ComponentRef,
   type ReactNode,
   type Ref,
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -358,6 +360,14 @@ export function MessageBox({
       inputHeight.value = next;
     } else inputHeight.value = withTiming(next, { duration: 160 });
   };
+  // A box that opens with a kept text is as tall as that from the start: told of by `onLayout`, which waits its turn
+  // among all else a launch does, it showed one line of the text for up to 0.3 s and then grew, the chat with it.
+  const wholeText = useRef<ComponentRef<typeof Text>>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, before anything is drawn
+  useLayoutEffect(() => {
+    const height = wholeText.current?.getBoundingClientRect().height ?? 0;
+    if (height > 0) fitInput(height);
+  }, []);
   const inputHeightStyle = useAnimatedStyle(() => ({ height: inputHeight.value }));
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
   // The panel's height now (set below): what it adds under the box is a move the detector expects, as the keyboard's.
@@ -767,6 +777,7 @@ export function MessageBox({
               outside no longer reports its content's size, so the box stayed one line (2026-12-04). A last empty line
               counts as a line. */}
           <Text
+            ref={wholeText}
             pointerEvents="none"
             style={[styles.input, styles.measure]}
             onLayout={({ nativeEvent }) => fitInput(nativeEvent.layout.height)}
