@@ -2,6 +2,7 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { ChatSessionEvent } from "@omp-app/contracts";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { KnownAgent } from "../agents/endedAgent";
 import type { ChatLeft } from "./asLeft";
 import { buildRows } from "./rows";
 import { ChatStore } from "./store";
@@ -370,6 +371,39 @@ describe("a chat opened again", () => {
     expect(next.getSnapshot().planMode?.enabled).toBe(true);
     expect(next.getSnapshot().working).toBe(false);
     next.setPlanMode({ enabled: false, available: true });
+    expect(next.left).toBeNull();
+  });
+
+  test("its subagents stand from the first frame as they were listed, the newest and how many more, until the server lists them", () => {
+    const store = new ChatStore();
+    store.setWindow([entry("e1", user("first", T))], false);
+    const agent = (at: number, status: "running" | "completed"): KnownAgent => ({
+      id: `Helper${at}`,
+      index: 0,
+      agent: "task",
+      agentSource: "bundled",
+      status,
+      lastUpdate: T + at * 60_000,
+      task: "long ".repeat(10_000),
+    });
+    store.setAgents(
+      Array.from({ length: 30 }, (_, at) => agent(at, at === 3 ? "running" : "completed")),
+      5,
+    );
+    const left = store.left as ChatLeft;
+    expect(JSON.stringify(left).length).toBeLessThan(10_000);
+    const next = new ChatStore();
+    next.takeUp(left, [entry("e1", user("first", T))], false);
+    const { agents, agentsUnread } = next.getSnapshot();
+    expect(agents.map(({ id }) => id)).toEqual(
+      store
+        .getSnapshot()
+        .agents.slice(0, 20)
+        .map(({ id }) => id),
+    );
+    expect(agents[0]?.status).toBe("running");
+    expect(agents.length + (agentsUnread ?? 0)).toBe(35);
+    next.setAgents([], 0);
     expect(next.left).toBeNull();
   });
 });
