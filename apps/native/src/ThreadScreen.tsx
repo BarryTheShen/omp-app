@@ -75,6 +75,7 @@ import { EntryQuotes } from "./EntryQuotes";
 import { useFocusedChat } from "./focusedChat";
 import { GoesAhead } from "./GoesAhead";
 import { useMinutes, useThreads } from "./inView";
+import { useKeyboardKeyRoom } from "./KeyboardKey";
 import { useKeyboardRoom } from "./keyboard";
 import { useLatest } from "./latest";
 import { LinkPlace, ThreadLinks } from "./links";
@@ -174,6 +175,8 @@ export function ThreadScreen({
   const atTop = useToTop();
   // The screen gives the keyboard its room frame by frame; the box keeps what is under it itself (`MessageBox`).
   const room = useKeyboardRoom(insets.bottom, 0);
+  // The key that hides the keyboard stands over the list's foot, where one's own newest message would be under it.
+  const keyRoom = useKeyboardKeyRoom();
   // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already. The same ones
   // until an entry comes: with a list of its own at every drawing, each tap drew every entry in view again (0.1 s).
   const { answers, asks, shown } = useMemo(() => {
@@ -430,6 +433,7 @@ export function ThreadScreen({
                   </Pressable>
                 ) : null
               }
+              ListFooterComponent={keyRoom === 0 ? null : <View style={{ height: keyRoom }} />}
               renderItem={renderEntry}
             />
             <View>

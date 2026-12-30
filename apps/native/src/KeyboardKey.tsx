@@ -19,6 +19,14 @@ import { useRoomBelow } from "./keyboard";
 import { useKeyboardUp } from "./tightRoom";
 
 const IPAD = Platform.OS === "ios" && Platform.isPad;
+const SIZE = 36;
+const OVER_FOOT = 10;
+
+/** How much of a list's foot the key stands over now: 0 while it is not there. */
+export function useKeyboardKeyRoom(): number {
+  const up = useKeyboardUp();
+  return IPAD || !up ? 0 : SIZE + OVER_FOOT;
+}
 
 /** In a view whose foot goes up with the keyboard. `bottom`: how much of that foot is taken by what the key stands on. */
 export function KeyboardKey({ bottom }: { readonly bottom: DimensionValue }): ReactNode {
@@ -93,11 +101,11 @@ function OverKeyboard({ inner }: { inner: boolean }): ReactNode {
 }
 
 const styles = StyleSheet.create({
-  key: { position: "absolute", right: 14, marginBottom: 10 },
+  key: { position: "absolute", right: 14, marginBottom: OVER_FOOT },
   glass: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: SIZE,
+    height: SIZE,
+    borderRadius: SIZE / 2,
     alignItems: "center",
     justifyContent: "center",
   },
