@@ -1671,7 +1671,8 @@ class AppClientImpl implements AppClient {
     }
     const frame = parsed.value;
     if (frame.type === "welcome") {
-      this.handleWelcome(frame);
+      // Read while its link ended: the next one, still opening, is not welcomed by it.
+      if (this.socket === socket) this.handleWelcome(frame);
     } else if (frame.type === "result") {
       this.noteAnswer(frame.id, text.length);
       const asked = this.pending.get(frame.id);

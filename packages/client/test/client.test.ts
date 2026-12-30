@@ -130,6 +130,8 @@ class FakeServer {
   private heldHealth: { socket: FakeSocket; id: z.infer<typeof RequestId> } | undefined;
   /** Connections that take frames and answer nothing, as a link that died without closing. */
   readonly silent = new Set<FakeConnection>();
+  /** The link of the next hello ends right behind its welcome. */
+  endsAfterWelcome = false;
   instanceId = "instance-1";
   /** What the welcome says the server can do. */
   capabilities: Record<string, { readonly state: "available"; readonly via: "host" }> = {};
@@ -210,6 +212,10 @@ class FakeServer {
         omp: null,
         capabilities: this.capabilities,
       } as ServerFrame);
+      if (this.endsAfterWelcome) {
+        this.endsAfterWelcome = false;
+        socket.close();
+      }
       return;
     }
     if (frame.type === "cancel") {
@@ -937,6 +943,17 @@ describe("createAppClient", () => {
       await new Promise<void>((resolve) => queueMicrotask(resolve));
     expect(server.connections).toHaveLength(2);
     expect(states).toEqual(["open", "reconnecting", "open"]);
+    client.dispose();
+  });
+
+  test("a link that ends right behind its welcome does not open the next one, which is still connecting", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    server.endsAfterWelcome = true;
+    server.closeCurrent();
+    const answer = settle(client.port(AppPort).requestOmpUpdate({}));
+    await eventually(() => answer.settled || server.callIds.length === 1);
+    expect(answer.error).toBeUndefined();
     client.dispose();
   });
 
