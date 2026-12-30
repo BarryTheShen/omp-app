@@ -134,6 +134,28 @@ export function restarting(why: string): void {
 }
 
 /** A problem the app noticed itself (an update that would not download), for the server's debug log. */
+/** Trial: what the list did up to now, in pieces. */
+export function reportList(what: string): void {
+  setTimeout(() => {
+    const lines = (globalThis as unknown as { __lt?: string[] }).__lt ?? [];
+    const pieces: string[] = [""];
+    for (const line of lines.slice(-420)) {
+      if ((pieces.at(-1) ?? "").length + line.length > 7_000) pieces.push("");
+      pieces[pieces.length - 1] += `${line}\n`;
+    }
+    pieces.forEach((piece, at) => {
+      report("error", `LIST ${what} ${at + 1}/${pieces.length}`, piece);
+    });
+  }, 900);
+}
+
+/** Trial: a line among them. */
+export function traceList(...said: readonly unknown[]): void {
+  const all = globalThis as unknown as { __lt?: string[] };
+  all.__lt ??= [];
+  all.__lt.push([Math.round(performance.now() % 1000000), "APP", ...said].join(" "));
+}
+
 export function reportProblem(message: string): void {
   crumb(`problem ${message.slice(0, 120)}`);
   report("error", message);

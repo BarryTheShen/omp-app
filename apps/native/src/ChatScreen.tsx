@@ -155,6 +155,7 @@ import {
 } from "./thumbPlace";
 import { useToTop } from "./toTop";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
+import { reportList, traceList } from "./diagnostics";
 import { UndrawnRows } from "./undrawnRows";
 import type { ChatList } from "./useChatList";
 import { WayToTop } from "./wayToTop";
@@ -582,6 +583,10 @@ export const ChatScreen = memo(function ChatScreen({
           following: () => following.current,
         },
         (what, px, from) => {
+          if (Math.abs(px) >= 40) {
+            traceList("TOLD", what, px);
+            reportList(`${what} ${px}`);
+          }
           client.noteEvent({ type: "jump", name: what, px }, from);
           // Where the list stands by then: at 0 iOS took it to its top (a tap on the clock); a chat stood 1,155 pt off
           // on Dec 24 and nothing said what had moved it.
@@ -671,6 +676,7 @@ export const ChatScreen = memo(function ChatScreen({
   }, [snapshot.olderLoad, oldestShown, fillList]);
   /** A row the reader opened or closed holds the list where it is, until they are back at the end. */
   const readerToggled = useCallback(() => {
+    traceList("toggled");
     following.current = false;
     // What moves for it moves by their own hand (a long one shut near the chat's end takes the text down with it).
     reading.moves();
@@ -764,6 +770,7 @@ export const ChatScreen = memo(function ChatScreen({
     }
     drawingEnd.current = 0;
     swing.put("end");
+    traceList("toEnd");
     // FlashList types the ref as ScrollView's component; it holds the instance.
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
       animated: false,
@@ -790,6 +797,7 @@ export const ChatScreen = memo(function ChatScreen({
           },
           scrollTo: (y) => {
             swing.put("held");
+            traceList("held scrollTo", Math.round(y));
             (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
               y,
               animated: false,
@@ -798,6 +806,7 @@ export const ChatScreen = memo(function ChatScreen({
           toEnd: pinEnd,
         },
         (off) => {
+          traceList("held rested", off);
           // It never came to stand there.
           if (off !== 0)
             client.noteEvent({ type: "jump", name: "the place held", px: Math.abs(off) });
@@ -847,13 +856,17 @@ export const ChatScreen = memo(function ChatScreen({
   );
   const undrawn = useMemo(
     () =>
-      new UndrawnRows((px, ms, reader) =>
+      new UndrawnRows((px, ms, reader) => {
+        if (!reader) {
+          traceList("EMPTY", px, ms);
+          reportList(`empty ${px}`);
+        }
         client.noteEvent(
           reader
             ? { type: "wait", name: "chat: rows while it scrolls", ms, screen: "chat" }
             : { type: "jump", name: "the chat, empty for a moment", px, ms },
-        ),
-      ),
+        );
+      }),
     [client],
   );
   const [leaps] = useState(() => new Leaps());
@@ -933,6 +946,7 @@ export const ChatScreen = memo(function ChatScreen({
       },
       () => setPlacing(false),
     );
+    traceList("hold place", index);
     held.hold();
   }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat, reading, held]);
   /**
@@ -988,6 +1002,7 @@ export const ChatScreen = memo(function ChatScreen({
     if (drawnSize.current.width === width && drawnSize.current.headRoom === headRoom) return;
     drawnSize.current = { width, headRoom };
     reading.moves();
+    traceList("hold size", width, headRoom);
     held.hold();
   }, [width, headRoom, held, reading]);
   // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
@@ -1382,6 +1397,7 @@ export const ChatScreen = memo(function ChatScreen({
         () => list.current,
         (y, animated) => {
           swing.put("top");
+          traceList("top", Math.round(y));
           (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
             y,
             animated,
