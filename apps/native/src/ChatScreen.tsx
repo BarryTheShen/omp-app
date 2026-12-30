@@ -32,7 +32,6 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
-  type GestureResponderEvent,
   Keyboard,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -75,6 +74,7 @@ import { stepDone } from "./appTimes";
 import { backToBox } from "./boxBack";
 import { ChatPills } from "./ChatPills";
 import { ChatTop } from "./ChatTop";
+import { ClockTap } from "./ClockTap";
 import { Composer, type Mention } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat, SLOW_FILL_WINDOW_BYTES } from "./chat";
 import { chatActions } from "./chatActions";
@@ -123,7 +123,7 @@ import {
   SelectTextContext,
   ShellStopContext,
 } from "./Rows";
-import { GLIDES_WITHIN_MS, ReaderHand } from "./readerHand";
+import { ReaderHand } from "./readerHand";
 import { ReadingPlace } from "./readingPlace";
 import {
   type KeptPlace,
@@ -152,11 +152,11 @@ import {
   rowsAt,
   thumbPlace,
 } from "./thumbPlace";
-import { toTop, useToTop } from "./toTop";
-import { touchedControl, touchedElement } from "./touched";
+import { useToTop } from "./toTop";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
 import { UndrawnRows } from "./undrawnRows";
 import type { ChatList } from "./useChatList";
+import { WayToTop } from "./wayToTop";
 
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
 const FOLLOW_WITHIN = 0.1;
@@ -179,8 +179,6 @@ const SETTLE_MS = 250;
 const DRAWS_OF_END = 5;
 /** The last of "Jump to latest", the glide from the last row's top to its end, is over by then. */
 const JUMPED_MS = 400;
-/** As is the app's own way to a chat's top (`ReaderHand.goesOn`). */
-const TO_TOP_MS = 1_000;
 /**
  * A chat opens with only its newest window, so the place it was left at (`readingPlaces.ts`) is reached by reading older
  * windows, at most this many; past that the chat opens at its end as before (live test, 2026-12-11: back at turn 40 after
@@ -650,7 +648,8 @@ export const ChatScreen = memo(function ChatScreen({
    */
   const fillList = useCallback(() => {
     const shown = list.current;
-    if (shown === null || settling()) return;
+    // (Not on the way to the top either: what lands there takes the list to another place.)
+    if (shown === null || settling() || hand.toTop) return;
     const start = shown.computeVisibleIndices().startIndex;
     const room = shown.getFirstItemOffset();
     const first = shown.getLayout(0);
@@ -685,6 +684,7 @@ export const ChatScreen = memo(function ChatScreen({
   }) => {
     const { contentSize, contentOffset, layoutMeasurement } = nativeEvent;
     hand.rests();
+    wayToTop.stops();
     // (A tap on the clock moves the list without a finger on it.)
     held.letGo();
     following.current =
@@ -1311,6 +1311,7 @@ export const ChatScreen = memo(function ChatScreen({
     }
     swing.laid(end.left);
     pinEnd();
+    wayToTop.laidOut();
     if (!loaded) return;
     laidOutAt.current = Date.now();
     setLaidOut(true);
@@ -1347,9 +1348,9 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd();
     fillList();
   });
-  /** The app's own way to the chat's top is over. One that something else ended is told of by nothing. */
+  /** The way to the chat's top is over, and nothing told of its end. */
   const cameToTop = useLatest(() => {
-    if (!hand.goesOn) return;
+    if (!hand.toTop) return;
     const { offset, content, view } = metrics.current;
     settledAt({
       contentOffset: { y: offset },
@@ -1357,25 +1358,40 @@ export const ChatScreen = memo(function ChatScreen({
       layoutMeasurement: { height: view },
     });
   });
+  const wayToTop = useMemo(
+    () =>
+      new WayToTop(
+        () => list.current,
+        (y, animated) => {
+          swing.put("top");
+          (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
+            y,
+            animated,
+          });
+        },
+        cameToTop,
+      ),
+    [swing, cameToTop],
+  );
+  useEffect(() => () => wayToTop.stops(), [wayToTop]);
   /** The reader takes the list: no place the app had in mind for it holds any more. */
   const taken = () => {
     wantedPlace.current = null;
     held.letGo();
+    wayToTop.stops();
     reading.moves();
   };
+  const clockTapped = useLatest(() => {
+    taken();
+    // The first message right under the top bar. Over it there is only the room for older ones, which come then.
+    const goal = headHeight - topHeight;
+    hand.tapsClock(goal);
+    wayToTop.begins(goal);
+  });
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     // Where the list is by its own count: iOS may still tell of the place from before rows above it were laid out.
     const stands = list.current?.getAbsoluteLastScrollOffset() ?? contentOffset.y;
-    const glide = hand.scrolls(nativeEvent);
-    if (glide !== null) taken();
-    if (glide === "cut short") {
-      (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
-        y: 0,
-        animated: true,
-      });
-      setTimeout(cameToTop, TO_TOP_MS);
-    }
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
     if (!placing) {
@@ -1414,10 +1430,6 @@ export const ChatScreen = memo(function ChatScreen({
   const momentumEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (hand.momentumEnded(nativeEvent.contentOffset.y)) settledAt(nativeEvent);
   });
-  const wentToTop = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    settledAt(nativeEvent);
-    hand.glided(nativeEvent.contentOffset.y);
-  });
   // While older messages are left, a screen of room above the first one read: a finger dragging at the very top kept
   // FlashList from holding the reader's place as a window landed, and the text moved to the new rows (test iPhone,
   // 2026-12-09).
@@ -1444,13 +1456,6 @@ export const ChatScreen = memo(function ChatScreen({
   // right under the clock (11,152 pt, Dec 23).
   const mayGo = useToTop();
   const goesToTop = front && details === null && mayGo;
-  const touched = useLatest((event: GestureResponderEvent) => {
-    const { pageY } = event.nativeEvent;
-    if (!goesToTop || !toTop.onClock(pageY, touchedControl(touchedElement(event)))) return;
-    hand.onClock();
-    // No glide came of it: a line that came meanwhile has its end in view now.
-    setTimeout(pinEnd, GLIDES_WITHIN_MS);
-  });
   const transcriptView = useMemo(
     () => (
       <FlashList<TranscriptRow>
@@ -1472,13 +1477,13 @@ export const ChatScreen = memo(function ChatScreen({
         extraData={width}
         initialScrollIndex={start.at}
         initialScrollIndexParams={start.params}
-        scrollsToTop={goesToTop}
-        onScrollToTop={wentToTop}
+        // The app takes it there (`ClockTap`).
+        scrollsToTop={false}
         maintainVisibleContentPosition={FROM_THE_END}
         // Not while rows just read in settle (`landed`): the list still reads as at its start then, and windows were read
         // five in a row; the check after each load asks again.
         onStartReached={() => {
-          if (!settling()) void chat.loadOlder();
+          if (!settling() && !hand.toTop) void chat.loadOlder();
         }}
         // Older messages load while the reader is still two screens below the top, so they are in before the reader gets
         // there; at FlashList's 0.2 of a screen the reader waited at the spinner for every window (2026-12-02).
@@ -1529,7 +1534,6 @@ export const ChatScreen = memo(function ChatScreen({
       width,
       start,
       placing,
-      goesToTop,
       headHeight,
       olderLoad,
       beginning,
@@ -1538,8 +1542,8 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd,
       drawRow,
       settling,
+      hand,
       fillList,
-      wentToTop,
       listLaidOut,
       contentSized,
       scrolled,
@@ -1576,11 +1580,9 @@ export const ChatScreen = memo(function ChatScreen({
                           <WholeEntryContext.Provider value={wholeEntry}>
                             <ReaderToggleContext.Provider value={readerToggled}>
                               <SightContext.Provider value={sight}>
+                                <ClockTap on={goesToTop} onTap={clockTapped} />
                                 {/* The list and the box move up with the keyboard; the box stays right above it. */}
-                                <Animated.View
-                                  style={[styles.screen, keyboardRoom.screenStyle]}
-                                  onTouchStart={touched}
-                                >
+                                <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
                                   <View style={styles.listArea}>
                                     <BoxEdgeContext.Provider value={boxEdge}>
                                       <PanelSwipeContext.Provider value={panel.openSwipe}>
@@ -1631,6 +1633,8 @@ export const ChatScreen = memo(function ChatScreen({
                                             Haptics.ImpactFeedbackStyle.Light,
                                           );
                                           held.letGo();
+                                          hand.rests();
+                                          wayToTop.stops();
                                           following.current = true;
                                           keepPlaceNow.current();
                                           reading.moves();

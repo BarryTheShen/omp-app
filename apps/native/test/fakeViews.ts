@@ -26,13 +26,26 @@ export const screen = {
   over: 0,
   /** How far the scroll view stands from its top. */
   offset: 0,
+  /** A glide of the scroll view, for as many pictures more. */
+  glide: null as { readonly to: number; readonly pictures: number } | null,
   onScroll: undefined as ((event: unknown) => void) | undefined,
 };
+
+/** iOS's own glide, 0.3 seconds. */
+const GLIDE_PICTURES = 19;
 
 /** Nothing scrolls past the last row. */
 export const scrollTo = (offset: number): void => {
   const furthest = Math.max(0, screen.header + screen.rows + screen.foot - screen.height);
   screen.offset = Math.max(0, Math.min(furthest, offset));
+};
+
+/** The screen's next picture. */
+export const nextPicture = (): void => {
+  if (screen.glide === null) return;
+  const { to, pictures } = screen.glide;
+  scrollTo(screen.offset + (to - screen.offset) / pictures);
+  screen.glide = pictures > 1 ? { to, pictures: pictures - 1 } : null;
 };
 
 type Style = Readonly<Record<string, unknown>>;
@@ -90,7 +103,10 @@ interface ScrollProps {
 const ScrollView = forwardRef<unknown, ScrollProps>(({ onScroll, children }, ref) => {
   screen.onScroll = onScroll;
   useImperativeHandle(ref, () => ({
-    scrollTo: ({ y }: { readonly y: number }) => scrollTo(y),
+    scrollTo: ({ y, animated }: { readonly y: number; readonly animated?: boolean }) => {
+      screen.glide = animated === true ? { to: y, pictures: GLIDE_PICTURES } : null;
+      if (screen.glide === null) scrollTo(y);
+    },
     scrollToEnd: () => scrollTo(Number.POSITIVE_INFINITY),
   }));
   return createElement("div", null, children);

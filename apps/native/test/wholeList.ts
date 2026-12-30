@@ -7,7 +7,7 @@ import { jest } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, createElement, Suspense, startTransition, use } from "react";
 import "./fakeReactNative";
-import { screen, scrollTo } from "./fakeViews";
+import { nextPicture, screen, scrollTo } from "./fakeViews";
 
 export interface Row {
   readonly key: string;
@@ -61,7 +61,7 @@ export async function wholeList(
   },
   first: Props,
 ) {
-  Object.assign(screen, { rows: 0, over: 0, offset: 0, foot: 0, ...at });
+  Object.assign(screen, { rows: 0, over: 0, offset: 0, foot: 0, glide: null, ...at });
   const dist = "../node_modules/@shopify/flash-list/dist";
   const { PlatformConfig } = await import(`${dist}/native/config/PlatformHelper.js`);
   PlatformConfig.supportsOffsetCorrection = true;
@@ -112,9 +112,11 @@ export async function wholeList(
     /** React begins to draw the list with these, finds something beside it not ready, and drops it all. */
     drawInVain: (changes: Partial<Props>) =>
       act(async () => startTransition(() => root.render(drawing({ ...props, ...changes }, false)))),
-    /** Time goes by; the list hears where its scroll view went meanwhile. */
-    async wait(ms: number) {
+    /** Time goes by; the list hears where its scroll view went meanwhile. `seen`: each picture, before it does. */
+    async wait(ms: number, seen?: () => void) {
       for (let gone = 0; gone < ms; gone += FRAME_MS) {
+        nextPicture();
+        seen?.();
         await act(async () => jest.advanceTimersByTime(FRAME_MS));
         if (screen.offset !== told) await tell();
       }
