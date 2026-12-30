@@ -48,6 +48,12 @@ test("an account that was signed out is back once it is listed again, whatever o
   ).toBe(false);
 });
 
+test("a provider without a sign-in page is said to have its key in Settings, in words for a chat on any program", async () => {
+  await expect(signBackIn(chat(true, "mine") as never, "mine")).rejects.toThrow(
+    /^There is no sign-in page for mine: its key is set in Settings, under Providers\.$/,
+  );
+});
+
 test("an MCP server is signed in to as one, though a provider has its name, and only its own notice goes", async () => {
   const closed: string[] = [];
   let status: "connected" | "disconnected" | null = null;
