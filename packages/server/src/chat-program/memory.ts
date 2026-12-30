@@ -227,6 +227,8 @@ export function openMemory(
   };
   /** Turns not stored yet. */
   let turns = 0;
+  /** Tells the documents of a few turns apart: when each was stored, or right after the one before. */
+  let storedAt = 0;
 
   const keep = (atLeast: number): void => {
     if (!settings.keepsByItself || turns < atLeast) return;
@@ -237,11 +239,12 @@ export function openMemory(
     const whole = settings.wholeChat && !file.entries.some(({ type }) => type === "compaction");
     const content = transcript(file, whole ? Number.POSITIVE_INFINITY : window);
     if (content === null) return;
+    storedAt = Math.max(Date.now(), storedAt + 1);
     const item: Item = {
       content,
       timestamp: file.startedAt,
       context: settings.context,
-      document_id: whole ? file.id : `${file.id}-${Date.now()}`,
+      document_id: whole ? file.id : `${file.id}-${storedAt}`,
       tags: [...new Set([...(settings.tags ?? []), ...settings.chatTags])],
     };
     try {
