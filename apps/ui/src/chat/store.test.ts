@@ -1101,6 +1101,42 @@ describe("ChatStore", () => {
     expect(said(anew)).toEqual([30_000, "Working"]);
   });
 
+  test("a message that goes from the queue into the chat stands in one of them all the while, and never in both", () => {
+    const store = new ChatStore();
+    const queue = (steering: string[], liveSteered = 0) =>
+      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered }));
+    const places = () => {
+      const { entries, queue: waits } = store.getSnapshot();
+      return [entries.length, waits.taken.length + waits.steering.length];
+    };
+    store.apply(event({ type: "agent_start" }));
+    queue(["first", "second"], 1);
+    const said = (text: string, left: string[], at: number) => {
+      store.apply(event({ type: "message_start", messageId: text, message: { role: "user" } }));
+      // omp says that the queue is without it before it says the message: the line may drop between the two.
+      queue(left);
+      const between = places();
+      const message = { role: "user", content: text, timestamp: at };
+      store.apply(event({ type: "message_end", messageId: text, message }));
+      return [between, places()];
+    };
+    expect(said("first", ["second"], T)).toEqual([
+      [0, 2],
+      [1, 1],
+    ]);
+    expect(said("second", [], T + 1)).toEqual([
+      [1, 1],
+      [2, 0],
+    ]);
+    // What the state read says of the queue holds, whatever was on its way.
+    queue(["third"]);
+    store.apply(event({ type: "message_start", messageId: "third", message: { role: "user" } }));
+    queue([]);
+    const none = { queuedMessages: { steering: [], followUp: [] }, isStreaming: false };
+    store.setState(none as never, store.activityMark);
+    expect(places()).toEqual([2, 0]);
+  });
+
   test("the working row names the most specific step: compaction, a retry, a tool's intent, thinking, writing", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;

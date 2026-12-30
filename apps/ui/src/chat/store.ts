@@ -731,6 +731,8 @@ export class ChatStore {
   #model: ChatModel | null = null;
   #thinkingLevel: string | null = null;
   #queue: ChatQueue = NO_QUEUE;
+  /** A message goes from the queue into the chat now: the queue without it, once omp has told of that (`#comesIn`). */
+  #landing: { readonly queue: Parameters<typeof queueOf>[0] | null } | null = null;
   /** The words of all in omp's queue as it was heard last, also those it took into the reply. */
   #queued: readonly string[] = [];
   /** Notices a Stop took out of omp's queue, until the next reply takes them: they still wait, so the queue shows them. */
@@ -1478,8 +1480,19 @@ export class ChatStore {
     setTimeout(over, GOING_STAYS_MS);
   }
 
+  /**
+   * The message stands in the chat, so the queue is without it. omp tells of the queue first: between the two the message
+   * stood nowhere, for a moment, and until the line was back when it dropped there.
+   */
+  #comesIn(): void {
+    const queue = this.#landing?.queue ?? null;
+    this.#landing = null;
+    if (queue !== null) this.#setQueue(queue);
+  }
+
   /** What waits in omp's queue now; a message that came there is on its way no more. */
   #setQueue(queue: Parameters<typeof queueOf>[0]): void {
+    this.#landing = null;
     this.#queue = queueOf(queue);
     if (!this.#queueStays || queue.steering.length + queue.followUp.length > 0)
       this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
@@ -1904,6 +1917,8 @@ export class ChatStore {
           this.#streamDone = false;
           this.#streamCut = false;
           this.#failing = false;
+        } else if (event.message.role === "user") {
+          this.#landing = { queue: null };
         }
         return false;
       case "message_update":
@@ -1929,7 +1944,10 @@ export class ChatStore {
           // Replayed history is also of messages from before it, which leave it where it is.
           if (!replayed || isCopy) this.#dropPending();
         }
-        if (message.role === "user") this.#arrived(messageText(message));
+        if (message.role === "user") {
+          this.#comesIn();
+          this.#arrived(messageText(message));
+        }
         this.#settleCut(message);
         this.#append(message, event.messageId);
         if (message.role === "assistant") {
@@ -2023,6 +2041,7 @@ export class ChatStore {
         return false;
       case "agent_end": {
         this.#moved("turn");
+        this.#comesIn();
         const worked = this.#working;
         // Told again, it is the end of a turn from before a message that still waits for its copy.
         if (!replayed || this.#pending === null) this.#stopWorking();
@@ -2049,7 +2068,8 @@ export class ChatStore {
         this.#moved("thinking");
         return false;
       case "queue_update": {
-        this.#setQueue(event);
+        if (this.#landing === null) this.#setQueue(event);
+        else this.#landing = { queue: event };
         this.#moved("queue");
         return false;
       }
