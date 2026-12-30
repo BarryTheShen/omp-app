@@ -749,7 +749,9 @@ export const ChatScreen = memo(function ChatScreen({
   /**
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
    * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
-   * past its end: a jump during iOS's bounce back cut it short, a jitter at the bottom (2026-12-02).
+   * past its end or springs back from there (`ReaderHand`): a jump then cut it short, a jitter at the bottom (2026-12-02).
+   * One that stands past its end with nobody's hand on it is brought back: "Jump to latest" goes on to where the end was
+   * as it set out, whatever the rows turn out to be on the way.
    *
    * Straight to the scroll view's end, not FlashList's `scrollToEnd`: with the last row not drawn yet (rows just read in
    * above, or a fast scroll down to the end) that one steps toward the row's estimated place and holds the list's own
@@ -767,8 +769,6 @@ export const ChatScreen = memo(function ChatScreen({
   const drawingEnd = useRef(0);
   const pinEnd = useCallback(() => {
     if (!following.current || hand.moves || jumping.current) return;
-    const { offset, content, view } = metrics.current;
-    if (view > 0 && offset + view > content + 1) return;
     if (drawingEnd.current < DRAWS_OF_END && list.current?.drawEnd() === true) {
       drawingEnd.current += 1;
       return;
@@ -1469,7 +1469,7 @@ export const ChatScreen = memo(function ChatScreen({
   });
   // A drag let go without a flick rests here; a flick rests at its momentum's end.
   const dragEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (hand.letGo(nativeEvent.velocity?.y)) settledAt(nativeEvent);
+    if (hand.letGo(nativeEvent)) settledAt(nativeEvent);
   });
   const momentumEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (hand.momentumEnded(nativeEvent.contentOffset.y)) settledAt(nativeEvent);

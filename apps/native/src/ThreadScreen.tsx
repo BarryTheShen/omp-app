@@ -435,7 +435,7 @@ export function ThreadScreen({
                 standsOn.current = "end";
               }}
               onScrollEndDrag={({ nativeEvent }) => {
-                hand.letGo(nativeEvent.velocity?.y);
+                hand.letGo(nativeEvent);
               }}
               onMomentumScrollEnd={({ nativeEvent }) => {
                 if (hand.momentumEnded(nativeEvent.contentOffset.y)) wayToTop.stops();
