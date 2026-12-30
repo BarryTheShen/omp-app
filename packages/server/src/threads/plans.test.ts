@@ -14,6 +14,7 @@ import type { Quotes } from "../authority/quotes";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createWorkThreadsRuntime } from "../ports/A0/work-threads";
 import { answerThreadCall } from "./agent";
+import { closeIdleQuestions, QUESTION_IDLE_MS } from "./idle";
 import { ThreadPlans } from "./plans";
 import { SharedThreads } from "./shared";
 import { WorkThreadStore } from "./store";
@@ -51,6 +52,7 @@ async function start({ at = START, vouched = true } = {}) {
   const tell = async (threadId: ThreadId, text: string): Promise<void> => {
     told[threadId] = [...(told[threadId] ?? []), splitAppNotice(text)?.text ?? text];
   };
+  const asleep = new Set<ThreadId>();
   const said: { words: string; at: number }[] = [];
   const quotes = {
     find: async (places: readonly { words?: string }[], by: ThreadId) => ({
@@ -75,6 +77,7 @@ async function start({ at = START, vouched = true } = {}) {
     tell,
     start: async () => null,
     publish: () => undefined,
+    sleeps: (threadId) => asleep.has(threadId),
     said: { posted: () => undefined, holds: async () => vouched },
   });
   ending.push(
@@ -126,7 +129,7 @@ async function start({ at = START, vouched = true } = {}) {
     });
   };
   const heard = (one: typeof APP): string => (told[one.threadId]?.splice(0) ?? []).join("\n---\n");
-  const { hook, tellAnswered } = runtime;
+  const { hook, tellAnswered, closedByItself } = runtime;
   const time = () => now;
   return {
     store,
@@ -139,6 +142,8 @@ async function start({ at = START, vouched = true } = {}) {
     heard,
     hook,
     tellAnswered,
+    closedByItself,
+    asleep,
     said,
     time,
   };
@@ -475,6 +480,21 @@ test("only a feature asked of another chat waits, as its kind is now, and none f
   await holds(server, id, "wait for their answer");
   await person("setKind", { id, kind: "task" });
   await takes(server, id);
+});
+
+test("a question that closes by itself wakes the chat that asked it only where the answer did not", async () => {
+  const { store, agent, asked, heard, asleep, closedByItself, time } = await start();
+  const id = await asked("question", { chat: APP.threadId });
+  await agent(APP, "thread_update", { id, text: "Yes." });
+  heard(APP);
+  expect(heard(JOBS)).toContain("Yes.");
+  expect(await closeIdleQuestions(store, time() + QUESTION_IDLE_MS)).toEqual([id]);
+  await closedByItself(id);
+  expect(heard(JOBS)).toBe("");
+  asleep.add(JOBS.threadId).add(APP.threadId);
+  await closedByItself(id);
+  expect(heard(JOBS)).toContain("it is answered, and closed by itself");
+  expect(heard(APP)).toBe("");
 });
 
 test("the moment of the first start is kept, and what was a plan is one after the next", async () => {

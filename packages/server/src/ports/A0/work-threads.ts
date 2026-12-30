@@ -89,6 +89,8 @@ export interface WorkThreadsContext {
   readonly plans?: ThreadPlans;
   /** Which chats share which threads. */
   readonly shared?: SharedThreads;
+  /** Whether a chat sleeps: news of its threads waits for its next turn, and does not begin one. */
+  readonly sleeps?: (chat: ThreadId) => boolean;
   /** Whether a thread is an agent's job whose chat has not started: it reads what is written there as it starts. */
   readonly waitsForChat?: (thread: WorkThreadId) => boolean;
   /** A chat's file, beside which lies what was attached to its messages; undefined for a chat that is gone. */
@@ -423,6 +425,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly cameBack: (threads: readonly WorkThreadId[]) => void;
   /** A question's time is over: the option its chat recommended is its answer, and the thread's chats go on with it. */
   readonly goAhead: (clock: QuestionClock) => Promise<void>;
+  /** An answered question closed by itself: the chat that asked and sleeps is woken, as the answer did not wake it. */
+  readonly closedByItself: (thread: WorkThreadId) => Promise<void>;
   /** At a start: hands over the answers to plans that the server before had taken and not told of. */
   readonly tellAnswered: () => Promise<void>;
 } {
@@ -1253,15 +1257,19 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return null;
     },
   };
-  /** A job closed a thread: the chats that share it, the one that asked for the work among them, hear of it. */
+  /**
+   * A thread was closed by no chat of it: the chats that share it, the one that asked for the work among them, hear of it.
+   * `how`: by what; `whom`: only these.
+   */
   const tellClosed = async (
     summary: WorkThreadSummary,
-    text: string | undefined,
+    how: string,
+    whom: (chat: ThreadId) => boolean = () => true,
   ): Promise<void> => {
-    const [, ...others] = chatsOf(summary);
+    const others = chatsOf(summary).slice(1).filter(whom);
     if (others.length === 0) return;
     const also = await askedFor(store, context.quotes, summary.id);
-    const what = `${named(summary)}: a job closed it as it ended (thread_read with its id has the whole timeline)${text === undefined ? "." : `, with these words:\n\n${setIn(text)}`}`;
+    const what = `${named(summary)}: ${how}`;
     for (const chat of others)
       await context.tell(
         chat,
@@ -1312,7 +1320,10 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         summary = (await store.post(summary.id, { type: "title", title }, APP)).summary;
       if (closes) {
         summary = (await store.post(summary.id, { type: "state", state: "closed" }, APP)).summary;
-        await tellClosed(summary, text);
+        await tellClosed(
+          summary,
+          `a job closed it as it ended (thread_read with its id has the whole timeline)${text === undefined ? "." : `, with these words:\n\n${setIn(text)}`}`,
+        );
       }
       return summary;
     });
@@ -1335,6 +1346,15 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const summary = store.read(id)?.summary;
         if (summary !== undefined) tell(summary);
       }
+    },
+    closedByItself: async (id) => {
+      const summary = store.read(id)?.summary;
+      if (summary !== undefined)
+        await tellClosed(
+          summary,
+          "it is answered, and closed by itself (thread_read with its id has the whole timeline).",
+          (chat) => context.sleeps?.(chat) === true,
+        );
     },
     tellAnswered: async () => {
       for (const summary of store.list().filter(({ state }) => state === "open"))

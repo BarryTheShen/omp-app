@@ -59,13 +59,19 @@ export function startIdleQuestionCloser(options: {
   readonly store: WorkThreadStore;
   readonly atWork?: (thread: WorkThreadId) => boolean;
   readonly now?: () => number;
+  /** Hears of each one it closed. */
+  readonly onClosed?: (thread: WorkThreadId) => Promise<void>;
   readonly onProblem?: (problem: string) => void;
 }): () => void {
   const now = options.now ?? Date.now;
   const sweep = (): void => {
-    closeIdleQuestions(options.store, now(), options.atWork).catch((error: unknown) =>
-      options.onProblem?.(error instanceof Error ? error.message : String(error)),
-    );
+    closeIdleQuestions(options.store, now(), options.atWork)
+      .then(async (closed) => {
+        for (const thread of closed) await options.onClosed?.(thread);
+      })
+      .catch((error: unknown) =>
+        options.onProblem?.(error instanceof Error ? error.message : String(error)),
+      );
   };
   sweep();
   const timer = setInterval(sweep, SWEEP_MS);

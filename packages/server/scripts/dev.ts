@@ -1532,6 +1532,7 @@ export async function createCompositionServer(
     },
     tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
     waitsForChat: (thread) => agents.waitsForChat(thread),
+    sleeps: (threadId) => persistentBook.sleeps(threadId),
     chatFile,
     pictureFor: async (threadId, file) => {
       const agent = agentChats.agentOf(threadId);
@@ -1657,6 +1658,7 @@ export async function createCompositionServer(
   const stopIdleCloser = startIdleQuestionCloser({
     store: workThreadStore,
     atWork: (thread) => agents.jobs.needs(thread),
+    onClosed: (thread) => queueRead.then(() => workThreads.closedByItself(thread)),
     onProblem: (problem) => logger.warn("threads.idle_close_failed", { problem }),
   });
   // A thread past the time its chat gave: the chat says where it stands before you have to ask.
