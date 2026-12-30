@@ -272,6 +272,13 @@ export function Navigator({
   const current = frontPane(chats);
   // The window's own width, as laid out: beside another app it is not the screen's.
   const [windowWidth, setWindowWidth] = useState(width);
+  // Turned while it had the whole screen, it has the whole new one: what stands beside the chat then comes with the
+  // first drawing after the turn. Told by the layout alone, the chat stood by itself first and the list pushed it aside.
+  const [screenWidth, setScreenWidth] = useState(width);
+  if (screenWidth !== width) {
+    setScreenWidth(width);
+    if (windowWidth === screenWidth) setWindowWidth(width);
+  }
   const [layout, setLayout] = useState(keptLayout);
   useEffect(() => keepLayout(layout), [layout]);
   const ask: LayoutAsk = {
