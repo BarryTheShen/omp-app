@@ -102,12 +102,26 @@ const middle = (thing: Thing): [number, number] => [
   thing.y + thing.height / 2,
 ];
 
+/**
+ * Where the keyboard begins. An iPad tells of one that begins at the top of the screen while its keys stand in the lower
+ * half: the robot took the whole app for covered, and for minutes pressed nothing, nor sent what it had typed.
+ */
+function overKeyboard(things: readonly Thing[], app: Thing): number {
+  const low = ({ y }: { readonly y: number }) => y > app.y + app.height * 0.3;
+  const drawn = things.filter(({ height }) => height > 0);
+  const keyboards = drawn.filter(({ kind }) => kind === KIND.keyboard);
+  if (keyboards.length === 0) return Number.POSITIVE_INFINITY;
+  const tops = keyboards.filter(low);
+  if (tops.length > 0) return Math.min(...tops.map(({ y }) => y));
+  const keys = drawn.filter((thing) => thing.kind === KIND.key && low(thing));
+  return keys.length > 0 ? Math.min(...keys.map(({ y }) => y)) : app.y + app.height * 0.45;
+}
+
 /** Those of `things` a finger reaches: their middle on the screen, and over the keyboard. */
 export function inReach(things: readonly Thing[]): Thing[] {
   const app = appOf(things);
   if (app === undefined) return [];
-  const keyboard = things.find((thing) => thing.kind === KIND.keyboard && thing.height > 0);
-  const bottom = Math.min(app.y + app.height, keyboard?.y ?? Number.POSITIVE_INFINITY);
+  const bottom = Math.min(app.y + app.height, overKeyboard(things, app));
   return things.filter((thing) => {
     const [x, y] = middle(thing);
     if (thing.width < 4 || thing.height < 4 || thing.kind === KIND.key) return false;
@@ -486,6 +500,7 @@ export async function robotUses(
 
   const bad = new Set<string>();
   /** What holds on every screen; a screen with nothing on it is looked at once more. */
+  let keyboardsTold = 0;
   const looks = async () => {
     if (running !== null && !lives(running)) {
       finds("the app ended by itself", "ended");
@@ -504,11 +519,24 @@ export async function robotUses(
       launch();
       return;
     }
+    if (keyboardsTold < 12 && things.some(({ kind }) => kind === KIND.keyboard)) {
+      keyboardsTold += 1;
+      const seen = things.filter(
+        ({ kind, name }) =>
+          kind === KIND.application || kind === KIND.keyboard || name === "Send" || name === "Message",
+      );
+      const keys = things.filter(({ kind }) => kind === KIND.key).slice(0, 3);
+      note({ keyboard: [...seen, ...keys].map((t) => [t.kind, t.name, t.x, t.y, t.width, t.height]) });
+    }
     const empty = (all: readonly Thing[]) =>
       !inReach(all).some(({ kind, name }) => kind !== KIND.application && name !== "");
     if (!empty(things)) return;
     await Bun.sleep(3_000);
-    if (empty(await driver.shown())) finds("shows nothing at all for three seconds", "empty");
+    const later = await driver.shown();
+    if (!empty(later)) return;
+    finds("shows nothing at all for three seconds", "empty");
+    const frame = ({ kind, x, y, width, height }: Thing) => [kind, x, y, width, height];
+    note({ nothing: later.length, frames: later.slice(0, 400).map(frame) });
   };
 
   launch();

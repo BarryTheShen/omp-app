@@ -40,6 +40,21 @@ test("a finger reaches what has its middle on the screen and over the keyboard",
   ]);
 });
 
+test("a keyboard said to begin at the screen's top covers only what its keys do", () => {
+  const keyboard = (...keys: unknown[]) =>
+    screen(
+      element(9, "Details", [340, 50, 40, 40]),
+      element(9, "Send", [340, 360, 40, 40]),
+      element(9, "under the keyboard", [340, 700, 40, 40]),
+      element(19, "", [0, 0, 390, 844], keys),
+    );
+  const reached = (things: ReturnType<typeof screen>) =>
+    names(inReach(things)).filter((name) => name !== "omp app" && name !== "");
+  const keys = [element(20, "tab", [4, 460, 60, 40]), element(20, "q", [4, 530, 30, 40])];
+  expect(reached(keyboard(...keys))).toEqual(["Details", "Send"]);
+  expect(reached(keyboard())).toEqual(["Details"]);
+});
+
 test("with an alert up the robot reaches only what the alert holds", () => {
   const things = screen(
     element(9, "Send", [300, 760, 60, 40]),
