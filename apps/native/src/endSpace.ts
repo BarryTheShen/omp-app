@@ -34,7 +34,7 @@ export interface EndedList {
 
 /** Between the last row and the message box. */
 const GAP = 12;
-/** The box or the chat's width changed this long before: the lines move with it. */
+/** The box, the chat's width or the size of its type changed this long before: the lines move with it. */
 const MOVED_MS = 1_000;
 /** The box empties this soon after its message was sent. */
 const SENT_MS = 1_000;
@@ -71,6 +71,7 @@ export class EndSpace {
   /** By how much the rows above the end turned out shorter, until the list's place has followed. */
   #shorter = { px: 0, at: Number.NEGATIVE_INFINITY };
   #movedAt = Number.NEGATIVE_INFINITY;
+  #wrappedAt = Number.NEGATIVE_INFINITY;
   #sentAt = Number.NEGATIVE_INFINITY;
   #told: readonly number[] = [];
 
@@ -99,6 +100,7 @@ export class EndSpace {
    * of the rows with the old foot, and back down with the new one (the simulator, Dec 28: 38 pt).
    */
   laidOut(): void {
+    if (Date.now() - this.#wrappedAt < MOVED_MS) this.#anew();
     this.#shown();
     this.#draw();
     this.#note();
@@ -122,9 +124,18 @@ export class EndSpace {
     this.#note();
   }
 
-  /** The chat takes another width: every row is laid out anew, and nothing of before holds for them. */
+  /**
+   * The chat takes another width, or its type another size: every row is laid out anew, and nothing of before holds for
+   * them. iOS lays them out for another size of type by itself, at times after the app heard of it: the lower rows were
+   * taken for lines that had gone, and a chat at its end stood half a screen over its message box (the simulator, Dec 30).
+   */
   wraps(): void {
     this.#movedAt = Date.now();
+    this.#wrappedAt = this.#movedAt;
+    this.#anew();
+  }
+
+  #anew(): void {
     this.#laid = null;
     this.#room.clear();
   }

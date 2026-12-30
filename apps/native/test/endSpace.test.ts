@@ -197,6 +197,23 @@ test("a reader further up keeps only the room they see, and another width starts
   expect(room()).toBe(0);
 });
 
+test("rows that get their height for another size of type after the app heard of it leave no room", async () => {
+  const { space, room, draw } = chat();
+  await draw({ reply: 2_000 }, "reply");
+  space.wraps();
+  // The list is laid out as it is, then as iOS has it with the new type, in more than one go.
+  await draw({ reply: 2_000 }, "reply");
+  await draw({ reply: 1_700 }, "reply");
+  jest.advanceTimersByTime(300);
+  await draw({ reply: 1_640 }, "reply");
+  expect(room()).toBe(0);
+  // From then on what the end loses stays as room again.
+  jest.advanceTimersByTime(1_000);
+  await draw({ reply: 1_640, working: 38 }, "reply");
+  expect(await draw({ reply: 1_640 }, "reply")).toBe(0);
+  expect(room()).toBe(38);
+});
+
 test("lines that go down by themselves are told, the reader's own scroll and the box are not", async () => {
   const { space, told, draw, at } = chat();
   await draw({ question: 60, reply: 900 }, "reply");
