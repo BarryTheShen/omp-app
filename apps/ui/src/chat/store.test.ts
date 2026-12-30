@@ -1569,6 +1569,21 @@ describe("ChatStore", () => {
     expect(users(store)).toBe(1);
   });
 
+  test("a message from the queue stays when the file is read before omp has written it there", () => {
+    const store = new ChatStore();
+    const reply = assistant([{ type: "text", text: "Done." }], T + 5_000);
+    const filed = [
+      fileEntry("u1", { role: "user", content: "go", timestamp: T }),
+      fileEntry("a1", reply as unknown as Record<string, unknown>),
+    ];
+    store.setWindow(filed, false, true);
+    // It waited since before the reply that it follows.
+    const message = { role: "user", content: "and this", timestamp: T + 2_000 };
+    store.apply(event({ type: "message_end", messageId: "m2", message }));
+    store.setWindow(filed, false, true);
+    expect(store.getSnapshot().entries).toHaveLength(3);
+  });
+
   test("a turn counts from its newest message, also when one that had waited came in behind it", () => {
     vi.setSystemTime(T + 60_000);
     const store = new ChatStore();
