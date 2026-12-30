@@ -1,0 +1,60 @@
+# Trial: the clock is tapped as the chat is busy.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Long chat, .*"
+    timeout: 30000
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s)(Question|Answer) [0-9]+.*"
+    timeout: 90000
+- runFlow:
+    when:
+      visible: "Jump to latest"
+    commands:
+      - tapOn: "Jump to latest"
+- tapOn:
+    id: "message-box"
+- inputText: "long_reply_probe"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "(?s).*Paragraph 40 of a long reply.*"
+    timeout: 60000
+- repeat:
+    times: 3
+    commands:
+      - pressKey: home
+      - launchApp:
+          stopApp: false
+      - tapOn:
+          point: "70%,2%"
+      - assertVisible: "(?s)(Question|Answer) [0-9]+.*"
+      - runFlow:
+          when:
+            visible: "Jump to latest"
+          commands:
+            - tapOn: "Jump to latest"
+      - tapOn:
+          id: "message-box"
+      - inputText: "say hello"
+      - tapOn: "Send"
+      - tapOn:
+          point: "70%,2%"
+      - assertVisible: "(?s)(Question|Answer) [0-9]+.*"
+      - runFlow:
+          when:
+            visible: "Hide keyboard"
+          commands:
+            - tapOn: "Hide keyboard"
+      - runFlow:
+          when:
+            visible: "Jump to latest"
+          commands:
+            - tapOn: "Jump to latest"
+- takeScreenshot: clock-busy

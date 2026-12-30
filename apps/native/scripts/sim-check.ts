@@ -1139,6 +1139,16 @@ await step(
 );
 
 await step(
+  "clock-busy: a tap on the clock right as the app comes back, and right after a message is sent (video-clock-busy)",
+  () =>
+    recorded("clock-busy", async () => {
+      const said = flow("clock-busy");
+      await sleep(3_000);
+      return said;
+    }),
+);
+
+await step(
   "a chat left higher up opens there again, with nothing else pulling at its text",
   async () =>
     recorded("left-higher", async () => {

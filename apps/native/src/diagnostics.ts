@@ -139,6 +139,10 @@ export function reportProblem(message: string): void {
   report("error", message);
 }
 
+export function reportList(said: string, trace: string): void {
+  report("error", `LIST ${said}`, trace.slice(-7_900));
+}
+
 /** Reads the last run's recording, then watches this one. Runs once, before the first screen. */
 function start(): void {
   let last: Recorder | null = null;

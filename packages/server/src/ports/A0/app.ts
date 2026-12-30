@@ -168,7 +168,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           written = 0;
           dropped = 0;
         }
-        if (written >= CLIENT_ERRORS_PER_MINUTE) {
+        if (written >= 1_000) {
           dropped += 1;
           return null;
         }
@@ -178,7 +178,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         context.logger?.warn("client.error", {
           kind: report.kind,
           message: truncate(report.message, 500),
-          stack: report.stack === undefined ? undefined : truncate(report.stack, 2_000),
+          stack: report.stack === undefined ? undefined : truncate(report.stack, 8_000),
           page: report.page,
         });
         return null;

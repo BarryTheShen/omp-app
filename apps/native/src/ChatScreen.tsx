@@ -150,6 +150,7 @@ import {
 import { toTop, useToTop } from "./toTop";
 import { touchedControl, touchedElement } from "./touched";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
+import { reportList } from "./diagnostics";
 import { UndrawnRows } from "./undrawnRows";
 import type { ChatList } from "./useChatList";
 
@@ -1365,6 +1366,21 @@ export const ChatScreen = memo(function ChatScreen({
   const momentumEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (hand.momentumEnded(nativeEvent.contentOffset.y)) settledAt(nativeEvent);
   });
+  useEffect(() => {
+    let told = 0;
+    const g = globalThis as unknown as {
+      __lte?: number;
+      __lt?: string[];
+      __lm?: (cb: (said: string) => void) => void;
+    };
+    const look = setInterval(() => {
+      if (!g.__lte || g.__lte === told || performance.now() - g.__lte < 900) return;
+      told = g.__lte;
+      const trace = (g.__lt ?? []).splice(0).join("\n");
+      g.__lm?.((said) => reportList(said, trace));
+    }, 300);
+    return () => clearInterval(look);
+  }, []);
   const wentToTop = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     settledAt(nativeEvent);
     hand.glided(nativeEvent.contentOffset.y);
