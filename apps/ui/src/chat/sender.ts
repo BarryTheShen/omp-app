@@ -644,10 +644,11 @@ export class MessageSender {
         const isQueued = !shows && store.activityMark.queue !== asked.queue;
         if ((shows || isNext) && !isQueued)
           store.holdMessage(dressed.text, waits ? sendId : undefined);
-      } else if (isNext) {
+      } else if (isNext && !store.showsSaid(text, at)) {
         // The chat went on meanwhile, and it begins a turn: it waits no more.
         if (waits) store.goingAnswered(sendId, true);
         store.sendStarted(dressed.text, images, { taken: true, at });
+        if (store.mayBeOver(at)) void chat.readState?.();
       } else if (!shows && store.turnsHeard === turnsHeard) {
         // A command whose turn is still to come, with a message written after it in the chat's last place: a Stop in that
         // moment ended it, and its words were nowhere.

@@ -813,6 +813,8 @@ export class ChatStore {
   #untilRead: readonly SessionEntry[] = [];
   /** A Stop was asked for here while it stood there. */
   #pendingStopped = false;
+  /** News of the chat was lost, and its file is not read again yet. */
+  #isBehind = false;
   /** When omp or the server began anew last. */
   #anewAt = 0;
   /** omp has come to rest since it is shown, and before the server's answer to it. */
@@ -833,6 +835,8 @@ export class ChatStore {
   /** It was told again as the chat was opened, or late, once the line was back, or as it happened. */
   #told: "again" | "late" | "now" = "now";
   #toldAt = 0;
+  /** The last one that came with nothing on its way here. */
+  #ofNone: { readonly result: PromptResultEvent; readonly at: number } | null = null;
   /** The ids of the rows an earlier run of the app left (`takeUp`), and its reply, until omp's own is as far. */
   #leftIds: ReadonlySet<string> = new Set();
   #leftStream: AssistantMessage | null = null;
@@ -1069,13 +1073,14 @@ export class ChatStore {
    */
   setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
     noteStep("newest messages landed", { n: entries.length });
+    if (!keepLive && this.#goesOnFrom(entries.at(-1)?.id)) return;
     this.#entries = this.#entries.filter((entry) => !this.#untilRead.includes(entry));
     this.#untilRead = [];
     if (keepLive) {
       this.#waitsNoMore(entries, this.#goesOn(entries));
+      this.#isBehind = false;
     }
     const cuts = this.#cuts();
-    if (!keepLive && this.#goesOnFrom(entries.at(-1)?.id)) return;
     const unanswered = this.#unanswered(entries, hasOlder);
     if (unanswered !== null) this.#sentOver(unanswered);
     // (Another branch: its reply is not of this one.)
@@ -1451,11 +1456,6 @@ export class ChatStore {
     if (isPast) this.#cutOff(stream);
   }
 
-  /**
-   * The messages shown that came by events, not in `window` and none of its messages newer, oldest first. The
-   * message shown since Send is not among them: it has its own place, below them.
-   */
-  #liveAfter(window: readonly SessionEntry[]): SessionEntry[] {
   /** The rows shown as the chat went back to an earlier message: what comes by events since is said from there. */
   #ofOtherBranch: ReadonlySet<string> | null = null;
 
@@ -1473,6 +1473,11 @@ export class ChatStore {
     this.#ofOtherBranch = new Set(this.#entries.map(({ id }) => id));
   }
 
+  /**
+   * The messages shown that came by events, not in `window` and none of its messages newer, oldest first. The
+   * message shown since Send is not among them: it has its own place, below them.
+   */
+  #liveAfter(window: readonly SessionEntry[]): SessionEntry[] {
     const held = new Set(window.map(keyOfEntry).filter((key) => key !== null));
     // Of the messages: a run or a choice made since one was sent may be in the file before it.
     const newest = Math.max(
@@ -1755,6 +1760,12 @@ export class ChatStore {
     if (!taken && this.#phase === "live") this.#toldAgain = null;
     this.#showPending({ text, images }, Date.now(), { at, after: this.newestFileId });
     this.#pendingTaken = taken;
+    // Stopped before the server's answer to it: whose the result is, the file says.
+    if (taken && this.#ofNone !== null && this.#ofNone.at >= at) {
+      this.#toldAgain ??= this.#ofNone.result;
+      this.#told = "now";
+      this.#toldAt = this.#ofNone.at;
+    }
     clearTimeout(this.#sayTimer);
     this.#sayTimer = setTimeout(() => {
       if (!this.#pendingTaken) this.#publish();
@@ -1925,6 +1936,8 @@ export class ChatStore {
     const sentAfter = window.findIndex((entry) => entry.id === this.#pendingAfter);
     const isPassed = this.#pendingStopped && window.slice(sentAfter + 1).some(isPast);
     if ((!this.#askedAtRest || this.#askedBefore) && !isPassed) return null;
+    // Its own result, which a pause since changes nothing of.
+    const isTold = this.#toldAgain !== null && this.#told !== "again";
     // The server may have ended with the word of it, or a page that is gone had it: a Stop asked for here since says as
     // much, or that nothing runs a command twice, or that omp has nothing under way (unless others were said meanwhile, of
     // which one may be it in other words).
@@ -1935,7 +1948,10 @@ export class ChatStore {
         (this.#pendingOver && !window.slice(sentAfter + 1).some(isPast)));
     const told = this.#toldAgain ?? (isLost ? STOPPED_UNBEGUN : null);
     if (told === null || told.status === "completed") return null;
-    if ((this.#pausedAt !== null && !isPassed) || this.#queued.includes(this.#pending.sent.text))
+    if (
+      (this.#pausedAt !== null && !isPassed && !isTold) ||
+      this.#queued.includes(this.#pending.sent.text)
+    )
       return null;
     if (hasOlder && !window.some((entry) => entry.id === this.#pendingAfter)) return null;
     return this.#pendingCopy(window) === null ? told : null;
@@ -2145,7 +2161,7 @@ export class ChatStore {
         this.#commandWaits(index < queue.steering.length ? "steering" : "followUp");
     }
     // (A Stop on its way empties it, and has what waited stand there.)
-    if (this.#hearsLate && !this.#queueStays) this.#leftQueue(was);
+    if ((this.#hearsLate || this.#isBehind) && !this.#queueStays) this.#leftQueue(was);
     // (Or it is about to begin a turn, which omp may prepare for some seconds. A paused chat begins none: another device
     // took it back.)
     else if (this.#isAnew && !this.#queueStays && this.#pausedAt === null)
@@ -2705,6 +2721,7 @@ export class ChatStore {
   newsLost(): void {
     this.#anewAt = Date.now();
     this.#stopMissed = this.#stopping;
+    this.#isBehind = true;
     if (this.#shell === null && this.#retry === null) return;
     this.#shell = null;
     this.#retry = null;
@@ -2996,7 +3013,11 @@ export class ChatStore {
       case "prompt_result": {
         if (!replayed && event.sessionSettled) this.#settles();
         if (!replayed && !justEnded && !isMore && this.#goingOver(event)) return false;
-        if (this.#pending === null && this.#going.length === 0) return false;
+        if (this.#pending === null && this.#going.length === 0) {
+          // It may be a command's, which shows only once the server has answered.
+          if (!replayed && !justEnded && !isMore) this.#ofNone = { result: event, at: Date.now() };
+          return false;
+        }
         // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
         // So it does of one that came before the server's answer to this message: another device's, unless the line dropped
         // between the two. One that follows a turn's end is that turn's.
