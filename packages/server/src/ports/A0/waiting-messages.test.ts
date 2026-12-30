@@ -35,6 +35,21 @@ test("what a chat keeps last is what the next server finds, however fast it chan
   expect(await readdir(dir)).toEqual(["a.json"]);
 });
 
+test("what waits, waits since it was kept, not since its file was written", async () => {
+  const dir = join(scratch, "since");
+  const messages = new WaitingMessages(dir, () => undefined);
+  const before = Date.now();
+  messages.keep(chat("a"), one("hello"));
+  const kept = Date.now();
+  // The first write is still under way: a busy machine.
+  Bun.sleepSync(30);
+  await messages.written();
+  const next = new WaitingMessages(dir, () => undefined);
+  await next.read;
+  const at = next.left.get(chat("a"))?.at ?? 0;
+  expect(at >= before && at <= kept).toBe(true);
+});
+
 test("a file this version cannot make out is set aside, not lost, and keeps none of the others back", async () => {
   const dir = join(scratch, "unread");
   await mkdir(dir, { recursive: true });
