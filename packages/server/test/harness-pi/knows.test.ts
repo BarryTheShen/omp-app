@@ -88,6 +88,8 @@ test("pi is given what is remembered with the first message, keeps it, and searc
   expect(at.model.asked.at(-1)?.lines.at(-1)).toContain("Found 1 relevant memory");
   await chat.say('retain {"items":[{"content":"Bought a kettle"}]}');
   expect(at.model.asked.at(-1)?.lines.at(-1)).toBe("tool 1 memory queued.");
+  await chat.say('reflect {"query":"What do I like?"}');
+  expect(at.model.asked.at(-1)?.lines.at(-1)).toBe("tool It is so.");
   expect(memory.asked.filter(({ path }) => path.endsWith("/recall"))).toHaveLength(2);
   expect(memory.stored().map(({ content }) => content)).toContain("Bought a kettle");
   expect(memory.stored().some(({ content }) => content.includes("What do I drink?"))).toBe(true);

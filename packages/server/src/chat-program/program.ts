@@ -5,6 +5,7 @@
  * It ends once the server closes the link or hands it a signal: what runs is stopped then, and stands in the chat's file
  * as far as it came.
  */
+import { dirname, join } from "node:path";
 import type { ChatHostHello, ChatHostMethod } from "@omp-app/contracts/chat-host";
 import { appNotes } from "./access-note";
 import type { AppTool } from "./app-tool";
@@ -136,6 +137,7 @@ export async function runProgram(
       hidden: secrets.hidden,
       warn: (message) => frame.emit({ type: "notice", level: "warning", message }),
       log: link.log,
+      waiting: join(dirname(root), "memory-waiting"),
     });
     const notes = [await appNotes(process.env, traits), ...(memory === null ? [] : [memory.note])];
     const begin = (): ChatFile =>
