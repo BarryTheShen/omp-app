@@ -1397,6 +1397,7 @@ export class ChatController {
         return this.#request("prompt", message, sendId);
       },
       bringBack: (failure) => this.#bringBack(failure).catch(() => false),
+      readState: () => this.#refreshState().catch(() => undefined),
       // From another app's side panel, the message names that app, for its extensions (`host`, the lite view's), and
       // carries what is open there, unless you took it off (`lite/embed.ts`); a `/` command goes as typed.
       dress: (text) => {

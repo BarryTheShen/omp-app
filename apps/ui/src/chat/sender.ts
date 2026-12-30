@@ -68,9 +68,12 @@ class Leaving {
     if (this.#stopped) throw takenBack();
   }
 
-  stop(): void {
+  /** Takes it back, which its sender hears once `after` is over; false: it left before. */
+  stop(after: Promise<unknown>): boolean {
     this.#stopped = true;
-    if (!this.#left) this.#end(takenBack());
+    if (this.#left) return false;
+    void after.then(() => this.#end(takenBack()));
+    return true;
   }
 }
 
@@ -98,6 +101,8 @@ export interface SendingChat {
   dress?(text: string): Pick<Prompt, "text" | "host">;
   /** A message may begin a reply now; what is called once it does not after all. */
   begins?(): () => void;
+  /** Reads whether the chat works, and what waits in it, anew. */
+  readState?(): Promise<void>;
 }
 
 /** How long a Stop waits for its link: one that got through later would stop a reply begun since. */
@@ -233,7 +238,9 @@ export class MessageSender {
    * (`TakenBack`), the newest first, as each goes in front of what its box holds.
    */
   stopped(): void {
-    for (const { leaving } of [...this.#onTheWay.values()].reverse()) leaving.stop();
+    let before: Promise<unknown> = Promise.resolve();
+    for (const { sent, leaving } of [...this.#onTheWay.values()].reverse())
+      if (leaving.stop(before)) before = sent.catch(() => undefined);
   }
 
   /**
@@ -313,7 +320,7 @@ export class MessageSender {
       if (message.withNextReply || this.#onTheWay.has(message.sendId)) continue;
       if (Date.now() - message.at > UNSENT_FOR_MS) this.#giveBack(message, "it waited for a day");
       else
-        this.#deliver(message).catch((failure: unknown) =>
+        this.#deliver(message, true).catch((failure: unknown) =>
           this.#giveBack(message, errorText(failure)),
         );
     }
@@ -326,11 +333,12 @@ export class MessageSender {
     else unsentMessages.keep(this.#chat.home, message);
   }
 
-  #deliver(message: UnsentMessage): Promise<void> {
+  /** `again`: an earlier run of the app sent it, or was about to. */
+  #deliver(message: UnsentMessage, again = false): Promise<void> {
     const { sendId } = message;
     const leaving = new Leaving();
     // From the press until omp took it (or it failed, or never came back): the lost-send alarm.
-    const sent = timedSend(this.#chat.client, "chat message", this.#go(message, leaving))
+    const sent = timedSend(this.#chat.client, "chat message", this.#go(message, leaving, again))
       .then(
         () => unsentMessages.drop(sendId),
         (failure: unknown) => {
@@ -348,7 +356,7 @@ export class MessageSender {
     return sent;
   }
 
-  async #go(message: UnsentMessage, leaving: Leaving): Promise<void> {
+  async #go(message: UnsentMessage, leaving: Leaving, again: boolean): Promise<void> {
     const { working, continuing, pausedAt } = this.#chat.store.getSnapshot();
     // One sent into a running reply (omp waiting to run it again included) or a paused chat begins none.
     let letGo = working || continuing || pausedAt !== null ? undefined : this.#chat.begins?.();
@@ -358,7 +366,7 @@ export class MessageSender {
     };
     let outcome: SendOutcome = "none";
     try {
-      outcome = await this.#sendNow(message, leaving, release);
+      outcome = await this.#sendNow(message, leaving, release, again);
     } finally {
       if (outcome !== "began") release();
     }
@@ -368,9 +376,12 @@ export class MessageSender {
     { sendId, at, text, mode, images, withNextReply }: UnsentMessage,
     leaving: Leaving,
     joining: () => void,
+    again: boolean,
   ): Promise<SendOutcome> {
     const chat = this.#chat;
     const { store } = chat;
+    // Whether the chat shows it already: the run of the app that sent it did not hear that it had arrived.
+    const stands = (): boolean => again && store.showsSaid(text, at);
     const dressed = (withNextReply ? undefined : chat.dress?.(text)) ?? { text };
     const line = chat.home;
     const prompt = (more: Partial<Prompt> = {}): ReturnType<SendingChat["prompt"]> =>
@@ -386,19 +397,36 @@ export class MessageSender {
         },
         leaving.waits,
       );
+    /** Sends it once the server takes the chat's messages; with the chat gone from there, once more as it is open again. */
+    const ask = async (more?: Partial<Prompt>): ReturnType<SendingChat["prompt"]> => {
+      const go = async (): ReturnType<SendingChat["prompt"]> => {
+        await leaving.waits(chat.whenTaken());
+        return prompt(more);
+      };
+      try {
+        return await go();
+      } catch (failure) {
+        const gone =
+          failure instanceof AppFailure &&
+          (failure.appError.code === "not_found" || failure.appError.code === "omp_exited");
+        if (!gone) throw failure;
+        leaving.isBack();
+        if (!(await leaving.waits(chat.bringBack(failure)))) throw failure;
+        return go();
+      }
+    };
     /** Sends it into the reply that runs: the queue shows it from here on. */
     const join = async (): Promise<SendOutcome> => {
       const queue = mode === "followUp" ? "followUp" : "steering";
-      store.addGoing({ sendId, text: dressed.text, images, queue });
+      if (!stands()) store.addGoing({ sendId, text: dressed.text, images, queue });
       try {
-        await leaving.waits(chat.whenTaken());
-        await prompt({ streamingBehavior: mode === "followUp" ? "followUp" : "steer" });
+        await ask({ streamingBehavior: mode === "followUp" ? "followUp" : "steer" });
       } catch (failure) {
         if (!(failure instanceof OpensAgain)) store.goingAnswered(sendId, true);
         throw failure;
       }
       store.goingAnswered(sendId);
-      if (store.getSnapshot().pausedAt !== null) store.holdMessage(dressed.text);
+      if (store.getSnapshot().pausedAt !== null && !stands()) store.holdMessage(dressed.text);
       return "joined";
     };
     if (store.getSnapshot().working) return join();
@@ -406,10 +434,11 @@ export class MessageSender {
     // #2828), and on a slow link the server's answer alone can take that long, so waiting for it left nothing of the
     // message on the screen. It goes again if it started no reply or was not sent. A paused chat holds it instead (the
     // box's paused row), and a `/` command shows only once omp says a reply follows.
-    const early = store.getSnapshot().pausedAt === null && !text.trimStart().startsWith("/");
+    const shows = !text.trimStart().startsWith("/") && !stands();
+    const early = shows && store.getSnapshot().pausedAt === null;
     if (early) store.sendStarted(dressed.text, images, { at });
     // In a paused chat it waits with the queue, which shows it from Send on.
-    const waits = store.getSnapshot().pausedAt !== null && !text.trimStart().startsWith("/");
+    const waits = shows && store.getSnapshot().pausedAt !== null;
     if (waits)
       store.addGoing({
         sendId,
@@ -424,19 +453,9 @@ export class MessageSender {
     // The turn's starts and ends seen so far: one seen by the time the answer comes means the message is already in the
     // chat (omp starts later turns at once).
     const asked = store.activityMark.turn;
-    const ask = (): ReturnType<SendingChat["prompt"]> =>
-      leaving.waits(chat.whenTaken()).then(() => prompt());
     let answer: Awaited<ReturnType<typeof ask>>;
     try {
-      answer = await ask().catch(async (failure: unknown) => {
-        const gone =
-          failure instanceof AppFailure &&
-          (failure.appError.code === "not_found" || failure.appError.code === "omp_exited");
-        if (!gone) throw failure;
-        leaving.isBack();
-        if (!(await leaving.waits(chat.bringBack(failure)))) throw failure;
-        return ask();
-      });
+      answer = await ask();
     } catch (failure) {
       // In a chat about to open again it stays where it is, on its way.
       if (failure instanceof OpensAgain) throw failure;
@@ -449,8 +468,14 @@ export class MessageSender {
       return join();
     }
     if (waits) store.goingAnswered(sendId);
+    if (early) store.sentTaken();
+    if (stands()) {
+      // Its reply may be long over: only the chat's state says whether it works.
+      takeBack();
+      void chat.readState?.();
+      return "none";
+    }
     if (early) {
-      store.sentTaken();
       if (!answer.resultFollows) takeBack();
       else if (store.getSnapshot().pausedAt !== null) {
         // Sent before this page knew that the chat is paused: it waits, as one sent since does.

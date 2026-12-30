@@ -663,6 +663,7 @@ export class NativeChat {
         return this.#request("prompt", message, sendId);
       },
       bringBack: (failure) => this.#bringBack(failure),
+      readState: () => this.#readState().catch(() => undefined),
     });
   }
 
