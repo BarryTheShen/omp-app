@@ -99,6 +99,8 @@ export function AppPartScreen({
         // Any drag puts the keyboard away, as in Settings' other pages: scrolling up from a field to what is below it
         // left the keyboard over it.
         keyboardDismissMode="on-drag"
+        // A press on a key counts while the keyboard is up, also in a sheet that a part opened: Save took two.
+        keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         {partOn(part, client, origin, onForget)}
