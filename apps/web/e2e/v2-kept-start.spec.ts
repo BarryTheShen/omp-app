@@ -1,3 +1,5 @@
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest } from "./real-omp";
 
@@ -209,6 +211,75 @@ realTest.describe("new UI before its link is up", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest.describe("with a turn that omp is slow to start", () => {
+    // No turn begins while the file is there: omp has the message, and nobody heard of it yet.
+    realTest.use({
+      // Without it the fake provider's setup turns off omp's own discovery, which loads the agent folder's extensions.
+      serverEnv: { FAKE_OPENAI_ENABLE_RULES: "1" },
+      seedExtensions: {
+        "slow-start.ts": `import { existsSync } from "node:fs";
+export default function slowStart(pi) {
+  pi.on("before_agent_start", async () => {
+    while (existsSync(process.env.PI_CODING_AGENT_DIR + "/hold-turn")) await Bun.sleep(100);
+  });
+}
+`,
+      },
+    });
+
+    realTest(
+      "a message sent after a stopped reply is there once when the page ended before its turn, not in the box",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        const stop = page.getByRole("button", { name: "Stop", exact: true });
+        await openSeeded(page);
+        await send(page, "stream_steady");
+        await expect(transcript(page).getByText(/Steady line 1:/)).toBeVisible({ timeout: 60_000 });
+        await stop.click();
+        await expect(stop).toHaveCount(0, { timeout: 60_000 });
+
+        const hold = join(realApp.agentDir, "hold-turn");
+        await writeFile(hold, "");
+        await send(page, "hello");
+        // The server has it once this browser keeps it as one to be shown.
+        const kept = () =>
+          page.evaluate(async () => {
+            const opened = await new Promise<IDBDatabase>((resolve, reject) => {
+              const asked = indexedDB.open("omp-app-ui-windows");
+              asked.onsuccess = () => resolve(asked.result);
+              asked.onerror = () => reject(asked.error);
+            });
+            const all = await new Promise<unknown[]>((resolve) => {
+              const asked = opened.transaction("windows").objectStore("windows").getAll();
+              asked.onsuccess = () => resolve(asked.result);
+            });
+            opened.close();
+            return all.some(
+              (each) => (each as { pending?: { text: string } | null }).pending?.text === "hello",
+            );
+          });
+        await expect.poll(kept, { timeout: 30_000 }).toBe(true);
+        const context = page.context();
+        await page.close();
+
+        const again = await realApp.open({ path: "/", context });
+        await expect(said(again, "hello")).toBeVisible({ timeout: 10_000 });
+        await live(again);
+        // Time for all that the open asks for: the results told again, the chat's state, the file.
+        await again.waitForTimeout(3_000);
+        await expect(said(again, "hello")).toHaveCount(1);
+        await expect(box(again)).toHaveValue("");
+        await expect(again.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+
+        await rm(hold);
+        await expect(said(again, "pong")).toBeVisible({ timeout: 60_000 });
+        await expect(said(again, "hello")).toHaveCount(1);
+        await expect(box(again)).toHaveValue("");
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+  });
 
   realTest(
     "a message on its way in a chat that is not shown after the reload is sent all the same",

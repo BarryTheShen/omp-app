@@ -1214,6 +1214,45 @@ describe("a chat kept on the phone", () => {
       expect(leftFile()).toBe(kept as string);
     });
 
+    test("one that got no turn is back in the box once: told as it happens, or again at the next launch", async () => {
+      const leftFiles = () => [...files.keys()].filter((name) => name.includes("~left"));
+      const stopped = {
+        type: "prompt_result",
+        requestId: "r1",
+        agentInvoked: true,
+        status: "aborted",
+        sessionSettled: true,
+      };
+      const back: string[] = [];
+      const { link, chat } = await answering();
+      chat.store.onSendDropped(({ text }) => back.push(text));
+      expect(leftFiles()).toHaveLength(1);
+      link.event(stopped);
+      expect(leftFiles()).toEqual([]);
+      expect(lines(chat)).toEqual(["first"]);
+      expect(back.splice(0)).toEqual(["And now?"]);
+
+      await answering();
+      let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+      const next = fakeLink({
+        opens: [() => new Promise((done) => (answer = done))],
+        windowEntries: file,
+        openEarly: true,
+      });
+      const again = relaunched(next);
+      again.store.onSendDropped(({ text }) => back.push(text));
+      const opening = again.open();
+      await settle();
+      next.event(stopped);
+      answer({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+      await opening;
+      await settle();
+      expect(lines(again)).toEqual(["first"]);
+      expect(back).toEqual(["And now?"]);
+      expect(leftFiles()).toEqual([]);
+      expect(next.count("prompt")).toBe(0);
+    });
+
     test("a message sent after an Edit follows what it followed, not what the Edit took out", async () => {
       const { link, chat } = await answering();
       const long = [...file, said("e2", "edited away", "2026-12-19T00:01:00.000Z")];
