@@ -837,6 +837,7 @@ export function TranscriptList({
   client = UNTIMED,
   onDrawn,
   onFollows,
+  onSending,
 }: {
   readonly snapshot: ChatSnapshot;
   /** Reads the next older window (the chat's `loadOlder`); also Try again's. */
@@ -866,6 +867,8 @@ export function TranscriptList({
   readonly onDrawn?: (snapshot: ChatSnapshot) => void;
   /** Hears whether the list follows the chat's end, or the reader is further up in it. */
   readonly onFollows?: (follows: boolean) => void;
+  /** Has the list go to its end with each message sent. */
+  readonly onSending?: (toEnd: () => void) => () => void;
 }): ReactNode {
   useDrawn("transcript");
   useEffect(() => onDrawn?.(snapshot), [onDrawn, snapshot]);
@@ -1062,6 +1065,18 @@ export function TranscriptList({
   useStayAtEndWhenShorter(scrollRef, virtualizer, following);
   const { follow, follows, scrolled } = useFollowLatest(scrollRef, virtualizer, following, reader);
   useEffect(() => onFollows?.(follows), [onFollows, follows]);
+  const goToEnd = (): void => {
+    // A scroll still gliding on is over with it.
+    reader.current.at = Number.NEGATIVE_INFINITY;
+    follow();
+    // At once, not smooth: during a smooth scroll TanStack measures only the rows near its end and drops the others'
+    // sizes, so a row drawn on the way kept the estimated height for good, drawn over the next row or apart from it
+    // (#2839).
+    virtualizer.scrollToEnd();
+  };
+  const toEnd = useRef(goToEnd);
+  toEnd.current = goToEnd;
+  useEffect(() => onSending?.(() => toEnd.current()), [onSending]);
   useTopWhileItFits(scrollRef, virtualizer);
   const noteEnd = useEndRoom(virtualizer, following, reader);
   const watchText = useStillness(scrollRef, virtualizer.elementsCache, following, reader, client);
@@ -1398,13 +1413,7 @@ export function TranscriptList({
           size="sm"
           className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border-l2 px-3 shadow-md max-sm:right-3 max-sm:left-auto max-sm:size-11 max-sm:translate-x-0 max-sm:px-0"
           aria-label="Jump to latest"
-          onClick={() => {
-            follow();
-            // At once, not smooth: during a smooth scroll TanStack measures only the rows near its end and drops the
-            // others' sizes, so a row drawn on the way kept the estimated height for good, drawn over the next row or
-            // apart from it (#2839).
-            virtualizer.scrollToEnd();
-          }}
+          onClick={goToEnd}
         >
           <ArrowDown />
           <span className="max-sm:sr-only">Jump to latest</span>
