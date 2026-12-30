@@ -1,11 +1,12 @@
 /** The person's memory in a chat of a harness other than omp, on a memory server of the test's own. */
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { withAppNotice, withAttached } from "@omp-app/contracts";
 import type { ChatMessage } from "@omp-app/contracts/chat";
 import { removeTree } from "../modules/A1/fs/remove-tree";
+import { lockFile } from "../process/file-lock";
 import { type MemoryStandIn, memoryServer } from "../test-fixtures/memory-server";
 import { ChatFile } from "./chat-file";
 import { openMemory } from "./memory";
@@ -42,8 +43,21 @@ const set = (more: readonly string[] = [], backend = "hindsight"): Promise<numbe
     ].join("\n"),
   );
 
+/** Waits for it as long as the test may take. */
+const until = async (holds: () => boolean | Promise<boolean>): Promise<void> => {
+  while (!(await holds())) await Bun.sleep(5);
+};
+
+const waiting = (): string => join(home, "chats/memory-waiting");
+
+/** What waits for the server, by the names of its files. */
+const kept = async (): Promise<string[]> => {
+  const files = await readdir(waiting(), { recursive: true }).catch(() => []);
+  return files.filter((name) => name.endsWith(".json"));
+};
+
 /** A chat with its memory, in a folder of the home. */
-function chat(folder = "work", env = {}) {
+function chat(folder = "work", env = {}, againMs = 60_000) {
   const file = ChatFile.begin(join(home, "chats"), join(home, folder), (error) => {
     throw error;
   });
@@ -57,6 +71,8 @@ function chat(folder = "work", env = {}) {
       hidden: secrets.hidden,
       warn: (words) => warned.push(words),
       log: (words) => logged.push(words),
+      waiting: waiting(),
+      againMs,
     },
   );
   const say = (role: "user" | "assistant", text: string): ChatMessage => {
@@ -96,8 +112,16 @@ test("the agent searches it and stores in it, in omp's words", async () => {
       items: [{ content: "Sold the boat", context: "a chat" }, { content: "Bought a bike" }],
     }),
   ).toBe("2 memories queued.");
+  await until(() => server.stored().length === 2);
   expect(await tool("retain", { items: [{ content: "Rides it" }] })).toBe("1 memory queued.");
+  await until(() => server.stored().length === 3);
+  expect(await tool("reflect", { query: "What does he like?", context: "a gift" })).toBe(
+    "It is so.",
+  );
   server.says([]);
+  expect(await tool("reflect", { query: "And cars?" })).toBe(
+    "No relevant information found to reflect on.",
+  );
   expect(await tool("recall", { query: "cars" })).toBe("No relevant memories found.");
   // The bank is made sure of once.
   expect(server.asked.map(({ method, path }) => `${method} ${path}`)).toEqual([
@@ -105,6 +129,8 @@ test("the agent searches it and stores in it, in omp's words", async () => {
     "PUT /v1/default/banks/omp",
     "POST /v1/default/banks/omp/memories",
     "POST /v1/default/banks/omp/memories",
+    "POST /v1/default/banks/omp/reflect",
+    "POST /v1/default/banks/omp/reflect",
     "POST /v1/default/banks/omp/memories/recall",
   ]);
   expect(new Set(server.asked.map(({ token }) => token))).toEqual(new Set(["Bearer letmein"]));
@@ -120,6 +146,7 @@ test("the agent searches it and stores in it, in omp's words", async () => {
     { content: "Rides it" },
   ]);
   await expect(tool("recall", {})).rejects.toThrow("needs a query");
+  await expect(tool("reflect", { query: " " })).rejects.toThrow("needs a query");
   await expect(tool("retain", { items: [] })).rejects.toThrow("needs items");
 });
 
@@ -165,14 +192,103 @@ test("a server that is away or slow stops nothing, and the agent is told in a se
     'The memory server refused that (503): {"detail":"not today"}',
   );
   await server.stop();
-  await expect(slow.tool("retain", { items: [{ content: "tea" }] })).rejects.toThrow(
+  await expect(slow.tool("reflect", { query: "tea" })).rejects.toThrow(
     /^The memory server is not there\.$/,
   );
-  slow.memory?.answered([slow.say("user", "one"), slow.say("user", "two"), slow.say("user", "3")]);
-  await slow.memory?.end();
-  expect(slow.logged).toEqual([
-    "memory: a few turns were not stored: The memory server is not there.",
+});
+
+test("what is to be stored while the server is away is stored once it is there, each thing once", async () => {
+  await set(["retainMode: last-turn", "retainEveryNTurns: 1", "retainOverlapTurns: 0"]);
+  await server.stop();
+  const { memory, logged, say, tool } = chat("work", {}, 20);
+  expect(await tool("retain", { items: [{ content: "tea" }] })).toBe("1 memory queued.");
+  memory?.answered([say("user", "one")]);
+  await memory?.end();
+  // Of the person alone, as the chats are.
+  for (const name of await kept())
+    expect((await stat(join(waiting(), name))).mode & 0o777).toBe(0o600);
+  expect(await kept()).toHaveLength(2);
+  // Tried a few times more.
+  await Bun.sleep(100);
+  server.back();
+  await until(async () => (await kept()).length === 0);
+  await Bun.sleep(100);
+  expect(server.stored().map(({ content }) => content)).toEqual([
+    "tea",
+    expect.stringContaining("one"),
   ]);
+  // Said once, however often it was tried.
+  expect(logged).toEqual(["memory: kept until it can be stored: The memory server is not there."]);
+});
+
+test("what a program had to leave the next one stores, whichever chat it runs, and no value of a secret with it", async () => {
+  await set(["retainEveryNTurns: 1"]);
+  await server.stop();
+  const left = chat();
+  left.memory?.answered([left.say("user", "one is hunter22")]);
+  await left.memory?.end();
+  // The same document as it grew: the later one stands for both.
+  left.memory?.answered([left.say("user", "two")]);
+  await left.memory?.end();
+  server.back();
+  // Another bank's is not for this one.
+  await chat("work", { HINDSIGHT_BANK_ID: "other" }).memory?.end();
+  expect(server.stored()).toEqual([]);
+  const next = chat("work/Garden");
+  next.secrets.take({
+    hiding: true,
+    secrets: [{ name: "Key", value: "hunter22", placeholder: "$$KEY_ABCDEFGHJKMN$$" }],
+  });
+  await until(async () => (await kept()).length === 0);
+  expect(server.stored()).toMatchObject([
+    { document_id: left.file.id, tags: ["project:work"], metadata: { session_id: left.file.id } },
+  ]);
+  const [{ content = "" } = {}] = server.stored();
+  expect(content).toContain("two");
+  expect(content).toContain("one is $$KEY_ABCDEFGHJKMN$$");
+  await chat().memory?.end();
+  expect(server.stored()).toHaveLength(1);
+});
+
+test("two programs store what waits once, and one that has to wait for the other comes to it", async () => {
+  await set();
+  await server.stop();
+  const left = chat();
+  for (const content of ["a", "b", "c"]) await left.tool("retain", { items: [{ content }] });
+  await left.memory?.end();
+  server.back();
+  // The lock is another connection's in this process as in another.
+  const both = [chat("work", {}, 20), chat("work", {}, 20)];
+  await both[1]?.tool("retain", { items: [{ content: "d" }] });
+  await until(async () => (await kept()).length === 0);
+  await Bun.sleep(100);
+  expect(server.stored().map(({ content }) => content)).toEqual(["a", "b", "c", "d"]);
+  // One that is still at it when this one has something.
+  const [bank = ""] = await readdir(waiting());
+  const other = lockFile(join(waiting(), bank, "lock"));
+  await both[0]?.tool("retain", { items: [{ content: "e" }] });
+  await Bun.sleep(50);
+  expect(server.stored()).toHaveLength(4);
+  other?.close();
+  await until(() => server.stored().length === 5);
+});
+
+test("what the server will not have is not sent again, and what comes after it is", async () => {
+  await set();
+  const { logged, tool } = chat("work", {}, 20);
+  server.says(422);
+  await tool("retain", { items: [{ content: "bad" }] });
+  await until(() => logged.length === 1);
+  expect(logged[0]).toStartWith("memory: not stored: The memory server refused that (422)");
+  // No key, or a server that starts: it may have it later.
+  server.says(401);
+  await tool("retain", { items: [{ content: "good" }] });
+  await until(() => logged.length === 2);
+  expect(await kept()).toHaveLength(1);
+  server.says([]);
+  await until(async () => (await kept()).length === 0);
+  expect(server.stored().filter(({ content }) => content === "bad")).toHaveLength(1);
+  expect(server.stored().at(-1)?.content).toBe("good");
 });
 
 test("a stop ends the search", async () => {
@@ -239,8 +355,9 @@ test("where the person keeps each chat whole it is one document, until a summary
   memory?.answered([say("user", "three")]);
   await memory?.end();
   const ids = server.stored().map((each) => each.document_id);
-  expect(ids).toEqual([file.id, file.id, expect.stringMatching(/-\d+$/)]);
-  expect(server.stored()[1]?.content).toContain("one");
+  // The first two were still to be sent together: the later one has it all.
+  expect(ids).toEqual([file.id, expect.stringMatching(/-\d+$/)]);
+  expect(server.stored()[0]?.content).toMatch(/one[\s\S]*two/);
 });
 
 /** omp's own search, and its own form of a chat's turns, for each folder; to compare with. */
@@ -258,6 +375,7 @@ for (const cwd of folders) {
   const client = createHindsightClient(config);
   const { recallBudget: budget, recallMaxTokens: maxTokens, recallTypes: types } = config;
   await client.recall(bankId, "tea", { budget, maxTokens, types: types.length ? types : undefined, tags: recallTags, tagsMatch });
+  await client.reflect(bankId, "tea?", { context: "a gift", budget, tags: recallTags, tagsMatch });
   const { transcript } = prepareRetentionTranscript(messages, true, { includeTimestamps: true });
   await client.retain(bankId, transcript, { documentId: "d", context: config.retainContext, metadata: { session_id: "s" }, tags, timestamp: new Date(0), async: true, updateMode: "replace" });
 }
@@ -322,6 +440,7 @@ test("the server is asked as omp asks it, in every kind of folder", async () => 
   for (const folder of folders) {
     const { memory, say, tool } = chat(folder);
     await tool("recall", { query: "tea" });
+    await tool("reflect", { query: "tea?", context: "a gift" });
     for (const { role, content } of messages) say(role as "user", content);
     memory?.answered([say("user", "...")]);
     await memory?.end();
@@ -342,5 +461,5 @@ test("the server is asked as omp asks it, in every kind of folder", async () => 
   });
   const ours = server.asked.filter(({ method }) => method !== "PUT");
   expect(ours.map(form)).toEqual(omps.map(form));
-  expect(omps).toHaveLength(2 * folders.length);
+  expect(omps).toHaveLength(3 * folders.length);
 }, 30_000);
