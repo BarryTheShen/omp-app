@@ -66,6 +66,14 @@ export class ReadingPlace {
     this.#place = this.#list.following() ? null : this.#list.top();
   }
 
+  /**
+   * In the row `key`, above what is read of it, something grew by `by`: the list goes along with it, so the row's top moves
+   * and the text being read does not. Every figure a reader passed on the way up was told as a move of its own growth.
+   */
+  grew(key: string, by: number): void {
+    if (this.#place?.key === key) this.#place = { key, y: this.#place.y - by };
+  }
+
   /** Rows landed, grew, shrank or went. */
   changed(): void {
     if (this.#moving || this.#timer !== undefined) return;

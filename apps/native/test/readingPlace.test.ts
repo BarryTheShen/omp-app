@@ -139,6 +139,26 @@ describe("text that moves by itself in the chat", () => {
     expect(state.offset).toBe(1_900);
   });
 
+  test("a figure that grows above what is read, in the same message, is no move: the list goes along", () => {
+    const { state, place, told } = setup();
+    place.rests();
+    const figure = (by: number, corrected: number) => {
+      state.rows = state.rows.map((row) =>
+        row.key === "read" ? { ...row, height: row.height + by } : row,
+      );
+      state.offset += corrected;
+      place.grew("read", by);
+      place.changed();
+      jest.advanceTimersByTime(2_000);
+    };
+    figure(242, 242);
+    figure(-60, -60);
+    expect(told).toEqual([]);
+    // One the list did not go along with is.
+    figure(180, 0);
+    expect(told).toEqual([["the text being read", 180]]);
+  });
+
   test("a row that is gone (its steps joined into one) says nothing", () => {
     const { state, place, told } = setup();
     place.rests();

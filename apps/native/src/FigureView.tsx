@@ -15,6 +15,9 @@ import { webLookOf } from "./styleLook";
 /** The key of the list's row a figure is drawn in. */
 export const RowKeyContext = createContext("");
 
+/** The chat is told that something above what is read grew in one of its rows, and that the list goes along (`useHoldBelow`). */
+export const GrewContext = createContext<(row: string, by: number) => void>(() => undefined);
+
 /** The chat's name and buttons float over this much of the list, under the status bar. */
 const TOP_BAR = 58;
 
@@ -25,11 +28,13 @@ const TOP_BAR = 58;
 export function useHoldBelow(place: RefObject<ViewInstance | null>): (grows: number) => void {
   const list = useFlashListContext();
   const row = useContext(RowKeyContext);
+  const grew = useContext(GrewContext);
   const insets = useSafeAreaInsets();
   return (grows) => {
     const top = place.current?.getBoundingClientRect().top;
-    if (grows !== 0 && top !== undefined && top < insets.top + TOP_BAR)
-      list?.getRef()?.holdBelow(row, grows);
+    if (grows === 0 || top === undefined || top >= insets.top + TOP_BAR) return;
+    list?.getRef()?.holdBelow(row, grows);
+    grew(row, grows);
   };
 }
 
