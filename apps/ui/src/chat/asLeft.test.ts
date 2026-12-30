@@ -685,6 +685,30 @@ describe("a line that comes back", () => {
     return store.getSnapshot();
   };
 
+  test("a reply whose end was missed stays as the next one begins, until the file is read", () => {
+    const store = cut(started(reply("", T + 1)), delta("One."));
+    store.apply(started(reply("Two", T + 2)));
+    now(store);
+    expect(shown(store)).toEqual(["first", "One.", "Two"]);
+    const file = [
+      entry("e1", user("first", T)),
+      entry("e2", reply("One. And more.", T + 1)),
+      entry("e3", user("second", T + 1)),
+    ];
+    store.setWindow(file, false, true);
+    expect(shown(store)).toEqual(["first", "One. And more.", "second", "Two"]);
+  });
+
+  test("a reply told again from its start does not lose words", () => {
+    const store = cut(started(reply("", T + 1)), delta("One two three."));
+    store.apply(started(reply("One", T + 1)));
+    now(store);
+    expect(shown(store)).toEqual(["first", "One two three."]);
+    store.apply(delta(" two three. Four."));
+    now(store);
+    expect(shown(store)).toEqual(["first", "One two three. Four."]);
+  });
+
   test("a message that waited stands once, whichever says first that it was taken", () => {
     const file = [
       entry("e1", user("first", T)),
