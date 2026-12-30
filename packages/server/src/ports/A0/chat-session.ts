@@ -54,6 +54,7 @@ import {
   type SetUsageRuleScopeArgs,
   type StreamKey,
   type SubscribeArgs,
+  splitAppNotice,
   type TaskTarget,
   ThreadId,
   type UiState,
@@ -139,6 +140,8 @@ interface Given {
   took: boolean;
   /** Nobody else sends it again: one that waited, given to a new process (`#giveLeft`). */
   readonly owed: boolean;
+  /** omp began its turn: it stands in the chat. */
+  begun?: true;
 }
 
 interface ChatEntry {
@@ -423,6 +426,9 @@ const QUEUE_METHODS: ReadonlySet<string> = new Set([
   "abort",
   "promote_queued_message",
 ]);
+
+/** The app's own word to a chat, which goes back into nobody's message box. */
+const isAppsWord = ({ text }: PromptParams): boolean => splitAppNotice(text) !== null;
 
 /** The methods that end the chat's turn, and drop what was said before them and has not begun. */
 const STOP_METHODS: ReadonlySet<string> = new Set(["abort", "abort_and_restore_queue"]);
@@ -1942,6 +1948,8 @@ export class ChatSessionPortRuntime {
       await this.#refuseWhenHeldElsewhere(args.threadId, call.signal);
     }
     const entry = this.#entry(args.threadId);
+    // An omp started anew for a Stop, or while one waits, is not told to go on with the reply it was cut off in.
+    if (STOP_METHODS.has(args.method)) entry.cutOff = undefined;
     await this.#ensureRunning(entry, pauseFirst(args.method));
     // A call the browser gave up while its chat started again reaches no host: the browser was told it was cancelled,
     // as omp's RPC port refused a cancelled command before writing it.
@@ -2013,7 +2021,12 @@ export class ChatSessionPortRuntime {
       entry.promptPending = true;
       this.#context.processRegistry.setBusy(threadId, true);
     }
-    if (STOP_METHODS.has(method)) {
+    const stops = STOP_METHODS.has(method);
+    // Those the server itself gave the chat's new omp: no page hears that a Stop ended one before its turn.
+    const owed = stops
+      ? entry.preparing.filter(({ owed, message }) => owed && !isAppsWord(message))
+      : [];
+    if (stops) {
       entry.stopping = entry.working;
       entry.cutOff = undefined;
       this.#keepWaiting(entry);
@@ -2051,6 +2064,14 @@ export class ChatSessionPortRuntime {
     if (markedFromPrompt && (result as { readonly resultFollows?: unknown }).resultFollows !== true)
       unmark();
     this.#tookBack(entry, method, params.value, result);
+    const unbegun = owed
+      .filter(({ took, begun }) => took && begun !== true)
+      .map(({ message }) => message);
+    if (method === "abort_and_restore_queue" && unbegun.length > 0) {
+      const { steering, followUp } = result as RestoredQueue;
+      const back = unbegun.map(({ text, images }) => ({ text, ...(images && { images }) }));
+      result = { steering: [...back, ...steering], followUp } satisfies RestoredQueue;
+    }
     if (MESSAGE_METHODS.has(method)) {
       const { text } = params.value as ChatHostMethodMap["prompt"]["params"];
       this.#context.said?.sent(entry.bootstrap.threadId, text, call.connectionId);
@@ -2896,6 +2917,7 @@ export class ChatSessionPortRuntime {
       else if (event.type === "agent_start") {
         entry.working = true;
         entry.stopping = false;
+        for (const given of entry.preparing) if (given.took) given.begun = true;
         this.#isGiven(entry, ({ took }) => !took);
         this.#keepWaiting(entry);
         // For a turn omp began by itself, as after a job's end: there was no message for them to stand before.

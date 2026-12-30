@@ -784,6 +784,8 @@ export class ChatStore {
   /** Stop was pressed and the reply, or the summary under way, has not ended yet. */
   #stopping = false;
   #queueStays = false;
+  /** What came back into the box by itself while a Stop is on its way, whose answer may hold it too. */
+  #handedBack: string[] = [];
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
   /** How often the server told something of the chat. */
   #heard = 0;
@@ -1536,15 +1538,33 @@ export class ChatStore {
     this.#publish();
   }
 
-  /** A Stop gave these words back: they wait here no more, though the queue may never have had them on this page. */
-  givenBack(texts: readonly string[]): void {
-    const back = [...texts];
+  /**
+   * A Stop gave these messages back: they wait here no more, though the queue may never have had them on this page. Those
+   * whose words are not back yet: omp may have said by itself that the one shown since Send gets no turn.
+   */
+  givenBack<Message extends { readonly text: string }>(
+    messages: readonly Message[],
+  ): readonly Message[] {
+    const back = messages.map(({ text }) => text);
+    // One on its way as well, whose own answer comes after this one: it stood in the chat as begun, and in the box.
+    this.#going = this.#going.filter(({ text }) => !back.includes(text));
+    const { text: pending } = this.#pending?.sent ?? {};
+    if (pending !== undefined && back.includes(pending)) {
+      this.#dropPending();
+      this.#stopWaiting();
+    }
     this.#held = this.#held.filter((text) => {
       const at = back.indexOf(text);
       if (at !== -1) back.splice(at, 1);
       return at === -1;
     });
     this.#publish();
+    const had = this.#handedBack;
+    return messages.filter(({ text }) => {
+      const at = had.indexOf(text);
+      if (at !== -1) had.splice(at, 1);
+      return at === -1;
+    });
   }
 
   /** A message was sent while the chat is paused: it waits, and the paused row says so unless the queue shows it. */
@@ -1723,6 +1743,7 @@ export class ChatStore {
     // A Stop was for this one, though another's turn runs by now.
     this.#stopping = false;
     this.#stopWaiting();
+    if (status === "aborted" && this.#queueStays) this.#handedBack.push(pending.sent.text);
     if ((status === "aborted" || status === "error") && !this.handBack(pending.sent))
       this.onNoBox?.(pending.sent);
     if (status === "error" && error !== undefined)
@@ -1889,6 +1910,7 @@ export class ChatStore {
   letQueueStay(stays: boolean): void {
     if (this.#queueStays === stays) return;
     this.#queueStays = stays;
+    if (stays) this.#handedBack = [];
     if (stays) return;
     this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
     this.#publish();

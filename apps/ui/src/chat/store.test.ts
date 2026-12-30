@@ -1514,6 +1514,32 @@ describe("ChatStore", () => {
       expect(says()).toEqual([0, 0, false, "go on"]);
     });
 
+    test("comes back once when the answer to the Stop holds it too, whichever is told first", () => {
+      const answer = [{ text: "go on" }, { text: "and the tests" }];
+      const first = opened();
+      first.store.sendStarted("go on", [], { taken: true });
+      first.store.letQueueStay(true);
+      first.store.apply(stopped);
+      expect(first.store.givenBack(answer)).toEqual([{ text: "and the tests" }]);
+      expect(first.says()).toEqual([0, 0, false, "go on"]);
+
+      const last = opened();
+      last.store.sendStarted("go on", [], { taken: true });
+      last.store.letQueueStay(true);
+      expect(last.store.givenBack(answer)).toEqual(answer);
+      last.store.apply(stopped);
+      expect(last.says()).toEqual([0, 0, false]);
+    });
+
+    test("that the Stop gives back before its own answer came is not shown as begun after it", () => {
+      const { store, says } = opened();
+      store.addGoing({ sendId: "s1", text: "go on", images: [], queue: "steering" });
+      expect(store.givenBack([{ text: "go on" }])).toEqual([{ text: "go on" }]);
+      store.goingAnswered("s1");
+      store.goingBegins("s1");
+      expect(says()).toEqual([0, 0, false]);
+    });
+
     test("leaves every other page at rest too, which knows of nothing but that omp worked", () => {
       const { store, says } = opened();
       store.setState(
