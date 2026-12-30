@@ -1747,6 +1747,7 @@ export class NativeChat {
    */
   async #followAgents(threadId: ThreadId): Promise<void> {
     await this.#chat().setSubagentSubscription({ threadId, level: "progress" });
+    const asked = this.store.activityMark;
     const [{ subagents }, ended] = await Promise.all([
       this.#request("get_subagents", {}),
       this.#endedAgents(),
@@ -1754,7 +1755,7 @@ export class NativeChat {
     if (this.#disposed) return;
     const live = new Set(subagents.map((agent) => agent.id));
     const before = ended.agents.filter((agent) => !live.has(agent.id));
-    this.store.setAgents([...before, ...subagents], ended.unread);
+    this.store.setAgents([...before, ...subagents], ended.unread, asked);
   }
 
   /** The newest ones that ended and how many more there are, until all are wanted (`readAllAgents`). */

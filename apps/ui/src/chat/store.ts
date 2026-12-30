@@ -150,6 +150,7 @@ export interface ActivityMark {
   readonly thinking: number;
   readonly todos: number;
   readonly pause: number;
+  readonly agents: number;
 }
 
 /** A `!` or `$` run while omp runs it; once it ends, the transcript holds it with omp's result. */
@@ -810,6 +811,7 @@ export class ChatStore {
     thinking: 0,
     todos: 0,
     pause: 0,
+    agents: 0,
   };
   #phase: ConnectionPhase = "connecting";
   #landed: number | null = null;
@@ -857,6 +859,8 @@ export class ChatStore {
   /** Never reused, so a toast's timer can only end that toast. */
   #toastSeq = 0;
   #agents: ReadonlyMap<string, KnownAgent> = new Map();
+  /** When each was heard of last (`ActivityMark.agents`). */
+  readonly #agentHeard = new Map<string, number>();
   #agentList: readonly KnownAgent[] = [];
   #agentsUnread: number | null = null;
   #agentsKnown = false;
@@ -1476,8 +1480,9 @@ export class ChatStore {
     return this.#mark;
   }
 
-  #moved(what: keyof ActivityMark): void {
+  #moved(what: keyof ActivityMark): number {
     this.#mark = { ...this.#mark, [what]: this.#mark[what] + 1 };
+    return this.#mark[what];
   }
 
   /**
@@ -2121,10 +2126,18 @@ export class ChatStore {
 
   /**
    * omp's roster as `get_subagents` read it, with the ended ones that were read and how many were not (`unread`); the
-   * lifecycle and progress events keep it current from then on.
+   * lifecycle and progress events keep it current from then on. What was heard of one since they were asked for (`asked`,
+   * the `activityMark` then) is newer.
    */
-  setAgents(agents: readonly KnownAgent[], unread = 0): void {
-    this.#agents = new Map(byStart(agents).map((agent) => [agent.id, agent]));
+  setAgents(agents: readonly KnownAgent[], unread = 0, asked?: ActivityMark): void {
+    const newer =
+      asked === undefined
+        ? []
+        : [...this.#agents].filter(([id]) => (this.#agentHeard.get(id) ?? 0) > asked.agents);
+    this.#agents = new Map([
+      ...byStart(agents).map((agent) => [agent.id, agent] as const),
+      ...newer,
+    ]);
     this.#agentsUnread = unread;
     this.#agentsKnown = true;
     this.#listAgents();
@@ -2685,6 +2698,7 @@ export class ChatStore {
           status: LIFECYCLE_STATUS[payload.status],
           lastUpdate: Date.now(),
         });
+        if (!replayed) this.#agentHeard.set(payload.id, this.#moved("agents"));
         return true;
       }
       case "subagent_progress": {
@@ -2708,6 +2722,7 @@ export class ChatStore {
           progress,
           lastUpdate: Date.now(),
         });
+        if (!replayed) this.#agentHeard.set(progress.id, this.#moved("agents"));
         return true;
       }
       case "pause_changed":

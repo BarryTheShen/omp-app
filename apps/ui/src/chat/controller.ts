@@ -1352,6 +1352,7 @@ export class ChatController {
       .port(ChatSessionPort)
       .setSubagentSubscription({ threadId, level: "progress" });
     read.link = this.#link;
+    const asked = this.store.activityMark;
     const [{ subagents }, ended] = await Promise.all([
       this.#request("get_subagents", {}),
       this.#endedAgents(),
@@ -1359,7 +1360,7 @@ export class ChatController {
     if (this.#disposed) return;
     const live = new Set(subagents.map((agent) => agent.id));
     const before = ended.agents.filter((agent) => !live.has(agent.id));
-    this.store.setAgents([...before, ...subagents], ended.unread);
+    this.store.setAgents([...before, ...subagents], ended.unread, asked);
   }
 
   #endedAgents() {

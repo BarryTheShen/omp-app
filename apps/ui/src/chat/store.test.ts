@@ -2464,6 +2464,18 @@ describe("what is told while an older answer is on its way", () => {
     expect(store.getSnapshot().queue.steering).toEqual(["one", "two"]);
   });
 
+  test("a subagent that began since the list was asked for stays when the list comes", () => {
+    const store = new ChatStore();
+    store.setPhase("live");
+    const asked = store.activityMark;
+    const payload = { id: "Helper1", index: 0, agent: "task", agentSource: "bundled" };
+    store.apply(event({ type: "subagent_lifecycle", payload: { ...payload, status: "started" } }));
+    store.setAgents([], 0, asked);
+    expect(store.getSnapshot().agents.map(({ id }) => id)).toEqual(["Helper1"]);
+    store.setAgents([], 0, store.activityMark);
+    expect(store.getSnapshot().agents).toEqual([]);
+  });
+
 });
 
 describe("since when a chat found at work is", () => {
