@@ -2,6 +2,9 @@
 <html lang="en" data-theme="tern-dark" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <!-- What the browser paints before it has the page's styles: without it a dark page flashed white as it was loaded
+         again. The script below says "light" for a light theme; from the styles on, theirs counts. -->
+    <meta name="color-scheme" content="dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- cover: the page reaches the screen's edges; the app pads itself by the safe areas (styles/index.css). -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -45,6 +48,7 @@
         }
         document.documentElement.dataset.theme = theme;
         document.documentElement.classList.toggle("dark", dark);
+        if (!dark) document.querySelector("meta[name=color-scheme]").content = "light";
         // The kept style (src/theme/style.ts); none is Tern's own look. The lite view keeps its framing app's look.
         const style = lite ? null : read("omp-app.ui.style");
         if (style !== null && style !== "tern") document.documentElement.dataset.style = style;
