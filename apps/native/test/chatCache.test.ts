@@ -110,7 +110,15 @@ describe("chats kept on the phone", () => {
   });
 
   describe("what a chat showed beyond its file", () => {
-    const left = { after: "e1", rows: [], pending: null, queue: [], stream: null, working: true };
+    const left = {
+      after: "e1",
+      rows: [],
+      pending: null,
+      queue: [],
+      stream: null,
+      working: true,
+      planMode: null,
+    };
     const names = () => [...files.keys()].filter((name) => !name.endsWith("index.json"));
 
     test("is kept beside its copy, which stays as builds from before read it", () => {
