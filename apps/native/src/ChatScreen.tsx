@@ -202,6 +202,15 @@ const PLACE_HIDDEN_MS = 600;
 
 const whole = (snapshot: ChatSnapshot): ChatSnapshot => snapshot;
 
+/** Whether a list that stands there is as good as at its end. */
+const isNearEnd = (place: {
+  readonly offset: number;
+  readonly content: number;
+  readonly view: number;
+}): boolean =>
+  place.content - (place.offset + place.view) <
+  Math.max(place.view * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
+
 /** The day a chat began, as the web's transcript says it above its first entry. */
 const START_DATE = new Intl.DateTimeFormat("en", {
   month: "short",
@@ -695,9 +704,11 @@ export const ChatScreen = memo(function ChatScreen({
     wayToTop.stops();
     // (A tap on the clock moves the list without a finger on it.)
     held.letGo();
-    following.current =
-      contentSize.height - (contentOffset.y + layoutMeasurement.height) <
-      Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
+    following.current = isNearEnd({
+      offset: contentOffset.y,
+      content: contentSize.height,
+      view: layoutMeasurement.height,
+    });
     end.rests(contentSize.height - (contentOffset.y + layoutMeasurement.height));
     scrollFrames.rested();
     reading.rests();
@@ -712,7 +723,8 @@ export const ChatScreen = memo(function ChatScreen({
     // Not where it was left yet: that place stays the one kept.
     if (threadId === null || wantedPlace.current !== null || held.held) return;
     const shown = list.current;
-    if (following.current) {
+    // (One still on its way from a finger is left where it is by now, not where that finger found it.)
+    if (hand.moves ? isNearEnd(metrics.current) : following.current) {
       keepReadingPlace(threadId, null);
       return;
     }
@@ -725,8 +737,8 @@ export const ChatScreen = memo(function ChatScreen({
     const offset = shown.getAbsoluteLastScrollOffset();
     keepReadingPlace(threadId, placeIn(row, offset - (shown.getFirstItemOffset() + layout.y)));
   };
-  // As the app leaves the front (iOS may end it there) and as the chat is left: a reader who went to the end by a send or
-  // "jump to latest" has no place to come back to.
+  // As the app leaves the front (iOS may end it there) and as the chat is left, while its list is there still: a reader who
+  // went to the end by a send or "jump to latest" has no place to come back to.
   const keepPlaceNow = useRef(keepPlace);
   keepPlaceNow.current = keepPlace;
   useEffect(() => {
@@ -735,12 +747,9 @@ export const ChatScreen = memo(function ChatScreen({
       keepPlaceNow.current();
       chat.keepAsLeft();
     });
-    return () => {
-      watch.remove();
-      if (following.current && wantedPlace.current === null && chat.threadId !== null)
-        keepReadingPlace(chat.threadId, null);
-    };
+    return () => watch.remove();
   }, [chat]);
+  useLayoutEffect(() => () => keepPlaceNow.current(), []);
   const swing = useSwingWatch(client, "chat");
   /**
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own

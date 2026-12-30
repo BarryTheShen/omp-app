@@ -48,3 +48,18 @@ test("a message sent on the way to the top after a tap on the clock shows", asyn
   await page.pictures(150);
   expect(below()).toBe(0);
 });
+
+test("a chat left while it glides opens again where it was", async () => {
+  chatOf("left", rows(60));
+  chatOf("other", rows(5));
+  page = await open("left");
+  await flicks(page, -60);
+  await page.pictures(25);
+  expect(phone.momentum).not.toBe(0);
+  const read = seen()[0];
+  await page.show("other");
+  await page.pictures(30);
+  await page.show("left");
+  await page.pictures(60);
+  expect(seen()[0]?.key).toBe(read?.key ?? "");
+});
