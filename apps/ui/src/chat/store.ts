@@ -206,6 +206,8 @@ export interface ChatSnapshot {
   /** The reply being written; null between replies. */
   readonly stream: AssistantMessage | null;
   readonly streamDone: boolean;
+  /** The reply just failed, and nothing says yet whether it is tried again. */
+  readonly failing: boolean;
   readonly activeTools: ReadonlyMap<string, ActiveTool>;
   /**
    * What a command left running in the background reported last, by the call that started it (omp's job frame,
@@ -333,6 +335,7 @@ const EMPTY: ChatSnapshot = {
   entries: [],
   stream: null,
   streamDone: false,
+  failing: false,
   activeTools: new Map(),
   jobs: new Map(),
   working: false,
@@ -658,6 +661,7 @@ export class ChatStore {
   #streamDone = false;
   /** Another run began while it was still being written: its end is told by nobody. */
   #streamCut = false;
+  #failing = false;
   #activeTools: ReadonlyMap<string, ActiveTool> = new Map();
   #jobs: ReadonlyMap<string, unknown> = new Map();
   #working = false;
@@ -1492,6 +1496,7 @@ export class ChatStore {
 
   #stopWorking(): void {
     this.#working = false;
+    this.#failing = false;
     this.#stopping = false;
     this.#activeTools = new Map();
     this.#retry = null;
@@ -1501,6 +1506,7 @@ export class ChatStore {
   #setCompacting(compacting: boolean): void {
     if (compacting && !this.#compacting && !this.#working) this.#workingSince = Date.now();
     this.#compacting = compacting;
+    if (compacting) this.#failing = false;
   }
 
   setModel(model: ChatModel): void {
@@ -1781,6 +1787,7 @@ export class ChatStore {
           this.#stream = event.message as unknown as AssistantMessage;
           this.#streamDone = false;
           this.#streamCut = false;
+          this.#failing = false;
         }
         return false;
       case "message_update":
@@ -1812,6 +1819,7 @@ export class ChatStore {
         if (message.role === "assistant") {
           this.#stream = null;
           this.#streamDone = false;
+          this.#failing = "stopReason" in message && message.stopReason === "error";
         }
         return false;
       }
@@ -1879,6 +1887,7 @@ export class ChatStore {
       case "agent_start":
         if (!replayed) this.#pendingTaken = true;
         this.#streamCut = this.#stream !== null;
+        this.#failing = false;
         this.#moved("turn");
         this.#working = true;
         this.#continuing = false;
@@ -1926,6 +1935,7 @@ export class ChatStore {
         return false;
       case "auto_retry_start":
         this.#retry = { attempt: event.attempt, maxAttempts: event.maxAttempts };
+        this.#failing = false;
         return false;
       case "auto_retry_end":
         this.#retry = null;
@@ -2247,6 +2257,7 @@ export class ChatStore {
       entries: this.#entries,
       stream: this.#shownStream(),
       streamDone: this.#streamDone,
+      failing: this.#failing,
       activeTools: this.#activeTools,
       jobs: this.#jobs,
       working: this.#working,

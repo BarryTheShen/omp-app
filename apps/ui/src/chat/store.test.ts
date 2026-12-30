@@ -46,6 +46,34 @@ describe("ChatStore", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  test("under a reply that failed nothing says omp thinks, until it is tried again", () => {
+    const store = new ChatStore();
+    const thinks = () => {
+      vi.runAllTimers();
+      return buildRows(store.getSnapshot()).some(({ kind }) => kind === "working");
+    };
+    const fails = (at: number) => ({
+      ...assistant([], at),
+      stopReason: "error",
+      errorMessage: "503",
+    });
+    const said = fileEntry("u1", { role: "user", content: "go", timestamp: T });
+    store.setWindow([said], false);
+    store.apply(event({ type: "agent_start" }));
+    expect(thinks()).toBe(true);
+    store.apply(event({ type: "message_end", messageId: "a1", message: fails(T + 1) }));
+    expect(thinks()).toBe(false);
+    store.apply(event({ type: "auto_retry_start", attempt: 1, maxAttempts: 1, delayMs: 2 }));
+    expect(thinks()).toBe(true);
+    store.apply(event({ type: "message_end", messageId: "a2", message: fails(T + 2) }));
+    expect(thinks()).toBe(false);
+    store.apply(event({ type: "agent_end", messages: [] }));
+    // Retry.
+    store.apply(event({ type: "agent_start" }));
+    expect(thinks()).toBe(true);
+    store.dispose();
+  });
+
   test("a reply cut off as the app started anew stands above what the chat is told then", () => {
     const store = new ChatStore();
     const half = assistant([{ type: "text", text: "Half of" }], T + 5);

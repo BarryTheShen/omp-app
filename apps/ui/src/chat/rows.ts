@@ -313,7 +313,7 @@ export type RowSource = Pick<
   ChatSnapshot,
   "entries" | "stream" | "streamDone" | "activeTools" | "working" | "shell" | "notices" | "hasOlder"
 > &
-  Partial<Pick<ChatSnapshot, "activity" | "phase">>;
+  Partial<Pick<ChatSnapshot, "activity" | "phase" | "failing">>;
 export type FailureRow = Extract<TranscriptRow, { kind: "failure" }>;
 
 /**
@@ -536,11 +536,14 @@ const hasWords = (message: AssistantMessage): boolean =>
 
 /**
  * Whether the chat's last word is a reply that ended, or was stopped: omp says a moment later that it rests, and
- * "thinking…" flashed under the reply until then. One that calls tools goes on, one that failed is tried again.
+ * "thinking…" flashed under the reply until then. One that calls tools goes on; one that failed may be tried again, which
+ * is told right after it.
  */
 function replyOver(source: RowSource): boolean {
   const reason = lastStop(source);
-  return reason === "stop" || reason === "length" || reason === "aborted";
+  return (
+    reason === "stop" || reason === "length" || reason === "aborted" || source.failing === true
+  );
 }
 
 /** Why the reply that is the chat's last word ended; undefined when something else is. */
