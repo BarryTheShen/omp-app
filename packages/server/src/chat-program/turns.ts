@@ -148,6 +148,8 @@ interface Beginning {
 type Outcome = Pick<PromptResultEvent, "status" | "error">;
 
 const RETRY = "/retry";
+/** Why a reply ends that its program took with it. */
+const ENDED = "The chat's program ended";
 
 export class Turns {
   readonly #options: TurnsOptions;
@@ -157,6 +159,8 @@ export class Turns {
   /** The harness's own runs that are still to begin. */
   #own: readonly Work[] = [];
   #run: OpenRun | undefined;
+  /** The chat's program ends. */
+  #ends = false;
   /** What the harness does alone. */
   #alone: (Pick<OpenRun, "stop" | "ended"> & { readonly unasked: boolean }) | undefined;
   /** Runs follow one another: the last one may still be telling its results. */
@@ -206,6 +210,7 @@ export class Turns {
 
   /** The chat ends: stops what runs. */
   async close(): Promise<void> {
+    this.#ends = true;
     this.#waiting = [];
     this.#own = [];
     await this.#stop();
@@ -586,7 +591,11 @@ export class Turns {
       if (event.message.role === "assistant") run.reply = event.message;
     } else if (event.type === "message_end") {
       const { message } = event;
-      if (message.role === "assistant") delete run.reply;
+      if (message.role === "assistant") {
+        delete run.reply;
+        // Nobody pressed Stop.
+        if (this.#ends && message.stopReason === "aborted") message.errorMessage = ENDED;
+      }
       run.messages.push(message);
       // Before it is told: whoever then reads the chat's file finds it there.
       this.#file.append({ type: "message", message });
