@@ -424,13 +424,18 @@ function askedIn(params: unknown): {
       ahead.set(id, { after, undo: undo.trim() });
     }
     if (plan === true) {
-      if (type !== "decide" || own.multi === true || planned !== null)
+      if (type !== "decide" || own.multi === true)
         throw new WorkThreadRefused(
-          'plan: one question of an ask is the plan, of type "decide", and takes one option',
+          'plan: the plan is a question of type "decide", and takes one option',
         );
       if (after !== undefined)
         throw new WorkThreadRefused(
           "plan: nothing is built without the user's yes, so it does not go ahead by itself: leave after and undo out",
+        );
+      // Answers go to the chat once all of an ask are there: a yes would stand in the thread, and nobody told of it.
+      if (questions.length > 1)
+        throw new WorkThreadRefused(
+          "plan: it is an ask of its own, so that the answer reaches you at once: ask the other questions in another one",
         );
       planned = id;
       if (own.options === undefined || Array.isArray(own.options))

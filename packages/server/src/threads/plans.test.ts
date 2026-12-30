@@ -272,23 +272,16 @@ describe("a feature one chat asked another for", () => {
     await takes(server, id);
   });
 
-  test("an answer changed before the chat has it counts as it is now", async () => {
-    const { store, plans, agent, asked, person } = await start();
+  test("the plan is asked alone, as an answer waits for the others of its ask before the chat is told", async () => {
+    const { store, agent, asked } = await start();
     const id = await asked();
-    const other = { id: "when", type: "tell", question: "When?" };
-    await agent(APP, "thread_ask", { id, questions: [PLAN, other] });
-    const ask = store.read(id)?.entries.at(-1)?.id;
-    const say = (picked: string) =>
-      person("answer", {
-        id,
-        ask,
-        questionId: "plan",
-        answer: { picked: [picked], skipped: false },
-      });
-    await say("Build it");
-    expect(plans.all()[id]?.stands).toBe("yes");
-    await say("Don't build it");
-    expect(plans.all()[id]?.stands).toBe("no");
+    const other = { id: "when", type: "do", question: "Plug it in?" };
+    for (const questions of [
+      [PLAN, other],
+      [other, PLAN],
+    ])
+      expect(await agent(APP, "thread_ask", { id, questions })).toContain("an ask of its own");
+    expect(store.read(id)?.entries).toHaveLength(1);
   });
 
   test("the chat that asked may close it at any time", async () => {
@@ -414,7 +407,7 @@ describe("the plan's question", () => {
     const ask = (...questions: object[]) => agent(APP, "thread_ask", { id, questions });
     expect(await ask({ ...PLAN, type: "tell" })).toContain('of type "decide"');
     expect(await ask({ ...PLAN, multi: true })).toContain("takes one option");
-    expect(await ask(PLAN, { ...PLAN, id: "b" })).toContain("one question of an ask");
+    expect(await ask(PLAN, { ...PLAN, id: "b" })).toContain("an ask of its own");
     expect(await ask({ ...PLAN, options: [{ label: "Later" }] })).toContain('"Later" does not');
     const after = {
       after: "24h",
