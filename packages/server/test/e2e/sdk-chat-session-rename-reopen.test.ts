@@ -63,7 +63,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
         const threadId = await writtenChat(setup);
         const pid = setup.registry.get(threadId)?.pid;
 
-        expect(await setup.runtime.rename({ threadId, name: "Renamed open" }, call())).toBeNull();
+        expect(await setup.runtime.rename({ threadId, name: "Renamed open" })).toBeNull();
         expect(await nameOf(setup, threadId)).toBe("Renamed open");
         expect(setup.registry.get(threadId)?.pid).toBe(pid);
       },
@@ -77,7 +77,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
         const threadId = await writtenChat(setup);
         await closed(setup, threadId);
 
-        expect(await setup.runtime.rename({ threadId, name: "Renamed closed" }, call())).toBeNull();
+        expect(await setup.runtime.rename({ threadId, name: "Renamed closed" })).toBeNull();
         expect(setup.registry.has(threadId)).toBe(false);
 
         await setup.runtime.open({ threadId }, call());
@@ -98,7 +98,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
         held = true;
 
         await expect(
-          setup.runtime.rename({ threadId, name: "Not while held" }, call()),
+          setup.runtime.rename({ threadId, name: "Not while held" }),
         ).rejects.toMatchObject({ appError: { code: "conflict", retryable: true } });
         expect(setup.registry.has(threadId)).toBe(false);
         await expect(
@@ -131,7 +131,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
 
         // The open refuses the held chat before it starts a host; the rename's refusal says what was not done.
         await expect(
-          setup.runtime.rename({ threadId, name: "Not while held" }, call()),
+          setup.runtime.rename({ threadId, name: "Not while held" }),
         ).rejects.toMatchObject({
           appError: {
             code: "conflict",
@@ -143,7 +143,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
         expect(setup.registry.has(threadId)).toBe(false);
 
         held = false;
-        expect(await setup.runtime.rename({ threadId, name: "Renamed later" }, call())).toBeNull();
+        expect(await setup.runtime.rename({ threadId, name: "Renamed later" })).toBeNull();
         await setup.runtime.open({ threadId }, call());
         expect(await nameOf(setup, threadId)).toBe("Renamed later");
       },

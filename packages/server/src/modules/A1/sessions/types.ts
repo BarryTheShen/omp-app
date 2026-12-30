@@ -276,4 +276,6 @@ export interface SessionViews {
    * serves the chat: `count` less what it holds on the chat now.
    */
   restoreViews?(sessionId: string, connectionId: string, count: number): void;
+  /** Until the names being given to the chat are in: each may hold a view of its own, which is no other page's. */
+  naming?(sessionId: string): Promise<void> | undefined;
 }
