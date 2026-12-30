@@ -11,9 +11,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { TakenBack } from "../perf/sends";
 import { keepDraftsIn } from "./drafts";
 import { fakeKeeper } from "./fakeKeeper";
-import { MessageSender, OpensAgain, type SendingChat, stopReply } from "./sender";
+import { MessageSender, OpensAgain, type SendingChat, stopReply, takeOutOfQueue } from "./sender";
 import { ChatStore } from "./store";
-import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
+import { askedBack, newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
 
 const chatId = "chat-1" as ThreadId;
 const failure = (code: "agent_busy" | "not_found" | "omp_error") =>
@@ -192,6 +192,100 @@ describe("stopping a chat's reply", () => {
       expect(label()).toBe("Working");
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("a page closed before the answer to what it asked back", () => {
+  beforeEach(() => {
+    keepDraftsIn(fakeKeeper(new Map()));
+  });
+
+  const home = threadHome(chatId);
+  /** A page over a server that has an answer for each request, or none yet. */
+  const page = (answers: Record<string, unknown>) => {
+    const asked: { method: string; sendId?: string }[] = [];
+    const client = {
+      connectionState: "open",
+      hasCapability: () => true,
+      port: () => ({
+        request: async (args: { method: string; sendId?: string }) => {
+          if (args.method !== "get_state") asked.push(args);
+          const answer = answers[args.method] ?? new Promise(() => undefined);
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
+      }),
+    } as unknown as AppClient;
+    const { sender, store } = chatOf({ client });
+    const box: string[] = [];
+    const opens = () =>
+      sender.takeBackLeft(chatId, (messages) => box.push(...messages.map(({ text }) => text)));
+    return { client, store, asked, box, opens };
+  };
+  const stop = (at = Date.now()) =>
+    ({ sendId: `stop-${at}`, at, method: "abort_and_restore_queue" }) as const;
+  const take = (at = Date.now()) =>
+    ({
+      sendId: `take-${at}`,
+      at,
+      method: "remove_queued_message",
+      message: "queued",
+      queue: "steering",
+    }) as const;
+  const answers = {
+    abort_and_restore_queue: { steering: [{ text: "queued" }], followUp: [] },
+    remove_queued_message: { removed: true, text: "queued" },
+  };
+  const state = (isStreaming: boolean, waits: string[] = []) => ({
+    get_state: { isStreaming, queuedMessages: { steering: waits, followUp: [] } },
+  });
+
+  test("the next run asks for it as the same one, and has the words in its box, once", async () => {
+    for (const each of [stop(), take()]) {
+      askedBack.keep(home, each);
+      const { asked, box, opens } = page(answers);
+      await opens();
+      expect(asked.map(({ method, sendId }) => [method, sendId])).toEqual([
+        [each.method, each.sendId],
+      ]);
+      expect(box).toEqual(["queued"]);
+      await opens();
+      expect(asked).toHaveLength(1);
+    }
+  });
+
+  test("it is kept from the press until the answer, or the server's refusal", async () => {
+    const waits = page({});
+    void stopReply(waits.client, waits.store, chatId, () => undefined);
+    void takeOutOfQueue(waits.client, chatId, take());
+    expect((await askedBack.of(home)).map(({ method }) => method)).toEqual([
+      "abort_and_restore_queue",
+      "remove_queued_message",
+    ]);
+    // This page still asks: opened again, the chat does not do so beside it.
+    await waits.opens();
+    expect(waits.asked).toHaveLength(2);
+
+    for (const says of [answers, { remove_queued_message: failure("omp_error") }]) {
+      const other = page(says);
+      const one = { ...take(), sendId: "another" };
+      await takeOutOfQueue(other.client, chatId, one).catch(() => undefined);
+      expect((await askedBack.of(home)).map(({ sendId }) => sendId)).not.toContain("another");
+    }
+  });
+
+  test("a Stop of a while ago does not stop what goes on or waits since", async () => {
+    const old = stop(Date.now() - 10 * 60_000);
+    for (const [now, box] of [
+      [state(true), []],
+      [state(false, ["sent since"]), []],
+      [state(false), ["queued"]],
+    ] as const) {
+      askedBack.keep(home, old);
+      const next = page({ ...answers, ...now });
+      await next.opens();
+      expect(next.box).toEqual(box);
     }
   });
 });

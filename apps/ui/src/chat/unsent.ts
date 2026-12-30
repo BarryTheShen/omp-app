@@ -31,37 +31,41 @@ export interface UnsentMessage {
   readonly withNextReply?: true;
 }
 
-type Kept = Readonly<Partial<Record<UnsentHome, readonly UnsentMessage[]>>>;
-
-const KEPT = "chat-outbox";
 /** One kept longer than this goes back into its chat's box: sent by itself a day later, it would answer the wrong thing. */
 export const UNSENT_FOR_MS = 24 * 60 * 60_000;
 /** A chat not opened for this long after that never will be. */
 const FORGOTTEN_AFTER_MS = 30 * UNSENT_FOR_MS;
 
+/** What a chat has on its way to the server, with the id the server knows it by. */
+interface OnItsWay {
+  readonly sendId: string;
+  readonly at: number;
+}
+type Kept<T> = Readonly<Partial<Record<UnsentHome, readonly T[]>>>;
+
 /**
- * Every chat's messages on their way, kept on this device from Send until the server has them or their words are back in
- * the box. A message left the box at once and lived only in the page meanwhile: a reload, a crash or a phone that ended
- * the app in the background lost it, and on a bad line that is seconds to minutes (Dec 22). Read again with each
- * change, as another window of the same browser keeps its own there too.
+ * What every chat has on its way, kept on this device under `key`. Read again with each change, as another window of the
+ * same browser keeps its own there too.
  */
-export class UnsentMessages {
+class KeptByChat<T extends OnItsWay> {
+  readonly #key: string;
   readonly #keeper: () => DraftKeeper;
   /** The reads and writes, one after the other. */
   #last: Promise<unknown> = Promise.resolve();
 
-  constructor(keeper: () => DraftKeeper = deviceKeeper) {
+  constructor(key: string, keeper: () => DraftKeeper) {
+    this.#key = key;
     this.#keeper = keeper;
   }
 
-  keep(home: UnsentHome, message: UnsentMessage): void {
+  keep(home: UnsentHome, one: T): void {
     this.#change((kept) => ({
       ...kept,
-      [home]: [...(kept[home] ?? []).filter(({ sendId }) => sendId !== message.sendId), message],
+      [home]: [...(kept[home] ?? []).filter(({ sendId }) => sendId !== one.sendId), one],
     }));
   }
 
-  /** The server has it, or its words are in the box again. */
+  /** It is through, or its words are in the box again. */
   drop(sendId: string): void {
     this.#change((kept) =>
       Object.fromEntries(
@@ -77,6 +81,58 @@ export class UnsentMessages {
     this.#change(({ [from]: moved, ...kept }) =>
       moved === undefined ? kept : { ...kept, [to]: [...(kept[to] ?? []), ...moved] },
     );
+  }
+
+  /** What a chat still has there, oldest first. */
+  async of(home: UnsentHome): Promise<readonly T[]> {
+    return (await this.all())[home] ?? [];
+  }
+
+  all(): Promise<Kept<T>> {
+    const read = this.#last
+      .then(() => this.#keeper().get(this.#key))
+      .then((raw) => keptIn<T>(raw))
+      .catch((): Kept<T> => ({}));
+    this.#last = read;
+    return read;
+  }
+
+  #change(change: (kept: Kept<T>) => Kept<T>): void {
+    this.#last = this.#last
+      .then(() =>
+        this.#keeper().update(this.#key, (raw) => {
+          const next = change(keptIn<T>(raw));
+          return Object.keys(next).length === 0 ? undefined : JSON.stringify(next);
+        }),
+      )
+      // Kept nowhere (a private window): it goes on its way all the same.
+      .catch(() => undefined);
+  }
+}
+
+function keptIn<T extends OnItsWay>(raw: string | undefined): Kept<T> {
+  if (raw === undefined) return {};
+  const since = Date.now() - FORGOTTEN_AFTER_MS;
+  try {
+    return Object.fromEntries(
+      Object.entries(JSON.parse(raw) as Kept<T>).map(([home, kept]) => [
+        home,
+        kept?.filter(({ at }) => at > since),
+      ]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Every chat's messages on their way, kept on this device from Send until the server has them or their words are back in
+ * the box. A message left the box at once and lived only in the page meanwhile: a reload, a crash or a phone that ended
+ * the app in the background lost it, and on a bad line that is seconds to minutes (Dec 22).
+ */
+export class UnsentMessages extends KeptByChat<UnsentMessage> {
+  constructor(keeper: () => DraftKeeper = deviceKeeper) {
+    super("chat-outbox", keeper);
   }
 
   /** The chats open in this page, each by where its messages are kept now: they send their own. */
@@ -102,47 +158,20 @@ export class UnsentMessages {
     this.#leftListeners.add(listener);
     return () => void this.#leftListeners.delete(listener);
   }
-
-  /** What a chat still has on its way, oldest first. */
-  async of(home: UnsentHome): Promise<readonly UnsentMessage[]> {
-    return (await this.all())[home] ?? [];
-  }
-
-  all(): Promise<Kept> {
-    const read = this.#last
-      .then(() => this.#keeper().get(KEPT))
-      .then(keptIn)
-      .catch((): Kept => ({}));
-    this.#last = read;
-    return read;
-  }
-
-  #change(change: (kept: Kept) => Kept): void {
-    this.#last = this.#last
-      .then(() =>
-        this.#keeper().update(KEPT, (raw) => {
-          const next = change(keptIn(raw));
-          return Object.keys(next).length === 0 ? undefined : JSON.stringify(next);
-        }),
-      )
-      // Kept nowhere (a private window): it goes on its way all the same.
-      .catch(() => undefined);
-  }
-}
-
-function keptIn(raw: string | undefined): Kept {
-  if (raw === undefined) return {};
-  const since = Date.now() - FORGOTTEN_AFTER_MS;
-  try {
-    return Object.fromEntries(
-      Object.entries(JSON.parse(raw) as Kept).map(([home, messages]) => [
-        home,
-        messages?.filter(({ at }) => at > since),
-      ]),
-    );
-  } catch {
-    return {};
-  }
 }
 
 export const unsentMessages = new UnsentMessages();
+
+/** What takes messages out of a chat and has them in its answer only: a Stop, a queued message taken back. */
+export type AskedBack = OnItsWay &
+  (
+    | { readonly method: "abort_and_restore_queue" }
+    | {
+        readonly method: "remove_queued_message";
+        readonly message: string;
+        readonly queue: "steering" | "followUp";
+      }
+  );
+
+/** Those without an answer yet, for the next run of the page (`MessageSender.takeBackLeft`). */
+export const askedBack = new KeptByChat<AskedBack>("chat-asked-back", deviceKeeper);
