@@ -96,6 +96,7 @@ import { BoxEdgeContext } from "./keyboardPull";
 import { laidOutLately } from "./laidOut";
 import { useLatest } from "./latest";
 import { atReadingWidth, CHAT_HEAD, gutterOf } from "./layout";
+import { Leaps } from "./leaps";
 import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
@@ -709,7 +710,7 @@ export const ChatScreen = memo(function ChatScreen({
     const row = rows[start];
     const layout = shown.getLayout(start);
     if (row === undefined || layout === undefined) return;
-    // Asked of the list: it hears no scroll event while it puts itself right after a landing, nor does this screen.
+    // Asked of the list: this screen may have heard last of a place from before older messages landed.
     const offset = shown.getAbsoluteLastScrollOffset();
     keepReadingPlace(threadId, placeIn(row, offset - (shown.getFirstItemOffset() + layout.y)));
   };
@@ -840,11 +841,36 @@ export const ChatScreen = memo(function ChatScreen({
   );
   const undrawn = useMemo(
     () =>
-      new UndrawnRows((px, ms) =>
-        client.noteEvent({ type: "jump", name: "the chat, empty for a moment", px, ms }),
+      new UndrawnRows((px, ms, reader) =>
+        client.noteEvent(
+          reader
+            ? { type: "wait", name: "chat: rows while it scrolls", ms, screen: "chat" }
+            : { type: "jump", name: "the chat, empty for a moment", px, ms },
+        ),
       ),
     [client],
   );
+  const [leaps] = useState(() => new Leaps());
+  /** The reader's hand moves the list: whether what they read leapt meanwhile. */
+  const underFinger = (offset: number) => {
+    const shown = list.current;
+    const index = shown?.computeVisibleIndices().startIndex ?? -1;
+    const row = rows[index];
+    const layout = shown?.getLayout(index);
+    if (shown === null || row === undefined || layout === undefined) return;
+    const { was } = leaps;
+    const before =
+      was === null || rows[was.index]?.key === was.key
+        ? was?.index
+        : rows.findIndex(({ key }) => key === was.key);
+    const px = leaps.scrolled(
+      { index, key: row.key, y: shown.getFirstItemOffset() + layout.y, offset },
+      before === undefined || before < 0
+        ? undefined
+        : shown.getFirstItemOffset() + (shown.getLayout(before)?.y ?? Number.NaN),
+    );
+    if (px !== null) client.noteEvent({ type: "jump", name: "the text, under a finger", px });
+  };
   /** With another width the list draws its last rows at once, as `pinEnd` goes to them, not once it was told it is there. */
   const roomAtEnd = useCallback(
     () => (following.current && !hand.moves && !jumping.current ? end.foot() : undefined),
@@ -1337,6 +1363,8 @@ export const ChatScreen = memo(function ChatScreen({
   };
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    // Where the list is by its own count: iOS may still tell of the place from before rows above it were laid out.
+    const stands = list.current?.getAbsoluteLastScrollOffset() ?? contentOffset.y;
     const glide = hand.scrolls(nativeEvent);
     if (glide !== null) taken();
     if (glide === "cut short") {
@@ -1351,12 +1379,15 @@ export const ChatScreen = memo(function ChatScreen({
     if (!placing) {
       swing.moved(nativeEvent, hand.moves);
       end.scrolled(nativeEvent, hand.moves);
-      const from = contentOffset.y - (list.current?.getFirstItemOffset() ?? 0);
+      const from = stands - (list.current?.getFirstItemOffset() ?? 0);
       undrawn.stands(
         { from, to: from + layoutMeasurement.height },
         list.current?.getChildContainerDimensions().height ?? 0,
-        hand.moves || jumping.current,
+        jumping.current ? "jump" : hand.moves ? "reader" : "app",
       );
+      // (Not with an event from before the last rows were laid out: another one comes.)
+      if (!hand.moves) leaps.rests();
+      else if (Math.abs(stands - contentOffset.y) <= 1) underFinger(contentOffset.y);
     }
     metrics.current = {
       offset: contentOffset.y,
@@ -1365,7 +1396,7 @@ export const ChatScreen = memo(function ChatScreen({
     };
     contentHeight.current = contentSize.height;
     // The room above the first row, where the spinner is, is in view.
-    reached.change({ top: contentOffset.y < (list.current?.getFirstItemOffset() ?? 0) });
+    reached.change({ top: stands < (list.current?.getFirstItemOffset() ?? 0) });
     const below = contentSize.height - (contentOffset.y + layoutMeasurement.height);
     setAway(below > layoutMeasurement.height);
   });

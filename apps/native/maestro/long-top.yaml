@@ -37,3 +37,30 @@ appId: app.ompapp.native
           duration: 60
       - assertVisible: "(?s)(Question|Answer) [0-9]+.*"
 - takeScreenshot: long-top
+# The app begins anew, with these messages kept on the phone: each part of them stands there at once as the list comes to its
+# top, and the chat stood empty over the first one until something else moved it.
+- repeat:
+    times: 3
+    commands:
+      - launchApp:
+          stopApp: true
+      - extendedWaitUntil:
+          visible: "(?s)(Question|Answer) [0-9]+.*"
+          timeout: 60000
+      - runFlow:
+          when:
+            visible: "Jump to latest"
+          commands:
+            - tapOn: "Jump to latest"
+      - tapOn:
+          point: "70%,2%"
+      - extendedWaitUntil:
+          visible: "(?s)(Question|Answer) [0-9]+.*"
+          timeout: 4000
+      # From its top down again and up under a slow finger, through rows never drawn: what is read stays under it.
+      - swipe:
+          start: "50%,35%"
+          end: "50%,80%"
+          duration: 900
+      - assertVisible: "(?s)(Question|Answer) [0-9]+.*"
+- takeScreenshot: long-top-again

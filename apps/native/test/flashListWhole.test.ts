@@ -62,7 +62,6 @@ test("the reader at the top of a window that is higher than it was taken for get
   await list.scroll(0);
   expect(asked).toBe(1);
   await list.draw(windowFrom(92));
-  // (The list hears no scroll for a tenth of a second after it kept its place.)
   await list.wait(300);
   await list.scroll(0);
   expect(list.onScreen()[0]?.key).toBe("r92");
@@ -74,7 +73,7 @@ test("a quick scroll that ends just after older messages landed shows the rows i
   const list = await wholeList(CHAT, atItsEnd(all.slice(100, 160)));
   await list.scroll(8_000);
   await list.draw(atItsEnd(all.slice(60, 160)));
-  // Three pictures more, well within the time in which the list takes no scroll for the reader's own.
+  // Three pictures more, within a tenth of a second.
   for (let pictures = 3; pictures > 0; pictures--) {
     scrollTo(screen.offset - 1_500);
     await list.wait(16);
@@ -93,15 +92,10 @@ test("a quick scroll that ends just after older messages landed shows the rows i
 test("a scroll told late, from before older messages landed, does not take the list to where nothing is", async () => {
   const list = await wholeList(CHAT, atItsEnd(all.slice(100, 160)));
   await list.scroll(8_000);
-  const before = list.onScreen();
-  const event = {
-    contentOffset: { x: 0, y: screen.offset },
-    contentSize: { width: screen.width, height: screen.header + screen.rows },
-    layoutMeasurement: { width: screen.width, height: screen.height },
-  };
+  const [before, place] = [list.onScreen(), list.place()];
   await list.draw(atItsEnd(all.slice(60, 160)));
-  await list.wait(16);
-  screen.onScroll?.({ nativeEvent: event });
+  await list.tell(place);
+  expect(list.empty()).toBeLessThan(1);
   await list.wait(500);
   expect(list.onScreen()).toEqual(before);
   await list.close();
