@@ -69,6 +69,7 @@ export function defineDialogChecks(engine: "chromium" | "webkit"): void {
           };
           look();
         });
+        await page.mouse.move(600, 300);
         await page.keyboard.press("Escape");
         await expect(keys).toHaveCount(0);
         const fills = await page.evaluate(
@@ -77,7 +78,6 @@ export function defineDialogChecks(engine: "chromium" | "webkit"): void {
         expect([...new Set(fills)]).toEqual(["forwards"]);
         // The button it was opened with has the focus again, without its tooltip; the Tab key shows the next one's.
         const tooltip = page.locator("[data-slot=tooltip-content]");
-        await page.mouse.move(600, 300);
         await expect(page.getByRole("button", { name: "Keyboard shortcuts" })).toBeFocused();
         await page.waitForTimeout(300);
         await expect(tooltip).toHaveCount(0);
