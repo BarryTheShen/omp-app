@@ -380,6 +380,55 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("plan mode shows from the press on, a refusal gives way to what omp said last, and a switch made elsewhere shows at once", async () => {
+    const { controller, answers, tells } = setUp();
+    answers.get_plan_mode = { enabled: false, available: true };
+    await controller.open();
+    await settle();
+    const plans = (): boolean | undefined => controller.store.getSnapshot().planMode?.enabled;
+    const said = [plans()];
+    controller.store.subscribe(() => {
+      if (plans() !== said.at(-1)) said.push(plans());
+    });
+
+    // Turned on and off again, both before omp's first answer: it goes by the last press all along.
+    const on = Promise.withResolvers<unknown>();
+    answers.set_plan_mode = on.promise;
+    const first = controller.setPlanMode(true);
+    const off = Promise.withResolvers<unknown>();
+    answers.set_plan_mode = off.promise;
+    const second = controller.setPlanMode(false);
+    tells({ type: "plan_mode_changed", enabled: true, available: true });
+    on.resolve({ enabled: true, available: true });
+    await first;
+    tells({ type: "plan_mode_changed", enabled: false, available: true });
+    off.resolve({ enabled: false, available: true });
+    await second;
+    expect(said).toEqual([false, true, false]);
+
+    // By another page, a typed `/plan` or omp.
+    tells({
+      type: "plan_mode_changed",
+      enabled: true,
+      available: true,
+      planFilePath: "local://P.md",
+    });
+    expect(controller.store.getSnapshot().planMode).toEqual({
+      enabled: true,
+      available: true,
+      planFilePath: "local://P.md",
+    });
+
+    const refused = Promise.withResolvers<unknown>();
+    answers.set_plan_mode = refused.promise;
+    const third = controller.setPlanMode(false);
+    expect(plans()).toBe(false);
+    refused.reject(new Error("Work is running."));
+    await expect(third).rejects.toThrow("Work is running.");
+    expect(said).toEqual([false, true, false, true, false, true]);
+    await controller.dispose();
+  });
+
   describe("a page that ends while a message is being answered", () => {
     /** What the chat shows of its messages, the reply being written last. */
     const lines = ({ store }: ChatController): string[] => {

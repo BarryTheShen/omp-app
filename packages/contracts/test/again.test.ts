@@ -33,7 +33,13 @@ describe("a call whose answer the link lost", () => {
   test("of what a chat asks omp, what reads or sets is made again, and what does something is not", () => {
     const again = (method: string) =>
       contracts.askedAgain("A0.chatSession", "request", { threadId: "t", method, params: {} });
-    for (const method of ["get_state", "get_login_providers", "set_model", "extension_completions"])
+    for (const method of [
+      "get_state",
+      "get_login_providers",
+      "set_model",
+      "use_role_model",
+      "extension_completions",
+    ])
       expect([method, again(method)]).toEqual([method, true]);
     for (const method of ["prompt", "steer", "abort", "bash", "compact", "cycle_thinking_level"])
       expect([method, again(method)]).toEqual([method, false]);

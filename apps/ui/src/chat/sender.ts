@@ -407,7 +407,7 @@ export class MessageSender {
     /** Sends it once the server takes the chat's messages; with the chat gone from there, once more as it is open again. */
     const ask = async (more?: Partial<Prompt>): ReturnType<SendingChat["prompt"]> => {
       const go = async (): ReturnType<SendingChat["prompt"]> => {
-        await leaving.waits(chat.whenTaken());
+        await leaving.waits(Promise.all([chat.whenTaken(), store.chosen()]));
         return prompt(more);
       };
       try {

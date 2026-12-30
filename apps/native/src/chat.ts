@@ -1356,21 +1356,14 @@ export class NativeChat {
   }
 
   /**
-   * Turns omp's plan mode on or off, shown at once; omp's answer decides (it refuses while work runs or a goal is
-   * active, and the state shown goes back to omp's).
+   * Turns omp's plan mode on or off, shown at once, also before the server said which it is; omp's answer decides (it
+   * refuses while work runs or a goal is active, and the state shown goes back to omp's).
    */
   async setPlanMode(enabled: boolean): Promise<void> {
-    // Before the server said which it is, too: on a slow line the switch did nothing until then.
-    const shown = this.store.getSnapshot().planMode;
-    this.#planSets += 1;
-    this.store.setPlanMode({ available: true, ...shown, enabled });
-    try {
+    await this.store.choose({ plans: enabled }, async () => {
       await this.#whenOpen();
       this.store.setPlanMode(await this.#request("set_plan_mode", { enabled }));
-    } catch (failure) {
-      this.#readPlanMode().catch(() => undefined);
-      throw failure;
-    }
+    });
   }
 
   /** A plan file's text, for the review. */
@@ -1390,12 +1383,9 @@ export class NativeChat {
     await this.#readPlanMode();
   }
 
-  /** How often plan mode was switched here: what was read before a switch does not take it back on the screen. */
-  #planSets = 0;
   async #readPlanMode(): Promise<void> {
-    const sets = this.#planSets;
     const status = await this.#request("get_plan_mode", {});
-    if (!this.#disposed && sets === this.#planSets) this.store.setPlanMode(status);
+    if (!this.#disposed) this.store.setPlanMode(status);
   }
 
   async #readGoal(): Promise<void> {

@@ -389,6 +389,40 @@ describe("NativeChat", () => {
     await chat.dispose();
   });
 
+  test("plan mode turned on by a typed /plan or on another device shows at once; a message behind a switch waits for it", async () => {
+    let answer = (_: { enabled: boolean; available: boolean }): void => {};
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      answers: {
+        get_plan_mode: async () => ({ enabled: false, available: true }),
+        set_plan_mode: () => new Promise((resolve) => (answer = resolve)),
+      },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    await settle();
+    const plans = () => chat.store.getSnapshot().planMode?.enabled;
+    expect(plans()).toBe(false);
+    link.event({ type: "plan_mode_changed", enabled: true, available: true });
+    expect(plans()).toBe(true);
+
+    const switching = chat.setPlanMode(false);
+    expect(plans()).toBe(false);
+    const sending = chat.send("do it then");
+    await settle();
+    expect([link.count("set_plan_mode"), link.count("prompt")]).toEqual([1, 0]);
+    answer({ enabled: false, available: true });
+    await switching;
+    await sending;
+    expect(link.count("prompt")).toBe(1);
+    expect(plans()).toBe(false);
+    await chat.dispose();
+  });
+
   test("a finished helper takes a message; an omp from before that says when it will", async () => {
     let answer = async (): Promise<unknown> => ({});
     const link = fakeLink({ opens: [opened("t-1")], wake: () => answer() });
