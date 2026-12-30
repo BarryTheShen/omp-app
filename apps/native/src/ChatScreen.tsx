@@ -509,6 +509,7 @@ export const ChatScreen = memo(function ChatScreen({
   const list = useRef<FlashListRef<TranscriptRow>>(null);
   // More than a screen above the end: the "jump to latest" button shows (as in the ChatGPT and Claude apps).
   const [away, setAway] = useState(false);
+  const awayLook = useRef<ReturnType<typeof setTimeout> | null>(null);
   /**
    * Whether the reader is at the end: then whatever the chat grows by (a reply streaming, one that ended while the app
    * was in the background, a window read again) keeps the end in view, once FlashList has laid it out. Only the reader's
@@ -1294,6 +1295,14 @@ export const ChatScreen = memo(function ChatScreen({
     // end is, and "Jump to latest" was missing (the simulator's run of 2026-12-26).
     const view = list.current?.getWindowSize().height ?? 0;
     if (view > 0 && metrics.current.view === 0 && !following.current) setAway(height > 2 * view);
+    // Nor does a reply that is written on below a reader who stands still. Looked at a moment later: older messages that
+    // land above make the content longer first, and move the reader's place after.
+    awayLook.current ??= setTimeout(() => {
+      awayLook.current = null;
+      const shown = metrics.current;
+      const below = contentHeight.current - (shown.offset + shown.view);
+      if (shown.view > 0 && !following.current) setAway(below > shown.view);
+    }, SETTLE_MS);
     resized({ content: height });
     checkWidths("content");
     held.laidOut();
