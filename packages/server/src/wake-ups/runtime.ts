@@ -79,6 +79,11 @@ export function rungAt(wakeUp: KeptWakeUp, now: number): number | null {
   return at;
 }
 
+/** Whether one rings at the same times, for the same chat, with the same words. */
+const isSame = (one: SetWakeUpArgs, other: SetWakeUpArgs): boolean =>
+  (["chat", "at", "zone", "text", "on"] as const).every((part) => one[part] === other[part]) &&
+  one.days.toSorted().join() === other.days.toSorted().join();
+
 const refusedArgs = (message: string): AppFailure =>
   new AppFailure({ code: "invalid_args", message, retryable: false });
 
@@ -161,6 +166,8 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
     wakeUp: Pick<KeptWakeUp, "id" | "chat" | "days" | "at" | "zone" | "text" | "on" | "by">,
   ): Promise<KeptWakeUp> => {
     const before = book.get(wakeUp.id);
+    // Asked again after its answer was lost, or saved as it was: what rang meanwhile stays on its way to the chat.
+    if (before !== undefined && isSame(before, wakeUp)) return before;
     if (before !== undefined) context.takeBack(before.chat, markOf(before));
     const kept = {
       ...wakeUp,

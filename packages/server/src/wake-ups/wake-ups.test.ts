@@ -224,6 +224,18 @@ test("what is changed, switched off or taken away rings as it is then; a time go
   close();
 });
 
+test("set again as it is, after its answer was lost, it takes back nothing that rang meanwhile", async () => {
+  const { set, after, queue, paused, tool, list, close } = await rig();
+  await set(PULL);
+  paused.add(jobs);
+  await after(HOUR);
+  await set({ ...PULL, days: DAILY.days.toReversed() });
+  await tool({ op: "set", id: "pull1", at: "09:00" });
+  expect(queue).toHaveLength(1);
+  expect(await list()).toMatchObject([{ waits: true, last: START + HOUR }]);
+  close();
+});
+
 test("one taken away, changed or moved with its chat just as it is due does not ring as it was", async () => {
   const { set, ask, after, told, meanwhile, chats, ofChat, list, close } = await rig();
   await set(PULL);
