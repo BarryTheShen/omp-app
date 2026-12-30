@@ -680,10 +680,51 @@ describe("a line that comes back", () => {
   };
   const queue = (...steering: string[]) =>
     event({ type: "queue_update", steering, followUp: [], liveSteered: 0 });
+  const tool = (id: string) =>
+    event({ type: "tool_execution_start", toolCallId: id, toolName: "bash", args: {} });
   const now = (store: ChatStore) => {
     vi.advanceTimersByTime(50);
     return store.getSnapshot();
   };
+
+  test("shows as running what omp has at work now, not what ended meanwhile", () => {
+    const store = cut(tool("t1"), tool("t2"));
+    const tools = () => [...now(store).activeTools.keys()];
+    const live = (...events: ChatSessionEvent[]) =>
+      store.worksOn(events.map((each) => (each as unknown as { event: never }).event));
+    live(tool("t2"), tool("t3"));
+    expect(tools()).toEqual(["t2", "t3"]);
+    // What ended while the answer was on its way was told ahead of it.
+    store.apply(ended({ role: "toolResult", toolCallId: "t3", content: [], timestamp: T + 2 }));
+    store.apply(ended(reply("Done.", T + 3)));
+    store.apply(event({ type: "agent_end", messages: [] }));
+    live(tool("t3"), started(reply("Do", T + 3)));
+    expect(tools()).toEqual([]);
+    expect(now(store).working).toBe(false);
+  });
+
+  test("a chat that omp works in goes on so when a message sent meanwhile was refused for it", () => {
+    const store = new ChatStore();
+    store.setWindow([entry("e1", user("first", T))], false, true);
+    store.setPhase("live");
+    store.sendStarted("and this", []);
+    store.worksOn([(tool("t1") as unknown as { event: never }).event]);
+    store.takeBackSent();
+    expect(now(store).working).toBe(true);
+    expect([...now(store).activeTools.keys()]).toEqual(["t1"]);
+  });
+
+  test("with news lost, no `!` command and no wait before another try is left standing", () => {
+    const store = cut(
+      { kind: "shell", method: "bash", input: "ls", status: "running", startedAt: T } as never,
+      event({ type: "auto_retry_start", attempt: 1, maxAttempts: 2, delayMs: 2 }),
+    );
+    expect(now(store).shell).not.toBeNull();
+    expect(now(store).activity?.label).toContain("Retrying");
+    store.newsLost();
+    expect(now(store).shell).toBeNull();
+    expect(now(store).activity?.label).not.toContain("Retrying");
+  });
 
   test("a reply whose end was missed stays as the next one begins, until the file is read", () => {
     const store = cut(started(reply("", T + 1)), delta("One."));

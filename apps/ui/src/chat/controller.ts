@@ -468,8 +468,10 @@ export class ChatController {
     // omp outlived the old server) is joined again (`#holdAcrossLinks`). The subagents are read again too: a subagent
     // whose end was sent while the link was down showed as running until the page was reloaded.
     this.#stopResync = client.onResync((event) => {
-      if (event.stream === this.#subscription?.stream)
-        this.#readAgain(event.reason === "instance-changed");
+      if (event.stream !== this.#subscription?.stream) return;
+      if (event.reason === "instance-changed" || event.reason === "stale-resume")
+        this.store.newsLost();
+      this.#readAgain(event.reason === "instance-changed");
     });
     this.shown = new ShownSaid({
       client,
@@ -2405,7 +2407,7 @@ export class ChatController {
     this.#request("live_events", {}).then(
       (answer) => {
         if (this.#disposed) return;
-        for (const event of answer?.events ?? []) this.store.apply({ kind: "event", event });
+        if (answer?.events !== undefined) this.store.worksOn(answer.events);
       },
       () => undefined,
     );
