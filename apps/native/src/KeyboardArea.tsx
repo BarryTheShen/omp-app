@@ -5,7 +5,7 @@
  * with the keyboard from its first frame (the field itself is told a few frames after). On the phone's one screen
  * (`alone`) everything follows the keyboard, as it always did.
  */
-import { createContext, type ReactNode, useContext, useEffect } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect } from "react";
 import { Keyboard, type StyleProp, TextInput, View, type ViewStyle } from "react-native";
 import {
   makeMutable,
@@ -80,6 +80,12 @@ export function KeyboardArea({
       <LiftContext.Provider value={alone ? null : lift}>{children}</LiftContext.Provider>
     </View>
   );
+}
+
+/** Tells whether the keyboard is this part's, and not that of another part of the window beside it. */
+export function useKeyboardHere(): () => boolean {
+  const lift = useContext(LiftContext);
+  return useCallback(() => lift === null || lift.value > 0, [lift]);
 }
 
 /** How the part of the screen that `seen` tells of stands to the keyboard (`PLACE`). */
