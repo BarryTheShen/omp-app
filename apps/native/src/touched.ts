@@ -31,14 +31,20 @@ export function touchedControl(on: TouchedElement | null): boolean {
   return false;
 }
 
+/** Code, a table or a formula on a line of its own in a text's Markdown: too wide for the screen, it scrolls by itself. */
+const WIDE_PART = /^[ \t>]*(?:```|~~~|\|)|-[ \t]*\|[ \t]*:?-|\$\$/m;
+
 /**
  * Whether a swipe that began on `on` is the page's own: not one in a sheet, whose touches reach the app's root as the
- * page's do and which has nothing to go back to, nor one in what scrolls sideways itself (a file's long lines).
+ * page's do and which has nothing to go back to, nor one in what scrolls sideways itself (a file's long lines) or may
+ * without saying so to the app: a text's wide parts, and a figure, which is a web page (`dom`).
  */
 export function touchedPage(on: TouchedElement | null | undefined): boolean {
   for (let at = on ?? null; at !== null; at = at.return) {
-    const { onRequestClose, horizontal } = at.memoizedProps ?? {};
-    if (typeof onRequestClose === "function" || horizontal === true) return false;
+    const { onRequestClose, horizontal, markdown, dom } = at.memoizedProps ?? {};
+    if (typeof onRequestClose === "function" || horizontal === true || dom !== undefined)
+      return false;
+    if (typeof markdown === "string" && WIDE_PART.test(markdown)) return false;
   }
   return true;
 }
