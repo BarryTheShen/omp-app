@@ -725,7 +725,9 @@ describe("NativeChat", () => {
     expect(texts(chat)).toEqual(["hello"]);
     await settle();
 
-    // iOS ended the app before the server's answer: the next run has it on its way again.
+    // iOS ended the app before the server's answer: the next run has it on its way again. (A while later: what it shows
+    // from the same millisecond on it takes for left by the run before.)
+    await new Promise((done) => setTimeout(done, 2));
     const again = fakeLink({ opens: [opened("t-1")] });
     const next = new NativeChat(again.client, listed);
     await next.open();
