@@ -93,7 +93,7 @@ function inWords(event: ChatEvent): string[] {
     case "agent_start":
       return ["begins"];
     case "agent_end":
-      return ["ends"];
+      return [event.isTerminal ? "ends" : "ends for now"];
     case "prompt_result":
       return [`${event.requestId} ${event.status}${event.sessionSettled ? " settled" : ""}`];
     case "queue_update":
@@ -182,7 +182,7 @@ test("what comes while a run goes on waits for its next step or for its end, and
     "waits: later",
     "user now [image]",
     "assistant one+now",
-    "ends",
+    "ends for now",
     "1 completed",
     "3 completed",
     "waits: ",
@@ -213,7 +213,7 @@ test("a stop ends the reply where it stood, and the first that waits begins the 
     "user one",
     "waits: two",
     "assistant half a aborted",
-    "ends",
+    "ends for now",
     "1 aborted",
     "waits: ",
     "begins",
