@@ -378,6 +378,9 @@ const ONCE_METHODS: ReadonlySet<ChatHostMethod> = new Set([
  */
 const KEPT_SENDS: ReadonlySet<string> = new Set([...ONCE_METHODS, "navigate_tree"]);
 
+/** The methods that end the chat's turn, and drop what was said before them and has not begun. */
+const STOP_METHODS: ReadonlySet<string> = new Set(["abort", "abort_and_restore_queue"]);
+
 /** The methods that move the chat to another session; omp's own id for the chat changes with them. */
 const SESSION_SWITCH_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "new_session",
@@ -778,6 +781,8 @@ export class ChatSessionPortRuntime {
   readonly #aliases = new Map<ThreadId, ThreadId>();
   /** The connections a refused delete's chat is opening again for, until that open ends: `closed` once they close. */
   readonly #pendingReopens = new Map<string, { closed: boolean }>();
+  /** Each chat's last message or Stop that omp does not have yet (`#inOrder`). */
+  readonly #onTheWay = new Map<ThreadId, Promise<void>>();
   /** The renames of each chat, one after another: a second rename waits for the first to finish. */
   readonly #renames = new Map<ThreadId, Promise<void>>();
   /** Chats whose process is starting and whose host has not said hello yet: an exit now is a failed start. */
@@ -1756,14 +1761,14 @@ export class ChatSessionPortRuntime {
    */
   request(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
     const sendId = args.sendId;
-    if (sendId === undefined) return this.#requestNow(args, call);
+    if (sendId === undefined) return this.#inOrder(args, call);
     // By its id alone: a new chat's own id changes as its first reply starts, and a page loaded again sends the message
     // on under the new one.
     return this.#sends.once(
       sendId,
       // It does not end with its link: a repeat waits for the same answer, and got "cancelled" when the link dropped
       // while the chat's omp was starting.
-      () => this.#requestNow(args, { ...call, signal: new AbortController().signal }),
+      () => this.#inOrder(args, { ...call, signal: new AbortController().signal }),
       () =>
         this.#context.logger?.info("chat_session.send_repeated", {
           threadId: args.threadId,
@@ -1774,10 +1779,36 @@ export class ChatSessionPortRuntime {
     );
   }
 
-  async #requestNow(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
+  /**
+   * Messages and Stops reach a chat's omp in the order they were asked: what one waits for on its way (the chat's start,
+   * a notice left before it) must not let the next pass it. The second of two messages began the turn, and a message
+   * stopped before it got there began one after the Stop.
+   */
+  async #inOrder(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
+    const { threadId, method } = args;
+    if (!MESSAGE_METHODS.has(method as ChatHostMethod) && !STOP_METHODS.has(method))
+      return this.#requestNow(args, call, () => undefined);
+    const before = this.#onTheWay.get(threadId);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#onTheWay.set(threadId, promise);
+    try {
+      await before;
+      return await this.#requestNow(args, call, resolve);
+    } finally {
+      resolve();
+      if (this.#onTheWay.get(threadId) === promise) this.#onTheWay.delete(threadId);
+    }
+  }
+
+  /** `given`: called once omp has it, before its answer. */
+  async #requestNow(
+    args: ChatRequestArgs,
+    call: PortHandlerContext,
+    given: () => void,
+  ): Promise<unknown> {
     // Stop also stops the app's own continue after a usage limit (#2781). Who asked is logged, as for a pause: a chat
     // that stopped for no visible reason is traced to its page (its connection's `connection.open` line names it).
-    if (args.method === "abort" || args.method === "abort_and_restore_queue") {
+    if (STOP_METHODS.has(args.method)) {
       this.#usageResume?.cancel(args.threadId);
       this.#signInResume?.cancel(args.threadId);
       this.#context.logger?.info("chat_session.stop_asked", {
@@ -1875,7 +1906,7 @@ export class ChatSessionPortRuntime {
       entry.promptPending = true;
       this.#context.processRegistry.setBusy(threadId, true);
     }
-    if (method === "abort" || method === "abort_and_restore_queue") {
+    if (STOP_METHODS.has(method)) {
       entry.stopping = entry.working;
       entry.cutOff = undefined;
       this.#keepWaiting(entry);
@@ -1895,7 +1926,7 @@ export class ChatSessionPortRuntime {
       // start no turn, and `/retry` goes by what the transcript ends with.
       if (markedFromPrompt && !(params.value as PromptParams).text.startsWith("/"))
         await within(this.#leaveNotices(entry), HOST_ANSWER_MS, this.#timer);
-      result = await this.#send(
+      const answer = this.#send(
         entry,
         method,
         // The host takes a message once by this id: it lives through the server's update, `#sends` does not.
@@ -1903,6 +1934,8 @@ export class ChatSessionPortRuntime {
           ? { ...(params.value as object), sendId: args.sendId }
           : params.value) as ChatHostMethodMap[typeof method]["params"],
       );
+      given();
+      result = await answer;
     } catch (error) {
       if (entry.preparing === preparing) entry.preparing = undefined;
       unmark();
