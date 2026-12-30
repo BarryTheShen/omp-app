@@ -69,11 +69,11 @@ export function QueuedMessages({
       images: queue.images.followUp[index] ?? [],
       state: "waits" as const,
     })),
-    ...going.map(({ text, queue, images }) => ({
+    ...going.map(({ text, queue, images, taken }) => ({
       message: text,
       queue,
       images,
-      state: "going" as const,
+      state: taken === true ? ("waits" as const) : ("going" as const),
     })),
   ];
   if (items.length === 0) return null;

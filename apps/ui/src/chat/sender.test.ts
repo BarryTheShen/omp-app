@@ -310,6 +310,49 @@ describe("sending a chat's messages", () => {
     },
   );
 
+  test("one the server took is left with the chat before it is let go of, and beside one still unsent each shows once", async () => {
+    const left: unknown[] = [];
+    const before = chatOf({
+      taken: () => void left.push(JSON.parse(JSON.stringify(before.store.left))),
+    });
+    const taken = before.sender.send("taken", "auto", []);
+    await settle();
+    expect(left).toEqual([]);
+    before.last().answer();
+    await taken;
+    expect(left).toHaveLength(1);
+    // Sent offline into the reply, and the app ended.
+    before.sender.send("offline", "auto", []).catch(() => undefined);
+    await settle();
+    expect(await keptIn(threadHome(chatId))).toEqual(["offline"]);
+
+    const after = chatOf();
+    after.store.takeUp(before.store.left as never, [], false);
+    after.sender.resume();
+    await settle();
+    await settle();
+    const waits = () => after.store.getSnapshot().going.map(({ text }) => text);
+    expect([after.shown(), waits()]).toEqual([["taken"], ["offline"]]);
+    expect(after.asked.map(({ text }) => text)).toEqual(["offline"]);
+  });
+
+  test("one left with the chat, the app ended before it was let go of: it is asked for once more and shown once", async () => {
+    const before = chatOf();
+    before.sender.send("hello", "auto", []).catch(() => undefined);
+    await settle();
+    before.store.sentTaken();
+    const after = chatOf();
+    after.store.takeUp(before.store.left as never, [], false);
+    after.sender.resume();
+    await settle();
+    await settle();
+    expect(after.last().sendId).toBe(before.last().sendId);
+    after.last().answer();
+    await after.sender.whenSent();
+    expect([after.shown(), after.store.getSnapshot().going]).toEqual([["hello"], []]);
+    expect(await keptIn(threadHome(chatId))).toEqual([]);
+  });
+
   test("the first message of a new chat is sent by one window: another takes it up only once that one is gone", async () => {
     const home = newChatHome("two-windows");
     const one = chatOf({ home });

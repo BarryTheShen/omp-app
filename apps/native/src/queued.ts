@@ -43,12 +43,12 @@ export function queuedMessages(queue: ChatQueue, going: readonly GoingMessage[])
     })),
     ...waits("steering"),
     ...waits("followUp"),
-    ...going.map(({ sendId, text, queue: name, images }) => ({
+    ...going.map(({ sendId, text, queue: name, images, taken }) => ({
       key: sendId,
       message: text,
       queue: name,
       pictures: images.length,
-      going: true,
+      going: taken !== true,
       taken: false,
       notice: splitAppNotice(text),
     })),

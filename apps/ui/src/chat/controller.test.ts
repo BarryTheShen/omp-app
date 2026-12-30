@@ -11,6 +11,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ChatController } from "./controller";
 import { keepDraftsIn } from "./drafts";
 import { fakeKeeper } from "./fakeKeeper";
+import { forgetWindow, leftOf } from "./windowCache";
+
+// The browser's IndexedDB, as a map, emptied before each test.
+const db = new Map<string, unknown>();
+vi.mock("idb-keyval", () => ({
+  createStore: () => ({}),
+  get: async (key: string) => structuredClone(db.get(key)),
+  set: async (key: string, value: unknown) => void db.set(key, structuredClone(value)),
+  del: async (key: string) => void db.delete(key),
+  clear: async () => db.clear(),
+}));
+/** Who hears that the page goes. */
+const leaving = new Set<() => void>();
 
 const THREAD = "01a00000-0000-7000-8000-000000000001" as ThreadId;
 const NEXT = "01a00000-0000-7000-8000-000000000002" as ThreadId;
@@ -209,6 +222,8 @@ describe("ChatController", () => {
   beforeEach(() => {
     const kept = new Map<string, string>();
     keepDraftsIn(fakeKeeper(kept));
+    db.clear();
+    leaving.clear();
     // The little of a page it asks for, none of which these tests are about.
     vi.stubGlobal("document", {
       visibilityState: "visible",
@@ -218,6 +233,10 @@ describe("ChatController", () => {
       documentElement: { dataset: {}, hasAttribute: () => false },
     });
     vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("addEventListener", (type: string, heard: () => void) => {
+      if (type === "pagehide") leaving.add(heard);
+    });
+    vi.stubGlobal("removeEventListener", (_: string, heard: () => void) => leaving.delete(heard));
     vi.stubGlobal("screen", { width: 1_200, height: 800 });
     vi.stubGlobal("location", { pathname: "/", search: "", hash: "" });
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined }));
@@ -264,6 +283,70 @@ describe("ChatController", () => {
     expect(known()).toEqual([360, 360, "Work 0"]);
     expect(count("all helpers")).toBe(1);
     await controller.dispose();
+  });
+
+  describe("a page that ends while a message is being answered", () => {
+    /** What the chat shows of its messages, the reply being written last. */
+    const lines = ({ store }: ChatController): string[] => {
+      const { entries, stream } = store.getSnapshot();
+      const said = entries.map((entry) => (entry as { message?: { content: unknown } }).message);
+      return [...said, stream].flatMap((message) => {
+        if (message === null || message === undefined) return [];
+        const { content } = message as { content: string | { text: string }[] };
+        return [typeof content === "string" ? content : content.map(({ text }) => text).join("")];
+      });
+    };
+    const answering = async () => {
+      const page = setUp(undefined, "/s/a.jsonl");
+      page.file.written = 2;
+      page.answers.prompt = { resultFollows: true };
+      await page.controller.open();
+      await settle();
+      page.answers.get_state = {
+        queuedMessages: { steering: [], followUp: [] },
+        isStreaming: true,
+      };
+      await page.controller.send("And now?");
+      const start = { role: "assistant", content: [{ type: "text", text: "Now" }], timestamp: 9 };
+      page.controller.store.apply({
+        kind: "event",
+        event: { type: "message_start", message: start },
+      } as never);
+      return page;
+    };
+
+    test("the next one shows it at once, with the reply as far as it was written, before the server answers", async () => {
+      await answering();
+      for (const goes of leaving) goes();
+      await settle();
+      const next = setUp(undefined, "/s/a.jsonl");
+      next.file.written = 2;
+      let answer = (): void => undefined;
+      next.file.answers = () => new Promise((resolve) => (answer = resolve));
+      const opening = next.controller.open();
+      await settle();
+      expect(lines(next.controller)).toEqual(["m1", "m2", "And now?", "Now"]);
+      expect(next.controller.store.getSnapshot().working).toBe(true);
+      // Left at once for another chat: it is kept as it was.
+      const kept = await leftOf(THREAD);
+      for (const goes of leaving) goes();
+      expect(await leftOf(THREAD)).toEqual(kept);
+      next.file.answers = async () => undefined;
+      answer();
+      await opening;
+      await settle();
+      expect(lines(next.controller).slice(0, 3)).toEqual(["m1", "m2", "And now?"]);
+      await next.controller.dispose();
+    });
+
+    test("nothing of it stays with a chat that is deleted, also when its pane goes after", async () => {
+      const { controller } = await answering();
+      expect(await leftOf(THREAD)).toBeDefined();
+      forgetWindow(THREAD);
+      await controller.dispose();
+      expect(await leftOf(THREAD)).toBeUndefined();
+      expect([...db.keys()]).toEqual(["order"]);
+    });
   });
 
   test("a usage limit reached while the page was away says when the chat goes on", async () => {

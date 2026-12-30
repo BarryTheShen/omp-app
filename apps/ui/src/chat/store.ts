@@ -27,6 +27,15 @@ import { SAID_AFTER_MS } from "../late";
 import { type ChatService, servicesWords } from "../shares/chatServices";
 import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types";
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
+import {
+  type ChatLeft,
+  endsWithReply,
+  lightReply,
+  lightRows,
+  type SaidBefore,
+  saidLength,
+  type WaitedBefore,
+} from "./asLeft";
 import { entryKey, FIRST, keyOfEntry, keyOfMessage } from "./rows";
 
 /**
@@ -94,6 +103,10 @@ export interface SentMessage {
 export interface GoingMessage extends SentMessage {
   readonly sendId: string;
   readonly queue: "steering" | "followUp";
+  /** The server has it; omp's list follows in a moment. */
+  readonly taken?: true;
+  /** One an earlier run of the app left there (`takeUp`), until omp's list is heard. */
+  readonly before?: WaitedBefore;
 }
 
 /** What omp is doing, for the working row above the message box. */
@@ -529,6 +542,8 @@ function tailLost(
 
 /** The start of the id of a message shown from its events, before the file's window holds it. */
 const LIVE_ID = "live-";
+/** That of a `!` run: its time here is not the one omp gives its own copy. */
+const LIVE_SHELL_ID = `${LIVE_ID}shell-`;
 
 /** A message's time, as omp stamped it. */
 function timeOf(entry: SessionEntry): number | undefined {
@@ -602,6 +617,11 @@ export class ChatStore {
   #pendingAfter: string | null = null;
   /** The keys of all that was shown when it was sent: the same words said before, by an event only yet, are no copy of it. */
   #pendingBeside: ReadonlySet<string> = new Set();
+  /** The ids of the rows an earlier run of the app left (`takeUp`), and its reply, until omp's own is as far. */
+  #leftIds: ReadonlySet<string> = new Set();
+  #leftStream: AssistantMessage | null = null;
+  /** The window that lands was asked for with the chat at rest: the file has all there is. */
+  #askedAtRest = false;
   /** Stop was pressed and the reply has not ended yet. */
   #stopping = false;
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -736,9 +756,11 @@ export class ChatStore {
   windowAsked(): () => boolean {
     this.#readsAsked += 1;
     const asked = this.#readsAsked;
+    const atRest = !this.#working;
     return () => {
       if (asked < this.#readShown) return false;
       this.#readShown = asked;
+      this.#askedAtRest = atRest;
       return true;
     };
   }
@@ -767,6 +789,9 @@ export class ChatStore {
    */
   setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
     noteStep("newest messages landed", { n: entries.length });
+    if (keepLive) this.#goesOn(entries);
+    if (!keepLive || this.#askedAtRest) this.#dropLeft();
+    this.#askedAtRest = false;
     const before = this.#entries;
     const live = keepLive ? this.#liveAfter(entries) : [];
     const first = entries[0]?.id;
@@ -777,8 +802,10 @@ export class ChatStore {
     // The message shown since Send stays below the window while no file holds it (omp writes it with its turn). Its turn
     // can be over before this page follows the chat (sent while the link was down, a page just loaded): the server then
     // sends no word of it, and the file's copy takes its place here.
-    const inFile = this.#pendingIn(entries);
+    const inFile = this.#pendingCopy(entries) !== null;
     if (inFile) this.#dropPending();
+    this.#keys = new Set(this.#entries.map(keyOfEntry).filter((key) => key !== null));
+    // (Its key is not among them: omp may stamp its copy with the same millisecond, and that one is to take its place.)
     const pending = this.#pending?.entry;
     if (pending !== undefined) this.#entries = [...this.#entries, pending];
     if (this.onTailLost !== null) {
@@ -800,7 +827,6 @@ export class ChatStore {
         this.#proposalCall = waiting.call;
       }
     }
-    this.#keys = new Set(this.#entries.map(keyOfEntry).filter((key) => key !== null));
     // What was printed while a chat's messages were still on their way came after them.
     if (before.length === 0 && this.#notices.some((notice) => notice.after === FIRST))
       this.#notices = this.#notices.map((notice) =>
@@ -815,6 +841,133 @@ export class ChatStore {
     this.#dropFurtherUp();
     this.#publish();
     if (inFile) this.onSentFound?.();
+  }
+
+  /** What the chat shows beyond its file, for its next open on this device (`takeUp`); null when that is nothing. */
+  get left(): ChatLeft | null {
+    const after = this.newestFileId;
+    const rows = this.#entries
+      .slice(this.#entries.findLastIndex((entry) => this.#ofFile(entry)) + 1)
+      .filter((entry) => entry !== this.#pending?.entry && !entry.id.startsWith(LIVE_SHELL_ID));
+    // One the server does not have yet is kept to be sent, and shown by whoever sends it.
+    const pending =
+      this.#pending === null || !this.#pendingTaken
+        ? null
+        : { ...this.#pending.sent, at: this.#pendingAt, after: this.#pendingAfter };
+    const waits = (queue: GoingMessage["queue"], sent: SentMessage): WaitedBefore => ({
+      at: Date.now(),
+      after,
+      ...sent,
+      queue,
+    });
+    const { taken, steering, followUp, images } = this.#queue;
+    const queue = [
+      ...taken.map((sent) => waits("steering", sent)),
+      ...steering.map((text, at) => waits("steering", { text, images: images.steering[at] ?? [] })),
+      ...followUp.map((text, at) => waits("followUp", { text, images: images.followUp[at] ?? [] })),
+      ...this.#going
+        .filter((going) => going.taken)
+        .map(({ queue, text, images, before }) => before ?? waits(queue, { text, images })),
+    ];
+    const stream = this.#shownStream();
+    const working = this.#working && this.#pendingTaken;
+    if (rows.length + queue.length === 0 && pending === null && stream === null && !working)
+      return null;
+    return {
+      after,
+      rows: lightRows(rows),
+      pending,
+      queue,
+      stream: stream === null ? null : lightReply(stream),
+      working,
+    };
+  }
+
+  /**
+   * Shows the chat as an earlier run of the app left it (`left`). `entries`, the copy kept of its file, come first, then
+   * the rows that came by events, the message shown since Send, the reply being written, and above the box what waited
+   * for its end. Each goes as this run's own would: a row and the message once the file or an event has them, the reply
+   * once omp's own is as far, what waited with omp's first word of its queue. What nothing took the place of goes with
+   * the first read of the file asked for while the chat is at rest, or of another branch (`#dropLeft`).
+   */
+  takeUp(left: ChatLeft, entries: readonly SessionEntry[], hasOlder: boolean): void {
+    this.#entries = left.rows;
+    this.#keys = new Set(left.rows.map(entryKey));
+    if (left.pending !== null) {
+      const { text, images, at, after } = left.pending;
+      const before = entries.slice(0, entries.findIndex((entry) => entry.id === after) + 1);
+      this.#showPending({ text, images }, at, { at, after });
+      this.#pendingBeside = new Set([...before, ...left.rows].map(entryKey));
+    }
+    this.#leftIds = new Set(this.#entries.map((entry) => entry.id));
+    this.#leftStream = left.stream;
+    this.#going = left.queue.map((before, index) => ({
+      sendId: `${LIVE_ID}waits-${index}`,
+      text: before.text,
+      images: before.images,
+      queue: before.queue,
+      taken: true,
+      before,
+    }));
+    if (left.working) this.#startWorking();
+    this.setWindow(entries, hasOlder, true);
+    // The copy was brought up to date since, and has the end of the reply.
+    if (
+      left.after !== this.newestFileId &&
+      this.#entries.at(-1) === entries.at(-1) &&
+      this.#shownStream() === null &&
+      endsWithReply(entries)
+    )
+      this.#stopWorking();
+    // What the file has beyond this is still to be read.
+    this.#landed = null;
+    this.#publish();
+  }
+
+  /** The chat went on by `entries` since an earlier run left it: what waited and is among them waits no more. */
+  #goesOn(entries: readonly SessionEntry[]): void {
+    // With a reply after it, the one being written then is over, whether or not the file has it.
+    const written = this.#leftStream?.timestamp ?? Number.POSITIVE_INFINITY;
+    const isReply = (entry: SessionEntry): boolean =>
+      entry.type === "message" && entry.message.role === "assistant";
+    if (entries.some((entry) => isReply(entry) && (timeOf(entry) ?? 0) > written))
+      this.#leftStream = null;
+    if (!this.#going.some(({ before }) => before !== undefined)) return;
+    const pending = this.#pendingCopy(entries);
+    const found = new Set(pending === null ? [] : [pending]);
+    this.#going = this.#going.filter(({ before }) => {
+      // Each copy is one message's: the same words may be sent twice.
+      const isShown = (key: string): boolean => this.#keys.has(key) || found.has(key);
+      const copy = before === undefined ? null : this.#copyOf(entries, before, isShown);
+      if (copy !== null) found.add(copy);
+      return copy === null;
+    });
+  }
+
+  /** The file has all there is: what an earlier run left and the file does not have, the chat does not have either. */
+  #dropLeft(): void {
+    this.#leftStream = null;
+    if (this.#leftIds.size === 0) return;
+    if (this.#pending !== null && this.#leftIds.has(this.#pending.entry.id)) this.#dropPending();
+    this.#entries = this.#entries.filter((entry) => !this.#leftIds.has(entry.id));
+    this.#leftIds = new Set();
+  }
+
+  /**
+   * The reply being written. The server tells a running one from its start when the chat is opened: until that has come
+   * as far as what stood there before, that stays.
+   */
+  #shownStream(): AssistantMessage | null {
+    const left = this.#leftStream;
+    if (left === null) return this.#stream;
+    const key = keyOfMessage(left);
+    const over =
+      (key !== null && this.#keys.has(key)) ||
+      (this.#stream !== null &&
+        (keyOfMessage(this.#stream) !== key || saidLength(this.#stream) >= saidLength(left)));
+    if (!over) return left;
+    this.#leftStream = null;
+    return this.#stream;
   }
 
   /**
@@ -1017,65 +1170,83 @@ export class ChatStore {
     images: readonly ChatHostImage[],
     { taken = false, at = Date.now() }: { readonly taken?: boolean; readonly at?: number } = {},
   ): void {
-    const now = Date.now();
-    const entry = {
-      type: "message",
-      id: `live-pending-${now}`,
-      parentId: this.#entries.at(-1)?.id ?? null,
-      timestamp: new Date(now).toISOString(),
-      message: {
-        role: "user",
-        content: images.length === 0 ? text : [{ type: "text", text }, ...images],
-        timestamp: now,
-      },
-    } as unknown as SessionEntry;
-    this.#dropPending();
-    this.#pending = { entry, sent: { text, images } };
-    this.#pendingAfter = this.newestFileId;
-    this.#pendingBeside = new Set(this.#keys);
+    this.#showPending({ text, images }, Date.now(), { at, after: this.newestFileId });
     this.#pendingTaken = taken;
-    this.#pendingAt = at;
     clearTimeout(this.#sayTimer);
     this.#sayTimer = setTimeout(() => {
       if (!this.#pendingTaken) this.#publish();
     }, SAID_AFTER_MS);
-    this.#entries = [...this.#entries, entry];
     this.#moved("turn");
     this.#startWorking();
     this.#publish();
   }
 
-  /** Whether a window of the file holds the message shown since Send: its words, after what was shown when it was sent. */
-  #pendingIn(window: readonly SessionEntry[]): boolean {
-    const pending = this.#pending;
-    if (pending === null) return false;
-    const after = window.findIndex((entry) => entry.id === this.#pendingAfter);
+  /** A message sent from here stands at the chat's end until its copy comes; `at` and `after`: when it was sent. */
+  #showPending(sent: SentMessage, shownAt: number, when: Pick<SaidBefore, "at" | "after">): void {
+    this.#dropPending();
+    const { text, images } = sent;
+    const entry = {
+      type: "message",
+      id: `${LIVE_ID}pending-${shownAt}`,
+      parentId: this.#entries.at(-1)?.id ?? null,
+      timestamp: new Date(shownAt).toISOString(),
+      message: {
+        role: "user",
+        content: images.length === 0 ? text : [{ type: "text", text }, ...images],
+        timestamp: shownAt,
+      },
+    } as unknown as SessionEntry;
+    this.#pending = { entry, sent };
+    this.#pendingAfter = when.after;
+    this.#pendingBeside = new Set(this.#keys);
+    this.#pendingAt = when.at;
+    this.#entries = [...this.#entries, entry];
+  }
+
+  /** The file's copy of the message shown since Send, in a window: its words, after what was shown when it was sent. */
+  #pendingCopy(window: readonly SessionEntry[]): string | null {
+    if (this.#pending === null) return null;
+    const { text } = this.#pending.sent;
+    const sent = { text, at: this.#pendingAt, after: this.#pendingAfter };
+    return this.#copyOf(window, sent, (key) => this.#pendingBeside.has(key));
+  }
+
+  /** The key of the chat's own copy of a message sent from here, in a window of the file; null without one. */
+  #copyOf(
+    window: readonly SessionEntry[],
+    sent: Omit<SaidBefore, "images">,
+    isOther: (key: string) => boolean,
+  ): string | null {
+    const after = window.findIndex((entry) => entry.id === sent.after);
     // Without that entry (nothing was shown yet, or it is older than the window) the message's time tells it from the
     // same words said before; the two clocks may differ a little.
-    const since = after === -1 ? this.#pendingAt - CLOCKS_DIFFER_MS : Number.NEGATIVE_INFINITY;
-    return window
+    const since = after === -1 ? sent.at - CLOCKS_DIFFER_MS : Number.NEGATIVE_INFINITY;
+    const copy = window
       .slice(after + 1)
-      .some(
+      .find(
         (entry) =>
           entry.type === "message" &&
           entry.message.role === "user" &&
           (timeOf(entry) ?? 0) >= since &&
-          !this.#pendingBeside.has(keyOfEntry(entry) ?? "") &&
-          messageText(entry.message as unknown as SessionMessage) === pending.sent.text,
+          !isOther(entryKey(entry)) &&
+          messageText(entry.message as unknown as SessionMessage) === sent.text,
       );
+    return copy === undefined ? null : entryKey(copy);
   }
 
   /**
    * Whether the chat's own messages hold one the person sent from `at` on, by its words as they were typed: what was open
-   * beside them may be another thing now. The clocks may differ a little.
+   * beside them may be another thing now. The clocks may differ a little. The one shown since Send counts only when an
+   * earlier run left it there (`takeUp`), where it has the time it was sent at.
    */
   showsSaid(text: string, at: number): boolean {
     return this.#entries.some(
       (entry) =>
-        entry !== this.#pending?.entry &&
         entry.type === "message" &&
         entry.message.role === "user" &&
-        (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS &&
+        (entry === this.#pending?.entry
+          ? timeOf(entry) === at
+          : (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS) &&
         splitHostContext(messageText(entry.message as unknown as SessionMessage)).text === text,
     );
   }
@@ -1130,8 +1301,14 @@ export class ChatStore {
       this.#going = left;
       this.#publish();
     };
-    if (failed) over();
-    else setTimeout(over, GOING_STAYS_MS);
+    if (failed) {
+      over();
+      return;
+    }
+    this.#going = this.#going.map((message) =>
+      message.sendId === sendId ? { ...message, taken: true } : message,
+    );
+    setTimeout(over, GOING_STAYS_MS);
   }
 
   /** What waits in omp's queue now; a message that came there is on its way no more. */
@@ -1140,6 +1317,7 @@ export class ChatStore {
     this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
     const before = [...this.#queued];
     this.#queued = [...queue.steering, ...queue.followUp];
+    this.#going = this.#going.filter((going) => going.before === undefined);
     for (const text of this.#queued) {
       const at = before.indexOf(text);
       if (at === -1) this.#arrived(text);
@@ -1428,7 +1606,7 @@ export class ChatStore {
   apply(payload: ChatSessionEvent, replayed = false, seq?: number): void {
     switch (payload.kind) {
       case "event":
-        if (this.#applyEvent(payload.event, seq) || replayed) {
+        if (this.#applyEvent(payload.event, seq, replayed) || replayed) {
           this.#publishSoon();
           return;
         }
@@ -1481,7 +1659,7 @@ export class ChatStore {
   }
 
   /** Applies one chat-host event; true when it may wait for the next frame to be shown. */
-  #applyEvent(event: ChatEvent, seq?: number): boolean {
+  #applyEvent(event: ChatEvent, seq?: number, replayed = false): boolean {
     switch (event.type) {
       case "message_start":
         if (event.message.role === "assistant") {
@@ -1505,8 +1683,11 @@ export class ChatStore {
         if (
           message.role === "user" ||
           (message.role === "custom" && message.attribution === "user")
-        )
-          this.#dropPending();
+        ) {
+          const said = [{ type: "message", id: "", message } as unknown as SessionEntry];
+          // Replayed history is also of messages from before it, which leave it where it is.
+          if (!replayed || this.#pendingCopy(said) !== null) this.#dropPending();
+        }
         if (message.role === "user") this.#arrived(messageText(message));
         this.#append(message, event.messageId);
         if (message.role === "assistant") {
@@ -1592,7 +1773,7 @@ export class ChatStore {
         this.#continuing = event.isTerminal === false && event.awaitingAsyncWork !== true;
         // The next turn begins in a moment: at rest until then, the chat's last line and the Stop button went and came back.
         if (this.#continuing) this.#startWorking();
-        this.#dropPending();
+        if (!replayed) this.#dropPending();
         return false;
       case "prompt_result": {
         // A result while the message shown at Send is still only ours: its turn never started. A command took it
@@ -1857,7 +2038,7 @@ export class ChatStore {
     };
     const entry = {
       type: "message",
-      id: `live-shell-${startedAt}`,
+      id: `${LIVE_SHELL_ID}${startedAt}`,
       parentId: this.#entries.at(-1)?.id ?? null,
       timestamp: new Date(now).toISOString(),
       message,
@@ -1938,7 +2119,7 @@ export class ChatStore {
     }
     this.#snapshot = {
       entries: this.#entries,
-      stream: this.#stream,
+      stream: this.#shownStream(),
       streamDone: this.#streamDone,
       activeTools: this.#activeTools,
       jobs: this.#jobs,

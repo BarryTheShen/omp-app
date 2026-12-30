@@ -103,6 +103,8 @@ export interface SendingChat {
   begins?(): () => void;
   /** Reads whether the chat works, and what waits in it, anew. */
   readState?(): Promise<void>;
+  /** The server has a message, which is no longer kept to be sent. */
+  taken?(): void;
 }
 
 /** How long a Stop waits for its link: one that got through later would stop a reply begun since. */
@@ -340,7 +342,10 @@ export class MessageSender {
     // From the press until omp took it (or it failed, or never came back): the lost-send alarm.
     const sent = timedSend(this.#chat.client, "chat message", this.#go(message, leaving, again))
       .then(
-        () => unsentMessages.drop(sendId),
+        () => {
+          this.#chat.taken?.();
+          unsentMessages.drop(sendId);
+        },
         (failure: unknown) => {
           // Another go at this chat, or the page itself, sends it: it stays kept.
           if (failure instanceof OpensAgain || this.#chat.disposed) {

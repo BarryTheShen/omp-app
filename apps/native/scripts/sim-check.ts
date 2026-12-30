@@ -3091,6 +3091,22 @@ await step(
     return `${hung}${back}`;
   },
 );
+
+await step(
+  "Line: ended while omp answers, with the line gone the chat opens as it was left, and nothing comes twice after",
+  () =>
+    recorded("line-left", async () => {
+      await line?.become(lineName);
+      const sent = flow("line-left-1");
+      await line?.become("dead");
+      const opened = flow("line-left-2");
+      await line?.become("back");
+      const back = flow("line-left-3");
+      const times = await saidIn("before it was left", "stream_steady as it was left");
+      if (times !== 1) throw new Error(`the message came ${times} times`);
+      return `${sent}${opened}${back}`;
+    }),
+);
 line?.close();
 
 // ---- A robot that uses the app by itself (SIM_PART=robot, robot.ts; pictures robot-*, its steps in robot.jsonl) ----
