@@ -216,9 +216,9 @@ function setUp(
         for (const listener of states) listener({ state });
       for (const listener of links) listener();
     },
-    /** Another server is there, which has no chat of before. */
-    serverRestarts: () => {
-      gone.add(THREAD);
+    /** Another server is there, which has no chat of before, unless its program went on (`goesOn`). */
+    serverRestarts: (goesOn = false) => {
+      if (!goesOn) gone.add(THREAD);
       (client as { instanceId: string }).instanceId = "server-2";
       for (const state of ["reconnecting", "open"])
         for (const listener of states) listener({ state });
@@ -815,6 +815,34 @@ describe("ChatController", () => {
     expect(controller.store.getSnapshot().going).toEqual([]);
     await controller.dispose();
   });
+
+  test.each(["state", "view"])(
+    "a line that drops again just as the new server is there, before it gave the %s: the chat is held by the next one, and hears its events as they happen",
+    async (lost) => {
+      const { controller, answers, linkDrops, opens, serverRestarts, tells } = setUp(
+        { ids: [] },
+        "/s/a.jsonl",
+      );
+      await controller.open();
+      await settle();
+      const state = answers.get_state;
+      const drops = new LinkLost("Connection to the app server closed");
+      if (lost === "state") answers.get_state = drops;
+      else opens(() => Promise.reject(drops));
+      serverRestarts(true);
+      await settle();
+      expect(controller.held).toBe(false);
+      answers.get_state = state;
+      opens(async () => undefined);
+      linkDrops();
+      await settle();
+      expect(controller.held).toBe(true);
+      for (const steering of [["and this"], []])
+        tells({ type: "queue_update", steering, followUp: [], liveSteered: 0 });
+      expect(controller.store.getSnapshot().going).toEqual([]);
+      await controller.dispose();
+    },
+  );
 
   test("two spares shortly after each other: the first one's lost answer does not undo the second one's hold", async () => {
     const { controller, count, opens, spareTakesOver } = setUp();

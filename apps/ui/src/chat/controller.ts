@@ -524,7 +524,10 @@ export class ChatController {
     });
     return state.then(
       async () => {
-        if (instanceChanged) await this.#holdAgain();
+        if (instanceChanged) {
+          await this.#holdAgain();
+          this.#asksNextLink();
+        }
         const threadId = this.#threadId;
         if (threadId === null || this.#disposed) return;
         this.#readRequests(threadId).catch(() => undefined);
@@ -536,8 +539,11 @@ export class ChatController {
       },
       async (failure: unknown) => {
         // One begun again meanwhile is another chat to the server.
-        if (this.#disposed || !notOpenOnServer(failure) || of === null || of !== this.#threadId)
+        if (this.#disposed || of === null || of !== this.#threadId) return;
+        if (!notOpenOnServer(failure)) {
+          if (instanceChanged) this.#asksNextLink();
           return;
+        }
         this.#viewTaken = false;
         this.#held = false;
         if (await this.#renewEmpty(of).catch(() => false)) return;
@@ -545,6 +551,14 @@ export class ChatController {
         this.#openAfresh();
       },
     );
+  }
+
+  /**
+   * The new server went with its link before it gave the view: nothing tells of that server once more, so the next link
+   * asks it (`#holdAcrossLinks`).
+   */
+  #asksNextLink(): void {
+    if (this.#viewInstance !== this.client.instanceId) this.#missed = { instanceChanged: true };
   }
 
   #openAfresh(): void {
@@ -2797,7 +2811,10 @@ export class ChatController {
     });
     const stopLinks = this.client.onNewLink(() => {
       lost();
-      if (this.client.instanceId !== this.#viewInstance) return;
+      if (this.client.instanceId !== this.#viewInstance) {
+        if (this.#missed !== null && !this.#parked) this.#readMissedSoon();
+        return;
+      }
       if (
         this.#openAnswered &&
         !this.#parked &&
