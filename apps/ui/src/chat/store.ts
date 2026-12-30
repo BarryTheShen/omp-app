@@ -2197,8 +2197,9 @@ export class ChatStore {
         ) {
           this.#moved("turn");
           this.#moved("compaction");
-          // Told again, it is of a process from before, which says nothing of a message sent since.
-          if (!replayed || this.#pending === null) {
+          // Told again, it is of a process from before, which says nothing of a message sent since. Nor does one that
+          // ended as the message was on its way: the server starts omp again for it, and it was gone until its turn.
+          if (this.#pending === null || (!replayed && this.#pendingTaken)) {
             this.#stopWorking();
             this.#dropPending();
           }

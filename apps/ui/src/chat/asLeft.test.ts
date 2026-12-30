@@ -750,6 +750,21 @@ describe("a line that comes back", () => {
     expect(shown(store)).toEqual(["first", "One two three. Four."]);
   });
 
+  test("omp ends by itself as a message is on its way: it stays, as the server starts omp again for it", () => {
+    const store = new ChatStore();
+    store.setWindow([entry("e1", user("first", T))], false, true);
+    store.setPhase("live");
+    store.sendStarted("second", []);
+    store.apply({ kind: "process", status: "exited" } as never);
+    now(store);
+    expect(shown(store)).toEqual(["first", "second"]);
+    expect(store.getSnapshot().working).toBe(true);
+    // One that omp had taken is not there after it.
+    store.sentTaken();
+    store.apply({ kind: "process", status: "exited" } as never);
+    expect(shown(store)).toEqual(["first"]);
+  });
+
   test("a message that waited stands once, whichever says first that it was taken", () => {
     const file = [
       entry("e1", user("first", T)),
