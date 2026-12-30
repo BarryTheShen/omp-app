@@ -658,10 +658,14 @@ async function waitingIn(title: string): Promise<Waiting[]> {
   return read.questions.filter((each) => each.title === title);
 }
 
-/** A chat of its own that opens the thread `title` and asks each of `questions` in it, one ask after another. */
+/**
+ * A chat of its own that opens the thread `title` (`opening`: what else it says of it) and asks each of `questions` in it,
+ * one ask after another.
+ */
 async function threadThatAsks(
   title: string,
   questions: readonly Record<string, unknown>[],
+  opening: Record<string, unknown> = {},
 ): Promise<string> {
   const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
   const chat = (await port("ChatSessionPort").open?.({
@@ -687,7 +691,7 @@ async function threadThatAsks(
     }
     throw new Error(`the chat of "${title}" did not get to its questions`);
   };
-  await say("thread_open", { title, kind: "task", text: "Four things to decide" });
+  await say("thread_open", { title, kind: "task", text: "Four things to decide", ...opening });
   const id = await until(async () => {
     const list = (await port("WorkThreadsPort").list?.({})) as {
       threads: { id: string; title: string }[];
@@ -2221,6 +2225,33 @@ await step(
   async () => {
     const hung = flow("f22-persistent");
     await onlyAgent(hung, "look after the boards", true);
+    return hung;
+  },
+);
+
+await step(
+  "F23: an agent takes the feature requests from its menu on; the plan of one another chat asks for waits in its thread for the yes, and says so in the thread's bar",
+  async () => {
+    const marked = flow("f23-takes-requests");
+    // The switch shows it at the tap, the server a moment later.
+    const taken = async (): Promise<boolean> => {
+      const list = (await port("PersistentChatsPort").list?.({})) as {
+        chats: { requests?: boolean }[];
+      };
+      return list.chats.some(({ requests }) => requests === true);
+    };
+    for (const until = Date.now() + 10_000; !(await taken()); await sleep(500))
+      if (Date.now() > until) throw new Error(`${marked}no agent takes them`);
+    const title = "Sort the threads by age";
+    const id = await threadThatAsks(title, [], { text: "The list has no order.", request: true });
+    const plan = { id: "plan", type: "decide", plan: true, question: "Shall I build it?" };
+    await inThread(id, "thread_ask", { questions: [plan] });
+    const hung = marked + flow("f23-plan", { THREAD: title });
+    const read = (await port("WorkThreadsPort").read?.({ id })) as {
+      entries: { type: string; answer?: { picked: string[] } }[];
+    };
+    if (!read.entries.some(({ answer }) => answer?.picked[0] === "Build it"))
+      throw new Error(`${hung}the yes is not in the thread`);
     return hung;
   },
 );

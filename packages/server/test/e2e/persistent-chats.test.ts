@@ -11,6 +11,8 @@ import {
   FolderPath,
   PersistentChatsPort,
   type ThreadId,
+  WorkThreadId,
+  WorkThreadsPort,
 } from "@omp-app/contracts";
 import { tool } from "./agents-rig";
 import { endServers, type RunningServer, setup, until } from "./whole-server";
@@ -209,6 +211,60 @@ describe("persistent agents, on real omp", () => {
       await settled(lead);
       await says(helper, tool("thread_update", { id: thread, text: "One more thing." }));
       await asked(requests, "it posted an update:\\n\\n  One more thing.");
+    },
+    180_000,
+  );
+
+  realTest(
+    "a request goes to the agent that takes them, another chat joins it, and the agent's steps are refused until the plan has its yes",
+    async () => {
+      const { start, folder, requests } = await setup("60000");
+      const running = await start();
+      const { persistent, begins, says, settled } = of(running, folder);
+      const threads = running.client.port(WorkThreadsPort);
+      const [builder, asker, second] = [await begins(), await begins(), await begins()];
+      await persistent.set({ chat: builder, persistent: true });
+      await persistent.takeRequests({ chat: builder, requests: true });
+
+      const asks = { title: "Sort by age", kind: "feature", request: true };
+      await says(asker, tool("thread_open", { ...asks, text: "The guide names no order." }));
+      const id = WorkThreadId.parse(
+        /Opened thread (\S+)/.exec((await asked(requests, "Opened thread")).join("\n"))?.[1],
+      );
+      const read = () => threads.read({ id });
+      expect((await read()).summary).toMatchObject({ owner: builder, kind: "feature" });
+      await asked(requests, "Before their yes build nothing");
+      await settled(builder);
+      await says(second, tool("thread_open", { ...asks, text: "The oldest first.", same: id }));
+      expect((await read()).entries.at(-1)).toMatchObject({
+        type: "update",
+        by: { kind: "chat", threadId: second },
+        text: "The oldest first.",
+      });
+      await settled(builder);
+
+      const step = tool("thread_update", { id, text: "Done.", progress: { done: 1, total: 1 } });
+      await says(builder, step);
+      await asked(requests, "its plan comes first");
+      const plan = { id: "plan", type: "decide", plan: true, question: "Build it?" };
+      await says(builder, tool("thread_ask", { id, questions: [plan] }));
+      const ask = (await read()).entries.at(-1);
+      expect(ask).toMatchObject({
+        type: "question",
+        questions: [
+          { options: [{ label: "Build it" }, { label: "Change it" }, { label: "Don't build it" }] },
+        ],
+      });
+      await threads.answer({
+        id,
+        ask: ask?.id ?? "",
+        questionId: "plan",
+        answer: { picked: ["Build it"], skipped: false },
+      });
+      await asked(requests, "The user said yes: build it.");
+      await settled(builder);
+      await says(builder, step);
+      expect((await read()).summary.progress).toMatchObject({ done: 1, total: 1 });
     },
     180_000,
   );
