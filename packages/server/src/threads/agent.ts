@@ -622,12 +622,12 @@ export async function answerThreadCall(
   const under = (found: Found | null): string =>
     found === null ? "" : `\n\n${quoteLines(found.quotes).join("\n")}`;
   /** A reply's words, then what the thread still needs before anything else (`stillNeeds`). */
-  const withNeeds = (text: string, id: WorkThreadId): ToolCallAnswer =>
-    said(
-      [text, stillNeeds(thread(id)) ?? needsEta(thread(id), etas)]
-        .filter((line) => line !== null)
-        .join("\n"),
-    );
+  const withNeeds = (text: string, id: WorkThreadId): ToolCallAnswer => {
+    const summary = thread(id);
+    // Nobody can say when the user will have what they did not say yes to.
+    const time = plans?.heldBack(summary) == null ? needsEta(summary, etas) : null;
+    return said([text, stillNeeds(summary) ?? time].filter((line) => line !== null).join("\n"));
+  };
   /** A time the call gives a thread, read before anything is posted; undefined when it gives none. */
   const etaIn = (written: string | undefined): number | null | undefined => {
     if (written === undefined) return undefined;

@@ -14,6 +14,7 @@ import type { Quotes } from "../authority/quotes";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createWorkThreadsRuntime } from "../ports/A0/work-threads";
 import { answerThreadCall } from "./agent";
+import { ThreadEtas } from "./etas";
 import { closeIdleQuestions, QUESTION_IDLE_MS } from "./idle";
 import { ThreadPlans } from "./plans";
 import { SharedThreads } from "./shared";
@@ -48,6 +49,7 @@ async function start({ at = START, vouched = true } = {}) {
   const store = await WorkThreadStore.open(root, { now: () => now });
   const shared = await SharedThreads.open(store);
   const plans = await ThreadPlans.open(store, () => now);
+  const etas = await ThreadEtas.open(store, () => now);
   const told: Record<string, string[]> = {};
   const tell = async (threadId: ThreadId, text: string): Promise<void> => {
     told[threadId] = [...(told[threadId] ?? []), splitAppNotice(text)?.text ?? text];
@@ -84,6 +86,7 @@ async function start({ at = START, vouched = true } = {}) {
     runtime.stop,
     () => shared.close(),
     () => plans.close(),
+    () => etas.close(),
   );
   const agent = async (from: typeof APP, tool: string, params: unknown): Promise<string> => {
     now += 60_000;
@@ -99,6 +102,7 @@ async function start({ at = START, vouched = true } = {}) {
           known: async () => true,
         },
         shared,
+        etas,
         plans,
         quotes,
         takesRequests: () => APP.threadId,
@@ -144,6 +148,7 @@ async function start({ at = START, vouched = true } = {}) {
     tellAnswered,
     closedByItself,
     asleep,
+    etas,
     said,
     time,
   };
@@ -403,6 +408,29 @@ describe("a feature one chat asked another for", () => {
     expect(heard(APP)).toContain("Stop work on it");
     await person("setState", { id, state: "open" });
     expect(heard(JOBS)).toContain("the person reopened it");
+  });
+
+  test("a thread that waits is asked for no time, and one that passed wakes nobody before the yes", async () => {
+    const { agent, asked, plan, answer, etas, plans, time } = await start();
+    const id = await asked();
+    const update = () => agent(APP, "thread_update", { id, text: "I looked." });
+    expect(await update()).not.toContain("has no time yet");
+    const late: string[] = [];
+    const look = () =>
+      etas.tellLate(
+        async (chat) => late.push(chat),
+        (thread) => plans.heldBack(thread) !== null,
+      );
+    await etas.set(id, time() - 86_400_000);
+    await plan(id);
+    await look();
+    expect(late).toEqual([]);
+    await answer(id, { picked: ["Build it"] });
+    await look();
+    await look();
+    expect(late).toEqual([APP.threadId]);
+    await etas.set(id, null);
+    expect(await update()).toContain("has no time yet");
   });
 
   test("closed before the answer, it says nothing of a plan that waits until it is open again", async () => {

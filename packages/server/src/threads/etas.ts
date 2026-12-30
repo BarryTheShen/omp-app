@@ -3,6 +3,7 @@ import {
   type ThreadId,
   type WorkThreadEtas,
   type WorkThreadId,
+  type WorkThreadSummary,
   withAppNotice,
 } from "@omp-app/contracts";
 import { z } from "zod";
@@ -78,11 +79,13 @@ export function etaWords(at: number, now: number): string {
 export function startLateThreads(options: {
   readonly etas: ThreadEtas;
   readonly tell: (threadId: ThreadId, text: string) => Promise<unknown>;
+  /** Whether a thread is held back until the person says yes to its plan. */
+  readonly isHeld: (thread: WorkThreadSummary) => boolean;
   readonly onProblem: (problem: string) => void;
 }): () => void {
   const look = (): void => {
     options.etas
-      .tellLate(options.tell)
+      .tellLate(options.tell, options.isHeld)
       .catch((error: unknown) =>
         options.onProblem(error instanceof Error ? error.message : String(error)),
       );
@@ -164,12 +167,17 @@ export class ThreadEtas {
    * Tells the chat of each open thread whose time passed ten minutes ago that the person was promised it, once a time:
    * it says where the thread stands and gives a new time, or closes it.
    */
-  async tellLate(tell: (threadId: ThreadId, text: string) => Promise<unknown>): Promise<void> {
+  async tellLate(
+    tell: (threadId: ThreadId, text: string) => Promise<unknown>,
+    isHeld: (thread: WorkThreadSummary) => boolean = () => false,
+  ): Promise<void> {
     for (const [id, eta] of [...this.#etas]) {
       if (eta.told === true || this.#now() - eta.at < LATE_MS) continue;
       // It was given a new one, or closed, while the chat of another was told.
       if (this.#etas.get(id) !== eta) continue;
       const summary = this.#store.read(id)?.summary;
+      // It is the person it waits for: its chat has nothing to say of it, and hears once it may go on.
+      if (summary !== undefined && isHeld(summary)) continue;
       const owner = summary?.owner ?? this.#store.mainChat();
       this.#etas.set(id, { ...eta, told: true });
       await this.#write();

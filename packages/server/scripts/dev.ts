@@ -1665,6 +1665,7 @@ export async function createCompositionServer(
   const stopLateThreads = startLateThreads({
     etas: threadEtas,
     tell: (threadId, text) => taskQueue.tell(threadId, text),
+    isHeld: (thread) => threadPlans.heldBack(thread) !== null,
     onProblem: (problem) => logger.warn("threads.late_notice_failed", { problem }),
   });
   // Programs that look after something for hours or days: started again when they should run and do not.
