@@ -1798,6 +1798,36 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().entries.map((entry) => entry.id)).toEqual(["b1"]);
   });
 
+  test("a run told again from before what the window shows is not put at the chat's end, whichever comes first", () => {
+    const older = {
+      kind: "shell",
+      method: "bash",
+      input: "ls",
+      status: "ended",
+      startedAt: T,
+      result: { output: "a.ts\n", exitCode: 0, cancelled: false, truncated: false },
+    } as unknown as ChatSessionEvent;
+    const window = [fileEntry("u1", { role: "user", content: "later", timestamp: T + 5_000 })];
+    const ids = (store: ChatStore) => store.getSnapshot().entries.map((entry) => entry.id);
+    const after = new ChatStore();
+    after.setWindow(window, true);
+    after.apply(older, true);
+    vi.runAllTimers();
+    expect(ids(after)).toEqual(["u1"]);
+
+    const before = new ChatStore();
+    before.apply(older, true);
+    before.setWindow(window, true);
+    expect(ids(before)).toEqual(["u1"]);
+
+    // One after all of it stands there: a new chat's file is not written until the first reply.
+    const last = new ChatStore();
+    last.setWindow(window, true);
+    last.apply({ ...older, startedAt: T + 9_000 } as ChatSessionEvent, true);
+    vi.runAllTimers();
+    expect(ids(last)).toHaveLength(2);
+  });
+
   test("an extension's widget shows without colour codes, moves to the end when set again, and goes when cleared, when the chat's process ends, or when the state read at open lacks it (#2842)", () => {
     const store = new ChatStore();
     const widgets = () =>

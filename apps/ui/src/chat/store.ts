@@ -1768,7 +1768,7 @@ export class ChatStore {
           this.#shell = null;
           // omp's result is the run as omp records it; a new chat's file is not written until omp's first reply.
           if (payload.result !== undefined)
-            this.#appendShellRun(payload.method, payload.input, payload.startedAt, {
+            this.#appendShellRun(payload.method, payload.input, payload.startedAt, replayed, {
               ...payload.result,
               excludeFromContext: excluded,
             });
@@ -2137,12 +2137,14 @@ export class ChatStore {
 
   /**
    * Adds an ended run as omp records it (its `bashExecution` or `pythonExecution` message), unless the transcript read
-   * it from the file already: a run replayed from earlier in the server's run.
+   * it from the file already: a run replayed from earlier in the server's run. Nor one replayed from before the newest
+   * message of the file: that is further up than the window goes, or in a branch the chat went back from.
    */
   #appendShellRun(
     method: "bash" | "python",
     input: string,
     startedAt: number,
+    replayed: boolean,
     result: {
       readonly output: string;
       readonly exitCode: number | undefined;
@@ -2164,7 +2166,10 @@ export class ChatStore {
       );
     });
     if (saved) return;
-    const now = Date.now();
+    if (replayed && this.fileEntries.some((entry) => (timeOf(entry) ?? -Infinity) > startedAt))
+      return;
+    // Of one told again only its start is known; a window read after it drops it by that.
+    const now = replayed ? startedAt : Date.now();
     const message = {
       role,
       ...(method === "bash" ? { command: input } : { code: input }),
