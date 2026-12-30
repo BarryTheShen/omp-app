@@ -119,7 +119,6 @@ export class Course {
   readonly #asksAgain = new Map<string, number>();
   readonly #picking = new Map<Page, number>();
   readonly #moving = new Map<string, number>();
-  #anewAt = 0;
   /** When omp ended with the server. */
   #endedAt = 0;
   /** Since when the server of the moment is there. */
@@ -585,7 +584,6 @@ export class Course {
     // The end of a `!` run is told to the server that ran it: its row comes with the next read of the file.
     if (omp?.shell) this.#untold.push(omp.shell.command);
     this.#untold.push(...(omp?.runs ?? []).map(({ command }) => String(command)));
-    this.#anewAt = Date.now();
     this.#servedAt = Number.POSITIVE_INFINITY;
     this.#tells(
       withOmp ? `the server and omp end, while it "${omp?.phase}"` : "the server is started anew",
