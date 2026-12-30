@@ -117,7 +117,7 @@ function RunsOnMenu({ controller }: { readonly controller: ChatController }): Re
             }}
           >
             {programs.map((each) => (
-              <DropdownMenuRadioItem key={each.id} value={each.id}>
+              <DropdownMenuRadioItem key={each.id} value={each.id} closeOnClick>
                 {each.name}
               </DropdownMenuRadioItem>
             ))}
