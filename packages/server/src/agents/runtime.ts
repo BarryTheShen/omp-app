@@ -220,6 +220,9 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     walled: context.open === null,
   });
 
+  /** The chats that are being started, by their jobs' threads: each is at work before its job has it. */
+  const starting = new Map<WorkThreadId, ThreadId>();
+
   /** Starts a job's chat, in a work copy of its own where its agent has a repository. */
   const startChat = async (agent: Agent, job: KeptJob, thread: WorkThreadId): Promise<ThreadId> => {
     // The server ended between the chat's start and its note here: the thread names the chat already.
@@ -233,6 +236,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         logger?.warn("agents.copy_left", { job: job.id, error: String(left) });
       });
       throw error;
+    } finally {
+      starting.delete(thread);
     }
   };
 
@@ -291,6 +296,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         delivery.outcome === "held" ? CHATS_ARE_HELD : "Its chat could not take it yet.",
       );
     const chat = delivery.threadId;
+    starting.set(thread, chat);
     // Given to another chat meanwhile: it stays that one's, and this chat is stopped as it comes.
     if ((threads.read(thread)?.summary.owner ?? null) !== null) return chat;
     await threads.post(thread, { type: "owner", owner: chat }, APP);
@@ -707,7 +713,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     notesCall: async ({ threadId, folder }, call, id) => {
       const agent = folder === null ? undefined : store.ofFolder(folder);
       if (agent === undefined) return refusal("Only an agent's chat keeps notes.");
-      const from = { thread: jobs.threadOf(threadId), call: `${threadId} ${id}` };
+      const [startingIn = null] = [...starting].find(([, chat]) => chat === threadId) ?? [];
+      const from = { thread: jobs.threadOf(threadId) ?? startingIn, call: `${threadId} ${id}` };
       const answer = await answerNotesCall(store.notesOf(agent.id), call, from);
       if (answer.isError !== true) tellApps(agent.id);
       return answer;

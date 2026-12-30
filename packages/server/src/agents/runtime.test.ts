@@ -357,8 +357,15 @@ describe("an agent at work", () => {
     const picture = Buffer.from("not really a picture").toString("base64");
     next.meanwhile = async () =>
       void (await say("And in Munich.", [{ data: picture, mimeType: "image/png" }]));
-    // And one while that one is passed on.
-    next.telling = async () => void (await say("But not on a Monday."));
+    // And one while that one is passed on, as the chat notes something already.
+    next.telling = async () => {
+      await say("But not on a Monday.");
+      const chat = {
+        threadId: ThreadId.parse("chat-1"),
+        folder: FolderPath.parse(store.homeOf("scout")),
+      };
+      await agents.notesCall(chat, { action: "add", text: "Two boards so far." }, "n1");
+    };
     await agents.jobs.tick();
     await begun();
     expect(started[0]?.text).toContain("Only in Berlin.");
@@ -375,6 +382,8 @@ describe("an agent at work", () => {
     const name = named.split("/").at(-1) ?? "";
     expect(await store.pictureFor("scout", threads.imagePath(thread, name))).toBe(named);
     expect(agents.waitsForChat(thread)).toBe(false);
+    const { notes } = await ask<AgentPage>("read", { id: "scout" });
+    expect(notes).toMatchObject([{ text: "Two boards so far.", thread }]);
   });
 
   test("a set time gives its job once, in the app's name, also when the server was off at that time", async () => {
