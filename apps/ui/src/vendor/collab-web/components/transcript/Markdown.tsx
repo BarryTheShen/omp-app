@@ -17,6 +17,7 @@ import { addressesOf, cutPictures, type TextPicture } from "./pictureText";
 import { escapeHtml } from "../../lib/format";
 import { highlightCode } from "../../tool-render/highlight";
 import { mathExtension } from "./math";
+import { withoutOpenFormula } from "./openFormula";
 import { secretPlaceholderExtension } from "./secretPlaceholders";
 
 /**
@@ -561,7 +562,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: s
 			knownRef.current = known;
 			prefixRef.current = NO_PREFIX;
 		}
-		const rendered = withThreads(known, () => renderStreamingMarkdown(text, prefixRef.current));
+		const rendered = withThreads(known, () => renderStreamingMarkdown(withoutOpenFormula(text), prefixRef.current));
 		prefixRef.current = rendered.prefix;
 		return rendered.html;
 	}, [text, known, streaming]);
