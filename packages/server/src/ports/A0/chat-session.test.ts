@@ -4023,6 +4023,37 @@ describe("the chat session runtime: a chat an earlier server left running, on an
     expect(created.map(({ harness }) => harness)).toEqual(["echo"]);
   });
 
+  test("a page that opens one of another harness before its program said hello has its first question answered", async () => {
+    const runtimeContext: A0PortContext = {
+      ...context([], spare),
+      harnesses: new Harnesses(harnessStandIn("omp"), [harnessStandIn("echo")]),
+    };
+    const runtime = createA0Runtime(runtimeContext);
+    const left = new FakeChatHost({ threadId: spare.threadId, folder, harness: "echo" }, spare);
+    left.holdHello = true;
+    runtime.adopt(
+      left,
+      {
+        kind: "hello",
+        protocol: 1,
+        harness: "echo",
+        version: "1.0.0",
+        methods: [...CHAT_HOST_METHODS],
+        session: { id: spare.threadId, file: spare.sessionFile, cwd: folder },
+      },
+      { restartWhenSettled: false },
+    );
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ threadId: spare.threadId }, call("page"));
+    const state = Promise.resolve(
+      getHandler(handlers, "request")(request(spare.threadId, "get_state"), call("page")),
+    ).catch((error: unknown) => (error as Error).message);
+    await ticks();
+    left.sendHello();
+    expect(await state).toEqual(expect.objectContaining({ sessionId: spare.threadId }));
+    await runtimeContext.processRegistry.closeAll();
+  });
+
   test("a saved one is restarted on this server's omp once settled", async () => {
     const { created, left, registry } = adoptLeftRunning(() => true);
     await ticks(30);
