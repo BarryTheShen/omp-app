@@ -58,7 +58,8 @@ export function WakeUpsDialog({
           </DialogHeader>
           <div className="-mx-4 -mb-4 flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4">
             <h3 className="truncate text-sm font-medium text-t1">{title}</h3>
-            <OfChat client={client} chat={chat} />
+            {/* Another chat shown under the open dialog: what is typed here is this one's. */}
+            <OfChat key={chat} client={client} chat={chat} />
           </div>
         </DialogContent>
       )}
