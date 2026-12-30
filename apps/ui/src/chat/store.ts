@@ -742,6 +742,8 @@ export class ChatStore {
   #workingSince = 0;
   /** The turn's start was heard here; else the chat was found at work, and its rows say since when (`#dateTurn`). */
   #sawTurnBegin = false;
+  /** The line was down: what it brings until the view is taken back was sent meanwhile, and happened some time ago. */
+  #hearsLate = false;
   #compacting = false;
   #pausedAt: number | null = null;
   #held: readonly string[] = [];
@@ -1197,10 +1199,20 @@ export class ChatStore {
 
   setPhase(phase: ConnectionPhase): void {
     if (this.#phase === phase) return;
+    if (this.#phase === "connecting" || phase !== "live") this.setLine(phase === "live");
     this.#phase = phase;
     // Another turn may be under way by the time the line is back.
     if (phase !== "live") this.#sawTurnBegin = false;
     this.#publish();
+  }
+
+  /**
+   * Whether the line of the chat's events is up, and has brought what was missed. Another turn may be under way by the time
+   * it is back.
+   */
+  setLine(isUp: boolean): void {
+    this.#hearsLate = !isUp;
+    if (!isUp) this.#sawTurnBegin = false;
   }
 
   /** When the app continues this chat after its usage limit (#2781); null when it will not. */
@@ -1950,6 +1962,7 @@ export class ChatStore {
         }
         this.#settleCut(message);
         this.#append(message, event.messageId);
+        this.#dateTurn();
         if (message.role === "assistant") {
           this.#stream = null;
           this.#streamDone = false;
@@ -2029,7 +2042,7 @@ export class ChatStore {
           !hasFailed(this.#entries.findLast(({ type }) => type === "message"))
         ) {
           this.#workingSince = Date.now();
-          this.#sawTurnBegin = !replayed;
+          this.#sawTurnBegin = !replayed && !this.#hearsLate;
         }
         this.#working = true;
         this.#continuing = false;

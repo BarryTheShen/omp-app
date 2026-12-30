@@ -1137,6 +1137,26 @@ describe("ChatStore", () => {
     expect(places()).toEqual([2, 0]);
   });
 
+  test("a turn that began while the line was down is as old as its message, not as the line that is back", () => {
+    vi.setSystemTime(T);
+    const store = new ChatStore();
+    store.setWindow([], false, true);
+    store.setPhase("live");
+    const begins = (at: number) => {
+      const message = { role: "user", content: "go", timestamp: at };
+      store.apply(event({ type: "agent_start" }));
+      store.apply(event({ type: "message_end", messageId: `u${at}`, message }));
+      return (store.getSnapshot().activity?.since ?? 0) - T;
+    };
+    store.setLine(false);
+    vi.setSystemTime(T + 90_000);
+    expect(begins(T + 5_000)).toBe(5_000);
+    store.apply(event({ type: "agent_end", messages: [] }));
+    // Heard as it begins, this device's own clock says it: the two may differ.
+    store.setLine(true);
+    expect(begins(T + 80_000)).toBe(90_000);
+  });
+
   test("the working row names the most specific step: compaction, a retry, a tool's intent, thinking, writing", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;

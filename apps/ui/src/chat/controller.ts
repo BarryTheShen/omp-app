@@ -2525,11 +2525,7 @@ export class ChatController {
       // Of a chat closed meanwhile nothing is to be read any more.
       if (this.#disposed) return;
       if (error instanceof AppFailure && error.appError.code === "not_found") return;
-      if (
-        !retried &&
-        error instanceof AppFailure &&
-        error.appError.code === "unavailable"
-      ) {
+      if (!retried && error instanceof AppFailure && error.appError.code === "unavailable") {
         this.#refreshWindow(`${cause}-retry`, true);
         return;
       }
@@ -2744,6 +2740,7 @@ export class ChatController {
     const threadId = this.#threadId;
     if (!this.#openAnswered || threadId === null || this.#viewTaken || this.#disposed) return;
     if (!(await this.#takeViewBack(threadId))) return;
+    this.store.setLine(true);
     void this.#followAgents(threadId).catch(() => undefined);
     this.#tellHeld();
   }
@@ -2785,6 +2782,7 @@ export class ChatController {
       this.#link += 1;
       if (this.#openAnswered) this.#viewTaken = false;
       this.#held = false;
+      this.store.setLine(false);
     };
     const stopState = this.client.onConnectionState(({ state }) => {
       if (state !== "open") lost();
@@ -2829,6 +2827,8 @@ export class ChatController {
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
     await chat.setEventOptions({ threadId, messageUpdates: "delta" }).catch(() => undefined);
     if (this.#disposed || this.#parked) return;
+    // Its answer comes after all that the stream had for this page.
+    if (link === this.#link) this.store.setLine(true);
     this.#tellHeld();
   }
 
@@ -2847,6 +2847,7 @@ export class ChatController {
       this.#viewTaken = false;
       this.#held = false;
       if (await this.#takeViewBack(threadId)) {
+        this.store.setLine(true);
         void this.#followAgents(threadId).catch(() => undefined);
         this.#tellHeld();
         return true;
