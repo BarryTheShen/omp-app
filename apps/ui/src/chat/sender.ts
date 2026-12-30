@@ -439,7 +439,7 @@ export class MessageSender {
       if (store.getSnapshot().pausedAt === null) store.goingBegins(sendId);
       else if (!stands()) store.holdMessage(dressed.text, sendId);
       // Its reply may be over, before all that the chat shows.
-      if (again) void chat.readState?.();
+      if (again || store.mayBeOver) void chat.readState?.();
       return "joined";
     };
     if (store.getSnapshot().working) return join();
@@ -503,7 +503,7 @@ export class MessageSender {
       else if (store.activityMark.turn === asked) {
         // The chat went on meanwhile, and it begins a turn: it waits no more.
         if (waits) store.goingAnswered(sendId, true);
-        store.sendStarted(dressed.text, images, { taken: true });
+        store.sendStarted(dressed.text, images, { taken: true, at });
       }
     }
     return answer.resultFollows ? "began" : "none";

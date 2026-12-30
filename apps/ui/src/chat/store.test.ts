@@ -1484,6 +1484,8 @@ describe("ChatStore", () => {
   });
 
   describe("a message stopped before its turn began", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
     const stopped = event({
       type: "prompt_result",
       requestId: "r1",
@@ -1538,6 +1540,46 @@ describe("ChatStore", () => {
       store.goingAnswered("s1");
       store.goingBegins("s1");
       expect(says()).toEqual([0, 0, false]);
+    });
+
+    test("goes back to the box though the server ended and the chat goes on with the next one", () => {
+      for (const paused of [false, true]) {
+        const { store, says } = opened();
+        store.sendStarted("go on", [], { taken: true });
+        store.setStopping(true);
+        store.setState(
+          { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+          store.activityMark,
+        );
+        if (paused) store.apply(event({ type: "pause_changed", pausedAt: 5 }));
+        const shown = store.windowAsked();
+        const next = { role: "user", content: "and the tests", timestamp: Date.now() };
+        if (shown())
+          store.setWindow([{ type: "message", id: "e1", message: next } as never], false, true);
+        expect(says()).toEqual([1, 0, true, "go on"]);
+        expect(store.getSnapshot().stopping).toBe(false);
+      }
+    });
+
+    test("goes back to the box when the next one is sent before the file was read", () => {
+      const { store, says } = opened();
+      store.sendStarted("go on", [], { taken: true });
+      store.setStopping(true);
+      store.sendStarted("and the tests", []);
+      expect(says()).toEqual([1, 0, true, "go on"]);
+    });
+
+    test("a command does so too, as nothing runs it twice", () => {
+      const { store, says } = opened();
+      store.sendStarted("/review", [], { taken: true });
+      vi.setSystemTime(Date.now() + 1_000);
+      store.newsLost();
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never,
+        store.activityMark,
+      );
+      if (store.windowAsked()()) store.setWindow([], false, true);
+      expect(says()).toEqual([0, 0, false, "/review"]);
     });
 
     test("goes back to the box though the server ended with the word of it", () => {
@@ -2513,6 +2555,33 @@ describe("what is told while an older answer is on its way", () => {
     expect(store.getSnapshot().agents.map(({ id }) => id)).toEqual(["Helper1"]);
     store.setAgents([], 0, store.activityMark);
     expect(store.getSnapshot().agents).toEqual([]);
+  });
+
+  test("a result told as the line is back is the one of a message asked for again just then, not of one a while later", () => {
+    vi.useFakeTimers();
+    try {
+      for (const [later, box] of [
+        [2_000, ["go on"]],
+        [10_000, []],
+      ] as const) {
+        const store = new ChatStore();
+        const back: string[] = [];
+        store.onSendDropped(({ text }) => back.push(text));
+        store.setPhase("live");
+        store.addGoing({ sendId: "s1", text: "go on", images: [], queue: "steering" });
+        store.setLine(false);
+        store.apply(
+          event({ type: "prompt_result", requestId: "r1", agentInvoked: true, status: "aborted" }),
+        );
+        store.setLine(true);
+        vi.advanceTimersByTime(later);
+        store.goingAnswered("s1");
+        store.goingBegins("s1");
+        expect(back).toEqual(box);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("a message that waited for a summary does not get the result of the turn before it", () => {

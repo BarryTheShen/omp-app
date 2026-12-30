@@ -336,6 +336,8 @@ function withWidget(
 export const COMPACTING = "Compacting the chat";
 /** How long before the answer to a message its result may be heard, as both come at once. */
 const RESULT_BESIDE_MS = 1_000;
+/** The same as the line is back: the message is asked for again first. */
+const LATE_RESULT_MS = 5_000;
 /** The result of a message that a Stop ended before its turn. */
 const STOPPED_UNBEGUN = { status: "aborted" } as const;
 /** How far the clocks of this device and of the server may be apart. */
@@ -764,6 +766,8 @@ export class ChatStore {
   #pendingBegan = false;
   /** A Stop was asked for here while it stood there. */
   #pendingStopped = false;
+  /** When omp or the server began anew last. */
+  #anewAt = 0;
   /** omp has come to rest since it is shown, and before the server's answer to it. */
   #pendingSettled = false;
   /** A turn's end was the last that was heard: its result comes next. */
@@ -1641,6 +1645,9 @@ export class ChatStore {
 
   /** A message sent from here stands at the chat's end until its copy comes; `at` and `after`: when it was sent. */
   #showPending(sent: SentMessage, shownAt: number, when: Pick<SaidBefore, "at" | "after">): void {
+    // One that Stop, or a result, said to have no turn while its copy was still looked for: its words are nowhere else.
+    if (this.#pendingTaken && (this.#pendingStopped || this.#toldAgain?.status === "aborted"))
+      this.#sentOver(STOPPED_UNBEGUN);
     this.#dropPending();
     const { text, images } = sent;
     const entry = {
@@ -1744,20 +1751,32 @@ export class ChatStore {
   }
 
   /**
-   * The result of the message shown since Send, once a read of the file asked for at rest (`window`) has no copy of it: the
-   * last one told again at the open was its own, and it never got its turn. Null where it says that it had one, where the
-   * window does not reach back to when it was sent, and while omp holds it for later.
+   * The result of the message shown since Send, once a read of the file (`window`) has no copy of it and is of a chat at
+   * rest, or of one that goes on without it: the last one told again at the open was its own, and it never got its turn.
+   * Null where it says that it had one, where the window does not reach back to when it was sent, and while omp holds it
+   * for later.
    */
   #unanswered(
     window: readonly SessionEntry[],
     hasOlder: boolean,
   ): Pick<PromptResultEvent, "status" | "error"> | null {
-    // The server may have ended with the result: a Stop asked for here since says as much.
-    const told =
-      this.#toldAgain ?? (this.#pendingTaken && this.#pendingStopped ? STOPPED_UNBEGUN : null);
-    if (!this.#askedAtRest || this.#pending === null) return null;
+    if (this.#pending === null) return null;
+    // At rest, or gone on with another one after the Stop that was meant for this.
+    const isPast = (entry: SessionEntry): boolean =>
+      isSaid(entry) && !isRestart(entry) && !this.#pendingBeside.has(entryKey(entry));
+    const sentAfter = window.findIndex((entry) => entry.id === this.#pendingAfter);
+    const isPassed = this.#pendingStopped && window.slice(sentAfter + 1).some(isPast);
+    if (!this.#askedAtRest && !isPassed) return null;
+    // The server may have ended with the word of it: a Stop asked for here since says as much, or that nothing runs a
+    // command twice.
+    const isLost =
+      this.#pendingTaken &&
+      (this.#pendingStopped ||
+        (isCommand(this.#pending.sent.text) && this.#anewAt > this.#pendingAt));
+    const told = this.#toldAgain ?? (isLost ? STOPPED_UNBEGUN : null);
     if (told === null || told.status === "completed") return null;
-    if (this.#pausedAt !== null || this.#queued.includes(this.#pending.sent.text)) return null;
+    if ((this.#pausedAt !== null && !isPassed) || this.#queued.includes(this.#pending.sent.text))
+      return null;
     if (hasOlder && !window.some((entry) => entry.id === this.#pendingAfter)) return null;
     return this.#pendingCopy(window) === null ? told : null;
   }
@@ -1882,7 +1901,7 @@ export class ChatStore {
     // Nor is one told a while before the answer its result: that of a turn before it, which waited for a summary's end.
     const isEarlier =
       this.#told === "again" ||
-      (this.#told === "now" && Date.now() - this.#toldAt > RESULT_BESIDE_MS);
+      Date.now() - this.#toldAt > (this.#told === "late" ? LATE_RESULT_MS : RESULT_BESIDE_MS);
     if (isEarlier && this.#phase === "live") this.#toldAgain = null;
     this.#letBegin();
   }
@@ -2395,6 +2414,7 @@ export class ChatStore {
    * wait before another try is over by then as likely as not, and its end is told once too.
    */
   newsLost(): void {
+    this.#anewAt = Date.now();
     if (this.#shell === null && this.#retry === null) return;
     this.#shell = null;
     this.#retry = null;
@@ -2448,16 +2468,16 @@ export class ChatStore {
           this.#requests = [];
           this.#widgets = [];
           this.#hasEndedOnce = true;
-        } else if (
-          this.#hasEndedOnce &&
-          this.#leftStream !== null &&
-          (payload.startedAt ?? 0) > this.#leftStream.timestamp
-        ) {
-          // It was being written by a process before this one. (One that lived through the server's end begins anew for
-          // the next server, which tells of no end.)
+        } else if (this.#hasEndedOnce) {
+          // What was under way as this one began was so in the process before it. (One that lived through the server's end
+          // begins anew for the next server, which tells of no end.)
+          const began = payload.startedAt ?? 0;
+          this.#anewAt = Math.max(this.#anewAt, began);
           const cut = this.#leftStream;
-          this.#leftStream = null;
-          this.#cutOff(cut);
+          if (cut !== null && began > cut.timestamp) {
+            this.#leftStream = null;
+            this.#cutOff(cut);
+          }
         }
         break;
       case "shell":
@@ -2539,7 +2559,8 @@ export class ChatStore {
           // Replayed history is also of messages from before it, which leave it where it is, and so does one sent on
           // another device that came before the server had this one.
           if (isCopy) this.#dropPending();
-          else if (!replayed && this.#pendingTaken) {
+          // The app's own word that omp was started anew stands before those the new omp is given.
+          else if (!replayed && this.#pendingTaken && !isRestart(said[0])) {
             // The next message's turn, while a result came that says that this one had none.
             const told = this.#toldAgain;
             if (told === null || told.status === "completed") this.#dropPending();

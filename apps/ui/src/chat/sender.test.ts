@@ -258,6 +258,26 @@ describe("sending a chat's messages", () => {
     expect(store.getSnapshot().working).toBe(false);
   });
 
+  test("one sent into work that ended, and stopped before the server's answer, has the chat's state read", async () => {
+    let reads = 0;
+    const { store, sender, last } = chatOf({
+      readState: async () => {
+        reads += 1;
+      },
+    });
+    store.setPhase("live");
+    store.markWorking();
+    const sent = sender.send("look", "auto", []);
+    await settle();
+    const says = (event: object) => store.apply({ kind: "event", event } as never);
+    says({ type: "agent_end", messages: [], isTerminal: true });
+    says({ type: "thinking_level_changed", thinkingLevel: "low" });
+    says({ type: "prompt_result", requestId: "r1", agentInvoked: true, status: "aborted" });
+    last().answer();
+    await sent;
+    expect(reads).toBe(1);
+  });
+
   test("one that arrived unheard and stands in the chat is not shown twice; the chat works only if its state says so", async () => {
     const open = { kind: "note", title: "Pears" };
     for (const said of ["hello", withHostContext("hello", "notes", open)])

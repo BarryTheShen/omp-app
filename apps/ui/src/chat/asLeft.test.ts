@@ -878,6 +878,14 @@ describe("a line that comes back", () => {
       expect(next.left).toBeNull();
     });
 
+    test("a message sent meanwhile stays as the app's word comes before it", () => {
+      const store = writing();
+      store.apply(exits);
+      store.sendStarted("third", [], { taken: true });
+      store.apply(ended(word));
+      expect(at(store)).toContain("third");
+    });
+
     test("a command it had taken goes back to the box, as nothing runs one twice", () => {
       const store = writing();
       store.apply(event({ type: "agent_end", isTerminal: true }));
