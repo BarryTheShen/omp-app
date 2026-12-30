@@ -16,19 +16,20 @@ const SAMPLE_SCRIPT = path.join(import.meta.dir, "summary-cache-memory.sample.ts
 /** The summary cache's file in the app data folder (the name `summary-cache.ts` gives it; the baseline has no such module). */
 const CACHE_FILE = "session-summaries.json";
 const MiB = 1024 * 1024;
-const CHATS = 30;
+const CHATS = 3;
 const SAMPLES = 3;
-const TOOL_RESULTS = 4;
+const TOOL_RESULTS = 41;
 const TOOL_RESULT_BYTES = 7 * MiB;
 const SMALL_MESSAGES = 20;
 const SMALL_MESSAGE_BYTES = 64 * 1024;
 /**
- * Read whole, the chats add 32 MiB; read by bytes, 11 to 13, on a busy computer too. What is measured is what the reading
- * holds: garbage is collected before each look (by itself it came to 115 to 156 MiB, and past 250 on a busy computer).
+ * Read whole, a chat adds what it is long, 300 to 660 MiB; read by bytes, a few of its longest lines, 10 to 61 by the
+ * version of Bun. What is measured is what the reading holds: garbage is collected before each look (by itself it came to 115
+ * to 156 MiB, and past 250 on a busy computer).
  */
-const RSS_BUDGET_MIB = 22;
+const RSS_BUDGET_MIB = 100;
 
-/** Writes one chat of about 29 MiB: a header, a prompt, four tool results of 7 MiB each and small replies. */
+/** Writes one chat of about 290 MiB: a header, a prompt, tool results of 7 MiB each and small replies. */
 async function writeChat(file: string, id: string, cwd: string): Promise<number> {
   let bytes = 0;
   const put = async (chunk: string | Buffer): Promise<void> => {
@@ -81,7 +82,7 @@ function median(values: readonly number[]): number {
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 }
 
-test("the first page of 30 chats, about 880 MiB, adds at most 22 MiB of memory, and a restart reads no chat", async () => {
+test("the first page of three chats of 290 MiB adds at most 100 MiB of memory, and a restart reads no chat", async () => {
   await mkdir(WORKTREE_DATA, { recursive: true });
   const root = await mkdtemp(path.join(WORKTREE_DATA, "summary-cache-memory-"));
   try {

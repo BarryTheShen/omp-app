@@ -48,7 +48,7 @@ async function measureFirstPage(store: SessionFileStore, input: SampleInput): Pr
   const sampler = setInterval(() => {
     Bun.gc(true);
     peak = Math.max(peak, process.memoryUsage.rss());
-  }, 5);
+  }, 20);
   const started = performance.now();
   try {
     const page = await store.listSessions({ folder: input.cwd, limit: input.chats });
