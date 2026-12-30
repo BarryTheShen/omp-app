@@ -7,7 +7,6 @@ import {
   type SignedOut,
   signedOutOf,
 } from "@omp-app/contracts/chat-host";
-import { OMP } from "../ompName";
 import type { ChatStore } from "./store";
 
 /** The chat a sign-in runs in: the web's controller, or the phone's chat. */
@@ -62,8 +61,9 @@ export async function signBackIn(
   }
   const provider = await providerOf(chat, name);
   if (provider === undefined)
+    // Each program's sign-ins stand there, so it holds for a chat on any.
     throw new Error(
-      `There is no sign-in page for ${name}: its key is set in Settings, under ${OMP}.`,
+      `There is no sign-in page for ${name}: its key is set in Settings, under Providers.`,
     );
   if ((await chat.login(provider.id)).cancelled) return false;
   signedIn(chat, name, false);
