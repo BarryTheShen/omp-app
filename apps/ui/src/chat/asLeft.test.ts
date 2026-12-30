@@ -376,6 +376,18 @@ describe("a chat opened again", () => {
     });
   });
 
+  test("a reply being written stays while the server tells again the ones before it", () => {
+    const before = open();
+    before.apply(event({ type: "agent_start" }));
+    before.apply(started(reply("", T + 50_000)));
+    before.apply(delta("Half of"));
+    vi.runAllTimers();
+    const store = again(before);
+    store.apply(started(reply("", T + 40_000)), true);
+    vi.runAllTimers();
+    expect(shown(store)).toEqual(["hello", "Hi.", "Half of"]);
+  });
+
   describe("what the chat does not have any more", () => {
     const left = (): ChatStore => {
       const before = open();

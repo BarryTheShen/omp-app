@@ -1111,7 +1111,7 @@ export class ChatStore {
 
   /**
    * The reply being written. The server tells a running one from its start when the chat is opened: until that has come
-   * as far as what stood there before, that stays.
+   * as far as what stood there before, that stays, also while the replies before it are told.
    */
   #shownStream(): AssistantMessage | null {
     const left = this.#leftStream;
@@ -1124,7 +1124,9 @@ export class ChatStore {
     const over =
       (key !== null && this.#keys.has(key)) ||
       (this.#stream !== null &&
-        (keyOfMessage(this.#stream) !== key || saidLength(this.#stream) >= saidLength(left)));
+        (keyOfMessage(this.#stream) === key
+          ? saidLength(this.#stream) >= saidLength(left)
+          : this.#stream.timestamp > left.timestamp));
     if (!over) return left;
     this.#leftStream = null;
     return this.#stream;
