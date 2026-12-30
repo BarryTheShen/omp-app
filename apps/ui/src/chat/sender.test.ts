@@ -234,6 +234,30 @@ describe("sending a chat's messages", () => {
     expect(await keptIn(threadHome(chatId))).toEqual([]);
   });
 
+  test("a turn that was over before the server's answer came does not leave the chat at work, whatever omp's words for the message", async () => {
+    const { store, sender, last } = chatOf({
+      readState: async () =>
+        store.setState(
+          { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never,
+          store.activityMark,
+        ),
+    });
+    store.setPhase("live");
+    const sent = sender.send("look", "auto", []);
+    await settle();
+    const says = (event: object) => store.apply({ kind: "event", event } as never);
+    says({ type: "agent_start" });
+    const message = { role: "user", content: "Look at the change.", timestamp: Date.now() };
+    says({ type: "message_end", messageId: "u1", message });
+    says({ type: "agent_end", messages: [] });
+    says({ type: "prompt_result", agentInvoked: true, status: "completed", sessionSettled: true });
+    says({ type: "session_settled" });
+    last().answer();
+    await sent;
+    await settle();
+    expect(store.getSnapshot().working).toBe(false);
+  });
+
   test("one that arrived unheard and stands in the chat is not shown twice; the chat works only if its state says so", async () => {
     const open = { kind: "note", title: "Pears" };
     for (const said of ["hello", withHostContext("hello", "notes", open)])

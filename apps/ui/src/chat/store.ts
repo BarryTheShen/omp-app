@@ -733,6 +733,8 @@ export class ChatStore {
   #pendingTaken = true;
   /** A turn began since it is shown: the end of one that began before is not its own turn's. */
   #pendingBegan = false;
+  /** omp has come to rest since it is shown, and before the server's answer to it. */
+  #pendingSettled = false;
   /** A turn's end was the last that was heard: its result comes next. */
   #justEnded = false;
   /** So was a result: those of the messages that were sent into the same turn come with it. */
@@ -1489,6 +1491,7 @@ export class ChatStore {
     this.#pendingBeside = new Set(this.#keys);
     this.#pendingAt = when.at;
     this.#pendingBegan = false;
+    this.#pendingSettled = false;
     this.#entries = [...this.#entries, entry];
   }
 
@@ -1606,9 +1609,10 @@ export class ChatStore {
       this.#notify(`Not sent: ${error.message}`, "error");
   }
 
-  /** A result was told before the server's answer to the message shown since Send: it may be that one's. */
+  /** A result, or that omp is at rest, was told before the server's answer to the message shown since Send: its turn may
+   * be over. */
   get mayBeOver(): boolean {
-    return this.#pending !== null && this.#toldAgain !== null;
+    return this.#pending !== null && (this.#toldAgain !== null || this.#pendingSettled);
   }
 
   /** The chat rests, and a message the server has stands there without a copy: the file says whether it has one. (Of one
@@ -1868,6 +1872,7 @@ export class ChatStore {
   #settles(): void {
     this.#turnRuns = false;
     if (this.#pending === null) this.#stopWorking();
+    else if (!this.#pendingTaken) this.#pendingSettled = true;
   }
 
   #stopWorking(): void {
