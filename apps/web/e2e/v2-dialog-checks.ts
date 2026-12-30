@@ -56,23 +56,25 @@ export function defineDialogChecks(engine: "chromium" | "webkit"): void {
         expect(close.right - at.right).toBe(8);
         expect(close.top - at.top).toBe(8);
         await page.screenshot({ path: join(screenshots, `dialog-keys-${engine}.png`) });
-        // It fades away and is not seen again, however long it takes to leave the page.
+        // What its fade ends at stays: a page busy at that moment (WebKit) drew it whole again until it was taken out.
         await keys.evaluate((element) => {
-          const seen: number[] = [];
-          Object.assign(window, { seenOfDialog: seen });
+          const fills: string[] = [];
+          Object.assign(window, { fillsOfClosing: fills });
           const look = (): void => {
             if (!element.isConnected) return;
-            seen.push(Number(getComputedStyle(element).opacity));
+            if (element.hasAttribute("data-closed"))
+              for (const fade of element.getAnimations())
+                fills.push(fade.effect?.getTiming().fill ?? "");
             requestAnimationFrame(look);
           };
           look();
         });
         await page.keyboard.press("Escape");
         await expect(keys).toHaveCount(0);
-        const seen = await page.evaluate(
-          () => (window as unknown as { seenOfDialog: number[] }).seenOfDialog,
+        const fills = await page.evaluate(
+          () => (window as unknown as { fillsOfClosing: string[] }).fillsOfClosing,
         );
-        expect(seen).toEqual([...seen].sort((a, b) => b - a));
+        expect([...new Set(fills)]).toEqual(["forwards"]);
 
         await page.keyboard.press("Control+k");
         const palette = page.getByRole("dialog", { name: "Palette" });
