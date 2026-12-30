@@ -372,6 +372,8 @@ describe("the list this device keeps", () => {
       for (const run of going) run();
       expect(ids(sharedListKept())).toEqual(["one", "just opened"]);
       stop();
+      // The lists read here keep themselves a moment later: not in the next test's device.
+      await settle();
     } finally {
       vi.unstubAllGlobals();
     }
