@@ -14,6 +14,12 @@ export interface Row {
 }
 type Props = { readonly data: readonly Row[] } & Readonly<Record<string, unknown>>;
 
+/** What the scroll view says of itself with each scroll: how far it stands from its top, and how high all in it is. */
+export interface Place {
+  readonly y: number;
+  readonly content: number;
+}
+
 const FRAME_MS = 16;
 /** So many points a frame: a quick finger. */
 const STEP = 300;
@@ -80,18 +86,24 @@ export async function wholeList(
       ready ? null : createElement(NeverReady),
     );
   let told = 0;
-  const tell = () =>
+  const tell = (place: Place = list.place()) =>
     act(async () => {
-      told = screen.offset;
+      told = place.y;
       screen.onScroll?.({
         nativeEvent: {
-          contentOffset: { x: 0, y: screen.offset },
-          contentSize: { width: screen.width, height: screen.header + screen.rows + screen.foot },
+          contentOffset: { x: 0, y: place.y },
+          contentSize: { width: screen.width, height: place.content },
           layoutMeasurement: { width: screen.width, height: screen.height },
         },
       });
     });
   const list = {
+    place: (): Place => ({
+      y: screen.offset,
+      content: screen.header + screen.rows + screen.foot,
+    }),
+    /** The list hears of a scroll, which may have been told of where the scroll view was before. */
+    tell,
     draw: (changes: Partial<Props>) =>
       act(async () => {
         props = { ...props, ...changes };
@@ -134,6 +146,17 @@ export async function wholeList(
         }))
         .filter(({ key, top }) => top < screen.height && top + screen.heightOf(key) > 0)
         .sort((a, b) => a.top - b.top),
+    /** The longest stretch of the screen where a row belongs and none is drawn. */
+    empty: () => {
+      let drawnTo = Math.max(0, screen.header + screen.over - screen.offset);
+      const end = Math.min(screen.height, screen.header + screen.rows - screen.offset);
+      let most = 0;
+      for (const { key, top } of list.onScreen()) {
+        most = Math.max(most, top - drawnTo);
+        drawnTo = Math.max(drawnTo, top + screen.heightOf(key));
+      }
+      return Math.max(most, end - drawnTo);
+    },
     close: () => act(async () => root.unmount()),
   };
   await list.draw({});

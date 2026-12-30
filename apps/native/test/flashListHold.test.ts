@@ -14,6 +14,8 @@ interface Row {
   height: number;
   /** One that wraps: as high as this, divided by the list's width. */
   readonly wraps?: number;
+  /** Not drawn yet: its height is what the list takes it for. */
+  guessed?: boolean;
 }
 
 /** A list as the hook sees it: rows one under the other below a header, and a scroll view that moves by `scrollBy`. */
@@ -29,7 +31,6 @@ async function listAt(header: number, offset: number, rows: Row[]) {
   const top = (index: number) =>
     state.rows.slice(0, index).reduce((sum, row) => sum + row.height, 0);
   const manager = {
-    ignoreScrollEvents: false,
     isInitialScrollComplete: false,
     getInitialScrollIndex: () => state.rows.length - 1,
     animationOptimizationsEnabled: false,
@@ -44,7 +45,12 @@ async function listAt(header: number, offset: number, rows: Row[]) {
     shouldMaintainVisibleContentPosition: () => true,
     getDataLength: () => state.rows.length,
     getDataKey: (index: number) => state.rows[index]?.key,
-    getLayout: (index: number) => ({ x: 0, y: top(index), height: state.rows[index]?.height }),
+    getLayout: (index: number) => ({
+      x: 0,
+      y: top(index),
+      height: state.rows[index]?.height,
+      isHeightMeasured: state.rows[index]?.guessed !== true,
+    }),
     getEngagedIndices: () => ({
       findValue: (match: (index: number) => boolean) => {
         const at = state.rows.findIndex((_, index) => match(index));
@@ -56,7 +62,10 @@ async function listAt(header: number, offset: number, rows: Row[]) {
         0,
         state.rows.findIndex((row, index) => top(index) + row.height > state.known),
       ),
+      endIndex: state.rows.length - 1,
     }),
+    getLastScrollOffset: () => state.known,
+    noteMove: () => undefined,
     getAbsoluteLastScrollOffset: () => state.known + state.header,
     updateScrollOffset: (to: number) => {
       state.known = to - state.header;
@@ -105,7 +114,7 @@ async function listAt(header: number, offset: number, rows: Row[]) {
 }
 
 const added = (height: number): Row[] =>
-  ["a", "b", "c", "d"].map((key) => ({ key, height: height / 4 }));
+  ["a", "b", "c", "d"].map((key) => ({ key, height: height / 4, guessed: true }));
 
 test("the row being read stays put while rows landing above it are measured taller than estimated", async () => {
   const list = await listAt(994, 312, [
@@ -116,10 +125,15 @@ test("the row being read stays put while rows landing above it are measured tall
   list.state.rows = [...added(747), ...list.state.rows];
   list.commit();
   expect(list.onScreen("read")).toBeCloseTo(before);
-  // The next passes measure them, some at a time.
-  for (const [index, height] of [900, 700, 698, 500].entries()) {
+  // The next passes draw and measure them, the nearest first.
+  for (const [index, height] of [
+    [3, 500],
+    [2, 698],
+    [1, 700],
+    [0, 900],
+  ] as const) {
     const row = list.state.rows[index];
-    if (row !== undefined) row.height = height;
+    if (row !== undefined) Object.assign(row, { height, guessed: false });
     list.commit();
     expect(list.onScreen("read")).toBeCloseTo(before);
   }
@@ -174,7 +188,7 @@ async function realListAt(
   let hook:
     | {
         applyOffsetCorrection: () => void;
-        releaseHeldItem: () => void;
+        computeFirstVisibleIndexForOffsetCorrection: () => void;
         followHeld: () => void;
         handlerMethods: { holdBelow: (key: string, by: number) => void; drawEnd: () => boolean };
       }
@@ -204,6 +218,11 @@ async function realListAt(
       shown.set(view, key);
     }
   };
+  /** The scroll view tells where it is. */
+  const tell = (): void => {
+    manager.updateScrollOffset(native);
+    hook?.computeFirstVisibleIndexForOffsetCorrection();
+  };
   /** The list was given to iOS by the last pass: until then no scroll of iOS's is heard, a pass follows the one before. */
   let committed = false;
   /** One pass; true while the list has another one to do. */
@@ -229,7 +248,7 @@ async function realListAt(
     for (let left = 40; left > 0 && pass(); left--) {
       if (!committed) continue;
       jest.advanceTimersByTime(apart);
-      if (!manager.ignoreScrollEvents) manager.updateScrollOffset(native);
+      tell();
     }
   };
   manager.updateLayoutParams(view, ROOM);
@@ -268,9 +287,8 @@ async function realListAt(
     },
     /** A finger takes the list `by` points on. */
     drag: (by: number) => {
-      hook?.releaseHeldItem();
       native += by;
-      manager.updateScrollOffset(native);
+      tell();
     },
     /** The list gets another width; its passes are over before the scroll view tells anything. */
     turn: (width: number) => {
@@ -322,7 +340,7 @@ describe("a busy phone, whose measuring passes come long after the rows landed",
         expect(list.onScreen(key)).toBeCloseTo(before);
       });
 
-  test("a finger that moves the list meanwhile ends the hold: the row it stops at is the one kept", async () => {
+  test("a finger moves the list meanwhile: the row it stops at is the one kept", async () => {
     jest.useFakeTimers();
     const list = await realListAt(1_200);
     list.land();
