@@ -3992,6 +3992,32 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     }
   });
 
+  test("ending again before the turn of that word began, it is told once more", async () => {
+    const { created, handlers, timer, first } = await opened();
+    const ask = (method: string) =>
+      getHandler(handlers, "request")(request(authorityThread, method, {}), call("one"));
+    first.emitEvent({ type: "agent_start" });
+    await ask("pause");
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "pause").length === 1);
+    await ticks();
+    const second = created[1];
+    if (second === undefined) throw new Error("missing fake host");
+    // omp takes the word, and says nothing of its turn yet.
+    const emit = second.emitEvent.bind(second);
+    second.emitEvent = (event) => {
+      if ((event as { readonly type?: string }).type === "pause_changed") emit(event);
+    };
+    await ask("resume");
+    await until(() => paramsOf(second, "prompt").length === 1);
+    await ticks();
+    second.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[2], "prompt").length === 1);
+    expect(paramsOf(created[2], "prompt")).toEqual(paramsOf(second, "prompt"));
+  });
+
   test("ending in a reply that was stopped, it is not told to go on", async () => {
     const { created, handlers, timer, first } = await opened();
     first.emitEvent({ type: "agent_start" });
