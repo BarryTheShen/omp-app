@@ -1,0 +1,97 @@
+# Trial: the clock is tapped as the chat is busy, each time in an app just started, so that older messages land on the way.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Long chat, .*"
+    timeout: 30000
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s).*(Paragraph [0-9]+ of|Question [0-9]+|Answer [0-9]+|say hello).*"
+    timeout: 90000
+- runFlow:
+    when:
+      visible: "Jump to latest"
+    commands:
+      - tapOn: "Jump to latest"
+- tapOn:
+    id: "message-box"
+- inputText: "long_reply_probe"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "(?s).*Paragraph 40 of a long reply.*"
+    timeout: 60000
+- repeat:
+    times: 5
+    commands:
+      - launchApp:
+          stopApp: true
+      - extendedWaitUntil:
+          visible: "(?s).*(Paragraph [0-9]+ of|Question [0-9]+|Answer [0-9]+|say hello).*"
+          timeout: 60000
+      - tapOn:
+          point: "70%,2%"
+      - extendedWaitUntil:
+          visible: "(?s).*(Question|Answer) [0-9]+.*"
+          timeout: 5000
+          optional: true
+      - runFlow:
+          when:
+            notVisible: "(?s).*(Question|Answer) [0-9]+.*"
+          commands:
+            - takeScreenshot: "blank-open"
+      - tapOn:
+          point: "70%,2%"
+      - extendedWaitUntil:
+          visible: "(?s).*(Question|Answer) [0-9]+.*"
+          timeout: 5000
+          optional: true
+      - runFlow:
+          when:
+            notVisible: "(?s).*(Question|Answer) [0-9]+.*"
+          commands:
+            - takeScreenshot: "blank-again"
+      - launchApp:
+          stopApp: true
+      - extendedWaitUntil:
+          visible: "(?s).*(Paragraph [0-9]+ of|Question [0-9]+|Answer [0-9]+|say hello).*"
+          timeout: 60000
+      - pressKey: home
+      - launchApp:
+          stopApp: false
+      - tapOn:
+          point: "70%,2%"
+      - extendedWaitUntil:
+          visible: "(?s).*(Question|Answer) [0-9]+.*"
+          timeout: 5000
+          optional: true
+      - runFlow:
+          when:
+            notVisible: "(?s).*(Question|Answer) [0-9]+.*"
+          commands:
+            - takeScreenshot: "blank-back"
+      - launchApp:
+          stopApp: true
+      - extendedWaitUntil:
+          visible: "(?s).*(Paragraph [0-9]+ of|Question [0-9]+|Answer [0-9]+|say hello).*"
+          timeout: 60000
+      - tapOn:
+          id: "message-box"
+      - inputText: "say hello"
+      - tapOn: "Send"
+      - tapOn:
+          point: "70%,2%"
+      - extendedWaitUntil:
+          visible: "(?s).*(Question|Answer) [0-9]+.*"
+          timeout: 5000
+          optional: true
+      - runFlow:
+          when:
+            notVisible: "(?s).*(Question|Answer) [0-9]+.*"
+          commands:
+            - takeScreenshot: "blank-sent"
