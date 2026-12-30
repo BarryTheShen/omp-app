@@ -2589,9 +2589,10 @@ await step("a tap on the clock takes a chat at work to its top, where it stays (
   recorded("clock", async () => {
     const before = momentsOf("jump").length;
     const hung = flow("break-clock");
-    // (And "Jump to latest" goes to the end in one way, as lines come in.)
-    const moved = await wentBy(before, "the text", "chat: the text went back");
-    if (moved !== null) throw new Error(`${hung}the reader's own way was told as a jump: ${moved}`);
+    // (And "Jump to latest" goes to the end in one way, as lines come in, and the chat is empty at no moment of it.)
+    const told = ["the text", "chat: the text went back", "the chat, empty for a moment"];
+    const moved = await wentBy(before, ...told);
+    if (moved !== null) throw new Error(`${hung}the text jumped, or was not there: ${moved}`);
     return hung;
   }),
 );
