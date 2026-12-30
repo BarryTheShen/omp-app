@@ -5,9 +5,11 @@ import {
   EntryPlaces,
   entryAt,
   LateEvents,
+  pointPlace,
   rowEntry,
   rowsAt,
   type ThumbInput,
+  ThumbWay,
   thumbJumped,
   thumbPlace,
 } from "../src/thumbPlace";
@@ -224,4 +226,32 @@ describe("LateEvents", () => {
     expect(events.isLate(12.67, 16)).toBe(false);
     expect(events.isLate(11.8, 33)).toBe(false);
   });
+});
+
+test("in a chat read whole the thumb goes as far as the text does, whatever its rows hold", () => {
+  // The phone's of Dec 30: two messages with twelve folded steps between them, 1,692 pt in a view of 766.
+  const at = (offset: number) => pointPlace(offset, 766, 1692);
+  expect(at(0)).toEqual({ at: 0, size: 766 / 1692 });
+  expect(at(926).at).toBe(1);
+  // Pulled past its ends it stays there.
+  expect([at(-60).at, at(990).at]).toEqual([0, 1]);
+  for (let offset = 0; offset < 926; offset += 1)
+    expect(thumbJumped(at(offset), at(offset + 37), 37, 926)).toBe(false);
+  // Shorter than the screen: none.
+  expect(pointPlace(0, 766, 500).size).toBe(1);
+});
+
+test("what the thumb is placed by is asked as it comes up, and stays while it shows", () => {
+  const way = new ThumbWay();
+  let whole = false;
+  const by = (now: number) => way.byPoints(now, () => whole);
+  expect(by(1_000)).toBe(false);
+  // The last row measured, or the last window read, while the reader scrolls.
+  whole = true;
+  expect([by(1_500), by(2_300)]).toEqual([false, false]);
+  expect(by(3_300)).toBe(true);
+  // A reply begins below.
+  whole = false;
+  expect([by(4_000), by(4_800)]).toEqual([true, true]);
+  expect(by(6_000)).toBe(false);
 });

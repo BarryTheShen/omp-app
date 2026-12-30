@@ -41,6 +41,36 @@ export function thumbPlace(input: ThumbInput): ThumbPlace {
   return { at: travel <= 0 ? 0 : clamp((older + input.top) / travel), size };
 }
 
+/**
+ * The thumb of a chat that is read whole and whose rows are all measured, placed as iOS places its own bar. Counted in
+ * entries it went by what the rows happen to hold: with a dozen steps folded into one line between two messages, 37 pt
+ * of scrolling took it from the top to the middle (each of the 36 jumps the phones told of, Dec 21–30, was in a chat
+ * read whole).
+ */
+export function pointPlace(offset: number, view: number, content: number): ThumbPlace {
+  const room = content - view;
+  return {
+    at: room <= 0 ? 0 : clamp(offset / room),
+    size: content <= 0 ? 1 : clamp(view / content),
+  };
+}
+
+/** How long the thumb stays after the list comes to rest. */
+export const SHOWN_MS = 900;
+
+/** By what the thumb is placed: asked as it comes up, and kept while it shows, or it would jump under the reader's finger. */
+export class ThumbWay {
+  #points = false;
+  #until = Number.NEGATIVE_INFINITY;
+
+  /** Whether by points (`pointPlace`). `whole`: the chat is read whole, and each of its rows is measured. */
+  byPoints(now: number, whole: () => boolean): boolean {
+    if (now > this.#until) this.#points = whole();
+    this.#until = now + SHOWN_MS;
+    return this.#points;
+  }
+}
+
 interface RowLayout {
   readonly y: number;
   readonly height: number;

@@ -152,8 +152,10 @@ import {
   EntryPlaces,
   entryAt,
   LateEvents,
+  pointPlace,
   rowEntry,
   rowsAt,
+  ThumbWay,
   thumbPlace,
 } from "./thumbPlace";
 import { useToTop } from "./toTop";
@@ -1145,6 +1147,7 @@ export const ChatScreen = memo(function ChatScreen({
   const thumbOffset = useRef(0);
   const [entryPlaces] = useState(() => new EntryPlaces());
   const [lateEvents] = useState(() => new LateEvents());
+  const [thumbWay] = useState(() => new ThumbWay());
   const placeThumb = (nativeEvent: {
     contentOffset: { y: number };
     contentSize: { height: number };
@@ -1165,7 +1168,14 @@ export const ChatScreen = memo(function ChatScreen({
     const header = shown.getFirstItemOffset();
     // The content by the app's own count, with the rows as they are laid out now.
     const high = header + shown.getChildContainerDimensions().height + end.foot();
-    if (lateEvents.isLate(nativeEvent.contentSize.height - high, Date.now())) return;
+    const now = Date.now();
+    if (lateEvents.isLate(nativeEvent.contentSize.height - high, now)) return;
+    const points = thumbWay.byPoints(
+      now,
+      () =>
+        !snapshot.hasOlder &&
+        rows.every((_, index) => shown.getLayout(index)?.isHeightMeasured === true),
+    );
     const { start: startIndex, end: endIndex } = rowsAt(
       (row) => shown.getLayout(row),
       Math.min(rows.length, shown.props.data?.length ?? 0),
@@ -1185,16 +1195,22 @@ export const ChatScreen = memo(function ChatScreen({
     const through = (layout: typeof first, from: number, at: number) =>
       layout === undefined || layout.height <= 0 ? 0 : (at - from) / layout.height;
     thumb.current.place(
-      thumbPlace({
-        top: entryAt(counted, startIndex, through(first, top, offset)),
-        bottom: entryAt(counted, endIndex, through(last, header + (last?.y ?? 0), offset + view)),
-        entries: snapshot.entries.length,
-        olderEntries: older,
-        atEnd: nativeEvent.contentSize.height - (offset + view) < 2,
-        // The first row on screen too: right after a window is read in above, one scroll event still says 0 before the
-        // list keeps its place.
-        atTop: offset <= 0 && startIndex === 0 && !snapshot.hasOlder,
-      }),
+      points
+        ? pointPlace(offset, view, nativeEvent.contentSize.height)
+        : thumbPlace({
+            top: entryAt(counted, startIndex, through(first, top, offset)),
+            bottom: entryAt(
+              counted,
+              endIndex,
+              through(last, header + (last?.y ?? 0), offset + view),
+            ),
+            entries: snapshot.entries.length,
+            olderEntries: older,
+            atEnd: nativeEvent.contentSize.height - (offset + view) < 2,
+            // The first row on screen too: right after a window is read in above, one scroll event still says 0 before
+            // the list keeps its place.
+            atTop: offset <= 0 && startIndex === 0 && !snapshot.hasOlder,
+          }),
       offset - thumbOffset.current,
       view,
       nativeEvent.contentSize.height - view,
@@ -1202,6 +1218,7 @@ export const ChatScreen = memo(function ChatScreen({
         start: startIndex,
         end: endIndex,
         rows: rows.length,
+        points: points ? 1 : 0,
         first_entry: rowEntry(counted, startIndex),
         entries: snapshot.entries.length,
         older,
