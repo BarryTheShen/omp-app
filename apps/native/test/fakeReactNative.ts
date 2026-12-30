@@ -35,6 +35,7 @@ mock.module("react-native", () => ({
       return { remove: () => appListeners.delete(listener) };
     },
   },
+  Dimensions: { get: () => ({ width: 390, height: 844 }) },
   I18nManager: { isRTL: false },
   Image: { getSize: async () => ({ width: 1200, height: 600 }) },
   Linking: {

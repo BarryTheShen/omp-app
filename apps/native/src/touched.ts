@@ -31,6 +31,18 @@ export function touchedControl(on: TouchedElement | null): boolean {
   return false;
 }
 
+/**
+ * Whether a swipe that began on `on` is the page's own: not one in a sheet, whose touches reach the app's root as the
+ * page's do and which has nothing to go back to, nor one in what scrolls sideways itself (a file's long lines).
+ */
+export function touchedPage(on: TouchedElement | null | undefined): boolean {
+  for (let at = on ?? null; at !== null; at = at.return) {
+    const { onRequestClose, horizontal } = at.memoizedProps ?? {};
+    if (typeof onRequestClose === "function" || horizontal === true) return false;
+  }
+  return true;
+}
+
 /** Where on the screen a finger went down, in tenths of it: what a tap on something without a name is told by. */
 export function touchedPlace(
   x: number,
