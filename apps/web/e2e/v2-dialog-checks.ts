@@ -56,8 +56,23 @@ export function defineDialogChecks(engine: "chromium" | "webkit"): void {
         expect(close.right - at.right).toBe(8);
         expect(close.top - at.top).toBe(8);
         await page.screenshot({ path: join(screenshots, `dialog-keys-${engine}.png`) });
+        // It fades away and is not seen again, however long it takes to leave the page.
+        await keys.evaluate((element) => {
+          const seen: number[] = [];
+          Object.assign(window, { seenOfDialog: seen });
+          const look = (): void => {
+            if (!element.isConnected) return;
+            seen.push(Number(getComputedStyle(element).opacity));
+            requestAnimationFrame(look);
+          };
+          look();
+        });
         await page.keyboard.press("Escape");
         await expect(keys).toHaveCount(0);
+        const seen = await page.evaluate(
+          () => (window as unknown as { seenOfDialog: number[] }).seenOfDialog,
+        );
+        expect(seen).toEqual([...seen].sort((a, b) => b - a));
 
         await page.keyboard.press("Control+k");
         const palette = page.getByRole("dialog", { name: "Palette" });
