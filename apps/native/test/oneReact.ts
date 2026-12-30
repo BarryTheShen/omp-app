@@ -1,6 +1,6 @@
 /**
- * One React for a test that draws the web's shared parts, as the app is built with one (`metro.config.js`): here they
- * would find the web's own. Imported before them.
+ * One React for what the tests use of the web's shared parts, as the app is built with one (`metro.config.js`): here they
+ * would find the web's own. Loaded before any test (`bunfig.toml`).
  */
 import { mock } from "bun:test";
 import * as react from "react";
