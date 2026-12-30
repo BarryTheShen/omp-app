@@ -1296,6 +1296,67 @@ describe("NativeChat", () => {
     expect(chat.store.getSnapshot().phase).toBe("live");
   });
 
+  describe("after an Edit, the chat goes on", () => {
+    const edited = async (
+      over: { readonly answers?: Record<string, () => Promise<unknown>> } = {},
+    ) => {
+      const navigate = { cancelled: false, leafId: "e1", editorText: "the words" };
+      const said = { role: "user", content: "hi" };
+      const link = fakeLink({
+        opens: [opened("t-1")],
+        windowEntries: [{ type: "message", id: "e1", parentId: null, message: said }],
+        navigate,
+        ...over,
+      });
+      const chat = new NativeChat(link.client, {
+        kind: "existing",
+        threadId: "t-1" as never,
+        folder: null,
+      });
+      await chat.open();
+      await settle();
+      return { link, chat, navigate };
+    };
+
+    test("with a summary made since", async () => {
+      const { link, chat } = await edited();
+      await chat.rewind("e2");
+      expect(link.windowLeaves().at(-1)).toBe("e1");
+      link.event({ type: "auto_compaction_end", action: "context-full", result: {} });
+      await settle();
+      expect(link.windowLeaves().at(-1)).toBeUndefined();
+      await chat.dispose();
+    });
+
+    test("from where it went back to, though a model was picked just before", async () => {
+      const { link, chat } = await edited();
+      link.event({ type: "model_changed" });
+      link.event({ type: "leaf_changed", leafId: "e1", atEnd: false });
+      await settle();
+      expect(link.windowLeaves().at(-1)).toBe("e1");
+      await chat.dispose();
+    });
+
+    test("with a turn that began before the answer to the Edit was here, or to the state asked before", async () => {
+      const answers: Record<string, () => Promise<unknown>> = {};
+      const { link, chat, navigate } = await edited({ answers });
+      const late: (() => void)[] = [];
+      const wait = (value: unknown) => () => new Promise((done) => late.push(() => done(value)));
+      answers.navigate_tree = wait(navigate);
+      answers.get_state = wait({ ...IDLE, leafId: "e1", leafAtEnd: false });
+      const edit = chat.rewind("e2");
+      link.event({ type: "model_changed" });
+      await settle();
+      link.event({ type: "leaf_changed", leafId: "e1", atEnd: false });
+      link.event({ type: "agent_start" });
+      for (const answer of late) answer();
+      expect((await edit)?.text).toBe("the words");
+      await settle();
+      expect(link.windowLeaves().at(-1)).toBeUndefined();
+      await chat.dispose();
+    });
+  });
+
   test("omp cancelling the Edit leaves the chat where it was", async () => {
     const link = fakeLink({ opens: [opened("t-1")], navigate: { cancelled: true } });
     const chat = new NativeChat(link.client, {

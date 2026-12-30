@@ -1064,7 +1064,8 @@ export class ChatStore {
    *
    * `keepLive`, for the newest window (not a branch's): messages that came by events, newer than every message the
    * window holds and not in it, stay after it. omp writes the file after its events: a turn's end read back at once, or a
-   * new chat's file not written yet, would otherwise take a reply already shown off the screen until the next read.
+   * new chat's file not written yet, would otherwise take a reply already shown off the screen until the next read. A
+   * branch's changes nothing once the chat is shown going on from its end.
    */
   setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
     noteStep("newest messages landed", { n: entries.length });
@@ -1074,6 +1075,7 @@ export class ChatStore {
       this.#waitsNoMore(entries, this.#goesOn(entries));
     }
     const cuts = this.#cuts();
+    if (!keepLive && this.#goesOnFrom(entries.at(-1)?.id)) return;
     const unanswered = this.#unanswered(entries, hasOlder);
     if (unanswered !== null) this.#sentOver(unanswered);
     // (Another branch: its reply is not of this one.)
@@ -1081,7 +1083,9 @@ export class ChatStore {
     if (!keepLive || this.#askedAtRest) this.#dropLeft();
     this.#askedAtRest = false;
     const before = this.#entries;
-    const live = keepLive ? this.#liveAfter(entries) : [];
+    const live = this.#liveAfter(entries).filter(
+      ({ id }) => keepLive || this.#ofOtherBranch?.has(id) === false,
+    );
     const first = entries[0]?.id;
     const at = first === undefined ? -1 : this.#entries.findIndex((entry) => entry.id === first);
     // (Not the message shown since Send, which is put in its place below: in a new chat the file may begin behind it.)
@@ -1452,6 +1456,23 @@ export class ChatStore {
    * message shown since Send is not among them: it has its own place, below them.
    */
   #liveAfter(window: readonly SessionEntry[]): SessionEntry[] {
+  /** The rows shown as the chat went back to an earlier message: what comes by events since is said from there. */
+  #ofOtherBranch: ReadonlySet<string> | null = null;
+
+  /** What stands below `end` has come since the chat went back to it. */
+  #goesOnFrom(end: string | undefined): boolean {
+    const other = this.#ofOtherBranch;
+    const at = this.#entries.findLastIndex(({ id }) => id === end);
+    if (other === null || at === -1) return false;
+    const since = this.#entries.slice(at + 1).filter((entry) => entry !== this.#pending?.entry);
+    return since.length > 0 && since.every(({ id }) => !other.has(id));
+  }
+
+  /** The chat goes on from another entry, whose window is read now. */
+  leavesBranch(): void {
+    this.#ofOtherBranch = new Set(this.#entries.map(({ id }) => id));
+  }
+
     const held = new Set(window.map(keyOfEntry).filter((key) => key !== null));
     // Of the messages: a run or a choice made since one was sent may be in the file before it.
     const newest = Math.max(
