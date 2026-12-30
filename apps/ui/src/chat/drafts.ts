@@ -93,6 +93,32 @@ const RETRIES = 20;
 /** A change to a kept text, from what is held as the box shows it. */
 type Change = (held: string) => string;
 
+const LEFT_KEY = "omp-app:left-in-box";
+interface LeftInBox {
+  readonly keys: readonly string[];
+  readonly text: string;
+}
+let left: LeftInBox | null | undefined;
+/**
+ * What the box of this chat held as the page before went (`noteLeft`), if this one is that page loaded again; told once.
+ * The tab's own storage answers at once, where the device's copy comes after the page is painted: the box stood empty,
+ * then the text came in and it grew.
+ */
+function leftInBox(key: string): string | null {
+  if (left === undefined) {
+    try {
+      left = JSON.parse(sessionStorage.getItem(LEFT_KEY) ?? "null") as LeftInBox | null;
+      sessionStorage.removeItem(LEFT_KEY);
+    } catch {
+      left = null;
+    }
+  }
+  if (left === null || !left.keys.includes(key)) return null;
+  const { text } = left;
+  left = null;
+  return text;
+}
+
 /** What the boxes that went are still writing to the app's copy, by the scope's key. */
 const LEAVING = new WeakMap<AppClient, Map<string, Promise<void>>>();
 
@@ -179,6 +205,7 @@ export class ChatDraft {
       this.#scope = null;
     }
     this.#keys = [this.#loadKey];
+    this.#text = leftInBox(this.#loadKey);
     this.#loadScope = this.#scope;
     this.#before =
       this.#scope === null ? undefined : LEAVING.get(client)?.get(scopeKey(this.#scope));
@@ -202,6 +229,18 @@ export class ChatDraft {
   /** The text it holds now, as the box shows it: a box drawn anew has it before `load` has read anything. */
   get shown(): string {
     return this.#shown(this.#text ?? "");
+  }
+
+  /** The page goes: its next load has the text in the box from its first picture on. */
+  noteLeft(): void {
+    try {
+      sessionStorage.removeItem(LEFT_KEY);
+      if (this.#text === null || this.#text === "") return;
+      const noted: LeftInBox = { keys: this.#keys, text: this.#text };
+      sessionStorage.setItem(LEFT_KEY, JSON.stringify(noted));
+    } catch {
+      // No session storage, or a text too long for it: the device's copy comes a moment later.
+    }
   }
 
   /** Goes on where the draft of the same chat's box left off: the chat was opened afresh under it (`useOpenedChat`). */

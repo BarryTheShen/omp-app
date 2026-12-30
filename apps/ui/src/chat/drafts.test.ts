@@ -264,6 +264,34 @@ describe("this device's copy of a draft", () => {
     vi.unstubAllGlobals();
   });
 
+  test("a page loaded again has the box's text before it has read anything, and that box's alone", async () => {
+    const held = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => held.get(key) ?? null,
+      setItem: (key: string, text: string) => void held.set(key, text),
+      removeItem: (key: string) => void held.delete(key),
+    });
+    try {
+      const { client } = appCopy("");
+      const before = new ChatDraft(client, threadId);
+      before.change("half a sentence");
+      before.noteLeft();
+      // The page's next load reads its modules anew.
+      const again = async () => {
+        vi.resetModules();
+        return (await import("./drafts")).ChatDraft;
+      };
+      const Next = await again();
+      expect(new Next(client, "another chat" as ThreadId).shown).toBe("");
+      expect(new Next(client, threadId).shown).toBe("half a sentence");
+      // Told once: a chat opened later has what its copies say.
+      expect(new Next(client, threadId).shown).toBe("");
+      expect(new (await again())(client, threadId).shown).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("a text typed here and sent from another device does not come back in this device's box", async () => {
     const copy = appCopy("");
     const here = new ChatDraft(copy.client, threadId);
