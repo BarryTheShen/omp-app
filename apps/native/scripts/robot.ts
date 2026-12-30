@@ -202,6 +202,8 @@ export interface Around {
   readonly moments: () => readonly Moment[];
   /** How often `words` stand in the chats' files as a message of the reader's. */
   readonly said: (words: string) => number;
+  /** Every chat that is paused goes on. */
+  readonly goOn: () => Promise<unknown>;
   readonly onTablet: boolean;
   /** Where its pictures and its own log go. */
   readonly out: string;
@@ -554,6 +556,8 @@ export async function robotUses(
   // What was sent last still goes, and omp writes a message into its chat's file as its turn ends.
   const missing = () => sent.filter(({ words }) => around.said(words) === 0);
   launch();
+  // One sent into a chat the robot had paused waits there, in no file.
+  await around.goOn().catch((failure) => note({ failed: String(failure).slice(0, 200) }));
   for (const until = Date.now() + 120_000; missing().length > 0 && Date.now() < until; )
     await Bun.sleep(2_000);
   for (const { words, doing } of missing())

@@ -3191,6 +3191,7 @@ await step(
             news,
             moments: () => momentsOf() as Moment[],
             said: saidAnywhere,
+            goOn: async () => port("ChatSessionPort").pauseAll?.({ paused: false }),
             onTablet,
             out: OUT,
           },
