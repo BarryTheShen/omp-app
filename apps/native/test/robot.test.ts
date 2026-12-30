@@ -40,6 +40,23 @@ test("a finger reaches what has its middle on the screen and over the keyboard",
   ]);
 });
 
+test("with an alert up the robot reaches only what the alert holds", () => {
+  const things = screen(
+    element(9, "Send", [300, 760, 60, 40]),
+    element(9, "Copy reply", [180, 440, 40, 20]),
+    element(
+      7,
+      "Can't open that link",
+      [60, 340, 270, 160],
+      [
+        element(48, "It is outside this chat's folder.", [80, 380, 230, 40]),
+        element(9, "OK", [60, 455, 270, 44]),
+      ],
+    ),
+  );
+  expect(names(pressable(things))).toEqual(["OK"]);
+});
+
 test("the robot presses buttons with a name, and none that would end its run", () => {
   const things = screen(
     element(9, "New chat", [10, 50, 80, 40]),
