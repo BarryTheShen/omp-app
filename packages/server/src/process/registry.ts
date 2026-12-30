@@ -131,6 +131,9 @@ class HeldMap<K, V> extends Map<K, V> {
   }
 }
 
+const hasEnded = ({ status }: OmpProcess): boolean =>
+  status === "exited" || status === "error" || status === "stopped";
+
 /**
  * One `OmpProcess` per open thread. A thread stays up while it has a watcher or is busy; an
  * unwatched thread's process is stopped after `idleCloseMs` (sooner for a chat that never got a message, see
@@ -367,11 +370,12 @@ export class OmpProcessRegistry {
 
   /**
    * A busy thread is never idle-closed, even with zero watchers: it is in a turn (omp's `agent_start` until the
-   * session settles). Listeners hear each change of the mark.
+   * session settles). Listeners hear each change of the mark. A process that has ended has no turn, though its last words
+   * can be heard after its end: kept as busy, it could not be let go, and its chat never opened again.
    */
   setBusy(threadId: ThreadId, busy: boolean): void {
     const entry = this.#entries.get(threadId);
-    if (entry === undefined) return;
+    if (entry === undefined || (busy && hasEnded(entry.process))) return;
     const changed = entry.busy !== busy;
     entry.busy = busy;
     this.#scheduleIdleIfNeeded(entry);
@@ -439,6 +443,7 @@ export class OmpProcessRegistry {
   setPaused(threadId: ThreadId, pausedAt: number | null): void {
     const entry = this.#entries.get(threadId);
     if (entry === undefined || entry.pausedAt === pausedAt) return;
+    if (pausedAt !== null && hasEnded(entry.process)) return;
     entry.pausedAt = pausedAt;
     this.#notifyPause(threadId, entry.folder, pausedAt);
   }
@@ -776,7 +781,7 @@ export class OmpProcessRegistry {
         settled = await this.#idleHooks.isSettled(entry.key);
       } catch {
         // omp that has exited holds nothing; omp that is only slow to answer is left running.
-        settled = ["exited", "error", "stopped"].includes(entry.process.status);
+        settled = hasEnded(entry.process);
       }
       if (!this.#stillUnwatched(entry, ownWatchers) || held()) return undefined;
       if (!settled) {
