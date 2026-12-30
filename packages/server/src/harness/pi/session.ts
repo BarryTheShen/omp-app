@@ -24,6 +24,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { brand } from "@omp-app/contracts/brand";
 import type { ChatFile } from "../../chat-program/chat-file";
+import type { HelperKind } from "../../chat-program/helper-kinds";
 import type { OpenChat } from "../../chat-program/program";
 import type { Secrets } from "../../chat-program/secrets";
 import type { ModelWindow } from "../../chat-program/summed-up";
@@ -201,20 +202,26 @@ export async function openSession(
   return { ...made, gone: model === undefined ? had : undefined };
 }
 
-/** pi's session for the helper with this transcript. Of the chat's plugins it has the web's alone. */
+/** What a session of a helper's is made from. */
+export interface OfAHelper extends Pick<OfTheApp, "instructions"> {
+  readonly file: ChatFile;
+  readonly asks: Asks;
+  readonly kind: HelperKind | undefined;
+}
+
+/** pi's session for a helper. Of the chat's plugins it has the web's alone. */
 export const openHelper = async (
-  file: ChatFile,
+  { file, asks: { model, thinkingLevel }, instructions, kind }: OfAHelper,
   models: ModelRuntime,
   hook: (pi: ExtensionAPI) => void,
-  { instructions, secrets, summedUpAt }: OfTheApp,
+  { secrets, summedUpAt }: Omit<OfTheApp, "instructions">,
   { plugins = [], settings }: PiOptions,
-  { model, thinkingLevel }: Asks,
 ): Promise<PiSession> =>
   sessionOf(
     file,
     { instructions, secrets, summedUpAt, settings },
     {
-      systemPrompt: OF_A_HELPER,
+      systemPrompt: [OF_A_HELPER, kind?.instructions].filter(Boolean).join("\n\n"),
       extensionFactories: [
         { name: brand.name, factory: hook },
         ...(plugins.includes("web") ? [await plugin("web")] : []),
