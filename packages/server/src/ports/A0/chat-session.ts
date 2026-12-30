@@ -713,9 +713,10 @@ function requestFailure(method: string, error: unknown): AppFailure {
  * message as it ends: at a reply's end the file holds all of the turn up to it, as nothing that runs then began before
  * it. A tool's updates belong to no turn: a background job reports on its call after the turn. The commands (94 KB) are
  * asked for by the `/` menu and the palette; pushed at each open they were 1.5 s of a new chat's 2 s over a
- * cross-border link (2026-12-23).
+ * cross-border link (2026-12-23). omp counts its messages from 1 at each start: `run`, when it was started, tells the half
+ * reply of one that ended from the reply of the next with the same number, which took its words out of the replay.
  */
-function replayPart(payload: ChatSessionEvent): ReplayPart {
+function replayPart(payload: ChatSessionEvent, run: number): ReplayPart {
   if (payload.kind !== "event") return {};
   const { event } = payload;
   switch (event.type) {
@@ -733,17 +734,17 @@ function replayPart(payload: ChatSessionEvent): ReplayPart {
         event.message.role === "assistant" &&
         event.message.content.length > 0
       )
-        return { key: event.messageId, whole: true, turn: "in" };
+        return { key: `${run}:${event.messageId}`, whole: true, turn: "in" };
       return { turn: "in" };
     case "turn_start":
     case "turn_end":
     case "tool_execution_start":
       return { turn: "in" };
     case "message_update":
-      return "messageId" in event ? { key: event.messageId, turn: "in" } : {};
+      return "messageId" in event ? { key: `${run}:${event.messageId}`, turn: "in" } : {};
     case "message_end":
       return {
-        ...("messageId" in event ? { key: event.messageId, whole: true } : {}),
+        ...("messageId" in event ? { key: `${run}:${event.messageId}`, whole: true } : {}),
         turn: event.message.role === "assistant" ? "filed" : "in",
       };
     case "tool_execution_update":
@@ -2943,7 +2944,11 @@ export class ChatSessionPortRuntime {
       for (const listener of [...entry.payloadListeners]) listener(payload);
       return;
     }
-    const { seq } = this.#context.replay.publish(entry.stream, payload, replayPart(payload));
+    const { seq } = this.#context.replay.publish(
+      entry.stream,
+      payload,
+      replayPart(payload, entry.startedAt),
+    );
     for (const listener of [...entry.payloadListeners]) listener(payload);
     if (payload.kind === "host_request") {
       const open = entry.openRequests.get(payload.request.id);

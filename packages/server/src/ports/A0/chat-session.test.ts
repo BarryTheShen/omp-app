@@ -4075,16 +4075,47 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
   async function opened(configure: (process: FakeChatHost) => void = () => undefined) {
     const created: FakeChatHost[] = [];
     const timer = firingTimer();
-    const handlers = handlersFor({
+    const runtimeContext = {
       ...context(created),
       processRegistry: registryKeeping(created, configure),
       usageResumeClock: { now: Date.now, timer },
-    });
+    };
+    const handlers = handlersFor(runtimeContext);
     await getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
     const [first] = created;
     if (first === undefined) throw new Error("missing fake host");
-    return { created, handlers, timer, first };
+    /** The chat's events, as a page opened now is told them again. */
+    const events = () =>
+      replayed(runtimeContext, authorityThread).flatMap((payload) => {
+        const { kind, event } = payload as { kind: string; event?: { type: string } };
+        return kind === "event" && event !== undefined ? [event as Record<string, unknown>] : [];
+      });
+    return { created, handlers, timer, first, events };
   }
+
+  test("a page opened after omp was started anew hears the half reply it ended in, though the next one has its number", async () => {
+    const { created, timer, first, events } = await opened();
+    const words = (text: string) => ({
+      type: "message_update",
+      messageId: "msg-1",
+      message: { role: "assistant", content: [{ type: "text", text }] },
+      assistantMessageEvent: { type: "text_end", contentIndex: 0, content: text },
+    });
+    first.emitEvent({ type: "agent_start" });
+    first.emitEvent(words("half a reply"));
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 1);
+    created[1]?.emitEvent({ type: "agent_start" });
+    created[1]?.emitEvent({
+      type: "message_end",
+      messageId: "msg-1",
+      message: { role: "assistant", content: [{ type: "text", text: "the next reply" }] },
+    });
+    await until(() => JSON.stringify(events()).includes("the next reply"));
+    expect(JSON.stringify(events())).toContain("half a reply");
+  });
+
 
   test("starts again, goes on with the reply it was cut off in, and gets what waited in its queue, in order", async () => {
     const { created, handlers, timer, first } = await opened();
