@@ -8,6 +8,8 @@
 
 /** Rows that grew by less are hard to tell from a quick finger. */
 const LEAST_PT = 80;
+/** How far a quick finger takes the list in a millisecond: after a while without an event it may have gone all that way. */
+const QUICK_PT = 5;
 
 /** The list at a scroll event: the row at the top of the screen, how far under the first one it begins, the list's place. */
 export interface AtTop {
@@ -15,6 +17,8 @@ export interface AtTop {
   readonly key: string;
   readonly y: number;
   readonly offset: number;
+  /** When it was heard (`performance.now()`). */
+  readonly time: number;
 }
 
 export class Leaps {
@@ -41,7 +45,8 @@ export class Leaps {
     const along = Math.abs(went - grew - this.#pace);
     const alone = Math.abs(went - this.#pace);
     // A flick changes its own pace by a hundred points between two events: only a clear one is told.
-    const leapt = 2 * alone < along && Math.abs(grew) >= Math.max(LEAST_PT, Math.abs(this.#pace));
+    const least = Math.max(LEAST_PT, Math.abs(this.#pace), QUICK_PT * (now.time - was.time));
+    const leapt = 2 * alone < along && Math.abs(grew) >= least;
     this.#pace = along <= alone ? went - grew : went;
     return leapt ? Math.round(Math.abs(grew)) : null;
   }
