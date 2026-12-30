@@ -88,8 +88,8 @@ import {
   openFailureAction,
   openFailureText,
 } from "./openFailure";
-import { MessageSender, OpensAgain, stopReply } from "./sender";
-import { askOnce } from "./sendOnce";
+import { MessageSender, OpensAgain, stopReply, TAKEN_BACK, takeOutOfQueue } from "./sender";
+import { askOnce, newSendId } from "./sendOnce";
 import { ShownSaid } from "./shownReport";
 import { signBackIn, stillSignedOut } from "./signBackIn";
 import {
@@ -102,7 +102,14 @@ import {
   toChatModel,
 } from "./store";
 import type { ShellRun } from "./triggers";
-import { leftChat, newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
+import {
+  askedBack,
+  leftChat,
+  newChatHome,
+  threadHome,
+  type UnsentHome,
+  unsentMessages,
+} from "./unsent";
 import { readStep } from "./wholeStep";
 import { asPageGoes, cachedWindow, keepLeft, keepWindow, leftOf, openInPage } from "./windowCache";
 import { windowCuts } from "./windowCuts";
@@ -889,6 +896,12 @@ export class ChatController {
     // the subscription reached nobody: a message put in the queue then stood nowhere.
     else if (this.#subscription.historyLost || this.store.pendingDraw.sending)
       this.#refreshState().catch(() => undefined);
+    this.#sender
+      .takeBackLeft(opened.threadId, (messages) => {
+        backToBox(this, messages);
+        this.store.toast(TAKEN_BACK, "info");
+      })
+      .catch(() => undefined);
     this.#reportTimes();
     // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
     // what the file holds after the newest entry shown is read once more (`#catchUp`).
@@ -1574,10 +1587,11 @@ export class ChatController {
 
   /** Takes a queued message back out of its queue, with its pictures; null when omp already delivered it. */
   async takeQueued(message: string, queue: QueueName): Promise<QueuedMessage | null> {
-    const result = await this.#request("remove_queued_message", { message, queue });
-    if (!result.removed) return null;
-    this.store.tookBack(message);
-    return { text: result.text, ...(result.images === undefined ? {} : { images: result.images }) };
+    if (this.#threadId === null) throw new Error("The chat is not open yet.");
+    const asked = { sendId: newSendId(), at: Date.now(), method: "remove_queued_message" } as const;
+    const back = await takeOutOfQueue(this.client, this.#threadId, { ...asked, message, queue });
+    if (back !== null) this.store.tookBack(message);
+    return back;
   }
 
   /**
@@ -2491,7 +2505,8 @@ export class ChatController {
     }
     if (payload.kind === "moved") {
       if (this.#threadId !== null)
-        unsentMessages.move(threadHome(this.#threadId), threadHome(payload.threadId));
+        for (const kept of [unsentMessages, askedBack])
+          kept.move(threadHome(this.#threadId), threadHome(payload.threadId));
       this.#threadId = payload.threadId;
       this.#sessionFile = payload.sessionFile;
       if (this.target.kind === "new") this.#draft.keepFor(payload.threadId);

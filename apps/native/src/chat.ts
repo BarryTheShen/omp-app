@@ -73,8 +73,14 @@ import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { chatIsGone, lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
-import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
-import { askOnce } from "../../ui/src/chat/sendOnce";
+import {
+  MessageSender,
+  OpensAgain,
+  stopReply,
+  TAKEN_BACK,
+  takeOutOfQueue,
+} from "../../ui/src/chat/sender";
+import { askOnce, newSendId } from "../../ui/src/chat/sendOnce";
 import { ShownSaid } from "../../ui/src/chat/shownReport";
 import { signBackIn, stillSignedOut } from "../../ui/src/chat/signBackIn";
 import {
@@ -87,6 +93,7 @@ import {
 } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import {
+  askedBack,
   leftChat,
   newChatHome,
   threadHome,
@@ -597,6 +604,12 @@ export class NativeChat {
     // the subscription reached nobody: a message put in the queue then stood nowhere.
     else if (this.#subscription.historyLost || this.store.pendingDraw.sending)
       this.#readState().catch(() => undefined);
+    this.#sender
+      .takeBackLeft(opened.threadId, (messages) => {
+        void backToBox(this.client, this, messages);
+        this.store.toast(TAKEN_BACK, "info");
+      })
+      .catch(() => undefined);
     const speed = linkSpeed.kbPerSecond;
     if (speed !== undefined) this.#marks.link_kbps = Math.round(speed);
     this.#openWatch?.live();
@@ -824,10 +837,12 @@ export class NativeChat {
     message: string,
     queue: "steering" | "followUp",
   ): Promise<{ readonly text: string; readonly images: readonly ChatHostImage[] } | null> {
-    const result = await this.#request("remove_queued_message", { message, queue });
-    if (!result.removed) return null;
+    if (this.#threadId === null) throw new Error("The chat is not open yet.");
+    const asked = { sendId: newSendId(), at: Date.now(), method: "remove_queued_message" } as const;
+    const back = await takeOutOfQueue(this.client, this.#threadId, { ...asked, message, queue });
+    if (back === null) return null;
     this.store.tookBack(message);
-    return { text: result.text, images: result.images ?? [] };
+    return { text: back.text, images: back.images ?? [] };
   }
 
   /** The chat's background jobs, running and recent (the Jobs tab); null when omp keeps none for it. */
@@ -2054,7 +2069,8 @@ export class NativeChat {
   #onEvent(payload: ChatSessionEvent, seq: number): void {
     if (payload.kind === "moved") {
       if (this.#threadId !== null)
-        unsentMessages.move(threadHome(this.#threadId), threadHome(payload.threadId));
+        for (const kept of [unsentMessages, askedBack])
+          kept.move(threadHome(this.#threadId), threadHome(payload.threadId));
       this.#threadId = payload.threadId;
       this.draft.keepFor(payload.threadId);
       if (this.#box !== this.#newBox) this.#keepBoxUnder(payload.threadId);
