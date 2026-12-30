@@ -577,6 +577,22 @@ function timeOf(entry: SessionEntry): number | undefined {
   return (entry.message as { readonly timestamp?: number }).timestamp;
 }
 
+/**
+ * When the turn that `entries` end in began: with the last message before its first reply. Of a turn that is longer than
+ * they are, the time of the first of them; undefined when nothing came after the last reply that is over.
+ */
+function turnBegan(entries: readonly SessionEntry[]): number | undefined {
+  const said = entries.filter(({ type }) => type === "message" || type === "custom_message");
+  const turn = said.slice(said.findLastIndex((entry) => endsWithReply([entry])) + 1);
+  const reply = turn.findIndex(
+    (entry) => entry.type === "message" && entry.message.role === "assistant",
+  );
+  const first = turn[Math.max(0, (reply === -1 ? turn.length : reply) - 1)];
+  if (first === undefined) return undefined;
+  const at = timeOf(first) ?? Date.parse(first.timestamp);
+  return Number.isFinite(at) ? at : undefined;
+}
+
 function scheduleFrame(callback: () => void): () => void {
   if (typeof requestAnimationFrame === "function") {
     const id = requestAnimationFrame(callback);
@@ -692,6 +708,8 @@ export class ChatStore {
   /** `#queue` with them. */
   #shownQueue: ChatQueue = NO_QUEUE;
   #workingSince = 0;
+  /** The turn's start was heard here; else the chat was found at work, and its rows say since when (`#dateTurn`). */
+  #sawTurnBegin = false;
   #compacting = false;
   #pausedAt: number | null = null;
   #held: readonly string[] = [];
@@ -872,6 +890,7 @@ export class ChatStore {
       );
     this.#hasOlder = kept.length > 0 ? this.#hasOlder : hasOlder;
     if (keepLive) this.#landed ??= newMessages(before, entries);
+    this.#dateTurn();
     // A window read again came over a working link: an older window that failed may be read again.
     if (this.#olderLoad === "failed") this.#olderLoad = "idle";
     this.#beyondWindow = live.length > 0;
@@ -1145,6 +1164,8 @@ export class ChatStore {
   setPhase(phase: ConnectionPhase): void {
     if (this.#phase === phase) return;
     this.#phase = phase;
+    // Another turn may be under way by the time the line is back.
+    if (phase !== "live") this.#sawTurnBegin = false;
     this.#publish();
   }
 
@@ -1248,7 +1269,7 @@ export class ChatStore {
       if (!this.#pendingTaken) this.#publish();
     }, SAID_AFTER_MS);
     this.#moved("turn");
-    this.#startWorking();
+    this.#startWorking(true);
     this.#publish();
   }
 
@@ -1499,10 +1520,20 @@ export class ChatStore {
     return () => this.#sendDropped.delete(listener);
   }
 
-  #startWorking(): void {
+  /** `begins`: the turn begins now, and the chat was not found at work. */
+  #startWorking(begins = false): void {
     if (this.#working) return;
     this.#working = true;
     this.#workingSince = Date.now();
+    this.#sawTurnBegin = begins;
+    this.#dateTurn();
+  }
+
+  /** A chat found at work says since when it is, once what its file has is among its rows. */
+  #dateTurn(): void {
+    if (!this.#working || this.#sawTurnBegin || this.#landed === null) return;
+    const began = turnBegan(this.#entries);
+    if (began !== undefined) this.#workingSince = Math.min(began, Date.now());
   }
 
   #stopWorking(): void {
@@ -1905,6 +1936,8 @@ export class ChatStore {
         this.#working = true;
         this.#continuing = false;
         this.#workingSince = Date.now();
+        this.#sawTurnBegin = !replayed;
+        this.#dateTurn();
         // A retried tool batch (omp's tool replay): the calls run again, so their old results go.
         if (event.resumedToolCallIds !== undefined && event.resumedToolCallIds.length > 0)
           this.#dropReplayed(new Set(event.resumedToolCallIds));
@@ -1915,7 +1948,7 @@ export class ChatStore {
         if (!replayed || this.#pending === null) this.#stopWorking();
         this.#continuing = event.isTerminal === false && event.awaitingAsyncWork !== true;
         // The next turn begins in a moment: at rest until then, the chat's last line and the Stop button went and came back.
-        if (this.#continuing) this.#startWorking();
+        if (this.#continuing) this.#startWorking(true);
         if (!replayed) this.#dropPending();
         return false;
       case "prompt_result": {

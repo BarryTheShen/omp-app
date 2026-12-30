@@ -1005,6 +1005,50 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().thinkingLevel).toBe("auto");
   });
 
+  test("a chat found at work says since when it is, by its messages; one whose turn begins here counts from then", () => {
+    vi.setSystemTime(T + 600_000);
+    const store = new ChatStore();
+    const since = () => (store.getSnapshot().activity?.since ?? 0) - T;
+    const at = (id: string, seconds: number, role: string, stopReason?: string) =>
+      fileEntry(id, { role, content: [], timestamp: T + seconds * 1_000, stopReason });
+    const reads = (entries: SessionEntry[]) => store.setWindow(entries, true, true);
+    const foundAtWork = () =>
+      store.setState(
+        { isStreaming: true, queuedMessages: { steering: [], followUp: [] } } as never,
+        store.activityMark,
+      );
+    foundAtWork();
+    // The copy kept of it says nothing: other turns may have come since.
+    store.takeUp(null, [at("u0", -9_000, "user"), at("a0", -8_990, "assistant", "toolUse")], true);
+    expect(since()).toBe(600_000);
+
+    const turn = [
+      at("u1", 60, "user"),
+      at("a1", 70, "assistant", "toolUse"),
+      at("r1", 80, "toolResult"),
+    ];
+    reads([at("a0", 10, "assistant", "stop"), at("u0", 20, "user"), ...turn]);
+    expect(since()).toBe(60_000);
+    // Said into the turn, it begins no other. And of one longer than what is shown: since then at least.
+    reads([...turn, at("u2", 90, "user"), at("a2", 95, "assistant", "toolUse")]);
+    expect(since()).toBe(60_000);
+    reads([at("r1", 80, "toolResult"), at("u2", 90, "user"), at("a2", 95, "assistant", "toolUse")]);
+    expect(since()).toBe(60_000);
+
+    store.setPhase("live");
+    store.apply(event({ type: "agent_end", messages: [] }));
+    vi.setSystemTime(T + 700_000);
+    store.apply(event({ type: "agent_start" }));
+    reads([...turn, at("a3", 650, "assistant", "stop"), at("u3", 699, "user")]);
+    expect(since()).toBe(700_000);
+    // The line was gone, and the next turn began meanwhile.
+    store.setPhase("reconnecting");
+    vi.setSystemTime(T + 900_000);
+    foundAtWork();
+    reads([at("u3", 699, "user"), at("a4", 750, "assistant", "stop"), at("u4", 800, "user")]);
+    expect(since()).toBe(800_000);
+  });
+
   test("the working row names the most specific step: compaction, a retry, a tool's intent, thinking, writing", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;
