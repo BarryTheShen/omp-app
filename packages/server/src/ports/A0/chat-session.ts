@@ -2529,6 +2529,11 @@ export class ChatSessionPortRuntime {
       paused: entry.pausedAt !== null,
     });
     this.#tellPaused(entry.bootstrap.threadId);
+    // No omp says so to the pages: let go on in this moment, the chat stood there as paused while it worked.
+    this.#publish(entry, {
+      kind: "event",
+      event: { type: "pause_changed", pausedAt: entry.pausedAt },
+    });
     return entry.pausedAt;
   }
 

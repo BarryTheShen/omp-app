@@ -4116,6 +4116,27 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(JSON.stringify(events())).toContain("half a reply");
   });
 
+  test("the pages are told that a paused chat goes on, let go on while it had no omp", async () => {
+    const { handlers, first, events } = await opened();
+    await getHandler(handlers, "request")(
+      { threadId: authorityThread, method: "pause", params: {} },
+      call("one"),
+    );
+    first.crash();
+    await getHandler(handlers, "request")(
+      { threadId: authorityThread, method: "resume", params: {} },
+      call("one"),
+    );
+    expect(
+      events()
+        .filter(({ type }) => type === "pause_changed")
+        .at(-1),
+    ).toEqual({
+      type: "pause_changed",
+      pausedAt: null,
+    });
+  });
+
   test("the pages are told that a message waits no more, once a new omp begins its turn with it", async () => {
     const { created, timer, first, events } = await opened();
     first.emitEvent({
