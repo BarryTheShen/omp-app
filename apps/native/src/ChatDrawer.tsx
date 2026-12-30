@@ -143,6 +143,8 @@ interface ChatDrawerProps {
     | (ColumnCalls & {
         /** The chats open now: marked, and without Open beside. */
         readonly openIds: ReadonlySet<string>;
+        /** What is searched for, kept while the column gives its room to the chat's details: it is made anew after. */
+        readonly search: { current: string };
       })
     | null;
 }
@@ -291,7 +293,8 @@ const ChatDrawer = memo(function ChatDrawer({
   const [toAll, setToAll] = useState(false);
   /** The chat whose wake-ups are open. */
   const [waking, setWaking] = useState<WakeUpsFor | null>(null);
-  const [query, setQuery] = useState("");
+  const [searched] = useState(() => column?.search.current ?? "");
+  const [query, setQuery] = useState(searched);
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [folded, fold] = useFolded();
@@ -394,7 +397,11 @@ const ChatDrawer = memo(function ChatDrawer({
         <TextInput
           style={styles.searchInput}
           // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
-          onChangeText={setQuery}
+          {...(searched === "" ? {} : { defaultValue: searched })}
+          onChangeText={(words) => {
+            if (column !== null) column.search.current = words;
+            setQuery(words);
+          }}
           placeholder="Search chats"
           accessibilityLabel="Search chats"
           placeholderTextColor={colors.muted}
