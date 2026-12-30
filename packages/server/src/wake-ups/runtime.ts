@@ -113,6 +113,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
 
   const ring = async (wakeUp: KeptWakeUp, at: number): Promise<void> => {
     const { id, chat } = wakeUp;
+    let problem: string | null = null;
     // One that still waits is told once: a chat that was paused for days hears no more of them than that.
     if (!waits(wakeUp)) {
       const known = await context.known(chat);
@@ -125,15 +126,16 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
       await context.tell(chat, ringWords(wakeUp, at), {
         // A server that ends after the chat took it and before the book has it leaves the next one to ring it again.
         id: `wake-up-${id}-${at}`,
-        onFailed: (problem) => {
-          const said = `The one for ${timeIn(wakeUp.zone, at)} did not reach the chat: ${problem}`;
-          void book.note(id, { problem: said }).then(changed);
+        // Also heard before it is noted below that it rang.
+        onFailed: (why) => {
+          problem = `The one for ${timeIn(wakeUp.zone, at)} did not reach the chat: ${why}`;
+          void book.note(id, { problem }).then(changed);
         },
       });
     }
     // Set anew while its chat was told: its times begin after that.
     if (book.get(id)?.seen === wakeUp.seen)
-      await book.note(id, { seen: now(), last: at, problem: null });
+      await book.note(id, { seen: now(), last: at, problem });
   };
 
   const run = async (): Promise<void> => {

@@ -39,7 +39,7 @@ async function rig(clock = { now: START }) {
   const ids: string[] = [];
   const events: unknown[] = [];
   const problems: string[] = [];
-  const cannot = { tell: false };
+  const cannot = { tell: false, open: false };
   /** What happens while the server looks for a chat's file. */
   const meanwhile: (() => unknown)[] = [];
   const wakeUps = createWakeUps({
@@ -53,6 +53,7 @@ async function rig(clock = { now: START }) {
     tell: async (chat, text, { id, onFailed }) => {
       if (cannot.tell) throw new Error("the disk is full");
       ids.push(id);
+      if (cannot.open) return onFailed("the chat could not be opened.");
       failing.push(onFailed);
       (paused.has(chat) ? queue : told).push({ chat, text });
     },
@@ -315,6 +316,10 @@ test("one that cannot be handed over is tried again, and one that never reached 
   // The next one does: that is over.
   await after(DAY);
   expect(await list()).toMatchObject([{ on: true, problem: null }]);
+  // Known at once, before the notice is kept.
+  cannot.open = true;
+  await after(DAY);
+  expect((await list())[0]?.problem).toContain("did not reach the chat");
   close();
 });
 
