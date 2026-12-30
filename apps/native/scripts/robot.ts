@@ -30,7 +30,6 @@ const KIND = {
   alert: 7,
   button: 9,
   keyboard: 19,
-  key: 20,
   switch: 40,
   link: 42,
   search: 45,
@@ -84,7 +83,8 @@ export function thingsOf({ axElement }: { readonly axElement: Element }): Thing[
       width,
       height,
     });
-    element.children?.forEach(look);
+    // (The keyboard's keys are not the app's, and stand elsewhere than they say on an iPad on its side: `overKeyboard`.)
+    if (element.elementType !== KIND.keyboard) element.children?.forEach(look);
     if (element.elementType === KIND.alert) alert = things.slice(at);
   };
   look(axElement);
@@ -102,15 +102,25 @@ const middle = (thing: Thing): [number, number] => [
   thing.y + thing.height / 2,
 ];
 
+/**
+ * Where the keyboard begins. An iPad on its side tells of it as if held upright, 364 points wide and as high as the app is
+ * wide: the robot took the whole app for covered, and for minutes pressed nothing, nor sent what it had typed.
+ */
+function overKeyboard(things: readonly Thing[], app: Thing): number {
+  const keyboard = things.find((thing) => thing.kind === KIND.keyboard && thing.height > 0);
+  if (keyboard === undefined) return Number.POSITIVE_INFINITY;
+  const upright = app.width > app.height && keyboard.height > keyboard.width;
+  return upright ? app.y + app.height - keyboard.width : keyboard.y;
+}
+
 /** Those of `things` a finger reaches: their middle on the screen, and over the keyboard. */
 export function inReach(things: readonly Thing[]): Thing[] {
   const app = appOf(things);
   if (app === undefined) return [];
-  const keyboard = things.find((thing) => thing.kind === KIND.keyboard && thing.height > 0);
-  const bottom = Math.min(app.y + app.height, keyboard?.y ?? Number.POSITIVE_INFINITY);
+  const bottom = Math.min(app.y + app.height, overKeyboard(things, app));
   return things.filter((thing) => {
     const [x, y] = middle(thing);
-    if (thing.width < 4 || thing.height < 4 || thing.kind === KIND.key) return false;
+    if (thing.width < 4 || thing.height < 4) return false;
     return x > app.x && x < app.x + app.width && y > app.y && y < bottom;
   });
 }
