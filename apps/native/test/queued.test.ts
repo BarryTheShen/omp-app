@@ -11,20 +11,25 @@ test("your own messages come before notices, the one just sent among them", () =
     followUp: ["after this"],
     images: { steering: [], followUp: [[{} as never]] },
   };
-  const going = [{ sendId: "send-1", text: "just sent", queue: "steering", images: [] }] as const;
+  const going = [
+    { sendId: "send-1", text: "after that", queue: "followUp", images: [] },
+    { sendId: "send-2", text: "just sent", queue: "steering", images: [] },
+  ] as const;
   const rows = queuedMessages(queue, going);
   expect(rows.map((row) => (row.notice === null ? row.message : "notice"))).toEqual([
     "the reply has it",
-    "after this",
     "just sent",
+    "after this",
+    "after that",
     "notice",
     "notice",
     "notice",
   ]);
-  expect(rows.map((row) => [row.pictures, row.going, row.taken]).slice(0, 3)).toEqual([
+  expect(rows.map((row) => [row.pictures, row.going, row.taken]).slice(0, 4)).toEqual([
     [0, false, true],
+    [0, true, false],
     [1, false, false],
     [0, true, false],
   ]);
-  expect(new Set(rows.map((row) => row.key)).size).toBe(6);
+  expect(new Set(rows.map((row) => row.key)).size).toBe(7);
 });
