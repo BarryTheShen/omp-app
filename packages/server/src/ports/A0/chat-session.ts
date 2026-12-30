@@ -3586,7 +3586,6 @@ export class ChatSessionPortRuntime {
           continue;
         }
         if (!waits()) continue;
-        await waiting.starts(threadId);
         const entry = await this.#openToGoOn(threadId, waits);
         if (entry === null) {
           // No such chat any more. One that somebody else opened meanwhile, and that ended in its start, still waits.

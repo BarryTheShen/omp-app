@@ -4879,6 +4879,41 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await runtime.dispose();
   });
 
+  test("a chat whose omp ran on but said nothing as the server started is told of no cut, and gets nothing twice", async () => {
+    const kept = await ended(false, queue(["one"]));
+    const next = server(kept, { leaseProbe: async () => "active", saidSince: async () => [] });
+    await next.runtime.goOnWithWaiting();
+    expect(next.created).toHaveLength(0);
+    // It says hello some seconds later.
+    const session = { threadId: authorityThread, sessionFile: authorityFile };
+    const process = new FakeChatHost({ threadId: authorityThread, folder, args: [] }, session);
+    process.extraState = {
+      isStreaming: true,
+      queuedMessages: { steering: ["one"], followUp: [], liveSteered: 0 },
+    };
+    const write = process.writeLine.bind(process);
+    process.writeLine = (line) => {
+      if (line.includes('"replay_live"')) process.emitEvent({ type: "agent_start" });
+      return write(line);
+    };
+    next.runtime.adopt(
+      process,
+      {
+        kind: "hello",
+        protocol: 1,
+        ompVersion: "18.12.5",
+        methods: [...CHAT_HOST_METHODS],
+        session: { id: authorityThread, file: authorityFile, cwd: folder },
+      },
+      { restartWhenSettled: false },
+    );
+    await until(() => paramsOf(process, "replay_live").length > 0);
+    await untilKept(kept, (now) => JSON.stringify(now).includes("one"));
+    await Bun.sleep(20);
+    expect(paramsOf(process, "prompt")).toEqual([]);
+    await next.runtime.dispose();
+  });
+
   test("they go with a chat that is deleted, and with one that is there no more", async () => {
     const deleted = await ended(false, queue(["one"]));
     const first = server(deleted);
