@@ -82,12 +82,18 @@ function lister(sessions: readonly unknown[], older: readonly { id: string }[] =
 }
 
 test("the newest subagents come with their start, and with the name and end their chat's host said; a whole list as older apps know it", async () => {
-  const worker = (agentId: string, endedAt: string | null) => ({
+  const worker = (agentId: string, endedAt: string | null, title?: string) => ({
     key: agentId,
     agentId,
     parent: null,
     sessionFile: `/home/u/.omp/agent/sessions/-w/parent/${agentId}.jsonl`,
-    header: { type: "session", id: agentId, cwd: "/w", timestamp: "2026-10-07T02:00:00.000Z" },
+    header: {
+      type: "session",
+      id: agentId,
+      cwd: "/w",
+      timestamp: "2026-10-07T02:00:00.000Z",
+      ...(title === undefined ? {} : { title }),
+    },
     leafId: null,
     entryCount: 1,
     aborted: false,
@@ -97,8 +103,9 @@ test("the newest subagents come with their start, and with the name and end thei
   });
   const at = Date.parse("2026-10-07T02:10:00.000Z");
   const transcripts = [
-    worker("Known", "2026-10-07T02:30:00.000Z"),
-    worker("Other", "2026-10-07T02:20:00.000Z"),
+    worker("Known", "2026-10-07T02:30:00.000Z", "Its title"),
+    // Its host was started again since, and knows nothing of it.
+    worker("Other", "2026-10-07T02:20:00.000Z", "Look at the roof"),
     // Their transcripts do not say yet that they ended: one its host has told of, one was cut off with its omp.
     worker("Just", null),
     worker("Cut", null),
@@ -134,7 +141,7 @@ test("the newest subagents come with their start, and with the name and end thei
   expect(newest.total).toBe(40);
   expect(newest.transcripts).toMatchObject([
     { startedAt, endedAt: "2026-10-07T02:10:00.000Z", description: "Reading the files" },
-    { startedAt, endedAt: "2026-10-07T02:20:00.000Z" },
+    { startedAt, endedAt: "2026-10-07T02:20:00.000Z", description: "Look at the roof" },
     { recordedStatus: "completed", endedAt: "2026-10-07T02:10:00.000Z" },
     { recordedStatus: "aborted", endedAt: "2026-10-07T02:10:00.000Z" },
     { status: "unknown", endedAt: null },
