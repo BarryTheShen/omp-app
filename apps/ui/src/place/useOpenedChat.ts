@@ -116,7 +116,14 @@ export function useOpenedChat(
       const next = take(
         begun && threadId !== null ? { kind: "existing", threadId, sessionFile } : asked,
       );
-      if (next.chat !== before) next.chat.draft.goesOnFrom(before.draft);
+      if (next.chat !== before) {
+        next.chat.draft.goesOnFrom(before.draft);
+        // Its messages stand there from its first picture: the copy this browser kept of them is read a moment later, and
+        // the chat was empty until then.
+        const { hasOlder } = before.store.getSnapshot();
+        const shown = before.store.fileEntries;
+        if (shown.length > 0) next.chat.store.setWindow(shown, hasOlder);
+      }
       times += 1;
       drawInPlace(
         () => latest.current.hears.pane(),
