@@ -1,0 +1,30 @@
+# Break it: a tap on the clock and hard flicks take a long chat up while its older messages come in. Where it comes to rest it
+# shows its text: the list went on drawing the rows of the place it had come from, and the chat stood empty (the video is
+# `video-long-top.mp4`).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Long chat, .*"
+    timeout: 30000
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 90000
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          point: "70%,2%"
+      - assertVisible: "(?s)(Question|Answer) [0-9]+.*"
+      - swipe:
+          start: "50%,35%"
+          end: "50%,85%"
+          duration: 60
+      - assertVisible: "(?s)(Question|Answer) [0-9]+.*"
+- takeScreenshot: long-top
