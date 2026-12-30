@@ -27,9 +27,13 @@ function all(): Record<string, ModelLine> {
   }
 }
 
-/** The line `threadId` (null: a new chat) last showed whole; null for a chat this browser has not shown. */
-export function keptModelLine(threadId: string | null): ModelLine | null {
-  return all()[threadId ?? NEW] ?? null;
+/**
+ * The line `threadId` last showed whole, for one begun here (`isNew`) else the one the last new chat began with; null for
+ * a chat this browser has not shown.
+ */
+export function keptModelLine(threadId: string | null, isNew: boolean): ModelLine | null {
+  const kept = all();
+  return (threadId === null ? null : kept[threadId]) ?? (isNew ? kept[NEW] : null) ?? null;
 }
 
 /** Keeps `line` as `threadId`'s (null: a new chat), unless it is the one kept already. */

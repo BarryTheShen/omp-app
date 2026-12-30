@@ -76,8 +76,14 @@ export function modelCache(server: string) {
         { levels: { ...all()[server]?.levels, [model]: levels, [LAST]: levels } },
         false,
       ),
-    /** The model line `thread` (null: a new chat) last showed whole, for its box's first frame. */
-    chip: (thread: string | null): string | null => all()[server]?.chips?.[thread ?? NEW] ?? null,
+    /**
+     * The model line `thread` last showed whole, for its box's first frame; for a chat begun here (`isNew`) that showed
+     * none yet, the one the last new chat began with.
+     */
+    chip: (thread: string | null, isNew: boolean): string | null => {
+      const chips = all()[server]?.chips;
+      return (thread === null ? null : chips?.[thread]) ?? (isNew ? chips?.[NEW] : null) ?? null;
+    },
     keepChip: (thread: string | null, line: string): void => {
       const key = thread ?? NEW;
       const { [key]: _old, ...others } = all()[server]?.chips ?? {};
