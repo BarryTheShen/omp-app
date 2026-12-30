@@ -155,9 +155,9 @@ export class TodoStore {
 
   /** `id`: the item's own, for one that may be asked for twice (an agent's call after an update of the server). */
   async add(args: AddTodoArgs, author: TodoAuthor, id?: string): Promise<TodoItem> {
-    const there = this.#saved.items.find((item) => item.id === id);
-    if (there !== undefined) return there;
-    return this.#change(author, (items) => {
+    return this.#change<TodoItem>(author, (items) => {
+      const there = items.find((item) => item.id === id);
+      if (there !== undefined) return { unchanged: there };
       if (items.length >= TODO_ITEMS_MAX) {
         throw new TodoRefused(
           `The list holds ${TODO_ITEMS_MAX.toLocaleString("en-US")} items at most: remove done ones first.`,

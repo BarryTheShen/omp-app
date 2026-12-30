@@ -37,6 +37,15 @@ function open(root: string, clock = { now: 1_000 }): Promise<TodoStore> {
 }
 
 describe("the to-do list", () => {
+  test("an agent's item asked for twice at once is there once", async () => {
+    const store = await open(await folder());
+    const add = () => store.add({ title: "Write the plan" }, AGENT, "call-1");
+    const [first, second] = await Promise.all([add(), add()]);
+    expect(second).toEqual(first);
+    expect(store.board().items).toHaveLength(1);
+    expect(store.history().changes).toHaveLength(1);
+  });
+
   test("keeps its items, order and lists in the file, and tells listeners each change", async () => {
     const root = await folder();
     const store = await open(root);
