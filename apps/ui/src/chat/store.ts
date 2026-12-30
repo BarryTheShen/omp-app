@@ -1765,7 +1765,7 @@ export class ChatStore {
     if (held !== -1) this.#held = this.#held.filter((_text, index) => index !== held);
     const sent =
       this.#going.find((going) => going.text === text) ??
-      this.#going.find((going) => going.taken && isCommand(going.text));
+      this.#going.find((going) => isCommand(going.text));
     if (sent !== undefined) this.#going = this.#going.filter((going) => going !== sent);
     return held !== -1 || sent !== undefined;
   }
