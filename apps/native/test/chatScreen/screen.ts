@@ -133,6 +133,7 @@ const ours: Readonly<Record<string, object>> = {
   threadIds: { KnownThreadsContext: context() },
   threadLinks: { useThreadLinks: () => ({ known: null }) },
   "tours/targets": { TourTarget: through, tourName: () => "", useTourAction: () => {} },
+  "wakeUps/WakeUpsSheet": { WakeUpsSheet: nothing },
 };
 const shared: Readonly<Record<string, object>> = {
   "chat/openFailure": { chatIsGone: () => false },
@@ -159,6 +160,7 @@ const shared: Readonly<Record<string, object>> = {
   "standing/persistentChats": { hasPersistentChats: () => false },
   "vendor/collab-web/lib/notices": { contentText: () => "" },
   "vendor/collab-web/lib/whole": { WholeEntryContext: context(), WholeStepContext: context() },
+  "wakeUps/useWakeUps": { hasWakeUps: () => false },
 };
 for (const [name, is] of Object.entries(modules)) mock.module(name, () => is);
 for (const [name, is] of Object.entries(ours)) mock.module(`../../src/${name}`, () => is);
