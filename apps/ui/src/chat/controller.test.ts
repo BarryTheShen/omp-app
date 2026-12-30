@@ -152,6 +152,7 @@ function setUp(
     noteTrace: () => undefined,
     noteEvent: () => undefined,
     noteSend: () => undefined,
+    quietMs: () => 10_000,
     hasCapability: (key: string) => key === "host.window-since" || can.includes(key),
     port: (port: unknown) =>
       port === ChatSessionPort ? chat : port === SessionFileStore ? file : empty,
@@ -460,6 +461,30 @@ describe("ChatController", () => {
     refused.reject(new Error("Work is running."));
     await expect(third).rejects.toThrow("Work is running.");
     expect(said).toEqual([false, true, false, true, false, true]);
+  });
+
+  test("a state asked for in a long silence does not take away a message that was queued since", async () => {
+    vi.useFakeTimers();
+    try {
+      const { controller, answers, tells, count } = setUp();
+      const opening = controller.open();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await opening;
+      tells({ type: "agent_start" });
+      const state = Promise.withResolvers<unknown>();
+      answers.get_state = state.promise;
+      const before = count("get_state");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(count("get_state")).toBeGreaterThan(before);
+      // The line was down all the while: what it brings now is of before the message.
+      tells({ type: "queue_update", steering: ["and this"], followUp: [], liveSteered: 0 });
+      state.resolve({ queuedMessages: { steering: [], followUp: [] }, isStreaming: false });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(controller.store.getSnapshot().queue.steering).toEqual(["and this"]);
+      await controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("a model picked on another device while the line was down shows with its role", async () => {

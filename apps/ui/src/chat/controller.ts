@@ -1247,6 +1247,7 @@ export class ChatController {
     try {
       const drawn = this.store.pendingDraw;
       const frames = await framesRun();
+      const asked = this.store.activityMark;
       const state = await this.#request("get_state", {});
       if (this.#disposed) return;
       if (
@@ -1273,7 +1274,8 @@ export class ChatController {
         gaps: [],
         supported: ["stalled", `last-${this.#lastEventKind}`, ...clientTags()],
       });
-      this.store.setState(state, this.store.activityMark);
+      // Asked while the line was down, it is of before what was sent since: a message that waits was gone with it.
+      this.store.setState(state, asked);
       this.#refreshWindow("stalled");
       this.#lastEventAt = Date.now();
     } finally {
