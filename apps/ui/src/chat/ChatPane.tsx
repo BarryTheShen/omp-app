@@ -97,10 +97,17 @@ export function ChatPane({
   // The box's model line from its first frame: what the chat last showed whole until its state says otherwise.
   const { model, role, thinkingLevel } = snapshot;
   useEffect(() => {
-    if (model !== null && thinkingLevel !== null)
-      keepModelLine(controller.threadId, { model, role, thinkingLevel });
-  }, [controller.threadId, model, role, thinkingLevel]);
-  const kept = model !== null && thinkingLevel !== null ? null : keptModelLine(controller.threadId);
+    if (model === null || thinkingLevel === null) return;
+    const line = { model, role, thinkingLevel };
+    // What a new chat begins with is what the next one starts with, too; a model picked in it later is its own.
+    const begins = controller.isNew && keptModelLine(controller.threadId, false) === null;
+    keepModelLine(controller.threadId, line);
+    if (begins) keepModelLine(null, line);
+  }, [controller, controller.threadId, model, role, thinkingLevel]);
+  const kept =
+    model !== null && thinkingLevel !== null
+      ? null
+      : keptModelLine(controller.threadId, controller.isNew);
   const loadOlder = useCallback(() => void controller.loadOlder(), [controller]);
   // An opened thinking block or notice whose text came cut reads its whole entry through the chat.
   const wholeEntry = useCallback<ReadEntry>(
