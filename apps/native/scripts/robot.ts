@@ -295,11 +295,21 @@ export async function robotUses(
     for (let tries = 0; tries < 12; tries += 1) {
       const things = await driver.shown();
       if (box(things) !== undefined && named(things, OUT) === undefined) return;
-      const { width, height } = appOf(things) ?? { width: 390, height: 844 };
+      const app = appOf(things);
+      const { width, height } = app ?? { width: 390, height: 844 };
       const out = named(things, OUT);
+      const search = named(things, /^Search chats$/);
+      // On an iPad they stand beside the chat: it is a keyboard then that hides the chat's box, or a page with a way back.
+      const beside = search !== undefined && search.x + search.width < width / 2;
+      const back = inReach(things).find(
+        ({ id, name }) => id === "BackButton" || /^(Back|Chat)$/.test(name),
+      );
       if (out !== undefined && tries % 3 !== 2) await tap(out);
+      else if (beside && app !== undefined && overKeyboard(things, app) < app.y + height)
+        await driver.press(width * 0.962, height * 0.945);
+      else if (beside && back !== undefined && tries % 3 !== 2) await tap(back);
       // The chats slid in over the chat go away to the left, any other page to the right: from its edge, or from within.
-      else if (named(things, /^Search chats$/) !== undefined)
+      else if (search !== undefined && !beside)
         await driver.swipe([width * 0.75, height * 0.45], [width * 0.05, height * 0.45], 0.2);
       else
         await driver.swipe(
