@@ -3122,11 +3122,13 @@ await step("Robot: pairs", async () => {
 
 /** How often the reader said `words` in any chat: a copy of a chat has its messages with the same ids. */
 function saidAnywhere(words: string): number {
+  // Not a later message whose number begins with this one's (`robot 54-4`, `robot 54-42 ask_user`).
+  const whole = new RegExp(`${words}\\b`);
   const folder = join(dirs.agent, "sessions");
   const said = readdirSync(folder, { recursive: true, encoding: "utf8" })
     .filter((name) => name.endsWith(".jsonl"))
     .flatMap((name) => readFileSync(join(folder, name), "utf8").split("\n"))
-    .filter((line) => line.includes(words) && line.includes('"role":"user"'));
+    .filter((line) => whole.test(line) && line.includes('"role":"user"'));
   return new Set(said.map((line) => (JSON.parse(line) as { id: string }).id)).size;
 }
 
