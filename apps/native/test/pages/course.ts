@@ -1,6 +1,6 @@
 /** One course: what happens to a chat and its pages, drawn from a seed, and what is wrong with what they show. */
 import { type Clock, numbers } from "./clock";
-import { type Json, MODELS, PROVIDER, ROLES, textOf, wordsOf } from "./omp";
+import { type Entry, type Json, MODELS, PROVIDER, ROLES, textOf, wordsOf } from "./omp";
 import { Browser, FreshPhone, newDevices, type Page, Phone } from "./pages";
 import { Place } from "./place";
 import { FRAME_MS, isReplyOf, linesOf, placesOf, saysOf, Watch } from "./watch";
@@ -20,6 +20,8 @@ export interface Plan {
   readonly browser: boolean;
   readonly inOneRead: boolean;
   readonly eventsKept: number;
+  /** Much was said in the chat before: a page shows the end of it, and reads the rest as its reader scrolls up. */
+  readonly isLong: boolean;
   readonly steps: readonly Step[];
 }
 
@@ -40,6 +42,7 @@ const WEIGHTS: Readonly<Record<string, number>> = {
   "has a slow line": 2,
   "is left or comes back": 3,
   "is started anew": 3,
+  "is closed as it asks back": 2,
   "a turn begins by itself": 3,
   "picks a model": 3,
   "picks a level": 2,
@@ -56,6 +59,8 @@ const WEIGHTS: Readonly<Record<string, number>> = {
   "omp ends": 2,
   "omp ends at work": 3,
   "both end": 1,
+  "is used elsewhere": 1,
+  "reads older messages": 4,
   "sends a command": 3,
   "the reply fails": 4,
   "presses Retry": 8,
@@ -86,6 +91,7 @@ export function planOf(seed: number): Plan {
     browser: pages > 0.4,
     inOneRead: number() < 0.4,
     eventsKept: number() < 0.3 ? 16 : 256,
+    isLong: number() < 0.3,
     steps,
   };
 }
@@ -107,11 +113,15 @@ export class Course {
   #stood = 0;
   /** Messages that stand nowhere, since when. */
   readonly #nowhere = new Map<string, number>();
-  /** Words on their way into the box of a page that was closed: they went with it. */
+  /** Words that are on another branch of the chat. */
   readonly #went = new Set<string>();
+  /** Until when words may be on their way into the box of a page that was closed meanwhile: it asks for them again. */
+  readonly #asksAgain = new Map<string, number>();
   readonly #picking = new Map<Page, number>();
   readonly #moving = new Map<string, number>();
   #anewAt = 0;
+  /** When omp ended with the server. */
+  #endedAt = 0;
   /** Since when the server of the moment is there. */
   #servedAt = 0;
   /** `!` runs that went on while the server was started anew, or were not in the file yet. */
@@ -130,6 +140,10 @@ export class Course {
   ) {
     newDevices();
     this.place = new Place(clock, folder, `chat-${plan.seed}`, plan.inOneRead, plan.eventsKept);
+    if (plan.isLong) {
+      this.place.windowBytes = 1_500;
+      this.place.isSaidElsewhere(15);
+    }
     this.#began = clock.now;
     clock.onBreath = () => this.#looks();
   }
@@ -161,11 +175,15 @@ export class Course {
       if (
         page.now.phase !== "live" ||
         this.#went.has(text) ||
+        (this.#asksAgain.get(text) ?? 0) > Date.now() ||
         (this.#moving.get(text) ?? 0) > 0 ||
         this.#stops > 0
       )
         continue;
       if (placesOf(page.now).has(text) || this.#isInBox(text)) continue;
+      // Further up than what a page has read of a long chat.
+      const isFiled = ({ message }: Entry): boolean => textOf(message?.content ?? "") === text;
+      if (page.now.hasOlder && this.place.file.entries.some(isFiled)) continue;
       const since = nowhere.get(text) ?? Date.now();
       this.#nowhere.set(text, since);
       if (Date.now() - since < FRAME_MS) continue;
@@ -330,8 +348,9 @@ export class Course {
       case "stops": {
         const { working, activity } = page.now;
         if (!working && activity === null) return;
-        // A Stop pressed as the server starts anew: what the reply had taken by then stands nowhere for a moment.
-        if (Date.now() - this.#anewAt < 10_000) return;
+        // (A message sent to the next omp once more, by a page that did not hear that the one before had it, comes back
+        // though the chat has it.)
+        if (Date.now() - this.#endedAt < 10_000) return;
         this.#tells(`${page.name} stops it`);
         // What waited comes back into its box, whoever sent it.
         const waiting = [...this.#sent.keys()].filter(
@@ -374,8 +393,6 @@ export class Course {
         return;
       }
       case "pauses or goes on": {
-        // With a Stop and a message on one line that is lost, the message's words are lost too.
-        if (page.line === undefined || page.way.still || page.way.off) return;
         const paused = page.now.pausedAt !== null;
         this.#tells(`${page.name} ${paused ? "lets it go on" : "pauses it"}`);
         page.does((chat) => (paused ? chat.resume() : chat.pause()));
@@ -409,13 +426,19 @@ export class Course {
       case "is started anew":
         this.#tells(`${page.name} is started anew`);
         this.#watches.delete(page);
-        for (const [text, count] of this.#moving) if (count > 0) this.#went.add(text);
-        if (this.#stops > 0) this.#lets();
+        for (const text of [...this.#sent.keys(), ...this.#sayings.keys()])
+          if (this.#stops > 0 || (this.#moving.get(text) ?? 0) > 0)
+            this.#asksAgain.set(text, Date.now() + 5_000);
         page.ends();
         await this.#passes(700);
         page.starts();
         page.hidden = false;
         this.#watches.set(page, new Watch(page));
+        return;
+      case "is closed as it asks back":
+        await this.#does({ what: by < 0.5 ? "stops" : "takes back", after: 0, by, also });
+        await this.#passes(Math.floor(((by * 10) % 1) * 400));
+        await this.#does({ what: "is started anew", after: 0, by, also });
         return;
       case "a turn begins by itself":
         if (omp === null || omp.phase !== "rests" || omp.pausedAt !== null || !this.#isBegun)
@@ -532,6 +555,17 @@ export class Course {
         if (omp?.alive !== true || omp.leaf !== this.place.file.end || !this.#isBegun) return;
         await this.#serverEnds(also, true);
         return;
+      case "is used elsewhere":
+        // In omp's terminal, once the app's own omp is no more.
+        if (omp?.alive !== true || omp.leaf !== this.place.file.end || !this.#isBegun) return;
+        if (omp.phase !== "rests" || omp.waits.length > 0) return;
+        await this.#serverEnds(1, true, 1 + Math.floor(by * 8));
+        return;
+      case "reads older messages":
+        if (!page.now.hasOlder) return;
+        this.#tells(`${page.name} reads older messages`);
+        page.does((chat) => chat.loadOlder());
+        return;
       case "the server is started anew":
         await this.#serverEnds(also, false);
         return;
@@ -542,7 +576,7 @@ export class Course {
   }
 
   /** The server is started anew, for an update; omp goes on, or ends too, as the computer is started anew. */
-  async #serverEnds(also: number, withOmp: boolean): Promise<void> {
+  async #serverEnds(also: number, withOmp: boolean, elsewhere = 0): Promise<void> {
     const { omp } = this.place;
     // (An empty chat with no omp gives way to a new one.)
     if (omp?.alive !== true && !this.#isBegun) return;
@@ -556,8 +590,13 @@ export class Course {
     this.#tells(
       withOmp ? `the server and omp end, while it "${omp?.phase}"` : "the server is started anew",
     );
+    if (elsewhere > 0) this.#tells(`${elsewhere} are said in another program`);
     this.place.server?.ends();
-    if (withOmp) this.place.crashes();
+    if (withOmp) {
+      this.#endedAt = Date.now();
+      this.place.crashes();
+    }
+    if (elsewhere > 0) this.place.isSaidElsewhere(elsewhere);
     await this.#passes(also < 0.5 ? 200 : 3_000);
     this.place.serves();
     this.#servedAt = Date.now();
@@ -602,6 +641,11 @@ export class Course {
       this.#cutsStand(anew, true);
       this.#differ(page.name, saysOf(page), "a page opened anew", says);
       fresh.set(page.name, says);
+      // What its reader has read further up, too.
+      if (this.place.omp !== null)
+        this.#differ(page.name, saysOf(page), "the file", {
+          entries: linesOf(this.place.file.branch(this.place.omp.leaf)),
+        });
       anew.ends();
       await this.clock.rests();
     }
@@ -686,6 +730,13 @@ export class Course {
     });
   }
 
+  /** Of a chat too long for one window, as much as both have: how far up each reaches is the reader's doing. */
+  #sameEnds(a: unknown, b: unknown): readonly unknown[] {
+    if (!this.plan.isLong || !Array.isArray(a) || !Array.isArray(b)) return [a, b];
+    const count = Math.max(1, Math.min(a.length, b.length));
+    return [a.slice(-count), b.slice(-count)];
+  }
+
   #isSince(since: unknown): boolean {
     return typeof since === "number" && this.place.omp?.worksSince(since, this.#stood) === true;
   }
@@ -715,7 +766,7 @@ export class Course {
       if (what === "entries" && omp !== null && omp.leaf !== file.end) continue;
       const [a, b] =
         what === "entries"
-          ? [JSON.stringify(filed(is[what])), JSON.stringify(filed(value))]
+          ? this.#sameEnds(filed(is[what]), filed(value)).map((each) => JSON.stringify(each))
           : [JSON.stringify(is[what]), JSON.stringify(value)];
       if (what === "since" && [is, should].every(({ since }) => this.#isSince(since))) continue;
       if (what === "since" && omp?.phase === "summary") {
@@ -729,10 +780,17 @@ export class Course {
       }
       if (what === "since" && this.place.isUnsaid) continue;
       if (what === "role" && is.role === undefined) continue;
-      if (a !== b) this.#isWrong(`${what}: ${name} says ${a}, ${other} ${b}`);
+      if (a !== b) this.#isWrong(`${what}: ${name} says ${from(a, b)}, ${other} ${from(b, a)}`);
     }
   }
 }
+
+/** `said` from a little before where `other` differs. */
+const from = (said = "", other = ""): string => {
+  let at = 0;
+  while (at < said.length && said[at] === other[at]) at += 1;
+  return at < 200 ? said : `…${said.slice(at - 60)}`;
+};
 
 /** The course with as few of its steps as still go wrong. */
 export async function shortest(plan: Plan, fails: (plan: Plan) => Promise<boolean>): Promise<Plan> {

@@ -22,6 +22,7 @@ const { NativeChat } = await import("../../src/chat");
 const { chatCache, forgetLoadedChatCache } = await import("../../src/chatCache");
 const { forgetLoadedHistory } = await import("../../src/chatHistory");
 const { openAgain } = await import("../../src/openAgain");
+const { showsBox } = await import("../../src/boxBack");
 
 /** What each device keeps: its texts, and a browser's kept chats. */
 const texts = new Map<string, Map<string, string>>();
@@ -240,6 +241,7 @@ export abstract class Page {
 export class Phone extends Page {
   protected readonly usual = "steer";
   #stopAgain = (): void => undefined;
+  #hidesBox = (): void => undefined;
   #run = 0;
 
   protected opens(): void {
@@ -247,6 +249,11 @@ export class Phone extends Page {
     const target = { kind: "existing", threadId, folder, sessionFile: file.path };
     const chat = new NativeChat(this.client, target as never, this.cache);
     this.takes(chat as unknown as Chat);
+    this.#hidesBox = showsBox({
+      chat,
+      take: ({ text }) => this.box.push(text),
+      hear: () => undefined,
+    });
     this.#run += 1;
     const run = this.#run;
     chat.onRefused((why) => this.#notOpen(run, why));
@@ -274,6 +281,7 @@ export class Phone extends Page {
   protected stops(): Promise<void> {
     this.#run += 1;
     this.#stopAgain();
+    this.#hidesBox();
     return this.chat.dispose();
   }
 

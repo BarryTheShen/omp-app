@@ -43,6 +43,17 @@ const USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
+/** A reply, with nothing said yet. */
+export const REPLY = {
+  role: "assistant",
+  content: [] as readonly Json[],
+  api: "acme-messages",
+  provider: PROVIDER,
+  model: String(MODELS[1]),
+  usage: USAGE,
+  stopReason: "stop",
+};
+
 /** What it takes once, however often it is asked. */
 const ONCE = new Set([
   "prompt",
@@ -465,16 +476,7 @@ export class Omp {
 
   #answers(): void {
     this.names.next += 1;
-    this.#reply = {
-      role: "assistant",
-      content: [],
-      api: "acme-messages",
-      provider: PROVIDER,
-      model: this.model,
-      usage: USAGE,
-      stopReason: "stop",
-      timestamp: this.#stamp(),
-    };
+    this.#reply = { ...REPLY, content: [], model: this.model, timestamp: this.#stamp() };
     this.#event({ type: "message_start", message: this.#reply });
   }
 
@@ -1254,7 +1256,7 @@ export class Omp {
       return;
     }
     if (behavior === undefined && (this.pausedAt === null || this.running)) {
-      // What asked again is refused with the first one.
+      // All that wait for its answer hear it: the next server may have asked for it again.
       const ids = this.#asking.get(String(params.sendId)) ?? [id];
       this.#asking.delete(String(params.sendId));
       for (const each of ids) this.#refuse(each, "Agent is already processing.", "agent_busy");
