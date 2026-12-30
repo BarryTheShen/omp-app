@@ -166,6 +166,11 @@ interface ChatEntry {
   startedAt: number;
   /** When its host last sent an event (epoch ms). */
   heardAt?: number;
+  /**
+   * Set while the chat is started for those who open it (`#startOpened`): it is through, or has failed, for all of them
+   * at once. `opens` are the signals of their opens, aborted once given up.
+   */
+  starting?: { readonly through: Promise<void>; readonly opens: { readonly aborted: boolean }[] };
   /** Set while the chat's process is being started again; everyone who needs it waits on it. */
   respawning?: Promise<void>;
   /** The host's requests waiting for the browser's answer: omp reports none of them once answered. */
@@ -1375,42 +1380,88 @@ export class ChatSessionPortRuntime {
     step("stopped");
     const bootstrap = await this.#resolveBootstrap(args, call.signal);
     step("resolved");
-    await registry.whenGone(bootstrap.threadId, "opened");
-    step("gone");
     // Before the look for one that has it open already: two opens of a chat at once would both find none, and each event
-    // would then reach the pages twice.
-    if (!this.#entries.has(bootstrap.threadId)) {
-      await this.#refuseChatHeldElsewhere(bootstrap);
+    // would then reach the pages twice. A program that was starting for a page that left can begin to stop during the look
+    // at omp's lease: it is waited for as well, or two ran on the chat's file, and what was asked of the new one was
+    // refused until the old one was gone.
+    for (;;) {
+      await registry.whenGone(bootstrap.threadId, "opened");
+      step("gone");
+      if (this.#entries.has(bootstrap.threadId)) break;
+      const refused = await this.#refuseChatHeldElsewhere(bootstrap).then(
+        () => undefined,
+        (failure: unknown) => ({ failure }),
+      );
       step("lease");
+      // The lease such a program holds is no other omp's.
+      if (registry.isStopping(bootstrap.threadId)) continue;
+      if (refused !== undefined) throw refused.failure;
+      break;
     }
     // A connection that closed while this open waited released its views before this one was added; nothing awaits
     // between this check and the view, so an open that passes it is released by its connection's close.
     if (call.signal.aborted) throw cancelled("Opening the chat was cancelled.");
     const existing = this.#entries.get(bootstrap.threadId);
-    if (existing !== undefined) {
-      if (existing.bootstrap.folderPath !== bootstrap.folderPath) {
-        throw new AppFailure({
-          code: "conflict",
-          message: "The thread is already open in a different folder",
-          retryable: false,
-        });
-      }
-      registry.acquire(this.#processOptions(bootstrap));
-      this.#addViewer(existing, call.connectionId);
-      slow("joined", bootstrap.threadId);
-      return this.#openResult(existing);
+    if (existing !== undefined && existing.bootstrap.folderPath !== bootstrap.folderPath) {
+      throw new AppFailure({
+        code: "conflict",
+        message: "The thread is already open in a different folder",
+        retryable: false,
+      });
     }
-
     const process = registry.acquire(this.#processOptions(bootstrap));
-    const entry = this.#newEntry(bootstrap, process);
-    entry.unsubscribe = this.#listen(entry);
-    this.#entries.set(bootstrap.threadId, entry);
+    const entry = existing ?? this.#newEntry(bootstrap, process);
     this.#addViewer(entry, call.connectionId);
+    if (existing === undefined) {
+      entry.unsubscribe = this.#listen(entry);
+      this.#entries.set(bootstrap.threadId, entry);
+      const opens: { readonly aborted: boolean }[] = [];
+      entry.starting = {
+        opens,
+        through: this.#startOpened(entry, args, opens, step).finally(() => {
+          entry.starting = undefined;
+        }),
+      };
+    }
+    // Whichever open began it: until the start is through, what the chat can do is not known, and it may fail.
+    if (entry.starting !== undefined) {
+      entry.starting.opens.push(call.signal);
+      await entry.starting.through.catch(async (error: unknown) => {
+        throw await this.#startFailure(entry, "threadId" in args, error);
+      });
+      // Given up, while others wanted the chat: only this open's view goes.
+      if (call.signal.aborted) {
+        this.#releaseView(entry, call.connectionId);
+        throw cancelled("Opening the chat was cancelled.");
+      }
+    }
+    // The next new chat in this folder is made ready now.
+    if ("start" in args && args.start === "new") this.#prepareSpare(entry.bootstrap.folderPath);
+    slow(existing === undefined ? "started" : "joined", entry.bootstrap.threadId);
+    return this.#openResult(entry);
+  }
+
+  /**
+   * Starts a chat for whoever opens it, up to where its events go out under its own id (`#rekey`; they are held until
+   * then). The start belongs to no single open. When the one that began it was given up, the start ended with it: the
+   * others had a chat whose events were held for good (what was said there went, and nothing of its answer was seen), or
+   * one whose program was dead.
+   */
+  async #startOpened(
+    entry: ChatEntry,
+    args: OpenThreadArgs,
+    opens: readonly { readonly aborted: boolean }[],
+    step: (name: string) => void,
+  ): Promise<void> {
+    /** A start every open of which was given up ends here, and its program with it. */
+    const stillWanted = (): void => {
+      if (opens.every((signal) => signal.aborted))
+        throw cancelled("Opening the chat was cancelled.");
+    };
     try {
       await this.#start(entry);
       step("started");
-      // A newer pick superseded this open while the chat started: the open ends here, and the catch lets its view go.
-      if (call.signal.aborted) throw cancelled("Opening the chat was cancelled.");
+      stillWanted();
       let identity = await this.#identity(entry);
       if ("start" in args && args.start === "new" && identity.messageCount > 0) {
         // A new chat starts without --continue, but omp's auto-resume can still restore the folder's newest one. Its
@@ -1420,45 +1471,40 @@ export class ChatSessionPortRuntime {
         if (result.cancelled) throw cancelled("Starting a new chat was cancelled.");
         identity = await this.#identity(entry);
       }
-      // A chat opened by its id opens as the bootstrap says: its newest copy, when omp moved it (`#resolveBootstrap`).
       await this.#waiting?.read;
+      // Nothing awaits from here on: what waits in the chat is given to it only when someone has it open.
+      stillWanted();
       const waits = this.#waiting?.left.has(identity.threadId) === true;
       // What this omp says of its own empty queue is not what waits in the chat.
       entry.takingUp = waits;
+      // A chat opened by its id opens as the bootstrap says: its newest copy, when omp moved it (`#resolveBootstrap`).
       this.#rekey(entry, "threadId" in args ? entry.bootstrap.threadId : undefined, identity);
       step("identified");
       if (waits) this.#giveWaiting(entry);
     } catch (error) {
-      // A cancelled open leaves a chat another view still watches running: only this open's view goes.
-      const otherViews = [...entry.viewers].reduce(
-        (sum, [id, count]) => sum + (id === call.connectionId ? count - 1 : count),
-        0,
-      );
-      if (call.signal.aborted && otherViews > 0) {
-        this.#releaseView(entry, call.connectionId);
-        throw error;
-      }
       entry.client.dispose();
       this.#dropEntry(entry);
       // The failed process is stopped and forgotten: the next open starts the chat again. A stop that fails is logged
-      // where it happens; the open's own failure is what the caller hears.
-      await registry.stopIfUnwatched(entry.bootstrap.threadId, "opened").catch(() => undefined);
-      const failure = requestFailure("open", error);
-      if (failure.appError.code === "omp_exited") {
-        // The chat stopped before it was ready, and its last words say why: a saved model it could not restore offers
-        // another model; any other reason reaches the browser as a typed reason.
-        await process.stderrSettled?.();
-        const savedModel = savedModelFromOmpText(process.stderrTail);
-        if (savedModel !== undefined) throw modelUnavailableFailure(savedModel);
-        if ("threadId" in args) throw notFound(failure.appError.message);
-        throw new AppFailure({ ...failure.appError, startup: startupReason(process.stderrTail) });
-      }
-      throw failure;
+      // where it happens; the start's own failure is what the callers hear.
+      await this.#context.processRegistry
+        .stopIfUnwatched(entry.bootstrap.threadId, "opened")
+        .catch(() => undefined);
+      throw error;
     }
-    // The next new chat in this folder is made ready now.
-    if ("start" in args && args.start === "new") this.#prepareSpare(entry.bootstrap.folderPath);
-    slow("started", entry.bootstrap.threadId);
-    return this.#openResult(entry);
+  }
+
+  /** What an open is told of a start that failed; `byId`: it named the chat, rather than ask for a new one. */
+  async #startFailure(entry: ChatEntry, byId: boolean, error: unknown): Promise<AppFailure> {
+    const failure = requestFailure("open", error);
+    if (failure.appError.code !== "omp_exited") return failure;
+    // The chat stopped before it was ready, and its last words say why: a saved model it could not restore offers
+    // another model; any other reason reaches the browser as a typed reason.
+    const { process } = entry;
+    await process.stderrSettled?.();
+    const savedModel = savedModelFromOmpText(process.stderrTail);
+    if (savedModel !== undefined) return modelUnavailableFailure(savedModel);
+    if (byId) return notFound(failure.appError.message);
+    return new AppFailure({ ...failure.appError, startup: startupReason(process.stderrTail) });
   }
 
   /** Opens a new chat from the spare ready in the folder, or undefined when none is usable (#2760). */
@@ -1631,8 +1677,10 @@ export class ChatSessionPortRuntime {
     };
     registry.adopt(threadId, hello.session.cwd, process, unusedMs(sessionFile));
     const entry = this.#newEntry(bootstrap, process);
-    // Known from its hello now: an omp update reads it while the takeover is still under way.
+    // Known from its hello now: an omp update reads its version, and a page that opens it what it answers, while the
+    // takeover is still under way.
     entry.ompVersion = hello.ompVersion;
+    entry.methods = hello.methods;
     entry.takeover = { restartWhenSettled: options.restartWhenSettled };
     entry.unsubscribe = this.#listen(entry);
     this.#entries.set(threadId, entry);
@@ -1654,7 +1702,7 @@ export class ChatSessionPortRuntime {
         error: error instanceof Error ? error.message : String(error),
       });
       entry.client.dispose();
-      this.#forget(entry);
+      this.#dropEntry(entry);
       await this.#context.processRegistry
         .stopIfUnwatched(threadId, "opened")
         .catch(() => undefined);
@@ -1908,14 +1956,17 @@ export class ChatSessionPortRuntime {
     await this.#serializeRename(args.threadId, async () => {
       const entry = this.#entryOrUndefined(args.threadId);
       // A chat whose host is stopping is renamed as a closed one: the rename waits for that host to exit and writes
-      // nothing into it. The wait is keyed by the entry's own id, since no stop is keyed by a switched chat's old id.
+      // nothing into it. The wait is keyed by the entry's own id, since no stop is keyed by a switched chat's old id. One
+      // that is still being opened too: the name then waits for its start, which goes on for it should the page leave.
       if (
         entry === undefined ||
+        entry.starting !== undefined ||
         this.#context.processRegistry.isStopping(entry.bootstrap.threadId)
       ) {
+        // By a view of its own, not the page's: the page may open the chat, or let go of it, meanwhile.
         await this.#renameClosed(
           { ...args, threadId: entry?.bootstrap.threadId ?? args.threadId },
-          call,
+          { ...ownCall(), signal: call.signal },
         );
         return;
       }
