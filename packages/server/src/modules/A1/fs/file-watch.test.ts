@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { FSWatcher } from "node:fs";
-import { mkdirSync, watch } from "node:fs";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdirSync, rmSync, watch, writeFileSync } from "node:fs";
+import { mkdtemp, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -214,5 +214,54 @@ describe("watchFile when a folder on its path is made while the watch opens", ()
     } finally {
       watcher.dispose();
     }
+  });
+});
+
+describe("watchFile when its folder is exchanged", () => {
+  const exchanges: [string, (folder: string) => Promise<void>][] = [
+    [
+      "for another one",
+      async (folder) => {
+        mkdirSync(`${folder}.new`);
+        writeFileSync(join(`${folder}.new`, "SKILL.md"), "two");
+        await rename(folder, `${folder}.old`);
+        await rename(`${folder}.new`, folder);
+      },
+    ],
+    [
+      "for one made at once in its place",
+      async (folder) => {
+        rmSync(folder, { recursive: true });
+        mkdirSync(folder);
+        writeFileSync(join(folder, "SKILL.md"), "two");
+      },
+    ],
+  ];
+  test.each(exchanges)("%s, later changes are heard too", async (_how, exchange) => {
+    const folder = join(await makeTemporaryDirectory(), "plugin");
+    mkdirSync(folder);
+    const path = join(folder, "SKILL.md");
+    await writeFile(path, "one");
+    let heard = 0;
+    const watcher = watchFile(
+      path,
+      () => {
+        heard += 1;
+      },
+      {
+        debounceMs: 10,
+        onError: (error) => {
+          throw error;
+        },
+      },
+    );
+    await exchange(folder);
+    await waitUntil(() => heard > 0);
+    // Past the look a new watch takes soon after it opened.
+    await Bun.sleep(400);
+    heard = 0;
+    await writeFile(path, "three");
+    await waitUntil(() => heard > 0);
+    watcher.dispose();
   });
 });

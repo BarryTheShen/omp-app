@@ -74,6 +74,12 @@ function nearestExistingDirectory(directory: string): string {
   }
 }
 
+/** Which folder stands at a path now: one made in its place has the same path, and at times the same number (`ino`). */
+function folderAt(directory: string): string | undefined {
+  const at = statSync(directory, { throwIfNoEntry: false });
+  return at === undefined ? undefined : `${at.dev}:${at.ino}:${at.birthtimeMs}`;
+}
+
 /**
  * Whether a directory event may concern the watched file. Bun's fs.watch can report no filename
  * (`undefined`, as well as `null`); the change might then be ours, so it counts (the content hash
@@ -122,6 +128,7 @@ export function watchFile(
   const unregisterSelfWriteConsumer = registerSelfWriteConsumer(path);
   let watcher: FSWatcher | undefined;
   let watchedDirectory = nearestExistingDirectory(directory);
+  let watchedFolder: string | undefined;
 
   const flush = async (): Promise<void> => {
     if (disposed) return;
@@ -179,9 +186,12 @@ export function watchFile(
   const armWatcher = (): void => {
     if (disposed) return;
     const nextDirectory = nearestExistingDirectory(directory);
-    if (watcher && nextDirectory === watchedDirectory) return;
+    const nextFolder = folderAt(nextDirectory);
+    // A watch stays with its folder when that is moved away or deleted, and hears nothing of the one in its place.
+    if (watcher && nextDirectory === watchedDirectory && nextFolder === watchedFolder) return;
     closeWatcher();
     watchedDirectory = nextDirectory;
+    watchedFolder = nextFolder;
     try {
       const onDirectoryEvent: WatchListener<string> = (eventType, changedFilename) => {
         // An exception here would escape the event loop and take the whole server down, so every
