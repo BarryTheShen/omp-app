@@ -148,7 +148,9 @@ export async function stopReply(
       "host.send-once",
       stopId,
     );
-    return [...restored.steering, ...restored.followUp];
+    const taken = [...restored.steering, ...restored.followUp];
+    store.givenBack(taken.map(({ text }) => text));
+    return taken;
   };
   try {
     return await ask(giveUp.signal);
