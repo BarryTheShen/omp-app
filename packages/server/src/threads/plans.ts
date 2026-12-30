@@ -1,3 +1,4 @@
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type ThreadId,
@@ -78,6 +79,24 @@ export function nextAfter(answer: WorkThreadAnswer): string {
 
 type Held = Pick<WorkThreadSummary, "id" | "kind" | "owner" | "createdAt">;
 
+/**
+ * Since when plans were asked for, by the oldest file set aside as unreadable; null when there is none. Counted
+ * from the start that could not read it, every feature open then would be built without a yes.
+ */
+async function sinceBefore(folder: string): Promise<{ since: number; file: string } | null> {
+  const aside = `${FILE}.unreadable-`;
+  const times = (await readdir(folder))
+    .filter((name) => name.startsWith(aside))
+    .map((name) => Number(name.slice(aside.length)))
+    .filter(Number.isSafeInteger)
+    .toSorted((a, b) => a - b);
+  const [oldest] = times;
+  if (oldest === undefined) return null;
+  const text = await readFile(join(folder, `${aside}${oldest}`), "utf8").catch(() => "");
+  const since = Number(/"since":\s*(\d+)\s*\}/.exec(text)?.[1] ?? oldest);
+  return { since, file: `${aside}${times.at(-1)}` };
+}
+
 export class ThreadPlans {
   readonly #store: WorkThreadStore;
   readonly #listeners = new Set<() => void>();
@@ -102,15 +121,29 @@ export class ThreadPlans {
   }
 
   /** What is kept in the threads' folder; the first start with it keeps the moment. */
-  static async open(store: WorkThreadStore, now: () => number = Date.now): Promise<ThreadPlans> {
+  /** `onProblem` hears of a file that could not be read: which plans had an answer is not known then. */
+  static async open(
+    store: WorkThreadStore,
+    now: () => number = Date.now,
+    onProblem?: (problem: string) => void,
+  ): Promise<ThreadPlans> {
     const plans = new ThreadPlans(store, now);
     const kept = await readKeptEntries(join(store.folder, FILE), "list", z.union([Plan, Since]));
     const read = kept?.read.map(([, each]) => each) ?? [];
     plans.#plans = read.filter((each) => "thread" in each);
     plans.#unread = kept?.unread.map(([, each]) => each) ?? [];
     const since = read.find((each) => "since" in each);
-    if (since === undefined) await plans.#write().catch(() => undefined);
-    else plans.#since = since.since;
+    if (since !== undefined) plans.#since = since.since;
+    else {
+      const before = await sinceBefore(store.folder);
+      if (before !== null) {
+        plans.#since = before.since;
+        onProblem?.(
+          `${FILE} could not be read and lies beside it as ${before.file}: a thread whose plan was answered waits for one again`,
+        );
+      }
+      await plans.#write().catch(() => undefined);
+    }
     return plans;
   }
 

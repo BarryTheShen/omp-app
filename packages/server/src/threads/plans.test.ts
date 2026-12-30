@@ -52,7 +52,12 @@ async function start({ at = START, vouched = true, ends = false } = {}) {
   let now = at;
   const store = await WorkThreadStore.open(root, { now: () => now });
   const shared = await SharedThreads.open(store);
-  const plans = await ThreadPlans.open(store, () => now);
+  const problems: string[] = [];
+  const plans = await ThreadPlans.open(
+    store,
+    () => now,
+    (problem) => problems.push(problem),
+  );
   const etas = await ThreadEtas.open(store, () => now);
   const told: Record<string, string[]> = {};
   const tell = async (threadId: ThreadId, text: string, id?: string): Promise<void> => {
@@ -151,6 +156,7 @@ async function start({ at = START, vouched = true, ends = false } = {}) {
   return {
     store,
     plans,
+    problems,
     agent,
     person,
     asked,
@@ -667,6 +673,26 @@ test("the moment of the first start is kept, and what was a plan is one after th
     { since: START },
     { thread: id, ask: expect.any(String), question: "plan" },
   ]);
+});
+
+test("with its file cut off, what waited for a yes still does, and the log says so", async () => {
+  const first = await start();
+  const early = await first.asked("task", { chat: APP.threadId });
+  await first.plan(await first.asked());
+  const waiting = WorkThreadId.parse(first.store.list().find(({ id }) => id !== early)?.id);
+  expect(first.problems).toEqual([]);
+  const file = join(root, "threads", "plans.json");
+  await Bun.write(file, (await readFile(file, "utf8")).slice(0, -5));
+
+  const next = await start({ at: START + 86_400_000 });
+  expect(next.problems).toEqual([
+    expect.stringContaining("could not be read and lies beside it as plans.json.unreadable-"),
+  ]);
+  await holds(next, waiting, "its plan comes first");
+  // The file is whole again: the start after that has nothing to say.
+  const last = await start({ at: START + 2 * 86_400_000 });
+  expect(last.problems).toEqual([]);
+  await holds(last, waiting, "its plan comes first");
 });
 
 describe("the plan's question", () => {

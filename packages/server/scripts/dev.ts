@@ -748,7 +748,9 @@ export async function createCompositionServer(
   const putAway = await PutAway.open(workThreadStore);
   const questionTypes = await QuestionTypes.open(workThreadStore, putAway);
   const questionClocks = await QuestionClocks.open(workThreadStore, putAway);
-  const threadPlans = await ThreadPlans.open(workThreadStore);
+  const threadPlans = await ThreadPlans.open(workThreadStore, Date.now, (problem) =>
+    logger.warn("threads.plans_unreadable", { problem }),
+  );
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
     runningChatTitle(threadId, {
