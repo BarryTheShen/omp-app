@@ -73,6 +73,8 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "sett
   readonly notes: string;
   /** What the person wrote for their chats, as it was when this program started. */
   readonly instructions: Instructions;
+  /** The same for a helper of the chat's that works in this folder, by its real path: read now where that is another one. */
+  readonly instructionsFor: (folder: string) => Instructions;
   /** The kinds of helpers they wrote, for a harness whose chats have helpers. */
   readonly kinds: readonly HelperKind[];
   /**
@@ -195,6 +197,8 @@ export async function runProgram(
       ],
       notes: notes.join("\n\n"),
       instructions,
+      instructionsFor: (folder) =>
+        folder === folders.folder ? instructions : readInstructions({ ...folders, folder }),
       kinds: readKinds(folders),
       secrets,
       mcpServers,
