@@ -38,6 +38,28 @@ test.each([
   expect(withoutOpenFormula(text)).toBe(text);
 });
 
+test.each(["It costs $10 a month, in code ", "Set $HOME to your folder, in code "])(
+  "%s`$x`: the sign in the code closes nothing while the code is written",
+  (before) => {
+    for (const code of ["`$x`", "``$y``", "`echo $HOME`"]) {
+      const text = `${before}${code}, and so on.`;
+      const [opens, sign] = [before.length, before.length + code.indexOf("$")];
+      for (const [end, shown] of written(text).entries()) {
+        if (end < opens) continue;
+        const whole = end >= opens + code.length - 1;
+        expect(shown).toBe(text.slice(0, whole ? end + 1 : Math.min(end + 1, sign)));
+      }
+    }
+  },
+);
+
+test.each([
+  "```sh\necho 5 $ 6 `$x",
+  "It costs $10 a month.\nThe name is `$x",
+])("%s: of a code that is open, too", (text) => {
+  expect(withoutOpenFormula(text)).toBe(text);
+});
+
 test("what goes on far longer than a formula is shown as it is", () => {
   const text = `The process $$ is the shell itself. ${"It runs on. ".repeat(100)}`;
   expect(withoutOpenFormula(text)).toBe(text);
