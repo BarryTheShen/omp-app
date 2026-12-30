@@ -579,6 +579,13 @@ realTest(
         .waitFor({ timeout: 60_000 })
         .catch(() => undefined);
       await page.waitForTimeout(2_000);
+      // A group the robot folded has no rows: what waits in its chats counted as lost.
+      const folded = chats(page).locator('h2 button[aria-expanded="false"]');
+      for (let left = await folded.count(); left > 0; left -= 1)
+        await folded
+          .first()
+          .click({ timeout: 5_000 })
+          .catch(() => undefined);
       const all = await rows(page).count();
       for (let at = 0; at < all; at += 1) {
         await rows(page)
