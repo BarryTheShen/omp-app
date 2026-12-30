@@ -224,6 +224,27 @@ export function keyOfMessage(message: unknown): string | null {
   return id === undefined ? null : `m:${role}:${id}`;
 }
 
+type ChatMessage = Extract<SessionEntry, { type: "message" }>["message"];
+type Choice = Extract<SessionEntry, { type: "model_change" | "thinking_level_change" }>;
+
+/** Whether the entry says that the chat goes on with another model or thinking level. */
+export const isChoice = (entry: SessionEntry): entry is Choice =>
+  entry.type === "model_change" || entry.type === "thinking_level_change";
+
+/**
+ * Whether the message stood on the screen when the choice was made, though the file has it after the choice: a reply is
+ * written there once it is whole, and the message for which omp picked the level itself (`auto`) once that is done. A
+ * message that waited for its turn has the time it was sent, and comes in below.
+ */
+function stoodBefore(message: ChatMessage, choice: Choice): boolean {
+  const begun = message.timestamp;
+  if (begun === undefined || begun >= Date.parse(choice.timestamp)) return false;
+  return (
+    message.role === "assistant" ||
+    (message.role === "user" && "configured" in choice && choice.configured === "auto")
+  );
+}
+
 /** The place of a notice that came before anything was said (`ChatNotice.after`): ahead of the first entry. */
 export const FIRST = "";
 
@@ -310,6 +331,8 @@ export class EntryRows {
   readonly #notices = new Set<ChatNotice>();
   // The model and thinking level a chat starts with are its settings, not changes: drawn from its first message on.
   #started: boolean;
+  /** The choices no row has yet: what the next message is says whether they stand above it. */
+  #held: readonly Choice[];
   /** Undefined while these entries say nothing of it. */
   #failure: FailureRow | null | undefined;
 
@@ -317,6 +340,7 @@ export class EntryRows {
   constructor(from: EntryRows | boolean) {
     this.#before = typeof from === "boolean" ? null : from;
     this.#started = typeof from === "boolean" ? from : from.#started;
+    this.#held = typeof from === "boolean" ? [] : from.#held;
   }
 
   /** The last failure row, while no message has come after it. */
@@ -358,6 +382,35 @@ export class EntryRows {
   add(entry: SessionEntry, notices: NoticePlaces): void {
     const before = this.#before === null ? 0 : this.#before.#keys.size;
     if (before + this.#keys.size === 0) this.#place(notices.get(FIRST));
+    if (isChoice(entry)) {
+      if (this.#started) this.#held = [...this.#held, entry];
+      return;
+    }
+    const held = this.#held;
+    this.#held =
+      entry.type === "message" ? held.filter((choice) => stoodBefore(entry.message, choice)) : [];
+    for (const choice of held) if (!this.#held.includes(choice)) this.#put(choice, notices);
+    this.#put(entry, notices);
+  }
+
+  /** The rows of the choices that stand after all entries so far, those made while `stream` was written last. */
+  choices(stream: AssistantMessage | null): {
+    readonly above: readonly TranscriptRow[];
+    readonly below: readonly TranscriptRow[];
+  } {
+    const rowOf = (entry: Choice): TranscriptRow => ({
+      kind: "entry",
+      key: entryKey(entry),
+      entry,
+    });
+    const isBelow = (choice: Choice): boolean => stream !== null && stoodBefore(stream, choice);
+    return {
+      above: this.#held.filter((choice) => !isBelow(choice)).map(rowOf),
+      below: this.#held.filter(isBelow).map(rowOf),
+    };
+  }
+
+  #put(entry: SessionEntry, notices: NoticePlaces): void {
     this.#draw(entry);
     const key = entryKey(entry);
     this.#keys.add(key);
@@ -374,8 +427,6 @@ export class EntryRows {
 
   #draw(entry: SessionEntry): void {
     if (entry.type === "message") this.#started = true;
-    if (!this.#started && (entry.type === "model_change" || entry.type === "thinking_level_change"))
-      return;
     if (entry.type === "message" && entry.message.role === "assistant") {
       for (const block of entry.message.content)
         if (block.type === "toolCall") this.#calls.add(block.id);
@@ -413,7 +464,8 @@ export class EntryRows {
  * stand after none of them.
  */
 export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
-  const rows: TranscriptRow[] = [];
+  const choices = saved.choices(source.stream);
+  const rows: TranscriptRow[] = [...choices.above];
   // A reply that has only begun draws nothing: "thinking…" stands until its first words, or neither would show.
   const stream = source.stream === null || !hasWords(source.stream) ? null : source.stream;
   if (stream !== null) {
@@ -454,6 +506,7 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
       starts: lastStop(source) === "toolUse",
     });
   }
+  rows.push(...choices.below);
   if (source.shell !== null) {
     rows.push({
       kind: "shell",
@@ -492,7 +545,7 @@ function replyOver(source: RowSource): boolean {
 
 /** Why the reply that is the chat's last word ended; undefined when something else is. */
 function lastStop({ entries }: RowSource): string | undefined {
-  const last = entries.at(-1);
+  const last = entries.findLast((entry) => !isChoice(entry));
   if (last?.type !== "message" || last.message.role !== "assistant") return undefined;
   return last.message.stopReason;
 }

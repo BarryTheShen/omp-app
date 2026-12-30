@@ -38,7 +38,7 @@ import {
   saidLength,
   type WaitedBefore,
 } from "./asLeft";
-import { entryKey, FIRST, keyOfEntry, keyOfMessage } from "./rows";
+import { entryKey, FIRST, isChoice, keyOfEntry, keyOfMessage } from "./rows";
 
 /**
  * The newest of `entries` that fit `bytes` (at least one): what is kept for a chat's next open, which grows with each
@@ -833,7 +833,7 @@ export class ChatStore {
     this.#keys = new Set(this.#entries.map(keyOfEntry).filter((key) => key !== null));
     // (Its key is not among them: omp may stamp its copy with the same millisecond, and that one is to take its place.)
     const pending = this.#pending?.entry;
-    if (pending !== undefined) this.#entries = [...this.#entries, pending];
+    if (pending !== undefined) this.#entries = this.#withPending(before, this.#entries, pending);
     if (this.onTailLost !== null) {
       const lost = tailLost(before, this.#entries, pending);
       if (lost > 0)
@@ -868,6 +868,17 @@ export class ChatStore {
     this.#publish();
     if (inFile) this.onSentFound?.();
     if (unanswered !== null) this.onSentOver?.();
+  }
+
+  /** `entries` with the message shown since Send after them, but ahead of what was chosen since then. */
+  #withPending(
+    before: readonly SessionEntry[],
+    entries: readonly SessionEntry[],
+    pending: SessionEntry,
+  ): readonly SessionEntry[] {
+    const above = new Set(before.slice(0, before.indexOf(pending)).map((entry) => entry.id));
+    const at = entries.findLastIndex((entry) => !isChoice(entry) || above.has(entry.id)) + 1;
+    return [...entries.slice(0, at), pending, ...entries.slice(at)];
   }
 
   /** What the chat shows beyond its file, for its next open on this device (`takeUp`); null when that is nothing. */
