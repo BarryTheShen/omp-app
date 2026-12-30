@@ -213,10 +213,13 @@ export const Composer = memo(function Composer({
     const pageShown = (): void => {
       if (document.visibilityState === "visible") draft.keepAgain();
     };
+    const pageGoes = (): void => draft.noteLeft();
     document.addEventListener("visibilitychange", pageShown);
+    window.addEventListener("pagehide", pageGoes);
     return () => {
       active = false;
       document.removeEventListener("visibilitychange", pageShown);
+      window.removeEventListener("pagehide", pageGoes);
       gone();
       stop?.();
     };
