@@ -1,5 +1,12 @@
+import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { type AppClient, LinkLost } from "@omp-app/client";
-import { AppFailure, type FolderPath, type ThreadId, withAppNotice } from "@omp-app/contracts";
+import {
+  AppFailure,
+  type FolderPath,
+  type ThreadId,
+  withAppNotice,
+  withHostContext,
+} from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { TakenBack } from "../perf/sends";
 import { keepDraftsIn } from "./drafts";
@@ -198,6 +205,53 @@ describe("sending a chat's messages", () => {
     after.last().answer();
     await after.sender.whenSent();
     expect(await keptIn(threadHome(chatId))).toEqual([]);
+  });
+
+  test("one that arrived unheard and stands in the chat is not shown twice; the chat works only if its state says so", async () => {
+    const open = { kind: "note", title: "Pears" };
+    for (const said of ["hello", withHostContext("hello", "notes", open)])
+      for (const readLater of [false, true])
+        for (const isStreaming of [false, true]) {
+          const before = chatOf();
+          before.sender.send("hello", "auto", []).catch(() => undefined);
+          await settle();
+          const after = chatOf({
+            readState: async () =>
+              after.store.setState(
+                {
+                  model: undefined,
+                  thinkingLevel: undefined,
+                  queuedMessages: { steering: [], followUp: [], liveSteered: 0 },
+                  isStreaming,
+                },
+                after.store.activityMark,
+              ),
+          });
+          const readFile = (): void =>
+            after.store.setWindow(
+              [
+                {
+                  type: "message",
+                  id: "said",
+                  parentId: null,
+                  timestamp: new Date().toISOString(),
+                  message: { role: "user", content: said, timestamp: Date.now() },
+                } as SessionEntry,
+              ],
+              false,
+            );
+          if (!readLater) readFile();
+          after.sender.resume();
+          await settle();
+          await settle();
+          expect(after.shown()).toEqual([readLater ? "hello" : said]);
+          if (readLater) readFile();
+          after.last().answer();
+          await after.sender.whenSent();
+          expect(after.last().sendId).toBe(before.last().sendId);
+          expect(await keptIn(threadHome(chatId))).toEqual([]);
+          expect([after.shown(), after.store.getSnapshot().working]).toEqual([[said], isStreaming]);
+        }
   });
 
   test("the first message of a new chat is sent by one window: another takes it up only once that one is gone", async () => {
@@ -418,6 +472,21 @@ describe("sending a chat's messages", () => {
     await settle();
     expect(asked).toHaveLength(2);
     expect(shown()).toEqual(["hello"]);
+    last().answer();
+    await sent;
+  });
+
+  test("so does one for a reply that ended with the server: it stays in the queue until the chat has it", async () => {
+    const { sender, store, asked, last } = chatOf({ bringBack: async () => true });
+    store.markWorking();
+    const sent = sender.send("also", "auto", []);
+    await settle();
+    last().fail(failure("not_found"));
+    await settle();
+    await settle();
+    expect(store.getSnapshot().going.map(({ text }) => text)).toEqual(["also"]);
+    expect(asked.map(({ sendId }) => sendId)).toEqual([last().sendId, last().sendId]);
+    expect(last().streamingBehavior).toBe("steer");
     last().answer();
     await sent;
   });

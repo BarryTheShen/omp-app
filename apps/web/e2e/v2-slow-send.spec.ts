@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page, WebSocketRoute } from "@playwright/test";
 import { chatRow } from "./middle";
-import { expect, type RealApp, realTest, startNewChat } from "./real-omp";
+import { codeToType, expect, type RealApp, realTest, startNewChat } from "./real-omp";
 
 /**
  * Sending over a slow link (a cross-border link: round trips near a second, stalls of tens of seconds): what was sent
@@ -24,15 +24,18 @@ function isPrompt(frame: string | Buffer): boolean {
   }
 }
 
-/** How often `words` were said, by the chats' files. */
-function saidIn({ agentDir }: RealApp, words: string): number {
+/** How many lines of the chats' files hold all of `parts`. */
+function linesWith({ agentDir }: RealApp, ...parts: readonly string[]): number {
   const sessions = join(agentDir, "sessions");
   return readdirSync(sessions, { recursive: true })
     .map(String)
     .filter((name) => name.endsWith(".jsonl"))
     .flatMap((name) => readFileSync(join(sessions, name), "utf8").split("\n"))
-    .filter((line) => line.includes('"role":"user"') && line.includes(words)).length;
+    .filter((line) => parts.every((part) => line.includes(part))).length;
 }
+
+/** How often `words` were said, by the chats' files. */
+const saidIn = (app: RealApp, words: string): number => linesWith(app, '"role":"user"', words);
 
 realTest.describe("new UI: sending over a slow link", () => {
   realTest.setTimeout(180_000);
@@ -206,6 +209,15 @@ realTest.describe("new UI: sending over a slow link", () => {
       await box.fill(WORDS);
       await box.press("Enter");
       await expect.poll(() => saidIn(realApp, WORDS), { timeout: 60_000 }).toBe(1);
+      // Its reply is whole, and the server knows it: one the restart cut off would be gone on with.
+      await expect
+        .poll(() => linesWith(realApp, '"role":"assistant"', '"stopReason":"stop"', "pong"), {
+          timeout: 60_000,
+        })
+        .toBe(2);
+      await expect
+        .poll(() => readdirSync(join(realApp.appDataDir, "waiting-messages")))
+        .toEqual([]);
       expect(heard()).toBe(false);
       const context = page.context();
       await page.close();
@@ -223,6 +235,43 @@ realTest.describe("new UI: sending over a slow link", () => {
         again.getByRole("region", { name: "Transcript" }).getByText(WORDS, { exact: true }),
       ).toHaveCount(1);
       expect(saidIn(realApp, WORDS)).toBe(1);
+    },
+  );
+
+  realTest(
+    "one sent into a reply that ended with the server goes to the chat as it is opened again",
+    async ({ realApp }) => {
+      realApp.allowProblem(/WebSocket|401|403|expired|ERR_CONNECTION/i);
+      // A paired device, as a phone is: its page comes back by itself after a restart.
+      const owner = await realApp.open({ path: "/" });
+      const code = (await codeToType(owner)).replace("-", "");
+      const page = await realApp.open({ path: "/", hash: `#pair=${code}` });
+      await startNewChat(page);
+      const box = page.getByRole("textbox", { name: "Message" }).first();
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      const stop = page.getByRole("button", { name: "Stop", exact: true });
+      await box.fill("first");
+      await box.press("Enter");
+      await expect(transcript.getByText("pong", { exact: true })).toHaveCount(1, {
+        timeout: 90_000,
+      });
+      await expect(stop).toHaveCount(0, { timeout: 60_000 });
+      await box.fill("stream_steady");
+      await box.press("Enter");
+      await expect(transcript).toContainText("Steady line 10:", { timeout: 60_000 });
+      await realApp.restartServer();
+      // The page still shows the reply as going on, and is not back at the server yet.
+      await expect(stop).toBeVisible();
+      await box.fill("sent into it");
+      await box.press("Enter");
+      await expect(transcript.getByText("sent into it", { exact: true })).toHaveCount(1, {
+        timeout: 60_000,
+      });
+      await expect(stop).toHaveCount(0, { timeout: 60_000 });
+      await expect(transcript).toContainText(/sent into it[\s\S]*pong/);
+      await expect(box).toHaveValue("");
+      await expect(page.getByText(/^Not sent:/)).toHaveCount(0);
+      expect(saidIn(realApp, "sent into it")).toBe(1);
     },
   );
 });

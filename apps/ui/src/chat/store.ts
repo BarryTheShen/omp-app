@@ -1,10 +1,11 @@
 import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import { noteStep } from "@omp-app/client";
-import type {
-  ChatSessionEvent,
-  ProcessStatus,
-  UiStateEvent,
-  UsagePauseHold,
+import {
+  type ChatSessionEvent,
+  type ProcessStatus,
+  splitHostContext,
+  type UiStateEvent,
+  type UsagePauseHold,
 } from "@omp-app/contracts";
 import {
   type ChatEvent,
@@ -1060,6 +1061,21 @@ export class ChatStore {
           !this.#pendingBeside.has(keyOfEntry(entry) ?? "") &&
           messageText(entry.message as unknown as SessionMessage) === pending.sent.text,
       );
+  }
+
+  /**
+   * Whether the chat's own messages hold one the person sent from `at` on, by its words as they were typed: what was open
+   * beside them may be another thing now. The clocks may differ a little.
+   */
+  showsSaid(text: string, at: number): boolean {
+    return this.#entries.some(
+      (entry) =>
+        entry !== this.#pending?.entry &&
+        entry.type === "message" &&
+        entry.message.role === "user" &&
+        (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS &&
+        splitHostContext(messageText(entry.message as unknown as SessionMessage)).text === text,
+    );
   }
 
   /** The message shown since it was sent goes: omp sent it back, or the turn it started is over or never came. */
