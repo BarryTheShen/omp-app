@@ -25,8 +25,9 @@ interface Tree {
   readonly list: string;
   readonly start: number;
   readonly anchor: number;
-  /** Where the rows begin, and how high all that scrolls is. */
+  /** Where the rows begin and end, and how high all that scrolls is. */
   readonly first: number;
+  readonly rowsEnd: number;
   readonly content: number;
   readonly rows: readonly ShownRow[];
 }
@@ -83,7 +84,7 @@ function heightOf(element: HTMLElement): number {
 function treeNow(): Tree | null {
   const scroll = phone.page?.querySelector<HTMLElement>("[data-scroll]") ?? null;
   if (scroll === null) return null;
-  let [content, first, anchor] = [0, 0, 0];
+  let [content, first, rowsEnd, anchor] = [0, 0, 0, 0];
   let rows: readonly ShownRow[] = [];
   for (const part of scroll.children as unknown as Iterable<HTMLElement>) {
     if (part.dataset.part === "anchor") anchor = numberOf(part.dataset.top);
@@ -97,9 +98,10 @@ function treeNow(): Tree | null {
       });
     }
     content += heightOf(part);
+    if (part.dataset.part === "rows") rowsEnd = content;
   }
   const { scroll: name = "", start } = scroll.dataset;
-  return { list: name, start: numberOf(start), anchor, first, content, rows };
+  return { list: name, start: numberOf(start), anchor, first, rowsEnd, content, rows };
 }
 const mount = (): void => {
   const [was, now] = [phone.on, drawn];
@@ -175,6 +177,18 @@ export const seen = (): readonly ShownRow[] =>
     .map((row) => ({ ...row, top: (phone.on?.first ?? 0) + row.top - phone.offset }))
     .filter(({ top, height }) => top < VIEW.height && top + height > 0)
     .sort((one, other) => one.top - other.top);
+/** The most of the screen in one piece where a row belongs and none is drawn. */
+export const empty = (): number => {
+  if (phone.on === null) return 0;
+  const { first, rowsEnd } = phone.on;
+  const until = Math.min(VIEW.height, rowsEnd - phone.offset);
+  let [most, from] = [0, Math.max(0, first - phone.offset)];
+  for (const { top, height } of seen()) {
+    most = Math.max(most, top - from);
+    from = Math.max(from, top + height);
+  }
+  return Math.round(Math.max(most, until - from));
+};
 /** How far the end of the chat is below the screen; less than 0: how much of the screen is under it. */
 export const below = (): number => lowest() - phone.offset;
 

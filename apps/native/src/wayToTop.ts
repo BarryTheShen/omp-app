@@ -10,7 +10,7 @@
 import type { FlashListRef } from "@shopify/flash-list";
 
 /** From further away than this many screens, all but the last screen of the way is left out. */
-const FAR = 1.5;
+export const FAR = 1.5;
 /** The last of the way (iOS's glide for an app, 0.3 seconds) is over by then, and was told of. */
 const GLIDES_MS = 1_000;
 /** Nearer than this (points) the list is there. */
@@ -20,7 +20,7 @@ const THERE = 1;
 type ListToTop = Pick<
   FlashListRef<unknown>,
   | "drawTop"
-  | "leaveTop"
+  | "leaveWay"
   | "getAbsoluteLastScrollOffset"
   | "getDrawnStretch"
   | "getFirstItemOffset"
@@ -78,6 +78,6 @@ export class WayToTop {
   stops(): void {
     clearTimeout(this.#over);
     this.#last = null;
-    this.#list()?.leaveTop();
+    this.#list()?.leaveWay();
   }
 }

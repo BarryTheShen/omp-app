@@ -64,6 +64,7 @@ async function listAt(header: number, offset: number, rows: Row[]) {
     }),
     getLastScrollOffset: () => state.known,
     noteMove: () => undefined,
+    moveWay: () => undefined,
     getAbsoluteLastScrollOffset: () => state.known + state.header,
     updateScrollOffset: (to: number) => {
       state.known = to - state.header;

@@ -163,6 +163,7 @@ import { TourTarget, tourName, useTourAction } from "./tours/targets";
 import { UndrawnRows } from "./undrawnRows";
 import type { ChatList } from "./useChatList";
 import { type WakeUpsFor, WakeUpsSheet } from "./wakeUps/WakeUpsSheet";
+import { WayToEnd } from "./wayToEnd";
 import { WayToTop } from "./wayToTop";
 
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
@@ -184,8 +185,6 @@ const kindOfRow = (row: TranscriptRow): string => (replyOf(row) === null ? row.k
 const SETTLE_MS = 250;
 /** How often the last rows are drawn at most before the list goes to them (`pinEnd`): each may show their true heights. */
 const DRAWS_OF_END = 5;
-/** The last of "Jump to latest", the glide from the last row's top to its end, is over by then. */
-const JUMPED_MS = 400;
 /**
  * A chat opens with only its newest window, so the place it was left at (`readingPlaces.ts`) is reached by reading older
  * windows, at most this many; past that the chat opens at its end as before (live test, 2026-12-11: back at turn 40 after
@@ -765,17 +764,36 @@ export const ChatScreen = memo(function ChatScreen({
    * place-keeping off for 200 ms, so the view sat 315 px above the end for 225 ms and then snapped down (the owner's
    * phone, 2026-12-10: following, at rest, 8 pins). The content's height already counts every row.
    *
-   * Nor on the way of "Jump to latest", which does step like that: the end stood there with each line omp wrote, then the
-   * place FlashList glides from, far above it, then the end again (the simulator, 2026-12-28: 4,434 pt to and fro).
+   * Nor on the way of "Jump to latest" (`wayToEnd.ts`): the end stood there with each line omp wrote, then the place the
+   * list glides from, above it, then the end again (the simulator, 2026-12-28: 4,434 pt to and fro).
    *
    * From further up (a message sent there) the last rows are drawn first, and the list goes to them with that layout:
    * gone there before, the whole chat was empty for 0.2 s (the robot in the simulator, 2026-12-28).
    */
-  const jumping = useRef(false);
+  const cameToEnd = useLatest(() => {
+    reading.rests();
+    pinEnd();
+  });
+  const wayToEnd = useMemo(
+    () =>
+      new WayToEnd(
+        () => list.current,
+        (y, animated) => {
+          swing.put("end");
+          (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
+            y,
+            animated,
+          });
+        },
+        cameToEnd,
+      ),
+    [swing, cameToEnd],
+  );
+  useEffect(() => () => wayToEnd.stops(), [wayToEnd]);
   /** The layouts waited for: the rows' true heights may bring others to the end. */
   const drawingEnd = useRef(0);
   const pinEnd = useCallback(() => {
-    if (!following.current || hand.moves || jumping.current) return;
+    if (!following.current || hand.moves || wayToEnd.goes) return;
     if (drawingEnd.current < DRAWS_OF_END && list.current?.drawEnd() === true) {
       drawingEnd.current += 1;
       return;
@@ -786,7 +804,7 @@ export const ChatScreen = memo(function ChatScreen({
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
       animated: false,
     });
-  }, [swing, hand]);
+  }, [swing, hand, wayToEnd]);
   pinned.current = pinEnd;
   /** Where across it a scroll last went that iOS had to answer. */
   const aside = useRef(0);
@@ -911,8 +929,8 @@ export const ChatScreen = memo(function ChatScreen({
   };
   /** With another width the list draws its last rows at once, as `pinEnd` goes to them, not once it was told it is there. */
   const roomAtEnd = useCallback(
-    () => (following.current && !hand.moves && !jumping.current ? end.foot() : undefined),
-    [end, hand],
+    () => (following.current && !hand.moves && !wayToEnd.goes ? end.foot() : undefined),
+    [end, hand, wayToEnd],
   );
   // What stays empty under the last line of a chat at rest, just opened or done with a turn, is there until the next
   // one: a lot of it goes to the server's log.
@@ -983,6 +1001,7 @@ export const ChatScreen = memo(function ChatScreen({
     held.letGo();
     hand.rests();
     wayToTop.stops();
+    wayToEnd.stops();
     following.current = true;
     // The place left earlier goes now: an app that iOS ends in front has no later moment for it, and opened there again.
     keepPlaceNow.current();
@@ -1394,8 +1413,7 @@ export const ChatScreen = memo(function ChatScreen({
   const putBack = () => {
     const shown = list.current;
     const { offset, view } = metrics.current;
-    if (shown === null || view === 0 || following.current || hand.moves || jumping.current) return;
-    if (held.held) return;
+    if (shown === null || view === 0 || following.current || hand.moves || held.held) return;
     const rowsEnd = shown.getFirstItemOffset() + shown.getChildContainerDimensions().height;
     const lowest = rowsEnd + end.foot() - view;
     const y = shown.getAbsoluteLastScrollOffset();
@@ -1419,6 +1437,7 @@ export const ChatScreen = memo(function ChatScreen({
     swing.laid(end.left);
     pinEnd();
     wayToTop.laidOut();
+    wayToEnd.laidOut();
     if (!loaded) return;
     laidOutAt.current = Date.now();
     setLaidOut(true);
@@ -1486,6 +1505,7 @@ export const ChatScreen = memo(function ChatScreen({
     wantedPlace.current = null;
     held.letGo();
     wayToTop.stops();
+    wayToEnd.stops();
     reading.moves();
   };
   const clockTapped = useLatest(() => {
@@ -1508,7 +1528,7 @@ export const ChatScreen = memo(function ChatScreen({
       undrawn.stands(
         { from, to: from + layoutMeasurement.height },
         list.current?.getChildContainerDimensions().height ?? 0,
-        jumping.current ? "jump" : hand.moves ? "reader" : "app",
+        hand.moves ? "reader" : "app",
       );
       // (Not with an event from before the last rows were laid out: another one comes.)
       if (!hand.moves || hand.toTop) leaps.rests();
@@ -1745,21 +1765,9 @@ export const ChatScreen = memo(function ChatScreen({
                                             void Haptics.impactAsync(
                                               Haptics.ImpactFeedbackStyle.Light,
                                             );
-                                          toLatest();
+                                            toLatest();
                                             reading.moves();
-                                            jumping.current = true;
-                                            // (Its type does not say so: a promise, kept once the last row is reached.)
-                                            const way: unknown = list.current?.scrollToEnd({
-                                              animated: true,
-                                            });
-                                            void Promise.resolve(way).then(() =>
-                                              setTimeout(() => {
-                                                jumping.current = false;
-                                              if (hand.moves) return;
-                                                reading.rests();
-                                                pinEnd();
-                                              }, JUMPED_MS),
-                                            );
+                                            wayToEnd.begins();
                                           }}
                                           style={[styles.jump, { bottom: boxHeight + 10 }]}
                                         >
