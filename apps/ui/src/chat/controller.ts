@@ -1524,11 +1524,15 @@ export class ChatController {
   async rewind(
     entryId: string,
   ): Promise<{ readonly text: string; readonly images: readonly ChatHostImage[] } | null> {
+    const { turn } = this.store.activityMark;
     const result = await this.#request("navigate_tree", { entryId });
     if (result.cancelled) return null;
     // The host's `leaf_changed` may have come first and read the window from there already.
-    if (this.#leaf !== result.leafId) {
+    // A turn that began since goes on from there already.
+    if (this.store.activityMark.turn !== turn) this.#refreshWindow("rewind");
+    else if (this.#leaf !== result.leafId) {
       this.#leaf = result.leafId;
+      this.store.leavesBranch();
       // The message is out of the chat already: its words come back whether or not this read gets through.
       await this.#reloadWindow("rewind").catch(() => this.#refreshWindow("rewind-retry"));
     }
@@ -2500,6 +2504,7 @@ export class ChatController {
     const next = atEnd ? undefined : leafId;
     if (next === this.#leaf) return;
     this.#leaf = next;
+    if (next !== undefined) this.store.leavesBranch();
     this.#refreshWindow("leaf");
   }
 
@@ -2567,13 +2572,19 @@ export class ChatController {
     if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
     // No event brings a summary's line. Read at the end of a long turn only, one made within it came in above all that was
     // said since, and pushed it down.
-    if (payload.event.type === "auto_compaction_end") this.#refreshWindow("compacted");
+    if (payload.event.type === "auto_compaction_end") {
+      // Made after an Edit, it is the branch's end now.
+      if (payload.event.result !== undefined) this.#leaf = undefined;
+      this.#refreshWindow("compacted");
+    }
     // An Edit in any window moved where omp continues.
     if (payload.event.type === "leaf_changed")
       this.#followLeaf(payload.event.leafId, payload.event.atEnd);
     if (payload.event.type === "model_changed") {
+      // (Not once the state is read: an Edit may have moved the chat by then.)
+      if (this.store.hasMessages) this.#leaf = undefined;
       this.#refreshState()
-        .then(() => this.#showChoice(true))
+        .then(() => this.#showChoice(false))
         .catch(() => undefined);
       this.#refreshRole().catch(() => undefined);
     }
@@ -2732,7 +2743,8 @@ export class ChatController {
     const extended =
       since !== null && window.since === "found" && this.store.extendWindow(since, entries);
     // The file's end: what came by events after it stays until the file holds it too.
-    if (!extended) this.store.setWindow(entries, window.hasOlder, this.#leaf === undefined);
+    if (!extended)
+      this.store.setWindow(entries, window.hasOlder, (leaf ?? this.#leaf) === undefined);
     this.#windowRead = true;
     this.#windowFile = sessionFile;
     // The branch the file ends on is what opening the chat shows next time (not a branch an edit went back to).

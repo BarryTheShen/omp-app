@@ -1848,6 +1848,37 @@ describe("ChatStore", () => {
     });
   });
 
+  describe("a chat taken back to an earlier message", () => {
+    const said = (id: string, timestamp: number) =>
+      ({ type: "message", id, message: { role: "user", content: id, timestamp } }) as never;
+    const opened = () => {
+      const store = new ChatStore();
+      store.setPhase("live");
+      store.setWindow([said("e1", 1), said("e2", 2), said("e3", 3)], false, true);
+      store.leavesBranch();
+      const shown = () =>
+        store
+          .getSnapshot()
+          .entries.map((entry) => (entry as { message?: { content?: unknown } }).message?.content);
+      return { store, shown };
+    };
+
+    test("keeps what is said from there as the file is read up to there", () => {
+      const { store, shown } = opened();
+      const message = { role: "user", content: "anew", timestamp: 10 };
+      store.apply(event({ type: "message_end", message, messageId: "m1" }));
+      store.setWindow([said("e1", 1)], false);
+      expect(shown()).toEqual(["e1", "anew"]);
+    });
+
+    test("keeps what the file has from there, when a read up to there is answered later", () => {
+      const { store, shown } = opened();
+      store.setWindow([said("e1", 1), said("anew", 10)], false, true);
+      store.setWindow([said("e1", 1)], false);
+      expect(shown()).toEqual(["e1", "anew"]);
+    });
+  });
+
   describe("a message stopped before its turn began", () => {
     beforeEach(() => void vi.useFakeTimers());
     afterEach(() => void vi.useRealTimers());

@@ -867,6 +867,52 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  describe("after an Edit, the chat goes on", () => {
+    const edited = async () => {
+      const all = setUp({ ids: [] }, "/chats/a.jsonl");
+      all.file.written = 6;
+      all.answers.navigate_tree = { cancelled: false, leafId: "e2", editorText: "m3" };
+      await all.controller.open();
+      await settle();
+      return all;
+    };
+    const whole = [1, 2, 3, 4, 5, 6];
+
+    test("with a summary made since", async () => {
+      const { controller, entries, tells } = await edited();
+      await controller.rewind("e3");
+      expect(entries()).toEqual([1, 2]);
+      tells({ type: "auto_compaction_end", action: "context-full", aborted: false, result: {} });
+      await settle();
+      expect(entries()).toEqual(whole);
+      await controller.dispose();
+    });
+
+    test("from where it went back to, though a model was picked just before", async () => {
+      const { controller, entries, tells } = await edited();
+      tells({ type: "model_changed" });
+      tells({ type: "leaf_changed", leafId: "e2", atEnd: false });
+      await settle();
+      expect(entries()).toEqual([1, 2]);
+      await controller.dispose();
+    });
+
+    test("with a turn that began before the answer to the Edit was here", async () => {
+      const { answers, controller, entries, tells } = await edited();
+      let answer = (_: object): void => undefined;
+      answers.navigate_tree = new Promise((done) => (answer = done));
+      const edit = controller.rewind("e3");
+      await settle();
+      tells({ type: "leaf_changed", leafId: "e2", atEnd: false });
+      tells({ type: "agent_start" });
+      answer({ cancelled: false, leafId: "e2", editorText: "m3" });
+      expect((await edit)?.text).toBe("m3");
+      await settle();
+      expect(entries()).toEqual(whole);
+      await controller.dispose();
+    });
+  });
+
   describe("after a time away in which more came than one window holds", () => {
     const numbers = (from: number, to: number) =>
       Array.from({ length: to - from + 1 }, (_, n) => from + n);
