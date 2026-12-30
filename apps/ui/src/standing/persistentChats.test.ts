@@ -44,6 +44,24 @@ describe("the persistent agents a list shows", () => {
     ).toEqual([false, false, true]);
   });
 
+  test("take the feature requests from the press on, instead of the one before", () => {
+    const takes = (chats: ReturnType<typeof lastingChats>) => chats.map(({ requests }) => requests);
+    const server = told.map((each, at) => ({ ...each, requests: at === 0 }));
+    expect(takes(lastingChats(server, [], [], [{ on: id("list"), as: true }]))).toEqual([
+      false,
+      true,
+    ]);
+    expect(takes(lastingChats(server, [], [], [{ on: id("net"), as: false }]))).toEqual([
+      false,
+      false,
+    ]);
+    // A server from before tells of none, and has no entry for it.
+    expect(takes(lastingChats(told, [], [], [{ on: id("net"), as: true }]))).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("have the row of the app's own list where it has one", () => {
     const pressedIn = lastingChats(told, [{ on: id("new"), as: true }]);
     const rows = withOwnRows(pressedIn, [row("net", "Network"), row("new", "New one")]);

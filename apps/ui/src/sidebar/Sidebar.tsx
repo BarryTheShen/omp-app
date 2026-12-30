@@ -20,6 +20,7 @@ import {
   Ellipsis,
   Gauge,
   Keyboard,
+  Lightbulb,
   ListPlus,
   type LucideIcon,
   Megaphone,
@@ -84,6 +85,7 @@ import {
   type LastingChat,
   PERSISTENT,
   setPersistent,
+  takeRequests,
   usePersistentChats,
   withOwnRows,
 } from "../standing/persistentChats";
@@ -421,6 +423,12 @@ export function Sidebar({
         setProblem(`Could not change it: ${errorText(failure)}`),
       );
     },
+    takeRequests: (id, takes) => {
+      setProblem(null);
+      takeRequests(client, id, takes).catch((failure: unknown) =>
+        setProblem(`Could not change it: ${errorText(failure)}`),
+      );
+    },
     wakeUps: (id) => {
       setWaking({ id, title: shownTitleOf(id) });
       setWakeUpsOpen(true);
@@ -517,7 +525,7 @@ export function Sidebar({
       />,
     );
   /** A persistent agent's row: its folder's name under it when that is another than the list's. */
-  const lastingRow = ({ chat, session, toAll }: LastingChat): ReactNode => {
+  const lastingRow = ({ chat, session, toAll, requests }: LastingChat): ReactNode => {
     const at = session?.cwd ?? runningOf.get(chat)?.folder ?? folder;
     const title = session === null ? unsavedTitleOf(chat) : titleOf(session);
     return withHelpers(
@@ -536,6 +544,7 @@ export function Sidebar({
         saved={session !== null}
         persistent
         {...(hasToAll(client) ? { mayToAll: toAll } : {})}
+        {...(requests === undefined ? {} : { takesRequests: requests })}
         canMove={canMove}
         canWake={canWake && session !== null}
         canStop={session !== null && runningOf.has(chat)}
@@ -1056,6 +1065,7 @@ interface RowDeeds {
   /** To Agents, as a persistent agent, or back to Chats. */
   readonly move: (id: ThreadId, toAgents: boolean) => void;
   readonly allowToAll: (id: ThreadId, may: boolean) => void;
+  readonly takeRequests: (id: ThreadId, takes: boolean) => void;
   readonly wakeUps: (id: ThreadId) => void;
   readonly rename: (id: ThreadId, typed: string) => void;
   readonly addTodo: (id: ThreadId) => void;
@@ -1072,6 +1082,7 @@ const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
   pin: (id) => now.current?.pin(id),
   move: (id, toAgents) => now.current?.move(id, toAgents),
   allowToAll: (id, may) => now.current?.allowToAll(id, may),
+  takeRequests: (id, takes) => now.current?.takeRequests(id, takes),
   wakeUps: (id) => now.current?.wakeUps(id),
   rename: (id, typed) => now.current?.rename(id, typed),
   addTodo: (id) => now.current?.addTodo(id),
@@ -1097,6 +1108,7 @@ const ChatRow = memo(function ChatRow({
   pinned = false,
   persistent = false,
   mayToAll,
+  takesRequests,
   canMove = false,
   canWake = false,
   canStop = false,
@@ -1131,6 +1143,8 @@ const ChatRow = memo(function ChatRow({
   readonly persistent?: boolean;
   /** Whether it may message everyone, for its menu; without it that is not there. */
   readonly mayToAll?: boolean;
+  /** Whether the feature requests come to it, for its menu; without it that is not there. */
+  readonly takesRequests?: boolean;
   /** Move to Agents, or back to Chats, in its menu. */
   readonly canMove?: boolean;
   /** Its wake-ups, in its menu. */
@@ -1167,6 +1181,7 @@ const ChatRow = memo(function ChatRow({
     canWake,
     persistent,
     mayToAll: mayToAll !== undefined,
+    takesRequests: takesRequests !== undefined,
   };
   /** What the open menu offers, as it was when it opened: an entry that came or went moved the others under the pointer. */
   const [offers, setOffers] = useState(now);
@@ -1359,6 +1374,15 @@ const ChatRow = memo(function ChatRow({
                   >
                     <Megaphone />
                     {PERSISTENT.mayToAll}
+                  </DropdownMenuCheckboxItem>
+                )}
+                {offers.takesRequests && (
+                  <DropdownMenuCheckboxItem
+                    checked={takesRequests === true}
+                    onCheckedChange={(takes) => does.takeRequests(id, takes)}
+                  >
+                    <Lightbulb />
+                    {PERSISTENT.takesRequests}
                   </DropdownMenuCheckboxItem>
                 )}
                 {offers.canWake && (

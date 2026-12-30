@@ -90,6 +90,7 @@ describe("the chat list", () => {
           chat: ids[1] as never,
           session: { ...session("z", "The network"), cwd: "/other" } as never,
           toAll: true,
+          requests: true,
         },
         { chat: ids[0] as never, session: session("b", "Beta"), toAll: false },
         // On its first reply: no file yet, so the name is what omp is asked.
@@ -104,6 +105,7 @@ describe("the chat list", () => {
       ["Beta", null, "waiting", false, true],
       ["s title", null, "running", false, false],
     ] as never);
+    expect(agents.map(({ requests }) => requests)).toEqual([true, undefined, undefined]);
   });
 
   test("a read that brought one chat's news leaves the other rows as they were, and one with none the whole list", () => {

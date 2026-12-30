@@ -31,6 +31,8 @@ export interface ChatRow {
   readonly persistent: boolean;
   /** As one, it may send messages to all. */
   readonly toAll: boolean;
+  /** As one, the feature requests come to it; absent from a server without them. */
+  readonly requests?: boolean | undefined;
   readonly mark: ChatMark;
   /** Its folder, when another than the list's (a chat running elsewhere, or a persistent agent of another folder). */
   readonly elsewhere: FolderPath | null;
@@ -83,7 +85,7 @@ export function lastingRows(
   { folder, running, runningChats, continuing }: Now,
 ): ChatRow[] {
   const states = new Map(runningChats.map((chat) => [chat.threadId, chat]));
-  return chats.map(({ chat, session, toAll }): ChatRow => {
+  return chats.map(({ chat, session, toAll, requests }): ChatRow => {
     const now = states.get(chat);
     const at = session?.cwd ?? now?.folder ?? folder;
     // One with no file yet is on its first reply.
@@ -97,6 +99,7 @@ export function lastingRows(
       pinned: false,
       persistent: true,
       toAll,
+      requests,
       mark: markOf(now?.state, runs, continuing.has(chat)),
       elsewhere: at === folder ? null : at,
       file: session === null ? null : { folder: session.cwd, sessionFile: session.sessionFile },

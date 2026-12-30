@@ -4,6 +4,7 @@ import {
   AlarmClock,
   Bot,
   ChevronDown,
+  Lightbulb,
   Megaphone,
   MessageSquare,
   PencilLine,
@@ -46,6 +47,7 @@ import {
   hasPersistentChats,
   PERSISTENT,
   setPersistent,
+  takeRequests,
   usePersistentChats,
 } from "../standing/persistentChats";
 import { hasToAll } from "../standing/useToAll";
@@ -149,6 +151,18 @@ export function TitleMenu({
               >
                 <Megaphone />
                 {PERSISTENT.mayToAll}
+              </DropdownMenuCheckboxItem>
+            )}
+            {agent?.requests !== undefined && (
+              <DropdownMenuCheckboxItem
+                checked={agent.requests}
+                onCheckedChange={(takes) => {
+                  setProblem(null);
+                  takeRequests(client, saved.id, takes).catch(failed("Could not change it"));
+                }}
+              >
+                <Lightbulb />
+                {PERSISTENT.takesRequests}
               </DropdownMenuCheckboxItem>
             )}
             {hasWakeUps(client) && (

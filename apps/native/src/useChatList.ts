@@ -45,6 +45,7 @@ import {
   hasPersistentChats,
   type LastingChat,
   setPersistent,
+  takeRequests,
   usePersistentChats,
   withOwnRows,
 } from "../../ui/src/standing/persistentChats";
@@ -96,6 +97,8 @@ export interface ChatList extends Omit<OlderChats, "older"> {
   /** To Agents, as a persistent agent, or back to Chats. */
   readonly move: (id: ThreadId, toAgents: boolean) => Promise<void>;
   readonly allowToAll: (id: ThreadId, may: boolean) => Promise<void>;
+  /** Has the feature requests come to a persistent agent, or to none any more. */
+  readonly takeRequests: (id: ThreadId, takes: boolean) => Promise<void>;
   readonly rename: (id: ThreadId, name: string) => Promise<void>;
   readonly remove: (row: ChatRow) => Promise<void>;
   /** Ends a running chat's omp; it stays in its folder's list, and opening it starts it again. */
@@ -462,6 +465,12 @@ export function useChatList(client: AppClient): ChatList {
     },
     [client],
   );
+  const take = useCallback(
+    async (id: ThreadId, takes: boolean): Promise<void> => {
+      await takeRequests(client, id, takes);
+    },
+    [client],
+  );
 
   // A chat deleted is out of the list from the press on.
   const { gone, away } = useGone<ThreadId>();
@@ -613,6 +622,7 @@ export function useChatList(client: AppClient): ChatList {
       setPinned,
       move,
       allowToAll: allow,
+      takeRequests: take,
       rename,
       remove,
       stop,
@@ -640,6 +650,7 @@ export function useChatList(client: AppClient): ChatList {
       setPinned,
       move,
       allow,
+      take,
       rename,
       remove,
       stop,
