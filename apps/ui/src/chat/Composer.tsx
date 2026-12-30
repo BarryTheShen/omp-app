@@ -353,6 +353,8 @@ export const Composer = memo(function Composer({
    * tap does not land on the Stop that takes its place and end omp's reply.
    */
   const [justQueued, setJustQueued] = useState(false);
+  /** The message sent last went into a reply under way. */
+  const [wentIn, setWentIn] = useState(false);
   useEffect(() => {
     if (!justQueued) return;
     const timer = setTimeout(() => setJustQueued(false), 800);
@@ -374,6 +376,7 @@ export const Composer = memo(function Composer({
   const leaves = (sent: string): void => words.change(afterSend(words.now(), sent));
   const submit = (out: Outgoing, mode: SendMode): void => {
     if (working) setJustQueued(true);
+    setWentIn(working);
     // omp's `/btw`: a side question, answered beside the chat on the Questions panel's Side questions tab; `/btw` alone
     // opens that tab.
     const aside = btwQuestion(out.text);
@@ -608,8 +611,11 @@ export const Composer = memo(function Composer({
     controller.threadId !== null;
   /** A message is on its way and the box is empty: the button says so. With the next one typed it sends that one. */
   const waiting = sending && !box.typed;
-  /** Queue, not Send: omp works, and no message of this box is still on its way (the chat works for it already). */
-  const queueing = working && !waiting;
+  /**
+   * Queue, not Send: omp works, and not for a message of this box that is still on its way. One that goes into the reply
+   * leaves the button as it was pressed.
+   */
+  const queueing = working && (!waiting || wentIn);
   /**
    * The button beside the text, a full-size target on a phone. Send while omp is idle. While omp works: Stop for an
    * empty box, and Queue once something is typed, which hands the message to omp as Enter does (omp takes it in at once
