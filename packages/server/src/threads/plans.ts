@@ -31,6 +31,8 @@ const OPTIONS = [
   { label: "Change it", stands: "changes", begins: /^change it\b/i },
   { label: "Don't build it", stands: "no", begins: /^don['’]t build it\b/i },
 ] as const;
+/** The entries after which a plan may stand otherwise. */
+const MOVES: ReadonlySet<string> = new Set(["answer", "kind", "owner", "state"]);
 const optionOf = (label: string) => OPTIONS.find(({ begins }) => begins.test(label.trim()));
 
 /**
@@ -91,7 +93,8 @@ export class ThreadPlans {
     this.#since = now();
     this.#stop = store.subscribe(({ id }, entry) => {
       if (
-        (entry?.type === "answer" || entry?.type === "kind" || entry?.type === "owner") &&
+        entry !== undefined &&
+        MOVES.has(entry.type) &&
         this.#plans.some(({ thread }) => thread === id)
       )
         this.#changed();
@@ -143,13 +146,14 @@ export class ThreadPlans {
     return asker !== null && asker !== owner;
   }
 
-  /** For the apps, by thread. */
+  /** For the apps, by thread; a closed one waits for nothing. */
   all(): WorkThreadPlans {
     const all: WorkThreadPlans = {};
     for (const id of new Set(this.#plans.map(({ thread }) => thread))) {
       const summary = this.#store.read(id)?.summary;
       const plan = summary !== undefined && this.needsYes(summary) ? this.#newest(id) : null;
-      if (plan !== null) all[id] = { stands: plan.stands, at: plan.at };
+      if (plan !== null && (plan.stands !== "waits" || summary?.state === "open"))
+        all[id] = { stands: plan.stands, at: plan.at };
     }
     return all;
   }

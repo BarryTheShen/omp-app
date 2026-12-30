@@ -405,6 +405,23 @@ describe("a feature one chat asked another for", () => {
     expect(heard(JOBS)).toContain("the person reopened it");
   });
 
+  test("closed before the answer, it says nothing of a plan that waits until it is open again", async () => {
+    const { asked, plan, answer, person, plans } = await start();
+    const id = await asked();
+    await plan(id);
+    let changes = 0;
+    plans.subscribe(() => {
+      changes += 1;
+    });
+    await person("setState", { id, state: "closed" });
+    expect([plans.all(), changes]).toEqual([{}, 1]);
+    await person("setState", { id, state: "open" });
+    expect([plans.all()[id]?.stands, changes]).toEqual(["waits", 2]);
+    await answer(id, { picked: ["Build it"] });
+    await person("setState", { id, state: "closed" });
+    expect(plans.all()[id]?.stands).toBe("yes");
+  });
+
   test("the chat that asked may close it at any time, as the others are told", async () => {
     const { agent, asked, plan } = await start();
     const id = await asked();
