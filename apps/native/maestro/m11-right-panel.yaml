@@ -48,7 +48,9 @@ appId: app.ompapp.native
     visible: "Add to the to-do list"
     timeout: 10000
 - takeScreenshot: m11-title-menu
-- tapOn: "Close the menu"
+# Beside it: the middle of the screen, where a tap by its name goes, may be one of its rows.
+- tapOn:
+    point: "50%,70%"
 - extendedWaitUntil:
     notVisible: "Add to the to-do list"
     timeout: 10000
