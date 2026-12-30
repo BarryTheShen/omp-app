@@ -73,6 +73,7 @@ import { chooseRow, type MenuRow } from "./boxMenu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { SightContext } from "./inView";
+import { useKeyboardHere } from "./KeyboardArea";
 import { KeyboardKey, useOwnKeyboardKey } from "./KeyboardKey";
 import { useKeyboardNow } from "./KeyboardNow";
 import { boxHome, useKeyboardRoom } from "./keyboard";
@@ -377,16 +378,20 @@ export function MessageBox({
     setPanel(null);
   }
   // Another field took the keyboard (a question's card over the box): the panel gives it its place, as it does this
-  // box's. It stayed open under it, and was back when the keyboard went.
+  // box's. It stayed open under it, and was back when the keyboard went. A keyboard of another part of the window (the
+  // chat list's search) never takes its place: waiting for it, the box rose over that keyboard and then fell behind it.
   const sight = useContext(SightContext);
+  const keyboardHere = useKeyboardHere();
   // biome-ignore lint/correctness/useExhaustiveDependencies: `closePanel` is of this drawing, as `panel` is
   useEffect(() => {
     if (panel !== "quick" && panel !== "attach") return;
     const watch = Keyboard.addListener("keyboardWillShow", () => {
-      if (sight.now()) closePanel();
+      if (!sight.now()) return;
+      if (keyboardHere()) closePanel();
+      else leavePanel();
     });
     return () => watch.remove();
-  }, [panel, sight]);
+  }, [panel, sight, keyboardHere]);
   /** ⚡ or ＋: its panel in the keyboard's place, or, open already, back to the keyboard. */
   function togglePanel(which: "quick" | "attach") {
     void Haptics.selectionAsync();
