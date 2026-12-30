@@ -1306,7 +1306,7 @@ const styles = StyleSheet.create({
   noticeToggle: { minHeight: 32, justifyContent: "center" },
   noticeStart: { color: colors.muted, fontSize: 13, fontWeight: "400" },
   noticeRows: { gap: 8 },
-  noticeRow: { flexDirection: "row", gap: 6 },
+  noticeRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   noticeLead: { width: 8, color: colors.muted },
   // ✕ is narrower than ✓: the words after both begin at one edge.
   noticeMark: { minWidth: 13 },
