@@ -1,0 +1,44 @@
+# Trial: a quick flick to the right over a page that must stay, in the thread's details sheet.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Native check.*"
+    timeout: 20000
+- tapOn: "Native check.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 10000
+- repeat:
+    times: 6
+    commands:
+      - tapOn: "Native check: details"
+      - extendedWaitUntil:
+          visible: "Kind: .*"
+          timeout: 20000
+      - swipe:
+          start: "3%,70%"
+          end: "41%,68%"
+          duration: 140
+      - swipe:
+          start: "3%,62%"
+          end: "41%,62%"
+          duration: 140
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - assertVisible: "Kind: .*"
+      - tapOn: "Done"
+      - extendedWaitUntil:
+          visible:
+            id: "thread-reply"
+          timeout: 10000
+- takeScreenshot: flick-over-sheet
