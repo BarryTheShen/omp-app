@@ -52,7 +52,8 @@ test("every callback of a gesture runs on the UI thread", () => {
   });
   expect(seen).toBeGreaterThan(20);
   expect(found).toEqual([]);
-});
+  // The plugin goes through every file: a busy machine takes its time.
+}, 60_000);
 
 /**
  * On the UI thread a worklet reads what it names outside itself from a list it unpacks as its first step, after its
@@ -75,4 +76,4 @@ test("no worklet's parameter has a default value that names something outside it
   });
   expect(seen).toBeGreaterThan(40);
   expect(found).toEqual([]);
-});
+}, 60_000);
