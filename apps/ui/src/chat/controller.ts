@@ -1560,6 +1560,7 @@ export class ChatController {
   async takeQueued(message: string, queue: QueueName): Promise<QueuedMessage | null> {
     const result = await this.#request("remove_queued_message", { message, queue });
     if (!result.removed) return null;
+    this.store.tookBack(message);
     return { text: result.text, ...(result.images === undefined ? {} : { images: result.images }) };
   }
 

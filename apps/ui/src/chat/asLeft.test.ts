@@ -897,6 +897,15 @@ describe("a line that comes back", () => {
       expect(store.getSnapshot().working).toBe(false);
     });
 
+    test("one that waited and is taken back then is in the box alone", () => {
+      const store = writing();
+      store.apply(queue("third", "fourth"));
+      store.apply(exits);
+      store.apply(queue("fourth"));
+      store.tookBack("third");
+      expect(shown(store).slice(-2)).toEqual(["Half a", "waits: fourth"]);
+    });
+
     test("one that waited stays above the box while the next omp prepares the turn it begins", () => {
       const store = writing();
       store.apply(queue("third"));

@@ -585,6 +585,8 @@ function tailLost(
 const LIVE_ID = "live-";
 /** That of a reply that was cut off: omp ended, or another run began. The file has it only if its end was just missed. */
 const CUT_ID = `${LIVE_ID}cut-`;
+/** That of a message that left omp's queue and stands there still (`#leftQueue`). */
+const LEFT_ID = `${LIVE_ID}left-`;
 /** For how long a device keeps one after it was seen last: the chat has gone on by then. */
 const CUT_KEPT_MS = 60 * 60_000;
 /** That of a `!` run: its time here is not the one omp gives its own copy. */
@@ -1998,7 +2000,7 @@ export class ChatStore {
         return;
       }
       if (this.showsSaid(text, 0)) return;
-      const sendId = `${LIVE_ID}left-${this.#heard}-${this.#going.length}`;
+      const sendId = `${LEFT_ID}${this.#heard}-${this.#going.length}`;
       const queue = follows ? "followUp" : "steering";
       this.#going = [...this.#going, { sendId, text, images: image, queue, taken: true }];
       setTimeout(() => {
@@ -2013,6 +2015,16 @@ export class ChatStore {
     before.followUp.forEach((text, index) => {
       left(text, before.images.followUp[index], true);
     });
+  }
+
+  /** The person took a waiting message back: it is in the box, and stands no longer where it waited (`#leftQueue`). */
+  tookBack(text: string): void {
+    const left = this.#going.find(
+      (going) => going.text === text && going.sendId.startsWith(LEFT_ID),
+    );
+    if (left === undefined) return;
+    this.#going = this.#going.filter((going) => going !== left);
+    this.#publish();
   }
 
   /** The notices that wait here for the next reply. */

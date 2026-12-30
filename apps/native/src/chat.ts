@@ -809,6 +809,7 @@ export class NativeChat {
   ): Promise<{ readonly text: string; readonly images: readonly ChatHostImage[] } | null> {
     const result = await this.#request("remove_queued_message", { message, queue });
     if (!result.removed) return null;
+    this.store.tookBack(message);
     return { text: result.text, images: result.images ?? [] };
   }
 
