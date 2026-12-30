@@ -135,7 +135,7 @@ export class EndSpace {
    */
   rests(below: number): void {
     const end = this.#end();
-    if (this.#list.following() || end === null) return;
+    if (end === null) return;
     this.#laid = null;
     const view = this.#view();
     const top = end + this.#px - below - view;
