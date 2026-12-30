@@ -146,6 +146,15 @@ describe("stopping a chat's reply", () => {
     expect(shown()).toEqual([]);
   });
 
+  test("a message held in a paused chat stands there no more once a Stop has given it back", async () => {
+    const { store, asked, stopped } = setUp();
+    store.holdMessage("queued");
+    store.holdMessage("sent since");
+    asked[0]?.answer();
+    await stopped;
+    expect(store.getSnapshot().held).toEqual(["sent since"]);
+  });
+
   test("a Stop given up gives back what it took out of the queue once the link is back, however late", async () => {
     vi.useFakeTimers();
     try {

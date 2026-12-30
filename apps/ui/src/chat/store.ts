@@ -1409,6 +1409,17 @@ export class ChatStore {
     this.#publish();
   }
 
+  /** A Stop gave these words back: they wait here no more, though the queue may never have had them on this page. */
+  givenBack(texts: readonly string[]): void {
+    const back = [...texts];
+    this.#held = this.#held.filter((text) => {
+      const at = back.indexOf(text);
+      if (at !== -1) back.splice(at, 1);
+      return at === -1;
+    });
+    this.#publish();
+  }
+
   /** A message was sent while the chat is paused: it waits, and the paused row says so unless the queue shows it. */
   holdMessage(text: string, sendId?: string): void {
     if (this.#queued.includes(text)) return;
