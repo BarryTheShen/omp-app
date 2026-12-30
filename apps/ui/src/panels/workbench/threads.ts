@@ -406,11 +406,16 @@ class SharedList {
           if (live) this.#share(value);
         },
       );
+      // A page that goes writes what it holds: the next one would begin with the list of up to ten seconds before, without
+      // the thread just opened.
+      const stopGoing = whenPageGoes(this.#keepNow);
       this.#stop = () => {
         stopChanged();
         stopOutage();
         stopShares();
         this.#stopWait?.();
+        this.#stopWait = undefined;
+        stopGoing();
       };
       const kept = this.owner === null && this.#state.list === null ? keptList.get() : undefined;
       if (kept !== undefined) this.#set({ list: kept, missing: false });
@@ -456,12 +461,32 @@ class SharedList {
     else this.#set({ list: moved, missing: false });
   };
 
-  /** Reads the list at once, or, where one shows already and the link is far, once the chat's own reads are through. */
+  /**
+   * Reads the list at once, or, where one shows already and the link is far, once the chat's own reads are through. A page
+   * starts before its link is up: how far that is shows with the welcome.
+   */
   readonly #readSoon = (): void => {
     this.#stopWait?.();
     this.#stopWait = undefined;
-    if (this.#state.list === null || !farLink(this.client)) this.#read();
-    else this.#stopWait = whenLinkQuiet(this.client, this.#read);
+    if (this.#state.list === null || !farLink(this.client)) {
+      this.#read();
+      return;
+    }
+    const stopQuiet = whenLinkQuiet(this.client, () => {
+      this.#stopWait?.();
+      this.#stopWait = undefined;
+      this.#read();
+    });
+    const stopWelcome =
+      this.client.welcomeMs !== undefined
+        ? undefined
+        : this.client.onConnectionState(({ state }) => {
+            if (state === "open" && !farLink(this.client)) this.#readSoon();
+          });
+    this.#stopWait = () => {
+      stopQuiet();
+      stopWelcome?.();
+    };
   };
 
   readonly #read = (): void => {
@@ -532,17 +557,26 @@ class SharedList {
   #keep(): void {
     if (this.owner !== null || this.#keeping !== undefined) return;
     const { list } = this.#state;
-    this.#keeping = setTimeout(
-      () => {
-        this.#keeping = undefined;
-        const now = this.#state.list;
-        if (now === null) return;
-        this.#kept = true;
-        keptList.set(startList(now));
-      },
-      this.#kept || list === null ? KEEP_EVERY_MS : 0,
-    );
+    this.#keeping = setTimeout(this.#keepNow, this.#kept || list === null ? KEEP_EVERY_MS : 0);
   }
+
+  readonly #keepNow = (): void => {
+    if (this.#keeping === undefined) return;
+    clearTimeout(this.#keeping);
+    this.#keeping = undefined;
+    const { list } = this.#state;
+    if (list === null) return;
+    this.#kept = true;
+    keptList.set(startList(list));
+  };
+}
+
+/** Runs `run` as the browser's page goes; the phone's app has none. Returns the stop. */
+function whenPageGoes(run: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function")
+    return () => undefined;
+  window.addEventListener("pagehide", run);
+  return () => window.removeEventListener("pagehide", run);
 }
 
 const OUTBOXES = new WeakMap<AppClient, Outbox>();
