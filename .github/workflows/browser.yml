@@ -249,7 +249,8 @@ jobs:
       - name: Unit tests of the phone app
         if: success() || failure()
         working-directory: apps/native
-        run: bun test test
+        # Bun's memory clean-up on all cores at once took ten times the processor's time of the tests themselves (`test`).
+        run: bun run test
 
       - name: Unit tests of the device app and of the VS Code and Zen extensions
         if: success() || failure()

@@ -104,7 +104,7 @@ jobs:
           bun x tsc -p tsconfig.scripts.json
           bun x tsc -p tsconfig.test.json
           # The app's logic against a fake link: seconds, before the builds.
-          bun test test
+          bun run test
           bun x expo prebuild --platform ios --clean
           echo "XC_NAME=$(basename ios/*.xcworkspace .xcworkspace)" >>"$GITHUB_ENV"
 

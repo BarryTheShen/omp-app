@@ -144,5 +144,5 @@ From `apps/native`:
 
 ```sh
 bun run typecheck
-bun test test
+bun run test
 ```
