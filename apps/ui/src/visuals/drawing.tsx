@@ -22,7 +22,7 @@ const PageFigure: FigureDrawing["Figure"] = ({ fence, streaming, place }) => {
         }}
       >
         {open !== null && (
-          <DialogContent className="vf-viewer sm:max-w-[min(96vw,1100px)]">
+          <DialogContent className="vf-viewer grid-cols-1 sm:max-w-[min(96vw,1100px)]">
             <DialogTitle>{open.label}</DialogTitle>
             <div className="vf-viewer-figure">
               <img src={open.src} alt={open.label} />
