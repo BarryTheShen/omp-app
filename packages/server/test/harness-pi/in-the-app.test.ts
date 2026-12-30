@@ -17,6 +17,7 @@ import {
   RunningChatsPort,
   SecretStore,
   TasksPort,
+  WakeUpsPort,
   WorkThreadsPort,
   withAttached,
   YourYesPort,
@@ -169,11 +170,16 @@ test(
     expect(await app.listed()).toMatchObject([row]);
 
     // The next server finds the program that runs on, then one that has none any more.
+    const program = await pc.sockets("pi");
+    expect(program).toHaveLength(1);
     await pc.stop(first);
     const second = await pc.start();
     const next = appOn(second, pc.folder);
     expect((await next.open({ threadId })).harness).toBe("pi");
     await next.say(threadId, "and again");
+    // It is this server's own: it is not started anew, as an older one is once its chat rests.
+    await Bun.sleep(1_000);
+    expect(await pc.sockets("pi")).toEqual(program);
     await pc.stop(second);
     await crash(pc.folder);
     const last = appOn(await pc.start(), pc.folder);
@@ -877,6 +883,103 @@ test(
     expect((await refusal(app.openNew(home))).message).toBe(
       "Scout works with omp only: start this chat in a folder of yours.",
     );
+  },
+  TEST_MS,
+);
+
+/** Calls the tool a message names ("call <tool> <its arguments>"), and answers anything else with its beginning. */
+const asTold: Parameters<typeof computer>[0] = ({ lines }) => {
+  const last = lines.at(-1) ?? "";
+  const [, name, args] = /^user call (\w+) (.*)$/s.exec(last) ?? [];
+  return name === undefined || args === undefined
+    ? { text: `re: ${last.slice(0, 40)}` }
+    : { calls: [{ name, args: JSON.parse(args) }] };
+};
+
+test(
+  "a chat sets its own wake-ups, and one that was due while the server was off begins a turn, once and late",
+  async () => {
+    const DAY = 24 * 3_600_000;
+    const pc = await computer(asTold);
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const { threadId } = await app.openNew();
+    const list = async (server: RunningServer) =>
+      (await server.client.port(WakeUpsPort).list({})).wakeUps;
+    const due = Math.floor(Date.now() / 60_000 - 120) * 60_000;
+    const at = new Date(due).toISOString().slice(11, 16);
+    const morning = { op: "set", at, zone: "UTC", text: "Look for new papers." };
+    await app.say(threadId, `call wake_up ${JSON.stringify(morning)}`);
+    expect(pc.model.asked.at(-1)?.lines.at(-1)).toStartWith(
+      "tool Set: this chat is woken every day",
+    );
+    expect(await list(first)).toMatchObject([
+      { chat: threadId, by: "chat", at, zone: "UTC", next: due + DAY, last: null },
+    ]);
+
+    await pc.stop(first);
+    const file = join(pc.appDataDir, "wake-ups.json");
+    const kept = (await Bun.file(file).json()) as { wakeUps: object[] };
+    await Bun.write(
+      file,
+      JSON.stringify({ wakeUps: kept.wakeUps.map((each) => ({ ...each, seen: due - 3 * DAY })) }),
+    );
+    const next = await pc.start();
+    const rung = () =>
+      pc.model.asked.filter(({ lines }) => lines.at(-1)?.includes("This chat's wake-up for"));
+    await until(() => rung().length > 0, 20_000);
+    const said = rung()[0]?.lines.at(-1);
+    expect(said).toContain("  Look for new papers.");
+    expect(said).toContain("late; any that were due in between are left out.");
+    await appOn(next, pc.folder).settled(threadId);
+    expect(rung()).toHaveLength(1);
+    await until(async () => (await list(next))[0]?.waits === false, 5_000);
+    expect(await list(next)).toMatchObject([{ last: due, next: due + DAY, problem: null }]);
+  },
+  TEST_MS,
+);
+
+test(
+  "what the app lacks goes to the chat that takes the requests, which builds only after the person's yes to its plan",
+  async () => {
+    const pc = await computer(asTold);
+    const { client } = await pc.start();
+    const app = appOn({ client } as RunningServer, pc.folder);
+    const [{ threadId: builder }, { threadId: asker }] = [await app.openNew(), await app.openNew()];
+    const marks = client.port(PersistentChatsPort);
+    const threads = client.port(WorkThreadsPort);
+    await marks.set({ chat: builder, persistent: true });
+    await marks.takeRequests({ chat: builder, requests: true });
+    const call = async (chat: typeof builder, tool: string, args: object): Promise<string> => {
+      await app.say(chat, `call ${tool} ${JSON.stringify(args)}`);
+      return (
+        pc.model.asked.findLast(({ lines }) => lines.at(-1)?.startsWith("tool "))?.lines.at(-1) ??
+        ""
+      );
+    };
+    const heard = (words: string) =>
+      until(() => pc.model.asked.some(({ lines }) => lines.at(-1)?.includes(words)), 20_000);
+
+    const wants = { title: "Sort by age", kind: "feature", text: "No order yet.", request: true };
+    expect(await call(asker, "thread_open", wants)).toContain("which builds the app");
+    const [thread] = (await threads.list({})).threads;
+    if (thread === undefined) throw new Error("no thread was opened");
+    const { id } = thread;
+    expect(thread).toMatchObject({ owner: builder, kind: "feature" });
+    await heard("Before their yes build nothing");
+    await app.settled(builder);
+
+    const step = { id, text: "Done.", progress: { done: 1, total: 1 } };
+    expect(await call(builder, "thread_update", step)).toContain("its plan comes first");
+    const questions = [{ id: "plan", type: "decide", plan: true, question: "Build it?" }];
+    await call(builder, "thread_ask", { id, questions });
+    const ask = (await threads.read({ id })).entries.at(-1)?.id ?? "";
+    const answer = { picked: ["Build it"], skipped: false };
+    await threads.answer({ id, ask, questionId: "plan", answer });
+    await heard("The user said yes: build it.");
+    await app.settled(builder);
+    await call(builder, "thread_update", step);
+    expect((await threads.read({ id })).summary.progress).toMatchObject({ done: 1, total: 1 });
   },
   TEST_MS,
 );
