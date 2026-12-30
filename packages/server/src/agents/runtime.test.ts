@@ -319,6 +319,27 @@ describe("an agent at work", () => {
     );
   });
 
+  test("a note names the job's thread also when its chat writes it as it begins, before the job knows its chat", async () => {
+    const { ask, agents, begun, next, store } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    let noted: Promise<unknown> | undefined;
+    next.meanwhile = async () => {
+      const chat = {
+        threadId: ThreadId.parse("chat-1"),
+        folder: FolderPath.parse(store.homeOf("scout")),
+      };
+      noted = agents.notesCall(chat, { action: "add", text: "The boards are slow." }, "n1");
+      await Bun.sleep(20);
+    };
+    await ask("give", { id: "scout", text: "Look at the boards", call: "c1" });
+    const [job] = await begun();
+    await noted;
+    expect(await store.notesOf("scout").lines()).toMatchObject([
+      { text: "The boards are slow.", thread: job?.thread },
+    ]);
+  });
+
   test("while the disk is short of room no job begins, and the job says why; it begins once there is", async () => {
     const { ask, agents, until, begun, started, disk } = await rig();
     await ask("save", { agent: scout, revision: null });

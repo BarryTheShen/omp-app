@@ -707,7 +707,10 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     notesCall: async ({ threadId, folder }, call, id) => {
       const agent = folder === null ? undefined : store.ofFolder(folder);
       if (agent === undefined) return refusal("Only an agent's chat keeps notes.");
-      const from = { thread: jobs.threadOf(threadId), call: `${threadId} ${id}` };
+      const from = {
+        thread: await jobs.threadOfCaller(threadId, agent.id),
+        call: `${threadId} ${id}`,
+      };
       const answer = await answerNotesCall(store.notesOf(agent.id), call, from);
       if (answer.isError !== true) tellApps(agent.id);
       return answer;
