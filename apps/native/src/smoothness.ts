@@ -3,7 +3,7 @@ import { AppState, Dimensions } from "react-native";
 import { waitsInFront } from "../../ui/src/perf/waits";
 import { RIGHT_EDGE } from "./sideSwipe";
 import { swipeLetGo } from "./swipeBack";
-import { type TouchedElement, touchedName, touchedPlace } from "./touched";
+import { type TouchedElement, touchedName, touchedPage, touchedPlace } from "./touched";
 
 /**
  * How smooth the phone app is for its person, counted by the client's `Smoothness` as the web pages count theirs and
@@ -28,9 +28,17 @@ let framing = false;
 let screen = "";
 /** How many screens are under it: none, and a swipe back has nowhere to go. */
 let under = 0;
-/** Where and when the finger went down, and whether it moved away from there; null once a scroll or a swipe took it. */
-let down: { readonly x: number; readonly y: number; readonly at: number; away: boolean } | null =
-  null;
+/**
+ * Where and when the finger went down, whether that was on the page itself (`touchedPage`), and whether it moved away from
+ * there; null once a scroll or a swipe took it.
+ */
+let down: {
+  readonly x: number;
+  readonly y: number;
+  readonly at: number;
+  readonly onPage: boolean;
+  away: boolean;
+} | null = null;
 /** When a finger or a key was last on the app. */
 let touched = Number.NEGATIVE_INFINITY;
 
@@ -102,7 +110,7 @@ export function smoothScreen(name: string, screensUnder: number): void {
 export function smoothTap(x: number, y: number, on?: TouchedElement | null): void {
   touched = performance.now();
   if (smooth === undefined) return;
-  down = { x, y, at: touched, away: false };
+  down = { x, y, at: touched, onPage: touchedPage(on), away: false };
   const named = touchedName(on);
   const place = touchedPlace(x, y, Dimensions.get("window"));
   noteStep(`tap ${named ?? place}`);
@@ -158,5 +166,5 @@ export function smoothEnds(x: number, y: number): void {
     way,
     `swipe ${way} on ${screen} ${touchedPlace(from.x, from.y, window)}`,
   );
-  swipeLetGo(way, took);
+  if (from.onPage) swipeLetGo(way, took);
 }
