@@ -21,6 +21,9 @@ export const READING_WIDTH = 720;
 /** The height of a chat's own header, with more than one side by side. */
 export const CHAT_HEAD = 40;
 
+/** The most a page's title takes in its bar: what a phone's buttons leave of it, and all that a wider page has over that. */
+export const titleRoom = (page: number): number => Math.max(240, page - 162);
+
 /** What the person has open, whether or not it fits. */
 export interface LayoutAsk {
   readonly width: number;

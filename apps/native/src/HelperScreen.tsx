@@ -42,6 +42,7 @@ import { useKeyboardRoom } from "./keyboard";
 import { useLatest } from "./latest";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { modelCache } from "./modelCache";
+import { useTitleRoom } from "./panePlace";
 import { RowView } from "./Rows";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
@@ -256,6 +257,7 @@ export function HelperScreen({
 function useChatHeader(chatName: string, onChat: () => void): void {
   const navigation = useNavigation();
   const toChat = useLatest(onChat);
+  const maxWidth = useTitleRoom();
   useLayoutEffect(() => {
     navigation.setOptions({
       headerTitle: () => (
@@ -264,7 +266,7 @@ function useChatHeader(chatName: string, onChat: () => void): void {
           accessibilityLabel={`Back to ${chatName}`}
           onPress={toChat}
           hitSlop={8}
-          style={({ pressed }) => [styles.chat, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.chat, { maxWidth }, pressed && styles.pressed]}
         >
           <Icon name="bubble.left" size={13} color={colors.accent} />
           <Text style={styles.chatName} numberOfLines={1} maxFontSizeMultiplier={1.3}>
@@ -273,7 +275,7 @@ function useChatHeader(chatName: string, onChat: () => void): void {
         </Pressable>
       ),
     });
-  }, [navigation, chatName, toChat]);
+  }, [navigation, chatName, toChat, maxWidth]);
 }
 
 /** Its state and numbers on a line or two: "Working · 12 min · 31 tools · 48k tokens · $0.21 · Sonnet 5 · high". */
@@ -388,7 +390,7 @@ function Going() {
 const styles = StyleSheet.create({
   view: { flex: 1 },
   body: { flex: 1, paddingHorizontal: 16, paddingTop: 6, gap: 4 },
-  chat: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 230, minHeight: 44 },
+  chat: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44 },
   chatName: { flexShrink: 1, color: colors.accent, fontSize: 16, fontWeight: "600" },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 36 },
   name: { flex: 1, color: colors.text, fontSize: 17, fontWeight: "600" },

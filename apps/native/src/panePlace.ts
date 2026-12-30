@@ -5,7 +5,7 @@
  */
 import { createContext, useContext } from "react";
 import { useWindowDimensions } from "react-native";
-import { gutterOf } from "./layout";
+import { gutterOf, titleRoom } from "./layout";
 
 export interface PanePlace {
   /** From the window's left edge. */
@@ -16,6 +16,12 @@ export interface PanePlace {
 export const PanePlaceContext = createContext<PanePlace | null>(null);
 
 export const usePanePlace = (): PanePlace | null => useContext(PanePlaceContext);
+
+/** The most the title of the page around takes. In a wide window the page is what is beside the chat list. */
+export function useTitleRoom(): number {
+  const { width } = useWindowDimensions();
+  return titleRoom(usePanePlace()?.width ?? width);
+}
 
 /** The width a chat's rows have here: the window's on the phone, at most the reading width in a wide part. */
 export function useRowsWidth(): number {

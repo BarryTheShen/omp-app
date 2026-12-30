@@ -98,9 +98,11 @@ export function ThreadHeadSheet({
 /** The top bar's title: the thread's, a tap away from its details. */
 export function ThreadTitleButton({
   title,
+  maxWidth,
   onPress,
 }: {
   readonly title: string;
+  readonly maxWidth: number;
   readonly onPress: () => void;
 }): ReactNode {
   return (
@@ -109,7 +111,7 @@ export function ThreadTitleButton({
       accessibilityLabel={`${title}: details`}
       onPress={onPress}
       hitSlop={6}
-      style={styles.titleButton}
+      style={[styles.titleButton, { maxWidth }]}
     >
       <Text style={styles.titleText} numberOfLines={1}>
         {title}
@@ -157,6 +159,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: colors.surface,
   },
-  titleButton: { flexDirection: "row", alignItems: "center", gap: 5, maxWidth: 240 },
+  titleButton: { flexDirection: "row", alignItems: "center", gap: 5 },
   titleText: { color: colors.text, fontSize: 17, fontWeight: "600", flexShrink: 1 },
 });
