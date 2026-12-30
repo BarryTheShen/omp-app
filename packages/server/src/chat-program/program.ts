@@ -19,7 +19,7 @@ import { forModel } from "./for-model";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { sumUpForAnother } from "./go-on";
 import { type HelperKind, readKinds } from "./helper-kinds";
-import { type Instructions, readInstructions } from "./instructions";
+import { type Instructions, readInstructions, THE_CHAT, toldTo } from "./instructions";
 import { type LeftNotice, leavingNotices } from "./left-notices";
 import { openLink } from "./link";
 import { McpServers } from "./mcp";
@@ -74,8 +74,11 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "sett
   readonly notes: string;
   /** What the person wrote for their chats, as it was when this program started. */
   readonly instructions: Instructions;
-  /** The same for a helper of the chat's that works in this folder, by its real path: read now where that is another one. */
-  readonly instructionsFor: (folder: string) => Instructions;
+  /**
+   * The same for a helper of the chat's, by the name of its kind, that works in this folder, by its real path: read now
+   * where that is another one than the chat's.
+   */
+  readonly instructionsFor: (helper: string, folder: string) => Instructions;
   /** The kinds of helpers they wrote, for a harness whose chats have helpers. */
   readonly kinds: readonly HelperKind[];
   /**
@@ -131,7 +134,8 @@ export async function runProgram(
       });
     const folders = personsFolders(process.env);
     const settings = readSettings(folders);
-    const instructions = readInstructions(folders);
+    const written = readInstructions(folders);
+    const instructions = toldTo(THE_CHAT, written);
     const memory = openMemory(folders, process.env, {
       file: () => turns.file,
       hidden: secrets.hidden,
@@ -199,8 +203,11 @@ export async function runProgram(
       ],
       notes: notes.join("\n\n"),
       instructions,
-      instructionsFor: (folder) =>
-        folder === folders.folder ? instructions : readInstructions({ ...folders, folder }),
+      instructionsFor: (helper, folder) =>
+        toldTo(
+          helper,
+          folder === folders.folder ? written : readInstructions({ ...folders, folder }),
+        ),
       kinds: readKinds(folders),
       secrets,
       mcpServers,
