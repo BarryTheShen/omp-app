@@ -338,6 +338,10 @@ describe("a chat opened again", () => {
       const all = ["hello", "Hi.", "Edited away", "Stopped before it began"];
       // Asked for as the chat was opened: omp may write what was sent a moment later.
       const early = store.windowAsked();
+      // Nor does the chat's state before all that the server tells again is through.
+      store.setState(state(false), store.activityMark);
+      expect(store.getSnapshot().working).toBe(true);
+      store.setPhase("live");
       store.setState(state(false), store.activityMark);
       expect(store.getSnapshot().working).toBe(false);
       expect(early()).toBe(true);
@@ -354,9 +358,174 @@ describe("a chat opened again", () => {
       expect(shown(branch)).toEqual(["hello"]);
 
       const compacted = left();
+      compacted.setPhase("live");
       compacted.setState(state(false), compacted.activityMark);
       reads(compacted, [entry("u9", user("Days later", T + 9_000_000))]);
       expect(shown(compacted)).toEqual(["Days later"]);
+    });
+  });
+
+  describe("with the results of all messages told again at the open", () => {
+    const result = (status: string, error?: string) =>
+      event({
+        type: "prompt_result",
+        requestId: "r1",
+        agentInvoked: true,
+        status,
+        ...(error === undefined ? {} : { error: { message: error, retryable: false } }),
+        sessionSettled: true,
+      });
+    /** A stopped reply, told from its start. */
+    const stoppedReply = [
+      event({ type: "agent_start" }),
+      ended(user("hello", T)),
+      event({ type: "agent_end", messages: [] }),
+      result("aborted"),
+    ];
+    /** The chat's box, which takes back what did not go. */
+    const boxOf = (store: ChatStore): string[] => {
+      const back: string[] = [];
+      store.onSendDropped((sent) => back.push(sent.text));
+      return back;
+    };
+    /** The state read once the chat is live, and then the file. */
+    const rests = (store: ChatStore, entries: readonly SessionEntry[]): void => {
+      store.setPhase("live");
+      store.setState(state(false), store.activityMark);
+      reads(store, entries);
+    };
+    const toldAgain = (store: ChatStore, events: readonly ChatSessionEvent[]): void => {
+      for (const each of events) store.apply(each, true);
+      // They are drawn together, at the next frame.
+      vi.advanceTimersByTime(100);
+    };
+    const all = ["hello", "Hi.", "And now?"];
+
+    const left = (): ChatStore => {
+      const before = open();
+      before.sendStarted("And now?", [], { taken: true });
+      return again(before);
+    };
+    const sentAgain = (): ChatStore => {
+      const store = open();
+      store.sendStarted("And now?", [], { at: T + 50_000 });
+      return store;
+    };
+
+    for (const [how, make] of [
+      ["left there", left],
+      ["sent again", sentAgain],
+    ] as const) {
+      test(`an earlier one's leaves the message ${how} where it is, and its copy takes its place`, () => {
+        const store = make();
+        const back = boxOf(store);
+        toldAgain(store, stoppedReply);
+        store.sentTaken();
+        expect(shown(store)).toEqual(all);
+        expect(store.getSnapshot().working).toBe(true);
+        // A read asked for before the chat's state is known says nothing of a turn that is to come.
+        reads(store, FILE);
+        expect(shown(store)).toEqual(all);
+        rests(store, [
+          ...FILE,
+          entry("u1", user("And now?", T + 60_000)),
+          entry("a1", reply("Now.", T + 61_000)),
+        ]);
+        expect(shown(store)).toEqual([...all, "Now."]);
+        expect(back).toEqual([]);
+        expect(store.getSnapshot().notices).toEqual([]);
+      });
+
+      test(`its own gives the message ${how} back to the box once, with why`, () => {
+        const store = make();
+        const back = boxOf(store);
+        const over = vi.fn();
+        store.onSentOver = over;
+        toldAgain(store, [...stoppedReply, result("error", "The provider refused it.")]);
+        store.sentTaken();
+        expect(back).toEqual([]);
+        rests(store, FILE);
+        reads(store, FILE);
+        expect(shown(store)).toEqual(["hello", "Hi."]);
+        expect(back).toEqual(["And now?"]);
+        expect(store.getSnapshot().notices.map(({ text: said }) => said)).toEqual([
+          "Not sent: The provider refused it.",
+        ]);
+        expect(over).toHaveBeenCalledTimes(1);
+        expect(store.left).toBeNull();
+      });
+    }
+
+    test("one that went through without a turn, as a command does, is not given back", () => {
+      for (const [store, stands] of [
+        [left(), ["hello", "Hi."]],
+        [sentAgain(), all],
+      ] as const) {
+        const back = boxOf(store);
+        toldAgain(store, [...stoppedReply, result("completed")]);
+        store.sentTaken();
+        rests(store, FILE);
+        expect(shown(store)).toEqual(stands);
+        expect(back).toEqual([]);
+      }
+    });
+
+    test("one left there as the chat had come to rest waits for the state of now, too", () => {
+      const before = open();
+      before.setPhase("live");
+      before.sendStarted("And now?", [], { taken: true });
+      before.setState(state(false), before.activityMark);
+      const store = again(before);
+      const back = boxOf(store);
+      reads(store, FILE);
+      toldAgain(store, [result("aborted")]);
+      rests(store, FILE);
+      expect(back).toEqual(["And now?"]);
+    });
+
+    test("a message still on its way is not given back, whatever was told", () => {
+      const store = sentAgain();
+      const back = boxOf(store);
+      toldAgain(store, stoppedReply);
+      rests(store, FILE);
+      expect(shown(store)).toEqual(all);
+      expect(back).toEqual([]);
+    });
+
+    test("one that may be further up than the window reaches, or that omp holds, is not given back", () => {
+      const further = sentAgain();
+      const waits = sentAgain();
+      const back = [further, waits].map(boxOf);
+      for (const store of [further, waits]) {
+        toldAgain(store, stoppedReply);
+        store.sentTaken();
+        store.setPhase("live");
+      }
+      further.setState(state(false), further.activityMark);
+      if (further.windowAsked()())
+        further.setWindow([entry("a9", reply("The end.", T + 90_000))], true, true);
+      waits.setState(state(false, ["And now?"]), waits.activityMark);
+      reads(waits, FILE);
+      expect(back).toEqual([[], []]);
+    });
+
+    test("a process that ended before it leaves the message where it is", () => {
+      const store = left();
+      toldAgain(store, [{ kind: "process", status: "exited" } as unknown as ChatSessionEvent]);
+      expect(shown(store)).toEqual(all);
+      expect(store.getSnapshot().working).toBe(true);
+    });
+
+    test("one that comes live is heard of, so that what is kept of the chat does not have the message", () => {
+      const store = left();
+      const back = boxOf(store);
+      let kept: ChatLeft | null | undefined;
+      store.onSentOver = () => {
+        kept = store.left;
+      };
+      store.apply(result("aborted"));
+      expect(back).toEqual(["And now?"]);
+      expect(kept).toBeNull();
     });
   });
 

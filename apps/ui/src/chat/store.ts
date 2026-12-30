@@ -14,6 +14,7 @@ import {
   type GoalAnswer,
   type HostDialogRequest,
   type PlanModeStatus,
+  type PromptResultEvent,
   type QueuedImages,
   type RoleModel,
   type SubagentSnapshot,
@@ -618,6 +619,8 @@ export class ChatStore {
   #pendingAfter: string | null = null;
   /** The keys of all that was shown when it was sent: the same words said before, by an event only yet, are no copy of it. */
   #pendingBeside: ReadonlySet<string> = new Set();
+  /** The last result told again at the open while it stands there: its own, or one of an earlier message. */
+  #toldAgain: PromptResultEvent | null = null;
   /** The ids of the rows an earlier run of the app left (`takeUp`), and its reply, until omp's own is as far. */
   #leftIds: ReadonlySet<string> = new Set();
   #leftStream: AssistantMessage | null = null;
@@ -744,6 +747,9 @@ export class ChatStore {
   /** Hears that the file held the message shown since Send: whether its reply still runs has to be asked. */
   onSentFound: (() => void) | null = null;
 
+  /** Hears that the message shown since Send went without a copy: what is kept of the chat has it still. */
+  onSentOver: (() => void) | null = null;
+
   /** Hears a message whose reply never began while no box is there to take its words back: its chat was left meanwhile. */
   onNoBox: ((sent: SentMessage) => void) | null = null;
 
@@ -791,6 +797,8 @@ export class ChatStore {
   setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
     noteStep("newest messages landed", { n: entries.length });
     if (keepLive) this.#goesOn(entries);
+    const unanswered = this.#unanswered(entries, hasOlder);
+    if (unanswered !== null) this.#sentOver(unanswered);
     if (!keepLive || this.#askedAtRest) this.#dropLeft();
     this.#askedAtRest = false;
     const before = this.#entries;
@@ -842,6 +850,7 @@ export class ChatStore {
     this.#dropFurtherUp();
     this.#publish();
     if (inFile) this.onSentFound?.();
+    if (unanswered !== null) this.onSentOver?.();
   }
 
   /** What the chat shows beyond its file, for its next open on this device (`takeUp`); null when that is nothing. */
@@ -921,7 +930,8 @@ export class ChatStore {
       taken: true,
       before,
     }));
-    if (left.working) this.#startWorking();
+    // Of a message without a copy only the chat's state says whether its turn is to come.
+    if (left.working || left.pending !== null) this.#startWorking();
     this.#planMode = left.planMode;
     if (left.agents.known.length > 0) this.setAgents(left.agents.known, left.agents.unread);
     this.setWindow(entries, hasOlder, true);
@@ -1148,8 +1158,10 @@ export class ChatStore {
         // No reply is being written: a half one shown is what a lost link left of one that ended.
         this.#streamDone = true;
         this.#dropWritten();
-        // A message still on its way begins a reply yet: the chat goes on saying so.
-        if (this.#pendingTaken) this.#stopWorking();
+        // A message still on its way begins a reply yet: the chat goes on saying so. So does one without a copy until
+        // what the server tells again at the open is through: its copy or its result may be among it.
+        const mayCome = this.#pending !== null && this.#phase === "connecting";
+        if (this.#pendingTaken && !mayCome) this.#stopWorking();
       }
       this.#dropFurtherUp();
     }
@@ -1283,8 +1295,48 @@ export class ChatStore {
     if (pending === null) return;
     this.#pending = null;
     this.#pendingTaken = true;
+    this.#toldAgain = null;
     clearTimeout(this.#sayTimer);
     this.#entries = this.#entries.filter((entry) => entry !== pending.entry);
+  }
+
+  /**
+   * The result of the message shown since Send, once a read of the file asked for at rest (`window`) has no copy of it: the
+   * last one told again at the open was its own, and it never got its turn. Null where it says that it had one, where the
+   * window does not reach back to when it was sent, and while omp holds it for later.
+   */
+  #unanswered(window: readonly SessionEntry[], hasOlder: boolean): PromptResultEvent | null {
+    const told = this.#toldAgain;
+    if (!this.#askedAtRest || this.#pending === null) return null;
+    if (told === null || told.status === "completed") return null;
+    if (this.#pausedAt !== null || this.#queued.includes(this.#pending.sent.text)) return null;
+    if (hasOlder && !window.some((entry) => entry.id === this.#pendingAfter)) return null;
+    return this.#pendingCopy(window) === null ? told : null;
+  }
+
+  /**
+   * `result` came while the message shown at Send is still only ours: its turn never started. A command took it
+   * (`agentInvoked` false), its setup failed, or Stop came before omp started the turn (`aborted` with no run: omp drops
+   * the message and hands it back, as its own editor gets it again), and then it goes back to the box. A setup that failed
+   * (`error`: no model yet, a provider refusing) says why, and the message goes back to the box too, so it is neither lost
+   * nor shown as sent.
+   */
+  #sentOver({ status, error }: PromptResultEvent): void {
+    const pending = this.#pending;
+    if (pending === null) return;
+    this.#dropPending();
+    this.#moved("turn");
+    this.#stopWorking();
+    if ((status === "aborted" || status === "error") && !this.handBack(pending.sent))
+      this.onNoBox?.(pending.sent);
+    if (status === "error" && error !== undefined)
+      this.#notify(`Not sent: ${error.message}`, "error");
+  }
+
+  /** The chat rests, and a message the server has stands there without a copy: the file says whether it has one. (Of one
+   * still on its way the chat says that it works.) */
+  get restsUnanswered(): boolean {
+    return this.#pending !== null && !this.#working;
   }
 
   /** Stop was pressed (or did not get through): the chat says so until its reply ends. */
@@ -1634,8 +1686,11 @@ export class ChatStore {
         ) {
           this.#moved("turn");
           this.#moved("compaction");
-          this.#stopWorking();
-          this.#dropPending();
+          // Told again, it is of a process from before, which says nothing of a message sent since.
+          if (!replayed || this.#pending === null) {
+            this.#stopWorking();
+            this.#dropPending();
+          }
           this.#compacting = false;
           // A process that has ended waits on nothing, and its extensions show nothing.
           this.#requests = [];
@@ -1772,7 +1827,7 @@ export class ChatStore {
         return false;
       }
       case "agent_start":
-        this.#pendingTaken = true;
+        if (!replayed) this.#pendingTaken = true;
         this.#moved("turn");
         this.#working = true;
         this.#continuing = false;
@@ -1783,27 +1838,22 @@ export class ChatStore {
         return false;
       case "agent_end":
         this.#moved("turn");
-        this.#stopWorking();
+        // Told again, it is the end of a turn from before a message that still waits for its copy.
+        if (!replayed || this.#pending === null) this.#stopWorking();
         this.#continuing = event.isTerminal === false && event.awaitingAsyncWork !== true;
         // The next turn begins in a moment: at rest until then, the chat's last line and the Stop button went and came back.
         if (this.#continuing) this.#startWorking();
         if (!replayed) this.#dropPending();
         return false;
       case "prompt_result": {
-        // A result while the message shown at Send is still only ours: its turn never started. A command took it
-        // (`agentInvoked` false), its setup failed, or Stop came before omp started the turn (`aborted` with no run: omp
-        // drops the message and hands it back, as its own editor gets it again), and then it goes back to the box. A setup
-        // that failed (`error`: no model yet, a provider refusing) says why, and the message goes back to the box too, so
-        // it is neither lost nor shown as sent.
-        const pending = this.#pending;
-        if (pending === null) return false;
-        this.#dropPending();
-        this.#moved("turn");
-        this.#stopWorking();
-        if (event.status === "aborted" || event.status === "error")
-          if (!this.handBack(pending.sent)) this.onNoBox?.(pending.sent);
-        if (event.status === "error" && event.error !== undefined)
-          this.#notify(`Not sent: ${event.error.message}`, "error");
+        if (this.#pending === null) return false;
+        // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
+        if (replayed) {
+          this.#toldAgain = event;
+          return false;
+        }
+        this.#sentOver(event);
+        this.onSentOver?.();
         return false;
       }
       case "thinking_level_changed":
