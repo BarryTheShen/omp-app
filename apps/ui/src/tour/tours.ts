@@ -5505,7 +5505,7 @@ const WAKE_UPS_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2026-12-31-wake-ups",
-    when: "2026-12-30T20:15:00Z",
+    when: "2026-12-30T22:15:00Z",
     summary:
       "A chat can get to work by itself at set times, every day or on some: tell it when, or choose Wake-ups… in its menu. It starts also while no app is open, and a time that passed while the server was off comes once afterwards. Settings → App → Wake-ups lists those of all your chats.",
     tours: [WAKE_UPS_TOUR],
