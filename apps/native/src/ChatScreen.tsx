@@ -1825,6 +1825,7 @@ export const ChatScreen = memo(function ChatScreen({
                                               chat={chat}
                                               title={title}
                                               working={snapshot.working}
+                                              stoppable={snapshot.activity !== null}
                                               queue={snapshot.queue}
                                               going={snapshot.going}
                                               stopping={snapshot.stopping}

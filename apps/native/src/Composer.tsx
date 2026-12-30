@@ -74,6 +74,7 @@ export const Composer = memo(function Composer({
   chat,
   title,
   working,
+  stoppable,
   queue,
   going,
   stopping,
@@ -99,6 +100,8 @@ export const Composer = memo(function Composer({
   /** The chat's name, for other boxes while this one records. */
   title: string;
   working: boolean;
+  /** Something is under way that Stop ends: a reply, or the chat's summary. */
+  stoppable: boolean;
   queue: ChatQueue;
   going: readonly GoingMessage[];
   /** Stop was pressed and the reply has not ended yet. */
@@ -359,7 +362,7 @@ export const Composer = memo(function Composer({
       onQuick={sendQuick}
       onSpoken={spoken}
       onSettings={() => setSheet(true)}
-      stop={working ? { stopping, run: () => void stop() } : null}
+      stop={stoppable ? { stopping, run: () => void stop() } : null}
       hold={{
         hint: working
           ? "Touch and hold to send it after this reply, or later"
