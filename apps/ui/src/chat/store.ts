@@ -323,6 +323,8 @@ function withWidget(
   ];
 }
 
+/** What the working line says while the chat is summed up. */
+export const COMPACTING = "Compacting the chat";
 /** How far the clocks of this device and of the server may be apart. */
 const CLOCKS_DIFFER_MS = 2 * 60_000;
 /** The server's answer to a message goes ahead of the chat's own stream, whose word of the queue follows it. */
@@ -2186,8 +2188,9 @@ export class ChatStore {
   /** The working row's line: the step omp is on, most specific first. */
   #activityLabel(): string {
     if (this.#stopping) return "Stopping";
+    // Ahead of a message said meanwhile, which omp takes up only after it.
+    if (this.#compacting) return COMPACTING;
     if (!this.#pendingTaken && Date.now() - this.#pendingAt >= SAID_AFTER_MS) return "Sending";
-    if (this.#compacting) return "Compacting the chat";
     if (this.#retry !== null)
       return `Retrying, attempt ${this.#retry.attempt} of ${this.#retry.maxAttempts}`;
     let tool: ActiveTool | undefined;
