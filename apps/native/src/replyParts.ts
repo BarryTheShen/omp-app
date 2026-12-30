@@ -87,11 +87,15 @@ function withCharts(text: string, streaming: boolean): ReplyPart[] {
 
 /** A reply's parts, in order; each run of Markdown with the addresses of the reply's links by reference. */
 export function replyParts(text: string, streaming: boolean): ReplyPart[] {
-  const parts = splitFigures(text, streaming).flatMap((segment): ReplyPart[] => {
+  const segments = splitFigures(text, streaming);
+  const parts = segments.flatMap((segment, nth): ReplyPart[] => {
     if (segment.kind === "figure") return [segment];
+    // A table that a figure follows is whole. Its chart waited for the reply's end, and as it came then, each figure
+    // after it was made anew in the place of the one before: all of them went blank for a moment.
+    const last = streaming && nth === segments.length - 1;
     const cut = cutPictures(segment.text);
     return cut.flatMap((part, at) =>
-      part.kind === "picture" ? [part] : withCharts(part.text, streaming && at === cut.length - 1),
+      part.kind === "picture" ? [part] : withCharts(part.text, last && at === cut.length - 1),
     );
   });
   const addresses = parts.length === 1 ? "" : addressesOf(text);

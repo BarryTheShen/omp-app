@@ -36,6 +36,8 @@ export function splitFigures(text: string, streaming: boolean): Segment[] {
 function holdBackFenceStart(text: string): string {
   const lineStart = text.lastIndexOf("\n") + 1;
   const line = text.slice(lineStart).trimStart();
+  // One or two of its signs may be a fence's first: shown, they would say for a moment that words follow what is above.
+  if (/^(?:`{1,2}|~{1,2})$/.test(line)) return text.slice(0, lineStart);
   if (!line.startsWith("```") && !line.startsWith("~~~")) return text;
   let run = 0;
   while (line[run] === line[0]) run++;

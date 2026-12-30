@@ -31,6 +31,35 @@ test("a table still at the end of a streaming reply has no chart yet; one in cod
   expect(replyParts("| a | b |\n|---|---|\n| x | y |\n| z | w |", false)).toHaveLength(1);
 });
 
+test("from its first word to its last and once saved, a figure, a chart and a picture keep their places", () => {
+  const figure = (words: string) => ["```ui", `<Text>${words}</Text>`, "```"].join("\n");
+  const text = [
+    "Intro",
+    figure("one"),
+    TABLE,
+    "",
+    figure("two"),
+    "![A picture](docs/a.png)",
+    TABLE,
+    "",
+    "Words between",
+    "",
+    TABLE,
+    figure("three"),
+    "The end.",
+  ].join("\n");
+  const drawn = (written: string, streaming: boolean) =>
+    replyParts(written, streaming).flatMap(({ kind }, at) => (kind === "text" ? [] : [[at, kind]]));
+  let before: ReturnType<typeof drawn> = [];
+  for (let letters = 1; letters <= text.length; letters += 1) {
+    const now = drawn(text.slice(0, letters), true);
+    expect(now.slice(0, before.length)).toEqual(before);
+    before = now;
+  }
+  expect(drawn(text, false)).toEqual(before);
+  expect(before).toHaveLength(7);
+});
+
 test("a cell's escaped pipe is text, not a column", () => {
   const parts = replyParts("| Name | n |\n|---|---|\n| a\\|b | 5 |\n| c | 7 |", false);
   const chart = parts.find((part) => part.kind === "chart");
