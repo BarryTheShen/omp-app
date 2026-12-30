@@ -9,6 +9,7 @@ import {
   gutterOf,
   type LayoutAsk,
   madeRoom,
+  titleRoom,
 } from "../src/layout";
 
 const ask = (width: number, extra: Partial<LayoutAsk> = {}): LayoutAsk => ({
@@ -149,4 +150,9 @@ test("Settings has room for its two columns in every window with columns; what i
   expect(beside(1032, { list: true, panel: true })).toMatchObject({ list: 280, panel: 0 });
   expect(beside(744, { list: true })).toMatchObject({ list: 0, room: 744 });
   expect(beside(600, { list: true })).toMatchObject({ wide: false, room: 600 });
+});
+
+test("a page's title has a phone's room at the least, and what a wider page has over that", () => {
+  // It was cut at a phone's 240 points in the middle of a page of 900.
+  expect([375, 402, 540, 900].map(titleRoom)).toEqual([240, 240, 378, 738]);
 });
