@@ -1003,16 +1003,9 @@ realTest.describe("Workbench", () => {
       const reply = thread.getByRole("textbox", { name: "Write in the thread" });
       await reply.fill("What is in it?");
 
+      // The thread that was open is open again.
       await page.reload();
-      await expect(async () => {
-        const row = panel.getByRole("button", { name: /^Read my notes/ });
-        if (await row.isVisible()) await row.click({ timeout: 1_000 });
-        else if (!(await thread.isVisible()))
-          await rail(page)
-            .getByRole("button", { name: /^Workbench/ })
-            .click({ timeout: 1_000 });
-        await expect(thread).toBeVisible({ timeout: 2_000 });
-      }).toPass({ timeout: 60_000 });
+      await expect(thread).toBeVisible({ timeout: 60_000 });
       await expect(reply).toHaveValue("What is in it?");
       await expect(held).toContainText("notes 1.txt");
 

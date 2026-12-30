@@ -128,6 +128,7 @@ import {
 import { standsAt } from "./quotes";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { chatName, hereOf, isOf, sharedWith, withWords } from "./shares";
+import { ShownViews, type WorkbenchView } from "./shownViews";
 import { ThreadChats } from "./ThreadChats";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
@@ -219,18 +220,7 @@ function StateBadge({ state }: { readonly state: WorkThreadState }): ReactNode {
   );
 }
 
-type View =
-  | { readonly kind: "list" }
-  | {
-      readonly kind: "thread";
-      readonly id: WorkThreadId;
-      /** The entry a quote's press opened it at; each press opens it there anew. */
-      readonly at?: { readonly entry: string; readonly pressed: number };
-    }
-  | { readonly kind: "new" };
-
-/** Each chat's Workbench view, kept while the page is open. */
-const SHOWN = new Map<ThreadId, View>();
+const SHOWN = new ShownViews(() => sessionStorage);
 /** Its list as it was left: the tab, what was searched for, how far it was scrolled. */
 interface ListPlace {
   readonly filter: Filter;
@@ -243,17 +233,15 @@ const listPlaceOf = (chat: ThreadId | null): ListPlace =>
 /** Where each thread was left, unless at its end. */
 const PLACES = new Map<WorkThreadId, ReadingPlace>();
 const NO_ENTRIES: readonly WorkThreadEntry[] = [];
-const viewOf = (chat: ThreadId | null): View =>
-  (chat === null ? undefined : SHOWN.get(chat)) ?? { kind: "list" };
 /** The open panels, told when a thread is shown from outside (`showThreadIn`). */
-const SHOWN_LISTENERS = new Set<(chat: ThreadId, view: View) => void>();
+const SHOWN_LISTENERS = new Set<(chat: ThreadId, view: WorkbenchView) => void>();
 
 /**
  * Shows `thread` in `chat`'s Workbench, from outside it (a tap on the iPhone widget): kept for when that chat's
  * Workbench next shows, and at once in a panel that shows it now.
  */
 export function showThreadIn(chat: ThreadId, thread: WorkThreadId): void {
-  const view: View = { kind: "thread", id: thread };
+  const view: WorkbenchView = { kind: "thread", id: thread };
   SHOWN.set(chat, view);
   for (const listener of SHOWN_LISTENERS) listener(chat, view);
 }
@@ -300,12 +288,12 @@ export function WorkbenchPanel({
   const types = useQuestionTypes(client);
   /** The chat you are in, once omp gave it its id: the Workbench is its. */
   const here = chat?.threadId ?? null;
-  const [view, setShownView] = useState<View>(() => viewOf(here));
+  const [view, setShownView] = useState<WorkbenchView>(() => SHOWN.of(here));
   /** The thread you just opened, whose reply box takes the keys once (not one you come back to later). */
   const [justOpened, setJustOpened] = useState<WorkThreadId | null>(null);
   // Where you were in each chat's Workbench (a thread, the list, the form) comes back when you return to that chat or
-  // open the panel again, for as long as the page is open.
-  const setView = (next: View): void => {
+  // open the panel again, for as long as the page is open; a thread also once it is loaded again.
+  const setView = (next: WorkbenchView): void => {
     if (here !== null) SHOWN.set(here, next);
     setShownView(next);
     setJustOpened(null);
@@ -362,12 +350,12 @@ export function WorkbenchPanel({
   const [shownFor, setShownFor] = useState(here);
   if (shownFor !== here) {
     setShownFor(here);
-    setShownView(viewOf(here));
+    setShownView(SHOWN.of(here));
     setListPlace(listPlaceOf(here));
     setRowProblem(null);
   }
   /** What the panel shows now, for a send that comes back. */
-  const now = useRef<{ readonly here: ThreadId | null; readonly view: View } | null>(null);
+  const now = useRef<{ readonly here: ThreadId | null; readonly view: WorkbenchView } | null>(null);
   useEffect(() => {
     now.current = { here, view };
     return () => {
@@ -380,7 +368,7 @@ export function WorkbenchPanel({
    * what had been sent, and its thread opened in the Workbench of the chat shown by then.
    */
   const openFromForm = (chat: ThreadId, form: NewThreadForm): void => {
-    const list: View = { kind: "list" };
+    const list: WorkbenchView = { kind: "list" };
     setView(list);
     setRowProblem(null);
     const trace = traceWorkbench(client, "workbench-open");
@@ -406,7 +394,7 @@ export function WorkbenchPanel({
       );
   };
   useEffect(() => {
-    const shown = (chat: ThreadId, next: View): void => {
+    const shown = (chat: ThreadId, next: WorkbenchView): void => {
       if (chat === here) setShownView(next);
     };
     SHOWN_LISTENERS.add(shown);
