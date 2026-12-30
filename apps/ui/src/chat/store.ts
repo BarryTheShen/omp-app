@@ -1711,7 +1711,8 @@ export class ChatStore {
 
   #setCompacting(compacting: boolean): void {
     if (compacting && !this.#compacting && !this.#working) this.#workingSince = Date.now();
-    if (!compacting && !this.#working) this.#stopping = false;
+    // The Stop was for the summary, though a message waits for its end.
+    if (!compacting && !this.#turnRuns) this.#stopping = false;
     this.#compacting = compacting;
     if (compacting) this.#failing = false;
   }
