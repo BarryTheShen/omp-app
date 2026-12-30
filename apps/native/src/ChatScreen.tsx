@@ -1445,6 +1445,7 @@ export const ChatScreen = memo(function ChatScreen({
         // Before each layout FlashList draws the room under its rows, after it the end.
         onWillCommitLayout={() => end.laidOut()}
         roomAtEnd={roomAtEnd}
+        footHeight={end.foot}
         onCommitLayoutEffect={() => rowsLaidOut(false)}
         onLoad={() => rowsLaidOut(true)}
         ListHeaderComponent={
