@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useLate } from "../../ui/src/late";
+import { useBoxSized } from "./boxSized";
 import { PILL_TYPE_MOST, useHasPills } from "./ChatPills";
 import type { NativeChat } from "./chat";
 import { Glass, Icon } from "./chrome";
@@ -49,6 +50,7 @@ export function RowsAbove({
   const [row, setRow] = useState(width - 2 * BOX_SIDE);
   const pilled = useHasPills(chat);
   const [asked, setAsked] = useState(false);
+  useBoxSized();
   useEffect(() => {
     if (!tight) setAsked(false);
   }, [tight]);
@@ -93,6 +95,7 @@ function QueueRows({ queue, going, onEdit }: Queued) {
   const items = queuedMessages(queue, going);
   // All of them, in a box that scrolls once it is full.
   const [all, setAll] = useState(false);
+  useBoxSized();
   if (items.length === 0) return null;
   return (
     <View style={styles.rows}>

@@ -12,6 +12,7 @@ import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import type { PlanProposal } from "../../ui/src/chat/store";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { planName } from "../../ui/src/plan/planName";
+import { useBoxSized } from "./boxSized";
 import type { NativeChat } from "./chat";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
@@ -25,6 +26,7 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
   const [approving, setApproving] = useState(false);
   const [whole, setWhole] = useState(false);
   const [tries, setTries] = useState(0);
+  useBoxSized();
   useWaitProbe(chat.client, "plan: its text", plan === null && problem === null, "chat");
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new try reads the plan again
   useEffect(() => {
