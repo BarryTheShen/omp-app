@@ -1514,6 +1514,16 @@ describe("ChatStore", () => {
       expect(says()).toEqual([0, 0, false, "go on"]);
     });
 
+    test("leaves every other page at rest too, which knows of nothing but that omp worked", () => {
+      const { store, says } = opened();
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+        store.activityMark,
+      );
+      store.apply(stopped);
+      expect(says()).toEqual([0, 0, false]);
+    });
+
     test("goes back to the box also when that is told ahead of the answer that the line had lost", () => {
       const { store, says } = opened();
       store.sendStarted("go on", []);
