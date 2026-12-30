@@ -1388,7 +1388,7 @@ export const ChatScreen = memo(function ChatScreen({
         jumping.current ? "jump" : hand.moves ? "reader" : "app",
       );
       // (Not with an event from before the last rows were laid out: another one comes.)
-      if (!hand.moves) leaps.rests();
+      if (!hand.moves || hand.toTop) leaps.rests();
       else if (Math.abs(stands - contentOffset.y) <= 1) underFinger(contentOffset.y);
     }
     metrics.current = {
