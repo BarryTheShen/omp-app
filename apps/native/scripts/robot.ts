@@ -301,8 +301,12 @@ export async function robotUses(
       const search = named(things, /^Search chats$/);
       // On an iPad they stand beside the chat: it is a keyboard then that hides the chat's box, or a page with a way back.
       const beside = search !== undefined && search.x + search.width < width / 2;
+      // A thread opened from the Dashboard goes back there, by a key in the page's head; the list's own is at its foot.
       const back = inReach(things).find(
-        ({ id, name }) => id === "BackButton" || /^(Back|Chat)$/.test(name),
+        ({ id, name, y }) =>
+          id === "BackButton" ||
+          /^(Back|Chat)$/.test(name) ||
+          (name === "Dashboard" && y < (app?.y ?? 0) + 110),
       );
       if (out !== undefined && tries % 3 !== 2) await tap(out);
       else if (beside && app !== undefined && overKeyboard(things, app) < app.y + height)

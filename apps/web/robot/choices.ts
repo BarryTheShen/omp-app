@@ -26,10 +26,11 @@ export function pick<T>(
 
 /**
  * What ends the run rather than the app's part in it: the pairing, the way to the system's own pages (a picture of the
- * camera, another app's sheet), the server stopped for good.
+ * camera, another app's sheet), the server stopped for good. And another's model: the test's made-up key went out to it,
+ * and every reply from then on was a refusal.
  */
 export const LEFT_ALONE =
-  /forget|sign out|unpair|^remove .*(phone|ipad|device|browser)|camera|photo|scan|record|dictat|voice|safari|share|update (now|to|the)|restart|shut/i;
+  /forget|sign out|unpair|^remove .*(phone|ipad|device|browser)|camera|photo|scan|record|dictat|voice|safari|share|update (now|to|the)|restart|shut|^(claude|gpt|gemini|grok)\b/i;
 
 /** A name without what counts up or tells the time in it: "3 min, 2 tool calls" and "4 min, 3 tool calls" are one. */
 export const plain = (name: string): string =>
