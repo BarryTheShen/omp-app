@@ -324,6 +324,9 @@ function ModelMenu({
                       <Text
                         style={[styles.segmentText, on && styles.segmentTextOn]}
                         numberOfLines={1}
+                        // Large type cut "minimal" and "medium" to their first letters.
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.6}
                       >
                         {level}
                       </Text>
@@ -439,6 +442,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  linkText: { color: colors.text, fontSize: 14 },
+  // In large type "Roles and models…" takes a second line: it ran over the button's edge.
+  linkText: { color: colors.text, fontSize: 14, flexShrink: 1 },
   problem: { color: colors.danger, fontSize: 13 },
 });
