@@ -39,6 +39,17 @@ test("a message is said to be here only once it is kept itself", async () => {
   expect(await open(file).once("a", never, () => undefined)).toEqual({ resultFollows: true });
 });
 
+test("a command's output is given to a repeat, and not kept for the next server", async () => {
+  const file = join(scratch, "output.json");
+  const sends = open(file);
+  const output = { output: "x".repeat(50_000) };
+  await sends.once("bash", async () => output, never, false);
+  await sends.once("prompt", async () => ({ resultFollows: true }), never);
+  expect(await sends.once("bash", never, () => undefined, false)).toBe(output);
+  await sends.written();
+  expect(Bun.file(file).size).toBeLessThan(200);
+});
+
 test("the last ones are kept, the oldest go; a file that cannot be read is set aside", async () => {
   const file = join(scratch, "many.json");
   const sends = open(file);
