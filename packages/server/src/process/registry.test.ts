@@ -191,6 +191,28 @@ describe("OmpProcessRegistry", () => {
     expect(created).toHaveLength(1);
   });
 
+  test("a turn or a pause heard of after a process ended is not its own: it is let go for the next open", async () => {
+    const created: StubProcess[] = [];
+    const registry = new OmpProcessRegistry({
+      timer: new ManualTimer(),
+      createProcess: (processOptions) => {
+        const process = new StubProcess(processOptions);
+        created.push(process);
+        return process;
+      },
+    });
+    const opened = options("thread-ended", "/workspace/ended");
+    registry.acquire(opened);
+    const process = createdAt(created, 0);
+    process.emit({ status: "exited", processId: process.processId });
+    registry.setBusy(opened.threadId, true);
+    registry.setPaused(opened.threadId, 1_234);
+    expect(registry.busyOf(opened.threadId)).toBe(false);
+    expect(registry.pausedOf(opened.threadId)).toBeNull();
+    await registry.stopIfUnwatched(opened.threadId, "opened", 1);
+    expect(registry.acquire(opened)).not.toBe(process);
+  });
+
   test("reports busy changes after the registry updates state and exposes the process folder", () => {
     const timer = new ManualTimer();
     const created: StubProcess[] = [];
