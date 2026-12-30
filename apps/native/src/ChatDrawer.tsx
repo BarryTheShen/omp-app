@@ -700,7 +700,13 @@ function DashboardKey({ client, onPress }: { client: AppClient; onPress: () => v
       style={({ pressed }) => [styles.item, styles.foot, styles.grow, pressed && styles.pressed]}
     >
       <CountedIcon name="gauge.with.dots.needle.50percent" color={colors.muted} count={waiting} />
-      <Text style={styles.footText} numberOfLines={1} maxFontSizeMultiplier={1.6}>
+      <Text
+        style={styles.footText}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        maxFontSizeMultiplier={1.6}
+      >
         Dashboard
       </Text>
     </Pressable>
