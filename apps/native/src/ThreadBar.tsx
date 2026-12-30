@@ -19,10 +19,13 @@ import { DueText, KindMark, LARGEST, ProgressLine } from "./threadMarks";
 export function ThreadBar({
   summary,
   due,
+  plan,
   onOpen,
 }: {
   readonly summary: WorkThreadSummary;
   readonly due: Due | null;
+  /** How its plan stands (`usePlanWords`), on a line of its own. */
+  readonly plan: string | null;
   readonly onOpen: () => void;
 }): ReactNode {
   const tags = summary.tags ?? [];
@@ -30,11 +33,16 @@ export function ThreadBar({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${summary.title}: details`}
+      accessibilityLabel={`${summary.title}: details${plan === null ? "" : `. ${plan}`}`}
       accessibilityHint="Shows the thread's title, kind, tags, steps and links"
       onPress={onOpen}
       style={({ pressed }) => [styles.bar, pressed && styles.pressed]}
     >
+      {plan === null ? null : (
+        <Text style={styles.small} numberOfLines={1} maxFontSizeMultiplier={LARGEST}>
+          {plan}
+        </Text>
+      )}
       <View style={styles.row}>
         <View style={[styles.badge, open ? styles.open : styles.closed]}>
           <Text
@@ -125,6 +133,7 @@ const styles = StyleSheet.create({
   bar: {
     paddingHorizontal: 16,
     paddingVertical: 8,
+    gap: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
     backgroundColor: colors.background,

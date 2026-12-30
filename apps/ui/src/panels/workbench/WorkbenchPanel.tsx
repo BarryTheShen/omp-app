@@ -116,6 +116,7 @@ import { leftWith, withdrawnFor } from "./leftWords";
 import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture, uploadsOf } from "./pictures";
+import { usePlanWords } from "./plans";
 import { begunWith, useQuestionClocks, waitForMe, wentAhead } from "./questionClocks";
 import {
   answerWords,
@@ -1151,6 +1152,7 @@ export function ThreadView({
   const etas = useThreadEtas(client);
   const types = useQuestionTypes(client);
   const now = useMinute();
+  const plan = usePlanWords(client, id, now);
   // Until it is read, its head shows as the list has it.
   const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
   const thread = read ?? (listed === undefined ? null : { summary: listed });
@@ -1425,6 +1427,9 @@ export function ThreadView({
             onRename={(title) => run(() => edits.rename(id, title))}
           />
         </h2>
+        {plan !== null && (
+          <p className={cn("px-1 text-xs text-t2", folded && "max-sm:hidden")}>{plan}</p>
+        )}
         {/* Folded on a phone it stays one line, kind, steps and tags packed beside the state, and Details unfolds the
           whole head where you are, without scrolling to the top. */}
         <div

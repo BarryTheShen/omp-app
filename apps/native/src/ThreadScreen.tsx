@@ -46,6 +46,7 @@ import {
 import { endedWithout, leftWith, withdrawnFor } from "../../ui/src/panels/workbench/leftWords";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
+import { usePlanWords } from "../../ui/src/panels/workbench/plans";
 import { begunWith, useQuestionClocks } from "../../ui/src/panels/workbench/questionClocks";
 import {
   setQuestionType,
@@ -161,6 +162,7 @@ export function ThreadScreen({
   const minute = useMinutes();
   const now = Date.now();
   const due = summary === null ? null : dueOf(summary, etas, now);
+  const plan = usePlanWords(client, id, now);
   // The top bar's title follows the thread's (a rename here, on another device or by the chat shows there too), and a
   // tap on it opens the thread's head, as the bar under it does.
   const navigation = useNavigation();
@@ -411,7 +413,7 @@ export function ThreadScreen({
           <ClockTap on={atTop} onTap={clockTapped} />
           <Animated.View style={[styles.screen, room.screenStyle]}>
             {summary === null ? null : (
-              <ThreadBar summary={summary} due={due} onOpen={() => setDetails(true)} />
+              <ThreadBar summary={summary} due={due} plan={plan} onOpen={() => setDetails(true)} />
             )}
             <FlashList<WorkThreadEntry>
               ref={listRef}
@@ -519,6 +521,7 @@ export function ThreadScreen({
                 client={client}
                 summary={summary}
                 due={due}
+                plan={plan}
                 entries={entries}
                 chatId={chatId}
                 onOpenThread={(thread) => {

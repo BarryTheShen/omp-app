@@ -53,6 +53,7 @@ export function ThreadHead({
   client,
   summary,
   due,
+  plan,
   entries,
   chatId,
   onOpenThread,
@@ -61,6 +62,8 @@ export function ThreadHead({
   client: AppClient;
   summary: WorkThreadSummary;
   due: Due | null;
+  /** How its plan stands (`usePlanWords`). */
+  plan: string | null;
   entries: readonly WorkThreadEntry[];
   /** The chat the Workbench was opened from; null from the dashboard (every chat's Workbench). */
   chatId: ThreadId | null;
@@ -163,6 +166,7 @@ export function ThreadHead({
           {summary.title}
         </Text>
       </Pressable>
+      {plan === null ? null : <Text style={styles.meta}>{plan}</Text>}
       <View style={styles.row}>
         <View style={[styles.badge, isOpen(summary) ? styles.open : styles.closed]}>
           <Text style={[styles.badgeText, isOpen(summary) ? styles.openText : styles.closedText]}>
