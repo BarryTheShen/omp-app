@@ -126,6 +126,27 @@ describe("a thread's time", () => {
   });
 });
 
+test("a time given, or a thread closed, while the chat of another late one is told stands", async () => {
+  const { store, etas, clock, id: first } = await setUp();
+  const others = [];
+  for (const title of ["Second", "Third"])
+    others.push((await store.open({ title, kind: "task", text: "x", owner: CHAT }, BY)).id);
+  const [second, third] = others as [typeof first, typeof first];
+  for (const id of [first, second, third]) await etas.set(id, clock.now + MINUTE);
+  clock.now += 30 * MINUTE;
+  const next = clock.now + 60 * MINUTE;
+  const told: string[] = [];
+  await etas.tellLate(async (_chat, text) => {
+    told.push(text);
+    if (told.length > 1) return;
+    await etas.set(second, next);
+    await store.post(third, { type: "state", state: "closed" }, BY);
+  });
+  expect(told).toHaveLength(1);
+  expect(etas.get(second)).toBe(next);
+  expect(etas.get(third)).toBeNull();
+});
+
 describe("the chat's tools", () => {
   test("thread_open and thread_update give a time; one that cannot be read posts nothing", async () => {
     const { store, etas, call, id } = await setUp();
