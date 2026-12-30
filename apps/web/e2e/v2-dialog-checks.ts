@@ -75,6 +75,14 @@ export function defineDialogChecks(engine: "chromium" | "webkit"): void {
           () => (window as unknown as { fillsOfClosing: string[] }).fillsOfClosing,
         );
         expect([...new Set(fills)]).toEqual(["forwards"]);
+        // The button it was opened with has the focus again, without its tooltip; the Tab key shows the next one's.
+        const tooltip = page.locator("[data-slot=tooltip-content]");
+        await page.mouse.move(600, 300);
+        await expect(page.getByRole("button", { name: "Keyboard shortcuts" })).toBeFocused();
+        await page.waitForTimeout(300);
+        await expect(tooltip).toHaveCount(0);
+        await page.keyboard.press("Tab");
+        await expect(tooltip).toHaveText(/What's new/);
 
         await page.keyboard.press("Control+k");
         const palette = page.getByRole("dialog", { name: "Palette" });
