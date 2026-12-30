@@ -4,7 +4,7 @@
  */
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { PERSISTENT } from "../../ui/src/standing/persistentChats";
+import { PERSISTENT, usePersistentChats } from "../../ui/src/standing/persistentChats";
 import type { NativeChat } from "./chat";
 import { Segments } from "./settings/app/kit";
 import { colors } from "./theme";
@@ -16,6 +16,9 @@ const KINDS = [
 
 export function NewChatKind({ chat }: { readonly chat: NativeChat }) {
   const [persistent, setPersistent] = useState(chat.beginsPersistent);
+  const { ids } = usePersistentChats(chat.client);
+  // Its menu made it one already: there is nothing left to choose.
+  if (chat.threadId !== null && ids.has(chat.threadId)) return null;
   return (
     <View style={styles.kind}>
       {/* Over the choice, in room of their own: nothing moves under the finger or above it as they come. */}
