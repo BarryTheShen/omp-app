@@ -357,6 +357,16 @@ describe("a chat opened again", () => {
       expect(store.getSnapshot().going.map(({ sendId }) => sendId)).toEqual(["s2"]);
     });
 
+    test("sent again by this run while it waits there already: it is not shown a second time", () => {
+      const store = again(waiting("for later"));
+      expect(store.showsSaid("for later", T + 60_000)).toBe(true);
+      const heard = { type: "queue_update", steering: [], followUp: ["for later"], liveSteered: 0 };
+      store.apply(event(heard));
+      store.setPhase("live");
+      expect(store.showsSaid("for later", T + 60_000)).toBe(true);
+      expect(store.showsSaid("something else", T + 60_000)).toBe(false);
+    });
+
     test("of the same words twice, one goes into the chat and one still waits", () => {
       const store = again(waiting("go on", "go on"));
       const first = entry("u1", user("go on", T + 62_000));
