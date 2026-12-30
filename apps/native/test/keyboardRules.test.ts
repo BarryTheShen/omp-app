@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  cardCap,
   counts,
   heightHere,
   PLACE,
@@ -120,6 +121,16 @@ describe("the keyboard under another page", () => {
       ]),
     ).toEqual([0, 328, 328]);
   });
+});
+
+test("a tall card over the box changes with the keyboard, in no step longer than the keyboard's own", () => {
+  const [screen, full] = [852, 336];
+  expect(cardCap(screen, 0, full)).toBeCloseTo(0.55 * screen);
+  expect(cardCap(screen, full, full)).toBe((screen - full) / 2);
+  // A higher keyboard than the last one leaves half of what is over it as well.
+  expect(cardCap(screen, 380, full)).toBe((screen - 380) / 2);
+  for (let up = 0; up < full; up++)
+    expect(Math.abs(cardCap(screen, up + 1, full) - cardCap(screen, up, full))).toBeLessThan(1);
 });
 
 test("the text pulled down onto the box closes the keyboard, and scrolling above it does not", () => {

@@ -58,6 +58,19 @@ export function heightHere(place: number, inFull: boolean, now: number, was: num
   return place === PLACE.hidden ? 0 : inFull ? now : Math.min(now, was);
 }
 
+/**
+ * The tallest a card over the message box may be: 55% of the `screen`, or half the room above the keyboard while that is
+ * all the way up (`full`): a fixed 55% ran it under the top bar then. With the keyboard on its way (`up`) it is on its
+ * way too: a card that kept to the half until the keyboard was gone grew by a twentieth of the screen in one step then,
+ * and the text over it, just gone down, went up again.
+ */
+export function cardCap(screen: number, up: number, full: number): number {
+  "worklet";
+  const most = screen * 0.55;
+  const over = (screen - Math.max(up, full)) * 0.5;
+  return up <= 0 ? most : most + (over - most) * Math.min(1, up / full);
+}
+
 /** A finger that went less far down than this is not pulling: it scrolls a line, or its tap slipped. */
 const PULL_PT = 20;
 
