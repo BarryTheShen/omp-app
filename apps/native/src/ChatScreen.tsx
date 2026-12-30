@@ -887,7 +887,13 @@ export const ChatScreen = memo(function ChatScreen({
         ? was?.index
         : rows.findIndex(({ key }) => key === was.key);
     const px = leaps.scrolled(
-      { index, key: row.key, y: shown.getFirstItemOffset() + layout.y, offset },
+      {
+        index,
+        key: row.key,
+        y: shown.getFirstItemOffset() + layout.y,
+        offset,
+        time: performance.now(),
+      },
       before === undefined || before < 0
         ? undefined
         : shown.getFirstItemOffset() + (shown.getLayout(before)?.y ?? Number.NaN),
