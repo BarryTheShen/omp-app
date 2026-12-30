@@ -877,8 +877,18 @@ export function TranscriptList({
   const [kept] = useState(() =>
     place === null || place === undefined ? undefined : places.get(place),
   );
-  const { stream, streamDone, activeTools, jobs, working, activity, phase, olderLoad, shell } =
-    snapshot;
+  const {
+    stream,
+    streamDone,
+    failing,
+    activeTools,
+    jobs,
+    working,
+    activity,
+    phase,
+    olderLoad,
+    shell,
+  } = snapshot;
   /** What the transcript does once the reader's scroll rests; set below, once the list exists. */
   const atRest = useRef<() => void>(() => undefined);
   const moving = useReaderRest(scrollRef, atRest);
@@ -907,6 +917,7 @@ export function TranscriptList({
           entries,
           stream,
           streamDone,
+          failing,
           activeTools,
           working,
           activity,
@@ -922,6 +933,7 @@ export function TranscriptList({
       entries,
       stream,
       streamDone,
+      failing,
       activeTools,
       working,
       activity,
