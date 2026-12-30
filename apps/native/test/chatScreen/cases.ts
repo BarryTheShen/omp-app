@@ -100,6 +100,25 @@ test("rows above that turn out shorter leave the text of a reader near the end w
   expect(seen().find(({ key }) => key === read?.key)?.top).toBe(read?.top ?? 0);
 });
 
+test("rows that turn out shorter above and below such a reader leave the chat at its end", async () => {
+  const first = [...rows(40), row(1_500), row(900), row(700)];
+  const chat = chatOf("both", first);
+  page = await open("both");
+  touches(-40);
+  await page.pictures(12);
+  letsGo(0);
+  await page.pictures(40);
+  expect(below()).toBeGreaterThan(300);
+  const [above, under] = [first.at(-3), first.at(-1)];
+  await chat.set(
+    first.map((one) =>
+      one === above ? resized(one, 600) : one === under ? resized(one, 100) : one,
+    ),
+  );
+  await page.pictures(1);
+  expect(below()).toBe(0);
+});
+
 /** A chat read from far above its end, and the most that stood empty in any picture since. */
 const fromFarUp = async (name: string) => {
   const first = rows(120);
