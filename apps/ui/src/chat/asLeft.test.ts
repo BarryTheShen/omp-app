@@ -819,6 +819,28 @@ describe("a line that comes back", () => {
     expect(shown(store)).toEqual(["first"]);
   });
 
+  test("a command that omp put into words of its own while the line was down stands there in those alone", () => {
+    const store = cut();
+    store.apply(event({ type: "agent_end", messages: [] }));
+    vi.setSystemTime(T + 1_000);
+    store.sendStarted("/review the change", [], { taken: true });
+    const file = [
+      entry("e1", user("first", T)),
+      entry("e2", user("Look at the change, line by line.", T + 1_100)),
+    ];
+    store.setWindow(file, false, true);
+    expect(shown(store)).toEqual(["first", "Look at the change, line by line."]);
+    store.addGoing({ sendId: "s1", text: "/test it", images: [], queue: "steering" });
+    store.goingAnswered("s1");
+    store.apply(ended(user("Run its tests.", T + 1_150)));
+    now(store);
+    expect(shown(store).slice(2)).toEqual(["Run its tests."]);
+    // Other words stay until their own copy is there.
+    store.sendStarted("and this", [], { taken: true });
+    store.setWindow([...file, entry("e3", user("from a phone", T + 1_200))], false, true);
+    expect(shown(store).toSorted()).toContain("and this");
+  });
+
   test("a message sent into a reply that was over, closed before its own turn began, stands there when opened again", () => {
     const store = cut();
     store.addGoing({ sendId: "s1", text: "second", images: [], queue: "steering" });
