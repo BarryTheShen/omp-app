@@ -12,9 +12,11 @@ import type {
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { askedNow, offerWords } from "../../ui/src/panels/workbench/round";
+import { sortsQuestions } from "../../ui/src/panels/workbench/questionTypes";
+import { askedNow, chatOffer, offerWords } from "../../ui/src/panels/workbench/round";
 import { useWaitingItems } from "../../ui/src/panels/workbench/waitingQuestions";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import { useAsked, useChatAsks } from "./chatAsks";
 import { AnswerQuestions } from "./dashboard/AnswerQuestions";
 import { BriefingPart } from "./dashboard/BriefingPart";
 import { ChatsPart } from "./dashboard/ChatsPart";
@@ -68,11 +70,21 @@ export function DashboardScreen({
   const list = useThreads(client, (threads) => threads.list);
   const waiting = useWaitingItems(client);
   const toDoAsked = useToDoAsked();
+  // Until the questions are read, their numbers, which the threads told already: the button came a moment after the page
+  // and pushed it down.
+  const counted = useChatAsks(client, "every");
+  const asked = useAsked(counted);
   const items = waiting === null ? [] : askedNow(waiting, toDoAsked);
   const asks = (
     <AnswerQuestions
-      offer={items.length === 0 ? null : offerWords(items)}
-      toDo={waiting?.toDo.length ?? 0}
+      offer={
+        waiting === null
+          ? chatOffer(asked, sortsQuestions(client))
+          : items.length === 0
+            ? null
+            : offerWords(items)
+      }
+      toDo={waiting?.toDo.length ?? counted?.do ?? 0}
       onOpen={onAnswer}
       onToDo={onToDo}
     />
