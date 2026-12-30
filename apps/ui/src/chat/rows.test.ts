@@ -611,6 +611,17 @@ describe("groupToolRuns", () => {
       }
     });
 
+    test("a single call about to run is its own sign; once it has its result, thinking… stands under it", () => {
+      const asked = [
+        message("u1", { role: "user", content: "go", timestamp: T }),
+        reply("a1", 1, [said("Let me look."), call("c1")], { stopReason: "toolUse" }),
+      ];
+      const drawn = (entries: SessionEntry[]) =>
+        signs(workingInGroup(groupToolRuns(buildRows({ ...idle, working: true, entries }))));
+      expect(drawn(asked)).toEqual([]);
+      expect(drawn([...asked, result("r1", "c1", 2)])).toEqual(["thinking…"]);
+    });
+
     test("where nothing else shows work, thinking… does; a reply's text being written is its own sign", () => {
       const asked = [message("u1", { role: "user", content: "go", timestamp: T })];
       expect(
