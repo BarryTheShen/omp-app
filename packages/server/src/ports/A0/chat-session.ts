@@ -1559,7 +1559,10 @@ export class ChatSessionPortRuntime {
   ): Promise<void> {
     /** A start every open of which was given up ends here, and its program with it. */
     const stillWanted = (): void => {
-      if (opens.every((signal) => signal.aborted))
+      // (Not one whose turn has begun by itself: it runs on unwatched, and the next open found a program that says who it
+      // is no second time, and waited for that for good.)
+      const works = this.#context.processRegistry.busyOf(entry.bootstrap.threadId) === true;
+      if (!works && opens.every((signal) => signal.aborted))
         throw cancelled("Opening the chat was cancelled.");
     };
     try {

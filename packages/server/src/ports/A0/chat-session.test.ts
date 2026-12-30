@@ -1794,6 +1794,31 @@ describe("the chat session runtime: opening a chat", () => {
     expect(runtimeContext.processRegistry.has(authorityThread)).toBe(false);
   });
 
+  test("an open cancelled as its host starts leaves one whose turn has begun running, for the next open", async () => {
+    const created: FakeChatHost[] = [];
+    const spawned = Promise.withResolvers<FakeChatHost>();
+    const runtimeContext = context(created, undefined, {
+      holdHello: true,
+      onCreate: (process) => spawned.resolve(process),
+    });
+    const handlers = handlersFor(runtimeContext);
+    const controller = new AbortController();
+    const opened = getHandler(handlers, "open")(
+      { threadId: authorityThread },
+      call("tab", controller.signal),
+    );
+    const host = await spawned.promise;
+    controller.abort("superseded");
+    host.sendHello();
+    host.emitEvent({ type: "agent_start" });
+    await expect(opened).rejects.toMatchObject({ appError: { code: "cancelled" } });
+    expect(host.status).not.toBe("stopped");
+    // It hears what it can do, which the program says once.
+    const next = await getHandler(handlers, "open")({ threadId: authorityThread }, call("next"));
+    expect(next).toMatchObject({ threadId: authorityThread, methods: host.answers });
+    expect(created).toHaveLength(1);
+  });
+
   test("an open cancelled after its host started leaves the host running for another view that opened the chat meanwhile", async () => {
     const created: FakeChatHost[] = [];
     const spawned = Promise.withResolvers<FakeChatHost>();
