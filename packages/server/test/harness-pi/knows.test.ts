@@ -71,6 +71,41 @@ test("pi is told what the person wrote, and reads a skill by its name", async ()
   expect((await asksTheSame(at, chat, at.given, "still there?")).at(-3)).toStartWith(ordered);
 });
 
+test("pi and its helpers have the person's SYSTEM.md in place of pi's first words, and their rules, each those for it", async () => {
+  const rule = (head: string, body: string) => `---\n${head}\n---\n${body}\n`;
+  const at = await known({
+    "SYSTEM.md": "You keep the garden.",
+    "work/.omp/rules/water.md": rule("description: How to water\nglobs: '*.pond'", "At dawn."),
+    "work/.omp/rules/always.md": rule("alwaysApply: true", "Shut the gate."),
+    "work/.omp/rules/chat.md": rule("alwaysApply: true\nagents: main", "Greet the user."),
+    "work/.omp/rules/some.md": rule("description: How to help\nagents: sub", "Quietly."),
+  });
+  const chat = await at.start(at.given);
+  const water = join(at.folder, ".omp/rules/water.md");
+  await chat.say(`read ${JSON.stringify({ path: water })}`);
+  expect(at.model.asked.at(-1)?.lines.at(-1)).toContain("At dawn.");
+  await chat.say('task {"tasks":[{"task":"look around"}]}');
+  await chat.settled();
+  const told = (whose: (first: string) => boolean): string =>
+    JSON.stringify(
+      at.model.asked.find(({ lines }) => whose(lines[1] ?? ""))?.body.messages[0]?.content,
+    );
+  const chats = told((first) => first.startsWith("user read"));
+  const helpers = told((first) => first === "user look around");
+  for (const each of [chats, helpers]) {
+    expect(each).toContain("You keep the garden.");
+    expect(each).toContain(`- water (*.pond): How to water (${water})`);
+    expect(each).not.toContain("At dawn.");
+    expect(each).toContain("Shut the gate.");
+  }
+  expect(chats).not.toContain("You are a coding agent");
+  expect(chats).toContain("Greet the user.");
+  expect(chats).not.toContain("How to help");
+  expect(helpers).toContain("You help a coding agent");
+  expect(helpers).not.toContain("Greet the user.");
+  expect(helpers).toContain("- some: How to help (");
+});
+
 test("pi is given what is remembered with the first message, keeps it, and searches and stores by itself", async () => {
   memory = memoryServer([{ text: "Likes tea", mentioned_at: "2026-01-02" }]);
   const at = await known({

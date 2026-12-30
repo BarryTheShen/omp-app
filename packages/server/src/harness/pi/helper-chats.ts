@@ -12,7 +12,7 @@ import type { ChatFile } from "../../chat-program/chat-file";
 import type { ChatMethods } from "../../chat-program/frame";
 import { type HelperKind, isAmong } from "../../chat-program/helper-kinds";
 import { type HelperEnd, HelperRoster, kindIn } from "../../chat-program/helpers";
-import type { Instructions } from "../../chat-program/instructions";
+import { type Instructions, SOME_HELPER } from "../../chat-program/instructions";
 import { HELPER_DONE } from "../../modules/A1/sessions/parser";
 import { readSubagentPage } from "../../modules/A1/sessions/subagent-read";
 import { type Asks, HELPER, Helper, type HelperOptions } from "./helper";
@@ -319,7 +319,10 @@ export class HelperChats {
     this.#started += 1;
     const helper = new Helper({
       ...one,
-      instructions: toldTo(one.kind, chat.instructionsFor(one.file.folder)),
+      instructions: ofItsKind(
+        one.kind,
+        chat.instructionsFor(one.kind?.name ?? SOME_HELPER, one.file.folder),
+      ),
       index: this.#started,
       roster: this.#roster,
       chat,
@@ -370,8 +373,8 @@ export class HelperChats {
 }
 
 /** What a helper of the kind is told: of the skills those its kind names. */
-function toldTo(kind: HelperKind | undefined, { files, skills }: Instructions): Instructions {
-  return { files, skills: skills.filter(({ name }) => isAmong(name, kind?.skills)) };
+function ofItsKind(kind: HelperKind | undefined, all: Instructions): Instructions {
+  return { ...all, skills: all.skills.filter(({ name }) => isAmong(name, kind?.skills)) };
 }
 
 const jobOf = ({ id, began }: Helper, status: JobRow["status"]): JobRow => ({
