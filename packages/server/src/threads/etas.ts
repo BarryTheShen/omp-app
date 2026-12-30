@@ -167,6 +167,8 @@ export class ThreadEtas {
   async tellLate(tell: (threadId: ThreadId, text: string) => Promise<unknown>): Promise<void> {
     for (const [id, eta] of [...this.#etas]) {
       if (eta.told === true || this.#now() - eta.at < LATE_MS) continue;
+      // It was given a new one, or closed, while the chat of another was told.
+      if (this.#etas.get(id) !== eta) continue;
       const summary = this.#store.read(id)?.summary;
       const owner = summary?.owner ?? this.#store.mainChat();
       this.#etas.set(id, { ...eta, told: true });
