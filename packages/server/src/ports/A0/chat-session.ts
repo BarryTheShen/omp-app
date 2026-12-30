@@ -1490,6 +1490,8 @@ export class ChatSessionPortRuntime {
       step("identified");
       if (waits) this.#giveWaiting(entry);
     } catch (error) {
+      // This server ends: its chats run on for the next one (`dispose`).
+      if (this.#closed) throw error;
       entry.client.dispose();
       this.#dropEntry(entry);
       // The failed process is stopped and forgotten: the next open starts the chat again. A stop that fails is logged
@@ -1705,6 +1707,8 @@ export class ChatSessionPortRuntime {
       this.#rekey(entry, threadId, await this.#identity(entry));
       this.#keepWaiting(entry);
     } catch (error) {
+      // This server ends: its chats run on for the next one (`dispose`).
+      if (this.#closed) return;
       this.#context.logger?.warn("chat_session.adopt_failed", {
         threadId,
         error: error instanceof Error ? error.message : String(error),

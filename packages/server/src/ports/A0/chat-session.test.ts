@@ -3637,14 +3637,16 @@ describe("the chat session runtime: a chat an earlier server left running, on an
   };
 
   /** This server starts and finds the chat's host running, on an omp of its own: restarted once it settles. */
-  function adoptLeftRunning(saved: () => boolean) {
+  function adoptLeftRunning(saved: () => boolean, holdState?: Promise<void>) {
     const created: FakeChatHost[] = [];
     const runtimeContext: A0PortContext = {
       ...context(created, spare),
       sessionFileExists: async () => saved(),
     };
     const left = new FakeChatHost({ threadId: spare.threadId, folder, args: [] }, spare);
-    createA0Runtime(runtimeContext).adopt(
+    left.holdState = holdState;
+    const runtime = createA0Runtime(runtimeContext);
+    runtime.adopt(
       left,
       {
         kind: "hello",
@@ -3655,7 +3657,7 @@ describe("the chat session runtime: a chat an earlier server left running, on an
       },
       { restartWhenSettled: true },
     );
-    return { created, left, registry: runtimeContext.processRegistry };
+    return { created, left, registry: runtimeContext.processRegistry, runtime };
   }
 
   test("one omp never saved (a spare kept ready for a new chat) is stopped once settled, not restarted", async () => {
@@ -3664,6 +3666,43 @@ describe("the chat session runtime: a chat an earlier server left running, on an
     expect(left.status).toBe("stopped");
     expect(created).toHaveLength(0);
     expect(registry.has(spare.threadId)).toBe(false);
+  });
+
+  test("a server that ends while it still takes a chat over, or opens one, leaves its omp running for the next one", async () => {
+    /** The server's end writes first what waits in its chats. */
+    const writesFirst = (registry: OmpProcessRegistry) => {
+      const closeAll = registry.closeAll.bind(registry);
+      registry.closeAll = async () => {
+        await ticks(30);
+        await closeAll();
+      };
+    };
+    const { created, left, registry, runtime } = adoptLeftRunning(
+      () => true,
+      new Promise(() => undefined),
+    );
+    writesFirst(registry);
+    // It lets go of an omp without ending it.
+    Object.assign(left, { release: async () => undefined });
+    await until(() => left.methods.includes("get_state"));
+    await runtime.dispose();
+    await ticks(30);
+    expect(left.status).toBe("running");
+    expect(created).toHaveLength(0);
+
+    const runtimeContext = context(created, spare, { holdHello: true });
+    writesFirst(runtimeContext.processRegistry);
+    const opening = createA0Runtime(runtimeContext);
+    const handlers = opening.registrations[0]?.handlers as HandlerSet;
+    const opened = Promise.resolve(
+      getHandler(handlers, "open")({ threadId: spare.threadId }, call("one")),
+    ).catch(() => "ended");
+    await until(() => created[0]?.status === "running");
+    Object.assign(created[0] ?? {}, { release: async () => undefined });
+    await opening.dispose();
+    expect(await opened).toBe("ended");
+    await ticks(30);
+    expect(created[0]?.status).toBe("running");
   });
 
   test("a saved one is restarted on this server's omp once settled", async () => {
