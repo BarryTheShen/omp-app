@@ -2902,6 +2902,7 @@ export class ChatController {
     }
     // A view still held on the stopped chat is let go.
     if (this.#viewTaken) void chat.close({ threadId: old }).catch(() => undefined);
+    const link = this.#link;
     const stream = this.#subscription;
     this.#threadId = opened.threadId;
     this.#sessionFile = opened.sessionFile;
@@ -2924,6 +2925,8 @@ export class ChatController {
       this.#refreshState().catch(() => undefined),
     ]);
     if (this.#disposed) return false;
+    // From here on it hears of the new chat as it happens, not late.
+    if (link === this.#link) this.store.setLine(true);
     this.#followAgents(opened.threadId).catch(() => undefined);
     this.#tellHeld();
     return true;

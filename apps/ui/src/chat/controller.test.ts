@@ -792,7 +792,10 @@ describe("ChatController", () => {
   });
 
   test("an empty chat gone with its server is begun again once, and a message sent as the new server is there goes to it", async () => {
-    const { controller, answers, count, opens, serverRestarts } = setUp({ ids: [] }, "/s/a.jsonl");
+    const { controller, answers, count, opens, serverRestarts, tells } = setUp(
+      { ids: [] },
+      "/s/a.jsonl",
+    );
     answers.prompt = { resultFollows: true };
     await controller.open();
     await settle();
@@ -806,6 +809,10 @@ describe("ChatController", () => {
     expect(count("open new")).toBe(1);
     expect(count(`prompt ${NEXT}`)).toBe(1);
     expect(controller.held).toBe(true);
+    // It hears of this chat as it happens: a message that goes into the reply waits nowhere for a read of the file.
+    for (const steering of [["and this"], []])
+      tells({ type: "queue_update", steering, followUp: [], liveSteered: 0 });
+    expect(controller.store.getSnapshot().going).toEqual([]);
     await controller.dispose();
   });
 
