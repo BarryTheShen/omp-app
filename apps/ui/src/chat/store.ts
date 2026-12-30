@@ -529,6 +529,12 @@ type MessageUpdate = Extract<ChatEvent, { type: "message_update" }>;
 type StreamDelta = Extract<MessageUpdate, { messageId: string }>["assistantMessageEvent"];
 type ContentBlock = AssistantMessage["content"][number];
 
+/** A reply that was cut off, and the key of the message it stands under. */
+interface CutReply {
+  readonly entry: SessionEntry;
+  readonly under: string;
+}
+
 /** A window that took the newest rows off the screen (`ChatStore.onTailLost`). */
 export interface TailLost {
   /** Rows shown before, newest first, that the new list has neither as themselves nor as the same message. */
@@ -572,6 +578,8 @@ function tailLost(
 
 /** The start of the id of a message shown from its events, before the file's window holds it. */
 const LIVE_ID = "live-";
+/** That of a reply that was cut off: omp ended, or another run began. The file has it only if its end was just missed. */
+const CUT_ID = `${LIVE_ID}cut-`;
 /** That of a `!` run: its time here is not the one omp gives its own copy. */
 const LIVE_SHELL_ID = `${LIVE_ID}shell-`;
 
@@ -801,6 +809,8 @@ export class ChatStore {
    * what waited in them stands in the chat by now, which the file showed already.
    */
   #queueToldAgain: Parameters<typeof queueOf>[0] | null = null;
+  /** An end of omp was told here. */
+  #hasEndedOnce = false;
   /** omp's queue was read or told since this store is. */
   #queueHeard = false;
   /** Notices a Stop took out of omp's queue, until the next reply takes them: they still wait, so the queue shows them. */
@@ -952,6 +962,7 @@ export class ChatStore {
     if (keepLive) {
       this.#waitsNoMore(entries, this.#goesOn(entries));
     }
+    const cuts = this.#cuts();
     const unanswered = this.#unanswered(entries, hasOlder);
     if (unanswered !== null) this.#sentOver(unanswered);
     if (!keepLive || this.#askedAtRest) this.#dropLeft();
@@ -966,6 +977,7 @@ export class ChatStore {
       .filter((entry) => entry !== this.#pending?.entry);
     const ahead = at < 0 && keepLive && hasOlder ? this.#liveBefore(entries) : [];
     this.#entries = [...kept, ...ahead, ...entries, ...live];
+    this.#putCuts(cuts);
     // The message shown since Send stays below the window while no file holds it (omp writes it with its turn). Its turn
     // can be over before this page follows the chat (sent while the link was down, a page just loaded): the server then
     // sends no word of it, and the file's copy takes its place here.
@@ -1021,6 +1033,78 @@ export class ChatStore {
     const above = new Set(before.slice(0, before.indexOf(pending)).map((entry) => entry.id));
     const at = entries.findLastIndex((entry) => !isChoice(entry) || above.has(entry.id)) + 1;
     return [...entries.slice(0, at), pending, ...entries.slice(at)];
+  }
+
+  /** The replies shown that were cut off, each with the key of the message it stands under. */
+  #cuts(): readonly CutReply[] {
+    return this.#entries.flatMap((entry, at) => {
+      if (!entry.id.startsWith(CUT_ID)) return [];
+      const above = this.#entries.slice(0, at).findLast((each) => this.#isInFile(each));
+      return above === undefined ? [] : [{ entry, under: entryKey(above) }];
+    });
+  }
+
+  /** A message the file has, or is about to have. */
+  #isInFile(entry: SessionEntry): boolean {
+    return (
+      entry !== this.#pending?.entry &&
+      !entry.id.startsWith(CUT_ID) &&
+      keyOfEntry(entry) !== null &&
+      !isRun(entry)
+    );
+  }
+
+  /**
+   * Puts the replies that were cut off where they were written, above what the chat was told then: no file has them, and
+   * each went from under its reader's eyes as the file was read. Not one that the chat has in full, nor one whose place is
+   * not shown or belongs to another reply.
+   */
+  #putCuts(cuts: readonly CutReply[]): void {
+    for (const { entry, under } of cuts) {
+      const key = keyOfEntry(entry);
+      const others = this.#entries.filter((other) => other !== entry);
+      if (others.some((other) => keyOfEntry(other) === key)) {
+        this.#entries = others;
+        continue;
+      }
+      const at = others.findIndex((other) => entryKey(other) === under);
+      const next = others.slice(at + 1).find((other) => this.#isInFile(other));
+      const isOver = next?.type === "message" && next.message.role === "assistant";
+      this.#entries =
+        at === -1 || isOver ? others : [...others.slice(0, at + 1), entry, ...others.slice(at + 1)];
+    }
+  }
+
+  /** The reply being written was cut off: it stands as far as it came, under what it answered. */
+  #cutOff(reply: AssistantMessage): void {
+    const key = keyOfMessage(reply);
+    if (saidLength(reply) === 0 || key === null || this.#keys.has(key)) return;
+    // By the time: what was said since may stand there already, read from the file.
+    const above = this.#entries.findLast(
+      (entry) =>
+        this.#isInFile(entry) && (timeOf(entry) ?? Date.parse(entry.timestamp)) <= reply.timestamp,
+    );
+    if (above === undefined) return;
+    const entry = {
+      type: "message",
+      id: `${CUT_ID}${reply.timestamp}`,
+      parentId: above.id,
+      timestamp: new Date(reply.timestamp).toISOString(),
+      message: reply,
+    } as unknown as SessionEntry;
+    this.#putCuts([{ entry, under: entryKey(above) }]);
+    if (this.#entries.includes(entry)) this.#keys.add(key);
+  }
+
+  /** What looked cut off goes on, or is told in full: it makes way. */
+  #dropCut(message: SessionMessage | AssistantMessage): void {
+    const key = keyOfMessage(message);
+    const cut = this.#entries.find(
+      (entry) => entry.id.startsWith(CUT_ID) && keyOfEntry(entry) === key,
+    );
+    if (cut === undefined || key === null) return;
+    this.#entries = this.#entries.filter((entry) => entry !== cut);
+    this.#keys.delete(key);
   }
 
   /** What the chat shows beyond its file, for its next open on this device (`takeUp`); null when that is nothing. */
@@ -1173,7 +1257,9 @@ export class ChatStore {
     this.#leftStream = null;
     if (this.#leftIds.size === 0) return;
     if (this.#pending !== null && this.#leftIds.has(this.#pending.entry.id)) this.#dropPending();
-    this.#entries = this.#entries.filter((entry) => !this.#leftIds.has(entry.id));
+    this.#entries = this.#entries.filter(
+      (entry) => !this.#leftIds.has(entry.id) || entry.id.startsWith(CUT_ID),
+    );
     this.#leftIds = new Set();
   }
 
@@ -1209,11 +1295,12 @@ export class ChatStore {
     const stream = this.#stream;
     if (stream === null) return;
     const key = keyOfMessage(stream);
-    const written =
-      (key !== null && this.#keys.has(key)) ||
-      (this.#streamDone &&
-        this.fileEntries.some((entry) => (timeOf(entry) ?? -Infinity) > stream.timestamp));
-    if (written) this.#stream = null;
+    const isPast =
+      this.#streamDone &&
+      this.fileEntries.some((entry) => (timeOf(entry) ?? -Infinity) > stream.timestamp);
+    if (!isPast && (key === null || !this.#keys.has(key))) return;
+    this.#stream = null;
+    if (isPast) this.#cutOff(stream);
   }
 
   /**
@@ -1246,6 +1333,7 @@ export class ChatStore {
     const behind = this.#entries.findLastIndex((entry) => keyOfEntry(entry) === last);
     return this.#entries.filter((entry, at) => {
       if (entry.id.startsWith(LIVE_SHELL_ID)) return isUnfiledRun(entry);
+      if (entry.id.startsWith(CUT_ID)) return false;
       const key = keyOfEntry(entry);
       return (
         entry !== pending &&
@@ -1595,7 +1683,7 @@ export class ChatStore {
    * (`error`: no model yet, a provider refusing) says why, and the message goes back to the box too, so it is neither lost
    * nor shown as sent.
    */
-  #sentOver({ status, error }: PromptResultEvent): void {
+  #sentOver({ status, error }: Pick<PromptResultEvent, "status" | "error">): void {
     const pending = this.#pending;
     if (pending === null) return;
     this.#dropPending();
@@ -1876,10 +1964,15 @@ export class ChatStore {
   }
 
   #stopWorking(): void {
+    this.#endTurn();
     this.#working = false;
+    this.#stopping = false;
+  }
+
+  /** The turn is over. A message that waits for its own may still say that the chat works. */
+  #endTurn(): void {
     this.#turnRuns = false;
     this.#failing = false;
-    this.#stopping = false;
     this.#activeTools = new Map();
     this.#retry = null;
     this.#continuing = false;
@@ -2216,11 +2309,19 @@ export class ChatStore {
           this.#moved("turn");
           this.#moved("compaction");
           // Told again, it is of a process from before, which says nothing of a message sent since. Nor does one that
-          // ended as the message was on its way: the server starts omp again for it, and it was gone until its turn.
-          if (this.#pending === null || (!replayed && this.#pendingTaken)) {
-            this.#stopWorking();
-            this.#dropPending();
-          }
+          // ended before the turn of the message began: the server starts omp again for it, and gives it the message if the
+          // one before had it. It was gone until its turn.
+          const waits = this.#pending !== null && (replayed || !this.#pendingBegan);
+          // (A command is not run a second time: its words go back to the box.)
+          if (waits && !replayed && this.#pendingTaken && isCommand(this.#pending?.sent.text ?? ""))
+            this.#sentOver({ status: "aborted" });
+          else if (!waits) this.#stopWorking();
+          else if (!replayed) this.#endTurn();
+          // (Of a process from before: what an earlier run left may be of a later one.)
+          const cut = replayed ? this.#stream : this.#shownStream();
+          this.#stream = null;
+          if (!replayed) this.#leftStream = null;
+          if (cut !== null) this.#cutOff(cut);
           this.#compacting = false;
           // Its subagents ended with it, which nothing else tells: they ran on until the chat was opened again.
           if (!replayed)
@@ -2229,6 +2330,17 @@ export class ChatStore {
           // A process that has ended waits on nothing, and its extensions show nothing.
           this.#requests = [];
           this.#widgets = [];
+          this.#hasEndedOnce = true;
+        } else if (
+          this.#hasEndedOnce &&
+          this.#leftStream !== null &&
+          (payload.startedAt ?? 0) > this.#leftStream.timestamp
+        ) {
+          // It was being written by a process before this one. (One that lived through the server's end begins anew for
+          // the next server, which tells of no end.)
+          const cut = this.#leftStream;
+          this.#leftStream = null;
+          this.#cutOff(cut);
         }
         break;
       case "shell":
@@ -2274,11 +2386,12 @@ export class ChatStore {
           // The end of the one before was not heard: it stays until the file is read, where it was gone meanwhile.
           const before = this.#stream;
           if (before !== null && keyOfMessage(before) !== keyOfMessage(next)) {
-            if (saidLength(before) > 0) this.#append(before, "unheard");
+            this.#cutOff(before);
           } else if (before !== null && saidLength(before) > saidLength(next)) {
             // The same one told again, from its start.
             this.#leftStream = before;
           }
+          this.#dropCut(next);
           this.#stream = next;
           this.#streamDone = false;
           this.#streamCut = false;
@@ -2322,6 +2435,7 @@ export class ChatStore {
           this.#arrived(messageText(message));
         }
         this.#settleCut(message);
+        this.#dropCut(message);
         this.#append(message, event.messageId);
         this.#dateTurn();
         if (message.role === "assistant") {
@@ -2616,7 +2730,7 @@ export class ChatStore {
     if ((next.timestamp ?? 0) <= cut.timestamp) return;
     this.#stream = null;
     this.#streamCut = false;
-    this.#append(cut, "cut");
+    this.#cutOff(cut);
   }
 
   /** Adds a finished message from the live stream, unless the transcript already holds it (read from the file). */

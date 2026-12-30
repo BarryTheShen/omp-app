@@ -777,10 +777,78 @@ describe("a line that comes back", () => {
     now(store);
     expect(shown(store)).toEqual(["first", "second"]);
     expect(store.getSnapshot().working).toBe(true);
-    // One that omp had taken is not there after it.
+    // So does one that omp had taken and not begun: the server gives it to the next omp.
     store.sentTaken();
     store.apply({ kind: "process", status: "exited" } as never);
-    expect(shown(store)).toEqual(["first"]);
+    expect(shown(store)).toEqual(["first", "second"]);
+  });
+
+  describe("omp ends by itself in the middle of a reply", () => {
+    const word = user('<app-notice source="restart">\nomp ended.\n</app-notice>', T + 9_000);
+    const exits = { kind: "process", status: "exited" } as never;
+    const FILED = [entry("e1", user("first", T)), entry("e2", user("second", T + 1_000))];
+    /** The chat as omp wrote half a reply to the second message. */
+    const writing = (): ChatStore => {
+      const store = new ChatStore();
+      store.setWindow(FILED, false, true);
+      store.setPhase("live");
+      store.apply(event({ type: "agent_start" }));
+      store.apply(started(reply("", T + 2_000)));
+      store.apply(delta("Half a"));
+      now(store);
+      return store;
+    };
+    const at = (store: ChatStore) =>
+      shown(store).map((said) => (said.startsWith("<app-notice") ? "the app's word" : said));
+
+    test("the half reply stays where it was, also once the file is read, which does not have it", () => {
+      const store = writing();
+      store.apply(exits);
+      expect(shown(store)).toEqual(["first", "second", "Half a"]);
+      expect(store.getSnapshot().stream).toBeNull();
+      store.apply(event({ type: "agent_start" }));
+      store.apply(ended(word));
+      const file = [...FILED, entry("e3", word)];
+      reads(store, file);
+      expect(at(store)).toEqual(["first", "second", "Half a", "the app's word"]);
+      // The next reply, and a read of the file asked for with the chat at rest.
+      store.apply(ended(reply("I go on.", T + 10_000)));
+      store.apply(event({ type: "agent_end", isTerminal: true }));
+      reads(store, [...file, entry("e4", reply("I go on.", T + 10_000))]);
+      expect(at(store)).toEqual(["first", "second", "Half a", "the app's word", "I go on."]);
+    });
+
+    test("one that the file does have, as omp could still write it, stands once", () => {
+      const store = writing();
+      store.apply(exits);
+      reads(store, [...FILED, entry("e3", reply("Half a", T + 2_000, "aborted"))]);
+      expect(shown(store)).toEqual(["first", "second", "Half a"]);
+    });
+
+    test("seen by an earlier run of the app: it is no reply under way once the next omp is there", () => {
+      const store = new ChatStore();
+      store.takeUp(kept(writing()), FILED, false);
+      expect(store.getSnapshot().stream).not.toBeNull();
+      store.apply(exits, true);
+      store.apply(
+        { kind: "process", status: "ready", startedAt: T + 8_000 } as unknown as ChatSessionEvent,
+        true,
+      );
+      expect(now(store).stream).toBeNull();
+      expect(shown(store)).toEqual(["first", "second", "Half a"]);
+    });
+
+    test("a command it had taken goes back to the box, as nothing runs one twice", () => {
+      const store = writing();
+      store.apply(event({ type: "agent_end", isTerminal: true }));
+      const back: string[] = [];
+      store.onSendDropped((sent) => back.push(sent.text));
+      store.sendStarted("/review", [], { taken: true });
+      store.apply(exits);
+      expect(back).toEqual(["/review"]);
+      expect(store.getSnapshot().working).toBe(false);
+    });
+
   });
 
   test("a message that waited stands once, whichever says first that it was taken", () => {
