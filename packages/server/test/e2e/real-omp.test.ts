@@ -160,12 +160,13 @@ describe("A0.9 real omp composition", () => {
         firstEvents.push({ prompted: isPromptResult(payload), seq });
       });
 
+      const ends = waitForEvent(subscription, isPromptResult);
       await chat.request({
         threadId: opened.threadId,
         method: "prompt",
         params: { text: "hello from A0.9" },
       });
-      const prompt = await waitForEvent(subscription, isPromptResult);
+      const prompt = await ends;
       expect(firstEvents.some((event) => event.prompted)).toBe(true);
       const lastSeq = Math.max(subscription.lastSeq, prompt.seq);
       stopFirst();
@@ -186,12 +187,13 @@ describe("A0.9 real omp composition", () => {
       });
       expect(replayed.lastSeq).toBeGreaterThanOrEqual(lastSeq);
 
+      const secondEnds = waitForEvent(replayed, isPromptResult);
       await reconnectingChat.request({
         threadId: opened.threadId,
         method: "prompt",
         params: { text: "second turn" },
       });
-      const secondPrompt = await waitForEvent(replayed, isPromptResult);
+      const secondPrompt = await secondEnds;
       expect(secondPrompt.seq).toBeGreaterThan(lastSeq);
       await reconnectingChat.close({ threadId: opened.threadId });
       reconnectingClient.dispose();

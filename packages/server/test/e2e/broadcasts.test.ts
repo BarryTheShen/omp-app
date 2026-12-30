@@ -37,10 +37,14 @@ function of({ client }: RunningServer, folder: string) {
     /** Once this command runs in the chat. */
     runs: async (threadId: ThreadId, command: string) => {
       let begun = false;
-      const events = await client.subscribe(ChatSessionPort, "event", { scope: threadId });
-      events.onEvent((payload) => {
-        const event = JSON.stringify(payload);
-        begun ||= event.includes('"type":"tool_execution_start"') && event.includes(command);
+      // From the start: it may have begun before this asks.
+      await client.subscribe(ChatSessionPort, "event", {
+        scope: threadId,
+        afterSeq: 0,
+        onEvent: (payload) => {
+          const event = JSON.stringify(payload);
+          begun ||= event.includes('"type":"tool_execution_start"') && event.includes(command);
+        },
       });
       await until(() => begun, STEP_MS);
     },
