@@ -1414,6 +1414,49 @@ describe("ChatStore", () => {
     store.dispose();
   });
 
+  describe("a message whose turn is still to come stays, though a result was told that was not its own:", () => {
+    const stopped = event({
+      type: "prompt_result",
+      requestId: "r1",
+      agentInvoked: true,
+      status: "aborted",
+      sessionSettled: true,
+    });
+    /** A read of the file that was asked for while the chat was at rest comes now. */
+    const staysOver = (store: ChatStore, read: () => boolean): boolean => {
+      read();
+      store.setWindow([], false, true);
+      return store.getSnapshot().entries.length === 1;
+    };
+
+    test("one from before the chat was opened", () => {
+      const store = new ChatStore();
+      store.addGoing({ sendId: "s1", text: "go on", images: [], queue: "steering" });
+      store.apply(stopped, true);
+      store.setPhase("live");
+      const read = store.windowAsked();
+      store.goingAnswered("s1");
+      store.goingBegins("s1");
+      expect(staysOver(store, read)).toBe(true);
+    });
+
+    test("those of the turn that a summary stopped, one for each message in it", () => {
+      const store = new ChatStore();
+      store.setPhase("live");
+      const read = store.windowAsked();
+      store.sendStarted("go on", []);
+      store.apply(event({ type: "agent_start" }));
+      store.apply(event({ type: "agent_end", messages: [] }));
+      store.apply(stopped);
+      store.apply(stopped);
+      store.apply(
+        event({ type: "auto_compaction_start", reason: "threshold", action: "context-full" }),
+      );
+      store.sentTaken();
+      expect(staysOver(store, read)).toBe(true);
+    });
+  });
+
   test("a command's output and omp's errors stay as notices until dismissed; its status lines pass as toasts", () => {
     const store = new ChatStore();
     store.apply(event({ type: "command_output", text: "Active tools: bash, read" }));

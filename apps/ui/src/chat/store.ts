@@ -704,6 +704,8 @@ export class ChatStore {
   #pendingBegan = false;
   /** A turn's end was the last that was heard: its result comes next. */
   #justEnded = false;
+  /** So was a result: those of the messages that were sent into the same turn come with it. */
+  #moreResults = false;
   #pendingAt = 0;
   /** The newest entry of the file shown when it was sent: a copy of it in the file comes after this one. */
   #pendingAfter: string | null = null;
@@ -711,6 +713,7 @@ export class ChatStore {
   #pendingBeside: ReadonlySet<string> = new Set();
   /** The last result told again at the open while it stands there: its own, or one of an earlier message. */
   #toldAgain: PromptResultEvent | null = null;
+  #toldAtOpen = false;
   /** The ids of the rows an earlier run of the app left (`takeUp`), and its reply, until omp's own is as far. */
   #leftIds: ReadonlySet<string> = new Set();
   #leftStream: AssistantMessage | null = null;
@@ -1564,6 +1567,8 @@ export class ChatStore {
     this.#going = this.#going.map((message) =>
       message === going ? { ...going, begins: true } : message,
     );
+    // Answered in an open chat, it had no result yet as that was opened.
+    if (this.#toldAtOpen && this.#phase === "live") this.#toldAgain = null;
     this.#letBegin();
   }
 
@@ -2034,6 +2039,8 @@ export class ChatStore {
   /** Applies one chat-host event; true when it may wait for the next frame to be shown. */
   #applyEvent(event: ChatEvent, seq?: number, replayed = false): boolean {
     const justEnded = this.#justEnded;
+    const isMore = this.#moreResults;
+    this.#moreResults = event.type === "prompt_result" && (justEnded || isMore);
     this.#justEnded = false;
     switch (event.type) {
       case "message_start":
@@ -2195,9 +2202,12 @@ export class ChatStore {
         if (this.#pending === null && this.#going.length === 0) return false;
         // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
         // So it does of one that came before the server's answer to this message: another device's, unless the line dropped
-        // between the two.
+        // between the two. One that follows a turn's end is that turn's.
         if (replayed || !this.#pendingTaken) {
-          this.#toldAgain = event;
+          if (replayed || !this.#moreResults) {
+            this.#toldAgain = event;
+            this.#toldAtOpen = replayed;
+          }
           return false;
         }
         // The result that follows a turn's end is that turn's, and so is one of a reply over before the turn of this
