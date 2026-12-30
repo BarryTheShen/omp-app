@@ -741,7 +741,8 @@ export class ChatStore {
   #pendingBeside: ReadonlySet<string> = new Set();
   /** The last result told again at the open while it stands there: its own, or one of an earlier message. */
   #toldAgain: PromptResultEvent | null = null;
-  #toldAtOpen = false;
+  /** It was told again as the chat was opened, or late, once the line was back, or as it happened. */
+  #told: "again" | "late" | "now" = "now";
   /** The ids of the rows an earlier run of the app left (`takeUp`), and its reply, until omp's own is as far. */
   #leftIds: ReadonlySet<string> = new Set();
   #leftStream: AssistantMessage | null = null;
@@ -1413,6 +1414,8 @@ export class ChatStore {
     images: readonly ChatHostImage[],
     { taken = false, at = Date.now() }: { readonly taken?: boolean; readonly at?: number } = {},
   ): void {
+    // What was told in an open chat until now is of earlier messages.
+    if (!taken && this.#phase === "live") this.#toldAgain = null;
     this.#showPending({ text, images }, Date.now(), { at, after: this.newestFileId });
     this.#pendingTaken = taken;
     clearTimeout(this.#sayTimer);
@@ -1578,6 +1581,15 @@ export class ChatStore {
   sentTaken(): void {
     if (this.#pendingTaken) return;
     this.#pendingTaken = true;
+    this.#wasOver();
+    this.#publish();
+  }
+
+  /** Its result came before the server's answer, which the line had lost: stopped by then, it gets no turn. */
+  #wasOver(): void {
+    const told = this.#toldAgain;
+    if (told === null || told.status === "completed" || this.#told !== "late") return;
+    this.#sentOver(told);
     this.#publish();
   }
 
@@ -1626,7 +1638,7 @@ export class ChatStore {
       message === going ? { ...going, begins: true } : message,
     );
     // Answered in an open chat, it had no result yet as that was opened.
-    if (this.#toldAtOpen && this.#phase === "live") this.#toldAgain = null;
+    if (this.#told === "again" && this.#phase === "live") this.#toldAgain = null;
     this.#letBegin();
   }
 
@@ -1637,6 +1649,7 @@ export class ChatStore {
     if (going === undefined) return;
     this.#going = this.#going.filter((message) => message !== going);
     this.sendStarted(going.text, going.images, { taken: true, at: going.sentAt ?? Date.now() });
+    this.#wasOver();
   }
 
   /**
@@ -2262,10 +2275,10 @@ export class ChatStore {
         // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
         // So it does of one that came before the server's answer to this message: another device's, unless the line dropped
         // between the two. One that follows a turn's end is that turn's.
-        if (replayed || !this.#pendingTaken) {
+        if (replayed || !this.#pendingTaken || this.#pending === null) {
           if (replayed || !this.#moreResults) {
             this.#toldAgain = event;
-            this.#toldAtOpen = replayed;
+            this.#told = replayed ? "again" : this.#hearsLate ? "late" : "now";
           }
           return false;
         }
@@ -2277,6 +2290,8 @@ export class ChatStore {
         )
           return false;
         this.#sentOver(event);
+        // omp said that it worked while it prepared this message's turn: that was no other one.
+        if (event.sessionSettled) this.#stopWorking();
         this.onSentOver?.();
         return false;
       }

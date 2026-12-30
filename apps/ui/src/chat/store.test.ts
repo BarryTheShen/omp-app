@@ -1483,6 +1483,56 @@ describe("ChatStore", () => {
     });
   });
 
+  describe("a message stopped before its turn began", () => {
+    const stopped = event({
+      type: "prompt_result",
+      requestId: "r1",
+      agentInvoked: true,
+      status: "aborted",
+      sessionSettled: true,
+    });
+    const opened = () => {
+      const store = new ChatStore();
+      const back: string[] = [];
+      store.onSendDropped(({ text }) => back.push(text));
+      store.setPhase("live");
+      const says = () => {
+        const { entries, going, working } = store.getSnapshot();
+        return [entries.length, going.length, working, ...back];
+      };
+      return { store, says };
+    };
+
+    test("leaves the chat at rest, though omp said that it worked while it prepared the turn", () => {
+      const { store, says } = opened();
+      store.sendStarted("go on", [], { taken: true });
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+        store.activityMark,
+      );
+      store.apply(stopped);
+      expect(says()).toEqual([0, 0, false, "go on"]);
+    });
+
+    test("goes back to the box also when that is told ahead of the answer that the line had lost", () => {
+      const { store, says } = opened();
+      store.sendStarted("go on", []);
+      store.setLine(false);
+      store.apply(stopped);
+      expect(says()).toEqual([1, 0, true]);
+      store.sentTaken();
+      expect(says()).toEqual([0, 0, false, "go on"]);
+
+      const other = opened();
+      other.store.addGoing({ sendId: "s1", text: "and this", images: [], queue: "steering" });
+      other.store.setLine(false);
+      other.store.apply(stopped);
+      other.store.goingAnswered("s1");
+      other.store.goingBegins("s1");
+      expect(other.says()).toEqual([0, 0, false, "and this"]);
+    });
+  });
+
   test("a message sent before a choice or a `!` run that omp files first stands in the chat, once", () => {
     const users = (store: ChatStore) =>
       store
