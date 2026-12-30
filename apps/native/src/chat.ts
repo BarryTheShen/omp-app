@@ -302,6 +302,7 @@ export class NativeChat {
       });
     this.store.onNoBox = (sent) => void backToBox(this.client, this, [sent]);
     this.store.onSentFound = () => void this.#readState().catch(() => undefined);
+    this.store.onSentOver = () => this.keepAsLeft(true);
     // Events of this chat's stream the link lost (a gap, an outdated resume, a server that restarted): what they said
     // is read again from the file and the chat's state.
     this.#stopResync = client.onResync((event) => {
@@ -1602,8 +1603,8 @@ export class NativeChat {
 
   /**
    * Keeps what the chat shows beyond its file (`asLeft.ts`): as the app leaves the front, where iOS may end it, as the
-   * chat is left, and as the server has a message (`sent`). After an Edit the chat goes on from there with that one, so
-   * the copy is of that branch from now on; until then the file's end is what opens.
+   * chat is left, and as the server has a message or that one got no turn (`sent`). After an Edit the chat goes on from
+   * there with that one, so the copy is of that branch from now on; until then the file's end is what opens.
    */
   keepAsLeft(sent = false): void {
     const threadId = this.#threadId;
@@ -1810,6 +1811,7 @@ export class NativeChat {
     // An Edit made before this chat opened (or in another window) still decides where the chat continues.
     if (state.leafId !== undefined && state.leafAtEnd !== undefined)
       this.#followLeaf(state.leafId, state.leafAtEnd);
+    if (this.store.restsUnanswered) this.#refreshWindow("unanswered");
   }
 
   /**

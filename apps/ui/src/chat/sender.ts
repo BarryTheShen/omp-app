@@ -480,6 +480,8 @@ export class MessageSender {
       void chat.readState?.();
       return "none";
     }
+    // Its result may have come before this run of the app: only the chat's state says whether its turn is to come.
+    if (early && again) void chat.readState?.();
     if (early) {
       if (!answer.resultFollows) takeBack();
       else if (store.getSnapshot().pausedAt !== null) {
