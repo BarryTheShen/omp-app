@@ -140,6 +140,7 @@ const sameModel = (a: ChatModel | null, b: ChatModel): boolean =>
 export function ModelPicker({
   controller,
   model,
+  known,
   role,
   roles,
   disabled,
@@ -149,6 +150,8 @@ export function ModelPicker({
 }: {
   readonly controller: ChatController;
   readonly model: ChatModel | null;
+  /** Whether omp has told of the chat's model: until then none given is no "Choose a model". */
+  readonly known: boolean;
   readonly role: string | null;
   /** The roles Ctrl+P switches between, each with its model (the chat's snapshot). */
   readonly roles: readonly RoleModel[];
@@ -406,14 +409,14 @@ export function ModelPicker({
             size="sm"
             // The chip gives way first on a narrow box, so Send stays in it; on a tablet not below a finger's width (#2814).
             className="max-w-56 min-w-0 shrink gap-1 text-t2 hover:text-t1 tablet:h-11 tablet:min-w-11"
-            aria-label={`Model: ${model?.name ?? "none"}${named === null ? "" : ` (${named})`}`}
+            aria-label={`Model: ${model?.name ?? (known ? "none" : "…")}${named === null ? "" : ` (${named})`}`}
             disabled={disabled}
           />
         }
       >
         <span className="truncate">
           {named === null ? "" : `${named} · `}
-          {model?.name ?? "Choose a model"}
+          {model?.name ?? (known ? "Choose a model" : "…")}
         </span>
         <ChevronDown />
       </PopoverTrigger>

@@ -51,7 +51,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
   }
 
   realTest(
-    "a chat opened from the list stands there at once, message box and all",
+    "a chat opened from the list stands there at once, message box and all, and asks for no model before it knows its own",
     async ({ realApp }) => {
       let server: SlowServer | undefined;
       const page = await realApp.open({
@@ -71,6 +71,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
           for (const pane of document.querySelectorAll<HTMLElement>("[data-chat-pane]")) {
             if (pane.offsetParent === null) continue;
             if (pane.querySelector("textarea") === null) seen.push("no message box");
+            if (pane.textContent?.includes("Choose a model") === true) seen.push("no model");
           }
         }).observe(document.body, { subtree: true, childList: true, characterData: true });
       });

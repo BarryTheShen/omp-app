@@ -144,7 +144,8 @@ export const Composer = memo(function Composer({
   readonly held: readonly string[];
   /** The chat takes nothing but plain messages yet: a new one whose omp still starts (`takesEarly`). */
   readonly starting: boolean;
-  /** The chat's events come in. Only said on the box (`data-live`): a box that changed with it moved under the hand. */
+  /** The chat's events come in. Said by the model's name, and on the box (`data-live`): a box that changed with it moved
+   * under the hand. */
   readonly live: boolean;
   /** The chat could not be opened: the box says so, and nothing typed waits to be sent. */
   readonly closed: boolean;
@@ -562,6 +563,7 @@ export const Composer = memo(function Composer({
       <ModelPicker
         controller={controller}
         model={model}
+        known={live || closed}
         role={role}
         roles={roles}
         disabled={starting}
