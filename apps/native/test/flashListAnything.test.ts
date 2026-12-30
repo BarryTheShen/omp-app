@@ -4,44 +4,16 @@
  * where it was. What the reader has at the top of the screen stays where it is, and nothing is empty.
  */
 import { afterAll, expect, test } from "bun:test";
+import { anyChat, type ChatRow } from "./anyChat";
 import { screen } from "./fakeViews";
-import { openPage, type Row, wholeList } from "./wholeList";
+import { openPage, wholeList } from "./wholeList";
 
 const page = openPage();
 afterAll(page.close);
 
-interface ChatRow extends Row {
-  readonly kind: "message" | "answer" | "tools";
-}
-
-/** The same numbers for the same seed, from 0 to 1. */
-function numbers(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
-/** A chat opened somewhere in its middle, where most rows count as high as their kind mostly is. */
+/** A chat opened somewhere in its middle. */
 async function chatOf(seed: number) {
-  const random = numbers(seed);
-  /** From `least` to `most`, both included. */
-  const some = (least: number, most: number) => least + Math.floor(random() * (most - least + 1));
-  const chance = (share: number) => random() < share;
-  const heights = new Map<string, number>();
-  const heightOf = (key: string) => heights.get(key) ?? 0;
-  const row = (): ChatRow => {
-    const kind = (["message", "answer", "tools"] as const)[some(0, 2)] ?? "tools";
-    const key = `${kind} ${heights.size}`;
-    const long = kind !== "tools" && chance(0.3);
-    heights.set(key, long ? some(500, 1_600) : some(40, kind === "tools" ? 60 : 160));
-    return { key, kind };
-  };
-  const rows = (count: number) => Array.from({ length: count }, row);
-
+  const { some, chance, rows, heightOf, grows } = anyChat(seed);
   let data = rows(some(20, 90));
   let foot = 170;
   screen.height = chance(0.5) ? 874 : 1_180;
@@ -64,7 +36,6 @@ async function chatOf(seed: number) {
     screen.foot = height;
     ref.current?.noteFoot();
   };
-  const grows = (key: string, by: number) => heights.set(key, Math.max(20, heightOf(key) + by));
   let drawings = 0;
   const drawn = () => list.draw({ data, extraData: ++drawings });
 
@@ -82,7 +53,7 @@ async function chatOf(seed: number) {
         data = [...data, ...rows(some(1, 4))];
         return first;
       case 1:
-        data = [...data.slice(0, -1), row()];
+        data = [...data.slice(0, -1), ...rows(1)];
         return first;
       case 2: {
         const { key } = seen[some(0, seen.length - 1)] ?? first;
@@ -106,7 +77,7 @@ async function chatOf(seed: number) {
       }
       case 5: {
         const where = some(0, at);
-        data = [...data.slice(0, where), row(), ...data.slice(where)];
+        data = [...data.slice(0, where), ...rows(1), ...data.slice(where)];
         return first;
       }
       case 6:

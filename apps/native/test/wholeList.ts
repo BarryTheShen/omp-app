@@ -53,6 +53,7 @@ export function openPage(): { close(): void } {
 const never = new Promise<never>(() => {});
 const NeverReady = () => use(never);
 
+/** Draws the list, and gives it `settles` ms to come to rest. */
 export async function wholeList(
   at: {
     readonly header: number;
@@ -60,8 +61,18 @@ export async function wholeList(
     readonly heightOf: (key: string) => number;
   },
   first: Props,
+  settles = 500,
 ) {
-  Object.assign(screen, { rows: 0, over: 0, offset: 0, foot: 0, glide: null, ...at });
+  Object.assign(screen, {
+    rows: 0,
+    over: 0,
+    offset: 0,
+    foot: 0,
+    glide: null,
+    busy: false,
+    answers: false,
+    ...at,
+  });
   const dist = "../node_modules/@shopify/flash-list/dist";
   const { PlatformConfig } = await import(`${dist}/native/config/PlatformHelper.js`);
   PlatformConfig.supportsOffsetCorrection = true;
@@ -89,6 +100,7 @@ export async function wholeList(
   const tell = (place: Place = list.place()) =>
     act(async () => {
       told = place.y;
+      screen.answers = false;
       screen.onScroll?.({
         nativeEvent: {
           contentOffset: { x: 0, y: place.y },
@@ -112,13 +124,15 @@ export async function wholeList(
     /** React begins to draw the list with these, finds something beside it not ready, and drops it all. */
     drawInVain: (changes: Partial<Props>) =>
       act(async () => startTransition(() => root.render(drawing({ ...props, ...changes }, false)))),
+    /** Time goes by, and iOS tells of nothing. */
+    passes: () => act(async () => jest.advanceTimersByTime(FRAME_MS)),
     /** Time goes by; the list hears where its scroll view went meanwhile. `seen`: each picture, before it does. */
     async wait(ms: number, seen?: () => void) {
       for (let gone = 0; gone < ms; gone += FRAME_MS) {
         nextPicture();
         seen?.();
         await act(async () => jest.advanceTimersByTime(FRAME_MS));
-        if (screen.offset !== told) await tell();
+        if (screen.offset !== told || screen.answers) await tell();
       }
     },
     /** The reader scrolls there, frame by frame, and on when rows measured on the way moved the list meanwhile. */
@@ -165,6 +179,6 @@ export async function wholeList(
     close: () => act(async () => root.unmount()),
   };
   await list.draw({});
-  await list.wait(500);
+  await list.wait(settles);
   return list;
 }

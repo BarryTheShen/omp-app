@@ -4,6 +4,12 @@
  * itself meanwhile (to its end as it first loads, and by what the guesses were off): so it is looked at every other
  * frame and put back, until it has stood there for a moment. A finger ends it.
  *
+ * Where the list stands is its own count, and that is ahead of the screen: while iOS is at work on something else, the
+ * scrolls it is asked for wait, and all that is laid out meanwhile comes at once, before the first of them. One to where the
+ * place was some layouts ago then took the list elsewhere for good, 1,600 points off (the iPad's simulator, 2026-12-30).
+ * So the place is asked for anew each time it has moved, which makes the last scroll the right one, and it is only let go
+ * of once iOS has answered one.
+ *
  * One place at a time, the first one taken. The iPad's columns came in while a chat was on its way to where it was left:
  * the row at the top by then was taken for the one being read, and the chat opened six questions further up
  * (2026-12-23).
@@ -19,7 +25,7 @@ export interface Place {
 
 /** The list as it is now, in its own points. */
 export interface HeldList {
-  /** Where the screen's top is; null while there is no list. */
+  /** Where the screen's top is, by the list's own count; null while there is no list. */
   readonly top: () => number | null;
   /** The furthest down the screen's top can be. */
   readonly lowest: () => number;
@@ -27,7 +33,8 @@ export interface HeldList {
   readonly layout: (
     row: number,
   ) => { readonly y: number; readonly height: number; readonly measured: boolean } | null;
-  readonly scrollTo: (y: number) => void;
+  /** Has iOS take the list there. `answers`: it says where the list is after (`told`), also when it stands there already. */
+  readonly scrollTo: (y: number, answers: boolean) => void;
   /** Its end in view, for a reader who follows it: what is held while no place is. */
   readonly toEnd: () => void;
 }
@@ -36,8 +43,10 @@ export interface HeldList {
 const LOOK_MS = 32;
 /** Nothing laid out and nothing out of place for this long: it stands. */
 const STANDS_MS = 500;
-/** The longest a place is held. */
-const MOST_MS = 3_000;
+/** The longest a place is held, and the longest with iOS yet to answer. */
+const [MOST_MS, UNANSWERED_MS] = [3_000, 10_000];
+/** A scroll iOS has not answered for so long is asked for again. */
+const AGAIN_MS = 100;
 /**
  * The list stands at a place when so many looks in a row found it there: the scroll that took it there is told before the
  * one that takes it away again.
@@ -53,7 +62,11 @@ export class HeldPlace {
   /** How many looks in a row found the list at the place, with nothing laid out in between. */
   #there = 0;
   #busyAt = 0;
-  #until = 0;
+  #from = 0;
+  /** Where the list was asked to go last. */
+  #asked: number | null = null;
+  /** When iOS was asked to answer, and where it said the list is since. */
+  #last: { readonly at: number; top: number | null } | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(list: HeldList, rested: (off: number) => void) {
@@ -87,8 +100,8 @@ export class HeldPlace {
   /** Holds the kept place, or the end, from now until the list stands still. */
   hold(): void {
     this.#stop();
-    this.#busyAt = Date.now();
-    this.#until = this.#busyAt + MOST_MS;
+    this.#from = this.#busyAt = Date.now();
+    this.#asked = this.#last = null;
     this.#look();
   }
 
@@ -108,6 +121,11 @@ export class HeldPlace {
     if (this.#timer === undefined || this.#place === null || this.#arrived !== null) return;
     this.#put();
     this.#busyAt = Date.now();
+  }
+
+  /** iOS says where the screen's top is. */
+  told(top: number): void {
+    if (this.#last !== null) this.#last.top = top;
   }
 
   letGo(): void {
@@ -131,12 +149,42 @@ export class HeldPlace {
     const off = this.#put();
     const now = Date.now();
     if (off !== 0) this.#busyAt = now;
-    if (now - this.#busyAt < STANDS_MS && now < this.#until) {
+    const held = now - this.#from;
+    const quiet = now - this.#busyAt >= STANDS_MS || held >= MOST_MS;
+    if (!quiet || (off === 0 && held < UNANSWERED_MS && !this.#answered(now))) {
       this.#timer = setTimeout(() => this.#look(), LOOK_MS);
       return;
     }
     this.letGo();
     this.#rested(off ?? 0);
+  }
+
+  /** Whether iOS has answered that the list is at the place; asks it to. */
+  #answered(now: number): boolean {
+    const y = this.#goal()?.y;
+    // (The end is asked for at each look.)
+    if (y === undefined) return true;
+    const top = this.#last?.top ?? null;
+    if (top !== null && Math.abs(this.#off(top, y)) <= 1) return true;
+    if (this.#last === null || top !== null || now - this.#last.at >= AGAIN_MS) {
+      this.#last = { at: now, top: null };
+      this.#list.scrollTo(y, true);
+    }
+    return false;
+  }
+
+  /** (Near the chat's end the list goes no further down than its last row.) */
+  #off(top: number, y: number): number {
+    return Math.round(top - Math.min(y, this.#list.lowest()));
+  }
+
+  /** Where the place is now; null while its row is not laid out, and for the end. */
+  #goal(): { readonly y: number; readonly measured: boolean } | null {
+    const place = this.#place;
+    const row = place?.row() ?? -1;
+    const layout = row < 0 ? null : this.#list.layout(row);
+    if (place === null || layout === null) return null;
+    return { y: layout.y + place.into(layout.height), measured: layout.measured };
   }
 
   /** Puts the list at the place, and says how far off it was; null while its row is not laid out. */
@@ -145,19 +193,20 @@ export class HeldPlace {
       this.#list.toEnd();
       return 0;
     }
-    const row = this.#place.row();
-    const layout = row < 0 ? null : this.#list.layout(row);
+    const goal = this.#goal();
     const top = this.#list.top();
-    if (layout === null || top === null) return null;
-    const y = layout.y + this.#place.into(layout.height);
-    // (Near the chat's end the list goes no further down than its last row.)
-    const off = Math.round(top - Math.min(y, this.#list.lowest()));
-    if (Math.abs(off) > 1) {
+    if (goal === null || top === null) return null;
+    const off = this.#off(top, goal.y);
+    const away = Math.abs(off) > 1;
+    if (away || this.#asked === null || Math.abs(goal.y - this.#asked) > 1) {
+      this.#asked = goal.y;
+      this.#list.scrollTo(goal.y, false);
+    }
+    if (away) {
       this.#there = 0;
-      this.#list.scrollTo(y);
       return off;
     }
-    if (!layout.measured) return null;
+    if (!goal.measured) return null;
     this.#there++;
     if (this.#there === THERE) this.#hasArrived();
     return 0;

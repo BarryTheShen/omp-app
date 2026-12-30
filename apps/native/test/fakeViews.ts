@@ -29,6 +29,33 @@ export const screen = {
   /** A glide of the scroll view, for as many pictures more. */
   glide: null as { readonly to: number; readonly pictures: number } | null,
   onScroll: undefined as ((event: unknown) => void) | undefined,
+  /** iOS is at work on something else: what the list asks of it waits (`iosIsFree`). */
+  busy: false,
+  /** iOS was asked to scroll, and tells where it is. */
+  answers: false,
+};
+
+/** The list as React drew it last. iOS goes straight to that, over all it was not free for. */
+const tree = { anchor: 0, rows: 0, over: 0 };
+/** Where the list's anchor is on the screen. */
+let anchored = 0;
+let waiting: (() => void)[] = [];
+const ofIos = (work: () => void): void => {
+  if (screen.busy) waiting.push(work);
+  else work();
+};
+const mount = (): void => {
+  screen.offset += tree.anchor - anchored;
+  anchored = tree.anchor;
+  screen.rows = tree.rows;
+  screen.over = tree.over;
+};
+/** iOS does all that waited, in the order it was asked for. */
+export const iosIsFree = (): void => {
+  screen.busy = false;
+  const work = waiting;
+  waiting = [];
+  for (const one of work) one();
 };
 
 /** iOS's own glide, 0.3 seconds. */
@@ -73,16 +100,17 @@ const View = forwardRef<unknown, ViewProps>(({ style: given, index, children }, 
   const part = partOf(style, index);
   const top = Number(style.top);
   const element = useRef<HTMLElement>(null);
-  const anchored = useRef(top);
+  const isNew = useRef(true);
   useLayoutEffect(() => {
     if (part === "anchor") {
-      screen.offset += top - anchored.current;
-      anchored.current = top;
-    }
-    if (part === "rows") {
-      screen.over = Number(style.marginTop ?? 0);
-      screen.rows = Number(style.height) + screen.over;
-    }
+      tree.anchor = top;
+      if (isNew.current) anchored = top;
+      isNew.current = false;
+    } else if (part === "rows") {
+      tree.over = Number(style.marginTop ?? 0);
+      tree.rows = Number(style.height) + tree.over;
+    } else return;
+    ofIos(mount);
   });
   useImperativeHandle(ref, () => ({
     measureLayout: (_from: unknown, measured: Measured) => {
@@ -96,6 +124,12 @@ const View = forwardRef<unknown, ViewProps>(({ style: given, index, children }, 
   return createElement("div", { ref: element, ...row }, children);
 });
 
+interface Asked {
+  readonly x?: number;
+  readonly y: number;
+  readonly animated?: boolean;
+}
+
 interface ScrollProps {
   readonly onScroll?: (event: unknown) => void;
   readonly children?: ReactNode;
@@ -103,11 +137,17 @@ interface ScrollProps {
 const ScrollView = forwardRef<unknown, ScrollProps>(({ onScroll, children }, ref) => {
   screen.onScroll = onScroll;
   useImperativeHandle(ref, () => ({
-    scrollTo: ({ y, animated }: { readonly y: number; readonly animated?: boolean }) => {
-      screen.glide = animated === true ? { to: y, pictures: GLIDE_PICTURES } : null;
-      if (screen.glide === null) scrollTo(y);
+    scrollTo: ({ x = 0, y, animated }: Asked) => {
+      ofIos(() => {
+        // One to where it is already is none (React Native's `scrollToOffset:`).
+        if (x === 0 && y === screen.offset) return;
+        screen.glide = animated === true ? { to: y, pictures: GLIDE_PICTURES } : null;
+        if (screen.glide !== null) return;
+        scrollTo(y);
+        screen.answers = true;
+      });
     },
-    scrollToEnd: () => scrollTo(Number.POSITIVE_INFINITY),
+    scrollToEnd: () => ofIos(() => scrollTo(Number.POSITIVE_INFINITY)),
   }));
   return createElement("div", null, children);
 });
