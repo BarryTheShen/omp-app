@@ -585,6 +585,11 @@ const hasFailed = (entry: SessionEntry | undefined): boolean =>
   entry?.type === "message" &&
   entry.message.role === "assistant" &&
   entry.message.stopReason === "error";
+/** Whether an entry is a `!` or `$` run. */
+const isRun = (entry: SessionEntry): boolean => {
+  const role: string = entry.type === "message" ? entry.message.role : "";
+  return role === "bashExecution" || role === "pythonExecution";
+};
 /** Whether `entries` have omp's own copy of a run that began at `startedAt`. */
 const haveRun = (
   entries: readonly SessionEntry[],
@@ -612,7 +617,10 @@ const isSaid = (entry: SessionEntry | undefined): boolean =>
  * they are, the time of the first of them; undefined when nothing came after the last reply that is over.
  */
 function turnBegan(entries: readonly SessionEntry[]): number | undefined {
-  const said = entries.filter(({ type }) => type === "message" || type === "custom_message");
+  // A `!` or `$` run is the person's own, whenever it ends.
+  const said = entries.filter((entry) =>
+    entry.type === "message" ? !isRun(entry) : entry.type === "custom_message",
+  );
   // One that failed is tried again in the same turn; with a message after it, its turn had ended.
   const isOver = (entry: SessionEntry, at: number): boolean =>
     endsWithReply([entry]) && (!hasFailed(entry) || isSaid(said[at + 1]));
@@ -620,10 +628,12 @@ function turnBegan(entries: readonly SessionEntry[]): number | undefined {
   const reply = turn.findIndex(
     (entry) => entry.type === "message" && entry.message.role === "assistant",
   );
-  const first = turn[Math.max(0, (reply === -1 ? turn.length : reply) - 1)];
-  if (first === undefined) return undefined;
-  const at = timeOf(first) ?? Date.parse(first.timestamp);
-  return Number.isFinite(at) ? at : undefined;
+  // The newest of them, which is not always the last: one that waited in the queue may come in behind it.
+  const at = turn
+    .slice(0, reply === -1 ? undefined : Math.max(1, reply))
+    .map((entry) => timeOf(entry) ?? Date.parse(entry.timestamp))
+    .filter(Number.isFinite);
+  return at.length === 0 ? undefined : Math.max(...at);
 }
 
 function scheduleFrame(callback: () => void): () => void {
@@ -2199,7 +2209,7 @@ export class ChatStore {
         // A reply that failed is tried again in the same turn: its clock goes on.
         if (
           !this.#continuing ||
-          !hasFailed(this.#entries.findLast(({ type }) => type === "message"))
+          !hasFailed(this.#entries.findLast((each) => each.type === "message" && !isRun(each)))
         ) {
           this.#workingSince = Date.now();
           this.#sawTurnBegin = !replayed && !this.#hearsLate;
