@@ -125,6 +125,7 @@ import {
 } from "./sideSwipeScroll";
 import { smoothScreen } from "./smoothness";
 import { startLink } from "./startLink";
+import { closesPages } from "./swipeBack";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
 import { phoneThreadKeep } from "./threadKeep";
@@ -321,6 +322,14 @@ export function Navigator({
   /** Settings is open, which in a wide window has two columns of its own: the columns beside it leave it the room. */
   const [settingsOpen, setSettingsOpen] = useState(false);
   const beside = settingsOpen ? besideTwoColumns(columns) : columns;
+  // (The questions lie over the app and have no swipe; in a wide window the edge is the chat list's.)
+  const closePage = useLatest(() => {
+    const pages = chatsRoute.current?.getState();
+    const front = pages?.routes[pages.index]?.name;
+    if (wide || drawerOpen || front === "Chat" || front === "Questions") return;
+    nav.goBack();
+  });
+  useEffect(() => closesPages(closePage), [closePage]);
   // The window got wide or narrow: Settings is one screen with two columns, or the phone's screens, at the same page.
   const laidOutWide = useRef(wide);
   useEffect(() => {

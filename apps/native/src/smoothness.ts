@@ -2,6 +2,7 @@ import { type AppClient, notePlace, noteStep, Smoothness } from "@omp-app/client
 import { AppState, Dimensions } from "react-native";
 import { waitsInFront } from "../../ui/src/perf/waits";
 import { RIGHT_EDGE } from "./sideSwipe";
+import { swipeLetGo } from "./swipeBack";
 import { type TouchedElement, touchedName, touchedPlace } from "./touched";
 
 /**
@@ -135,7 +136,8 @@ export function smoothScrolls(): void {
 
 /**
  * The finger went up at `x`, `y`, and nothing had taken it (`smoothScrolls`): a swipe in from the screen's edge was
- * lost then (three in a second to get from the details panel to the chats list, 2026-12-28).
+ * lost then (three in a second to get from the details panel to the chats list, 2026-12-28). One that would have closed a
+ * page does so all the same (`swipeBack.ts`).
  */
 export function smoothEnds(x: number, y: number): void {
   const from = down;
@@ -156,4 +158,5 @@ export function smoothEnds(x: number, y: number): void {
     way,
     `swipe ${way} on ${screen} ${touchedPlace(from.x, from.y, window)}`,
   );
+  swipeLetGo(way, took);
 }
