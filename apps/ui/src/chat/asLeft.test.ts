@@ -1,0 +1,361 @@
+/** What a chat showed when it was seen last is there when it is opened again, and nothing of it twice (`takeUp`). */
+import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { ChatSessionEvent } from "@omp-app/contracts";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { ChatLeft } from "./asLeft";
+import { buildRows } from "./rows";
+import { ChatStore } from "./store";
+
+const T = 1_790_000_000_000;
+const PICTURE = { type: "image" as const, data: "cGljdHVyZQ==", mimeType: "image/png" };
+
+const user = (text: string, timestamp: number, images: readonly object[] = []) => ({
+  role: "user",
+  content: [{ type: "text", text }, ...images],
+  timestamp,
+});
+const reply = (text: string, timestamp: number, stopReason = "stop") => ({
+  role: "assistant",
+  content: [{ type: "text", text }],
+  stopReason,
+  timestamp,
+});
+/** An entry of the chat's file. */
+const entry = (id: string, message: object): SessionEntry =>
+  ({
+    type: "message",
+    id,
+    parentId: null,
+    timestamp: new Date(T).toISOString(),
+    message,
+  }) as unknown as SessionEntry;
+const event = (value: object): ChatSessionEvent =>
+  ({ kind: "event", event: value }) as unknown as ChatSessionEvent;
+const ended = (message: object) => event({ type: "message_end", messageId: "m", message });
+const started = (message: object) => event({ type: "message_start", messageId: "m", message });
+const delta = (text: string) =>
+  event({
+    type: "message_update",
+    messageId: "m",
+    message: { role: "assistant" },
+    assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text },
+  });
+const state = (isStreaming: boolean, followUp: readonly string[] = []) =>
+  ({ queuedMessages: { steering: [], followUp, liveSteered: 0 }, isStreaming }) as never;
+
+const text = (message: unknown): string => {
+  const { content } = message as { content: string | { type: string; text?: string }[] };
+  return typeof content === "string" ? content : content.map((part) => part.text ?? "").join("");
+};
+/** All that is said on the screen, from the top: the messages, the reply being written, then what waits in the queue. */
+const shown = (store: ChatStore): string[] => {
+  const { entries, stream, queue, going } = store.getSnapshot();
+  return [
+    ...entries.map((each) => text((each as { message: unknown }).message)),
+    ...(stream === null ? [] : [text(stream)]),
+    ...[...queue.steering, ...queue.followUp, ...going.map((each) => each.text)].map(
+      (waits) => `waits: ${waits}`,
+    ),
+  ];
+};
+const rowsOf = (store: ChatStore) =>
+  buildRows(store.getSnapshot()).map((row) =>
+    row.kind === "entry" || row.kind === "stream" ? row.key : row.kind,
+  );
+
+const FILE = [entry("u0", user("hello", T)), entry("a0", reply("Hi.", T + 1))];
+
+/** The chat as a device shows it, open and at rest. */
+function open(entries = FILE): ChatStore {
+  const store = new ChatStore();
+  store.setWindow(entries, false);
+  return store;
+}
+/** The app is ended: what it kept, as it is read again. */
+const kept = (store: ChatStore): ChatLeft => {
+  const { left } = store;
+  if (left === null) throw new Error("nothing was left");
+  return JSON.parse(JSON.stringify(left)) as ChatLeft;
+};
+/** The chat opened again by the next run of the app, over the copy kept of its file. */
+function again(before: ChatStore, copy = FILE): ChatStore {
+  const store = new ChatStore();
+  store.takeUp(kept(before), copy, false);
+  return store;
+}
+/** The server's answer to a read of the file asked for now. */
+function reads(store: ChatStore, entries: readonly SessionEntry[]): void {
+  if (store.windowAsked()()) store.setWindow(entries, false, true);
+}
+
+describe("a chat opened again", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T + 60_000);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  test("with a message the server has: it is there at once, with the chat working, and once when the file has it", () => {
+    const before = open();
+    before.sendStarted("And now?", [PICTURE], { taken: true });
+    const store = again(before);
+    expect(shown(store)).toEqual(["hello", "Hi.", "And now?"]);
+    expect(JSON.stringify(store.getSnapshot().entries.at(-1))).toContain(PICTURE.data);
+    expect(rowsOf(store).at(-1)).toBe("working");
+    // omp's own copy has another id and another time, a little before this device's.
+    const asked = entry("u1", user("And now?", T + 59_000, [PICTURE]));
+    reads(store, [...FILE, asked]);
+    expect(shown(store)).toEqual(["hello", "Hi.", "And now?"]);
+    reads(store, [...FILE, asked, entry("a1", reply("Now.", T + 61_000))]);
+    expect(shown(store)).toEqual(["hello", "Hi.", "And now?", "Now."]);
+  });
+
+  test("with one the server does not have: it is not among what is shown again, as it is sent again", () => {
+    const before = open();
+    before.sendStarted("And now?", []);
+    expect(before.left).toBeNull();
+  });
+
+  test("with nothing beyond its file, or a `!` command's output only: nothing is kept", () => {
+    const before = open();
+    before.apply({
+      kind: "shell",
+      status: "ended",
+      method: "bash",
+      input: "ls",
+      startedAt: T + 2,
+      result: { output: "a", exitCode: 0, cancelled: false, truncated: false },
+    } as unknown as ChatSessionEvent);
+    expect(before.getSnapshot().entries).toHaveLength(3);
+    expect(before.left).toBeNull();
+  });
+
+  test("the same words sent again on purpose stand twice, however the first ones are shown", () => {
+    const first = user("go on", T + 50_000);
+    const file = [...FILE, entry("u1", first), entry("a1", reply("One.", T + 51_000))];
+    const second = entry("u2", user("go on", T + 60_000));
+    // The first ones from the file.
+    const one = open(file);
+    one.sendStarted("go on", [], { taken: true });
+    // By events alone, the file not read since.
+    const two = open();
+    two.apply(ended(first));
+    two.apply(ended(reply("One.", T + 51_000)));
+    two.sendStarted("go on", [], { taken: true });
+    for (const store of [again(one, file), again(two)]) {
+      expect(shown(store)).toEqual(["hello", "Hi.", "go on", "One.", "go on"]);
+      // Its turn has not begun: the file has the first ones only.
+      reads(store, file);
+      expect(shown(store)).toEqual(["hello", "Hi.", "go on", "One.", "go on"]);
+      // The server tells the turns from before once more.
+      store.apply(ended(first), true);
+      store.apply(event({ type: "agent_end" }), true);
+      vi.runAllTimers();
+      expect(shown(store)).toEqual(["hello", "Hi.", "go on", "One.", "go on"]);
+      store.apply(ended((second as { message: object }).message), true);
+      vi.runAllTimers();
+      expect(shown(store)).toEqual(["hello", "Hi.", "go on", "One.", "go on"]);
+      reads(store, [...file, second]);
+      expect(shown(store)).toEqual(["hello", "Hi.", "go on", "One.", "go on"]);
+    }
+  });
+
+  describe("with a reply under way", () => {
+    const asked = user("And now?", T + 50_000);
+    const step = {
+      role: "toolResult",
+      toolCallId: "c1",
+      toolName: "bash",
+      content: [],
+      timestamp: T + 51_500,
+    };
+    const writing = (): ChatStore => {
+      const store = open();
+      store.apply(event({ type: "agent_start" }));
+      store.apply(ended(asked));
+      store.apply(started(reply("", T + 51_000)));
+      store.apply(delta("Now it is "));
+      store.apply(delta("late"));
+      return store;
+    };
+    const SO_FAR = ["hello", "Hi.", "And now?", "Now it is late"];
+
+    test("it is there as far as it was written, does not look finished, and only grows", () => {
+      const store = again(writing());
+      expect(shown(store)).toEqual(SO_FAR);
+      expect(rowsOf(store).at(-1)).toBe("working");
+      // Each step the server tells it from its start is drawn: none may show less than there was.
+      const drawn: number[] = [];
+      store.subscribe(() => drawn.push(shown(store).at(-1)?.length ?? 0));
+      reads(store, [...FILE, entry("u1", asked)]);
+      for (const said of [started(reply("", T + 51_000)), delta("Now it "), delta("is late")]) {
+        store.apply(said, true);
+        vi.runAllTimers();
+      }
+      store.setState(state(true), store.activityMark);
+      store.setPhase("live");
+      expect(shown(store)).toEqual(SO_FAR);
+      expect(rowsOf(store).at(-1)).toBe(`m:assistant:${T + 51_000}`);
+      store.apply(delta(", go to bed."));
+      vi.runAllTimers();
+      expect(shown(store)).toEqual([...SO_FAR.slice(0, -1), "Now it is late, go to bed."]);
+      expect(drawn).toEqual([...drawn].sort((a, b) => a - b));
+      expect(drawn[0]).toBe(SO_FAR.at(-1)?.length);
+    });
+
+    test("one that ended meanwhile is simply there, in the same row", () => {
+      const store = again(writing());
+      const before = rowsOf(store);
+      const whole = entry("a1", reply("Now it is late, go to bed.", T + 51_000));
+      reads(store, [...FILE, entry("u1", asked), whole]);
+      store.setState(state(false), store.activityMark);
+      store.setPhase("live");
+      expect(shown(store)).toEqual([...SO_FAR.slice(0, -1), "Now it is late, go to bed."]);
+      expect([...rowsOf(store), "working"]).toEqual(before);
+      expect(store.getSnapshot().working).toBe(false);
+    });
+
+    test("one whose end is in the copy by now does not say that it works", () => {
+      const over = [
+        ...FILE,
+        entry("u1", asked),
+        entry("a1", reply("Now it is late, go to bed.", T + 51_000)),
+      ];
+      const store = again(writing(), over);
+      expect(shown(store)).toEqual([...SO_FAR.slice(0, -1), "Now it is late, go to bed."]);
+      expect(store.getSnapshot().working).toBe(false);
+      // The copy got as far as one of its steps: it goes on.
+      const calls = entry("a1", reply("Now it is late", T + 51_000, "toolUse"));
+      const going = again(writing(), [...FILE, entry("u1", asked), calls, entry("t1", step)]);
+      expect(going.getSnapshot().working).toBe(true);
+    });
+
+    test("the chat gone on with on another device since: only what it has now stands there", () => {
+      const store = again(writing());
+      const now = [
+        ...FILE,
+        entry("u1", asked),
+        entry("u2", user("Never mind", T + 52_000)),
+        entry("a2", reply("Fine.", T + 53_000)),
+      ];
+      reads(store, now);
+      expect(shown(store)).toEqual(["hello", "Hi.", "And now?", "Never mind", "Fine."]);
+    });
+
+    test("steps that came by events are there once, and stay bounded in size with the person's words among them", () => {
+      const before = writing();
+      const long = "x".repeat(90_000);
+      for (let n = 0; n < 4; n += 1) before.apply(ended(reply(`${n}${long}`, T + 52_000 + n)));
+      const { rows } = kept(before);
+      expect(JSON.stringify(rows).length).toBeLessThan(140_000);
+      expect(rows.map((row) => text((row as { message: unknown }).message).slice(0, 8))).toEqual([
+        "And now?",
+        "3xxxxxxx",
+      ]);
+    });
+
+    test("the app ended once more before the server answered: the same is left again", () => {
+      const before = writing();
+      before.sendStarted("Quick", [], { taken: true });
+      before.setState(state(true, ["for later"]), before.activityMark);
+      const first = kept(before);
+      const between = new ChatStore();
+      between.takeUp(first, FILE, false);
+      vi.advanceTimersByTime(3_600_000);
+      const second = kept(between);
+      expect(second).toEqual(first);
+      expect(second.queue).toHaveLength(1);
+      expect(second.pending?.text).toBe("Quick");
+    });
+  });
+
+  describe("with a message that waited for the reply's end", () => {
+    const waiting = (...texts: string[]): ChatStore => {
+      const store = open();
+      store.apply(event({ type: "agent_start" }));
+      store.apply(
+        event({
+          type: "queue_update",
+          steering: [],
+          followUp: texts,
+          liveSteered: 0,
+          images: { steering: [], followUp: texts.map(() => [PICTURE]) },
+        }),
+      );
+      return store;
+    };
+
+    test("it waits there again, and stands once whichever comes first, the file or omp's queue", () => {
+      const file = again(waiting("for later"));
+      expect(shown(file)).toEqual(["hello", "Hi.", "waits: for later"]);
+      expect(file.getSnapshot().going[0]?.images).toEqual([PICTURE]);
+      // Its turn came meanwhile.
+      reads(file, [...FILE, entry("u1", user("for later", T + 62_000, [PICTURE]))]);
+      expect(shown(file)).toEqual(["hello", "Hi.", "for later"]);
+
+      const queue = again(waiting("for later"));
+      queue.setState(state(true, ["for later"]), queue.activityMark);
+      expect(shown(queue)).toEqual(["hello", "Hi.", "waits: for later"]);
+    });
+
+    test("one taken back on another device is gone with omp's word of its queue", () => {
+      const store = again(waiting("for later", "and this"));
+      store.apply(event({ type: "queue_update", steering: [], followUp: [], liveSteered: 0 }));
+      expect(shown(store)).toEqual(["hello", "Hi."]);
+    });
+
+    test("of the same words twice, one goes into the chat and one still waits", () => {
+      const store = again(waiting("go on", "go on"));
+      const first = entry("u1", user("go on", T + 62_000));
+      reads(store, [...FILE, first]);
+      expect(shown(store)).toEqual(["hello", "Hi.", "go on", "waits: go on"]);
+      reads(store, [...FILE, first, entry("a1", reply("Yes.", T + 63_000))]);
+      expect(shown(store)).toEqual(["hello", "Hi.", "go on", "Yes.", "waits: go on"]);
+    });
+
+    test("one the server took before omp told of its queue is kept; one on its way is not", () => {
+      const store = open();
+      store.apply(event({ type: "agent_start" }));
+      store.addGoing({ sendId: "s1", text: "taken", images: [], queue: "steering" });
+      store.addGoing({ sendId: "s2", text: "on its way", images: [], queue: "steering" });
+      store.goingAnswered("s1");
+      expect(kept(store).queue.map((each) => each.text)).toEqual(["taken"]);
+    });
+  });
+
+  describe("what the chat does not have any more", () => {
+    const left = (): ChatStore => {
+      const before = open();
+      before.apply(event({ type: "agent_start" }));
+      before.apply(ended(user("Edited away", T + 50_000)));
+      before.sendStarted("Stopped before it began", [], { taken: true });
+      return again(before);
+    };
+
+    test("goes with the first read of the file asked for with the chat at rest, not before", () => {
+      const store = left();
+      const all = ["hello", "Hi.", "Edited away", "Stopped before it began"];
+      // Asked for as the chat was opened: omp may write what was sent a moment later.
+      const early = store.windowAsked();
+      store.setState(state(false), store.activityMark);
+      expect(store.getSnapshot().working).toBe(false);
+      expect(early()).toBe(true);
+      store.setWindow(FILE, false, true);
+      expect(shown(store)).toEqual(all);
+      reads(store, FILE);
+      expect(shown(store)).toEqual(["hello", "Hi."]);
+      expect(store.left).toBeNull();
+    });
+
+    test("goes with another branch, and with a chat compacted since", () => {
+      const branch = left();
+      branch.setWindow(FILE.slice(0, 1), false);
+      expect(shown(branch)).toEqual(["hello"]);
+
+      const compacted = left();
+      compacted.setState(state(false), compacted.activityMark);
+      reads(compacted, [entry("u9", user("Days later", T + 9_000_000))]);
+      expect(shown(compacted)).toEqual(["Days later"]);
+    });
+  });
+});

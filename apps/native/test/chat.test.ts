@@ -20,9 +20,11 @@ import { keepDraftsIn } from "../../ui/src/chat/drafts";
 import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
 import { TakenBack } from "../../ui/src/perf/sends";
 import type { NativeChat as Chat } from "../src/chat";
-import "./fakeFiles";
+import { files } from "./fakeFiles";
 
 const { NativeChat } = await import("../src/chat");
+const { chatCache, forgetLoadedChatCache } = await import("../src/chatCache");
+const { forgetLoadedHistory } = await import("../src/chatHistory");
 type NativeChat = Chat;
 
 const IDLE = {
@@ -1085,6 +1087,9 @@ describe("a chat kept on the phone", () => {
         saved.push({ threadId, entries: [...window.entries] });
       },
       history: () => ({ before: () => null }),
+      newest: () => null,
+      left: () => null,
+      keepLeft: () => undefined,
     };
   }
 
@@ -1113,6 +1118,120 @@ describe("a chat kept on the phone", () => {
     expect(shown.filter((entry) => entry.includes("first"))).toHaveLength(1);
     expect(shown.join()).toContain("newer");
     expect(keep.saved.map((each) => [each.threadId, each.entries.length])).toEqual([["t-1", 2]]);
+  });
+
+  describe("and iOS ended the app", () => {
+    const SERVER = "https://server.example";
+    const target = { kind: "existing", threadId: "t-1" as never, folder: null } as const;
+    const file = [said("e1", "first", "2026-12-19T00:00:00.000Z")];
+    const never = () => new Promise<never>(() => {});
+    /** What the chat shows of its messages, the reply being written last. */
+    const lines = (chat: NativeChat): string[] => {
+      const { entries, stream } = chat.store.getSnapshot();
+      const messages = [...entries.map((each) => (each as { message?: unknown }).message), stream];
+      return messages.flatMap((message) => {
+        const { content } = (message ?? {}) as { content?: string | { text?: string }[] };
+        if (content === undefined) return [];
+        return [typeof content === "string" ? content : content.map((part) => part.text).join("")];
+      });
+    };
+    /** The next launch: the phone's files are all there is. */
+    const relaunched = (link: ReturnType<typeof fakeLink>) => {
+      forgetLoadedChatCache();
+      forgetLoadedHistory();
+      return new NativeChat(link.client, target, chatCache(SERVER));
+    };
+    /** A chat open on the phone, with `file` read, in which "And now?" was sent and is being answered. */
+    const answering = async () => {
+      files.clear();
+      forgetLoadedChatCache();
+      forgetLoadedHistory();
+      keepInMemory();
+      const link = fakeLink({ opens: [opened("t-1")], windowEntries: file });
+      const chat = new NativeChat(link.client, target, chatCache(SERVER));
+      await chat.open();
+      await chat.send("And now?");
+      return { link, chat };
+    };
+
+    test("a message the server had is there at the next launch before anything is answered, and once after", async () => {
+      // Not even told that the app leaves the front: it is kept as the server has it.
+      await answering();
+      let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+      const now = Date.now();
+      const next = fakeLink({
+        opens: [() => new Promise((done) => (answer = done))],
+        windowEntries: [
+          ...file,
+          said("e2", "And now?", new Date(now + 40).toISOString()),
+          {
+            type: "message",
+            id: "e3",
+            message: {
+              role: "assistant",
+              content: [{ type: "text", text: "Now." }],
+              timestamp: now,
+            },
+          },
+        ],
+      });
+      const chat = relaunched(next);
+      const opening = chat.open();
+      expect(lines(chat)).toEqual(["first", "And now?"]);
+      expect(chat.store.getSnapshot().working).toBe(true);
+      answer({ threadId: "t-1", sessionFile: "/chats/t-1.jsonl" });
+      await opening;
+      await settle();
+      expect(lines(chat)).toEqual(["first", "And now?", "Now."]);
+      expect(chat.store.getSnapshot().working).toBe(false);
+      // Only shown: it was not sent again. The file has all of it now, so nothing is left beside it.
+      expect(next.count("prompt")).toBe(0);
+      await chat.dispose();
+      expect([...files.keys()].filter((name) => name.includes("~left"))).toEqual([]);
+    });
+
+    test("the reply is there as far as it was written when the app left the front, not kept with each word", async () => {
+      const { link, chat } = await answering();
+      const leftFile = () =>
+        [...files].filter(([name]) => name.includes("~left")).map(([, content]) => content)[0];
+      const sent = leftFile();
+      const reply = { role: "assistant", content: [{ type: "text", text: "" }], timestamp: 5 };
+      link.event({ type: "agent_start" });
+      link.event({ type: "message_start", messageId: "m", message: reply });
+      link.event({
+        type: "message_update",
+        messageId: "m",
+        message: { role: "assistant" },
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Now it is" },
+      });
+      expect(leftFile()).toBe(sent as string);
+      chat.keepAsLeft();
+      const again = relaunched(fakeLink({ opens: [never] }));
+      expect(lines(again)).toEqual(["first", "And now?", "Now it is"]);
+      // Ended again before the server answered.
+      const kept = leftFile();
+      again.keepAsLeft();
+      expect(leftFile()).toBe(kept as string);
+    });
+
+    test("a message sent after an Edit follows what it followed, not what the Edit took out", async () => {
+      const { link, chat } = await answering();
+      const long = [...file, said("e2", "edited away", "2026-12-19T00:01:00.000Z")];
+      chatCache(SERVER).keepShown(
+        "t-1" as never,
+        {
+          entries: long,
+          hasOlder: false,
+          oldestId: "e1",
+        } as never,
+      );
+      link.event({ type: "agent_start" });
+      link.event({ type: "agent_end" });
+      link.event({ type: "leaf_changed", leafId: "e1", atEnd: false });
+      await settle();
+      await chat.send("Instead");
+      expect(lines(relaunched(fakeLink({ opens: [never] })))).toEqual(["first", "Instead"]);
+    });
   });
 
   test("opened by its id alone, a chat takes the folder the server says it is of; one with a folder asks nothing", async () => {

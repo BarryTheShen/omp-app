@@ -109,6 +109,60 @@ describe("chats kept on the phone", () => {
     ).toHaveLength(KEPT_WINDOWS);
   });
 
+  describe("what a chat showed beyond its file", () => {
+    const left = { after: "e1", rows: [], pending: null, queue: [], stream: null, working: true };
+    const names = () => [...files.keys()].filter((name) => !name.endsWith("index.json"));
+
+    test("is kept beside its copy, which stays as builds from before read it", () => {
+      const cache = chatCache(SERVER);
+      cache.keepShown(id(1), window("hello") as never);
+      const before = new Map(files);
+      expect(cache.left(id(1))).toBeNull();
+      cache.keepLeft(id(1), left);
+      for (const [name, content] of before) expect(files.get(name)).toBe(content);
+      relaunch();
+      expect(chatCache(SERVER).left(id(1))).toEqual(left);
+      chatCache(SERVER).keepLeft(id(1), null);
+      expect([...files.keys()]).toEqual([...before.keys()]);
+    });
+
+    test("one that cannot be read is as none", () => {
+      const cache = chatCache(SERVER);
+      cache.keepLeft(id(1), left);
+      for (const name of names()) files.set(name, "{not json");
+      expect(cache.left(id(1))).toBeNull();
+      expect(cache.window(id(1))).toBeNull();
+    });
+
+    test("of a new chat without a file is kept among the others, still to be read, and goes in its turn", () => {
+      const cache = chatCache(SERVER);
+      cache.keepList(FOLDER, { sessions: [session(0)], running: [], pins: [] });
+      cache.keepLeft(id(0), left);
+      expect(cache.stale(session(0))).toBe(true);
+      expect(cache.newest(id(0))).toBeNull();
+      for (let n = 1; n <= KEPT_WINDOWS; n++) {
+        setSystemTime(new Date(Date.UTC(2026, 11, 19, 0, n)));
+        cache.keepShown(id(n), window(`chat ${n}`) as never);
+      }
+      expect(cache.left(id(0))).toBeNull();
+      expect(names()).toHaveLength(KEPT_WINDOWS);
+    });
+
+    test("goes with a chat that is deleted and with a server that is left, also when its screen goes after", () => {
+      const cache = chatCache(SERVER);
+      cache.keepShown(id(77), window("secret") as never);
+      cache.keepLeft(id(77), left);
+      cache.forget(id(77));
+      cache.keepLeft(id(77), left);
+      expect(names()).toEqual([]);
+      expect(cache.window(id(77))).toBeNull();
+      files.clear();
+      relaunch();
+      cache.keepLeft(id(1), left);
+      expect([...files.keys()]).toEqual([]);
+    });
+  });
+
   test("an unreadable index shows nothing kept and is written fresh", () => {
     files.set("documents/chat-cache/index.json", "{not json");
     const cache = chatCache(SERVER);

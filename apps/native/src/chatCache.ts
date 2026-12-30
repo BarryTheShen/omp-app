@@ -14,6 +14,7 @@ import type {
   ThreadId,
 } from "@omp-app/contracts";
 import { Directory, File, Paths } from "expo-file-system";
+import type { ChatLeft } from "../../ui/src/chat/asLeft";
 import { versionOf } from "../../ui/src/chat/keepCurrent";
 import { keptTail } from "../../ui/src/chat/store";
 import { type ChatHistory, chatHistory, type KeptEntries } from "./chatHistory";
@@ -53,12 +54,24 @@ interface KeptServer {
 const cacheDir = new Directory(Paths.document, "chat-cache");
 const indexFile = () => new File(cacheDir, "index.json");
 let index: Record<string, KeptServer> | null = null;
+/** Goes up as a server is left: a chat screen that goes after that leaves nothing behind. */
+let stay = 0;
+/** Chats deleted from here: nor does theirs. */
+const deleted = new Set<ThreadId>();
 
 function readJson<T>(file: File): T | null {
   try {
     return file.exists ? (JSON.parse(file.textSync()) as T) : null;
   } catch {
     return null;
+  }
+}
+
+function remove(file: File): void {
+  try {
+    if (file.exists) file.delete();
+  } catch {
+    // Left on the phone; the index no longer names it.
   }
 }
 
@@ -102,6 +115,15 @@ const endOf = (window: KeptEntries): string | null => {
 export function chatCache(origin: string) {
   const nameOf = (threadId: ThreadId) => `${serverName(origin)}-${encodeURIComponent(threadId)}`;
   const windowFile = (threadId: ThreadId) => new File(cacheDir, `${nameOf(threadId)}.json`);
+  /** What the chat showed beyond its file, in a file of its own: older builds do not look at it. */
+  const leftFile = (threadId: ThreadId) => new File(cacheDir, `${nameOf(threadId)}~left.json`);
+  const ofStay = stay;
+  /** Lets go of all that is kept of a chat; the index is the caller's to save. */
+  const letGo = (threadId: ThreadId): void => {
+    history(threadId).forget();
+    remove(windowFile(threadId));
+    remove(leftFile(threadId));
+  };
   /** What the chat holds before its kept window, as far as it was read. */
   const history = (threadId: ThreadId): ChatHistory => chatHistory(nameOf(threadId));
   const row = (threadId: ThreadId): SessionFile | undefined => {
@@ -126,13 +148,7 @@ export function chatCache(origin: string) {
     const order = Object.entries(windows).sort((a, b) => b[1].keptAt - a[1].keptAt);
     for (const [dropped] of order.slice(KEPT_WINDOWS)) {
       delete windows[dropped];
-      history(dropped as ThreadId).forget();
-      try {
-        const file = windowFile(dropped as ThreadId);
-        if (file.exists) file.delete();
-      } catch {
-        // Left on the phone; the index no longer names it.
-      }
+      letGo(dropped as ThreadId);
     }
     kept.windows = windows;
     saveIndex();
@@ -198,6 +214,28 @@ export function chatCache(origin: string) {
       if (cut > from && typeof next === "string") history(threadId).keep(next, piece(from, cut));
       keepWindow(threadId, piece(cut), at);
     },
+    /** What the chat showed beyond its file when it was last on screen (`asLeft.ts`); null when its file had it all. */
+    left: (threadId: ThreadId): ChatLeft | null => readJson<ChatLeft>(leftFile(threadId)),
+    keepLeft: (threadId: ThreadId, left: ChatLeft | null): void => {
+      if (ofStay !== stay || deleted.has(threadId)) return;
+      if (left === null) {
+        remove(leftFile(threadId));
+        return;
+      }
+      writeJson(leftFile(threadId), left);
+      // A new chat has no file yet: it takes its place among the kept ones all the same, as one still to be read.
+      if (server(origin).windows?.[threadId] === undefined)
+        keepWindow(threadId, { entries: [], hasOlder: false, oldestId: null }, "");
+    },
+    /** Lets go of a chat that was deleted. */
+    forget: (threadId: ThreadId): void => {
+      deleted.add(threadId);
+      letGo(threadId);
+      const { windows } = server(origin);
+      if (windows?.[threadId] === undefined) return;
+      delete windows[threadId];
+      saveIndex();
+    },
     /** Whether a chat's kept window is older than its row in the list (or none is kept). */
     stale: (session: SessionFile): boolean =>
       server(origin).windows?.[session.id]?.at !== versionOf(session),
@@ -209,4 +247,5 @@ export type ChatCache = ReturnType<typeof chatCache>;
 /** Forgets what was read this launch: the server it is of was left (or a test's relaunch). */
 export function forgetLoadedChatCache(): void {
   index = null;
+  stay += 1;
 }

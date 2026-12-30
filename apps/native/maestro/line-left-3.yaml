@@ -1,0 +1,17 @@
+# Over a bad line (3/3): the line is back. The reply goes on below what is read, up to its end; Stop ends one still going.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "Jump to latest"
+    timeout: 60000
+- tapOn: "Jump to latest"
+- takeScreenshot: left-back
+- runFlow:
+    when:
+      visible: "Stop"
+    commands:
+      - tapOn: "Stop"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 90000
+- takeScreenshot: left-stopped

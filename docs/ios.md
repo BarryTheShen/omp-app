@@ -1,7 +1,8 @@
 # The iPhone app
 
 omp app for the iPhone and the iPad (#112): a native app ([apps/native](../apps/native/README.md)), connected to your
-server. It keeps its pairing in the iPhone's Keychain and your chats on the phone, so they show at once, and it is
+server. It keeps its pairing in the iPhone's Keychain and your chats on the phone, so they show at once, as you left them
+(also what you sent last and a reply that was still being written, when iOS ended the app meanwhile), and it is
 installed and kept signed from a Linux or Windows computer with a free Apple ID: no Mac and no paid Apple account. The
 Home Screen web app stays as it is, as a fallback.
 

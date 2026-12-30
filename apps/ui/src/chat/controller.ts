@@ -103,7 +103,7 @@ import {
 import type { ShellRun } from "./triggers";
 import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
 import { readStep } from "./wholeStep";
-import { cachedWindow, keepWindow, openInPage } from "./windowCache";
+import { asPageGoes, cachedWindow, keepLeft, keepWindow, leftOf, openInPage } from "./windowCache";
 import { windowCuts } from "./windowCuts";
 
 /** The first window read from a session file: enough for the newest screens, small enough to parse at once. */
@@ -406,6 +406,11 @@ export class ChatController {
   #models: { readonly at: number; readonly read: Promise<readonly ChatModel[]> } | null = null;
   /** Ends this chat's place among the page's open chats (`openInPage`), at `dispose`. */
   readonly #closeInPage: () => void;
+  readonly #stopLeaving: () => void;
+  /** Whether this browser keeps what the chat showed beyond its file; undefined until that is read. */
+  #leftKept: boolean | undefined;
+  /** The newest entry of the copy this browser keeps of the chat's file; null for none. */
+  #copyEnd: string | null = null;
 
   /** The pane's name for the chat: what a new one has on its way is kept under it until it has an id. */
   readonly #paneChat: string;
@@ -430,6 +435,7 @@ export class ChatController {
     this.#sessionFile = target.kind === "existing" ? target.sessionFile : null;
     if (this.#sessionFile === null) this.#shown.resolve();
     this.#closeInPage = openInPage(this);
+    this.#stopLeaving = asPageGoes(() => this.#keepAsLeft());
     this.#draft =
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
@@ -716,9 +722,14 @@ export class ChatController {
       // A chat opened before shows what this browser kept of it at once; then only what the file has after it is read
       // (`host.window-since`), or its whole window on an older server.
       const threadId = this.#threadId;
-      const kept = threadId === null ? undefined : await cachedWindow(threadId);
-      if (kept !== undefined && !this.#disposed) {
-        this.store.setWindow(kept.entries, kept.hasOlder);
+      const [kept, left] =
+        threadId === null ? [] : await Promise.all([cachedWindow(threadId), leftOf(threadId)]);
+      this.#leftKept = left !== undefined;
+      this.#copyEnd = kept?.entries.at(-1)?.id ?? null;
+      if ((kept !== undefined || left !== undefined) && !this.#disposed) {
+        const { entries, hasOlder } = kept ?? { entries: [], hasOlder: false };
+        if (left === undefined) this.store.setWindow(entries, hasOlder);
+        else this.store.takeUp(left, entries, hasOlder);
         this.#shown.resolve();
         this.#mark("kept_window_ms");
       }
@@ -818,6 +829,9 @@ export class ChatController {
     if (this.#disposed) return;
     this.store.setPhase("live");
     this.#mark("live_ms");
+    // A message the chat has no copy of yet, after the turns the server told again: only the state read now says
+    // whether its own turn is to come.
+    if (this.store.pendingDraw.sending) this.#refreshState().catch(() => undefined);
     this.#reportTimes();
     // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
     // what the file holds after the newest entry shown is read once more (`#catchUp`).
@@ -1398,6 +1412,7 @@ export class ChatController {
       },
       bringBack: (failure) => this.#bringBack(failure).catch(() => false),
       readState: () => this.#refreshState().catch(() => undefined),
+      taken: () => this.#keepAsLeft(true),
       // From another app's side panel, the message names that app, for its extensions (`host`, the lite view's), and
       // carries what is open there, unless you took it off (`lite/embed.ts`); a `/` command goes as typed.
       dress: (text) => {
@@ -2627,15 +2642,41 @@ export class ChatController {
     this.#windowFile = sessionFile;
     // The branch the file ends on is what opening the chat shows next time (not a branch an edit went back to).
     if (this.#leaf === undefined && this.#threadId !== null) {
-      const shown = keptTail(this.store.fileEntries, firstWindowBytes(this.client));
-      keepWindow(this.#threadId, {
-        entries: shown,
-        hasOlder: shown.length < this.store.fileEntries.length || this.store.getSnapshot().hasOlder,
-      });
+      this.#keepCopy(this.#threadId);
+      this.#keepAsLeft();
     }
   }
 
+  /** Keeps the newest of the file's entries shown, for the chat's next open. */
+  #keepCopy(threadId: ThreadId): void {
+    const { fileEntries } = this.store;
+    const shown = keptTail(fileEntries, firstWindowBytes(this.client));
+    keepWindow(threadId, {
+      entries: shown,
+      hasOlder: shown.length < fileEntries.length || this.store.getSnapshot().hasOlder,
+    });
+    this.#copyEnd = this.store.newestFileId;
+  }
+
+  /**
+   * Keeps what the chat shows beyond its file (`asLeft.ts`). `sent`: the server just took a message. After an Edit the
+   * chat goes on from there with it, so the copy is of that branch from now on; until then the file's end is what opens.
+   */
+  #keepAsLeft(sent = false): void {
+    const threadId = this.#threadId;
+    if (threadId === null || (!sent && this.#leaf !== undefined)) return;
+    // Not looked at yet: what is kept is not this page's to replace.
+    if (!this.#live && this.#leftKept === undefined) return;
+    const { left } = this.store;
+    if (left === null && this.#leftKept === false) return;
+    if (left !== null && this.#copyEnd !== left.after) this.#keepCopy(threadId);
+    this.#leftKept = left !== null;
+    keepLeft(threadId, left);
+  }
+
   async dispose(): Promise<void> {
+    this.#keepAsLeft();
+    this.#stopLeaving();
     this.#disposed = true;
     this.#shown.resolve();
     this.#stopFirstAhead?.();

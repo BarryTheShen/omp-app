@@ -1,0 +1,29 @@
+# Over a bad line (1/3): a reply is under way and longer than the screen, then the app leaves the front, where iOS may end it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 60000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- inputText: "before it was left"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn:
+    id: "message-box"
+- inputText: "stream_steady as it was left"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "(?s).*Steady line 15:.*"
+    timeout: 150000
+- takeScreenshot: left-before
+- pressKey: home
