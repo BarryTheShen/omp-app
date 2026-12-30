@@ -50,6 +50,16 @@ export function QueuedMessages({
       list.current.scrollTop = list.current.scrollHeight;
     waited.current = waits;
   }, [waits]);
+  // One on its way stands where omp puts it: a steer ahead of the follow-ups, not under them until omp has it.
+  const onTheWay = (name: GoingMessage["queue"]) =>
+    going
+      .filter((message) => message.queue === name)
+      .map(({ text, queue, images, taken }) => ({
+        message: text,
+        queue,
+        images,
+        state: taken === true ? ("waits" as const) : ("going" as const),
+      }));
   const items = [
     ...queue.taken.map(({ text, images }) => ({
       message: text,
@@ -63,18 +73,14 @@ export function QueuedMessages({
       images: queue.images.steering[index] ?? [],
       state: "waits" as const,
     })),
+    ...onTheWay("steering"),
     ...queue.followUp.map((message, index) => ({
       message,
       queue: "followUp" as const,
       images: queue.images.followUp[index] ?? [],
       state: "waits" as const,
     })),
-    ...going.map(({ text, queue, images, taken }) => ({
-      message: text,
-      queue,
-      images,
-      state: taken === true ? ("waits" as const) : ("going" as const),
-    })),
+    ...onTheWay("followUp"),
   ];
   if (items.length === 0) return null;
   return (
