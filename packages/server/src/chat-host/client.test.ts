@@ -95,7 +95,7 @@ describe("the chat host client", () => {
     const told = atOnce(ending, new ChatHostClient(ending));
     ending.end();
     await Bun.sleep(5);
-    expect(told.seen).toEqual(["agent_start", "turn_start", "turn_end", "answer"]);
+    expect(told.seen).toEqual(["agent_start", "answer", "turn_start", "turn_end"]);
 
     const host = new FakeHost();
     const client = new ChatHostClient(host);

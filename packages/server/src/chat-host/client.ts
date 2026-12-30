@@ -68,6 +68,8 @@ export class ChatHostClient {
   /** Lines that came and are not handled yet, and whether an answer before them is still on its way (`#goOn`). */
   readonly #lines: string[] = [];
   #answering = false;
+  /** The host ended: nothing comes after these lines. */
+  #over = false;
   readonly #ids: string;
   /** The line that comes: how long its parts are together, and whether it was let go as too long. */
   #length = 0;
@@ -102,8 +104,8 @@ export class ChatHostClient {
     this.#unsubscribe = [
       duplex.onChunk((chunk) => this.#read(chunk)),
       duplex.onClose(() => {
-        for (const line of this.#lines.splice(0)) this.#handle(line);
-        this.#end(new ChatHostRequestError("closed", "The chat host ended."));
+        this.#over = true;
+        if (!this.#answering) this.#goOn();
       }),
     ];
   }
@@ -190,6 +192,12 @@ export class ChatHostClient {
       setImmediate(() => this.#goOn());
       return;
     }
+    if (this.#over) this.#end(new ChatHostRequestError("closed", "The chat host ended."));
+  }
+
+  /** Settles once what a host that ended said before has been heard, in its order. */
+  async heard(): Promise<void> {
+    while (this.#answering) await new Promise((resolve) => setImmediate(resolve));
   }
 
   #keep(part: string): void {

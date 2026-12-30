@@ -3037,7 +3037,8 @@ export class ChatSessionPortRuntime {
     // The registry stops the old process (already gone after a crash) and keeps the chat's viewers.
     const registry = this.#context.processRegistry;
     const process = await registry.respawn({ threadId, folder: folderPath, args });
-    // A turn or a pause the old one still told of in its last moment ended with it.
+    // What the old one said in its last moment counts, but a turn or a pause it told of ended with it.
+    await entry.client.heard();
     registry.setBusy(threadId, false);
     registry.setPaused(threadId, null);
     entry.unsubscribe();
