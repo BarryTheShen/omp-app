@@ -37,11 +37,12 @@ import { sessionBucketPath } from "../modules/A1/sessions/paths";
 import type { SessionTitleSource } from "../modules/A1/sessions/types";
 
 type WithoutBase<Entry> = Entry extends EntryBase ? Omit<Entry, keyof EntryBase> : never;
-/** What is said of an entry. Its time and the entry it follows come with writing it, and an id where it has none yet. */
+/** What is said of an entry. The entry it follows comes with writing it, and a time and an id where it has none yet. */
 export type NewEntry = WithoutBase<SessionEntry> & {
   /** What the chat's harness has of it beside: kept as it is, for the harness alone. */
   readonly harness?: unknown;
   readonly id?: string;
+  readonly timestamp?: string;
 };
 
 /**
