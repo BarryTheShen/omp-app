@@ -802,7 +802,10 @@ export async function createCompositionServer(
   // Times at which a chat of the person's is told something, set by them or by the chat itself.
   const wakeUps = createWakeUps({
     book: await WakeUpBook.open({ appDataDir, logger }),
-    known: async (threadId) => processRegistry.has(threadId) || (await threadRelay.known(threadId)),
+    // (Not said to be gone while its file cannot be read: that fails, and is tried again.)
+    known: async (threadId) =>
+      processRegistry.has(threadId) ||
+      (await sessionFileStore.resolveThread(threadId)) !== undefined,
     titleOf: chatTitle,
     isJob: (threadId) => agentChats.agentOf(threadId) !== undefined,
     tell: (threadId, text, onFailed) => taskQueue.tell(threadId, text, { onFailed }),

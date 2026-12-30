@@ -38,7 +38,7 @@ const NO_ZONE =
 
 export interface WakeUpsContext {
   readonly book: WakeUpBook;
-  /** Whether there is such a chat: one with a file, or with its first reply under way. */
+  /** Whether there is such a chat, one with a file or with its first reply under way; rejects when that cannot be told. */
   readonly known: (chat: ThreadId) => Promise<boolean>;
   readonly titleOf: (chat: ThreadId) => Promise<string | null>;
   /** Whether a chat is a job of an agent with a folder of its own: what wakes that agent stands on its page. */
