@@ -1198,6 +1198,26 @@ describe("the chat session runtime: opening a chat", () => {
     await end();
   });
 
+  test("messages and a Stop reach the chat in the order they were sent, also while it is told something first", async () => {
+    const { host, says, asks, end } = await chatToTell();
+    const read = Promise.withResolvers<void>();
+    host.holdNotice = read.promise;
+    const first = says("Look at the tests.");
+    await until(() => host.methods.includes("leave_notice"));
+    const later = [says("And the notes."), asks("abort", {}), says("Only the notes.")];
+    await ticks();
+    read.resolve();
+    await Promise.all([first, ...later]);
+    const got = host.requests.filter(({ method }) => method === "prompt" || method === "abort");
+    expect(got.map(({ method, params }) => params.text ?? method)).toEqual([
+      "Look at the tests.",
+      "And the notes.",
+      "abort",
+      "Only the notes.",
+    ]);
+    await end();
+  });
+
   test("a chat whose omp ended before it read what it was told is told again with its next turn", async () => {
     const { created, host, says, waits, end } = await chatToTell();
     host.holdNotice = new Promise(() => undefined);
