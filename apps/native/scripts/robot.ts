@@ -519,7 +519,7 @@ export async function robotUses(
       launch();
       return;
     }
-    if (keyboardsTold < 12 && things.some(({ kind }) => kind === KIND.keyboard)) {
+    if (keyboardsTold < 40 && things.some(({ kind }) => kind === KIND.keyboard)) {
       keyboardsTold += 1;
       const seen = things.filter(
         ({ kind, name }) =>
@@ -540,6 +540,10 @@ export async function robotUses(
   };
 
   launch();
+  if (around.onTablet) {
+    await Bun.sleep(4_000);
+    await driver.turn("landscapeLeft");
+  }
   await Bun.sleep(3_000);
   const own = appOf(await driver.shown())?.name;
   await toChat();
