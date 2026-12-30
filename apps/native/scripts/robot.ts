@@ -210,6 +210,9 @@ export interface Around {
   /** Something other devices and agents do meanwhile; says what. */
   readonly news: (random: () => number) => Promise<string>;
   readonly moments: () => readonly Moment[];
+  /** Trial: another device writes this to the chat, or an agent posts in its thread. */
+  readonly write: (at: number, text: string) => Promise<unknown>;
+  readonly post: (at: number) => Promise<unknown>;
   /** How often `words` stand in the chats' files as a message of the reader's. */
   readonly said: (words: string) => number;
   /** Every chat that is paused goes on. */
@@ -542,7 +545,79 @@ export async function robotUses(
   const done = new Map<string, number>();
   let failed = 0;
   let told = before;
+  // Trial: a chat left further up is opened again, and another device writes to it a moment later.
+  const names = [/^call_tool thread_open .*What a robot reads/, /^call_tool thread_open .*What else it reads/];
+  const opens = async (at: number): Promise<boolean> => {
+    const row = names[at] as RegExp;
+    if (named(await driver.shown(), row) === undefined) await presses(/^Chats$/, 2_000);
+    return presses(row, 4_000);
+  };
+  for (const at of [0, 1]) {
+    for (const text of ["stream_figures", "say hello", "stream_figures", "say hello"]) {
+      await around.write(at, text);
+      await Bun.sleep(7_000);
+    }
+    for (let n = 0; n < 5; n += 1) {
+      await around.post(at);
+      await Bun.sleep(1_200);
+    }
+  }
   while (Date.now() - began < minutes * 60_000) {
+    count += 1;
+    const at = count % 2;
+    try {
+      if (count % 14 === 0 && around.onTablet) {
+        const to = pick(random, ["portrait", "landscapeLeft"] as const) ?? "portrait";
+        note({ turn: to });
+        await driver.turn(to);
+        await Bun.sleep(1_500);
+      }
+      await toChat();
+      note({ doing: `opens ${at}` });
+      if (!(await opens(at))) note({ failed: "not opened" });
+      await Bun.sleep(between(600, 1_500));
+      const app = appOf(await driver.shown()) ?? { x: 0, y: 0, width: 390, height: 844 };
+      const x = app.width * between(0.55, 0.85);
+      for (let n = 1 + Math.floor(random() * 4); n > 0; n -= 1) {
+        const up = random() < 0.75;
+        const [near, far] = [app.height * between(0.15, 0.3), app.height * between(0.5, 0.72)];
+        note({ scroll: up ? "up" : "down", by: Math.round(far - near) });
+        await driver.swipe([x, up ? near : far], [x, up ? far : near], between(0.08, 0.5));
+        await Bun.sleep(between(100, 900));
+      }
+      await Bun.sleep(between(400, 1_300));
+      if (!(await presses(/^New chat$/, 3_000))) note({ failed: "no new chat" });
+      await Bun.sleep(between(500, 2_000));
+      if (random() < 0.6) {
+        await around.post(at);
+        note({ news: "posted" });
+        await Bun.sleep(between(300, 2_500));
+      }
+      const banner = named(await driver.shown(), /^Open$/);
+      if (banner !== undefined) await tap(banner);
+      else await opens(at);
+      note({ doing: `is back in ${at}` });
+      await looks();
+      const thought = named(await driver.shown(), /^thinking$/);
+      if (thought !== undefined && random() < 0.5) await tap(thought);
+      await Bun.sleep(between(0, 2_600));
+      await around.write(at, "say hello");
+      note({ news: "said hello" });
+      await Bun.sleep(2_500);
+      failed = 0;
+    } catch (failure) {
+      note({ failed: String(failure).slice(0, 300) });
+      failed += 1;
+      if (failed === 8) break;
+      await Bun.sleep(2_000);
+    }
+    const seen = around.moments();
+    for (const moment of seen.slice(told))
+      if (moment.type === "jump" && (moment.px ?? 0) >= 40)
+        note({ told: `${moment.name} ${moment.px}`, at: (moment as { t?: string }).t });
+    told = seen.length;
+  }
+  while (Date.now() - began < 0) {
     count += 1;
     const doing = pick(random, doings, ({ often }) => often);
     if (doing === undefined) break;

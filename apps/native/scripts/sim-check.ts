@@ -3188,6 +3188,19 @@ await step(
         });
         return `a chat writes (${text})`;
       };
+      const write = async (at: number, text: string) => {
+        const list = (await port("WorkThreadsPort").list?.({})) as {
+          threads: { id: string; owner: string }[];
+        };
+        const threadId = list.threads.find(({ id }) => id === ids[at])?.owner;
+        await port("ChatSessionPort").request?.({
+          threadId,
+          method: "prompt",
+          params: { text, streamingBehavior: "followUp" },
+        });
+      };
+      const post = async (at: number) =>
+        inThread(ids[at] ?? "", "thread_update", { text: longWords("News") });
       const held = Bun.serve({
         port: 0,
         hostname: "127.0.0.1",
@@ -3213,6 +3226,8 @@ await step(
             chats: ["Long chat", "Long answers", "Fix the build", "Plan the trip"],
             threads: [...threads, "What a robot is asked"],
             news,
+            write,
+            post,
             moments: () => momentsOf() as Moment[],
             said: saidAnywhere,
             goOn: async () => port("ChatSessionPort").pauseAll?.({ paused: false }),
