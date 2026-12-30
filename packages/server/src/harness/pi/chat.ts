@@ -415,7 +415,10 @@ class PiChat implements HarnessedChat {
       }),
       compact: ({ customInstructions }) =>
         this.#chat.alone(async (signal) => {
-          await this.#sumUp(signal, customInstructions);
+          await this.#sumUp(signal, customInstructions).catch((error: unknown) => {
+            // One that was stopped is no failure to tell of: the notice stood at the chat's end from then on.
+            if (!signal.aborted) throw error;
+          });
           return {};
         }),
       bash: async ({ command, excludeFromContext = false }) => {

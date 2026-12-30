@@ -105,6 +105,23 @@ test("a persistent agent is summed up in a quiet hour, once, with its last messa
   expect(lines.at(-1)).toBe("user go on");
 });
 
+test("a summary the person asked for ends with Stop, and is not said to have failed", async () => {
+  const slow: Reply = { text: "in short", after: 5_000 };
+  const at = await place(({ lines }) => (isSummary(lines) ? slow : { text: "ok", tokens: 50 }));
+  const chat = await at.start({ settings });
+  await chat.say("one");
+  await chat.say("two");
+  await chat.ask("prompt", { text: "/compact" });
+  await until(() => chat.events.some(({ type }) => type === "auto_compaction_start"));
+  const from = performance.now();
+  await chat.ask("abort", {});
+  await until(() => chat.events.some(({ type }) => type === "auto_compaction_end"));
+  expect(performance.now() - from).toBeLessThan(2_000);
+  await chat.say("three");
+  expect(at.model.asked.at(-1)?.lines.at(-1)).toBe("user three");
+  expect(chat.events.filter(({ type }) => type === "notice")).toEqual([]);
+});
+
 test("a message that comes meanwhile ends the summary and is answered; a chat that is paused is let be", async () => {
   const slow: Reply = { text: "in short", after: 5_000 };
   const at = await place(({ lines }) => (isSummary(lines) ? slow : { text: "ok", tokens: 50 }));
