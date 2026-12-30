@@ -926,13 +926,12 @@ export class ChatController {
 
   /** omp's plan mode and the chat's goal, as they are when the chat opens and after events were missed. */
   async #readModes(): Promise<void> {
-    const switches = this.#planSwitches;
     const [plan, goal] = await Promise.all([
       this.#request("get_plan_mode", {}),
       this.#request("goal", { op: "get" }),
     ]);
     if (this.#disposed) return;
-    if (switches === this.#planSwitches) this.store.setPlanMode(plan);
+    this.store.setPlanMode(plan);
     this.store.setGoal(goal.goal);
   }
 
@@ -1276,21 +1275,10 @@ export class ChatController {
     }
   }
 
-  /** Plan mode switches so far: an answer about plan mode counts only while no later switch is on its way. */
-  #planSwitches = 0;
-  /** This page's plan mode switches omp has not answered yet: the answer to the latest decides the chip meanwhile. */
-  #planSwitchesPending = 0;
-  /**
-   * The latest plan mode switch until omp answers it. omp answers switches in order but starts a prompt as soon as it
-   * reads one, so a message waits for this: it runs in the mode the chip shows.
-   */
-  #planSwitch: Promise<unknown> = Promise.resolve();
-
-  /** Reads omp's plan mode again; a switch made while the read was on its way decides instead. */
+  /** Reads omp's plan mode again. */
   async #readPlanMode(): Promise<void> {
-    const switches = this.#planSwitches;
     const status = await this.#request("get_plan_mode", {});
-    if (!this.#disposed && switches === this.#planSwitches) this.store.setPlanMode(status);
+    if (!this.#disposed) this.store.setPlanMode(status);
   }
 
   /** Every ended agent is wanted, not only the newest: the Subagents panel was opened, or an old one was. */
@@ -1417,10 +1405,7 @@ export class ChatController {
         return controller.#disposed;
       },
       whenShown: () => this.#shown.promise,
-      whenTaken: async () => {
-        await this.#planSwitch;
-        await this.#whenTaken();
-      },
+      whenTaken: () => this.#whenTaken(),
       prompt: (message, sendId) => {
         // Named as the server names it: what was typed, or the files' names when only files were sent (#2830). Also in
         // one the page was loaded again on before anything was said, whose row read "New chat" until the server told.
@@ -2163,25 +2148,12 @@ export class ChatController {
 
   /**
    * Turns omp's plan mode on or off. The chip shows it at once: omp can take seconds to answer the first switch after a
-   * chat opens. omp's answer to the latest switch decides; a refusal (work running, a goal active) shows omp's state
-   * again, and the caller shows omp's sentence.
+   * chat opens. A refusal (work running, a goal active) shows omp's state again, and the caller shows omp's sentence.
    */
   async setPlanMode(enabled: boolean): Promise<void> {
-    const switches = ++this.#planSwitches;
-    const shown = this.store.getSnapshot().planMode;
-    if (shown !== null) this.store.setPlanMode({ ...shown, enabled });
-    this.#planSwitchesPending += 1;
-    try {
-      const request = this.#request("set_plan_mode", { enabled });
-      this.#planSwitch = request.catch(() => undefined);
-      const status = await request;
-      if (!this.#disposed && switches === this.#planSwitches) this.store.setPlanMode(status);
-    } catch (failure) {
-      if (switches === this.#planSwitches) this.#readPlanMode().catch(() => undefined);
-      throw failure;
-    } finally {
-      this.#planSwitchesPending -= 1;
-    }
+    await this.store.choose({ plans: enabled }, async () =>
+      this.store.setPlanMode(await this.#request("set_plan_mode", { enabled })),
+    );
   }
 
   /** A plan file's text, for the review. */
@@ -2530,16 +2502,6 @@ export class ChatController {
     if (payload.event.type === "todo_auto_clear") this.#refreshState().catch(() => undefined);
     // Plan mode can change outside this pane (another tab, omp's own commands): read it again when omp settles.
     if (payload.event.type === "session_settled") this.#readPlanMode().catch(() => undefined);
-    // Plan mode switched by another page, or by omp (an approved plan): shown here at once (#2812). While this page's
-    // own switch waits for omp's answer, that answer decides.
-    if (payload.event.type === "plan_mode_changed" && this.#planSwitchesPending === 0) {
-      const { enabled, available, planFilePath } = payload.event;
-      this.store.setPlanMode({
-        enabled,
-        available,
-        ...(planFilePath === undefined ? {} : { planFilePath }),
-      });
-    }
   }
 
   /**

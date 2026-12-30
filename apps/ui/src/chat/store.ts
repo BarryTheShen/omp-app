@@ -635,15 +635,16 @@ function withNotices(queue: ChatQueue, notices: readonly SentMessage[]): ChatQue
   };
 }
 
-/** What the person picks for a chat: a model, a thinking level, or a role, which names both. */
-export interface ModelChoice {
+/** What the person picks for a chat: a model, a thinking level, a role, which names both, or plan mode on or off. */
+export interface ChatChoice {
   readonly model?: ChatModel;
   readonly thinkingLevel?: string;
   readonly role?: string | null;
+  readonly plans?: boolean;
 }
 
 /** A role's model, level and name, as they show from the press on it. */
-export function roleChoice(role: RoleModel): ModelChoice {
+export function roleChoice(role: RoleModel): ChatChoice {
   const { thinkingLevel } = role;
   return {
     model: { provider: role.provider, id: role.modelId, name: role.name },
@@ -758,7 +759,7 @@ export class ChatStore {
   #widgets: readonly ExtensionWidget[] = [];
   #role: string | null = null;
   /** What was picked and omp has not answered yet, oldest first (`choose`). */
-  #choices: readonly ModelChoice[] = [];
+  #choices: readonly { readonly choice: ChatChoice; readonly answered: Promise<void> }[] = [];
   #roles: readonly RoleModel[] = EMPTY.roles;
   #roleTrack: RoleTrack | null = null;
 
@@ -1573,11 +1574,12 @@ export class ChatStore {
   }
 
   /**
-   * Shows what the person picked from the press on: the model, its thinking level, the role. `answer` asks omp and puts
-   * its word into the store; until then what omp tells waits under the choice, and one it refuses gives way to what it
-   * said last. Before, the box kept the old model until omp had answered, twice there and back for a role on a phone.
+   * Shows what the person picked from the press on: the model, its thinking level, the role, plan mode. `answer` asks omp
+   * and puts its word into the store; until then what omp tells waits under the choice, and one it refuses gives way to
+   * what it said last. Before, the box kept the old model until omp had answered, twice there and back for a role on a
+   * phone.
    */
-  async choose(choice: ModelChoice, answer: () => Promise<void>): Promise<void> {
+  async choose(choice: ChatChoice, answer: () => Promise<void>): Promise<void> {
     const { model } = choice;
     // The role goes with the model: the old one never stands beside a new model.
     const chosen =
@@ -1590,14 +1592,25 @@ export class ChatStore {
                 ({ provider, modelId }) => provider === model.provider && modelId === model.id,
               )?.role ?? null,
           };
-    this.#choices = [...this.#choices, chosen];
+    const { promise: answered, resolve } = Promise.withResolvers<void>();
+    const picked = { choice: chosen, answered };
+    this.#choices = [...this.#choices, picked];
     this.#publish();
     try {
       await answer();
     } finally {
-      this.#choices = this.#choices.filter((other) => other !== chosen);
+      this.#choices = this.#choices.filter((other) => other !== picked);
       this.#publish();
+      resolve();
     }
+  }
+
+  /**
+   * Settles once omp has answered all that was picked so far. omp starts a message as soon as it reads one, whatever it is
+   * still setting: sent behind a pick, it ran on the model of before, or without plan mode.
+   */
+  async chosen(): Promise<void> {
+    await Promise.all(this.#choices.map(({ answered }) => answered));
   }
 
   setModel(model: ChatModel): void {
@@ -2047,6 +2060,14 @@ export class ChatStore {
       case "goal_updated":
         this.#goal = event.goal;
         return false;
+      case "plan_mode_changed":
+        // Switched here, by another device, a typed `/plan`, or omp (an approved plan). One told again at an open is of a
+        // moment before what omp says there.
+        if (!replayed) {
+          const { type: _, ...status } = event;
+          this.#planMode = status;
+        }
+        return false;
       case "ui_notify":
         // An extension's or omp's notification: a status line in omp's TUI, a toast here (a long one stays as a row).
         if (!this.#keptSignedOut(event.message, seq))
@@ -2353,7 +2374,7 @@ export class ChatStore {
           ? previous
           : { since: this.#workingSince, label };
     }
-    const chosen: ModelChoice = Object.assign({}, ...this.#choices);
+    const chosen: ChatChoice = Object.assign({}, ...this.#choices.map(({ choice }) => choice));
     this.#snapshot = {
       entries: this.#entries,
       stream: this.#shownStream(),
@@ -2386,7 +2407,10 @@ export class ChatStore {
       agentsUnread: this.#agentsUnread,
       agentsKnown: this.#agentsKnown,
       todos: this.#todos,
-      planMode: this.#planMode,
+      planMode:
+        chosen.plans === undefined
+          ? this.#planMode
+          : { available: true, ...this.#planMode, enabled: chosen.plans },
       proposal: this.#proposal,
       goal: this.#goal,
       signIn: this.#signIn,

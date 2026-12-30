@@ -548,6 +548,30 @@ describe("sending a chat's messages", () => {
     expect(await keptIn(threadHome(chatId))).toEqual([]);
   });
 
+  test("a message leaves once omp has answered what was picked before it, also when omp refused", async () => {
+    const { store, asked, shown, sender } = chatOf();
+    const model = Promise.withResolvers<void>();
+    const plans = Promise.withResolvers<void>();
+    const picked = [
+      store.choose({ model: { provider: "made", id: "big", name: "Big" } }, () => model.promise),
+      store.choose({ plans: true }, () => plans.promise),
+    ];
+    void sender.send("with the big one", "auto", []);
+    // Picked behind it: not its.
+    const later = store.choose({ thinkingLevel: "high" }, () => new Promise(() => {}));
+    await settle();
+    expect(shown()).toEqual(["with the big one"]);
+    expect(asked).toHaveLength(0);
+    model.resolve();
+    await settle();
+    expect(asked).toHaveLength(0);
+    plans.reject(new Error("A goal is active."));
+    await Promise.allSettled(picked);
+    await settle();
+    expect(asked.map(({ text }) => text)).toEqual(["with the big one"]);
+    void later;
+  });
+
   test("into a running reply it is a steer, in the queue from the press on; behind the reply, a follow-up", async () => {
     const { sender, store, asked } = chatOf();
     store.markWorking();
