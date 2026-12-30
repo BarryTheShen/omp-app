@@ -111,6 +111,11 @@ export class Helper {
     return this.#left;
   }
 
+  /** When it began, in ms. */
+  get began(): number {
+    return this.#began;
+  }
+
   get tookMs(): number {
     return Date.now() - this.#began;
   }
