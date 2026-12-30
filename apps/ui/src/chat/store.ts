@@ -751,6 +751,8 @@ export class ChatStore {
   #stopping = false;
   #queueStays = false;
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
+  /** How often the server told something of the chat. */
+  #heard = 0;
   #going: readonly GoingMessage[] = [];
   /** The message boxes that put a sent message back when Stop came before omp started its turn. */
   readonly #sendDropped = new Set<(sent: SentMessage) => void>();
@@ -1348,6 +1350,7 @@ export class ChatStore {
       Partial<Pick<ChatHostState, "todoPhases" | "isStreaming" | "isCompacting" | "pausedAt">>,
     asked: ActivityMark,
   ): void {
+    this.#heard += 1;
     const same = (what: keyof ActivityMark): boolean => asked[what] === this.#mark[what];
     if (same("model")) this.#model = state.model === undefined ? null : toChatModel(state.model);
     if (same("thinking")) this.#thinkingLevel = state.thinkingLevel ?? null;
@@ -1586,9 +1589,15 @@ export class ChatStore {
 
   /** The server took it, or did not (`failed`). Taken, it stays until omp's queue or the chat has it, a moment later. */
   goingAnswered(sendId: string, failed = false): void {
+    const heard = this.#heard;
     const over = (): void => {
       const going = this.#going.find((message) => message.sendId === sendId);
       if (going === undefined) return;
+      // The line stands still: the news of it is on its way, as is all else.
+      if (!failed && this.#heard === heard) {
+        setTimeout(over, GOING_STAYS_MS);
+        return;
+      }
       this.#going = this.#going.filter((message) => message !== going);
       // Its own turn, stopped before it began, while the chat still showed the one before.
       if (going.begins && !this.#working && this.#phase === "live" && !this.handBack(going))
@@ -2028,6 +2037,7 @@ export class ChatStore {
    * chat, 5 to 7 ms each in WebKit. `seq`: the event's number on the chat's stream, by which a notice is closed.
    */
   apply(payload: ChatSessionEvent, replayed = false, seq?: number): void {
+    this.#heard += 1;
     switch (payload.kind) {
       case "event":
         if (this.#applyEvent(payload.event, seq, replayed) || replayed) {
@@ -2667,6 +2677,7 @@ export class ChatStore {
 
   dispose(): void {
     clearTimeout(this.#sayTimer);
+    this.#going = [];
     this.#cancelFrame?.();
     this.#cancelFrame = null;
     this.#listeners.clear();

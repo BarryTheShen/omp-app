@@ -479,6 +479,34 @@ describe("ChatStore", () => {
     expect(shown(early)).toEqual(["u1", "a1", "u2"]);
   });
 
+  test("a message into a running reply shows in the queue from Send on, once, also when the answer comes first", () => {
+    const store = new ChatStore();
+    const going = () => store.getSnapshot().going.map(({ text }) => text);
+    const queued = (steering: readonly string[]) =>
+      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered: 0 }));
+    store.addGoing({ sendId: "s1", text: "also this", images: [], queue: "steering" });
+    store.addGoing({ sendId: "s2", text: "and that", images: [], queue: "steering" });
+    expect(going()).toEqual(["also this", "and that"]);
+    // Answered, it stays until omp's own list has it.
+    store.goingAnswered("s1");
+    expect(going()).toEqual(["also this", "and that"]);
+    queued(["also this"]);
+    expect(going()).toEqual(["and that"]);
+    expect(store.getSnapshot().queue.steering).toEqual(["also this"]);
+    // On a line that stands still it stays: omp's word of it is on its way.
+    store.goingAnswered("s2");
+    vi.advanceTimersByTime(5_000);
+    expect(going()).toEqual(["and that"]);
+    // omp took it into the reply without queueing it.
+    store.apply(event({ type: "message_start", messageId: "a1", message: assistant([]) }));
+    vi.advanceTimersByTime(5_000);
+    expect(going()).toEqual([]);
+    // One that did not go leaves at once: its words are the box's again.
+    store.addGoing({ sendId: "s3", text: "not this", images: [], queue: "followUp" });
+    store.goingAnswered("s3", true);
+    expect(going()).toEqual([]);
+  });
+
   test("the same words sent again before the turn's end was read back stay shown until omp has them", () => {
     const store = new ChatStore();
     const said = (id: string, content: string, timestamp: number) =>
