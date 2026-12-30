@@ -655,11 +655,14 @@ export const ChatScreen = memo(function ChatScreen({
     const fill = start === 0 || (firstBottom !== null && firstBottom > offset - reach);
     if (fill) void chat.loadOlder(linkSpeed.pick(FILL_WINDOW_BYTES, SLOW_FILL_WINDOW_BYTES));
   }, [chat, settling, hand]);
+  // After each window that landed, not only after a read: one the phone had is there at once, no load began or ended with
+  // it, and a glide to the top ended in the empty room above its first row, where nothing asked for the next one (the
+  // simulator, Dec 30: 2.9 and 4.3 s, until the keyboard came).
   useEffect(() => {
-    if (snapshot.olderLoad !== "idle") return;
+    if (snapshot.olderLoad !== "idle" || oldestShown === null) return;
     const laidOut = setTimeout(fillList, SETTLE_MS);
     return () => clearTimeout(laidOut);
-  }, [snapshot.olderLoad, fillList]);
+  }, [snapshot.olderLoad, oldestShown, fillList]);
   /** A row the reader opened or closed holds the list where it is, until they are back at the end. */
   const readerToggled = useCallback(() => {
     following.current = false;
@@ -685,6 +688,8 @@ export const ChatScreen = memo(function ChatScreen({
     scrollFrames.rested();
     reading.rests();
     keepPlace();
+    // (In the room above the first row nothing is to be seen until older messages stand there.)
+    fillList();
   };
   /** Where the reader rests, for coming back: the first row on screen and how far into it the top is. */
   const keepPlace = () => {
@@ -1514,7 +1519,8 @@ export const ChatScreen = memo(function ChatScreen({
               opening ? (rows.length === 0 ? "first" : snapshot.landed ? null : "newest") : null
             }
             nothingNew={snapshot.landed === 0 && !snapshot.working && snapshot.stream === null}
-            older={olderLoad === "loading"}
+            // (Whether anything asked for them yet or not: the reader waits all the same.)
+            older={snapshot.hasOlder && olderLoad !== "failed"}
           />
           <ThreadLinks onOpenThread={openLinkedThread}>
             <KnownThreadsContext.Provider value={knownThreads}>
@@ -1809,6 +1815,7 @@ function ChatWaits({
   opening: "first" | "newest" | null;
   /** Nothing came since, in the file or as a reply being written: nobody waits for that. */
   nothingNew: boolean;
+  /** There are older messages, and they may still come. */
   older: boolean;
 }) {
   const seen = useInSight(sight);
