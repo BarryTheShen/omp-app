@@ -2544,6 +2544,8 @@ export class ChatStore {
           this.#stream = next;
           this.#streamDone = false;
           this.#failing = false;
+          // omp goes on with one that looked cut off: the turn is the one it was begun in.
+          this.#dateTurn();
         } else if (event.message.role === "user") {
           this.#landing = { queue: null };
         }

@@ -2673,6 +2673,28 @@ describe("since when a chat found at work is", () => {
       since([user("e1", "one", T), calls("e2", T + 1), result, user("e4", "and", T + 5_000)]),
     ).toBe(T);
   });
+
+  test("the message before a reply that looked cut off and is gone on with", () => {
+    const store = new ChatStore();
+    const process = (status: string) =>
+      store.apply({ kind: "process", status, startedAt: T } as never);
+    const begins = {
+      type: "message_start",
+      messageId: "m1",
+      message: assistant([{ type: "text", text: "Half" }], T + 10),
+    } as const;
+    store.setWindow([user("e1", "one", T)], false, true);
+    store.setPhase("live");
+    store.apply(event(begins));
+    process("exited");
+    process("ready");
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+      store.activityMark,
+    );
+    store.apply(event(begins));
+    expect(store.getSnapshot().activity?.since).toBe(T);
+  });
 });
 
 test("a chat whose turn began unheard, as the server was started anew, counts from its message in the file", () => {
