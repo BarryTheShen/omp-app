@@ -961,15 +961,21 @@ export const ChatScreen = memo(function ChatScreen({
    * newest of the reader's own changes its id when a turn's end reads the file, and notices and older windows bring
    * others, each of which took the list to its end under someone reading further up.
    */
-  const sending = useCallback(() => {
+  const sending = useLatest(() => {
     wantedPlace.current = null;
     setPlacing(false);
+    toLatest();
+    end.sent();
+  });
+  /** The end is followed from here on, and neither a flick that still runs nor the way to the top has the list any more. */
+  const toLatest = () => {
     held.letGo();
+    hand.rests();
+    wayToTop.stops();
     following.current = true;
     // The place left earlier goes now: an app that iOS ends in front has no later moment for it, and opened there again.
     keepPlaceNow.current();
-    end.sent();
-  }, [held, end]);
+  };
   /**
    * The chat got wider or narrower (the iPad turned, a column came or went, a line was dragged), or the room above its
    * first row did (`headRoom`: the iPad turned with this column as wide as before): its rows take other heights and
@@ -1700,11 +1706,7 @@ export const ChatScreen = memo(function ChatScreen({
                                             void Haptics.impactAsync(
                                               Haptics.ImpactFeedbackStyle.Light,
                                             );
-                                            held.letGo();
-                                            hand.rests();
-                                            wayToTop.stops();
-                                            following.current = true;
-                                            keepPlaceNow.current();
+                                          toLatest();
                                             reading.moves();
                                             jumping.current = true;
                                             // (Its type does not say so: a promise, kept once the last row is reached.)
@@ -1714,6 +1716,7 @@ export const ChatScreen = memo(function ChatScreen({
                                             void Promise.resolve(way).then(() =>
                                               setTimeout(() => {
                                                 jumping.current = false;
+                                              if (hand.moves) return;
                                                 reading.rests();
                                                 pinEnd();
                                               }, JUMPED_MS),
