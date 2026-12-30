@@ -460,6 +460,26 @@ describe("ChatController", () => {
     refused.reject(new Error("Work is running."));
     await expect(third).rejects.toThrow("Work is running.");
     expect(said).toEqual([false, true, false, true, false, true]);
+  });
+
+  test("a model picked on another device while the line was down shows with its role", async () => {
+    const { controller, answers, eventsLost } = setUp();
+    const picked = (id: string, role: string) => {
+      answers.get_role_models = { order: ["default", "plan"], roles: [], current: role };
+      answers.get_state = {
+        queuedMessages: { steering: [], followUp: [] },
+        isStreaming: false,
+        model: { provider: "made", id, name: id },
+      };
+    };
+    picked("big", "default");
+    await controller.open();
+    await settle();
+    picked("small", "plan");
+    eventsLost();
+    await settle();
+    const { model, role } = controller.store.getSnapshot();
+    expect([model?.id, role]).toEqual(["small", "plan"]);
     await controller.dispose();
   });
 
