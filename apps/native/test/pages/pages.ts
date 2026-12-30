@@ -353,6 +353,11 @@ export class Browser extends Page {
 
   parked = false;
 
+  /** The server counts the page among those that look at the chat. */
+  get held(): boolean {
+    return (this.chat as unknown as ChatController).held;
+  }
+
   /** Another chat is shown in the pane; the page keeps this one, and may come back to it. */
   parks(): void {
     this.parked = true;

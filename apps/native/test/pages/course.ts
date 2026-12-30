@@ -519,6 +519,10 @@ export class Course {
       this.place.omp.goesOn(0.5);
       await this.#passes(12_000);
     }
+    // One the server does not count as looking at the chat hears nothing of its helpers, and may lose the chat as it rests.
+    for (const page of this.#pages)
+      if (page instanceof Browser && page.now.phase === "live" && !page.held)
+        this.#isWrong(`${page.name}: the chat is on the screen, and the page has no view of it`);
     if (this.wrong.length > 0) return;
     const fresh = new Map<string, Json>();
     const opened = this.#pages.map((page): [Page, Page] => [
