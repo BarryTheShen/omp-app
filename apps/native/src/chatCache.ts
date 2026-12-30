@@ -110,7 +110,6 @@ const endOf = (window: KeptEntries): string | null => {
   return typeof id === "string" ? id : null;
 };
 
-/** A list row's version: changes whenever the chat's file does. */
 /** What the phone keeps of one server's chats (`origin`: its address). */
 export function chatCache(origin: string) {
   const nameOf = (threadId: ThreadId) => `${serverName(origin)}-${encodeURIComponent(threadId)}`;
@@ -118,6 +117,8 @@ export function chatCache(origin: string) {
   /** What the chat showed beyond its file, in a file of its own: older builds do not look at it. */
   const leftFile = (threadId: ThreadId) => new File(cacheDir, `${nameOf(threadId)}~left.json`);
   const ofStay = stay;
+  /** Whether nothing is kept of the chat any more, though its screen still goes. */
+  const isGone = (threadId: ThreadId): boolean => ofStay !== stay || deleted.has(threadId);
   /** Lets go of all that is kept of a chat; the index is the caller's to save. */
   const letGo = (threadId: ThreadId): void => {
     history(threadId).forget();
@@ -190,6 +191,7 @@ export function chatCache(origin: string) {
      * after that row: the background refresh then reads it again).
      */
     keepShown: (threadId: ThreadId, shown: KeptEntries, at?: string): void => {
+      if (isGone(threadId)) return;
       const { entries } = shown;
       const kept = server(origin).windows?.[threadId];
       const left = (): KeptEntries | undefined =>
@@ -217,7 +219,7 @@ export function chatCache(origin: string) {
     /** What the chat showed beyond its file when it was last on screen (`asLeft.ts`); null when its file had it all. */
     left: (threadId: ThreadId): ChatLeft | null => readJson<ChatLeft>(leftFile(threadId)),
     keepLeft: (threadId: ThreadId, left: ChatLeft | null): void => {
-      if (ofStay !== stay || deleted.has(threadId)) return;
+      if (isGone(threadId)) return;
       if (left === null) {
         remove(leftFile(threadId));
         return;
