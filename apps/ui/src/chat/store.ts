@@ -757,6 +757,8 @@ export class ChatStore {
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
   /** How often the server told something of the chat. */
   #heard = 0;
+  /** What waits until it tells something. */
+  #onHeard: (() => void)[] = [];
   #going: readonly GoingMessage[] = [];
   /** The message boxes that put a sent message back when Stop came before omp started its turn. */
   readonly #sendDropped = new Set<(sent: SentMessage) => void>();
@@ -1380,7 +1382,7 @@ export class ChatStore {
       Partial<Pick<ChatHostState, "todoPhases" | "isStreaming" | "isCompacting" | "pausedAt">>,
     asked: ActivityMark,
   ): void {
-    this.#heard += 1;
+    this.#hears();
     const same = (what: keyof ActivityMark): boolean => asked[what] === this.#mark[what];
     if (same("model")) this.#model = state.model === undefined ? null : toChatModel(state.model);
     if (same("thinking")) this.#thinkingLevel = state.thinkingLevel ?? null;
@@ -1651,9 +1653,9 @@ export class ChatStore {
     const over = (): void => {
       const going = this.#going.find((message) => message.sendId === sendId);
       if (going === undefined) return;
-      // The line stands still: the news of it is on its way, as is all else.
+      // The line stands still: the news of it is on its way, as is all else. It goes a while after the next that comes.
       if (!failed && this.#heard === heard) {
-        setTimeout(over, GOING_STAYS_MS);
+        this.#onHeard.push(over);
         return;
       }
       this.#going = this.#going.filter((message) => message !== going);
@@ -2156,6 +2158,11 @@ export class ChatStore {
         this.apply({ kind: "event", event });
   }
 
+  #hears(): void {
+    this.#heard += 1;
+    for (const over of this.#onHeard.splice(0)) setTimeout(over, GOING_STAYS_MS);
+  }
+
   #hasEnded(event: ChatEvent): boolean {
     if (event.type === "message_start")
       return this.#keys.has(keyOfMessage(event.message as unknown as SessionMessage) ?? "");
@@ -2186,7 +2193,7 @@ export class ChatStore {
    * chat, 5 to 7 ms each in WebKit. `seq`: the event's number on the chat's stream, by which a notice is closed.
    */
   apply(payload: ChatSessionEvent, replayed = false, seq?: number): void {
-    this.#heard += 1;
+    this.#hears();
     switch (payload.kind) {
       case "event":
         if (this.#applyEvent(payload.event, seq, replayed) || replayed) {
@@ -2845,6 +2852,7 @@ export class ChatStore {
   dispose(): void {
     clearTimeout(this.#sayTimer);
     this.#going = [];
+    this.#onHeard = [];
     this.#cancelFrame?.();
     this.#cancelFrame = null;
     this.#listeners.clear();
