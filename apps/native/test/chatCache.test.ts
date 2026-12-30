@@ -118,6 +118,7 @@ describe("chats kept on the phone", () => {
       stream: null,
       working: true,
       planMode: null,
+      agents: { known: [], unread: 0 },
     };
     const names = () => [...files.keys()].filter((name) => !name.endsWith("index.json"));
 

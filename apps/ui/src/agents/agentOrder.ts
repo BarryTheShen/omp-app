@@ -5,7 +5,7 @@ export const agentRuns = ({ status }: Pick<SubagentSnapshot, "status">): boolean
   status === "running" || status === "pending";
 
 /** When it started: as its transcript says, else as near as omp's last report on it does. */
-const startOf = (agent: KnownAgent): number =>
+export const startOf = (agent: KnownAgent): number =>
   agent.startedAt ?? agent.lastUpdate - (agent.progress?.durationMs ?? 0);
 
 /** Starts no further apart than this are one moment: made out from omp's last report, each is up to a few hundred ms off. */
