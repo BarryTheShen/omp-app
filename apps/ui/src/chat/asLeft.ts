@@ -8,6 +8,9 @@
 import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import { lightEntry } from "@omp-app/contracts";
 import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
+import { startOf } from "../agents/agentOrder";
+import type { KnownAgent } from "../agents/endedAgent";
+import { NEWEST_AGENTS } from "../agents/endedRead";
 
 /** A message sent from here that the server has, whose copy in the chat was not heard of yet. */
 export interface SaidBefore {
@@ -35,6 +38,8 @@ export interface ChatLeft {
   readonly working: boolean;
   /** Plan mode while it is on: without its mark the chat looks as if omp may change files. */
   readonly planMode: PlanModeStatus | null;
+  /** Its subagents, the ones on top of their list, and how many more there are. */
+  readonly agents: { readonly known: readonly KnownAgent[]; readonly unread: number };
 }
 
 /** How much of the steps that came by events is kept. */
@@ -59,6 +64,18 @@ export function lightRows(rows: readonly SessionEntry[]): readonly SessionEntry[
 export const lightReply = (message: AssistantMessage): AssistantMessage =>
   (lightEntry({ type: "message", id: "", message }) as { readonly message: AssistantMessage })
     .message;
+
+/**
+ * The subagents on top of `listed` (as `agentsInOrder` has them), without what each was told and did, and how many more
+ * there are beside the `unread`.
+ */
+export const lightAgents = (listed: readonly KnownAgent[], unread: number): ChatLeft["agents"] => ({
+  known: listed.slice(0, NEWEST_AGENTS).map((agent) => {
+    const { task: _task, assignment: _assignment, progress: _progress, ...light } = agent;
+    return { ...light, startedAt: startOf(agent) };
+  }),
+  unread: unread + Math.max(0, listed.length - NEWEST_AGENTS),
+});
 
 /** Whether `entries` end with a reply that is over: one that calls a tool goes on. */
 export function endsWithReply(entries: readonly SessionEntry[]): boolean {

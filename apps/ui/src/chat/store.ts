@@ -30,6 +30,7 @@ import { stripAnsi } from "../vendor/collab-web/tool-render/util";
 import {
   type ChatLeft,
   endsWithReply,
+  lightAgents,
   lightReply,
   lightRows,
   type SaidBefore,
@@ -876,7 +877,8 @@ export class ChatStore {
       pending === null &&
       stream === null &&
       !working &&
-      planMode === null
+      planMode === null &&
+      this.#agentList.length === 0
     )
       return null;
     return {
@@ -887,6 +889,7 @@ export class ChatStore {
       stream: stream === null ? null : lightReply(stream),
       working,
       planMode,
+      agents: lightAgents(this.#agentList, this.#agentsUnread ?? 0),
     };
   }
 
@@ -919,6 +922,7 @@ export class ChatStore {
     }));
     if (left.working) this.#startWorking();
     this.#planMode = left.planMode;
+    if (left.agents.known.length > 0) this.setAgents(left.agents.known, left.agents.unread);
     this.setWindow(entries, hasOlder, true);
     // The copy was brought up to date since, and has the end of the reply.
     if (
