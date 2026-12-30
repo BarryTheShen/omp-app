@@ -3029,11 +3029,11 @@ export class ChatSessionPortRuntime {
     }
     const args = ["--resume", sessionFile, ...modelArgs(entry.bootstrap.model)];
     // The registry stops the old process (already gone after a crash) and keeps the chat's viewers.
-    const process = await this.#context.processRegistry.respawn({
-      threadId,
-      folder: folderPath,
-      args,
-    });
+    const registry = this.#context.processRegistry;
+    const process = await registry.respawn({ threadId, folder: folderPath, args });
+    // A turn or a pause the old one still told of in its last moment ended with it.
+    registry.setBusy(threadId, false);
+    registry.setPaused(threadId, null);
     entry.unsubscribe();
     entry.client.dispose();
     // The replaced process's questions can never be answered, and its UI state goes with it.
