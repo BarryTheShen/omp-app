@@ -5,6 +5,7 @@
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSignInSoon } from "../../ui/src/chat/signInSoon";
+import { useBoxSized } from "./boxSized";
 import type { NativeChat } from "./chat";
 import { colors } from "./theme";
 
@@ -21,6 +22,7 @@ export const SignInSoonStrip = memo(function SignInSoonStrip({
   const soon = useSignInSoon(chat.client, provider);
   const [signingIn, setSigningIn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  useBoxSized();
   if (soon === null || hidden) return null;
   const signIn = (): void => {
     setSigningIn(true);

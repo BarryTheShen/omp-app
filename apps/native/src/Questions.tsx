@@ -39,6 +39,7 @@ import {
   useSecondsLeft,
   withOther,
 } from "../../ui/src/chat/asks";
+import { useBoxSized } from "./boxSized";
 import { CardContext, cardName, forgetCard, useCardField } from "./cardState";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
@@ -88,6 +89,7 @@ function Card({
   const [problem, setProblem] = useState<string | null>(null);
   const cap = useCardCap();
   const [sending, setSending] = useState(false);
+  useBoxSized();
   const answer = async (value: HostDialogAnswer) => {
     setSending(true);
     setProblem(null);
@@ -265,6 +267,7 @@ function FormCard({
   const cards = form.cards ?? [];
   // Hide folds the form to one line until you are ready to answer, as the web's form card does (`FormDialog`).
   const [hidden, setHidden] = useState(false);
+  useBoxSized();
   const setText = (index: number, value: string) =>
     setTexts((current) => current.map((each, at) => (at === index ? value : each)));
   const setOwn = (index: number, value: string) =>
@@ -478,6 +481,7 @@ function Approval({
   onAnswer: (answer: HostDialogAnswer) => void;
 }) {
   const [full, setFull] = useState(false);
+  useBoxSized();
   const details = approvalDetails(prompt, full);
   return (
     <>
@@ -554,6 +558,7 @@ function AskCard({
     questions.map((question) => question.recommended ?? 0),
   );
   const [hidden, setHidden] = useState(false);
+  useBoxSized();
   const secondsLeft = useSecondsLeft(dialog.timeout);
   const update = (index: number, next: (current: KeptChosen) => KeptChosen) =>
     setChosen((all) => all.map((current, at) => (at === index ? next(current) : current)));

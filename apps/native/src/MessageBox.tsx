@@ -73,6 +73,7 @@ import { attachFiles, type FilesChat, sendAttached } from "./boxFiles";
 import { useBoxJumps } from "./boxJumps";
 import { BoxMarks } from "./boxMarks";
 import { chooseRow, type MenuRow } from "./boxMenu";
+import { useBoxSized } from "./boxSized";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { SightContext } from "./inView";
@@ -324,6 +325,7 @@ export function MessageBox({
   const [problem, setProblem] = useState<string | null>(null);
   /** A problem only Settings can solve (the camera refused): while it is the one shown, it offers Open Settings. */
   const [settingsProblem, setSettingsProblem] = useState<string | null>(null);
+  useBoxSized();
   // The ⚡ panel or ＋'s attach panel, in the keyboard's place: open, the keyboard goes; the box focused again, it goes.
   // While the keyboard comes back it stays (`closing`), shrinking as the keyboard rises, so the box does not move
   // (`panelStyle`); `shownPanel` is what it shows meanwhile.

@@ -73,6 +73,7 @@ import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import { stepDone } from "./appTimes";
 import { backToBox } from "./boxBack";
+import { BoxSizedContext } from "./boxSized";
 import { ChatPills } from "./ChatPills";
 import { ChatTop } from "./ChatTop";
 import { ClockTap } from "./ClockTap";
@@ -1103,13 +1104,21 @@ export const ChatScreen = memo(function ChatScreen({
   // As the chat opens: `onLayout` waits its turn among all else a launch does, and a chat with a longer text in its box, or
   // a row over it, ended behind the box until then (37 points for 0.4 s in the simulator).
   const boxView = useRef<ComponentRef<typeof View>>(null);
+  const boxDrawn = () => boxView.current?.getBoundingClientRect().height ?? 0;
   const startsTaller = useRef(0);
-  const boxBegan = useRef(0);
+  /** Its height at that first drawing, until iOS tells of it; null before. */
+  const boxBegan = useRef<number | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, before anything is drawn
   useLayoutEffect(() => {
-    boxBegan.current = boxView.current?.getBoundingClientRect().height ?? 0;
+    boxBegan.current = boxDrawn();
     if (boxBegan.current > 0) boxIs(boxBegan.current + startsTaller.current);
   }, []);
+  // From then on with each drawing of what stands in it.
+  const measuresBox = useLatest(() => {
+    const height = boxBegan.current === 0 ? boxDrawn() : 0;
+    if (height > 0) boxIs(height);
+  });
+  useLayoutEffect(measuresBox);
   /**
    * Around what stands in the middle of an empty chat: a box grown by its ＋ panel or a long text moves it up. The panel
    * counts in the same frame as the keyboard: counted later, both had their room at once as one gave way to the other,
@@ -1726,89 +1735,93 @@ export const ChatScreen = memo(function ChatScreen({
                                         onNew={host.newChat}
                                       />
                                     )}
-                                    <View
-                                      style={[styles.bottom, { left: gutter, right: gutter }]}
-                                      pointerEvents="box-none"
-                                      ref={boxView}
-                                      onLayout={({ nativeEvent }) => {
-                                        // (What the chat opened with is told of only now, without its text's height.)
-                                        const { height } = nativeEvent.layout;
-                                        const began = Math.abs(height - boxBegan.current) < 1;
-                                        boxBegan.current = 0;
-                                        if (!began) boxIs(height);
-                                      }}
-                                    >
-                                      {snapshot.toast === null ? null : (
-                                        <ToastLine
-                                          toast={snapshot.toast}
-                                          onDone={(id) => chat.store.dismissToast(id)}
-                                        />
-                                      )}
-                                      {snapshot.proposal !== null ? (
-                                        <PlanCard
-                                          key={snapshot.proposal.planFilePath}
+                                    <BoxSizedContext.Provider value={measuresBox}>
+                                      <View
+                                        style={[styles.bottom, { left: gutter, right: gutter }]}
+                                        pointerEvents="box-none"
+                                        ref={boxView}
+                                        onLayout={({ nativeEvent }) => {
+                                          // (What the chat opened with is told of only now, without its text's height.)
+                                          const { height } = nativeEvent.layout;
+                                          const began =
+                                            Math.abs(height - (boxBegan.current ?? 0)) < 1;
+                                          boxBegan.current = 0;
+                                          if (!began) boxIs(height);
+                                        }}
+                                      >
+                                        {snapshot.toast === null ? null : (
+                                          <ToastLine
+                                            toast={snapshot.toast}
+                                            onDone={(id) => chat.store.dismissToast(id)}
+                                          />
+                                        )}
+                                        {snapshot.proposal !== null ? (
+                                          <PlanCard
+                                            key={snapshot.proposal.planFilePath}
+                                            chat={chat}
+                                            proposal={snapshot.proposal}
+                                          />
+                                        ) : snapshot.requests[0] === undefined ? null : (
+                                          <QuestionCard
+                                            client={client}
+                                            chat={chat.threadId ?? ""}
+                                            onAnswer={(id, answer) => chat.answer(id, answer)}
+                                            request={snapshot.requests[0]}
+                                          />
+                                        )}
+                                        {problem !== null && rows.length > 0 ? (
+                                          <Pressable
+                                            accessibilityRole="button"
+                                            onPress={retry}
+                                            style={styles.banner}
+                                          >
+                                            <Text style={styles.bannerText} numberOfLines={2}>
+                                              {problem} Tap to retry.
+                                            </Text>
+                                          </Pressable>
+                                        ) : null}
+                                        <SignInSoonStrip
                                           chat={chat}
-                                          proposal={snapshot.proposal}
+                                          provider={snapshot.model?.provider}
+                                          hidden={
+                                            snapshot.requests.length > 0 ||
+                                            snapshot.proposal !== null
+                                          }
                                         />
-                                      ) : snapshot.requests[0] === undefined ? null : (
-                                        <QuestionCard
-                                          client={client}
-                                          chat={chat.threadId ?? ""}
-                                          onAnswer={(id, answer) => chat.answer(id, answer)}
-                                          request={snapshot.requests[0]}
-                                        />
-                                      )}
-                                      {problem !== null && rows.length > 0 ? (
-                                        <Pressable
-                                          accessibilityRole="button"
-                                          onPress={retry}
-                                          style={styles.banner}
-                                        >
-                                          <Text style={styles.bannerText} numberOfLines={2}>
-                                            {problem} Tap to retry.
-                                          </Text>
-                                        </Pressable>
-                                      ) : null}
-                                      <SignInSoonStrip
-                                        chat={chat}
-                                        provider={snapshot.model?.provider}
-                                        hidden={
-                                          snapshot.requests.length > 0 || snapshot.proposal !== null
-                                        }
-                                      />
-                                      {asksKind ? (
-                                        <TourTarget name={tourName("new-chat-kind", front)}>
-                                          <NewChatKind chat={chat} />
+                                        {asksKind ? (
+                                          <TourTarget name={tourName("new-chat-kind", front)}>
+                                            <NewChatKind chat={chat} />
+                                          </TourTarget>
+                                        ) : null}
+                                        <TourTarget name={tourName("message-box", front)}>
+                                          <Composer
+                                            client={client}
+                                            chat={chat}
+                                            title={title}
+                                            working={snapshot.working}
+                                            queue={snapshot.queue}
+                                            going={snapshot.going}
+                                            stopping={snapshot.stopping}
+                                            draft={draft}
+                                            onDraft={keepTyped}
+                                            onSending={sending}
+                                            model={snapshot.model}
+                                            thinking={snapshot.thinkingLevel}
+                                            planMode={snapshot.planMode}
+                                            mention={mention}
+                                            sheetAsked={sheetAsked}
+                                            pausedAt={snapshot.pausedAt}
+                                            sent={sent}
+                                            onBtw={showQuestions}
+                                            onRoles={host.openRoles}
+                                            gutter={gutter}
+                                            panelHeight={boxPanel}
+                                            startsTaller={startsTaller}
+                                            pills={pills}
+                                          />
                                         </TourTarget>
-                                      ) : null}
-                                      <TourTarget name={tourName("message-box", front)}>
-                                        <Composer
-                                          client={client}
-                                          chat={chat}
-                                          title={title}
-                                          working={snapshot.working}
-                                          queue={snapshot.queue}
-                                          going={snapshot.going}
-                                          stopping={snapshot.stopping}
-                                          draft={draft}
-                                          onDraft={keepTyped}
-                                          onSending={sending}
-                                          model={snapshot.model}
-                                          thinking={snapshot.thinkingLevel}
-                                          planMode={snapshot.planMode}
-                                          mention={mention}
-                                          sheetAsked={sheetAsked}
-                                          pausedAt={snapshot.pausedAt}
-                                          sent={sent}
-                                          onBtw={showQuestions}
-                                          onRoles={host.openRoles}
-                                          gutter={gutter}
-                                          panelHeight={boxPanel}
-                                          startsTaller={startsTaller}
-                                          pills={pills}
-                                        />
-                                      </TourTarget>
-                                    </View>
+                                      </View>
+                                    </BoxSizedContext.Provider>
                                   </View>
                                 </Animated.View>
                               </SightContext.Provider>
