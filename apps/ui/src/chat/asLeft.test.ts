@@ -264,16 +264,23 @@ describe("a chat opened again", () => {
       expect(going.getSnapshot().working).toBe(true);
     });
 
-    test("the chat gone on with on another device since: only what it has now stands there", () => {
-      const store = again(writing());
-      const now = [
-        ...FILE,
-        entry("u1", asked),
-        entry("u2", user("Never mind", T + 52_000)),
-        entry("a2", reply("Fine.", T + 53_000)),
-      ];
-      reads(store, now);
-      expect(shown(store)).toEqual(["hello", "Hi.", "And now?", "Never mind", "Fine."]);
+    test("the chat gone on with since, and its file without the reply: it stays under what it answered, if that is there", () => {
+      const next = entry("a2", reply("Fine.", T + 53_000));
+      const on = [entry("u2", user("Never mind", T + 52_000)), next];
+      const reopened = (...now: SessionEntry[]) => {
+        const store = again(writing());
+        reads(store, [...FILE, ...now]);
+        return shown(store).slice(2);
+      };
+      expect(reopened(entry("u1", asked), ...on)).toEqual([
+        "And now?",
+        "Now it is late",
+        "Never mind",
+        "Fine.",
+      ]);
+      // omp tried again, or the chat went back to before the message on another device.
+      expect(reopened(entry("u1", asked), next)).toEqual(["And now?", "Fine."]);
+      expect(reopened(...on)).toEqual(["Never mind", "Fine."]);
     });
 
     test("steps that came by events are there once, and stay bounded in size with the person's words among them", () => {

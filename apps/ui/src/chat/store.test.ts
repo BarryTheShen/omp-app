@@ -1317,6 +1317,36 @@ describe("ChatStore", () => {
     store.dispose();
   });
 
+  test("a chat opened again whose queue holds the message shown since Send works on, as the same answer says", () => {
+    const store = new ChatStore();
+    store.sendStarted("and the tests", [], { taken: true });
+    store.setState(
+      { queuedMessages: { steering: ["and the tests"], followUp: [] }, isStreaming: true } as never,
+      store.activityMark,
+    );
+    const { entries, queue, working } = store.getSnapshot();
+    expect([entries.length, queue.steering, working]).toEqual([0, ["and the tests"], true]);
+    store.dispose();
+  });
+
+  test("a reply that omp writes no more once the news was lost goes when it had no word yet, and stays with one", () => {
+    const shown = ["", "half"].map((text) => {
+      const store = new ChatStore();
+      const message = {
+        role: "assistant",
+        content: text === "" ? [] : [{ type: "text", text }],
+        timestamp: T,
+      };
+      store.apply(event({ type: "message_start", messageId: "a1", message }));
+      store.newsLost();
+      store.worksOn([]);
+      const { stream } = store.getSnapshot();
+      store.dispose();
+      return stream !== null;
+    });
+    expect(shown).toEqual([false, true]);
+  });
+
   test("a command whose omp ends as it prepares the turn is back in the box, and the chat rests", () => {
     const store = new ChatStore();
     const back: string[] = [];
@@ -1710,6 +1740,57 @@ describe("ChatStore", () => {
       other.store.goingBegins("s1");
       expect(other.says()).toEqual([0, 0, false, "and this"]);
     });
+
+    test("is not one whose turn is still to come, though a turn before it was stopped as well", () => {
+      // The answer to this one waited for the end of a summary, which had stopped that turn.
+      const { store, says } = opened();
+      store.sendStarted("go on", []);
+      store.setLine(false);
+      store.apply(stopped);
+      vi.setSystemTime(Date.now() + 12_000);
+      store.sentTaken();
+      expect(says()).toEqual([1, 0, true]);
+
+      // And the file was asked for before this one began.
+      const other = opened();
+      other.store.addGoing({ sendId: "s1", text: "and this", images: [], queue: "steering" });
+      other.store.apply(stopped);
+      const lands = other.store.windowAsked();
+      other.store.goingAnswered("s1");
+      other.store.goingBegins("s1");
+      expect(other.says()).toEqual([1, 0, true]);
+      if (lands()) other.store.setWindow([], false, true);
+      expect(other.says()).toEqual([1, 0, true]);
+    });
+  });
+
+  test("a message whose own word was lost with the line stays until the file is read, though the chat went on past it", () => {
+    const now = Date.now();
+    const said = (text: string, at: number) => ({ role: "user", content: text, timestamp: at });
+    for (const goesOn of [
+      (store: ChatStore) =>
+        store.apply(
+          event({ type: "message_end", messageId: "u2", message: said("and this", now) }),
+        ),
+      (store: ChatStore) => store.sendStarted("and this", [], { taken: true }),
+    ]) {
+      const store = new ChatStore();
+      const texts = () =>
+        store
+          .getSnapshot()
+          .entries.map((entry) => (entry as { message: { content: unknown } }).message.content);
+      store.sendStarted("go on", [], { taken: true });
+      store.setLine(false);
+      goesOn(store);
+      expect(texts()).toEqual(["go on", "and this"]);
+      const file = [
+        fileEntry("e1", said("go on", now - 5)),
+        fileEntry("e2", said("and this", now)),
+      ];
+      store.setWindow(file, false, true);
+      expect(texts()).toEqual(["go on", "and this"]);
+      store.dispose();
+    }
   });
 
   test("a message sent before a choice or a `!` run that omp files first stands in the chat, once", () => {

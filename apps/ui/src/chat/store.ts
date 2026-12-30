@@ -629,6 +629,9 @@ const haveRun = (
 const isSaid = (entry: SessionEntry | undefined): boolean =>
   entry?.type === "custom_message" || (entry?.type === "message" && entry.message.role === "user");
 
+const isReply = (entry: SessionEntry): boolean =>
+  entry.type === "message" && entry.message.role === "assistant";
+
 /** Whether something was said after the reply `entry` before all its calls had their results: its turn ended with its omp. */
 const wasLeft = (entry: SessionEntry, after: readonly SessionEntry[]): boolean => {
   if (entry.type !== "message" || entry.message.role !== "assistant") return false;
@@ -766,6 +769,8 @@ export class ChatStore {
   #pendingTaken = true;
   /** A turn began since it is shown: the end of one that began before is not its own turn's. */
   #pendingBegan = false;
+  /** Messages sent from here that stand only until the file is read (`#leavePending`). */
+  #untilRead: readonly SessionEntry[] = [];
   /** A Stop was asked for here while it stood there. */
   #pendingStopped = false;
   /** When omp or the server began anew last. */
@@ -791,6 +796,8 @@ export class ChatStore {
   #leftStream: AssistantMessage | null = null;
   /** The window that lands was asked for with the chat at rest: the file has all there is. */
   #askedAtRest = false;
+  /** It was asked for before the message shown since Send: it says nothing of that one. */
+  #askedBefore = false;
   /** Stop was pressed and the reply, or the summary under way, has not ended yet. */
   #stopping = false;
   #queueStays = false;
@@ -966,10 +973,12 @@ export class ChatStore {
     this.#readsAsked += 1;
     const asked = this.#readsAsked;
     const atRest = !this.#working;
+    const pending = this.#pending;
     return () => {
       if (asked < this.#readShown) return false;
       this.#readShown = asked;
       this.#askedAtRest = atRest;
+      this.#askedBefore = this.#pending !== pending;
       return true;
     };
   }
@@ -998,6 +1007,8 @@ export class ChatStore {
    */
   setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
     noteStep("newest messages landed", { n: entries.length });
+    this.#entries = this.#entries.filter((entry) => !this.#untilRead.includes(entry));
+    this.#untilRead = [];
     if (keepLive) {
       this.#waitsNoMore(entries, this.#goesOn(entries));
     }
@@ -1066,16 +1077,21 @@ export class ChatStore {
     // Its end was told to nobody, as omp ended with the server, and the file, which does not have it, has the chat at rest
     // or going on with what was said later.
     const cut = this.#shownStream();
-    if (
-      cut !== null &&
+    if (cut !== null) {
+      const later = entries.filter((entry) => (timeOf(entry) ?? 0) > cut.timestamp);
       // (Further up than the window begins, the file may have it.)
-      (!hasOlder || entries[0] === undefined || (timeOf(entries[0]) ?? 0) <= cut.timestamp) &&
-      (!this.#working ||
-        entries.some((entry) => isSaid(entry) && (timeOf(entry) ?? 0) > cut.timestamp))
-    ) {
-      this.#stream = null;
-      this.#leftStream = null;
-      this.#cutOff(cut);
+      const isAbove = hasOlder && entries[0] !== undefined && entries.length === later.length;
+      const isAnswered = later.some(isReply);
+      if (isAnswered || (!isAbove && (!this.#working || later.some(isSaid)))) {
+        this.#stream = null;
+        this.#leftStream = null;
+        // (Gone back since, on another device: what it answered is not of this branch.)
+        const answered = before.findLast(
+          (entry) => this.#isInFile(entry) && (timeOf(entry) ?? 0) <= cut.timestamp,
+        );
+        if (!isAbove && (answered === undefined || this.#keys.has(entryKey(answered))))
+          this.#cutOff(cut);
+      }
     }
     this.#dropFurtherUp();
     this.#publish();
@@ -1302,12 +1318,6 @@ export class ChatStore {
 
   /** The chat went on by `entries` since an earlier run left it: what waited and is among them (the keys of these) waits no more. */
   #goesOn(entries: readonly SessionEntry[]): ReadonlySet<string> {
-    // With a reply after it, the one being written then is over, whether or not the file has it.
-    const written = this.#leftStream?.timestamp ?? Number.POSITIVE_INFINITY;
-    const isReply = (entry: SessionEntry): boolean =>
-      entry.type === "message" && entry.message.role === "assistant";
-    if (entries.some((entry) => isReply(entry) && (timeOf(entry) ?? 0) > written))
-      this.#leftStream = null;
     const sentBefore = ({ before, text, sentAt }: GoingMessage) =>
       before ?? (sentAt === undefined ? null : { text, at: sentAt, after: null });
     if (this.#going.every((message) => sentBefore(message) === null)) return new Set();
@@ -1545,7 +1555,9 @@ export class ChatStore {
     asked: ActivityMark,
   ): void {
     this.#hears();
-    const same = (what: keyof ActivityMark): boolean => asked[what] === this.#mark[what];
+    // As it was before this read: its queue may take back the message shown since Send, which is no newer word on the turn.
+    const mark = this.#mark;
+    const same = (what: keyof ActivityMark): boolean => asked[what] === mark[what];
     if (same("model")) this.#model = state.model === undefined ? null : toChatModel(state.model);
     if (same("thinking")) this.#thinkingLevel = state.thinkingLevel ?? null;
     if (same("queue")) this.#setQueue(state.queuedMessages);
@@ -1657,7 +1669,7 @@ export class ChatStore {
     // One that Stop, or a result, said to have no turn while its copy was still looked for: its words are nowhere else.
     if (this.#pendingTaken && (this.#pendingStopped || this.#toldAgain?.status === "aborted"))
       this.#sentOver(STOPPED_UNBEGUN);
-    this.#dropPending();
+    this.#leavePending();
     const { text, images } = sent;
     const entry = {
       type: "message",
@@ -1760,6 +1772,20 @@ export class ChatStore {
   }
 
   /**
+   * The chat goes on past the message shown since Send, whose own word was not heard. While the line is just back, the
+   * file is read next and says where it stands: until then it stays where it is, rather than be gone and come again.
+   */
+  #leavePending(): void {
+    const { entry } = this.#pending ?? {};
+    const shown = this.#entries;
+    const stays = this.#hearsLate && this.#pendingTaken;
+    this.#dropPending();
+    if (entry === undefined || !stays) return;
+    this.#entries = shown;
+    this.#untilRead = [...this.#untilRead, entry];
+  }
+
+  /**
    * The result of the message shown since Send, once a read of the file (`window`) has no copy of it and is of a chat at
    * rest, or of one that goes on without it: the last one told again at the open was its own, and it never got its turn.
    * Null where it says that it had one, where the window does not reach back to when it was sent, and while omp holds it
@@ -1775,7 +1801,7 @@ export class ChatStore {
       isSaid(entry) && !isRestart(entry) && !this.#pendingBeside.has(entryKey(entry));
     const sentAfter = window.findIndex((entry) => entry.id === this.#pendingAfter);
     const isPassed = this.#pendingStopped && window.slice(sentAfter + 1).some(isPast);
-    if (!this.#askedAtRest && !isPassed) return null;
+    if ((!this.#askedAtRest || this.#askedBefore) && !isPassed) return null;
     // The server may have ended with the word of it: a Stop asked for here since says as much, or that nothing runs a
     // command twice.
     const isLost =
@@ -1836,6 +1862,7 @@ export class ChatStore {
   sentTaken(): void {
     if (this.#pendingTaken) return;
     this.#pendingTaken = true;
+    if (this.#told !== "again" && this.#isOfEarlier) this.#toldAgain = null;
     this.#wasOver();
     this.#publish();
   }
@@ -1907,12 +1934,16 @@ export class ChatStore {
       message === going ? { ...going, begins: true } : message,
     );
     // Answered in an open chat, it had no result yet as that was opened.
-    // Nor is one told a while before the answer its result: that of a turn before it, which waited for a summary's end.
-    const isEarlier =
-      this.#told === "again" ||
-      Date.now() - this.#toldAt > (this.#told === "late" ? LATE_RESULT_MS : RESULT_BESIDE_MS);
-    if (isEarlier && this.#phase === "live") this.#toldAgain = null;
+    if ((this.#told === "again" || this.#isOfEarlier) && this.#phase === "live")
+      this.#toldAgain = null;
     this.#letBegin();
+  }
+
+  /** A result told a while before the server's answer to a message is of a turn before it: that answer waited for a
+   * summary's end, say. */
+  get #isOfEarlier(): boolean {
+    const beside = this.#told === "late" ? LATE_RESULT_MS : RESULT_BESIDE_MS;
+    return Date.now() - this.#toldAt > beside;
   }
 
   #letBegin(): void {
@@ -2416,6 +2447,13 @@ export class ChatStore {
       this.#turnRuns = true;
       this.#startWorking();
     }
+    // A reply without a word yet that omp writes no more, as another one took its place: it stood there until the next.
+    if (
+      this.#stream !== null &&
+      saidLength(this.#stream) === 0 &&
+      !events.some(({ type }) => type === "message_start")
+    )
+      this.#stream = null;
     this.#publish();
     for (const event of events)
       if (event.type !== "tool_execution_start" || !known.has(event.toolCallId))
@@ -2596,7 +2634,7 @@ export class ChatStore {
           else if (!replayed && this.#pendingTaken && !isRestart(said[0])) {
             // The next message's turn, while a result came that says that this one had none.
             const told = this.#toldAgain;
-            if (told === null || told.status === "completed") this.#dropPending();
+            if (told === null || told.status === "completed") this.#leavePending();
             else this.#sentOver(told);
           }
         }
