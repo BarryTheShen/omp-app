@@ -87,7 +87,39 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
              // Trigger re-render if layout modifications were made
              setRenderId((prev) => prev + 1);
          }
-@@ -354,7 +355,11 @@
+@@ -149,6 +150,14 @@
+     const onScrollHandler = useCallback((event) => {
+         var _a, _b, _c;
+         if (recyclerViewManager.ignoreScrollEvents) {
++            // omp-app: kept for when scrolls are listened to again (`hearMissedScroll`). Not one from before the rows that
++            // landed were on the screen, which its content, too short for them, tells: it is of a place that is no more.
++            if (!horizontal &&
++                event.nativeEvent.contentSize.height + 1 >=
++                    recyclerViewManager.firstItemOffset +
++                        recyclerViewManager.getChildContainerDimensions().height) {
++                recyclerViewManager.missedScroll = event.nativeEvent;
++            }
+             return;
+         }
+         let scrollOffset = horizontal
+@@ -194,6 +203,16 @@
+         recyclerViewManager,
+         velocityTracker,
+     ]);
++    // omp-app: a scroll that ended while none were listened to (a glide to the top, a flick) left the list drawing the rows
++    // of the place it had come from: where it stood was empty, until it was scrolled again.
++    recyclerViewManager.hearMissedScroll = useCallback(() => {
++        const missed = recyclerViewManager.missedScroll;
++        recyclerViewManager.missedScroll = undefined;
++        // (Told late it is nobody's hand: whoever moved the list may be done with it.)
++        if (Math.abs(missed.contentOffset.y - recyclerViewManager.getAbsoluteLastScrollOffset()) > 1) {
++            onScrollHandler({ nativeEvent: { ...missed, responderIgnoreScroll: true } });
++        }
++    }, [onScrollHandler, recyclerViewManager]);
+     const parentRecyclerViewContext = useRecyclerViewContext();
+     const recyclerViewId = useId();
+     // Create context for child components
+@@ -354,7 +373,11 @@
                      recyclerViewContext.layout();
                  }
              } },
@@ -353,12 +385,17 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
                          }
                          else {
                              const scrollToParams = horizontal
-@@ -141,17 +180,25 @@
+@@ -141,17 +180,33 @@
                                  };
                              (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
                          }
 -                        if (hasDataChanged) {
 -                            updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
++                        const missed = recyclerViewManager.missedScroll;
++                        if (missed !== undefined) {
++                            const { x, y } = missed.contentOffset;
++                            recyclerViewManager.missedScroll = { ...missed, contentOffset: { x, y: y + shift } };
++                        }
 +                        // (The manager's own offset counts the header's size already: only the items' move is added.)
 +                        if (settles || (!followed && recyclerViewManager.ignoreScrollEvents)) {
 +                            settling.current = updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + (followed ? 0 : diff) + below, () => { });
@@ -368,6 +405,9 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 -                                recyclerViewManager.ignoreScrollEvents = false;
 +                                if (correction.current === turn) {
 +                                    recyclerViewManager.ignoreScrollEvents = false;
++                                    if (recyclerViewManager.missedScroll !== undefined) {
++                                        recyclerViewManager.hearMissedScroll();
++                                    }
 +                                }
                              }, 100);
                          }
@@ -383,7 +423,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
          }
          lastDataLengthRef.current = recyclerViewManager.getDataLength();
      }, [
-@@ -162,8 +209,57 @@
+@@ -162,8 +217,57 @@
          updateScrollOffsetWithCallback,
          computeFirstVisibleIndexForOffsetCorrection,
      ]);
@@ -441,7 +481,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              get props() {
                  return recyclerViewManager.props;
              },
-@@ -417,6 +513,32 @@
+@@ -417,6 +521,32 @@
              getFirstItemOffset: () => {
                  return recyclerViewManager.firstItemOffset;
              },
@@ -474,7 +514,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              getWindowSize: () => {
                  return recyclerViewManager.getWindowSize();
              },
-@@ -473,23 +595,38 @@
+@@ -473,23 +603,38 @@
                  pauseOffsetCorrection.current = false;
              }, 100);
              pauseOffsetCorrection.current = true;
@@ -524,7 +564,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
          }
      }, [handlerMethods, recyclerViewManager, setTimeout]);
      // Expose imperative methods through the ref
-@@ -509,6 +646,8 @@
+@@ -509,6 +654,8 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,
