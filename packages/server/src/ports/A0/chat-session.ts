@@ -939,7 +939,7 @@ export class ChatSessionPortRuntime {
     subscribe: (args) => this.subscribe(args as SubscribeArgs),
     restart: (args) => this.restart(args as { threadId: ThreadId }),
     close: (args, call) => this.close(args as { threadId: ThreadId }, call),
-    rename: (args, call) => this.rename(args as SessionRenameArgs, call),
+    rename: (args) => this.rename(args as SessionRenameArgs),
     answer: (args, call) => this.answer(args as AnswerHostRequestArgs, call),
     // A page asks for these beside the chat's open (`host.open-early`): they wait for it, and answer at once otherwise.
     openRequests: (args) =>
@@ -1953,7 +1953,7 @@ export class ChatSessionPortRuntime {
    * renamed by a short-lived host: opened, checked for another omp's lease, asked to set the name, and stopped again at
    * once, whatever the outcome.
    */
-  async rename(args: SessionRenameArgs, call: PortHandlerContext): Promise<null> {
+  async rename(args: SessionRenameArgs): Promise<null> {
     await this.#serializeRename(args.threadId, async () => {
       const entry = this.#entryOrUndefined(args.threadId);
       // A chat whose host is stopping is renamed as a closed one: the rename waits for that host to exit and writes
@@ -1964,10 +1964,11 @@ export class ChatSessionPortRuntime {
         entry.starting !== undefined ||
         this.#context.processRegistry.isStopping(entry.bootstrap.threadId)
       ) {
-        // By a view of its own, not the page's: the page may open the chat, or let go of it, meanwhile.
+        // By a view of its own, not the page's: the page may open the chat, or let go of it, meanwhile. Nor does it end
+        // with the page, which shows the new name since the press: reloaded while the chat started, it had the old one.
         await this.#renameClosed(
           { ...args, threadId: entry?.bootstrap.threadId ?? args.threadId },
-          { ...ownCall(), signal: call.signal },
+          ownCall(),
         );
         return;
       }
@@ -2021,6 +2022,14 @@ export class ChatSessionPortRuntime {
         .stopIfUnwatched(args.threadId, "renamed")
         .catch(() => undefined);
     }
+  }
+
+  /**
+   * Until the names being given to the chat are in; undefined when none is. Each may hold a view of its own meanwhile
+   * (`rename`), which is no other page's.
+   */
+  naming(threadId: ThreadId): Promise<void> | undefined {
+    return this.#renames.get(threadId);
   }
 
   #serializeRename(threadId: ThreadId, operation: () => Promise<void>): Promise<void> {
@@ -3407,7 +3416,7 @@ export class ChatSessionPortRuntime {
       !this.#pausedOrWished(threadId) &&
       (await this.#hasNothingLeft(threadId)),
     name: async (threadId: ThreadId, name: string): Promise<void> => {
-      await this.rename({ threadId, name }, ownCall());
+      await this.rename({ threadId, name });
     },
     /** Ends its turn as Stop does; a chat with no omp has none, and is not to go on by itself either. */
     stopTurn: async (threadId: ThreadId): Promise<void> => {

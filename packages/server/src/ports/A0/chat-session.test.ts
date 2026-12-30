@@ -5929,10 +5929,10 @@ describe("pages that come and go, at random", () => {
     await ticks();
     const wrong: string[] = [];
     if (!through()) wrong.push("an open or a name never ended");
-    for (const { gone, result, settled, crashed } of renames) {
+    // Also one whose page lost its line since: it showed the name from the press on.
+    for (const { result, settled, crashed } of renames) {
       const named = settled ? await result : null;
-      if (named instanceof Error && !crashed && !gone.signal.aborted)
-        wrong.push(`a name was refused: ${named.message}`);
+      if (named instanceof Error && !crashed) wrong.push(`a name was refused: ${named.message}`);
     }
     const there: Page[] = [];
     for (const page of pages) {

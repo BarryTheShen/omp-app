@@ -802,8 +802,15 @@ export class SessionFileStore {
   ): Promise<SessionDeletion> {
     const { sessionFile, real } = await this.#deletableSessionFile(args.folder, args.sessionFile);
     const artifacts = await this.#artifactsDirectory(sessionFile);
-    const first = await this.#readSessionFile(sessionFile);
+    let first = await this.#readSessionFile(sessionFile);
     if (!first.file) throw notListed();
+    // A chat that was given a name just before goes once it has it: the name's own view read as another page's.
+    const naming = this.#options.views?.naming?.(first.file.id);
+    if (naming !== undefined) {
+      await naming;
+      first = await this.#readSessionFile(sessionFile);
+      if (!first.file) throw notListed();
+    }
     const ownViews = this.#checkOwnViews(first.file, caller);
     // The id comes from the file, so the stop follows the first read. Stopping waits for a stop already under way, so the
     // chat is not read while omp is still exiting.

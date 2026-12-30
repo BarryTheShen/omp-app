@@ -25,6 +25,7 @@ export interface ServerViews {
   watcherCount(threadId: ThreadId): number;
   releaseViews(threadId: ThreadId, connectionId: string): Promise<void>;
   restoreViews?(threadId: ThreadId, connectionId: string, count: number): void;
+  naming?(threadId: ThreadId): Promise<void> | undefined;
 }
 
 /**
@@ -75,6 +76,7 @@ export function createServerSessionFileStore(options: {
         options.views.releaseViews(ThreadId.parse(sessionId), connectionId),
       restoreViews: (sessionId, connectionId, count) =>
         options.views.restoreViews?.(ThreadId.parse(sessionId), connectionId, count),
+      naming: (sessionId) => options.views.naming?.(ThreadId.parse(sessionId)),
     },
     runningIn: (folder) => options.chats.busyIn(folder),
   });

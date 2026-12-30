@@ -56,6 +56,8 @@ export interface A0Runtime {
     releaseViews(threadId: ThreadId, connectionId: string): Promise<void>;
     /** Gives the connection back the views a delete's stop took, joined to the chat's running omp (see the rpc runtime). */
     restoreViews(threadId: ThreadId, connectionId: string, count: number): void;
+    /** Until the names being given to the chat are in: each may hold a view of its own. */
+    naming(threadId: ThreadId): Promise<void> | undefined;
   };
   /** Takes over a chat whose host an earlier server left running (D2), as this server starts (see the chat runtime). */
   adopt(
@@ -186,6 +188,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
       releaseViews: (threadId, connectionId) => chat.runtime.releaseViews(threadId, connectionId),
       restoreViews: (threadId, connectionId, count) =>
         chat.runtime.restoreViews(threadId, connectionId, count),
+      naming: (threadId) => chat.runtime.naming(threadId),
     },
     adopt: (process, hello, options) => chat.runtime.adopt(process, hello, options),
     handingBack: (threadId) => chat.runtime.handingBack(threadId),

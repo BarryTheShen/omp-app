@@ -197,13 +197,18 @@ function slowStopRegistry(): {
 }
 
 /** A chat in a store composed over `chats`: the store, the chat's file and the options that open it. */
-async function chatFor(root: string, chats: OmpProcessRegistry, name: string) {
+async function chatFor(
+  root: string,
+  chats: OmpProcessRegistry,
+  name: string,
+  views: Partial<ServerViews> = {},
+) {
   const cwd = "/workspace/app";
   const store = createServerSessionFileStore({
     sessionsRoot: path.join(root, "sessions"),
     home: root,
     chats,
-    views: anonymousViews(chats),
+    views: { ...anonymousViews(chats), ...views },
     leaseProbe: () => "inactive",
   });
   const file = path.join(store.bucketPath(cwd), `${name}.jsonl`);
@@ -475,6 +480,29 @@ describe("the session store the server composes", () => {
       expect(await exists(file)).toBe(true);
       expect(firstOf(processes).status).toBe("running");
       expect(chats.has(threadId)).toBe(true);
+    } finally {
+      await removeTree(root);
+    }
+  });
+
+  test("a chat being given a name is deleted once it has it: the name's own view is no other page's", async () => {
+    const root = await makeTempRoot();
+    try {
+      const { chats, processes } = recordingRegistry();
+      const { store, cwd, file, threadId, options } = await chatFor(root, chats, "named", {
+        naming: () => named.promise,
+      });
+      const named = deferred();
+      chats.acquire(options);
+      const deleting = store.deleteSession({ folder: cwd, sessionFile: file });
+      await Bun.sleep(20);
+      expect(await exists(file)).toBe(true);
+      chats.release(threadId);
+      named.resolve();
+
+      expect(await deleting).toEqual({ id: "named", sessionFile: file });
+      expect(await exists(file)).toBe(false);
+      expect(firstOf(processes).status).toBe("stopped");
     } finally {
       await removeTree(root);
     }
