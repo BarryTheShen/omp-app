@@ -1135,8 +1135,20 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const before = found(id);
         if (before.state === state) return before;
         const { summary } = await store.post(before.id, { type: "state", state }, PERSON);
-        // Its chat hears of it, so it stops work on a thread the person closed and takes up one they reopened.
-        await tellChats(summary, stateNotice(summary));
+        // Its chat hears of it, so it stops work on a thread the person closed and takes up one they reopened. One that
+        // asked another for it may have waited for this end.
+        const askedOf =
+          state === "closed" ? await askedFor(store, context.quotes, summary.id) : () => "";
+        for (const chat of chatsOf(summary)) {
+          const asked = askedOf(chat);
+          await tellOne(
+            summary,
+            chat,
+            asked === ""
+              ? stateNotice(summary)
+              : `${named(summary)}: the person closed it: no more work is done in it (thread_read with its id has the whole timeline).${asked}`,
+          );
+        }
         return summary;
       }),
     setKind: (args: unknown): Promise<WorkThreadSummary> =>

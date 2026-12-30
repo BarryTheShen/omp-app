@@ -338,6 +338,21 @@ describe("a feature one chat asked another for", () => {
     await takes(server, id);
   });
 
+  test("closed by the person, it brings the chat that asked what it had asked for", async () => {
+    const { asked, person, heard } = await start();
+    const id = await asked();
+    heard(APP);
+    await person("setState", { id, state: "closed" });
+    const end = heard(JOBS);
+    expect(end).toContain("the person closed it");
+    expect(end).toContain("You had asked for:\n\n  Each day.");
+    expect(end).toContain("finish it now");
+    expect(end).not.toContain("needs nothing more from this chat");
+    expect(heard(APP)).toContain("Stop work on it");
+    await person("setState", { id, state: "open" });
+    expect(heard(JOBS)).toContain("the person reopened it");
+  });
+
   test("the chat that asked may close it at any time, as the others are told", async () => {
     const { agent, asked, plan } = await start();
     const id = await asked();
