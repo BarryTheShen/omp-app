@@ -45,6 +45,7 @@ class Pipe {
   readonly #closes = new Set<(cause?: unknown) => void>();
   readonly #events = new Set<(event: Json) => void>();
   readonly #text = new TextEncoder();
+  #late = "";
   readonly pid = 7;
   readonly stderrTail = "";
   processId: string | undefined;
@@ -78,7 +79,14 @@ class Pipe {
   }
 
   takes(line: string): void {
-    const bytes = this.#text.encode(line);
+    this.#late += line;
+    if (!this.place.inOneRead) this.#arrives();
+    else if (this.#late === line) queueMicrotask(() => this.#arrives());
+  }
+
+  #arrives(): void {
+    const bytes = this.#text.encode(this.#late);
+    this.#late = "";
     if (this.server.alive) for (const listener of [...this.#chunks]) listener(bytes);
   }
 
@@ -268,6 +276,8 @@ export class Place {
     readonly clock: Clock,
     readonly folder: string,
     name: string,
+    /** omp begins a turn as it answers, and what it says at once comes to the server in one read. */
+    readonly inOneRead: boolean,
   ) {
     this.file = new ChatFile(`${folder}/${name}.jsonl`, this.threadId, folder);
   }
@@ -279,14 +289,18 @@ export class Place {
 
   begins(): Omp {
     this.#remembers();
-    this.omp = new Omp(this.file, this.folder, this.names);
+    this.omp = new Omp(this.file, this.folder, this.names, this.inOneRead);
     return this.omp;
   }
 
-  /** omp ends by itself, or is ended. */
+  /** How often omp ended by itself. */
+  ended = 0;
+
+  /** omp ends by itself. */
   crashes(): void {
     const { omp } = this;
     if (omp?.alive !== true) return;
+    this.ended += 1;
     omp.dies();
     const pipe = this.server?.pipe;
     if (pipe?.omp === omp) pipe.ended("exited");

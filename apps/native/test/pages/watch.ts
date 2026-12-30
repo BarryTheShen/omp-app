@@ -233,7 +233,11 @@ export function saysOf(page: Page): Json {
     requests: now.requests.map(({ id }) => id),
     shell: now.shell?.input ?? null,
     todos: now.todos,
-    agents: now.agents.map(({ id, status }) => `${id} ${status}`).toSorted(),
+    // Once omp has ended by itself, nobody says how each of its helpers fared.
+    agents: now.agents
+      .filter(({ status }) => page.place.ended === 0 || status === "running")
+      .map(({ id, status }) => `${id} ${status}`)
+      .toSorted(),
     agentsKnown: now.agentsKnown,
     proposal: now.proposal,
   };
