@@ -635,6 +635,24 @@ function withNotices(queue: ChatQueue, notices: readonly SentMessage[]): ChatQue
   };
 }
 
+/** What the person picks for a chat: a model, a thinking level, or a role, which names both. */
+export interface ModelChoice {
+  readonly model?: ChatModel;
+  readonly thinkingLevel?: string;
+  readonly role?: string | null;
+}
+
+/** A role's model, level and name, as they show from the press on it. */
+export function roleChoice(role: RoleModel): ModelChoice {
+  const { thinkingLevel } = role;
+  return {
+    model: { provider: role.provider, id: role.modelId, name: role.name },
+    role: role.role,
+    // A role that names none, or says to keep the chat's, leaves it as it is.
+    ...(thinkingLevel === null || thinkingLevel === "inherit" ? {} : { thinkingLevel }),
+  };
+}
+
 export function toChatModel(model: NonNullable<ChatHostState["model"]>): ChatModel {
   return { provider: model.provider, id: model.id, name: model.name };
 }
@@ -739,6 +757,8 @@ export class ChatStore {
   #signIn: SignInPage | null = null;
   #widgets: readonly ExtensionWidget[] = [];
   #role: string | null = null;
+  /** What was picked and omp has not answered yet, oldest first (`choose`). */
+  #choices: readonly ModelChoice[] = [];
   #roles: readonly RoleModel[] = EMPTY.roles;
   #roleTrack: RoleTrack | null = null;
 
@@ -1552,6 +1572,34 @@ export class ChatStore {
     if (compacting) this.#failing = false;
   }
 
+  /**
+   * Shows what the person picked from the press on: the model, its thinking level, the role. `answer` asks omp and puts
+   * its word into the store; until then what omp tells waits under the choice, and one it refuses gives way to what it
+   * said last. Before, the box kept the old model until omp had answered, twice there and back for a role on a phone.
+   */
+  async choose(choice: ModelChoice, answer: () => Promise<void>): Promise<void> {
+    const { model } = choice;
+    // The role goes with the model: the old one never stands beside a new model.
+    const chosen =
+      model === undefined || choice.role !== undefined
+        ? choice
+        : {
+            ...choice,
+            role:
+              this.#roles.find(
+                ({ provider, modelId }) => provider === model.provider && modelId === model.id,
+              )?.role ?? null,
+          };
+    this.#choices = [...this.#choices, chosen];
+    this.#publish();
+    try {
+      await answer();
+    } finally {
+      this.#choices = this.#choices.filter((other) => other !== chosen);
+      this.#publish();
+    }
+  }
+
   setModel(model: ChatModel): void {
     this.#model = model;
     this.#moved("model");
@@ -2305,6 +2353,7 @@ export class ChatStore {
           ? previous
           : { since: this.#workingSince, label };
     }
+    const chosen: ModelChoice = Object.assign({}, ...this.#choices);
     this.#snapshot = {
       entries: this.#entries,
       stream: this.#shownStream(),
@@ -2323,8 +2372,8 @@ export class ChatStore {
       landed: this.#landed,
       hasOlder: this.#hasOlder,
       olderLoad: this.#olderLoad,
-      model: this.#model,
-      thinkingLevel: this.#thinkingLevel,
+      model: chosen.model ?? this.#model,
+      thinkingLevel: chosen.thinkingLevel ?? this.#thinkingLevel,
       queue: this.#shownQueue,
       going: this.#going,
       stopping: this.#stopping,
@@ -2342,7 +2391,7 @@ export class ChatStore {
       goal: this.#goal,
       signIn: this.#signIn,
       widgets: this.#widgets,
-      role: this.#role,
+      role: chosen.role === undefined ? this.#role : chosen.role,
       roles: this.#roles,
       roleTrack: this.#roleTrack,
     };

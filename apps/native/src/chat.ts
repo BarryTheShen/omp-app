@@ -84,6 +84,7 @@ import {
   type ChatSnapshot,
   ChatStore,
   type PlanProposal,
+  roleChoice,
   toChatModel,
 } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
@@ -1284,12 +1285,14 @@ export class NativeChat {
   }
 
   async setModel(model: ChatModel): Promise<void> {
-    await this.#whenOpen();
-    const chosen = await this.#request("set_model", {
-      provider: model.provider,
-      modelId: model.id,
+    await this.store.choose({ model }, async () => {
+      await this.#whenOpen();
+      const chosen = await this.#request("set_model", {
+        provider: model.provider,
+        modelId: model.id,
+      });
+      this.store.setModel(toChatModel(chosen));
     });
-    this.store.setModel(toChatModel(chosen));
   }
 
   /**
@@ -1311,6 +1314,10 @@ export class NativeChat {
 
   /** Switches the chat to a role's model and level, as omp's Ctrl+P does (the web app's `applyRole`). */
   async applyRole(role: RoleModel): Promise<void> {
+    await this.store.choose(roleChoice(role), () => this.#useRole(role));
+  }
+
+  async #useRole(role: RoleModel): Promise<void> {
     await this.#whenOpen();
     try {
       const used = await this.#request("use_role_model", { role: role.role });
@@ -1341,9 +1348,11 @@ export class NativeChat {
   }
 
   async setThinking(level: ThinkingLevelName): Promise<void> {
-    await this.#whenOpen();
-    await this.#request("set_thinking_level", { level });
-    this.store.setThinkingLevel(level);
+    await this.store.choose({ thinkingLevel: level }, async () => {
+      await this.#whenOpen();
+      await this.#request("set_thinking_level", { level });
+      this.store.setThinkingLevel(level);
+    });
   }
 
   /**

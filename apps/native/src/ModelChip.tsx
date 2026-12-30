@@ -221,7 +221,6 @@ function ModelMenu({
   // The menu grows or shrinks as the roles and levels read again replace those kept (`viewJumps.ts`).
   const jumps = useViewJumps(chat.client, "model-menu");
   const [levels, setLevels] = useState<readonly string[] | null>(null);
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useWaitProbe(chat.client, "models: thinking levels", open && levels === null, "models");
   useEffect(() => {
@@ -241,16 +240,14 @@ function ModelMenu({
       () => setLevels((shown) => shown ?? []),
     );
   }, [open, chat, model]);
-  const act = (run: () => Promise<void>, close: boolean): void => {
-    setBusy(true);
+  // A pick shows from the press on (`ChatStore.choose`), here and in the chip: the menu stood as it was until omp had
+  // answered twice, 0.6 s and more over a slow line. What omp refuses is said where the person is by then.
+  const pick = (run: () => Promise<void>, refused: (why: string) => void): void => {
+    void Haptics.selectionAsync();
     setProblem(null);
-    run()
-      .then(() => {
-        void Haptics.selectionAsync();
-        if (close) onClose();
-      })
-      .catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)))
-      .finally(() => setBusy(false));
+    run().catch((error: unknown) =>
+      refused(error instanceof Error ? error.message : String(error)),
+    );
   };
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
@@ -283,9 +280,14 @@ function ModelMenu({
                         key={role.role}
                         accessibilityRole="button"
                         accessibilityLabel={`${role.role}: ${role.name}`}
-                        accessibilityState={{ selected: on, disabled: busy }}
-                        disabled={busy}
-                        onPress={() => act(() => chat.applyRole(role), true)}
+                        accessibilityState={{ selected: on }}
+                        onPress={() => {
+                          pick(
+                            () => chat.applyRole(role),
+                            (why) => chat.store.toast(why, "error"),
+                          );
+                          onClose();
+                        }}
                         style={({ pressed }) => [
                           styles.pill,
                           on && styles.pillOn,
@@ -316,9 +318,8 @@ function ModelMenu({
                     <Pressable
                       key={level}
                       accessibilityRole="radio"
-                      accessibilityState={{ selected: on, disabled: busy }}
-                      disabled={busy}
-                      onPress={() => act(() => chat.setThinking(level as never), false)}
+                      accessibilityState={{ selected: on }}
+                      onPress={() => pick(() => chat.setThinking(level as never), setProblem)}
                       style={[styles.segment, on && styles.segmentOn]}
                     >
                       <Text

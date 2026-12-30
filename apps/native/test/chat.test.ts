@@ -79,6 +79,8 @@ function fakeLink(options: {
   ended?: { agentId: string }[];
   /** What `wake_subagent` answers with. */
   wake?: () => Promise<unknown>;
+  /** What other requests to omp answer with, by method. */
+  answers?: Record<string, () => Promise<unknown>>;
 }) {
   let windowFailures = options.windowFailures ?? 0;
   const calls: Call[] = [];
@@ -125,6 +127,8 @@ function fakeLink(options: {
         const repeat = args.sendId !== undefined && before[0]?.args.sendId === args.sendId;
         return repeat ? lost.done : lost.nothing;
       }
+      const answer = options.answers?.[args.method];
+      if (answer !== undefined) return answer();
       if (args.method === "get_state") return IDLE;
       if (args.method === "get_subagents") return { subagents: [] };
       if (args.method === "wake_subagent" && options.wake !== undefined) return options.wake();
@@ -339,6 +343,49 @@ describe("NativeChat", () => {
       ({ what, args }) => what === "listSubagents" && args.newest === undefined,
     );
     expect(whole).toHaveLength(1);
+    await chat.dispose();
+  });
+
+  test("a role picked while the chat still opens shows from the press on, and goes to omp once it is open", async () => {
+    const role = { role: "plan", provider: "made", modelId: "small", name: "Small" };
+    const plan = { ...role, thinkingLevel: "high" };
+    const through = Promise.withResolvers<void>();
+    /** What the chat runs, as omp has it. */
+    let runs: object = {
+      model: { provider: "made", id: "big", name: "Big" },
+      thinkingLevel: "low",
+    };
+    const link = fakeLink({
+      opens: [() => through.promise.then(opened("t-1"))],
+      answers: {
+        get_state: async () => ({ ...IDLE, ...runs }),
+        use_role_model: async () => {
+          await settle();
+          runs = { model: { provider: "made", id: "small", name: "Small" }, thinkingLevel: "high" };
+          return plan;
+        },
+        get_role_models: async () => ({ order: ["plan"], roles: [plan], current: "plan" }),
+      },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    const box = () => {
+      const { model, thinkingLevel } = chat.store.getSnapshot();
+      return [model?.name, thinkingLevel];
+    };
+    const opening = chat.open();
+    const picking = chat.applyRole(plan);
+    expect(box()).toEqual(["Small", "high"]);
+    const others = new Set<string>();
+    chat.store.subscribe(() => others.add(box().join(" ")));
+    through.resolve();
+    await opening;
+    await picking;
+    expect([...others]).toEqual(["Small high"]);
+    expect(link.calls.filter(({ what }) => what === "use_role_model")).toHaveLength(1);
     await chat.dispose();
   });
 

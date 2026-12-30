@@ -324,6 +324,62 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("a role, a model and a thinking level show from the press on; one that omp refuses gives way to what it said last", async () => {
+    const { controller, answers, tells } = setUp();
+    const role = (name: string, modelId: string, thinkingLevel: string | null) => ({
+      role: name,
+      provider: "made",
+      modelId,
+      name: modelId.toUpperCase(),
+      thinkingLevel,
+    });
+    const plan = role("plan", "small", "high");
+    const roles = [role("default", "big", null), plan];
+    answers.get_role_models = { order: ["default", "plan"], roles, current: "default" };
+    answers.get_state = {
+      queuedMessages: { steering: [], followUp: [] },
+      isStreaming: false,
+      model: { provider: "made", id: "big", name: "BIG" },
+      thinkingLevel: "low",
+    };
+    await controller.open();
+    await settle();
+    /** What the box says of it, and each of its changes. */
+    const box = (): string => {
+      const { model, role, thinkingLevel } = controller.store.getSnapshot();
+      return `${model?.name} ${role} ${thinkingLevel}`;
+    };
+    const said = [box()];
+    controller.store.subscribe(() => {
+      if (box() !== said.at(-1)) said.push(box());
+    });
+
+    const used = Promise.withResolvers<unknown>();
+    answers.use_role_model = used.promise;
+    const picking = controller.applyRole(plan);
+    expect(said).toEqual(["BIG default low", "SMALL plan high"]);
+    // The roles read before the press, and omp on its way to the new model.
+    controller.store.setRole("default", roles);
+    tells({ type: "thinking_level_changed", thinkingLevel: "medium" });
+    tells({ type: "thinking_level_changed", thinkingLevel: "high" });
+    answers.get_role_models = { order: ["default", "plan"], roles, current: "plan" };
+    used.resolve(plan);
+    await picking;
+    expect(said).toEqual(["BIG default low", "SMALL plan high"]);
+
+    // A model no role has, and a level right after it: omp takes the level only.
+    const refused = Promise.withResolvers<unknown>();
+    answers.set_model = refused.promise;
+    const other = controller.setModel({ provider: "made", id: "other", name: "OTHER" });
+    const level = controller.setThinking("low");
+    expect(said.slice(2)).toEqual(["OTHER null high", "OTHER null low"]);
+    await level;
+    refused.reject(new Error("No API key"));
+    await expect(other).rejects.toThrow("No API key");
+    expect(said.slice(4)).toEqual(["SMALL plan low"]);
+    await controller.dispose();
+  });
+
   describe("a page that ends while a message is being answered", () => {
     /** What the chat shows of its messages, the reply being written last. */
     const lines = ({ store }: ChatController): string[] => {

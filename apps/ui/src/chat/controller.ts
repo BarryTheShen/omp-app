@@ -98,6 +98,7 @@ import {
   ChatStore,
   keptTail,
   type PlanProposal,
+  roleChoice,
   toChatModel,
 } from "./store";
 import type { ShellRun } from "./triggers";
@@ -1739,11 +1740,15 @@ export class ChatController {
   }
 
   async setModel(model: ChatModel): Promise<void> {
-    const chosen = await this.#request("set_model", {
-      provider: model.provider,
-      modelId: model.id,
+    await this.store.choose({ model }, async () => {
+      const chosen = await this.#request("set_model", {
+        provider: model.provider,
+        modelId: model.id,
+      });
+      this.store.setModel(toChatModel(chosen));
+      // With its role: the one from before stood beside the new model until it was read.
+      await this.refreshRoles().catch(() => undefined);
     });
-    this.store.setModel(toChatModel(chosen));
   }
 
   /** The next thinking level omp offers for the model. */
@@ -1760,8 +1765,10 @@ export class ChatController {
 
   /** Sets omp's thinking level for the chat's model to one of `thinkingLevels`. */
   async setThinking(level: ThinkingLevelName): Promise<void> {
-    await this.#request("set_thinking_level", { level });
-    this.store.setThinkingLevel(level);
+    await this.store.choose({ thinkingLevel: level }, async () => {
+      await this.#request("set_thinking_level", { level });
+      this.store.setThinkingLevel(level);
+    });
   }
 
   /** The chat's background jobs, running and recent (the Jobs tab); null when omp keeps none for it. */
@@ -1813,6 +1820,10 @@ export class ChatController {
    * before that switch gets the model and the level as two requests, and omp then tells the role from the model.
    */
   async applyRole(role: RoleModel): Promise<void> {
+    await this.store.choose(roleChoice(role), () => this.#useRole(role));
+  }
+
+  async #useRole(role: RoleModel): Promise<void> {
     try {
       const used = await this.#request("use_role_model", { role: role.role });
       if (used !== null)

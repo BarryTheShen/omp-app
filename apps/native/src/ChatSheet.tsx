@@ -55,8 +55,6 @@ export function ChatSheet({
 }) {
   useKeyboardPlaceHeld(visible);
   const [picking, setPicking] = useState(false);
-  /** The model just picked, until the chat has taken it. */
-  const [picked, setPicked] = useState<ChatModel | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     if (!visible) {
@@ -86,7 +84,7 @@ export function ChatSheet({
         {picking ? (
           <ModelPicker
             chat={chat}
-            current={picked ?? model}
+            current={model}
             onRole={(role) => {
               setPicking(false);
               // From here: the list, gone by then, could not say that it did not go through.
@@ -94,11 +92,10 @@ export function ChatSheet({
             }}
             onPick={(next) => {
               // Its mark moves at the press; the list goes once the chat has taken it, and stays to say why not.
-              setPicked(next);
               void act(async () => {
                 await chat.setModel(next);
                 setPicking(false);
-              }).finally(() => setPicked(null));
+              });
             }}
             onRoles={onRoles}
           />
