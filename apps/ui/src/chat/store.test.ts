@@ -1256,6 +1256,40 @@ describe("ChatStore", () => {
     expect(store.takeBackSent()).toBe(false);
   });
 
+  test("a message sent into a reply that was over by then begins its own turn, and comes back when that is stopped", () => {
+    const store = new ChatStore();
+    const back: string[] = [];
+    store.onSendDropped(({ text }) => back.push(text));
+    const sends = (sendId: string, text: string) => {
+      store.addGoing({ sendId, text, images: [], queue: "steering" });
+      store.goingAnswered(sendId);
+      store.goingBegins(sendId);
+    };
+    const says = () => {
+      const { entries, going, working } = store.getSnapshot();
+      return [entries.length, going.length, working];
+    };
+    // An open chat hears first what came before.
+    sends("s1", "go on");
+    expect(says()).toEqual([0, 1, false]);
+    store.setPhase("live");
+    expect(says()).toEqual([1, 0, true]);
+    // The next one goes into that turn; both are stopped before it starts, and one result says so.
+    sends("s2", "and this");
+    expect(says()).toEqual([1, 1, true]);
+    store.apply(
+      event({
+        type: "prompt_result",
+        requestId: "r1",
+        agentInvoked: true,
+        status: "aborted",
+        sessionSettled: true,
+      }),
+    );
+    vi.advanceTimersByTime(2_000);
+    expect([...says(), ...back]).toEqual([0, 0, false, "go on", "and this"]);
+  });
+
   test("the working row names the most specific step: compaction, a retry, a tool's intent, thinking, writing", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;

@@ -123,6 +123,10 @@ export interface GoingMessage extends SentMessage {
   readonly queue: "steering" | "followUp";
   /** The server has it; omp's list follows in a moment. */
   readonly taken?: true;
+  /** It was sent at this time by an earlier run of the app, and now again: the chat may have it. */
+  readonly sentAt?: number;
+  /** It begins a turn of its own (`goingBegins`), once the chat is open. */
+  readonly begins?: true;
   /** One an earlier run of the app left there (`takeUp`), until omp's list is heard. */
   readonly before?: WaitedBefore;
 }
@@ -1219,6 +1223,7 @@ export class ChatStore {
     if (this.#phase === phase) return;
     if (this.#phase === "connecting" || phase !== "live") this.setLine(phase === "live");
     this.#phase = phase;
+    this.#letBegin();
     // Another turn may be under way by the time the line is back.
     if (phase !== "live") this.#sawTurnBegin = false;
     this.#publish();
@@ -1511,9 +1516,12 @@ export class ChatStore {
   /** The server took it, or did not (`failed`). Taken, it stays until omp's queue or the chat has it, a moment later. */
   goingAnswered(sendId: string, failed = false): void {
     const over = (): void => {
-      const left = this.#going.filter((message) => message.sendId !== sendId);
-      if (left.length === this.#going.length) return;
-      this.#going = left;
+      const going = this.#going.find((message) => message.sendId === sendId);
+      if (going === undefined) return;
+      this.#going = this.#going.filter((message) => message !== going);
+      // Its own turn, stopped before it began, while the chat still showed the one before.
+      if (going.begins && !this.#working && this.#phase === "live" && !this.handBack(going))
+        this.onNoBox?.(going);
       this.#publish();
     };
     if (failed) {
@@ -1524,6 +1532,29 @@ export class ChatStore {
       message.sendId === sendId ? { ...message, taken: true } : message,
     );
     setTimeout(over, GOING_STAYS_MS);
+  }
+
+  /**
+   * A message sent into a reply that was over by the time the server had it: it begins one of its own, and shows as any
+   * that does. It left the queue's place a moment later, and stood nowhere until its turn came; stopped before that, its
+   * words were lost.
+   */
+  goingBegins(sendId: string): void {
+    const going = this.#going.find((message) => message.sendId === sendId);
+    if (going === undefined) return;
+    this.#going = this.#going.map((message) =>
+      message === going ? { ...going, begins: true } : message,
+    );
+    this.#letBegin();
+  }
+
+  #letBegin(): void {
+    // A chat that opens still hears what came before the server's answer.
+    if (this.#working || this.#phase === "connecting") return;
+    const going = this.#going.find(({ begins }) => begins);
+    if (going === undefined) return;
+    this.#going = this.#going.filter((message) => message !== going);
+    this.sendStarted(going.text, going.images, { taken: true, at: going.sentAt ?? Date.now() });
   }
 
   /**
@@ -2131,7 +2162,7 @@ export class ChatStore {
         return false;
       }
       case "prompt_result": {
-        if (this.#pending === null) return false;
+        if (this.#pending === null && this.#going.length === 0) return false;
         // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
         // So it does of one that came before the server's answer to this message: another device's, unless the line dropped
         // between the two.
