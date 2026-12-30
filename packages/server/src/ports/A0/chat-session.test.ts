@@ -4298,6 +4298,26 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await after.runtime.dispose();
   });
 
+  test("a Stop and a message taken out of the queue go to omp under their page's id: it knows a repeat from the next server", async () => {
+    const { created, runtime, open } = server(join(scratch, crypto.randomUUID()));
+    await open();
+    const ask = getHandler(runtime.registrations[0]?.handlers as HandlerSet, "request");
+    const asks: [string, Record<string, unknown>][] = [
+      ["abort_and_restore_queue", {}],
+      ["remove_queued_message", { message: "one", queue: "steering" }],
+    ];
+    for (const [method, params] of asks) {
+      await ask(
+        { ...request(authorityThread, method, params), sendId: `send-aaaaaaaa-${method}` },
+        call("one"),
+      );
+      expect(paramsOf(created[0], method)).toEqual([
+        { ...params, sendId: `send-aaaaaaaa-${method}` },
+      ]);
+    }
+    await runtime.dispose();
+  });
+
   /** A server that ended, and its omp with it, while `queued` waited behind a reply or, `paused`, in a paused chat. */
   async function ended(paused: boolean, queued: Record<string, unknown>): Promise<string> {
     const dir = join(scratch, crypto.randomUUID());

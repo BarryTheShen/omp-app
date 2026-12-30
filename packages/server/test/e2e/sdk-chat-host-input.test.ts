@@ -176,9 +176,12 @@ describe("the chat host's input methods", () => {
         for (let time = 0; time < 3; time += 1) await chat.client.request("prompt", queued);
         const steered = { text: "steered once", sendId: "send-steered" };
         for (let time = 0; time < 2; time += 1) await chat.client.request("steer", steered);
-        const restored = await chat.client.request("abort_and_restore_queue", {});
+        // A Stop, asked again for the server that did not hear what it took out.
+        const stop = { sendId: "send-stopped" };
+        const restored = await chat.client.request("abort_and_restore_queue", stop);
         expect(restored.followUp.map((message) => message.text)).toEqual(["once"]);
         expect(restored.steering.map((message) => message.text)).toEqual(["steered once"]);
+        expect(await chat.client.request("abort_and_restore_queue", stop)).toEqual(restored);
         expect(await chat.client.request("prompt", refused)).toEqual({ resultFollows: true });
       },
       90_000,

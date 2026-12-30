@@ -1,5 +1,11 @@
 import type { ChatHostError } from "@omp-app/contracts/chat-host";
 
+/** The id a request was given by its page; undefined: none. */
+export const sendIdOf = (params: unknown): string | undefined => {
+  const { sendId } = (params ?? {}) as { readonly sendId?: unknown };
+  return typeof sendId === "string" ? sendId : undefined;
+};
+
 /** How many messages a host remembers by the id their page gave them. */
 const REMEMBERED = 512;
 
@@ -11,7 +17,8 @@ export type HostAnswer =
  * Takes a message once by the id its page gave it (`sendId`). The app sends one again when its answer did not come: its line
  * dropped, or the server was replaced with the answer on its way, which this chat lives through and that server's own memory
  * of it does not. A repeat gets the first one's answer under its own request's id; a first one that failed is forgotten, so
- * its repeat goes through.
+ * its repeat goes through. A Stop and a message taken out of the queue as well: their answer holds what they took out, which
+ * is nowhere else.
  */
 export class SendOnce {
   readonly #respond: (id: string, answer: HostAnswer) => void;
@@ -21,6 +28,11 @@ export class SendOnce {
 
   constructor(respond: (id: string, answer: HostAnswer) => void) {
     this.#respond = respond;
+  }
+
+  /** Whether this is a repeat of one taken. */
+  isRepeat(sendId: string | undefined): boolean {
+    return sendId !== undefined && this.#taken.has(sendId);
   }
 
   /** Runs a message's request, or answers it as the one it repeats was answered. */

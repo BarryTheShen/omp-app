@@ -127,7 +127,7 @@ import {
 } from "./prompt-results";
 import { QuietSummary } from "./quiet-summary";
 import { readSearchEngines, removeSearchKey, setSearchKey, testSearch } from "./search-engines";
-import { type HostAnswer, SendOnce } from "./send-once";
+import { type HostAnswer, SendOnce, sendIdOf } from "./send-once";
 import type { ChatSession } from "./session-factory";
 import { SettleWatcher } from "./settle";
 import { SignIn } from "./sign-in";
@@ -1452,10 +1452,11 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       respondError(id, "unknown_method", `Unknown method: ${method}`);
       continue;
     }
-    // Numbered as read: an abort invalidates the prompts read before it, and so does a session change once made.
-    const sequence = gate.accept(
-      method === "abort" || method === "abort_and_restore_queue" ? "abort" : "input",
-    );
+    const sendId = sendIdOf(parsed.value.params);
+    // Numbered as read: an abort invalidates the prompts read before it, and so does a session change once made. A Stop
+    // asked again ended what there was at its first time: what was sent since stays.
+    const stops = method === "abort" || method === "abort_and_restore_queue";
+    const sequence = gate.accept(stops && !sends.isRepeat(sendId) ? "abort" : "input");
     if (method === "prompt") {
       const params = parseChatHostParams("prompt", parsed.value.params);
       if (!params.ok) {
@@ -1489,7 +1490,9 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       track(answer(id, () => handler(params.value, sequence)));
       continue;
     }
-    serial = serial.then(() => answer(id, () => handler(params.value, sequence)));
+    const run = () => answer(id, () => handler(params.value, sequence));
+    const once = method === "abort_and_restore_queue" || method === "remove_queued_message";
+    serial = serial.then(() => (once ? sends.take(id, sendId, run) : run()));
   }
   // omp's order when its client goes (`rpc-mode.ts:2727-2745`). Nobody is left to answer: waiting dialogs and tool
   // calls fail instead of holding omp, and the app's schemes leave omp's process-wide router. Then accepted work drains,
