@@ -1134,6 +1134,11 @@ await step("opens a long chat at its end and loads its start while scrolling up"
 });
 
 await step(
+  "a tap on the clock and hard flicks take a long chat up as its older messages come in, and none of it stays empty (video-long-top)",
+  () => recorded("long-top", async () => flow("long-top")),
+);
+
+await step(
   "a chat left higher up opens there again, with nothing else pulling at its text",
   async () =>
     recorded("left-higher", async () => {
