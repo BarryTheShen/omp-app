@@ -2810,10 +2810,13 @@ await step(
 );
 
 await step(
-  "iPad: a new chat chosen as a persistent agent stands under Agents in the column with its first message",
+  "iPad: a new chat chosen as a persistent agent stands under Agents in the column; its menu sets when it is woken",
   async () => {
     const hung = flow("ipad-persistent");
     await onlyAgent(hung, "look after the shelves", false);
+    const list = (await port("WakeUpsPort").list?.({})) as { wakeUps: { text: string }[] };
+    if (list.wakeUps.map(({ text }) => text).join() !== "Look at the shelves")
+      throw new Error(`${hung}the server has ${JSON.stringify(list.wakeUps).slice(0, 300)}`);
     return hung;
   },
 );

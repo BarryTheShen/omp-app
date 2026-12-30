@@ -187,8 +187,11 @@ function WakeUpForm({
   readonly onCancel: () => void;
 }): ReactNode {
   const id = useId();
-  const type = (part: Partial<WakeUpTyped>): void => onType({ ...typed, ...part });
   const [problem, setProblem] = useState<string | null>(null);
+  const type = (part: Partial<WakeUpTyped>): void => {
+    setProblem(null);
+    onType({ ...typed, ...part });
+  };
   const [saving, setSaving] = useState(false);
   const title = isNew ? WAKE_UPS.add : WAKE_UPS.change;
   const save = async (): Promise<void> => {

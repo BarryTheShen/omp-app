@@ -42,7 +42,9 @@ realTest.describe("a chat's wake-ups", () => {
       await form.getByRole("button", { name: "Add", exact: true }).click();
       await expect(form.getByRole("alert")).toHaveText("Write what it does then.");
       await text.fill("Look for new papers.");
+      await expect(form.getByRole("alert")).toHaveCount(0);
       for (const day of ["Sat", "Sun"]) await days.getByRole("button", { name: day }).click();
+      await expect(days.getByRole("button", { pressed: true })).toHaveCount(5);
       await page.screenshot({ path: join(screenshots, "wake-ups-form.png") });
 
       // A click beside the dialog is no Cancel: what was typed is there again.
@@ -71,14 +73,7 @@ realTest.describe("a chat's wake-ups", () => {
       await page.keyboard.press("Escape");
 
       await page.reload();
-      await chatList(page)
-        .getByRole("button", { name: /^Seeded chat 1(,|$)/ })
-        .click();
-      await page
-        .getByRole("heading", { level: 1 })
-        .getByRole("button", { name: /Seeded chat 1/ })
-        .click();
-      await page.getByRole("menuitem", { name: "Wake-ups…" }).click();
+      await open(page, "Seeded chat 1");
       await expect(mine).toContainText("Off");
       await mine.getByRole("button", { name: "Change: Weekdays at 9:00 AM" }).click();
       const change = dialog(page).getByRole("form", { name: "Change the wake-up" });
@@ -107,9 +102,15 @@ realTest.describe("a chat's wake-ups", () => {
       await page.reload();
       await open(page, "Seeded chat 1");
       await expect(dialog(page)).toContainText("None yet.");
+      await page.keyboard.press("Escape");
 
-      // At a phone's width the form has all of its keys to reach.
+      // On a phone they are in the menu under the chat's title too, and the form has all of its keys to reach.
+      await chatList(page)
+        .getByRole("button", { name: /^Seeded chat 1(,|$)/ })
+        .click();
       await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("heading", { level: 1 }).getByRole("button").click();
+      await page.getByRole("menuitem", { name: "Wake-ups…" }).click();
       await dialog(page).getByRole("button", { name: "Add a wake-up" }).click();
       await form.getByRole("button", { name: "Add", exact: true }).scrollIntoViewIfNeeded();
       await expect(form.getByRole("button", { name: "Add", exact: true })).toBeInViewport();

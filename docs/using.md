@@ -165,7 +165,7 @@ The commands and subagents omp sends to the background, while they run and for a
 
 ### Wake-ups
 
-A chat can get to work by itself at set times. Tell it when ("every weekday at 9:00, look for new papers on this"), and it sets that itself with its `wake_up` tool. Or choose **Wake-ups…** in its menu (its row's in the chat list, or its title's over the chat), then **Add a wake-up**: the days, the time, and what it does then. A chat can have up to 20.
+A chat can get to work by itself at set times. Tell it when ("every weekday at 9:00, look for new papers on this"), and it sets that itself with its `wake_up` tool. Or choose **Wake-ups…** in its menu in the chat list (on a phone also in the one under its title), then **Add a wake-up**: the days, the time, and what it does then. A chat can have up to 20.
 
 At its time that text goes into the chat as a notice of the app's, headed by the time it is for, and the chat begins a turn with it, also while no app is open. A chat at work reads it at its next step. One that is paused, or held by a usage rule, gets it once it goes on, and what was due while the server was off comes when it is back: once, however many times had passed, with how late it is.
 

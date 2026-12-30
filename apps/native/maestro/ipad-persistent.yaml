@@ -1,5 +1,6 @@
 # On an iPad: a new chat is chosen as a persistent agent, right above its box; with its first message it stands under Agents
-# in the column, and its row's menu can take it back (sim-check.ts reads the server's list after).
+# in the column, and its row's menu can take it back and sets when it is woken (sim-check.ts reads the server's lists
+# after).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -46,3 +47,24 @@ appId: app.ompapp.native
     visible: "Move to Chats"
     timeout: 5000
 - takeScreenshot: ipad-agents-menu
+# Its wake-ups, from the same menu: the list and the form of one stand in one sheet.
+- tapOn: "Wake-ups…"
+- extendedWaitUntil:
+    visible: "None yet."
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Add a wake-up"
+- extendedWaitUntil:
+    visible: "What it does then"
+    timeout: 10000
+- takeScreenshot: ipad-wake-up-form
+- tapOn:
+    id: "wake-up-text"
+- inputText: "Look at the shelves"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Every day at 9:00.AM, Look at the shelves, Next: .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-wake-ups
+- tapOn: "Done"
