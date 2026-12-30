@@ -7,7 +7,7 @@
  */
 import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import { lightEntry } from "@omp-app/contracts";
-import type { ChatHostImage } from "@omp-app/contracts/chat-host";
+import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
 
 /** A message sent from here that the server has, whose copy in the chat was not heard of yet. */
 export interface SaidBefore {
@@ -33,6 +33,8 @@ export interface ChatLeft {
   readonly queue: readonly WaitedBefore[];
   readonly stream: AssistantMessage | null;
   readonly working: boolean;
+  /** Plan mode while it is on: without its mark the chat looks as if omp may change files. */
+  readonly planMode: PlanModeStatus | null;
 }
 
 /** How much of the steps that came by events is kept. */
