@@ -251,13 +251,14 @@ export function stillNeeds(summary: WorkThreadSummary): string | null {
 
 /**
  * What a chat is told with each update of a thread of real work that has no time: the person has to ask when they will
- * have it. Null once it has one, and while the thread waits on them.
+ * have it. Null once it has one, while the thread waits on them, and with all its steps done: it is closed next.
  */
 function needsEta(summary: WorkThreadSummary, etas: ThreadEtas | undefined): string | null {
   const work = summary.kind === "bug" || summary.kind === "feature" || summary.kind === "task";
   if (etas === undefined || !work || summary.state === "closed" || summary.unanswered > 0)
     return null;
   if (etas.get(summary.id) !== null) return null;
+  if (summary.progress !== null && summary.progress.done === summary.progress.total) return null;
   return `Thread ${summary.id} has no time yet: say with eta when the user will have it ("+90m", "+2h", an ISO time with its zone). If your thread_update has no eta, run in your shell: omp-app thread ${summary.id} --eta +90m`;
 }
 
@@ -1084,6 +1085,8 @@ export async function answerThreadCall(
         const theirs = await quoted();
         if (theirs !== null && text === undefined)
           return refused("quotes: they stand under what you write: give `text` too");
+        if (wanted !== undefined && text === undefined)
+          return refused("progress: say in `text`, in a line, what the step gave");
         // A thread the person opened has no kind yet (`new`): the chat gives it one, alone or with an update.
         if (kind !== undefined && kind !== now.kind) await post(id, { type: "kind", kind });
         const next = tags === undefined ? undefined : [...new Set(tags)];

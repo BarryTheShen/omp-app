@@ -174,6 +174,12 @@ describe("the chat's tools", () => {
       needs,
     );
     await call("thread_update", { id, eta: "none" });
+    const steps = (done: number) => ({ id, text: "Built.", progress: { done, total: 2 } });
+    expect(await call("thread_update", steps(1))).toContain(needs);
+    expect(await call("thread_update", steps(2))).not.toContain(needs);
+    const { text: _none, ...alone } = steps(1);
+    expect(await call("thread_update", alone)).toStartWith("progress: say in `text`");
+    await call("thread_update", steps(1));
     const questions = [{ id: "go", question: "Approve?", options: [], multi: false }];
     await store.post(id, { type: "question", questions }, BY);
     expect(await call("thread_update", { id, text: "Waiting." })).not.toContain(needs);
