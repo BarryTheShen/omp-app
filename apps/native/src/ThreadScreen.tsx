@@ -102,6 +102,7 @@ const NO_ANSWERS: ReadonlyMap<string, AnswerEntry> = new Map();
 
 /** This near its end (points) the thread counts as read at its end. */
 const AT_END_WITHIN = 120;
+const DRAWS_OF_END = 5;
 const AT_END = { toEnd: true } as const;
 /** A question with less than this in view (points) is not there to be read. */
 const SEEN_FROM = 40;
@@ -235,13 +236,27 @@ export function ThreadScreen({
   const swing = useSwingWatch(client, "thread");
   const scrollView = () =>
     listRef.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null | undefined;
+  /**
+   * On the way to the end from further up the last entries are drawn first, as in a chat (`pinEnd`): taken there before,
+   * the thread was empty for some pictures. How many layouts are still waited for: the entries' true heights may bring
+   * others to the end.
+   */
+  const drawsOfEnd = useRef(0);
   const stand = () => {
     const list = listRef.current;
-    if (hand.moves || !stays.current || standsOn.current === "here") return;
+    if (hand.moves || !stays.current || standsOn.current === "here") {
+      drawsOfEnd.current = 0;
+      return;
+    }
     if (list === null || shown.length === 0) return;
     const at = standingAt();
     const place = at === -1 ? undefined : list.getLayout(at);
     if (place === undefined) {
+      if (drawsOfEnd.current > 0 && list.drawEnd()) {
+        drawsOfEnd.current -= 1;
+        return;
+      }
+      drawsOfEnd.current = 0;
       swing.put("end");
       // Straight to the scroll view's end, as the chat does (`pinEnd`): with the last entry not drawn yet, FlashList's
       // own `scrollToEnd` goes to its top first.
@@ -260,6 +275,7 @@ export function ThreadScreen({
     hand.rests();
     stays.current = true;
     standsOn.current = place;
+    drawsOfEnd.current = place === "end" ? DRAWS_OF_END : 0;
     stand();
   };
   /**
@@ -404,6 +420,10 @@ export function ThreadScreen({
               onLayout={() => {
                 resized();
                 lookForWaiting();
+              }}
+              roomAtEnd={() => (drawsOfEnd.current > 0 && !hand.moves ? keyRoom : undefined)}
+              onCommitLayoutEffect={() => {
+                if (drawsOfEnd.current > 0) stand();
               }}
               keyExtractor={(entry) => entry.id}
               getItemType={(entry) => entry.type}
