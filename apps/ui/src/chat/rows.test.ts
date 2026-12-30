@@ -60,6 +60,18 @@ describe("buildRows", () => {
     ).toEqual(["entry"]);
   });
 
+  test("what a command printed before the first message stays above it", () => {
+    const entries = [
+      entry("m0", { type: "model_change", provider: "fake", modelId: "fake-model" }),
+      message("u1", { role: "user", content: "hi", timestamp: T }),
+    ];
+    const notices = [{ id: 1, text: "Session: 0 messages", after: "m0", level: "output" as const }];
+    expect(buildRows({ ...idle, entries, notices }).map((row) => row.kind)).toEqual([
+      "notice",
+      "entry",
+    ]);
+  });
+
   test("what was chosen meanwhile stands below what was on the screen by then, live and read from the file", () => {
     const at = (time: number, value: Record<string, unknown> = {}): SessionEntry =>
       entry(`c${time}`, {
