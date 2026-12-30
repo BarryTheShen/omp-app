@@ -68,6 +68,7 @@ export * from "./questions";
 export * from "./shared-todos";
 export * from "./signed-out";
 export * from "./subagents";
+export * from "./wake-ups";
 export * from "./work-threads";
 
 export const CHAT_HOST_PROTOCOL_VERSION = 1;

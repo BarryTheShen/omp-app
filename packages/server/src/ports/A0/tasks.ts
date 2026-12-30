@@ -257,9 +257,18 @@ export class TaskQueue {
 
   /** Takes back the notices that wait for a chat that is to do nothing more: one of them would start it again later. */
   withdraw(threadId: ThreadId): void {
-    for (const { id, target, text } of this.#waiting())
-      if (target.kind === "chat" && target.threadId === threadId && splitAppNotice(text) !== null)
-        this.remove({ id });
+    for (const { id } of this.#noticesFor(threadId)) this.remove({ id });
+  }
+
+  /** Whether a notice with these words waits for this chat. */
+  noticeWaits(threadId: ThreadId, words: string): boolean {
+    return this.#noticesFor(threadId).some(({ text }) => text.includes(words));
+  }
+
+  /** Takes back the notice with these words that waits for this chat. */
+  takeBackNotice(threadId: ThreadId, words: string): void {
+    for (const { id, text } of this.#noticesFor(threadId))
+      if (text.includes(words)) this.remove({ id });
   }
 
   /** Whether a task waits to go into this chat (a task that makes a new chat names no chat yet). */
@@ -278,6 +287,13 @@ export class TaskQueue {
   /** The last write's end (tests). */
   saved(): Promise<void> {
     return this.#saving;
+  }
+
+  #noticesFor(threadId: ThreadId): QueuedTask[] {
+    return this.#waiting().filter(
+      ({ target, text }) =>
+        target.kind === "chat" && target.threadId === threadId && splitAppNotice(text) !== null,
+    );
   }
 
   #waiting(): QueuedTask[] {

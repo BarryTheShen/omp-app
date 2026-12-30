@@ -299,6 +299,7 @@ const ASKED: readonly (readonly [RegExp, string])[] = [
   [/^A0\.agents/, "your agents"],
   [/^A0\.broadcasts/, "the messages to all"],
   [/^A0\.persistentChats/, "your persistent agents"],
+  [/^A0\.wakeUps/, "the wake-ups"],
   [/^A0\.watches/, "the watches"],
   [/^A0\.yourYes/, "what needs your yes"],
   [/usage/i, "your usage"],

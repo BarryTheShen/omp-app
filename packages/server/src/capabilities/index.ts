@@ -130,6 +130,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.broadcasts",
   /** Persistent agents: chats of the person's with a mark, which stand under Agents (`A0.persistentChats`). */
   "host.persistent-chats",
+  /** Times at which one of the person's chats is told something (`A0.wakeUps`). */
+  "host.wake-ups",
   /** Programs that look after something for hours or days, kept running by the server (`A0.watches`). */
   "host.watches",
   "host.mcp",

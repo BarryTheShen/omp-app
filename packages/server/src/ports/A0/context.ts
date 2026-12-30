@@ -208,6 +208,11 @@ export interface A0PortContext {
   readonly broadcasts?: OwnToolAnswers;
   /** The person's persistent agents (`persistent/`); absent: no chat is one. */
   readonly persistent?: PersistentMarks;
+  /** A chat's own wake-ups for `wake_up` (`app.wake_up`). */
+  readonly wakeUps?: OwnToolAnswers & {
+    /** The chat goes on under another id. */
+    readonly moved: (from: ThreadId, to: ThreadId) => void;
+  };
   /**
    * Asked before a chat goes by what its host says it is: refuses a host in an agent's folder that names another chat's id
    * or file (`agents/fence.ts`).

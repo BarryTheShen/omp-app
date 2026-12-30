@@ -229,6 +229,9 @@ import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall, NOT_THIS_AGENTS_LIST } from "../src/todos/agent";
 import { SiyuanMirror } from "../src/todos/siyuan-mirror";
 import { TodoStore } from "../src/todos/store";
+import { WakeUpBook } from "../src/wake-ups/book";
+import { createWakeUps } from "../src/wake-ups/runtime";
+import { asItGoes } from "../src/wake-ups/words";
 import { createWatchesRuntime } from "../src/watches/runtime";
 
 export interface CompositionServerOptions {
@@ -796,6 +799,19 @@ export async function createCompositionServer(
       (await sessionFileStore.findSession(threadId)) !== undefined,
     titleOf: chatTitle,
   };
+  // Times at which a chat of the person's is told something, set by them or by the chat itself.
+  const wakeUps = createWakeUps({
+    book: await WakeUpBook.open({ appDataDir, logger }),
+    known: async (threadId) => processRegistry.has(threadId) || (await threadRelay.known(threadId)),
+    titleOf: chatTitle,
+    isJob: (threadId) => agentChats.agentOf(threadId) !== undefined,
+    tell: (threadId, text, onFailed) => taskQueue.tell(threadId, text, { onFailed }),
+    waits: (threadId, words) => taskQueue.noticeWaits(threadId, words),
+    takeBack: (threadId, words) => taskQueue.takeBackNotice(threadId, words),
+    counts: fromUser,
+    publish: (stream, payload) => replay.publish(stream, payload),
+    onProblem: (problem) => logger.warn("wake_ups.not_rung", { problem }),
+  });
   const a0Context: A0PortContext = {
     processRegistry,
     newChatsReady,
@@ -840,6 +856,7 @@ export async function createCompositionServer(
       fence.admit(folder, chat, (threadId) => sessionFileStore.named(threadId)),
     isAgentsChat: (threadId) => agentChats.agentOf(threadId) !== undefined,
     persistent: persistent.marks,
+    wakeUps: wakeUps.ofChat,
     toTell: {
       waiting: (threadId) => [
         ...persistentBook.toTell.waiting(threadId),
@@ -1396,13 +1413,17 @@ export async function createCompositionServer(
     now: Date.now,
     ...tasksFile(join(appDataDir, "tasks.json")),
     deliver: (target, text, steer, images, sendId) =>
-      a0Runtime.tasks.deliver(target, text, { steer, images, sendId }),
+      a0Runtime.tasks.deliver(target, asItGoes(text, Date.now()), { steer, images, sendId }),
     resetOf: (threadId) => a0Runtime.tasks.resetOf(threadId),
-    changed: () => publish(TASKS_CHANGED, { at: Date.now() }),
+    changed: () => {
+      publish(TASKS_CHANGED, { at: Date.now() });
+      wakeUps.queueChanged();
+    },
     logger,
   });
   a0Runtime.tasks.onTurnEnd((threadId) => taskQueue.onTurnEnd(threadId));
-  void taskQueue.restore();
+  // What rang before the server stopped waits in the queue: it is known before anything rings again.
+  void taskQueue.restore().then(wakeUps.look);
   accessNotice = (threadId, text) => {
     const parsed = ThreadId.safeParse(threadId);
     if (!parsed.success) return;
@@ -1813,6 +1834,7 @@ export async function createCompositionServer(
     agents.registration,
     broadcasts.registration,
     persistent.registration,
+    wakeUps.registration,
     watches.registration,
     createYourYesRegistration({ list: yourYes, counts: fromUser, publish }),
     questions.registration,
@@ -1907,6 +1929,7 @@ export async function createCompositionServer(
       stopPushes();
       try {
         stats.stop();
+        wakeUps.close();
         taskQueue.close();
         // Before the connections close: the views they let go must not push chats past the cap on unwatched chats, or the
         // idle rule would stop hosts this server is about to hand over to the next one (D2).

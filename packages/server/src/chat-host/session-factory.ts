@@ -140,6 +140,7 @@ import { PersistentAgentTool } from "./persistent";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
 import { SharedTodosTool } from "./shared-todos";
 import { signedOutHint, signedOutModel } from "./signed-out";
+import { WakeUpTool } from "./wake-ups";
 import { WorkThreadTools } from "./work-threads";
 
 /** One chat's session, ready for the loop. */
@@ -158,6 +159,7 @@ export interface ChatSession {
   readonly broadcast: BroadcastTool | undefined;
   /** What the chat says it is in the person's list; undefined in an agent's job, which is no chat of theirs. */
   readonly persistentAgent: PersistentAgentTool | undefined;
+  readonly wakeUp: WakeUpTool | undefined;
   /** The providers the chat's usage pause holds, which its new subagents may not use (#108). */
   readonly providerHolds: ProviderHolds;
   /** What to tell its person as it opens; undefined for a chat that can go on. */
@@ -428,6 +430,7 @@ export async function createChatSession(
         ? new BroadcastTool("job")
         : undefined;
   const persistentAgent = agentNote === null ? new PersistentAgentTool() : undefined;
+  const wakeUp = agentNote === null ? new WakeUpTool() : undefined;
   const liveSecrets = new LiveSecrets();
   const providerHolds = new ProviderHolds();
   let hint: string | undefined;
@@ -451,6 +454,7 @@ export async function createChatSession(
       ...(agentNotes === undefined ? [] : [agentNotes.definition]),
       ...(broadcast === undefined ? [] : [broadcast.definition]),
       ...(persistentAgent === undefined ? [] : [persistentAgent.definition]),
+      ...(wakeUp === undefined ? [] : [wakeUp.definition]),
     ],
     extensions: [
       ...(sessionOptions.extensions ?? []),
@@ -525,6 +529,7 @@ export async function createChatSession(
     agentNotes,
     broadcast,
     persistentAgent,
+    wakeUp,
     providerHolds,
     hint,
   };

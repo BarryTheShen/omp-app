@@ -324,6 +324,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   chat.agentNotes?.attach(requests);
   chat.broadcast?.attach(requests);
   chat.persistentAgent?.attach(requests);
+  chat.wakeUp?.attach(requests);
   // A subagent the usage pause holds is reported to the main agent while it works (`provider-holds.ts`); an idle main
   // agent is not woken for it.
   chat.providerHolds.attach((subagent, reason) => {

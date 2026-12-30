@@ -19,6 +19,7 @@ export * from "./stats";
 export * from "./status";
 export * from "./tasks";
 export * from "./todos";
+export * from "./wake-ups";
 export * from "./watches";
 export * from "./work-threads";
 export * from "./your-yes";

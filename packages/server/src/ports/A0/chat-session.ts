@@ -323,7 +323,7 @@ const OWN_TOOLS: Partial<
   Record<
     ChatHostHostMethod,
     readonly [
-      keeper: "todos" | "threads" | "agentNotes" | "broadcasts" | "persistent",
+      keeper: "todos" | "threads" | "agentNotes" | "broadcasts" | "persistent" | "wakeUps",
       none: string,
     ]
   >
@@ -333,6 +333,7 @@ const OWN_TOOLS: Partial<
   "app.agent_notes": ["agentNotes", "This app keeps no agents."],
   "app.broadcast": ["broadcasts", "This app sends no messages to all."],
   "app.persistent": ["persistent", "This app keeps no persistent agents."],
+  "app.wake_up": ["wakeUps", "This app keeps no wake-ups."],
 };
 
 /** The methods that give the chat a message, which its host takes once (`PromptParams.sendId`). */
@@ -3779,6 +3780,7 @@ export class ChatSessionPortRuntime {
     this.#context.usageShares?.move(current, identity.threadId);
     this.#context.said?.moved(current, identity.threadId);
     this.#context.persistent?.moved(current, identity.threadId);
+    this.#context.wakeUps?.moved(current, identity.threadId);
     this.#publish(entry, {
       kind: "moved",
       threadId: identity.threadId,

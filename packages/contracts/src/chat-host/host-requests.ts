@@ -29,6 +29,7 @@ import {
 } from "./host-tools";
 import type { PersistentRequest } from "./persistent";
 import type { SharedTodosRequest } from "./shared-todos";
+import type { WakeUpRequest } from "./wake-ups";
 import type { WorkThreadToolRequest } from "./work-threads";
 
 export interface ChatHostHostMethodMap {
@@ -63,6 +64,8 @@ export interface ChatHostHostMethodMap {
     readonly params: PersistentRequest;
     readonly result: ToolCallAnswer;
   };
+  /** The `wake_up` tool's call: the server keeps the chat's wake-ups; no page sees it. */
+  readonly "app.wake_up": { readonly params: WakeUpRequest; readonly result: ToolCallAnswer };
 }
 export type ChatHostHostMethod = keyof ChatHostHostMethodMap;
 
@@ -152,6 +155,7 @@ export const HOST_METHOD_ANSWERS: {
   "app.agent_notes": ToolCallAnswer,
   "app.broadcast": ToolCallAnswer,
   "app.persistent": ToolCallAnswer,
+  "app.wake_up": ToolCallAnswer,
 };
 
 /** Whether a host's request names one of the host's methods; never an object's inherited names. */

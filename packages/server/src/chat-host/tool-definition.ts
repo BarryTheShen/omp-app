@@ -19,7 +19,13 @@ export function appToolDefinition(definition: ToolDefinition): ToolDefinition {
  * thrown in its words, which the agent gets as a failed call.
  */
 export async function askServer<
-  M extends "app.todos" | "app.threads" | "app.agent_notes" | "app.broadcast" | "app.persistent",
+  M extends
+    | "app.todos"
+    | "app.threads"
+    | "app.agent_notes"
+    | "app.broadcast"
+    | "app.persistent"
+    | "app.wake_up",
 >(
   requests: HostRequests | undefined,
   method: M,
