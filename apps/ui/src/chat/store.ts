@@ -181,7 +181,7 @@ export interface ChatSnapshot {
    * `details.async`): the call's own card shows it, filling and settling with the job (#2800).
    */
   readonly jobs: ReadonlyMap<string, unknown>;
-  /** From omp's `agent_start` to its `agent_end`. */
+  /** From omp's `agent_start` to its `agent_end`, and on through one that it goes on from by itself (`continuing`). */
   readonly working: boolean;
   /**
    * omp ended a run that it starts again by itself (`agent_end` with `isTerminal: false`: a retry after an error, the
@@ -1590,6 +1590,8 @@ export class ChatStore {
         this.#moved("turn");
         this.#stopWorking();
         this.#continuing = event.isTerminal === false && event.awaitingAsyncWork !== true;
+        // The next turn begins in a moment: at rest until then, the chat's last line and the Stop button went and came back.
+        if (this.#continuing) this.#startWorking();
         this.#dropPending();
         return false;
       case "prompt_result": {
@@ -1631,7 +1633,7 @@ export class ChatStore {
         return false;
       case "auto_retry_end":
         this.#retry = null;
-        if (!event.success) this.#continuing = false;
+        if (!event.success && this.#continuing) this.#stopWorking();
         return false;
       case "ui_cancel":
       case "ui_answered":
