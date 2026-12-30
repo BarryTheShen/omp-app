@@ -109,6 +109,8 @@ export function useOpenedChat(
     const afresh = (before: ChatController): void => {
       const asked = latest.current.chat.target;
       const { threadId, sessionFile } = before;
+      const { fileEntries, left } = before.store;
+      const { hasOlder } = before.store.getSnapshot();
       // A chat begun here as a new one has its own id and file by now: opened as a new one again, an empty chat stood in
       // its place.
       const begun = asked.kind === "new" && before.store.hasMessages && sessionFile !== null;
@@ -118,18 +120,18 @@ export function useOpenedChat(
       );
       if (next.chat !== before) {
         next.chat.draft.goesOnFrom(before.draft);
-        // Its messages stand there from its first picture: the copy this browser kept of them is read a moment later, and
-        // the chat was empty until then.
-        const { hasOlder } = before.store.getSnapshot();
-        const shown = before.store.fileEntries;
-        if (shown.length > 0) next.chat.store.setWindow(shown, hasOlder);
+        // It is as the one before from its first picture: what this browser kept of it is read a moment later (up to
+        // 0.4 s on a busy page), and the chat was empty until then.
+        if (left !== null) next.chat.store.takeUp(left, fileEntries, hasOlder);
+        else if (fileEntries.length > 0) next.chat.store.setWindow(fileEntries, hasOlder);
       }
       times += 1;
+      // Followed before it is drawn: the panels beside it stood for a moment as with no chat open.
+      follow(next.chat, next.kept);
       drawInPlace(
         () => latest.current.hears.pane(),
         () => setOpened({ id, controller: next.chat, times }),
       );
-      follow(next.chat, next.kept);
     };
     const first = take(latest.current.chat.target);
     setOpened({ id, controller: first.chat, times });
