@@ -1233,6 +1233,51 @@ await step(
   },
 );
 
+await step("flick-over: a quick flick over a page that must stay (video-flick-over)", () =>
+  recorded("flick-over", async () => {
+    flow("wb-open");
+    const { threads } = (await port("WorkThreadsPort").list?.({})) as {
+      threads: { id: string; title: string; owner: string }[];
+    };
+    const thread = threads.find((each) => each.title === "Native check");
+    if (thread === undefined) throw new Error("the chat's thread was not opened");
+    // As its chat posts: what stands there is drawn as the app draws an agent's words.
+    const add = async (text: string) => {
+      const entries = async () =>
+        ((await port("WorkThreadsPort").read?.({ id: thread.id })) as { entries: unknown[] })
+          .entries.length;
+      const before = await entries();
+      await port("ChatSessionPort").request?.({
+        threadId: thread.owner,
+        method: "prompt",
+        params: {
+          text: `call_tool thread_update ${JSON.stringify({ id: thread.id, text })}`,
+          streamingBehavior: "followUp",
+        },
+      });
+      for (const until = Date.now() + 60_000; (await entries()) === before; await sleep(500))
+        if (Date.now() > until) throw new Error("the wide words never came into the thread");
+    };
+    const wide = Array.from(
+      { length: 34 },
+      (_, at) => `line ${at + 1} ${"wide words ".repeat(16)}end`,
+    );
+    await add(["```", ...wide, "```"].join("\n"));
+    flow("flick-over");
+    flow("flick-wide", { NAME: "code" });
+    const cells = (at: number) =>
+      [1, 2, 3, 4, 5, 6].map((column) => `row ${at} column ${column} with words`);
+    const row = (values: string[]) => `| ${values.join(" | ")} |`;
+    const table = [
+      row(cells(0)),
+      row(cells(0).map(() => "---")),
+      ...wide.map((_, at) => row(cells(at + 1))),
+    ];
+    await add(table.join("\n"));
+    return flow("flick-wide", { NAME: "table" });
+  }),
+);
+
 await step(
   "Workbench: a thread's box: ＋ with a photo that goes with the message, ⚡ with what was sent there",
   async () => {

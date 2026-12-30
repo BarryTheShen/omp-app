@@ -1,0 +1,31 @@
+# Trial: a quick flick to the right on something wide that was scrolled to its right: it scrolls back, the page stays.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: flick-wide-${NAME}-before
+- repeat:
+    times: 5
+    commands:
+      - swipe:
+          start: "80%,45%"
+          end: "12%,45%"
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - takeScreenshot: flick-wide-${NAME}-scrolled
+      - swipe:
+          start: "5%,45%"
+          end: "45%,44%"
+          duration: 140
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - assertVisible:
+          id: "thread-reply"
+- takeScreenshot: flick-wide-${NAME}-after
