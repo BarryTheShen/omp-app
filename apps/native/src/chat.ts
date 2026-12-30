@@ -583,8 +583,10 @@ export class NativeChat {
     this.#missedAtOpen = false;
     if (missed) void this.#readAgain();
     // A message the chat has no copy of yet, after the turns the server told again: only the state read now says
-    // whether its own turn is to come.
-    else if (this.store.pendingDraw.sending) this.#readState().catch(() => undefined);
+    // whether its own turn is to come. And with the history gone, what the server told between the state's first read and
+    // the subscription reached nobody: a message put in the queue then stood nowhere.
+    else if (this.#subscription.historyLost || this.store.pendingDraw.sending)
+      this.#readState().catch(() => undefined);
     const speed = linkSpeed.kbPerSecond;
     if (speed !== undefined) this.#marks.link_kbps = Math.round(speed);
     this.#openWatch?.live();

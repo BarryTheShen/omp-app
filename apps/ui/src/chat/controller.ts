@@ -878,8 +878,10 @@ export class ChatController {
     this.#missedAtOpen = null;
     if (missed !== null) this.#readAgain(missed.instanceChanged);
     // A message the chat has no copy of yet, after the turns the server told again: only the state read now says
-    // whether its own turn is to come.
-    else if (this.store.pendingDraw.sending) this.#refreshState().catch(() => undefined);
+    // whether its own turn is to come. And with the history gone, what the server told between the state's first read and
+    // the subscription reached nobody: a message put in the queue then stood nowhere.
+    else if (this.#subscription.historyLost || this.store.pendingDraw.sending)
+      this.#refreshState().catch(() => undefined);
     this.#reportTimes();
     // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
     // what the file holds after the newest entry shown is read once more (`#catchUp`).

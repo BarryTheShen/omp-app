@@ -99,6 +99,8 @@ function setUp(
       return answers[method] ?? {};
     },
   };
+  /** The server has only the last of the chat's events: what goes on until the page hears of those is told to nobody. */
+  const history: { goes: (() => Promise<void>) | null } = { goes: null };
   /** Every other port answers with nothing in it. */
   const empty = new Proxy({}, { get: () => async () => ({ chats: [], entries: [], shares: [] }) });
   /** The chat's file: `written` entries in one line, of which a window holds ten. */
@@ -158,10 +160,11 @@ function setUp(
       port === ChatSessionPort ? chat : port === SessionFileStore ? file : empty,
     subscribe: async (port: unknown, _: string, by?: { onEvent?: typeof tell }) => {
       if (port === ChatSessionPort && by?.onEvent !== undefined) tell = by.onEvent;
+      if (port === ChatSessionPort) await history.goes?.();
       return {
         stream: STREAM,
         lastSeq: 0,
-        historyLost: false,
+        historyLost: port === ChatSessionPort && history.goes !== null,
         onEvent: () => () => undefined,
         unsubscribe: async () => undefined,
       };
@@ -193,6 +196,7 @@ function setUp(
     controller,
     file,
     answers,
+    history,
     /** The entries shown, by their numbers. */
     entries: () => controller.store.getSnapshot().entries.map((entry) => Number(entry.id.slice(1))),
     /** What an open waits on, or fails with, before its answer. */
@@ -500,6 +504,22 @@ describe("ChatController", () => {
     await opening;
     await settle();
     expect(controller.store.getSnapshot().working).toBe(false);
+    await controller.dispose();
+  });
+
+  test("a message queued while a chat in a long reply opens, which was told to nobody, stands in the queue", async () => {
+    const { controller, answers, history } = setUp(undefined, "/s/a.jsonl");
+    history.goes = async () => {
+      await settle();
+      answers.get_state = {
+        queuedMessages: { steering: [], followUp: ["and then the logs"] },
+        isStreaming: true,
+      };
+    };
+    await controller.open();
+    await settle();
+    const { queue, working } = controller.store.getSnapshot();
+    expect([queue.followUp, working]).toEqual([["and then the logs"], true]);
     await controller.dispose();
   });
 

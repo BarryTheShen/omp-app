@@ -64,6 +64,8 @@ function fakeLink(options: {
   windowEntries?: Record<string, unknown>[];
   /** What each file read waits for before it answers. */
   windowsWait?: () => Promise<void>;
+  /** The server has only the last of the chat's events: what goes on until the phone hears of those, told to nobody. */
+  historyGone?: () => Promise<void>;
   /** Whether a file read says older entries remain. */
   windowHasOlder?: boolean;
   /** The server lets a chat's requests go beside its open (`host.open-early`). */
@@ -223,10 +225,11 @@ function fakeLink(options: {
       }
       calls.push({ what: "subscribe", args: {} });
       deliver = subscribing?.onEvent ?? (() => {});
+      await options.historyGone?.();
       unsubscribed.push(false);
       const index = unsubscribed.length - 1;
       return {
-        historyLost: false,
+        historyLost: options.historyGone !== undefined,
         onEvent: () => () => {},
         unsubscribe: async () => {
           unsubscribed[index] = true;
@@ -802,6 +805,27 @@ describe("NativeChat", () => {
     });
     expect(texts(chat)).toEqual(["hello"]);
     expect(chat.store.getSnapshot().phase).toBe("live");
+    await chat.dispose();
+  });
+
+  test("a message queued while a chat in a long reply opens, which was told to nobody, stands in the queue", async () => {
+    let followUp: string[] = [];
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      answers: { get_state: async () => ({ ...IDLE, queuedMessages: { steering: [], followUp } }) },
+      historyGone: async () => {
+        await settle();
+        followUp = ["and then the logs"];
+      },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    await settle();
+    expect(chat.store.getSnapshot().queue.followUp).toEqual(["and then the logs"]);
     await chat.dispose();
   });
 
