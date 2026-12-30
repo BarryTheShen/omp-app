@@ -150,6 +150,8 @@ async function holds({ store, agent, hook }: Server, id: WorkThreadId, why: stri
   for (const [tool, params] of TAKEN)
     for (const from of [APP, JOBS])
       expect(await agent(from, tool, { id, ...params })).toContain(why);
+  const part = { title: "Part", kind: "task", text: "x", parent: id };
+  expect(await agent(APP, "thread_open", part)).toContain(why);
   expect(await agent(APP, "thread_state", { id, state: "closed" })).toContain(why);
   for (const word of [{ step: 1 }, { text: "Done.", close: true }])
     expect(await hook({ id, ...word }).catch((error: Error) => error.message)).toContain(why);
@@ -159,6 +161,8 @@ async function holds({ store, agent, hook }: Server, id: WorkThreadId, why: stri
 async function takes({ store, agent, hook }: Server, id: WorkThreadId) {
   for (const [tool, params, said] of TAKEN)
     expect(await agent(APP, tool, { id, ...params })).toContain(said);
+  const part = { title: "Part", kind: "task", text: "x", parent: id };
+  expect(await agent(APP, "thread_open", part)).toContain("Opened");
   expect((await hook({ id, step: 2 })).progress?.done).toBe(2);
   expect(await agent(APP, "thread_state", { id, state: "closed" })).toContain("is closed now");
   expect(store.read(id)?.summary.state).toBe("closed");

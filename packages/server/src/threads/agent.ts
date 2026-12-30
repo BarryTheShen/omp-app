@@ -871,6 +871,8 @@ export async function answerThreadCall(
           return refused(
             `There is no chat ${sharing}; thread_read lists the chats with their ids.`,
           );
+        // As a split is refused: a part of what waits for a yes would be this chat's own thread, which waits for nobody.
+        if (opening.parent !== undefined) notHeld(thread(opening.parent));
         const at = etaIn(eta);
         const theirs = await quoted();
         const other = forChat !== undefined && forChat !== chat.threadId ? forChat : null;
