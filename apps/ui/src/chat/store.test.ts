@@ -427,6 +427,28 @@ describe("ChatStore", () => {
     expect(users()).toBe(3);
   });
 
+  test("a run that omp goes on with by itself is at work between its turns too, until its last one ends", () => {
+    const store = new ChatStore();
+    const starts = () => store.apply(event({ type: "agent_start" }));
+    const ends = (how: object) => store.apply(event({ type: "agent_end", messages: [], ...how }));
+    const working = () => buildRows(store.getSnapshot()).some(({ kind }) => kind === "working");
+    starts();
+    ends({ isTerminal: false, yielded: false });
+    expect([working(), store.getSnapshot().working]).toEqual([true, true]);
+    starts();
+    ends({ isTerminal: true, yielded: true });
+    expect([working(), store.getSnapshot().working]).toEqual([false, false]);
+    // One that only work in the background takes up again rests until then.
+    starts();
+    ends({ isTerminal: false, awaitingAsyncWork: true });
+    expect(working()).toBe(false);
+    // And so does one that gave up trying again.
+    starts();
+    ends({ isTerminal: false });
+    store.apply(event({ type: "auto_retry_end", success: false, attempt: 3 }));
+    expect(working()).toBe(false);
+  });
+
   test("two messages with the same words into a running reply: each stays on its way until omp has it", () => {
     const store = new ChatStore();
     const going = () => store.getSnapshot().going.map(({ sendId }) => sendId);
