@@ -5412,6 +5412,25 @@ describe("the chat session runtime: what an omp update relies on", () => {
     await runtimeContext.processRegistry.closeAll();
   });
 
+  test("a chat paused in the moment its omp is stopped for a restart is paused in its new omp", async () => {
+    const created: FakeChatHost[] = [];
+    const runtime = createA0Runtime(context(created));
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
+    const [old] = created;
+    const stop = old?.stop.bind(old);
+    Object.assign(old ?? {}, {
+      stop: async () => {
+        old?.emitEvent({ type: "pause_changed", pausedAt: 1_234 });
+        await ticks(3);
+        await stop?.();
+      },
+    });
+    await getHandler(handlers, "restart")({ threadId: authorityThread }, call("one"));
+    expect(created[1]?.methods).toContain("pause");
+    await runtime.dispose();
+  });
+
   test("a paused chat whose omp crashed comes back paused before the next message reaches it", async () => {
     const created: FakeChatHost[] = [];
     const runtimeContext = context(created);
