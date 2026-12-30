@@ -4128,6 +4128,8 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     });
     first.emitEvent({ type: "agent_start" });
     first.emitEvent(words("half a reply"));
+    // The two are told apart by when they were started, which is never the same millisecond but here.
+    await Bun.sleep(2);
     first.crash();
     timer.fireAll();
     await until(() => paramsOf(created[1], "prompt").length === 1);
