@@ -73,12 +73,16 @@ export class ReadingPlace {
   }
 
   /**
-   * In the row `key`, above what is read of it, something grew by `by`: the list goes along with it, so the row's top moves
-   * and the text being read does not. Every figure a reader passed on the way up was told as a move of its own growth.
+   * In the row `key`, above what is read of it, something grew by `by`: the list goes along with it, so the tops of that
+   * row and of those over it move and the text being read does not. Every figure a reader passed on the way up was told as
+   * a move of its own growth.
    */
   grew(key: string, by: number): void {
     const place = this.#place;
-    if (place?.key === key) this.#place = { key, y: place.y - by, height: place.height + by };
+    if (place === null) return;
+    const same = key === place.key;
+    if (!same && (this.#list.of(key) ?? Number.NEGATIVE_INFINITY) < place.y) return;
+    this.#place = { ...place, y: place.y - by, height: same ? place.height + by : place.height };
   }
 
   /** Rows landed, grew, shrank or went. */
