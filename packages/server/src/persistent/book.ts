@@ -1,7 +1,7 @@
 /**
- * Which chats are persistent agents (`<app data>/persistent-chats.json`), since when and which of them may send messages
- * to all, and what waits for a chat's next turn: that the person made it one, and the news of its threads that came after
- * it was summarised in a quiet hour.
+ * Which chats are persistent agents (`<app data>/persistent-chats.json`), since when, which of them may send messages to
+ * all and which one takes the feature requests for the app, and what waits for a chat's next turn: that the person made it
+ * one, and the news of its threads that came after it was summarised in a quiet hour.
  */
 import { join } from "node:path";
 import { ThreadId } from "@omp-app/contracts";
@@ -21,6 +21,8 @@ const Marked = z.object({
   asleep: z.boolean(),
   /** The person allows it messages to all. */
   toAll: z.boolean(),
+  /** The other chats' feature requests come to it; absent in what a version before wrote. */
+  requests: z.boolean().default(false),
 });
 type Marked = z.infer<typeof Marked>;
 
@@ -77,7 +79,7 @@ export class PersistentBook {
     return this.#marked.some((each) => each.chat === chat);
   }
 
-  list(): readonly Pick<Marked, "chat" | "since" | "toAll">[] {
+  list(): readonly Omit<Marked, "asleep">[] {
     return this.#marked;
   }
 
@@ -91,7 +93,10 @@ export class PersistentBook {
   set(chat: ThreadId, persistent: boolean, say: Pick<Waiting, "source" | "text"> | null): boolean {
     if (this.has(chat) === persistent) return false;
     this.#marked = persistent
-      ? [...this.#marked, { chat, since: this.#now(), asleep: false, toAll: false }]
+      ? [
+          ...this.#marked,
+          { chat, since: this.#now(), asleep: false, toAll: false, requests: false },
+        ]
       : this.#marked.filter((each) => each.chat !== chat);
     // Changed back before it was told: there is nothing to tell.
     const untold = this.#waiting.filter((each) => each.chat === chat && each.about === "mark");
@@ -111,6 +116,25 @@ export class PersistentBook {
     if (!this.has(chat)) return false;
     if (this.mayTellAll(chat) === toAll) return true;
     this.#marked = this.#marked.map((each) => (each.chat === chat ? { ...each, toAll } : each));
+    this.#save();
+    for (const listener of this.#listeners) listener(chat);
+    return true;
+  }
+
+  /** The chat the feature requests go to. */
+  takesRequests(): ThreadId | null {
+    return this.#marked.find((each) => each.requests)?.chat ?? null;
+  }
+
+  /** Has them come to this one alone, or to none any more. False: it is no persistent agent. */
+  takeRequests(chat: ThreadId, requests: boolean): boolean {
+    if (!this.has(chat)) return false;
+    const before = this.takesRequests();
+    if ((before === chat) === requests) return true;
+    this.#marked = this.#marked.map((each) => ({
+      ...each,
+      requests: requests && each.chat === chat,
+    }));
     this.#save();
     for (const listener of this.#listeners) listener(chat);
     return true;

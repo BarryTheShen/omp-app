@@ -1,0 +1,196 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  FolderPath,
+  splitAppNotice,
+  ThreadId,
+  WorkThreadId,
+  type WorkThreadQuote,
+} from "@omp-app/contracts";
+import type { Quotes } from "../authority/quotes";
+import { removeTree } from "../modules/A1/fs/remove-tree";
+import { answerThreadCall } from "./agent";
+import { SharedThreads } from "./shared";
+import { WorkThreadStore } from "./store";
+
+const DATA = join(import.meta.dir, "../../../../.data");
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
+});
+
+const chat = (id: string, title: string) => ({
+  threadId: ThreadId.parse(id),
+  folder: FolderPath.parse("/work"),
+  title,
+});
+const APP = chat("chat-app", "The app");
+const JOBS = chat("chat-jobs", "Applications");
+const HOME = chat("chat-home", "Machines");
+const ALL = [APP, JOBS, HOME];
+
+/** What the person wrote, by a piece of it; what no one wrote is refused, as the app does. */
+const SAID = ["Can you wake up every day?", "Look at the disks each morning."];
+
+async function setup(taker: ThreadId | null = APP.threadId) {
+  await Bun.write(join(DATA, ".keep"), "");
+  const root = await mkdtemp(join(DATA, "threads-requests-"));
+  roots.push(root);
+  let made = 0;
+  const store = await WorkThreadStore.open(root, {
+    newId: () => {
+      made += 1;
+      return `thread${made}`;
+    },
+  });
+  const shared = await SharedThreads.open(store);
+  const told: Record<string, string[]> = {};
+  const tell = async (threadId: ThreadId, text: string): Promise<void> => {
+    told[threadId] = [...(told[threadId] ?? []), splitAppNotice(text)?.text ?? text];
+  };
+  const kept = new Map<string, WorkThreadQuote[]>();
+  const quotes = {
+    find: async (places: readonly { words?: string }[], by: ThreadId) => ({
+      quotes: places.map(({ words = "" }): WorkThreadQuote => {
+        const said = SAID.find((each) => each.includes(words));
+        if (said === undefined) throw new Error("no word of the person's");
+        return { chat: by, title: null, at: 0, words: said };
+      }),
+      places: [],
+    }),
+    keep: async (thread: WorkThreadId, entry: string, found: { quotes: WorkThreadQuote[] }) =>
+      kept.set(`${thread} ${entry}`, found.quotes),
+    of: async (thread: WorkThreadId) =>
+      Object.fromEntries(
+        [...kept].flatMap(([key, found]) => {
+          const [of, entry = ""] = key.split(" ");
+          return of === thread ? [[entry, found]] : [];
+        }),
+      ),
+  } as unknown as Pick<Quotes, "find" | "keep" | "of">;
+  const agent = async (from: typeof APP, tool: string, params: unknown, own?: () => boolean) => {
+    const answer = await answerThreadCall(
+      store,
+      from,
+      { tool, agent: "main", params },
+      {
+        relay: {
+          tell,
+          news: async (threadId, text) => {
+            await tell(threadId, text);
+            return false;
+          },
+          titleOf: async (threadId) => ALL.find((one) => one.threadId === threadId)?.title ?? null,
+          known: async (threadId) => ALL.some((one) => one.threadId === threadId),
+        },
+        shared,
+        quotes,
+        takesRequests: () => taker,
+        ...(own === undefined ? {} : { own }),
+      },
+    );
+    return answer.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+  };
+  /** What a chat was told since the last look. */
+  const heard = (one: typeof APP): string => (told[one.threadId]?.splice(0) ?? []).join("\n---\n");
+  return { store, shared, agent, heard };
+}
+
+const T1 = WorkThreadId.parse("thread1");
+const WAKES = {
+  title: "Wake a chat at a time",
+  kind: "feature",
+  text: "Nothing in the guide does it. Done: a chat is woken at a time each day.",
+  request: true,
+  quotes: [{ chat: "this", words: "wake up every day" }],
+};
+
+test("a request goes to the chat that takes them, which asks the person before it builds, and its end brings back what was wanted", async () => {
+  const { store, agent, heard } = await setup();
+  const answer = await agent(JOBS, "thread_open", WAKES);
+  expect(answer).toContain('for chat "The app" (chat-app), which builds the app and asks the user');
+  expect(answer).toContain("Once it is closed, finish what the user wanted.");
+  expect(store.read(T1)?.summary.owner).toBe(APP.threadId);
+  const asked = heard(APP);
+  expect(asked).toContain('by chat "Applications" (chat-jobs) as a feature request');
+  expect(asked).toContain("Can you wake up every day?");
+  expect(asked).toContain("build nothing before their yes");
+
+  await agent(APP, "thread_update", { id: T1, text: "It is there: say “wake up at 9”." });
+  await agent(APP, "thread_state", { id: T1, state: "closed" });
+  const back = heard(JOBS);
+  expect(back).toContain("It is there: say “wake up at 9”.");
+  expect(back).toContain("it closed the thread");
+  expect(back).toContain("You asked for it as the user had said:");
+  expect(back.lastIndexOf("Can you wake up every day?")).toBeGreaterThan(
+    back.indexOf("it closed the thread"),
+  );
+  expect(back).toContain("finish it now, or tell them why it cannot be");
+});
+
+test("a chat that wants the same joins the open request, and is told of the end with its own words", async () => {
+  const { store, shared, agent, heard } = await setup();
+  await agent(JOBS, "thread_open", WAKES);
+  heard(APP);
+  const joined = await agent(HOME, "thread_open", {
+    ...WAKES,
+    text: "For the disks, each morning.",
+    same: T1,
+    quotes: [{ chat: "this", words: "Look at the disks" }],
+  });
+  expect(joined).toContain("Joined thread thread1");
+  expect(store.list()).toHaveLength(1);
+  expect(shared.with(T1)).toEqual([JOBS.threadId, HOME.threadId]);
+  for (const one of [APP, JOBS]) {
+    const news = heard(one);
+    expect(news).toContain("it asks for the same:");
+    expect(news).toContain("Look at the disks each morning.");
+  }
+  await agent(APP, "thread_state", { id: T1, state: "closed" });
+  expect(heard(HOME)).toContain("Look at the disks each morning.");
+  const first = heard(JOBS);
+  expect(first).toContain("Can you wake up every day?");
+  expect(first).not.toContain("Look at the disks");
+
+  // What is closed may be there by now.
+  expect(await agent(HOME, "thread_open", { ...WAKES, same: T1 })).toContain("is closed");
+});
+
+test("without a chat that takes them nothing is opened, and the person is told that it cannot be", async () => {
+  for (const nobody of [null, ThreadId.parse("chat-gone")]) {
+    const { store, agent } = await setup(nobody);
+    expect(await agent(JOBS, "thread_open", WAKES)).toContain("Nothing was opened");
+    expect(store.list()).toEqual([]);
+  }
+});
+
+test("the chat that takes them, an agent's chat, and a call that names a chat too are refused", async () => {
+  const { store, agent } = await setup();
+  expect(await agent(APP, "thread_open", WAKES)).toContain("come to this chat");
+  expect(await agent(JOBS, "thread_open", { ...WAKES, chat: HOME.threadId })).toContain("leave");
+  expect(await agent(JOBS, "thread_open", { ...WAKES, request: false, same: T1 })).toContain(
+    "give it with `request`",
+  );
+  expect(await agent(JOBS, "thread_open", WAKES, () => true)).toContain(
+    "opens threads for itself only",
+  );
+  expect(store.list()).toEqual([]);
+});
+
+test("the end of any thread a chat opened for another says what it had asked for", async () => {
+  const { agent, heard } = await setup();
+  await agent(JOBS, "thread_open", {
+    title: "Mend the clock",
+    kind: "task",
+    text: "It is an hour off.",
+    chat: HOME.threadId,
+  });
+  expect(heard(HOME)).toContain("do the work");
+  await agent(HOME, "thread_state", { id: T1, state: "closed" });
+  expect(heard(JOBS)).toContain("You had asked for:\n\n  It is an hour off.");
+  // The chat that did it asked for nothing.
+  await agent(HOME, "thread_state", { id: T1, state: "open" });
+  await agent(JOBS, "thread_state", { id: T1, state: "closed" });
+  expect(heard(HOME)).not.toContain("had asked for");
+});

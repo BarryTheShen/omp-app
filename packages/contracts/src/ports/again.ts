@@ -65,7 +65,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "vouchFor",
   ],
   "A0.moments": ["summary", "recent"],
-  "A0.persistentChats": ["list", "set", "allow"],
+  "A0.persistentChats": ["list", "set", "allow", "takeRequests"],
   "A0.pictures": ["part"],
   "A0.push": ["key", "devices", "subscribe", "unsubscribe", "bark", "setBark", "removeBark"],
   "A0.questions": ["list"],

@@ -923,6 +923,7 @@ export async function createCompositionServer(
             types: questionTypes,
             clocks: questionClocks,
             quotes,
+            takesRequests: () => persistentBook.takesRequests(),
             agents: {
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),

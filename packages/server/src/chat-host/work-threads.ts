@@ -121,6 +121,16 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "One of the user's agents (thread_read lists them), to give it this as a job: a fresh chat of the agent's does it in this thread, knowing nothing but the text; its updates, questions and close reach this chat as notices",
         },
+        request: {
+          type: "boolean",
+          description:
+            "True when omp-app itself lacks what the user wants (look in its guide first: omp-app guide <words>): the thread goes to the chat that builds the app, which asks the user in it before it builds, and you are told once it is there. Put what they want in quotes, and in text what you checked and what done looks like",
+        },
+        same: {
+          type: "string",
+          description:
+            "With request: the id of an open thread that asks for the same (thread_read), to join it with your text instead of opening another",
+        },
       },
       required: ["title", "kind", "text"],
     },

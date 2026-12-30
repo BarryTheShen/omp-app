@@ -1,6 +1,7 @@
 /**
  * The person's persistent agents (`A0.persistentChats`): chats with a mark, which the person sets in the chat list or in a
- * new chat, and a chat itself with its `persistent_agent` tool. Whether one may message everyone, only the person says.
+ * new chat, and a chat itself with its `persistent_agent` tool. Whether one may message everyone, and which one takes the
+ * feature requests for the app, only the person says.
  */
 import {
   AppFailure,
@@ -45,6 +46,13 @@ export interface PersistentChats {
   readonly marks: PersistentMarks;
 }
 
+const noAgent = (only: string): AppFailure =>
+  new AppFailure({
+    code: "invalid_args",
+    message: `${only}: move this chat to Agents first.`,
+    retryable: false,
+  });
+
 export function createPersistentChats(context: PersistentChatsContext): PersistentChats {
   const { book, now = Date.now, quietSummary = { above: QUIET_SUMMARY_TOKENS } } = context;
   /**
@@ -68,10 +76,10 @@ export function createPersistentChats(context: PersistentChatsContext): Persiste
 
   const list = async (): Promise<PersistentChatsResult> => {
     const rows = await Promise.all(
-      book.list().map(async ({ chat, since, toAll }): Promise<PersistentChat[]> => {
+      book.list().map(async ({ chat, since, toAll, requests }): Promise<PersistentChat[]> => {
         const session = missing.has(chat) ? undefined : await context.rowOf(chat);
         if (session === undefined) missing.add(chat);
-        return session === undefined ? [] : [{ chat, since, session, toAll }];
+        return session === undefined ? [] : [{ chat, since, session, toAll, requests }];
       }),
     );
     return { chats: rows.flat() };
@@ -104,12 +112,16 @@ export function createPersistentChats(context: PersistentChatsContext): Persiste
           const { chat, toAll } = args as { readonly chat: ThreadId; readonly toAll: boolean };
           refuseOthers(context.counts(connectionId), "Allow it");
           if (book.allow(chat, toAll)) return null;
-          throw new AppFailure({
-            code: "invalid_args",
-            message:
-              "Only a persistent agent may message everyone: move this chat to Agents first.",
-            retryable: false,
-          });
+          throw noAgent("Only a persistent agent may message everyone");
+        },
+        takeRequests: (args: unknown, { connectionId }: PortHandlerContext): null => {
+          const { chat, requests } = args as {
+            readonly chat: ThreadId;
+            readonly requests: boolean;
+          };
+          refuseOthers(context.counts(connectionId), "Choose it");
+          if (book.takeRequests(chat, requests)) return null;
+          throw noAgent("Only a persistent agent takes feature requests");
         },
       },
     },

@@ -22,6 +22,11 @@ export const PersistentChat = z.object({
   session: SessionFile.nullable(),
   /** Whether it may send a message to all (`A0.broadcasts`), in its own name: only the person allows it that. */
   toAll: z.boolean(),
+  /**
+   * Whether the other chats' feature requests for the app come to it (`thread_open` with `request`): one of them takes
+   * them at most. Absent from a server without them.
+   */
+  requests: z.boolean().optional(),
 });
 export type PersistentChat = z.infer<typeof PersistentChat>;
 
@@ -46,6 +51,12 @@ export const PersistentChatsPort = definePort({
     /** Allows a persistent agent messages to all, or no longer; it is gone with the mark. */
     allow: {
       args: z.strictObject({ chat: ThreadId, toAll: z.boolean() }),
+      result: z.null(),
+      capability,
+    },
+    /** Has the feature requests come to a persistent agent, instead of to the one before, or to none any more. */
+    takeRequests: {
+      args: z.strictObject({ chat: ThreadId, requests: z.boolean() }),
       result: z.null(),
       capability,
     },
