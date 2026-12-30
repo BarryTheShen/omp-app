@@ -778,6 +778,42 @@ describe("the chat session runtime: opening a chat", () => {
     expect(created).toHaveLength(1);
   });
 
+  test("a page that opens a chat whose program still stops for the page before it is answered, and so is what it asks beside", async () => {
+    const created: FakeChatHost[] = [];
+    const exit = Promise.withResolvers<void>();
+    const base = context(created, undefined, { holdHello: true });
+    const runtime = createA0Runtime(base);
+    const chatPort = runtime.registrations[0];
+    if (chatPort === undefined) throw new Error("missing registration");
+    const handlers = chatPort.handlers as HandlerSet;
+    const opens = (page: string, signal?: AbortSignal) =>
+      Promise.resolve(
+        getHandler(handlers, "open")({ threadId: authorityThread }, call(page, signal)),
+      );
+    // The first page goes while the chat's program starts, and takes the start with it.
+    const left = new AbortController();
+    const first = opens("first", left.signal).catch((error: unknown) => error);
+    await until(() => created.length === 1);
+    const started = created[0];
+    if (started === undefined) throw new Error("no host was started");
+    started.stopGate = exit.promise;
+    left.abort();
+    await chatPort.onConnectionClosed?.("first");
+    started.sendHello();
+    await until(() => base.processRegistry.isStopping(authorityThread));
+    const second = opens("second");
+    const dialogs = Promise.resolve(
+      getHandler(handlers, "openRequests")({ threadId: authorityThread }, call("second")),
+    ).catch((error: unknown) => error);
+    await ticks();
+    exit.resolve();
+    expect(await first).toBeInstanceOf(AppFailure);
+    await until(() => created.length === 2);
+    created[1]?.sendHello();
+    expect(await second).toMatchObject({ threadId: authorityThread });
+    expect(await dialogs).toEqual([]);
+  });
+
   test("an open of a chat the app already runs under another key is not refused, though its lease reads held", async () => {
     const created: FakeChatHost[] = [];
     const probed: string[] = [];
@@ -2245,7 +2281,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
 
   test("opening a chat again while its old host is still exiting waits for it, so two hosts never share a session file", async () => {
     const created: FakeChatHost[] = [];
-    const { registration: chatPort, open } = runtimeWithIdleClose(created, 20);
+    const { registration: chatPort, handlers, open } = runtimeWithIdleClose(created, 20);
     await open({ folderPath: folder, start: "new" }, call("one"));
     const first = created[0];
     if (first === undefined) throw new Error("no host was started");
@@ -2255,6 +2291,10 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     await chatPort.onConnectionClosed?.("one");
     await Bun.sleep(80);
     const reopened = open({ threadId: authorityThread }, call("two"));
+    // What the page asks beside its open waits as well: it was refused as asked of a chat the server does not have.
+    const dialogs = Promise.resolve(
+      getHandler(handlers, "openRequests")({ threadId: authorityThread }, call("two")),
+    ).catch((error: unknown) => error);
     await Bun.sleep(60);
     expect(created).toHaveLength(1);
 
@@ -2262,6 +2302,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     await reopened;
     expect(created).toHaveLength(2);
     expect(first.status).toBe("stopped");
+    expect(await dialogs).toEqual([]);
   });
 
   test("opening a chat whose host is still stopping resumes the chat's file, not its first start (issue 2212)", async () => {

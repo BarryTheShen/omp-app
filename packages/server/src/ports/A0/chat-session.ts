@@ -1291,10 +1291,11 @@ export class ChatSessionPortRuntime {
    */
   open(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
     const opening = this.#openNow(args, call);
-    if (!("threadId" in args) || this.#opening.has(args.threadId)) return opening;
-    const threadId = args.threadId;
-    const settled = opening.then(
-      () => undefined,
+    if (!("threadId" in args)) return opening;
+    const { threadId } = args;
+    // With one already under way, that and this: a page that went while its chat started takes the start with it, and the
+    // next page's open waits for its end. That page's requests were refused as those of a chat the server does not have.
+    const settled = Promise.allSettled([this.#opening.get(threadId), opening]).then(
       () => undefined,
     );
     this.#opening.set(threadId, settled);
@@ -1304,10 +1305,14 @@ export class ChatSessionPortRuntime {
     return opening;
   }
 
-  /** Whether the chat can be asked: held, and its host has said hello. */
+  /** Whether the chat can be asked: held, and its host has said hello and is not being stopped. */
   #canBeAsked(threadId: ThreadId): boolean {
     const entry = this.#entryOrUndefined(threadId);
-    return entry !== undefined && !this.#awaitingHello.has(entry);
+    return (
+      entry !== undefined &&
+      !this.#awaitingHello.has(entry) &&
+      !this.#context.processRegistry.isStopping(entry.bootstrap.threadId)
+    );
   }
 
   /**
