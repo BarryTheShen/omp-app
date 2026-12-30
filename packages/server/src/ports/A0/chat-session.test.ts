@@ -4157,8 +4157,11 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
       created,
       runtime,
       open: () => getHandler(handlers, "open")({ threadId: authorityThread }, call("one")),
-      send: (text: string) =>
-        getHandler(handlers, "request")(request(authorityThread, "prompt", { text }), call("one")),
+      send: (text: string, sendId?: string) =>
+        getHandler(handlers, "request")(
+          { ...request(authorityThread, "prompt", { text }), sendId },
+          call("one"),
+        ),
       stop: () => runtimeContext.processRegistry.stop(authorityThread, 1),
       abort: () =>
         getHandler(handlers, "request")(request(authorityThread, "abort", {}), call("one")),
@@ -4172,6 +4175,23 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
       if (right(await fileIn(dir))) return;
     throw new Error(`still kept: ${JSON.stringify(await fileIn(dir))}`);
   }
+
+  test("a message sent again once the server and its omp were started again is not said again", async () => {
+    const dir = join(scratch, crypto.randomUUID());
+    const takenSendsFile = join(scratch, `${crypto.randomUUID()}.json`);
+    const before = server(dir, { takenSendsFile });
+    await before.open();
+    const first = await before.send("hello", "send-aaaaaaaa");
+    await before.runtime.dispose();
+    const after = server(dir, { takenSendsFile });
+    // The page asks beside its open, before this server has read what the one before took.
+    const [repeat] = await Promise.all([after.send("hello", "send-aaaaaaaa"), after.open()]);
+    expect(repeat).toEqual(first);
+    await after.send("and more", "send-bbbbbbbb");
+    const said = (after.created[0]?.requests ?? []).filter(({ method }) => method === "prompt");
+    expect(said.map(({ params }) => (params as { text: string }).text)).toEqual(["and more"]);
+    await after.runtime.dispose();
+  });
 
   /** A server that ended, and its omp with it, while `queued` waited behind a reply or, `paused`, in a paused chat. */
   async function ended(paused: boolean, queued: Record<string, unknown>): Promise<string> {

@@ -111,6 +111,7 @@ import type { A0PortContext, OwnToolAnswers, ThreadBootstrap } from "./context";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
 import { SignInResume, signInResumeFile } from "./sign-in-resume";
 import { startupReason } from "./startup-reason";
+import { TakenSends } from "./taken-sends";
 import type { TaskDelivery } from "./tasks";
 import { UpdateHold, updateHoldFile } from "./update-hold";
 import {
@@ -304,8 +305,6 @@ const USAGE_HOLD_MS = 60_000;
 const HOST_ANSWER_MS = 5_000;
 /** How long a stopped chat's omp may take to start before the next stopped chat's is started. */
 const OPEN_TO_CONTINUE_MS = 60_000;
-/** How many sends (`sendId`) are remembered, across chats, for their repeats: a client repeats within minutes. */
-export const REMEMBERED_SENDS = 512;
 
 /** What `promise` gives within `ms` on `timer`; undefined when it takes longer (it goes on, unheard). */
 function within<T>(promise: Promise<T>, ms: number, timer: ProcessTimer): Promise<T | undefined> {
@@ -749,8 +748,8 @@ function lightResultForm(payload: ChatSessionEvent): ChatSessionEvent | undefine
 export class ChatSessionPortRuntime {
   readonly #context: A0PortContext;
   readonly #entries = new Map<ThreadId, ChatEntry>();
-  /** Each send with a `sendId` and its answer, for its repeats (`request`); the oldest go first. */
-  readonly #sends = new Map<string, Promise<unknown>>();
+  /** Each send with a `sendId` and its answer, for its repeats (`request`). */
+  readonly #sends: TakenSends;
   /**
    * The opens of chats by their id still under way: a page sends its chat's requests (the subscription's setup, omp's
    * state) beside the open, one round trip instead of two (`host.open-early`), and each waits here until the chat is
@@ -833,6 +832,14 @@ export class ChatSessionPortRuntime {
               error: error instanceof Error ? error.message : String(error),
             }),
           );
+    this.#sends = new TakenSends(
+      context.takenSendsFile,
+      async () => this.#waiting?.written(),
+      (error) =>
+        context.logger?.warn("chat_session.taken_sends_failed", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+    );
     this.#usagePause =
       context.usagePauseFile === undefined
         ? undefined
@@ -1675,28 +1682,18 @@ export class ChatSessionPortRuntime {
     if (sendId === undefined) return this.#requestNow(args, call);
     // By its id alone: a new chat's own id changes as its first reply starts, and a page loaded again sends the message
     // on under the new one.
-    const known = this.#sends.get(sendId);
-    if (known !== undefined) {
-      this.#context.logger?.info("chat_session.send_repeated", {
-        threadId: args.threadId,
-        method: args.method,
-        connection: call.connectionId,
-      });
-      return known;
-    }
-    // It does not end with its link: a repeat waits for the same answer, and got "cancelled" when the link dropped while
-    // the chat's omp was starting.
-    const answer = this.#requestNow(args, { ...call, signal: new AbortController().signal });
-    this.#sends.set(sendId, answer);
-    while (this.#sends.size > REMEMBERED_SENDS) {
-      const oldest = this.#sends.keys().next();
-      if (oldest.done) break;
-      this.#sends.delete(oldest.value);
-    }
-    answer.catch(() => {
-      if (this.#sends.get(sendId) === answer) this.#sends.delete(sendId);
-    });
-    return answer;
+    return this.#sends.once(
+      sendId,
+      // It does not end with its link: a repeat waits for the same answer, and got "cancelled" when the link dropped
+      // while the chat's omp was starting.
+      () => this.#requestNow(args, { ...call, signal: new AbortController().signal }),
+      () =>
+        this.#context.logger?.info("chat_session.send_repeated", {
+          threadId: args.threadId,
+          method: args.method,
+          connection: call.connectionId,
+        }),
+    );
   }
 
   async #requestNow(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
@@ -2381,6 +2378,7 @@ export class ChatSessionPortRuntime {
     this.#entries.clear();
     this.#aliases.clear();
     await this.#waiting?.written();
+    await this.#sends.written();
     await this.#context.processRegistry.closeAll();
   }
 

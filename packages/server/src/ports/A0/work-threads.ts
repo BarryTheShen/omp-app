@@ -42,7 +42,7 @@ import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set
 import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 import { goingOn, titled, unvouched } from "../../threads/words";
-import { REMEMBERED_SENDS } from "./chat-session";
+import { REMEMBERED_SENDS } from "./taken-sends";
 import type { NoticeExtras } from "./tasks";
 
 /** Where a thread's notices come from in a chat. */
