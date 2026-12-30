@@ -696,6 +696,10 @@ export class ChatStore {
   #pending: { readonly entry: SessionEntry; readonly sent: SentMessage } | null = null;
   /** Whether the server has `#pending` (`sentTaken`): until then the chat says it is sending, not working. */
   #pendingTaken = true;
+  /** A turn began since it is shown: the end of one that began before is not its own turn's. */
+  #pendingBegan = false;
+  /** A turn's end was the last that was heard: its result comes next. */
+  #justEnded = false;
   #pendingAt = 0;
   /** The newest entry of the file shown when it was sent: a copy of it in the file comes after this one. */
   #pendingAfter: string | null = null;
@@ -1360,6 +1364,7 @@ export class ChatStore {
     this.#pendingAfter = when.after;
     this.#pendingBeside = new Set(this.#keys);
     this.#pendingAt = when.at;
+    this.#pendingBegan = false;
     this.#entries = [...this.#entries, entry];
   }
 
@@ -1470,6 +1475,11 @@ export class ChatStore {
       this.onNoBox?.(pending.sent);
     if (status === "error" && error !== undefined)
       this.#notify(`Not sent: ${error.message}`, "error");
+  }
+
+  /** A result was told before the server's answer to the message shown since Send: it may be that one's. */
+  get mayBeOver(): boolean {
+    return this.#pending !== null && this.#toldAgain !== null;
   }
 
   /** The chat rests, and a message the server has stands there without a copy: the file says whether it has one. (Of one
@@ -1619,7 +1629,11 @@ export class ChatStore {
   /** A chat found at work says since when it is, once what its file has is among its rows. */
   #dateTurn(): void {
     if (!this.#working || this.#sawTurnBegin || this.#landed === null) return;
-    const began = turnBegan(this.#entries);
+    // One that waits for its own turn is no part of the one that runs.
+    const waits = this.#turnRuns ? this.#pending?.entry : undefined;
+    const began = turnBegan(
+      waits === undefined ? this.#entries : this.#entries.filter((entry) => entry !== waits),
+    );
     if (began !== undefined) this.#workingSince = Math.min(began, Date.now());
   }
 
@@ -1958,6 +1972,8 @@ export class ChatStore {
 
   /** Applies one chat-host event; true when it may wait for the next frame to be shown. */
   #applyEvent(event: ChatEvent, seq?: number, replayed = false): boolean {
+    const justEnded = this.#justEnded;
+    this.#justEnded = false;
     switch (event.type) {
       case "message_start":
         if (event.message.role === "assistant") {
@@ -1989,8 +2005,15 @@ export class ChatStore {
           const said = [{ type: "message", id: "", message } as unknown as SessionEntry];
           const isCopy = this.#pendingCopy(said) !== null;
           if (isCopy) message = withPictures(message, this.#pending?.sent.images ?? []);
-          // Replayed history is also of messages from before it, which leave it where it is.
-          if (!replayed || isCopy) this.#dropPending();
+          // Replayed history is also of messages from before it, which leave it where it is, and so does one sent on
+          // another device that came before the server had this one.
+          if (isCopy) this.#dropPending();
+          else if (!replayed && this.#pendingTaken) {
+            // The next message's turn, while a result came that says that this one had none.
+            const told = this.#toldAgain;
+            if (told === null || told.status === "completed") this.#dropPending();
+            else this.#sentOver(told);
+          }
         }
         if (message.role === "user") {
           this.#comesIn(messageText(message));
@@ -2068,7 +2091,8 @@ export class ChatStore {
         return false;
       }
       case "agent_start":
-        if (!replayed) this.#pendingTaken = true;
+        // The server answers a message before its turn begins: until then this is another's, sent on another device.
+        if (!replayed && this.#pendingTaken) this.#pendingBegan = true;
         this.#streamCut = this.#stream !== null;
         this.#failing = false;
         this.#moved("turn");
@@ -2093,22 +2117,35 @@ export class ChatStore {
         this.#moved("turn");
         this.#comesIn();
         const worked = this.#working;
-        // Told again, it is the end of a turn from before a message that still waits for its copy.
-        if (!replayed || this.#pending === null) this.#stopWorking();
+        // It may be the end of the turn before a message that still waits for its copy: told again, or told as the message
+        // was on its way from a page that did not know yet that the chat worked.
+        const isEarlier = this.#pending !== null && (replayed || !this.#pendingBegan);
+        if (isEarlier) this.#turnRuns = false;
+        else this.#stopWorking();
         this.#continuing = event.isTerminal === false && event.awaitingAsyncWork !== true;
         // The next turn begins in a moment: at rest until then, the chat's last line and the Stop button went and came back.
         if (this.#continuing && worked) this.#working = true;
         else if (this.#continuing) this.#startWorking(true);
-        if (!replayed) this.#dropPending();
+        this.#justEnded = true;
+        if (!isEarlier) this.#dropPending();
         return false;
       }
       case "prompt_result": {
         if (this.#pending === null) return false;
         // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
-        if (replayed) {
+        // So it does of one that came before the server's answer to this message: another device's, unless the line dropped
+        // between the two.
+        if (replayed || !this.#pendingTaken) {
           this.#toldAgain = event;
           return false;
         }
+        // The result that follows a turn's end is that turn's, and so is one of a reply over before the turn of this
+        // message began.
+        if (
+          justEnded ||
+          (event.agentInvoked && event.status === "completed" && !this.#pendingBegan)
+        )
+          return false;
         this.#sentOver(event);
         this.onSentOver?.();
         return false;
@@ -2290,7 +2327,12 @@ export class ChatStore {
         return;
       this.#keys.add(key);
     }
-    this.#entries = [...this.#entries, entry];
+    // Above a message that still waits for its turn: this one was said before it.
+    const pending = this.#pending?.entry;
+    this.#entries =
+      pending !== undefined && this.#entries.at(-1) === pending
+        ? [...this.#entries.slice(0, -1), entry, pending]
+        : [...this.#entries, entry];
     this.#beyondWindow = true;
   }
 

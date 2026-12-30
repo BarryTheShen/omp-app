@@ -263,7 +263,7 @@ describe("ChatController", () => {
 
   test("a message whose reply never began is in the chat's box again, also when the chat was left meanwhile", async () => {
     const { controller: chat } = setUp();
-    chat.store.sendStarted("look at the logs", []);
+    chat.store.sendStarted("look at the logs", [], { taken: true });
     chat.store.apply({
       kind: "event",
       event: { type: "prompt_result", status: "error", error: { message: "No model" } },
