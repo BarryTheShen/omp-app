@@ -385,7 +385,7 @@ otherTest(
     await expect(found).toHaveCount(1, { timeout: MINUTE });
     await said(page, /SlowTool9And[^[]*pong\s*$/);
     expect((await openCards(page)).at(-1)).toMatch(
-      /^task looker .*SlowTool9And ↗ started slow_tool 9/,
+      /^task looker.* looker slow_tool 9 and look SlowTool9And ↗ started slow_tool 9/,
     );
     // It is done, and goes on with a message.
     await helpers.getByRole("button", { name: /^slow_tool 9/ }).click({ timeout: MINUTE });
@@ -398,7 +398,11 @@ otherTest(
     await expect(beside(page)).toContainText(/slow_tool 9 and look\s*looker\s*·\s*Finished/);
 
     await send(page, helper("slow_tool 40 and look"));
-    await helpers.getByRole("button", { name: /^slow_tool 40/ }).click({ timeout: MINUTE });
+    // As a job of the chat's it opens too.
+    await panel(page, "Jobs").click();
+    await beside(page)
+      .getByRole("button", { name: /^SlowTool40And: task, running/ })
+      .click({ timeout: MINUTE });
     await expect(log).toContainText("sleep 40", { timeout: MINUTE });
     await button(page, "Stop").click();
     await expect(log).toContainText("Stopped", { timeout: MINUTE });
