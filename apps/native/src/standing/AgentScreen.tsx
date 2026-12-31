@@ -127,7 +127,7 @@ export function AgentScreen({
             />
           </Part>
           <Part title="What it does" hint="Every job starts with this.">
-            <Brief text={agent.brief} onChange={change} />
+            <Brief id={id} text={agent.brief} onChange={change} />
           </Part>
           <Part
             title="Notes"

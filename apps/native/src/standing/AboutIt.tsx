@@ -4,6 +4,7 @@ import { useNavigation } from "@react-navigation/native";
 import { memo, useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { deleteWords } from "../../../ui/src/standing/forms";
+import { useTyped } from "../../../ui/src/standing/typed";
 import { showSheet } from "../actionSheet";
 import { Icon } from "../chrome";
 import { Button, kit } from "../dashboard/kit";
@@ -95,9 +96,16 @@ export function TitleMenu({
 }
 
 /** What it does, as every job of it reads it. */
-export const Brief = memo(function Brief({ text, onChange }: { text: string; onChange: Change }) {
-  /** What is typed, kept when the sheet is pulled down: a slip of the finger is not a Cancel. */
-  const [typed, setTyped] = useState<string | null>(null);
+export const Brief = memo(function Brief({
+  id,
+  text,
+  onChange,
+}: Pick<Agent, "id"> & { text: string; onChange: Change }) {
+  /**
+   * What is typed, kept until it is saved or cancelled, as on the web: neither a sheet pulled down by a slip of the
+   * finger nor the way back from the agent's page is a Cancel.
+   */
+  const [typed, setTyped] = useTyped<string>(`brief:${id}`);
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -112,10 +120,7 @@ export const Brief = memo(function Brief({ text, onChange }: { text: string; onC
         <Button
           label="Change"
           accessibilityLabel="Change what it does"
-          onPress={() => {
-            setTyped((was) => was ?? text);
-            setOpen(true);
-          }}
+          onPress={() => setOpen(true)}
         />
       </View>
       {open ? (
