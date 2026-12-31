@@ -2289,6 +2289,8 @@ export class ChatSessionPortRuntime {
     const still = messagesOf(entry.queue).filter(({ text }) => !back.includes(text));
     entry.queue = undefined;
     entry.left = [...still, ...entry.left];
+    // Should this server end before that omp has, the next one would say what is in the box again.
+    this.#keepWaiting(entry);
   }
 
   /**

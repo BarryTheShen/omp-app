@@ -5050,6 +5050,36 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     }
   });
 
+  test("what an omp that is being stopped hands back is not kept for the next one: it is in the box", async () => {
+    const dir = join(scratch, crypto.randomUUID());
+    const { created, runtime, open, stop } = server(dir);
+    await open();
+    const [host] = created;
+    if (host === undefined) throw new Error("missing fake host");
+    host.emitEvent({ type: "agent_start" });
+    host.emitEvent(queue(["hello", "and more"]));
+    await untilKept(dir, (kept) => JSON.stringify(kept).includes("and more"));
+    const gone = Promise.withResolvers<void>();
+    host.stopGate = gone.promise;
+    let stopped: Promise<unknown> = Promise.resolve();
+    const answers = host.resultOf.bind(host);
+    host.resultOf = (asked) => {
+      if (asked.method !== "remove_queued_message") return answers(asked);
+      // The chat is let go just before omp answers: nothing omp tells is heard from then on.
+      stopped = stop();
+      return { removed: true, text: "hello" };
+    };
+    const ask = getHandler(runtime.registrations[0]?.handlers as HandlerSet, "request");
+    const taken = { message: "hello", queue: "steering" };
+    await ask(request(authorityThread, "remove_queued_message", taken), call("one"));
+    // That omp still ends: a server that is gone by then has left this file.
+    await untilKept(dir, (kept) => !JSON.stringify(kept).includes("hello"));
+    expect(await fileIn(dir)).toMatchObject({ steering: ["and more"] });
+    gone.resolve();
+    await stopped;
+    await runtime.dispose();
+  });
+
   test("a Stop and a message taken out of the queue go to omp under their page's id: it knows a repeat from the next server", async () => {
     const { created, runtime, open } = server(join(scratch, crypto.randomUUID()));
     await open();
