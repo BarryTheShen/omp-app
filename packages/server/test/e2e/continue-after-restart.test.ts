@@ -4,7 +4,7 @@
  * `usage_limit_after_job` refuses the turn a job's result starts once.
  */
 import { afterEach, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { ChatSessionPort, FolderPath, SessionFileStore, type ThreadId } from "@omp-app/contracts";
 import { chatFiles } from "./tui-terminal";
@@ -236,6 +236,49 @@ realTest(
     await until(async () => (await modes()).at(-1) === "goal", 30_000);
     expect((await goal()).goal?.status).toBe("active");
     await until(async () => (await rig.requests()).includes("Continue active goal."), 30_000);
+  },
+  240_000,
+);
+
+realTest(
+  "a page that comes back sends again what it heard no answer to, and what was written meanwhile: each stands in the chat once",
+  async () => {
+    const rig = await setup("60000");
+    const folder = FolderPath.parse(rig.folder);
+    const before = await rig.start();
+    const { threadId } = await before.client
+      .port(ChatSessionPort)
+      .open({ folderPath: folder, start: "new" });
+    const send = ({ client }: typeof before, text: string, sentAt: number) =>
+      client.port(ChatSessionPort).request({
+        threadId,
+        method: "prompt",
+        params: { text, streamingBehavior: "followUp" },
+        sendId: `send-${sentAt.toString(36)}-abcdefghij`,
+      });
+    const chat = async (): Promise<string> => {
+      const file = (await chatFiles(rig)).get(threadId);
+      return file === undefined ? "" : Bun.file(file).text();
+    };
+    const sentAt = Date.now();
+    await send(before, "take an apple", sentAt);
+    await until(async () => (await chat()).includes('"role":"assistant"'), 60_000);
+    await rig.stop(before);
+    await crash(rig.folder);
+    // A server from before these notes kept none.
+    await rm(join(rig.appDataDir, "taken-sends.json"), { force: true });
+
+    const after = await rig.start();
+    const [again] = await Promise.all([
+      send(after, "take an apple", sentAt),
+      send(after, "take a quince", sentAt + 1),
+      after.client.port(ChatSessionPort).open({ threadId }),
+    ]);
+    expect(again).toEqual({ resultFollows: false });
+    await until(async () => (await chat()).includes("take a quince"), 60_000);
+    const said = (await chat()).split("\n").filter((line) => line.includes('"role":"user"'));
+    expect(said.filter((line) => line.includes("take an apple"))).toHaveLength(1);
+    expect(said.filter((line) => line.includes("take a quince"))).toHaveLength(1);
   },
   240_000,
 );
