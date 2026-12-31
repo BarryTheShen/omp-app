@@ -238,8 +238,11 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     pins: pinsRef.current.ids,
   }));
 
+  const [beginsPins] = useState(inOrder);
   const readPins = useCallback(async (): Promise<void> => {
+    const isNewest = beginsPins();
     const listed = await client.port(SessionPinStore).list({});
+    if (!isNewest()) return;
     const next = {
       ids: new Set(listed.pins.map((pin) => pin.sessionId)),
       revision: listed.revision,
@@ -252,7 +255,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
         ? current
         : next,
     );
-  }, [client]);
+  }, [client, beginsPins]);
 
   useEffect(() => {
     void readPins().catch(() => undefined);
@@ -285,6 +288,8 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           await readPins();
           result = await set();
         }
+        // The answer of a read asked for before this one is from before it.
+        beginsPins()();
         const ids = new Set(pinsRef.current.ids);
         if (result.pinned) ids.add(id);
         else ids.delete(id);
@@ -292,7 +297,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
         pinsRef.current = { ids, revision: result.revision };
         setPins(pinsRef.current);
       }),
-    [client, readPins, presses],
+    [client, readPins, presses, beginsPins],
   );
 
   // A chat deleted is out of the list from the press on.

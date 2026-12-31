@@ -229,8 +229,11 @@ export function useChatList(client: AppClient): ChatList {
     };
   }, [client, chosen]);
 
+  const [beginsPins] = useState(inOrder);
   const readPins = useCallback(async (): Promise<void> => {
+    const isNewest = beginsPins();
     const listed = await client.port(SessionPinStore).list({});
+    if (!isNewest()) return;
     const next = {
       ids: new Set(listed.pins.map((pin) => pin.sessionId)),
       revision: listed.revision,
@@ -240,7 +243,7 @@ export function useChatList(client: AppClient): ChatList {
     setPins((was) =>
       was.revision === next.revision && keepSameSet(was.ids, next.ids) === was.ids ? was : next,
     );
-  }, [client]);
+  }, [client, beginsPins]);
 
   // The folder shown keeps a new chat ready on the server, so New chat's first message does not wait for its omp, as
   // the web's page asks; an older server refuses, and the list goes on.
@@ -443,6 +446,8 @@ export function useChatList(client: AppClient): ChatList {
           await readPins();
           result = await set();
         }
+        // The answer of a read asked for before this one is from before it.
+        beginsPins()();
         const ids = new Set(pinsNow.current.ids);
         if (result.pinned) ids.add(id);
         else ids.delete(id);
@@ -450,7 +455,7 @@ export function useChatList(client: AppClient): ChatList {
         pinsNow.current = { ids, revision: result.revision };
         setPins(pinsNow.current);
       }),
-    [client, readPins, presses],
+    [client, readPins, presses, beginsPins],
   );
 
   const move = useCallback(
