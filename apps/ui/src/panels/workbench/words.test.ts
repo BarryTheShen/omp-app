@@ -72,17 +72,21 @@ describe("a thread's entries as they are read", () => {
 
 test("what a thread still asks: the questions without an answer, and the asks that hold them", () => {
   const entries = thread(ask("one", "two", "three"), ask("four"), sent("e1", "two"), ask("five"));
-  const waits = (list: WorkThreadEntry[]) => waitingIn(readingOrder(list), asksIn(list));
+  const waits = (list: WorkThreadEntry[]) => waitingIn(readingOrder(list), asksIn(list), "open");
   expect(waits([...entries, ...thread(sent("e2", "four"))])).toEqual({
     asks: ["e1", "e4"],
     questions: 3,
   });
   expect(waits(thread(update, message))).toEqual({ asks: [], questions: 0 });
+  expect(waitingIn(readingOrder(entries), asksIn(entries), "closed").questions).toBe(0);
 });
 
 describe("where a thread opens", () => {
-  const opens = (entries: WorkThreadEntry[], seenMinute: number) =>
-    opensAt(readingOrder(entries), asksIn(entries), seenMinute * 60_000)?.id ?? "its end";
+  const opens = (
+    entries: WorkThreadEntry[],
+    seenMinute: number,
+    state: "open" | "closed" = "open",
+  ) => opensAt(readingOrder(entries), asksIn(entries), seenMinute * 60_000, state)?.id ?? "its end";
 
   test("one that waits on you: at the first words you have not read, else at the question", () => {
     const entries = thread(update, message, ask("one"), { type: "tags", tags: ["ios"] }, update);
@@ -90,6 +94,10 @@ describe("where a thread opens", () => {
     expect(opens(entries, 3)).toBe("e5");
     expect(opens(entries, 0)).toBe("e1");
     expect(opens(entries, 5)).toBe("e3");
+  });
+
+  test("a closed one waits for nothing: at its end, its question answered or not", () => {
+    expect(opens(thread(update, ask("one"), { type: "closed" }), 5, "closed")).toBe("its end");
   });
 
   test("one you wrote in after its question: at its end, once nothing in it is new", () => {

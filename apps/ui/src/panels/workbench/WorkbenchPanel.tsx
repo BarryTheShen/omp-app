@@ -1159,11 +1159,12 @@ export function ThreadView({
   const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
   const thread = read ?? (listed === undefined ? null : { summary: listed });
   const entries = read?.entries ?? NO_ENTRIES;
+  const state = thread?.summary.state;
   const { asks, timed, waiting } = useMemo(() => {
     const asks = asksIn(entries);
     const timed = readingOrder(entries);
-    return { asks, timed, waiting: waitingIn(timed, asks) };
-  }, [entries]);
+    return { asks, timed, waiting: waitingIn(timed, asks, state) };
+  }, [entries, state]);
   const replyBox = `reply:${id}` as const;
   const [working, setBusy] = useState(false);
   const busy = working || arriving;
@@ -1200,7 +1201,7 @@ export function ThreadView({
   const opening = () => {
     if (opens.current === undefined) {
       const left = PLACES.get(id);
-      const at = opensAt(timed, asks, seenAt);
+      const at = opensAt(timed, asks, seenAt, state);
       const wanted = asked === undefined ? undefined : standsAt(entries, asked);
       if (wanted !== undefined && timed.some((entry) => entry.id === wanted))
         opens.current = { entry: wanted };
@@ -1631,6 +1632,7 @@ export function ThreadView({
                 thread={id}
                 entry={entry}
                 ask={entry.type === "question" ? asks.get(entry.id) : undefined}
+                closed={state === "closed"}
                 quotes={read?.quotes?.[entry.id]}
                 openThread={onOpenThread === undefined ? undefined : openThreadNow}
                 openChat={openChat === undefined ? undefined : openChatNow}
@@ -1749,6 +1751,7 @@ const TimelineEntry = memo(function TimelineEntry({
   thread,
   entry,
   ask,
+  closed,
   quotes,
   openThread,
   openChat,
@@ -1760,6 +1763,7 @@ const TimelineEntry = memo(function TimelineEntry({
   readonly thread: WorkThreadId;
   readonly entry: WorkThreadEntry;
   readonly ask: AskState | undefined;
+  readonly closed: boolean;
   /** Your own words that a chat put under it. */
   readonly quotes: readonly WorkThreadQuote[] | undefined;
   readonly openThread: ((id: WorkThreadId, entry?: string) => void) | undefined;
@@ -1797,7 +1801,14 @@ const TimelineEntry = memo(function TimelineEntry({
         </time>
       </span>
       <div className={mine ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}>
-        <EntryBody client={client} thread={thread} entry={entry} ask={ask} filesIn={filesIn} />
+        <EntryBody
+          client={client}
+          thread={thread}
+          entry={entry}
+          ask={ask}
+          closed={closed}
+          filesIn={filesIn}
+        />
       </div>
       {quotes !== undefined && (
         <EntryQuotes quotes={quotes} openThread={openThread} openChat={openChat} />
@@ -1811,12 +1822,14 @@ function EntryBody({
   thread,
   entry,
   ask,
+  closed,
   filesIn,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
   readonly entry: WorkThreadEntry;
   readonly ask: AskState | undefined;
+  readonly closed: boolean;
   readonly filesIn: ThreadId | null;
 }): ReactNode {
   switch (entry.type) {
@@ -1846,7 +1859,7 @@ function EntryBody({
         </div>
       );
     case "question":
-      return <AskCard client={client} thread={thread} entry={entry} ask={ask} />;
+      return <AskCard client={client} thread={thread} entry={entry} ask={ask} closed={closed} />;
     default:
       return null;
   }
@@ -2002,11 +2015,14 @@ export function AskCard({
   thread,
   entry,
   ask,
+  closed = false,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
   readonly entry: WorkThreadEntry & { type: "question" };
   readonly ask: { answers: Map<string, WorkThreadAnswer>; sent: Set<string> } | undefined;
+  /** In a closed thread, which waits for nothing: the questions can still be answered. */
+  readonly closed?: boolean;
 }): ReactNode {
   const records = entry.questions.map((question) => recordOf(entry.id, question, entry.at));
   const sent = ask?.sent ?? new Set<string>();
@@ -2148,7 +2164,8 @@ export function AskCard({
         {/* What waits on you, said where you answer it, as the list row and the chat's own stops say it. */}
         <span className="flex items-center gap-1.5 text-xs font-medium text-warn-ink">
           <MessageCircleQuestionMark aria-hidden className="size-3.5" />
-          Waiting on you · {open.length} question{open.length === 1 ? "" : "s"}
+          {closed ? "Not answered" : "Waiting on you"} · {open.length} question
+          {open.length === 1 ? "" : "s"}
         </span>
         {open.map((record) => (
           <QuestionFields

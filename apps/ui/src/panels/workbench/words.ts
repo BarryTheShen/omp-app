@@ -131,14 +131,18 @@ const WORDS = new Set<WorkThreadEntry["type"]>(["created", "update", "message", 
 
 type Sent = ReadonlyMap<string, { readonly sent: ReadonlySet<string> }>;
 
-/** What a thread still asks the person: the asks with a question not answered yet, in reading order, and how many. */
+/**
+ * What a thread still asks the person: the asks with a question not answered yet, in reading order, and how many. A
+ * closed one asks nothing more, though a question in it has no answer.
+ */
 export function waitingIn(
   shown: readonly WorkThreadEntry[],
   asks: Sent,
+  state: WorkThreadSummary["state"] | undefined,
 ): { readonly asks: readonly WorkThreadEntry["id"][]; readonly questions: number } {
   const waiting: WorkThreadEntry["id"][] = [];
   let questions = 0;
-  for (const entry of shown) {
+  for (const entry of state === "closed" ? [] : shown) {
     if (entry.type !== "question") continue;
     const open = entry.questions.filter(({ id }) => asks.get(entry.id)?.sent.has(id) !== true);
     questions += open.length;
@@ -159,8 +163,9 @@ export function opensAt(
   shown: readonly WorkThreadEntry[],
   asks: Sent,
   seenAt: number,
+  state: WorkThreadSummary["state"] | undefined,
 ): WorkThreadEntry | null {
-  const [waits] = waitingIn(shown, asks).asks;
+  const [waits] = waitingIn(shown, asks, state).asks;
   if (waits === undefined) return null;
   const at = shown.findIndex((entry) => entry.id === waits);
   const wrote = shown.findLastIndex((entry) => entry.type === "message");

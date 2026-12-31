@@ -232,7 +232,7 @@ export function ThreadScreen({
     const named = at === undefined ? undefined : standsAt(entries, at);
     standsOn.current =
       shown.find((entry) => entry.id === named)?.id ??
-      opensAt(shown, asks, readSummary.seenAt ?? 0)?.id ??
+      opensAt(shown, asks, readSummary.seenAt ?? 0, readSummary.state)?.id ??
       "end";
     chosen.current = current;
   }
@@ -332,7 +332,7 @@ export function ThreadScreen({
       });
   };
   // While none of the questions that wait is in view, a line over the box says so and leads to the nearest.
-  const waiting = waitingIn(shown, asks);
+  const waiting = waitingIn(shown, asks, summary?.state);
   const [away, setAway] = useState<{ entry: WorkThreadEntry["id"]; above: boolean } | null>(null);
   const awayShown = away !== null && waiting.asks.includes(away.entry);
   const lookForWaiting = () => {
