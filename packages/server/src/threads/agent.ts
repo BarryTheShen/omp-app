@@ -1150,6 +1150,12 @@ export async function answerThreadCall(
             `Thread ${summary.id} is ${ownerIn(summary, chat.threadId)}'s: only the chat that owns a thread, or shares it, asks in it, so the answers come back to it.`,
           );
         }
+        // A closed thread waits on nobody: the question stood there unseen, and its chat believed it asked.
+        const before = part("question");
+        if (summary.state === "closed" && (before === undefined || store.taken(before) === null))
+          return refused(
+            `Thread ${summary.id} is closed, and the user is not asked what stands in a closed thread. If there is work on it again, reopen it first (thread_state open); else ask in the thread of the work the question is about.`,
+          );
         const { questions, asked, ahead, plan } = askedIn(params);
         if (ahead.size > 0 && clocks === undefined)
           throw new WorkThreadRefused("after: this server keeps no times for questions");

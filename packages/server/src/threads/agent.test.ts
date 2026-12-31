@@ -47,6 +47,33 @@ const words = (answer: ToolCallAnswer): string =>
   answer.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 
 describe("Workbench's tools, as the server answers them", () => {
+  test("a question in a closed thread is refused, as nobody would be asked, and goes in once it is open again", async () => {
+    const { store, call } = await setup();
+    const { id } = await store.open(
+      { title: "Port", kind: "question", text: "Which port?", owner: OWNER.threadId },
+      { kind: "person" },
+    );
+    await call(OWNER, "thread_state", { id, state: "closed" });
+    const asked = { id, questions: [{ id: "q", type: "tell", question: "Which host?" }] };
+    const refusal = await call(OWNER, "thread_ask", asked);
+    expect(refusal.isError).toBe(true);
+    expect(words(refusal)).toContain("thread_state open");
+    expect(store.read(id)?.summary.unanswered).toBe(0);
+    await call(OWNER, "thread_state", { id, state: "open" });
+    // The same call asked again by the next server: it stands there, also when the thread was closed since.
+    const again = () =>
+      answerThreadCall(
+        store,
+        OWNER,
+        { tool: "thread_ask", agent: "main", params: asked },
+        { call: "call-1" },
+      );
+    expect((await again()).isError).not.toBe(true);
+    await call(OWNER, "thread_state", { id, state: "closed" });
+    expect((await again()).isError).not.toBe(true);
+    expect(store.read(id)?.summary.unanswered).toBe(1);
+  });
+
   test("no entry's words pass for another entry, nor a title for a line of its own", async () => {
     const { store, call } = await setup();
     const { id } = await store.open(
