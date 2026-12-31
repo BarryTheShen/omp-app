@@ -562,12 +562,21 @@ describe("this device's copy of a draft", () => {
     expect(copy.text).toBe("typed here");
   });
 
-  test("words put back before the box has read what is kept stand with that", async () => {
-    const copy = appCopy("half a message");
-    const draft = new ChatDraft(copy.client, threadId);
-    const read = draft.load();
-    draft.put((held) => (held === "" ? "did not go" : `did not go\n\n${held}`), "did not go");
-    expect(await read).toBe("did not go\n\nhalf a message");
+  test("words put back while a box reads what this device alone has stand with that", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    copy.offline(true);
+    const typed = new ChatDraft(copy.client, threadId);
+    typed.change("half a message");
+    typed.dispose();
+    await vi.advanceTimersByTimeAsync(100);
+    copy.offline(false);
+
+    const box = new ChatDraft(copy.client, threadId);
+    const away = new ChatDraft(copy.client, threadId);
+    const read = box.load();
+    await away.rewrite((held) => `did not go\n\n${held}`);
+    await read;
     await vi.runAllTimersAsync();
     expect(copy.text).toBe("did not go\n\nhalf a message");
   });

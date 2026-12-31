@@ -51,9 +51,8 @@ export function useKeptText(
     };
   const { links } = linked.current;
   const before = useRef<WorkDraftKey | null>(null);
-  /** The box's text since words were put in, until something is typed. */
-  const put = useRef<string | null>(null);
-  const changeNow = useRef<(next: (held: string) => string) => void>(() => undefined);
+  /** `ChangeShown` of the box on screen. */
+  const changeHere = useRef<ChangeShown>(() => false);
 
   useEffect(() => {
     const renamed = goesOn(before.current, key);
@@ -64,7 +63,6 @@ export function useKeptText(
     let stopFollowing: (() => void) | null = null;
     let gone = false;
     let shown = renamed ? box.current.text : "";
-    put.current = null;
     if (shown !== "") kept.change(shown);
     SHOWN.set(key, (SHOWN.get(key) ?? 0) + 1);
     const take = (before: string, next: string): void =>
@@ -76,12 +74,20 @@ export function useKeptText(
     };
     void kept.load(show).then((text) => {
       if (gone) return;
-      // What was put in meanwhile is in that text too.
-      take(put.current ?? shown, text);
+      show(text);
+      isRead = true;
       stopFollowing = kept.follow(take);
-      boxesOf(client).set(key, changeShown);
     });
-    const changeShown = (next: (held: string) => string): void => changeNow.current(next);
+    let isRead = false;
+    changeHere.current = (next) => {
+      if (gone || !(isRead || kept.isTyped)) return false;
+      box.current = { key: homeOf(key), text: next(box.current.text) };
+      setHeld(box.current);
+      kept.put(next, box.current.text);
+      return true;
+    };
+    const { current: changeShown } = changeHere;
+    boxesOf(client).set(key, changeShown);
     return () => {
       gone = true;
       if (boxesOf(client).get(key) === changeShown) boxesOf(client).delete(key);
@@ -98,7 +104,6 @@ export function useKeptText(
     (text: string) => {
       // Two changes can come before the box is drawn again: the second is made on the first.
       box.current = { key: key === null ? null : homeOf(key), text };
-      put.current = null;
       setHeld(box.current);
       draft.current?.change(text);
     },
@@ -107,18 +112,11 @@ export function useKeptText(
   const change = useCallback(
     (next: (held: string) => string) => {
       if (key === null) return;
-      if (draft.current === null || box.current.key !== homeOf(key)) {
+      if (box.current.key !== homeOf(key) || !changeHere.current(next))
         void changeKept(client, homeOf(key), next);
-        return;
-      }
-      box.current = { key: homeOf(key), text: next(box.current.text) };
-      put.current = box.current.text;
-      setHeld(box.current);
-      draft.current.put(next, box.current.text);
     },
     [client, key],
   );
-  changeNow.current = change;
   const giveBack = useCallback<GiveBack>(
     (text, pictures = 0) => change((held) => inFront(text, pictures, held)),
     [change],
@@ -175,12 +173,14 @@ export const formBack = (
   form: NewThreadForm,
 ): Promise<void> => changeKept(client, key, (held) => withFormBack(held, form));
 
-/** How to change the boxes that are on screen, once each has read what was kept. */
-const BOXES = new WeakMap<
-  AppClient,
-  Map<WorkDraftKey, (change: (held: string) => string) => void>
->();
-function boxesOf(client: AppClient): Map<WorkDraftKey, (change: (held: string) => string) => void> {
+/**
+ * Changes a box that is on screen; false while it has read nothing yet and nothing was typed in it, as what is kept takes
+ * the place of what it shows then.
+ */
+type ChangeShown = (change: (held: string) => string) => boolean;
+/** How to change the boxes that are on screen. */
+const BOXES = new WeakMap<AppClient, Map<WorkDraftKey, ChangeShown>>();
+function boxesOf(client: AppClient): Map<WorkDraftKey, ChangeShown> {
   const boxes = BOXES.get(client) ?? new Map();
   BOXES.set(client, boxes);
   return boxes;
@@ -207,10 +207,7 @@ export async function changeKept(
 ): Promise<void> {
   const home = homeOf(key);
   const shown = here ? undefined : boxesOf(client).get(home);
-  if (shown !== undefined) {
-    shown(change);
-    return;
-  }
+  if (shown?.(change) === true) return;
   const boxes = CHANGING.get(client) ?? new Map();
   CHANGING.set(client, boxes);
   const box = boxes.get(home) ?? { kept: ChatDraft.forWork(client, home), by: 0 };

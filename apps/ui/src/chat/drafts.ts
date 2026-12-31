@@ -247,6 +247,11 @@ export class ChatDraft {
     return this.#shown(this.#text ?? "");
   }
 
+  /** Whether it was typed in here: what `load` finds then does not take that text's place. */
+  get isTyped(): boolean {
+    return this.#changes > 0;
+  }
+
   /** The page goes: its next load has the text in the box from its first picture on. */
   noteLeft(): void {
     try {
@@ -289,7 +294,9 @@ export class ChatDraft {
             .then(() => this.#port().get({ scope: loadScope }))
             .catch(() => null),
     ]);
-    const mine = decodeKept(raw);
+    // What waits here for the app's copy may have had words put in while that answered (`rewrite`).
+    const mine =
+      loadScope !== null && decodeKept(raw)?.unsent === true ? await this.#here() : decodeKept(raw);
     if (loadScope !== null)
       this.#revision = theirs === null ? undefined : (theirs.draft?.revision ?? null);
     const fromHere = mine !== undefined && (mine.unsent || theirs === null);
@@ -300,11 +307,6 @@ export class ChatDraft {
     // Loaded again as its chat is shown again, it may hold what the box had before: with the older text kept here, a text
     // finished and sent on another device stayed in this box, ready to go twice (2026-12-24).
     if (changes === this.#changes && this.#pending === null && !this.#writing) this.#text = kept;
-    // Put in before any of this was read, words stand with what is kept, not in its place.
-    else if (this.#puts !== null && kept !== "" && !this.#writing) {
-      this.#set(this.#on(kept, this.#puts), this.#puts);
-      return this.shown;
-    }
     // Typed (or sent, which empties it) here while the app's copy was out of reach: it goes there now, or once that can be
     // reached again, so another device, and this one's next open, do not find the older text, and the older text heard
     // meanwhile (`#theirs`) does not take its place. What was typed or sent since this load began goes there by itself.
