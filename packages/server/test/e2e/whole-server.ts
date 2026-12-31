@@ -26,7 +26,30 @@ export async function endServers(): Promise<void> {
     provider.kill();
     await provider.exited;
   }
+  // A chat's omp outlives its server on purpose, one with a goal for good, and so does the helper process omp starts.
+  for (const root of roots) await endThose((at) => at.startsWith(`${root}/`), "SIGKILL");
   await Promise.all(roots.splice(0).map((root) => removeTree(root)));
+}
+
+/** Ends the processes that `are` says it of, by the folder each runs in and its command line. */
+async function endThose(
+  are: (at: string, line: string) => boolean,
+  signal: "SIGKILL" | "SIGTERM",
+): Promise<void> {
+  for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
+    const [at, line] = await Promise.all([
+      readlink(`/proc/${pid}/cwd`).catch(() => ""),
+      Bun.file(`/proc/${pid}/cmdline`)
+        .text()
+        .catch(() => ""),
+    ]);
+    if (!are(at, line)) continue;
+    try {
+      process.kill(Number(pid), signal);
+    } catch {
+      // It ended by itself meanwhile.
+    }
+  }
 }
 
 async function startFakeProvider(agentDir: string, env: Record<string, string>): Promise<void> {
@@ -61,20 +84,8 @@ export async function until(check: () => boolean | Promise<boolean>, ms: number)
 }
 
 /** Ends the omp of each chat in this folder, as a crash or a restart of the computer does. */
-export async function crash(
-  folder: string,
-  signal: "SIGKILL" | "SIGTERM" = "SIGKILL",
-): Promise<void> {
-  for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
-    const [at, line] = await Promise.all([
-      readlink(`/proc/${pid}/cwd`).catch(() => ""),
-      Bun.file(`/proc/${pid}/cmdline`)
-        .text()
-        .catch(() => ""),
-    ]);
-    if (at === folder && line.includes("app-host-socket")) process.kill(Number(pid), signal);
-  }
-}
+export const crash = (folder: string, signal: "SIGKILL" | "SIGTERM" = "SIGKILL"): Promise<void> =>
+  endThose((at, line) => at === folder && line.includes("app-host-socket"), signal);
 
 export type RunningServer = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>["start"]>>;
 
