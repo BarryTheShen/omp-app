@@ -4627,6 +4627,38 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([]);
   });
 
+  test("a Stop pressed just before the chat's omp is restarted gives back no message that the new omp has begun", async () => {
+    // How far the Stop has come as the restart begins, in steps.
+    for (let step = 0; step < 10; step += 1) {
+      const { created, handlers, timer, first } = await opened((process) => {
+        const result = process.resultOf.bind(process);
+        process.resultOf = (asked) => {
+          if (asked.method !== "abort_and_restore_queue") return result(asked);
+          process.emitEvent({ type: "agent_start" });
+          return { steering: [], followUp: [] };
+        };
+        // omp says nothing of the turn it prepares.
+        const emit = process.emitEvent.bind(process);
+        process.emitEvent = (event) => {
+          if (!["prompt_result", "session_settled"].includes(String(event.type))) emit(event);
+        };
+      });
+      first.emitEvent({ type: "queue_update", steering: ["one"], followUp: [], liveSteered: 0 });
+      first.crash();
+      timer.fireAll();
+      await until(() => paramsOf(created[1], "prompt").length === 1);
+      await ticks();
+      const stopped = getHandler(handlers, "request")(
+        request(authorityThread, "abort_and_restore_queue", {}),
+        call("one"),
+      );
+      for (let left = step; left > 0; left -= 1) await Promise.resolve();
+      await getHandler(handlers, "restart")({ threadId: authorityThread }, call("one"));
+      // Begun, it stands in the chat.
+      expect({ step, back: await stopped }).toEqual({ step, back: { steering: [], followUp: [] } });
+    }
+  });
+
   test("ending or restarted before it began any of the messages it took, the next one gets them all, in their order", async () => {
     for (const byHand of [false, true]) {
       const queue = { type: "queue_update", steering: [], followUp: [], liveSteered: 0 };

@@ -2113,10 +2113,7 @@ export class ChatSessionPortRuntime {
     // (The app's own stop, of a job say, gives nothing back: what waits then waits on.)
     const givesBack = method === "abort_and_restore_queue";
     // Those the server itself gave the chat's new omp: no page hears that a Stop ended one before its turn.
-    const owed = givesBack
-      ? entry.preparing.filter(({ owed, message }) => owed && !isAppsWord(message))
-      : [];
-    for (const given of owed) given.stopped = true;
+    let owed: Given[] = [];
     // And those it still has for that omp, which would begin a turn after the Stop.
     const held = givesBack ? entry.left.filter((message) => !isAppsWord(message)) : [];
     if (stops) {
@@ -2140,6 +2137,10 @@ export class ChatSessionPortRuntime {
         await within(this.#leaveNotices(entry), HOST_ANSWER_MS, this.#timer);
       // The chat may have been started again while they were left.
       if (entry.respawning !== undefined) await this.#ensureRunning(entry);
+      // Only now: an omp that was being started has been given them anew, and may have begun one. That one is said.
+      if (givesBack)
+        owed = entry.preparing.filter(({ owed, message }) => owed && !isAppsWord(message));
+      for (const given of owed) given.stopped = true;
       // The host takes a message once by this id: it lives through the server's update, `#sends` does not.
       const asked = (
         args.sendId !== undefined && ONCE_METHODS.has(method)

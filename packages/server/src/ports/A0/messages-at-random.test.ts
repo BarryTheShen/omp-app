@@ -161,6 +161,8 @@ class Program {
   link: Link | null = null;
   stopping = false;
   livesOn = false;
+  /** It was given no message yet. */
+  isNew = true;
 
   get stays(): boolean {
     return this.livesOn || this.world.again > 0;
@@ -242,6 +244,7 @@ class Program {
       this.link?.receive({ kind: "response", id, ok: false, error: { code, message: code } });
     switch (method) {
       case "prompt":
+        this.isNew = false;
         if (this.link?.hears(id) !== true) this.world.unheard.add(params.text as string);
         return this.#prompt(id, params as unknown as Prompt, respond, refuse);
       case "get_state":
@@ -490,6 +493,10 @@ class Link implements OmpProcess {
   async stop(): Promise<void> {
     if (!this.server.alive) return new Promise(() => undefined);
     const { program } = this;
+    const { world } = this.server;
+    // Opened and left again before its program was given anything: the chat is closed as it was before.
+    if (program?.isNew === true && world.letBe === world.programs.length - 1)
+      world.letBe = world.programs.length;
     if (program?.alive === true) {
       program.stopping = true;
       if (this.server.world.slowly() < 0.5) {
