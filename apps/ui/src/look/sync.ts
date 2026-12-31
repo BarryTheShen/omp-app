@@ -156,13 +156,17 @@ export function followAppLook(next: AppClient): () => void {
       light: look.themeLight ?? "tern-light",
       dark: look.themeDark ?? "tern-dark",
     });
-  const stop = follow(next.subscribe(AppLookStore, "changed"), take);
-  void next
-    .port(AppLookStore)
-    .read({})
-    .then(take)
-    .catch(() => undefined);
-  return stop;
+  const read = (): void =>
+    void next
+      .port(AppLookStore)
+      .read({})
+      .then(take)
+      .catch(() => undefined);
+  read();
+  const stops = [follow(next.subscribe(AppLookStore, "changed"), take), afterOutage(next, read)];
+  return () => {
+    for (const stop of stops) stop();
+  };
 }
 
 /**

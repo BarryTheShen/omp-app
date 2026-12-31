@@ -92,6 +92,8 @@ const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
   );
 
 let showIgnoredNow = false;
+/** Git's marks in each chat's folder as they were read last: every folder opened in it has them at once. */
+const lastMarks = new Map<FolderPath, ReadonlyMap<string, string>>();
 /** How long after a letter in Find in Files the server is asked. */
 const TYPED_MS = 150;
 
@@ -125,7 +127,9 @@ export function FilesScreen({
   const download = useDownloadToShare(client, folder);
   const [showIgnored, setShowIgnored] = useState(showIgnoredNow);
   const [match, setMatch] = useState("");
-  const [git, setGit] = useState<ReadonlyMap<string, string>>(new Map());
+  const [git, setGit] = useState<ReadonlyMap<string, string>>(
+    () => lastMarks.get(folder) ?? new Map(),
+  );
   const [status, setStatus] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ name: string; trashId: string } | null>(null);
   const [uploads, setUploads] = useState<readonly { name: string; sent: number; size: number }[]>(
@@ -157,7 +161,14 @@ export function FilesScreen({
       if (mine !== asked.current) return;
       setProblem(`Could not list ${dir || "the folder"}: ${failureText(failure)}`);
     }
-    gitMarks(client, folder).then(setGit, () => setGit(new Map()));
+    gitMarks(client, folder).then(
+      (marks) => {
+        if (mine !== asked.current) return;
+        lastMarks.set(folder, marks);
+        setGit(marks);
+      },
+      () => undefined,
+    );
   }, [client, folder, dir, showIgnored, typed]);
 
   // While a word is typed, once: a moment after its last letter.

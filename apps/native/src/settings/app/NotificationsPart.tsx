@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { BARK_INTRO, barkSetWords, barkTestWords } from "../../../../ui/src/push/barkWords";
 import { Button, kit } from "../../dashboard/kit";
+import { isUnknownPort } from "../../panelReads";
 import { Section } from "../../UsageTab";
 import { Field, failureWords } from "./kit";
 import { useKept, useReading } from "./useKept";
@@ -34,8 +35,12 @@ export function NotificationsPart({ client }: { client: AppClient }) {
       .bark({})
       .then(
         (bark) => alive && setKept({ bark }),
-        // A server older than Bark: only the background check.
-        () => alive && setKept((now) => now ?? { older: true }),
+        (failure: unknown) => {
+          if (!alive) return;
+          // A server older than Bark: only the background check.
+          if (isUnknownPort(failure)) setKept((now) => now ?? { older: true });
+          else setProblem(`Bark could not be read: ${failureWords(failure)}`);
+        },
       );
     return () => {
       alive = false;
@@ -75,7 +80,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
         below; without it, this app checks the server now and then in the background (iOS decides
         when, often hours apart).
       </Text>
-      {kept === null ? <Text style={kit.muted}>Reading…</Text> : null}
+      {kept === null && problem === null ? <Text style={kit.muted}>Reading…</Text> : null}
       {settings === undefined ? null : (
         <View style={{ gap: 10 }}>
           <Text style={kit.text}>Bark</Text>

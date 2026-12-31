@@ -12,6 +12,7 @@ import {
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
+import { afterOutage } from "../../../../ui/src/follow";
 import { useAskedFrom } from "../../../../ui/src/pairing/askedFrom";
 import { DEVICE_KIND_WORDS } from "../../../../ui/src/pairing/deviceKinds";
 import { panelInside, panelWarning } from "../../../../ui/src/pairing/panelWords";
@@ -39,18 +40,22 @@ export function DevicesPart({ client }: { client: AppClient }) {
   useEffect(() => {
     let alive = true;
     let stop: (() => void) | undefined;
-    client
-      .port(DevicesPort)
-      .list({})
-      .then(
-        (next) => alive && setOverview(next),
-        (failure: unknown) => {
-          if (!alive) return;
-          if (failure instanceof AppFailure && failure.appError.code === "not_found")
-            setOlder(true);
-          else setProblem(`Could not read the devices: ${failureWords(failure)}`);
-        },
-      );
+    const read = (): void =>
+      void client
+        .port(DevicesPort)
+        .list({})
+        .then(
+          (next) => alive && setOverview(next),
+          (failure: unknown) => {
+            if (!alive) return;
+            if (failure instanceof AppFailure && failure.appError.code === "not_found")
+              setOlder(true);
+            else setProblem(`Could not read the devices: ${failureWords(failure)}`);
+          },
+        );
+    read();
+    // A server replaced meanwhile tells nothing of what changed before it.
+    const stopOutages = afterOutage(client, read);
     client
       .subscribe(DevicesPort, "changed", {
         onEvent: (list) => {
@@ -66,6 +71,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
       );
     return () => {
       alive = false;
+      stopOutages();
       stop?.();
     };
   }, [client, setOverview]);

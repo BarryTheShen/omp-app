@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { afterOutage } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { useAskedFrom } from "../pairing/askedFrom";
 import { DEVICE_KIND_WORDS } from "../pairing/deviceKinds";
@@ -52,15 +53,20 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
     let alive = true;
     let stop: (() => void) | undefined;
     const devices = client.port(DevicesPort);
-    devices.list({}).then(
-      (next) => alive && setOverview(next),
-      (failure: unknown) => {
-        if (!alive) return;
-        // A server before pairing has no devices port, and says so as not found.
-        if (failure instanceof AppFailure && failure.appError.code === "not_found") setOlder(true);
-        else setProblem(`Could not read the devices: ${failureText(failure)}`);
-      },
-    );
+    const read = (): void =>
+      void devices.list({}).then(
+        (next) => alive && setOverview(next),
+        (failure: unknown) => {
+          if (!alive) return;
+          // A server before pairing has no devices port, and says so as not found.
+          if (failure instanceof AppFailure && failure.appError.code === "not_found")
+            setOlder(true);
+          else setProblem(`Could not read the devices: ${failureText(failure)}`);
+        },
+      );
+    read();
+    // A server replaced meanwhile tells nothing of what changed before it.
+    const stopOutages = afterOutage(client, read);
     client
       .subscribe(DevicesPort, "changed", {
         onEvent: (list) => {
@@ -77,6 +83,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
       );
     return () => {
       alive = false;
+      stopOutages();
       stop?.();
     };
   }, [client, setOverview]);

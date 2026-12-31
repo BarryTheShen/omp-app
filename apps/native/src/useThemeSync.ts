@@ -10,7 +10,7 @@ import { AppLookStore, type AppLookValues } from "@omp-app/contracts";
 import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
 import { AppState } from "react-native";
-import { follow } from "../../ui/src/follow";
+import { afterOutage, follow } from "../../ui/src/follow";
 import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
 import { reloadApp } from "./reload";
@@ -89,17 +89,22 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       });
       check().catch(() => undefined);
     };
-    const stopLook = follow(client.subscribe(AppLookStore, "changed"), take);
-    client
-      .port(AppLookStore)
-      .read({})
-      .then(take, () => undefined);
+    const read = (): void =>
+      void client
+        .port(AppLookStore)
+        .read({})
+        .then(take, () => undefined);
+    read();
+    const stops = [
+      follow(client.subscribe(AppLookStore, "changed"), take),
+      afterOutage(client, read),
+    ];
     const front = AppState.addEventListener("change", (state) => {
       if (state === "active" && waiting && mayReload()) reloadForTheme().catch(() => undefined);
     });
     return () => {
       alive = false;
-      stopLook();
+      for (const stop of stops) stop();
       front.remove();
     };
   }, [client, origin]);
