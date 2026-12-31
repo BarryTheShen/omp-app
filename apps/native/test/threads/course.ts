@@ -590,8 +590,7 @@ export class Course {
         }
         const { run } = desk.round;
         const item = run.getSnapshot()?.left[0];
-        // One that ended meanwhile keeps what is written to it only once the person looks away.
-        if (item?.kind !== "thread" || run.getSnapshot()?.over.includes(item.key)) return;
+        if (item?.kind !== "thread") return;
         const { asked } = item;
         const box = `answers:${asked.thread}:${asked.ask}`;
         if (!this.#mayWrite(desk, box)) return;
@@ -718,7 +717,7 @@ export class Course {
         // A server that took it over in the middle of a turn may give it a message again, or start it again only once it is
         // opened, which no course judges.
         if (world.servedAt > chat.omp.born && chat.omp.phase !== "rests") return;
-        if (Date.now() - world.servedAt < 3_000) return;
+        if (world.server?.alive !== true || Date.now() - world.servedAt < 3_000) return;
         this.#tells(`the program of ${chat.threadId} ends`);
         world.server?.crashes(chat);
         return;

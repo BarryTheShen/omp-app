@@ -396,9 +396,8 @@ export class RoundRun {
       if (round === null) return;
       for (const item of round.left) {
         const draft = round.drafts[item.key];
-        if (item.kind !== "thread" || draft === undefined || round.over.includes(item.key))
-          continue;
-        this.#keep(item, draft, true);
+        // Of a question that ended meanwhile too: its own card puts it in the thread's reply box, should the app end now.
+        if (item.kind === "thread" && draft !== undefined) this.#keep(item, draft, true);
       }
       const written = round.held && writtenFor(round.held);
       if (round.held !== null && written !== null) this.#keep(round.held.item, written, true);

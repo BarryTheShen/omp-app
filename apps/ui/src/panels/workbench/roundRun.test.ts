@@ -296,6 +296,17 @@ test("a round left with words for a question nobody asks any more leaves them in
   expect([left(run), run.getSnapshot()?.told]).toEqual([["b"], IN_ITS_BOX]);
 });
 
+test("what is written to a question that ended is on this device within a second, should the app end", async () => {
+  const { client } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  run.change({ ...EMPTY_DRAFT, typed: "Half" });
+  run.heard(items("b"));
+  run.change({ ...EMPTY_DRAFT, typed: "Half an answer" });
+  await wait(1_100);
+  expect(device.get("work:answers:t-a:e2")).toContain("Half an answer");
+});
+
 test("words sent from the question's own thread while the round had it on the screen wait in no box", async () => {
   const { client, drafts, state } = server(
     new Map([
