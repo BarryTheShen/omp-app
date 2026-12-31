@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { type Draft, isOtherLabel, withChoice, withOther, withoutAnswers } from "./keptForms";
+import {
+  type Draft,
+  isOtherLabel,
+  withChoice,
+  withOther,
+  withoutAnswers,
+  withoutSent,
+} from "./keptForms";
 
 const draft = (typed: string): Draft => ({ picked: [], typed, note: undefined, skipped: false });
 
@@ -7,6 +14,14 @@ test("answers that went leave what is written for the other questions", () => {
   const kept = { order: draft("after"), change: draft("not finis") };
   expect(withoutAnswers(kept, ["order"])).toEqual({ change: draft("not finis") });
   expect(withoutAnswers(kept, ["order", "change"])).toBeNull();
+});
+
+test("an answer written further after its Send stays", () => {
+  const sent = { order: draft("by date"), change: draft("yes") };
+  expect(withoutSent({ ...sent, change: draft("yes, but later") }, sent)).toEqual({
+    change: draft("yes, but later"),
+  });
+  expect(withoutSent({ ...sent }, sent)).toBeNull();
 });
 
 test("with one answer to give, a choice and what is written in Other… take each other's place", () => {

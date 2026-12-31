@@ -64,6 +64,17 @@ export function withoutAnswers(kept: KeptDrafts, sent: readonly string[]): KeptD
   return left.length === 0 ? null : Object.fromEntries(left);
 }
 
+/**
+ * What is kept once the answers made of `sent` are with the server: one that was written on meanwhile stays, as nobody
+ * has those words yet. Null when none is left.
+ */
+export function withoutSent(kept: KeptDrafts, sent: KeptDrafts): KeptDrafts | null {
+  const same = Object.keys(sent).filter(
+    (question) => JSON.stringify(kept[question]) === JSON.stringify(sent[question]),
+  );
+  return withoutAnswers(kept, same);
+}
+
 /** The New thread form, as it is kept until the thread opens. */
 export interface NewThreadForm {
   readonly title: string;

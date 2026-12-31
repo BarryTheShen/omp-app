@@ -102,7 +102,7 @@ import {
   keptForm,
   type NewThreadForm,
   NO_DRAFTS,
-  withoutAnswers,
+  withoutSent,
 } from "./keptForms";
 import {
   listAction,
@@ -2016,7 +2016,15 @@ export function AskCard({
     NO_DRAFTS,
     keptDrafts,
   );
-  useLeftWords(client, thread, leftWith(entry.questions, ask?.answers, kept), changeKeptDrafts);
+  /** The questions whose answer went from this card. */
+  const own = useRef(new Set<string>());
+  const left = leftWith(
+    entry.questions,
+    ask?.answers,
+    kept,
+    (question) => own.current.has(question) && sent.has(question),
+  );
+  useLeftWords(client, thread, left, changeKeptDrafts);
   const drafts = new Map(
     records.map((record) => {
       const held = ask?.answers.get(record.questionId);
@@ -2089,6 +2097,9 @@ export function AskCard({
     setProblem(null);
     void (async () => {
       const port = client.port(WorkThreadsPort);
+      const going = Object.fromEntries(
+        Object.entries(kept).filter(([id]) => ready.some(({ questionId }) => questionId === id)),
+      );
       for (const record of ready) {
         const draft = drafts.get(record.questionId) as Draft;
         await timedSend(
@@ -2115,11 +2126,13 @@ export function AskCard({
       }
       // Every question answered: the server sent them together. Some left: the ready ones go now.
       if (!all) await port.sendAnswers({ id: thread, ask: entry.id });
-      const gone = ready.map((record) => record.questionId);
-      changeKeptDrafts((now) => withoutAnswers(now, gone));
+      changeKeptDrafts((now) => withoutSent(now, going));
     })()
       .catch((failure: unknown) => setProblem(failureText(failure)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        for (const { questionId } of ready) own.current.add(questionId);
+        setBusy(false);
+      });
   };
   return (
     <div className="flex flex-col gap-2">

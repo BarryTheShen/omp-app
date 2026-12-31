@@ -33,15 +33,15 @@ import {
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
-import { changeKept, useKeptValue } from "../../ui/src/panels/workbench/kept";
+import { useKeptValue } from "../../ui/src/panels/workbench/kept";
 import {
   type Draft,
   isOtherLabel,
-  type KeptDrafts,
   keptDrafts,
   NO_DRAFTS,
   withChoice,
   withOther,
+  withoutSent,
 } from "../../ui/src/panels/workbench/keptForms";
 import { endedWithout, leftWith, withdrawnFor } from "../../ui/src/panels/workbench/leftWords";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
@@ -778,38 +778,23 @@ function AskQuestions({
   const waits = ask.questions.some(
     (question) => answered(question) === null || endedWithout(answered(question) ?? undefined),
   );
-  const key = waits ? (`answers:${threadId}:${ask.id}` as const) : null;
-  const [kept, keep, forget, change] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  /** The questions whose answer went from this card; the list gives the view to another ask when it scrolls away. */
+  const [own, setOwn] = useState<readonly string[]>([]);
+  const isOwn = (question: string) => own.includes(`${ask.id}:${question}`);
+  const key =
+    waits || ask.questions.some(({ id }) => isOwn(id))
+      ? (`answers:${threadId}:${ask.id}` as const)
+      : null;
+  const [kept, keep, , change] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
   const ends = new Map(
     ask.questions.flatMap((question) => {
       const answer = answered(question);
       return answer === null ? [] : [[question.id, answer] as const];
     }),
   );
-  useLeftWords(client, threadId, leftWith(ask.questions, ends, kept), change);
+  useLeftWords(client, threadId, leftWith(ask.questions, ends, kept, isOwn), change);
   const types = useQuestionTypes(client);
   const clockOf = useQuestionClocks(client);
-  const shown = useRef(key);
-  shown.current = key;
-  /** One question's answer is with the server: what was kept of it goes. */
-  const sent = (from: typeof key, question: string) => {
-    if (from === null) return;
-    const without = ({ [question]: _, ...rest }: KeptDrafts) => rest;
-    if (shown.current === from) {
-      const rest = without(kept);
-      if (Object.keys(rest).length === 0) forget();
-      else keep(rest);
-      return;
-    }
-    // The answer closed the card before its own call came back, or the view shows another entry by now.
-    void changeKept(client, from, (held) => {
-      if (held === "") return held;
-      const rest = without(keptDrafts(JSON.parse(held)) ?? NO_DRAFTS);
-      return Object.keys(rest).length === 0 ? "" : JSON.stringify(rest);
-    });
-  };
-  const sentNow = useRef(sent);
-  sentNow.current = sent;
   return ask.questions.map((question) => (
     <QuestionView
       key={question.id}
@@ -825,7 +810,15 @@ function AskQuestions({
         begunWith(client, place, clockOf(place));
         keep({ ...kept, [question.id]: draft });
       }}
-      onSent={() => sentNow.current(key, question.id)}
+      onSends={() => {
+        const { [question.id]: draft } = kept;
+        return (isThere) => {
+          setOwn((before) => [...before, `${ask.id}:${question.id}`]);
+          // Also when this view is gone by now, or shows another entry.
+          if (isThere && draft !== undefined)
+            change((now) => withoutSent(now, { [question.id]: draft }));
+        };
+      }}
     />
   ));
 }
@@ -840,7 +833,7 @@ function QuestionView({
   answered,
   draft,
   onDraft,
-  onSent,
+  onSends,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
@@ -852,8 +845,8 @@ function QuestionView({
   /** What was picked and written so far; null while nothing was, and the recommended choice stands. */
   draft: Draft | null;
   onDraft: (draft: Draft) => void;
-  /** The answer is with the server. */
-  onSent: () => void;
+  /** The answer goes to the server; what it gives back is called once that answered, and whether it is there. */
+  onSends: () => (isThere: boolean) => void;
 }) {
   const choices = question.options.length > 0;
   const recommended =
@@ -884,6 +877,7 @@ function QuestionView({
   const send = async (answer: WorkThreadAnswer) => {
     setSending(true);
     setProblem(null);
+    const isOver = onSends();
     try {
       await timedSend(
         client,
@@ -892,8 +886,9 @@ function QuestionView({
           .port(WorkThreadsPort)
           .answer({ id: threadId, ask: ask.id, questionId: question.id, answer }),
       );
-      onSent();
+      isOver(true);
     } catch (error) {
+      isOver(false);
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {
       setSending(false);
