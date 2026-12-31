@@ -410,6 +410,10 @@ export const ChatScreen = memo(function ChatScreen({
     () => chat.shown.start(() => AppState.currentState === "active" && sight.now()),
     [chat, sight],
   );
+  useEffect(
+    () => chat.shown.startRead(() => AppState.currentState === "active" && sight.now()),
+    [chat, sight],
+  );
   // How often this chat is drawn, and the quiet ones beside it, while it answers (`paneDraws.ts`).
   useEffect(() => paneDraws.drew(paneKey));
   useEffect(() => () => paneDraws.left(paneKey), [paneKey]);

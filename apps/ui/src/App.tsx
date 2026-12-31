@@ -61,6 +61,7 @@ import { useFolder } from "./folders/useFolder";
 import { GoalDialog } from "./goal/GoalDialog";
 import { useRunningInbox } from "./inbox/feed";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
+import { useReadElsewhere } from "./inbox/readElsewhere";
 import { KEYS, keycap } from "./keys/table";
 import { forgetLastSeen } from "./lastSeen";
 import { watchLink } from "./linkCheck";
@@ -452,6 +453,7 @@ function Shell({
   /** The chat in the middle, or under what lies over it: the side panel's, the rail's and the settings'. */
   const [shownChat, setShownChat] = useState<ChatController | null>(null);
   useRunningInbox(running, (id) => middle.current?.holds(id) ?? false);
+  useReadElsewhere(client);
   /** The chats that wait for you, by their names. */
   const waiting = useMemo(
     () =>
@@ -818,6 +820,16 @@ function Shell({
       document.removeEventListener("visibilitychange", look);
     };
   }, [inView]);
+  useEffect(
+    () =>
+      shownChat?.shown.startRead(
+        () =>
+          shownChat.threadId === inView &&
+          document.visibilityState === "visible" &&
+          document.hasFocus(),
+      ),
+    [shownChat, inView],
+  );
   /** What of the chat shown waits on you: on the rail's Workbench button, on a phone on its Details button. */
   const shownWaiting = useWorkbenchWaiting(shownChat, workThreads, toAnswer);
   const shownNew = newIn(shownChat?.threadId ?? null, workThreads);

@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { ShownAnswer, ShownReport, ThreadId } from "@omp-app/contracts";
+import type { ReadReport, ShownAnswer, ShownReport, ThreadId } from "@omp-app/contracts";
 import { expect, test, vi } from "vitest";
 import { ShownSaid } from "./shownReport";
 
@@ -7,12 +7,17 @@ const threadId = "chat-1" as ThreadId;
 
 function setUp(where?: ShownAnswer["behind"][number]["where"]) {
   const said: ShownReport[] = [];
-  const view = { arrived: 0, drawn: true, live: true };
+  const read: ReadReport[] = [];
+  const view = { arrived: 0, drawn: true, live: true, rests: true };
   const catchUp = vi.fn();
   const client = {
     connectionState: "open",
     hasCapability: () => true,
     port: () => ({
+      reportRead: async (report: ReadReport): Promise<null> => {
+        read.push(report);
+        return null;
+      },
       reportShown: async (report: ShownReport): Promise<ShownAnswer> => {
         said.push(report);
         return { behind: where === undefined ? [] : [{ threadId, where, by: 3, ms: 20_000 }] };
@@ -24,9 +29,10 @@ function setUp(where?: ShownAnswer["behind"][number]["where"]) {
     device: "browser-gecko",
     now: () => (view.live ? { threadId, arrived: view.arrived } : null),
     drawn: () => view.drawn,
+    rests: () => view.rests,
     catchUp,
   });
-  return { shown, said, view, catchUp };
+  return { shown, said, read, view, catchUp };
 }
 
 test("says the newest event on the screen, which is not the newest that arrived while the view has yet to draw it", async () => {
@@ -85,6 +91,41 @@ test("a device taken out again says nothing before it had the time to draw what 
     expect(said).toHaveLength(2);
     vi.advanceTimersByTime(15_000);
     expect(said).toHaveLength(3);
+    stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a chat at rest that stands before its person for some seconds is read, once for each end of a reply", () => {
+  vi.useFakeTimers();
+  try {
+    const { shown, read, view } = setUp();
+    let looks = true;
+    const stop = shown.startRead(() => looks);
+    // Passed over on the way to another chat.
+    view.arrived = 5;
+    vi.advanceTimersByTime(2_000);
+    looks = false;
+    vi.advanceTimersByTime(10_000);
+    expect(read).toEqual([]);
+    looks = true;
+    vi.advanceTimersByTime(20_000);
+    expect(read).toEqual([{ threadId, shown: 5 }]);
+    // A reply is written, and ends out of the reader's sight.
+    view.rests = false;
+    view.arrived = 9;
+    vi.advanceTimersByTime(10_000);
+    looks = false;
+    view.rests = true;
+    vi.advanceTimersByTime(10_000);
+    expect(read).toHaveLength(1);
+    looks = true;
+    vi.advanceTimersByTime(20_000);
+    expect(read).toEqual([
+      { threadId, shown: 5 },
+      { threadId, shown: 9 },
+    ]);
     stop();
   } finally {
     vi.useRealTimers();

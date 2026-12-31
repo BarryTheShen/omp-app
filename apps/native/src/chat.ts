@@ -336,6 +336,7 @@ export class NativeChat {
           : { threadId: this.#threadId, arrived: this.#subscription.lastSeq },
       drawn: () =>
         this.#drawn === this.store.getSnapshot() && this.store.pendingDraw.frameMs === null,
+      rests: () => !this.store.getSnapshot().working,
       catchUp: (where) => {
         if (where === "not-drawn") this.store.redraw();
         else this.#readAgain();
