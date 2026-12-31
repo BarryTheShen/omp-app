@@ -15,7 +15,6 @@ import {
   type TaskTarget,
   type TaskWhen,
   type ThreadId,
-  withAppNotice,
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -30,6 +29,7 @@ import { addTask } from "../../../ui/src/dashboard/addTask";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   leftWords,
+  savedText,
   TASKS_LATER,
   targetChoices,
   targetWords,
@@ -255,7 +255,7 @@ function TaskForm({
   onCancel: () => void;
 }) {
   const choices = targetChoices(running);
-  // A notice is edited as its text; saving puts it back in its block, so it still reaches the chat as a notice.
+  // A notice is edited as its text, and chats named in a message by their names (`savedText`).
   const notice = task === undefined ? null : taskWords(task.text);
   // Kept while the app runs: the form goes with its page, at a slip of the finger too.
   const [typed, setText] = useTyped<string>(`task:${task?.id ?? "new"}`);
@@ -345,7 +345,7 @@ function TaskForm({
     setProblem(null);
     try {
       await onSave({
-        text: notice?.source != null ? withAppNotice(notice.source, text.trim()) : text.trim(),
+        text: savedText(text, task?.text),
         target,
         name: task?.label ?? choice?.name ?? null,
         when,

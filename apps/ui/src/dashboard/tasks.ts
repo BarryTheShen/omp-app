@@ -4,12 +4,16 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  chatMention,
+  chatsNamedIn,
+  expandMentions,
   type QueuedTask,
   type RunningChat,
   splitAppNotice,
   TaskListResult,
   TasksPort,
   type TaskTarget,
+  withAppNotice,
   withNamesAlone,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -37,6 +41,23 @@ export function taskWords(text: string): {
   if (notice === null) return { heading: null, text: withNamesAlone(text), source: null };
   const heading = describeNotice("app-notice", { source: notice.source }, notice.text).heading;
   return { heading: heading ?? null, text: notice.text, source: notice.source };
+}
+
+/**
+ * What a form saves for the message `typed` in it. Of a task edited (`before`: its message, shown as `taskWords`), a
+ * notice is one again, so that it still reaches the chat as a notice, and the chats named in it are links again: the
+ * agent would not be told which chats are meant.
+ */
+export function savedText(typed: string, before?: string): string {
+  const text = typed.trim();
+  if (before === undefined) return text;
+  const words = taskWords(before);
+  if (words.source !== null) return withAppNotice(words.source, text);
+  const links = chatsNamedIn(before).map(
+    ({ chat, name }) => [`@${name}`, chatMention(chat, name)] as const,
+  );
+  // Left as they were, they are saved as they were: two chats may have one name.
+  return text === words.text.trim() ? before.trim() : expandMentions(text, new Map(links));
 }
 
 /** The list as this device saw it last: shown at once, after a reload too, while it is read again. */

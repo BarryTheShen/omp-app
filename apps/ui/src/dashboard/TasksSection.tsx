@@ -6,7 +6,6 @@ import {
   TasksPort,
   type TaskTarget,
   type TaskWhen,
-  withAppNotice,
 } from "@omp-app/contracts";
 import { ArrowDown, ArrowUp, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
@@ -31,6 +30,7 @@ import {
   taskClock as clock,
   TASKS_LATER as LATER,
   leftWords,
+  savedText,
   targetChoices,
   targetWords,
   taskWords,
@@ -89,7 +89,7 @@ function TaskForm({
   const textId = useId();
   const phone = usePhone();
   const choices = targetChoices(running);
-  // A notice is edited as its text; saving puts it back in its block, so it still reaches the chat as a notice.
+  // A notice is edited as its text, and chats named in a message by their names (`savedText`).
   const notice = task === undefined ? null : taskWords(task.text);
   const [typed, setTyped] = useTyped<string>(formOf(task));
   const text = typed ?? notice?.text ?? "";
@@ -131,7 +131,7 @@ function TaskForm({
     setProblem(null);
     try {
       await onSave({
-        text: notice?.source != null ? withAppNotice(notice.source, text.trim()) : text.trim(),
+        text: savedText(text, task?.text),
         target,
         name: task?.label ?? choice?.name ?? null,
         when: goes,
