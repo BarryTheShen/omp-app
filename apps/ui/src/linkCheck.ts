@@ -58,7 +58,8 @@ export function onReturn(listener: () => void): () => void {
  * checks before anything else goes on the link, with 4 seconds for the answer, so a message sent at once waits for that
  * instead of going into a dead link (#2808). A device back online does the same: the network it was on is gone, and a
  * link made there with it. While the link is down, each of these signs sends a reconnect that waits for its next try at
- * once. Each outage is reported to the server's debug log as a `link` trace. Returns what stops it.
+ * once. Each outage is reported to the server's debug log as a `link` trace. While the page is hidden its link rests
+ * (`AppClient.rest`). Returns what stops it.
  */
 export function watchLink(client: AppClient): () => void {
   let checking = false;
@@ -131,6 +132,8 @@ export function watchLink(client: AppClient): () => void {
     again();
   };
   const onVisibility = (): void => {
+    // A hidden page shows its chats to nobody: the server then tells of them elsewhere, as it does for a phone's app left.
+    client.rest(document.visibilityState !== "visible");
     if (document.visibilityState !== "visible") {
       hiddenAt ??= Date.now();
       return;
@@ -165,6 +168,8 @@ export function watchLink(client: AppClient): () => void {
       ),
     );
   });
+  // One opened in a background tab is hidden from the start.
+  if (document.visibilityState !== "visible") onVisibility();
   const checks = setInterval(check, CHECK_EVERY_MS);
   const ticks = setInterval(tick, TICK_MS);
   document.addEventListener("visibilitychange", onVisibility);

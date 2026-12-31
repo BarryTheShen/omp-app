@@ -40,11 +40,13 @@ function page() {
 function client(state: "open" | "reconnecting") {
   let lastFrameAt = Date.now();
   const asked: string[] = [];
+  const rests: boolean[] = [];
   const traces: ClientTraceReport[] = [];
   let outage: ((report: OutageReport) => void) | undefined;
   const fake = {
     connectionState: state,
     quietMs: () => (state === "open" ? Date.now() - lastFrameAt : undefined),
+    rest: (resting: boolean) => rests.push(resting),
     nudge: () => asked.push("nudge"),
     raceSpare: () => asked.push("spare"),
     reconnectNow: (cause?: string) => asked.push(`reconnect ${cause}`),
@@ -66,6 +68,7 @@ function client(state: "open" | "reconnecting") {
   return {
     client: fake as unknown as AppClient,
     asked,
+    rests,
     traces,
     /** The link brings a frame. */
     brings: () => {
@@ -123,6 +126,23 @@ describe("the link watcher", () => {
     shown.show();
     expect(link.asked).toEqual(["spare", "check 4000"]);
     stop();
+  });
+
+  test("a hidden page's link rests, so its chats are told of on the phone; shown again it is in use", () => {
+    const shown = page();
+    const link = client("open");
+    const stop = watchLink(link.client);
+    expect(link.rests).toEqual([]);
+    shown.hide();
+    expect(link.rests).toEqual([true]);
+    shown.show();
+    expect(link.rests).toEqual([true, false]);
+    shown.hide();
+    stop();
+    // One opened in a background tab was never shown.
+    const behind = client("open");
+    watchLink(behind.client)();
+    expect(behind.rests).toEqual([true]);
   });
 
   test("a page back after half a minute checks its link first, with 4 seconds for the answer, a spare link ready beside it", () => {
