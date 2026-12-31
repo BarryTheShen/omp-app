@@ -473,6 +473,8 @@ const QUEUE_METHODS: ReadonlySet<string> = new Set([
 /** The app's own word to a chat, which goes back into nobody's message box. */
 const isAppsWord = ({ text }: PromptParams): boolean => splitAppNotice(text) !== null;
 
+type TakeBackParams = ChatHostMethodMap["remove_queued_message"]["params"];
+
 /** The methods that end the chat's turn, and drop what was said before them and has not begun. */
 const STOP_METHODS: ReadonlySet<string> = new Set(["abort", "abort_and_restore_queue"]);
 
@@ -2114,6 +2116,10 @@ export class ChatSessionPortRuntime {
       entry.promptPending = true;
       this.#context.processRegistry.setBusy(threadId, true);
     }
+    if (method === "remove_queued_message") {
+      const taken = this.#takeLeft(entry, params.value as TakeBackParams);
+      if (taken !== null) return taken;
+    }
     const stops = STOP_METHODS.has(method);
     // (The app's own stop, of a job say, gives nothing back: what waits then waits on.)
     const givesBack = method === "abort_and_restore_queue";
@@ -2310,6 +2316,23 @@ export class ChatSessionPortRuntime {
     entry.left = [message, ...entry.left];
     entry.queueOfBefore = true;
     this.#tellLeft(entry);
+  }
+
+  /** Takes back a message that waits here for omp to rest: omp has none of it, and would say that it is gone. */
+  #takeLeft(
+    entry: ChatEntry,
+    { message, queue }: TakeBackParams,
+  ): RemoveQueuedMessageResult | null {
+    const taken = entry.left.find(
+      ({ text, streamingBehavior }) =>
+        text === message && (streamingBehavior === "followUp") === (queue === "followUp"),
+    );
+    if (taken === undefined) return null;
+    entry.left = entry.left.filter((each) => each !== taken);
+    this.#tellLeft(entry);
+    this.#keepWaiting(entry);
+    const { text, images } = taken;
+    return { removed: true, text, ...(images === undefined ? {} : { images }) };
   }
 
   /** Leaves those of the messages given to omp that still stand nowhere else. */
