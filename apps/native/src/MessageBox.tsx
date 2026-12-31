@@ -175,6 +175,7 @@ export function MessageBox({
   to = null,
   namesChats = false,
   place,
+  onLate,
   admit,
   quick,
   below,
@@ -220,6 +221,8 @@ export function MessageBox({
   readonly namesChats?: boolean;
   /** Its pictures and files; null: it takes none, and has no ＋. */
   readonly place: BoxPlace | null;
+  /** Pictures chosen for it that came with the box gone from the screen. */
+  readonly onLate?: (pictures: Returned) => void;
   /** The pictures of `picked` that may join what it holds, and what is said when some may not. */
   readonly admit?: {
     readonly of: (
@@ -454,6 +457,13 @@ export function MessageBox({
   }
   // Kept with the text, while other chats are looked at and after iOS ended the app (`boxAttachments`).
   const attached = useSyncExternalStore(boxAttachments.subscribe, () => heldNow());
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   function heldNow(): readonly Attached[] {
     return place === null ? NOTHING : boxAttachments.of(place.box);
   }
@@ -555,7 +565,8 @@ export function MessageBox({
 
   /**
    * Pictures into the box as they are, each named at the caret by its marker (`[Image #N, WxH]`), as the web's box does;
-   * their keys there.
+   * their keys there. A picture comes seconds after it was chosen: with another chat shown by then it goes the way of what
+   * comes back. Put into the box that was gone it had no marker in the text, and a picture without one is not sent.
    */
   function addImages(picked: readonly PickedImage[]): string[] {
     const held = heldNow();
@@ -564,6 +575,10 @@ export function MessageBox({
     if (images.length === 0) return [];
     const first = held.filter((each) => each.kind === "image").length + 1;
     const added = images.map((picked): Attached => ({ kind: "image", key: attachedKey(), picked }));
+    if (gone.current && onLate !== undefined) {
+      onLate({ text: markersFor("", 1, images).trim(), attached: added });
+      return [];
+    }
     changeHeld((list) => [...list, ...added]);
     insertAtCaret(
       markersFor(

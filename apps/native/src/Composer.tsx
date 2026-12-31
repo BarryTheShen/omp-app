@@ -356,6 +356,7 @@ export const Composer = memo(function Composer({
       to={chat.threadId}
       namesChats
       place={chat}
+      onLate={(pictures) => void backToBox(client, chat, [pictures])}
       quick={{ sent }}
       gutter={gutter}
       panelHeight={panelHeight}

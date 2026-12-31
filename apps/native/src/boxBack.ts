@@ -62,11 +62,17 @@ export function showsBox(box: BoxOnScreen): () => void {
 
 const boxOf = (chat: BoxOwner): BoxOnScreen | undefined =>
   [...onScreen].find(
-    (box) => box.chat === chat || (chat.threadId !== null && box.chat.threadId === chat.threadId),
+    (box) =>
+      box.chat === chat ||
+      box.chat.box === chat.box ||
+      (chat.threadId !== null && box.chat.threadId === chat.threadId),
   );
 
+/** A new chat's is under its box's name until something was said in it, an id or not: `box` is the id from then on. */
 const draftOf = (client: AppClient, { threadId, box }: BoxOwner): ChatDraft =>
-  threadId === null ? ChatDraft.forNewChat(client, box) : new ChatDraft(client, threadId);
+  threadId === box
+    ? new ChatDraft(client, threadId)
+    : ChatDraft.forNewChat(client, box, threadId ?? undefined);
 
 /**
  * Puts what was said into the box it was recorded for, or after what is kept of it once the person left its chat: false
