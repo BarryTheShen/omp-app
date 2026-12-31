@@ -54,6 +54,7 @@ import { ModelPicker } from "./ModelPicker";
 import { shortenMentions, typedOf } from "./mentionLabels";
 import { NewChatKind } from "./NewChatKind";
 import { PausedRow } from "./PausedRow";
+import { afterPause } from "./pauseText";
 import { PHONE_BOX_KEY } from "./phoneBoxKey";
 import { QueuedMessages } from "./QueuedMessages";
 import { QueueLater } from "./QueueLater";
@@ -79,9 +80,6 @@ import { WorkingRow, WorkingRowSpace } from "./WorkingRow";
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
-
-/** A typed `/pause` (omp's takes no arguments and ignores any). */
-const PAUSE_TEXT = /^\/pause(?:\s|$)/;
 
 /** What the palette, the lite view's suggestions and the page can do with a chat's message box. */
 export interface ComposerHandle {
@@ -414,8 +412,9 @@ export const Composer = memo(function Composer({
       return;
     }
     // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
-    if (PAUSE_TEXT.test(out.text)) {
-      words.change("");
+    const rest = afterPause(out.typed);
+    if (rest !== null) {
+      words.change(rest);
       pause();
       return;
     }

@@ -16,6 +16,7 @@ import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } fro
 import { Alert, Pressable, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { btwQuestion } from "../../ui/src/btw/btw";
+import { afterPause } from "../../ui/src/chat/pauseText";
 import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useTakeBack } from "../../ui/src/chat/takeBack";
 import { quickTimes } from "../../ui/src/chat/taskTime";
@@ -39,9 +40,6 @@ import {
 import { ModelChip } from "./ModelChip";
 import { RowsAbove } from "./QueueRows";
 import { colors } from "./theme";
-
-/** omp's `/pause`: the box pauses the chat itself rather than sending it. */
-const PAUSE_TEXT = /^\/pause(?:\s|$)/;
 
 /**
  * Sends through `chat`, with the flight recorder's lines for it (never the words): whether it starts a turn or goes
@@ -273,8 +271,11 @@ export const Composer = memo(function Composer({
     // what a touch and hold sends after it.
     const mode = by === "key" || (by === "voice" && !working) ? "steer" : "followUp";
     // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
-    if (PAUSE_TEXT.test(typed.trim()) && items.length === 0) {
+    const rest = items.length === 0 ? afterPause(typed) : null;
+    if (rest !== null) {
       setPaused(true);
+      if (rest !== "")
+        await backToBox(client, chat, [{ text: expandMentions(rest, chat.draft.links) }]);
       return;
     }
     // omp's `/btw`: a side question, answered beside the chat and kept out of it; `/btw` alone shows them.
