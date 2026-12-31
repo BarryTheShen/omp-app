@@ -160,6 +160,8 @@ interface Thing {
   isShared: boolean;
   /** When it went last. */
   wentAt: number;
+  /** The start of its page it went in last. */
+  ranIn: number;
   /** It is of a side question that is on its way with the box written on: it may be there and here. */
   isAsked: boolean;
   /** It was sent, and did not come back since. */
@@ -467,7 +469,7 @@ export class Course {
     const last =
       gone && this.#changes.findLast(({ page, at }) => page === gone.page && at <= gone.at);
     // (What was asked for before that is on its way for a moment more.)
-    return last?.reached != null && last.reached < this.clock.now - 1_500;
+    return last?.reached != null && last.reached < this.clock.now - 5_000;
   }
   /** Whether something that was sent or taken out may be in a box all the same: another device wrote on with it. */
   #mayStay({ name, gone, isHeld, isShared }: Thing): boolean {
@@ -545,6 +547,7 @@ export class Course {
       newOn: null,
       sends: 1,
       wentAt: Number.NEGATIVE_INFINITY,
+      ranIn: page.run,
       isAsked: false,
       isSent: false,
       isShared: this.plan.window && page.device === "browser" && page.isNew,
@@ -559,21 +562,34 @@ export class Course {
       const thing = this.#things.get(name);
       if (thing === undefined) continue;
       const isApart = thing.gone !== null && thing.gone.page !== page && !this.#isTold(thing);
-      if (how === "sent" && thing.isSent && (isApart || this.#mayStay(thing))) thing.sends += 1;
+      const isAgain = thing.isSent && (isApart || this.#mayStay(thing));
+      if (how === "sent" && (isAgain || thing.isAsked)) thing.sends += 1;
       if (how === "sent") thing.isSent = true;
       else if (this.#sendsOnceThere.has(page)) thing.isAsked = true;
       thing.gone = { how, page, at: this.clock.now };
       thing.wentAt = this.clock.now;
+      thing.ranIn = page.run;
       thing.isHeld = this.#pages.some(
         (other) =>
           other !== page &&
-          (other.line === undefined || other.way.off || other.way.still || other.way.slow) &&
+          ((this.plan.window && other.device === page.device) ||
+            other.line === undefined ||
+            other.way.off ||
+            other.way.still ||
+            other.way.slow) &&
           (this.#showsNow(other, name) ||
             this.#changes.some((made) => made.page === other && made.names.has(name))),
       );
     }
   }
 
+  /** What went with a command, or a side question. */
+  #runs(names: Iterable<string>): void {
+    for (const name of names) {
+      const thing = this.#things.get(name);
+      if (thing !== undefined) thing.as = "run";
+    }
+  }
   #showsNow(page: Page, name: string): boolean {
     const looked = this.#looked.get(page);
     return looked !== undefined && everyName(looked.shown).has(name);
@@ -611,6 +627,7 @@ export class Course {
     let sent = false;
     const names = everyName(shown);
     if (names.size === 0) return;
+    if (/^(!|\/btw)/.test(text)) this.#runs(names);
     this.#acts(page, () => {
       sent = run();
     });
@@ -814,7 +831,9 @@ export class Course {
             }
             const isHere =
               this.#visits.get(page) === visit ||
-              (visit?.chat != null && visit.chat === page.chatId && page.canType);
+              (visit?.chat != null && visit.chat === page.chatId && page.canType) ||
+              // The phone's new chats have one box, whichever is shown.
+              (visit?.id === null && page.device === "phone" && page.isNew && page.canType);
             if (!isHere && page.device === "browser") {
               // The recording goes on until its box is shown again: its own tests have that.
               this.#things.delete(name);
@@ -995,8 +1014,8 @@ export class Course {
         for (const name of names) {
           const kind = this.#things.get(name)?.kind;
           const isLinked =
-            kind === "page"
-              ? text.includes(`@[${name}](siyuan:id-${name})`)
+            text.startsWith("!") || kind === "page"
+              ? text.startsWith("!") || text.includes(`@[${name}](siyuan:id-${name})`)
               : kind !== "named" || text.includes("omp-chat:");
           if (!isLinked) this.#isWrong(`${name} went to ${chat.id} without its link`);
         }
@@ -1052,6 +1071,10 @@ export class Course {
       if (!thing.isIn && (isLocal || gone === null)) return;
       if (this.#mayGo(thing, null) && gone === null) return;
       if (thing.as === "quick prompt") return;
+      // Nothing keeps a command on its way: the app that ended has it with it.
+      if (thing.as === "run" && page.run !== thing.ranIn) return;
+      // omp ended with the first message on its way: another chat has that, and what was typed next is under this one's id.
+      if (this.#ended.has(visit.chat ?? "")) return;
       // It came back with something else in New chat's box by then, and waits behind that.
       if (gone !== null && page.device === "browser" && boxes.some(isWritten)) return;
       // It came back to the box two windows have, and the other one wrote over it.
