@@ -22,7 +22,8 @@ import { useHub } from "./useHub";
 /** A long list draws its first rows; the search narrows it. */
 const SHOWN = 80;
 
-const selectorOf = (model: HubModel): string => `${model.provider}/${model.modelId}`;
+const selectorOf = (model: Pick<HubModel, "provider" | "modelId">): string =>
+  `${model.provider}/${model.modelId}`;
 
 export function RoleScreen({ roleId }: { roleId: string }) {
   const { chat, hub, problem, said, change, busy } = useHub();
@@ -30,6 +31,8 @@ export function RoleScreen({ roleId }: { roleId: string }) {
   const atTop = useToTop();
   /** Picking from the list adds a fallback instead of giving the role the model. */
   const [addingFallback, setAddingFallback] = useState(false);
+  /** The model tapped for the role, marked until omp has taken it and said so: two answers of the server's later. */
+  const [given, setGiven] = useState<string | null>(null);
   const role = hub?.roles.find((each) => each.role === roleId);
   if (chat === null || hub === null || role === undefined)
     return (
@@ -46,8 +49,9 @@ export function RoleScreen({ roleId }: { roleId: string }) {
           (model) =>
             model.provider === role.model?.provider && model.modelId === role.model?.modelId,
         );
-  const assign = (model: HubModel, thinkingLevel: string): void =>
-    change(
+  const assign = (model: HubModel, thinkingLevel: string): void => {
+    setGiven(selectorOf(model));
+    void change(
       async (each) =>
         (
           await each.assignRole({
@@ -58,9 +62,10 @@ export function RoleScreen({ roleId }: { roleId: string }) {
             thinkingLevel: thinkingLevel as AssignModelRoleParams["thinkingLevel"],
           })
         ).status,
-    );
+    ).finally(() => setGiven(null));
+  };
   const setFallbacks = (chain: readonly string[]): void =>
-    change((each) => each.setRoleFallbacks(role.role, chain));
+    void change((each) => each.setRoleFallbacks(role.role, chain));
   const pickLevel = (): void => {
     if (current === undefined) return;
     const levels = current.thinkingLevels;
@@ -103,7 +108,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
               accessibilityLabel={`Clear ${role.name}`}
               disabled={busy}
               onPress={() =>
-                change(async (each) => (await each.clearRole({ role: role.role })).join("\n"))
+                void change(async (each) => (await each.clearRole({ role: role.role })).join("\n"))
               }
             />
           )}
@@ -154,10 +159,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
       <Section title={addingFallback ? "Add a fallback" : "Models"}>
         <SearchField words="Find a model" onQuery={setQuery} />
         {listed.slice(0, SHOWN).map((model) => {
-          const chosen =
-            role.model !== null &&
-            role.model.provider === model.provider &&
-            role.model.modelId === model.modelId;
+          const chosen = selectorOf(model) === (given ?? (role.model && selectorOf(role.model)));
           return (
             <Pressable
               key={selectorOf(model)}

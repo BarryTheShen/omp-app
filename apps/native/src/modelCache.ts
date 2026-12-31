@@ -33,6 +33,12 @@ const NEW = "*new";
 const file = () => new File(Paths.document, "model-cache.json");
 const LAST = "*";
 let kept: Record<string, KeptServer> | null = null;
+/** Hears each hub kept: the list of roles stands under the page of one, which changes it. */
+const onHubs = new Set<() => void>();
+export const followHubs = (changed: () => void): (() => void) => {
+  onHubs.add(changed);
+  return () => onHubs.delete(changed);
+};
 
 function all(): Record<string, KeptServer> {
   if (kept !== null) return kept;
@@ -63,7 +69,10 @@ export function modelCache(server: string) {
     menu: (): KeptMenu | null => all()[server]?.menu ?? null,
     keepMenu: (menu: KeptMenu): void => keep(server, { menu }, true),
     hub: (): ModelHub | null => all()[server]?.hub ?? null,
-    keepHub: (hub: ModelHub): void => keep(server, { hub }, false),
+    keepHub: (hub: ModelHub): void => {
+      keep(server, { hub }, false);
+      for (const changed of [...onHubs]) changed();
+    },
     /**
      * The levels the server named last for `model`; for null (a new chat whose model is not known yet), those it named
      * last for any model.

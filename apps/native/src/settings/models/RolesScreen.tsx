@@ -42,12 +42,12 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
       },
       (index) => {
         if (none && index === presets.names.length) {
-          change(async (each) => (await each.modelPreset("clear", "")).status);
+          void change(async (each) => (await each.modelPreset("clear", "")).status);
           return;
         }
         const name = presets.names[index];
         if (name !== undefined)
-          change(async (each) => (await each.modelPreset(action, name)).status);
+          void change(async (each) => (await each.modelPreset(action, name)).status);
       },
     );
   };
@@ -95,7 +95,9 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
                 onPress={() =>
                   Alert.prompt("Save the roles as a preset", "Its name:", (name) => {
                     if (name.trim() !== "")
-                      change(async (each) => (await each.modelPreset("save", name.trim())).status);
+                      void change(
+                        async (each) => (await each.modelPreset("save", name.trim())).status,
+                      );
                   })
                 }
               />

@@ -1,12 +1,13 @@
 /** omp's model hub through the chat on screen, read again after each change. */
 import type { ModelHub } from "@omp-app/contracts/chat-host";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
+import { afterOutage } from "../../../../ui/src/follow";
 import type { NativeChat } from "../../chat";
 import { serverOrigin } from "../../connection";
 import { useFocusedChat } from "../../focusedChat";
-import { modelCache } from "../../modelCache";
-import { failureWords } from "../app/kit";
+import { followHubs, modelCache } from "../../modelCache";
+import { sayFailure } from "../../panelReads";
 
 export interface Hub {
   readonly chat: NativeChat | null;
@@ -15,38 +16,39 @@ export interface Hub {
   readonly problem: string | null;
   /** omp's line for the last change. */
   readonly said: string | null;
-  /** Runs a change, then reads the hub again; its answer (omp's line) shows as `said`. */
-  readonly change: (run: (chat: NativeChat) => Promise<string>) => void;
+  /** Runs a change, then reads the hub again, and ends with that; its answer (omp's line) shows as `said`. */
+  readonly change: (run: (chat: NativeChat) => Promise<string>) => Promise<void>;
   readonly busy: boolean;
 }
 
 export function useHub(): Hub {
   const chat = useFocusedChat();
-  // The hub the server sent last shows at once; its answer replaces it (over a slow link it takes seconds).
-  const [hub, setHub] = useState<ModelHub | null>(() => modelCache(serverOrigin()).hub());
+  // The hub the server sent last shows at once; its answer replaces it (over a slow link it takes seconds), on every
+  // page that shows it: going back from a role led to a list with the role's old model.
+  const hub = useSyncExternalStore(followHubs, () => modelCache(serverOrigin()).hub());
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const read = useCallback(async (): Promise<void> => {
     if (chat === null) return;
     try {
-      const read = await chat.modelHub();
-      modelCache(serverOrigin()).keepHub(read);
-      setHub(read);
+      modelCache(serverOrigin()).keepHub(await chat.modelHub());
+      setProblem(null);
     } catch (failure) {
-      setProblem(`omp's models could not be read: ${failureWords(failure)}`);
+      setProblem(`omp's models could not be read: ${sayFailure(failure)}`);
     }
   }, [chat]);
   useEffect(() => {
     void read();
-  }, [read]);
-  const change = (run: (chat: NativeChat) => Promise<string>): void => {
+    return chat === null ? undefined : afterOutage(chat.client, () => void read());
+  }, [chat, read]);
+  const change = async (run: (chat: NativeChat) => Promise<string>): Promise<void> => {
     if (chat === null) return;
     setBusy(true);
     setProblem(null);
     setSaid(null);
-    run(chat)
-      .then(setSaid, (failure: unknown) => Alert.alert("Not changed", failureWords(failure)))
+    await run(chat)
+      .then(setSaid, (failure: unknown) => Alert.alert("Not changed", sayFailure(failure)))
       .then(read)
       .finally(() => setBusy(false));
   };

@@ -345,7 +345,7 @@ function ModelPicker({
                     </Text>
                     <Text style={styles.modelId} numberOfLines={1}>
                       {item.role.name}
-                      {item.role.thinkingLevel === undefined ? "" : ` · ${item.role.thinkingLevel}`}
+                      {item.role.thinkingLevel === null ? "" : ` · ${item.role.thinkingLevel}`}
                     </Text>
                   </View>
                 </Pressable>
