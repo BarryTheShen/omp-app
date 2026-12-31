@@ -214,6 +214,13 @@ describe("places", () => {
     expect(became(known, "box-1", chat("b"))).toBe(known);
   });
 
+  test("a chat whose omp ended before its first message is under the id of the one that took it", () => {
+    const left = go(became(begun(), "box-1", chat("ended")), { place: chat("b") });
+    const known = became(left, "box-1", chat("made"), "ended" as ThreadId);
+    expect(wayBack(known)).toEqual(["chat made"]);
+    expect(known.fresh).toBe(left.fresh);
+  });
+
   test("a new chat whose first message never went is the new chat again", () => {
     const left = go(sent(begun(), "box-1"), { place: chat("a") });
     expect(wayBack(lost(left, "box-1"))).toEqual(["new"]);

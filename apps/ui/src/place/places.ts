@@ -211,9 +211,17 @@ export function sent(places: Places, key: string): Places {
   };
 }
 
-/** The new chat `key`, whose first message went, has its id: every step to it is a step to that chat. */
-export function became(places: Places, key: string, chat: ChatPlace): Places {
-  const known = nowKnown(sent(places, key), key, chat);
+/**
+ * The new chat `key`, whose first message went, has its id: every step to it is a step to that chat. `was`: the id it
+ * had before, of an omp that ended before the message reached it.
+ */
+export function became(
+  places: Places,
+  key: string,
+  chat: ChatPlace,
+  was: ThreadId | null = null,
+): Places {
+  const known = nowKnown(sent(places, key), key, chat, was);
   // Its box is that chat's: New chat must not go on with it.
   return known.left.includes(key)
     ? { ...known, left: known.left.filter((each) => each !== key) }
@@ -236,13 +244,8 @@ export function lost(places: Places, key: string): Places {
  */
 export function cameBack(places: Places, key: string, id: ThreadId | null): Places {
   if (places.fresh.key === key) return places;
-  const isIt = ({ place }: Step): boolean =>
-    place.kind === "new" ? place.sent?.key === key : place.kind === "chat" && place.id === id;
-  const next: Places = {
-    ...places,
-    steps: places.steps.map((step) => (isIt(step) ? { ...step, place: NEW_CHAT } : step)),
-  };
-  if (!isIt(now(places))) return leftOver(next, key);
+  const next = nowKnown(places, key, NEW_CHAT, id);
+  if (!isStepTo(key, id)(now(places))) return leftOver(next, key);
   const left = [places.fresh.key, ...places.left.filter((each) => each !== key)];
   return { ...next, fresh: { key, folder: places.fresh.folder }, left };
 }
@@ -251,9 +254,14 @@ export function cameBack(places: Places, key: string, id: ThreadId | null): Plac
 const leftOver = (places: Places, key: string): Places =>
   places.left.includes(key) ? places : { ...places, left: [...places.left, key] };
 
-/** Every step to the new chat `key`, whose first message went, is one to `place`. */
-function nowKnown(places: Places, key: string, place: Place): Places {
-  const isIt = (step: Step): boolean => step.place.kind === "new" && step.place.sent?.key === key;
+const isStepTo =
+  (key: string, id: ThreadId | null) =>
+  ({ place }: Step): boolean =>
+    place.kind === "new" ? place.sent?.key === key : place.kind === "chat" && place.id === id;
+
+/** Every step to the new chat `key`, whose first message went, or to the id `was` it had, is one to `place`. */
+function nowKnown(places: Places, key: string, place: Place, was: ThreadId | null = null): Places {
+  const isIt = isStepTo(key, was);
   if (!places.steps.some(isIt)) return places;
   return {
     ...places,
