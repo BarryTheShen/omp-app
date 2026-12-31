@@ -17,6 +17,7 @@ import {
   type WorkThreadKind,
   type WorkThreadSummary,
   WorkThreadsPort,
+  withNamesAlone,
   workThreadImageName,
 } from "@omp-app/contracts";
 import { type DraftKeeper, deviceKeeper } from "../../chat/drafts";
@@ -127,8 +128,11 @@ export function threadOf(going: Outgoing & { readonly post: NewThreadPost }): Wo
     progress: null,
     unanswered: 0,
     links: [],
-    // As the server says it: files by their names, not the paragraph that tells the chat where they are.
-    last: post.text === "" ? null : { type: "created", text: attachedSummary(post.text), at },
+    // As the server says it: chats by their names, and files, not the paragraph that tells the chat where they are.
+    last:
+      post.text === ""
+        ? null
+        : { type: "created", text: attachedSummary(withNamesAlone(post.text)), at },
     entries: 1,
     ...(post.formKind === undefined ? { named: "first-words" } : {}),
   };

@@ -118,6 +118,15 @@ describe("a thread sent from the box", () => {
     expect(outbox.getSnapshot()).toEqual([]);
   });
 
+  test("a new thread on its way names a chat as the server will, not by its link", () => {
+    const { outbox } = setUp();
+    const text =
+      "Ask @[Home servers](omp-chat:01a2a1c6-9d81-74e2-a0b2-286c66ddb2b0) first\nPlease.";
+    void outbox.send({ ...post, text });
+    const [going] = threadsOnTheWay(outbox.getSnapshot(), chat, []);
+    expect(going?.last?.text).toBe("Ask @Home servers first\nPlease.");
+  });
+
   test("opened meanwhile, it goes on under its real id, and what was written in it goes after it", async () => {
     const { outbox, asked, on } = setUp();
     const sent = outbox.send(post);
