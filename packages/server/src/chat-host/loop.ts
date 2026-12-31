@@ -1040,6 +1040,9 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       if (agentPauseGate.pausedAt !== undefined) {
         emit({ type: "pause_changed", pausedAt: agentPauseGate.pausedAt });
       }
+      // So does a summary that is being written.
+      if (session.isBackgroundCompacting)
+        emit({ type: "auto_compaction_start", reason: "threshold", action: "context-full" });
       for (const event of events.live()) emit(event);
       for (const event of ui.shown()) emit(event);
       subagents.replayHelpers();
@@ -1648,7 +1651,9 @@ function readState(session: AgentSession): ChatHostState {
     queuedMessageCount: session.queuedMessageCount,
     // Background jobs, child agents or deliveries can still wake the run (omp 18.22 `rpc-mode.ts`).
     hasPendingAsyncWork: session.wakeSources !== undefined,
-    isSettled: isSessionSettled(session),
+    // omp calls a session settled while it writes a summary somebody asked for: a chat taken for one at rest is closed when
+    // nobody looks at it, or moved to an update's omp, and the summary never came.
+    isSettled: isSessionSettled(session) && !session.isBackgroundCompacting,
     queuedMessages: queuePictures === undefined ? queue : { ...queue, images: queuePictures },
     todoPhases: session.getTodoPhases(),
     fastModeEnabled: session.isFastModeEnabled(),

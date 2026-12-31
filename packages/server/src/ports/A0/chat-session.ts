@@ -3074,6 +3074,8 @@ export class ChatSessionPortRuntime {
         if (entry.quietSummary === true && event.result !== undefined && !event.aborted)
           this.#context.persistent?.setAsleep(entry.bootstrap.threadId, true);
         entry.quietSummary = false;
+        // A summary somebody asked for in a chat at rest: no turn's end follows it.
+        void this.#restartIfSettled(entry);
       }
       // A run's end goes out without the run's messages, a compaction's end without its result: either can be megabytes.
       payload = {

@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import type { ChatEvent } from "@omp-app/contracts/chat-host";
 import { chatHostChats, PROGRAMS, realTest, resultOf } from "./sdk-chat-host-harness";
 
 const chats = chatHostChats();
@@ -270,6 +271,31 @@ describe("the chat host's state methods", () => {
         await chat.client.request("prompt", { text: "after the handoff" });
         await chat.next(resultOf("7"));
         expect((await chat.client.request("get_state", {})).sessionFile).toBe(sessionFile);
+      },
+      90_000,
+    );
+
+    programTest(
+      `${program.name}: a chat is not settled while a summary somebody asked for is written, and tells the next server of it`,
+      async () => {
+        const chat = await chats.start(command, { config: "compaction:\n  keepRecentTokens: 1\n" });
+        await chat.client.hello;
+        for (const [id, text] of [
+          ["1", "slow_summary"],
+          ["2", "hello again"],
+        ] as const) {
+          await chat.client.request("prompt", { text });
+          await chat.next(resultOf(id));
+        }
+        const starts = (event: ChatEvent) => event.type === "auto_compaction_start";
+        const handoff = chat.client.request("prompt", { text: "/handoff" });
+        await chat.next(starts);
+        expect((await chat.client.request("get_state", {})).isSettled).toBe(false);
+        await chat.client.request("replay_live", {});
+        await chat.next(starts);
+        await chat.next((event) => event.type === "auto_compaction_end");
+        await handoff;
+        while (!(await chat.client.request("get_state", {})).isSettled) await Bun.sleep(20);
       },
       90_000,
     );

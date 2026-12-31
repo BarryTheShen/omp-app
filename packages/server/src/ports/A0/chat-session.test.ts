@@ -3782,6 +3782,25 @@ describe("the chat session runtime: a chat an earlier server left running, on an
     return { created, left, registry: runtimeContext.processRegistry, runtime };
   }
 
+  test("one that writes a summary somebody asked for is restarted once that is there", async () => {
+    const state = Promise.withResolvers<void>();
+    const { created, left } = adoptLeftRunning(() => true, state.promise);
+    left.extraState = { isSettled: false };
+    state.resolve();
+    await ticks(30);
+    expect(created).toHaveLength(0);
+    left.extraState = { isSettled: true };
+    left.emitEvent({
+      type: "auto_compaction_end",
+      action: "context-full",
+      aborted: false,
+      willRetry: false,
+    });
+    await ticks(30);
+    expect(left.status).toBe("stopped");
+    expect(created).toHaveLength(1);
+  });
+
   test("one omp never saved (a spare kept ready for a new chat) is stopped once settled, not restarted", async () => {
     const { created, left, registry } = adoptLeftRunning(() => false);
     await ticks(30);
