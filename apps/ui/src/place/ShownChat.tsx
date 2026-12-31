@@ -35,6 +35,8 @@ export interface ChatHost {
     chat: OpenChat,
     made: { readonly id: ThreadId; readonly file: SessionFilePath } | null,
   ) => void;
+  /** That message came back to the box, and nothing was said in the chat: it is a new one still. */
+  readonly onBack: (chat: ChatController) => void;
   /** Shows one of the chat's helpers in its place. */
   readonly onHelper: (
     chat: ChatController,
@@ -116,9 +118,7 @@ export function ShownChat({
     >
       {opened !== null && controller !== null && (
         <Boundary key={opened.times}>
-          {chat.target.kind === "new" && (
-            <Beginning controller={controller} chat={chat} onSent={host.onSent} />
-          )}
+          {controller.isNew && <Beginning controller={controller} chat={chat} host={host} />}
           <LinkPlace folder={chat.folder} back="Chat">
             <ChatPane controller={controller} onComposer={onComposer} />
           </LinkPlace>
@@ -128,29 +128,42 @@ export function ShownChat({
   );
 }
 
-/** Tells the page of a new chat's first message, and of the chat it became once omp has opened it. */
+/**
+ * Tells the page of a new chat's first message, of the chat it became once omp has opened it, and of a message that came
+ * back.
+ */
 function Beginning({
   controller,
   chat,
-  onSent,
+  host,
 }: {
   readonly controller: ChatController;
   readonly chat: OpenChat;
-  readonly onSent: ChatHost["onSent"];
+  readonly host: ChatHost;
 }): ReactNode {
   /** Null before the first message; then the chat's id once it is known, else "". */
   const begun = useSyncExternalStore(controller.store.subscribe, () => {
     if (controller.store.getSnapshot().entries.length === 0) return null;
     return (controller.sessionFile !== null && controller.threadId) || "";
   });
+  const isSaid = useSyncExternalStore(
+    controller.store.subscribe,
+    () => controller.store.hasMessages,
+  );
   const latest = useRef(chat);
   latest.current = chat;
+  /** Its first message is on its way. */
+  const goes = useRef(false);
   useEffect(() => {
-    if (begun === null) return;
-    controller.draft.leaveNewChatKey();
+    if (begun === null || isSaid) {
+      const isBack = goes.current && !isSaid;
+      goes.current = false;
+      if (isBack) host.onBack(controller);
+    } else goes.current = true;
+    if (begun === null || latest.current.target.kind !== "new") return;
     const { threadId: id, sessionFile: file } = controller;
-    onSent(latest.current, id === null || file === null ? null : { id, file });
-  }, [begun, controller, onSent]);
+    host.onSent(latest.current, id === null || file === null ? null : { id, file });
+  }, [begun, isSaid, controller, host]);
   return null;
 }
 

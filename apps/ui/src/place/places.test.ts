@@ -9,6 +9,7 @@ import { describe, expect, test } from "vitest";
 import {
   arrive,
   became,
+  cameBack,
   canGo,
   chatUnder,
   forget,
@@ -232,6 +233,20 @@ describe("places", () => {
     const next = sent(on, on.fresh.key);
     expect(next.fresh.key).not.toBe("box-1");
     expect(became(next, "box-1", chat("made")).left).toEqual([]);
+  });
+
+  test("a chat whose first message came back is the new chat again, and what New chat held by then comes after it", () => {
+    const all = became(through([chat("a"), NEW_CHAT]), "box-1", chat("made"));
+    const next = all.fresh.key;
+    const back = cameBack(all, "box-1", "made" as ThreadId);
+    expect(now(back).place).toEqual(NEW_CHAT);
+    expect([back.fresh.key, ...back.left]).toEqual(["box-1", next]);
+    expect(cameBack(back, "box-1", "made" as ThreadId)).toBe(back);
+    // With another chat shown by then, New chat finds the words once its own box is empty.
+    const away = cameBack(go(all, { place: chat("b") }), "box-1", "made" as ThreadId);
+    expect(now(away).place).toEqual(chat("b"));
+    expect([away.fresh.key, ...away.left]).toEqual([next, "box-1"]);
+    expect(wayBack(away)).not.toContain("chat made");
   });
 
   test("the new chat begins in the folder chosen last, with what stands in its box", () => {

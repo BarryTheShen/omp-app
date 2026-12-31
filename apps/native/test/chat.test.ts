@@ -824,11 +824,30 @@ describe("NativeChat", () => {
     await chat.open();
     expect(link.calls.find(({ what }) => what === "open")?.args.threadId).toBe("t-1");
     await chat.send("hello");
+    expect(begun).toBe(0);
+    const message = { role: "user", content: "hello", timestamp: Date.now() };
+    link.event({ type: "agent_start" });
+    link.event({ type: "message_end", message, messageId: "m1" });
     chat.draft.change("and one more");
     expect(begun).toBe(1);
     await settle();
     const next = new NativeChat(link.client, target);
     expect(await next.draft.load()).toBe("");
+  });
+
+  test("a first message that omp refuses is in the new chat's box again, and still after another chat was looked at", async () => {
+    keepInMemory();
+    const target = { kind: "new", folder: "/work" as never } as const;
+    const refuses = async () => {
+      throw new AppFailure({ code: "internal", message: "No model", retryable: false });
+    };
+    const link = fakeLink({ opens: [opened("t-1")], prompt: refuses });
+    const chat = new NativeChat(link.client, target);
+    await chat.open();
+    await chat.send("hello").catch(() => chat.draft.change("hello"));
+    await settle();
+    await chat.leaves();
+    expect(await new NativeChat(link.client, target).draft.load()).toBe("hello");
   });
 
   test("a new chat left while its message is on its way keeps the words in its box, which the next one has not", async () => {

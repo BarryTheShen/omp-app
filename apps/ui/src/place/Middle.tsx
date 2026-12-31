@@ -131,6 +131,12 @@ export function Middle({
       }
       begun.set(made.id, chat);
       places.became(chat.box, { id: made.id, file: made.file, folder: chat.folder });
+      void takeLeftOver(places);
+    },
+    onBack: ({ newChatKey, threadId }) => {
+      if (threadId !== null) begun.delete(threadId);
+      places.cameBack(newChatKey, threadId);
+      void takeLeftOver(places);
     },
     onHelper: (chat, folder, { id, file }) => {
       const { threadId, sessionFile } = chat;

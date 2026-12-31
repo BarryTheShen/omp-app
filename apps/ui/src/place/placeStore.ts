@@ -6,6 +6,7 @@ import { isPhone } from "../phone";
 import {
   arrive,
   became,
+  cameBack,
   canGo,
   forget,
   freshIn,
@@ -182,6 +183,11 @@ export class PlaceStore {
   /** The first message of the new chat `key` is not on its way, and no chat came of it. */
   lost(key: string): void {
     this.#write(lost(this.#places, key));
+  }
+
+  /** The first message of the new chat `key` came back to its box. */
+  cameBack(key: string, id: ThreadId | null): void {
+    this.#write(cameBack(this.#places, key, id));
   }
 
   /**

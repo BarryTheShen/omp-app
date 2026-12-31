@@ -229,6 +229,24 @@ export function lost(places: Places, key: string): Places {
   return next === places ? places : leftOver(next, key);
 }
 
+/**
+ * The first message of the new chat `key`, which has the id `id` by now, came back to its box: omp refused it, or it was
+ * stopped before its turn. Nothing was said, so no list has the chat, and it is the new chat again. Shown, it stays so,
+ * and what was in New chat's box by then comes after it; else New chat finds its words by `left`.
+ */
+export function cameBack(places: Places, key: string, id: ThreadId | null): Places {
+  if (places.fresh.key === key) return places;
+  const isIt = ({ place }: Step): boolean =>
+    place.kind === "new" ? place.sent?.key === key : place.kind === "chat" && place.id === id;
+  const next: Places = {
+    ...places,
+    steps: places.steps.map((step) => (isIt(step) ? { ...step, place: NEW_CHAT } : step)),
+  };
+  if (!isIt(now(places))) return leftOver(next, key);
+  const left = [places.fresh.key, ...places.left.filter((each) => each !== key)];
+  return { ...next, fresh: { key, folder: places.fresh.folder }, left };
+}
+
 /** No step leads to the new chat `key` any more: what stands in its box is found by `left`. */
 const leftOver = (places: Places, key: string): Places =>
   places.left.includes(key) ? places : { ...places, left: [...places.left, key] };

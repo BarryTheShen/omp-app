@@ -309,6 +309,10 @@ export class NativeChat {
         live_kept: lost.liveKept,
         working: this.store.getSnapshot().working ? 1 : 0,
       });
+    if (target.kind === "new")
+      this.store.subscribe(() => {
+        if (this.store.hasMessages) this.#hasBegun();
+      });
     this.store.onNoBox = (sent) => void backToBox(this.client, this, [sent]);
     this.store.onSentFound = () => void this.#readState().catch(() => undefined);
     this.store.onSentOver = () => this.keepAsLeft(true);
@@ -660,14 +664,20 @@ export class NativeChat {
     await this.#sender.send(text, mode === "followUp" ? "followUp" : "auto", images);
   }
 
-  /** Sent: the chat is its own now, and the next new chat starts with an empty box. */
+  /**
+   * Something was said: the chat is its own now, and the next new chat starts with an empty box. Not before: a first
+   * message that comes back (omp refused it, or it was stopped) is in the box of a chat that no list has.
+   */
   #hasBegun(): void {
-    if (this.target.kind !== "new") return;
+    if (this.#isBegun || this.target.kind !== "new") return;
+    this.#isBegun = true;
     this.draft.leaveNewChatKey();
     // (Left meanwhile, what is under the new chat's name is the next one's.)
     if (!this.#disposed && this.#threadId !== null) this.#keepBoxUnder(this.#threadId);
     for (const listener of [...this.#begun]) listener();
   }
+
+  #isBegun = false;
 
   /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`). */
   beginsPersistent = false;
@@ -729,10 +739,7 @@ export class NativeChat {
       },
       bringBack: (failure) => this.#bringBack(failure),
       readState: () => this.#readState().catch(() => undefined),
-      taken: () => {
-        this.keepAsLeft(true);
-        this.#hasBegun();
-      },
+      taken: () => this.keepAsLeft(true),
     });
   }
 
@@ -1698,7 +1705,7 @@ export class NativeChat {
           () => this.whenSent(),
           () => undefined,
         );
-    } else if (this.#sender.isSending) this.#hasBegun();
+    } else if (this.store.getSnapshot().entries.length > 0) this.#hasBegun();
     await this.dispose();
   }
 

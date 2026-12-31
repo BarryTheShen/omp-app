@@ -460,6 +460,11 @@ export class ChatController {
         gaps: [],
         supported: ["rows-dropped", this.#windowCause, ...clientTags()],
       });
+    // Not with the message's first showing: one that comes back is in the box of a chat that no list has.
+    if (target.kind === "new")
+      this.store.subscribe(() => {
+        if (this.store.hasMessages) this.#draft.leaveNewChatKey();
+      });
     this.store.onNoBox = (sent) => backToBox(this, [sent]);
     this.store.onSentFound = () => void this.#refreshState().catch(() => undefined);
     this.store.onSentOver = () => this.#keepAsLeft(true);
@@ -639,6 +644,11 @@ export class ChatController {
   /** A chat started here from nothing (New chat), as against a saved one opened again. */
   get isNew(): boolean {
     return this.target.kind === "new";
+  }
+
+  /** What a new chat's box is kept under until something is said in it. */
+  get newChatKey(): string {
+    return this.#paneChat;
   }
 
   /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`); the tab keeps it. */
