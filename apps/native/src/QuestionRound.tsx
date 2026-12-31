@@ -112,7 +112,7 @@ export function QuestionRound({
   useEffect(() => {
     // iOS may end the app any time from here: what is held goes now.
     const watch = AppState.addEventListener("change", (state) => {
-      if (state === "background") run.lookAway();
+      if (state !== "inactive") run.hide(state === "background");
     });
     return () => watch.remove();
   }, [run]);

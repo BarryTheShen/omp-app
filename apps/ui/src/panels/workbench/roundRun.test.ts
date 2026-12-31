@@ -430,6 +430,26 @@ test("left from its thread, the round keeps no older words over those written th
   });
 });
 
+test("back in the app, what is typed and then said is all kept, though the round is left at once", async () => {
+  const { client, drafts } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a"));
+  await wait(10);
+  run.change({ ...EMPTY_DRAFT, typed: "So far" });
+  run.hide(true);
+  await wait(1_000);
+  run.hide(false);
+  run.change({ ...EMPTY_DRAFT, typed: "So far, and on" });
+  const [first] = items("a") as readonly ThreadItem[];
+  if (first === undefined) throw new Error("a question");
+  run.addWords(first, (draft) => ({ ...draft, typed: `${draft.typed} said` }));
+  run.close();
+  await wait(1_000);
+  expect(JSON.parse(drafts.get("answers:t-a:e2") ?? "{}")).toMatchObject({
+    a: { typed: "So far, and on said" },
+  });
+});
+
 test("an app that ends while one writes has what was written, and what was just given, the next time", async () => {
   const { client, drafts, told } = server();
   const run = new RoundRun(client, () => undefined);

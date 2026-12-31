@@ -82,7 +82,10 @@ export class RoundRun {
   /** What is kept of each, as this round read or kept it; `here`: on this device alone. */
   readonly #kept = new Map<string, { readonly draft: Draft; readonly here: boolean }>();
   #closed = false;
+  /** A thread is open over it. */
   #lookedAway = false;
+  /** Its page, or the app, is out of sight. */
+  #hidden = false;
   /** The questions that wait, as heard last. */
   #items: readonly RoundItem[] = [];
   #waiting(): readonly RoundItem[] {
@@ -179,7 +182,7 @@ export class RoundRun {
     this.#begun(round.left.find(({ key }) => key === item.key));
     const draft = add(round.drafts[item.key] ?? EMPTY_DRAFT);
     this.#set(setDraft(round, item.key, draft));
-    if (this.#lookedAway) this.#addToKept(item, draft, add);
+    if (this.#lookedAway || this.#hidden) this.#addToKept(item, draft, add);
     else this.#keepSoon();
     return true;
   }
@@ -196,9 +199,17 @@ export class RoundRun {
     }
   }
 
-  /** The person looks away (a thread opened over it, another app): the held answer goes, and what is written is kept. */
+  /** The person looks away, at a thread opened over it: the held answer goes, and what is written is kept. */
   lookAway(): void {
     this.#lookedAway = true;
+    this.#putBy();
+  }
+  /** The page or the app goes out of sight, where it may end any time, or is back: with what was written as it was. */
+  hide(hidden: boolean): void {
+    this.#hidden = hidden;
+    if (hidden) this.#putBy();
+  }
+  #putBy(): void {
     this.#sendHeld();
     this.#keepDrafts();
   }

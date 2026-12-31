@@ -151,9 +151,7 @@ function Asked({
   const [run] = useState(() => new RoundRun(client, onLost));
   useEffect(() => {
     // A page nobody looks at may be closed any time: what is held goes now.
-    const hidden = (): void => {
-      if (document.visibilityState === "hidden") run.lookAway();
-    };
+    const hidden = (): void => run.hide(document.visibilityState === "hidden");
     document.addEventListener("visibilitychange", hidden);
     return () => {
       document.removeEventListener("visibilitychange", hidden);
