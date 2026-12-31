@@ -644,7 +644,9 @@ export class MessageSender {
         const isQueued = !shows && store.activityMark.queue !== asked.queue;
         if ((shows || isNext) && !isQueued)
           store.holdMessage(dressed.text, waits ? sendId : undefined);
-      } else if (isNext && !store.showsSaid(text, at)) {
+      } else if (store.showsSaid(text, at)) {
+        // It waits in omp's queue, or stands in the chat, told of ahead of the answer.
+      } else if (isNext) {
         // The chat went on meanwhile, and it begins a turn: it waits no more.
         if (waits) store.goingAnswered(sendId, true);
         store.sendStarted(dressed.text, images, { taken: true, at });
