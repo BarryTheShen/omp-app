@@ -6791,11 +6791,16 @@ describe("pages that come and go, at random", () => {
         request(authorityThread, "prompt", { text: page.name }),
         lineOf(page),
       );
-      for (let round = 0; round < 10; round += 1) {
-        await ticks(2);
+      const answers: unknown[] = [];
+      void said.then((came) => answers.push(came));
+      // A program started for it can come later than any count of turns: the chat's file is looked at first.
+      const end = Date.now() + 5_000;
+      for (let round = 0; answers.length === 0 && Date.now() < end; round += 1) {
+        if (round < 10) await ticks(2);
+        else await Bun.sleep(1);
         greet();
       }
-      const answer = await said;
+      const [answer] = answers.length === 0 ? [new Error("no answer")] : answers;
       if (answer instanceof Error) wrong.push(`${page.name} says something: ${answer.message}`);
     }
     if (there.length > 0) {
