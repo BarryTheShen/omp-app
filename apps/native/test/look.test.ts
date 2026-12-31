@@ -48,3 +48,28 @@ test("a style and a theme picked one after another show from the tap on, and bot
   expect(page.now.problem).toBeNull();
   page.leaves();
 });
+
+test("a style picked just before the page is left is marked as it opens again", async () => {
+  let look = { style: "tern" };
+  const answer = Promise.withResolvers<void>();
+  const client = {
+    onOutage: () => () => undefined,
+    subscribe: async () => ({ onEvent: () => () => undefined, unsubscribe: async () => undefined }),
+    port: () => ({
+      read: async () => ({ look, revision: "0" }),
+      set: async (args: { look: typeof look }) => {
+        look = args.look;
+        await answer.promise;
+        return { look, revision: "1" };
+      },
+    }),
+  };
+  const page = new Part(() => useLook(client as never));
+  const picked = page.now.change({ style: "paper" } as never);
+  page.leaves();
+  answer.resolve();
+  await picked;
+  const again = new Part(() => useLook(client as never));
+  expect(again.now.look as unknown).toEqual({ style: "paper" });
+  again.leaves();
+});

@@ -2,7 +2,7 @@
 import type { AppClient } from "@omp-app/client";
 import { AppFailure, type ConfigEntry, type FolderPath } from "@omp-app/contracts";
 import { act } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { forgetLastSeen } from "../lastSeen";
 import { testPage } from "../testPage";
 import { type Config, useConfig } from "./useConfig";
@@ -91,7 +91,11 @@ async function page(server: Server, first: string | null = null) {
     /** Without `act`, which draws only what is left at its end. */
     settle: async (ms = 60) => {
       vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
-      await wait(ms);
+      await vi.advanceTimersByTimeAsync(ms);
+      // What the last answer changed is drawn in a task of its own.
+      const drawn = Promise.withResolvers<void>();
+      setImmediate(drawn.resolve);
+      await drawn.promise;
       vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     },
     switchTo: async (next: string | null) => {
@@ -104,7 +108,11 @@ async function page(server: Server, first: string | null = null) {
 const set = (config: Config, key: string, to: unknown) =>
   act(() => void config.write(key, { secret: false, value: to as never }));
 
-beforeEach(() => forgetLastSeen());
+beforeEach(() => {
+  forgetLastSeen();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+afterEach(() => void vi.useRealTimers());
 
 it("switches pressed one after another each stay as pressed", async () => {
   const server = new Server();
