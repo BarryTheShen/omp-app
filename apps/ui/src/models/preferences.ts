@@ -7,12 +7,18 @@ import {
 } from "@omp-app/contracts";
 import { afterOutage, follow } from "../follow";
 import { lastSeen } from "../lastSeen";
+import { Pressed } from "../pressed";
 
 export type PreferencesState =
   | { readonly kind: "loading" }
   /** The server keeps no stars or hidden models (it is older than the menu's), or could not read its file. */
   | { readonly kind: "unavailable"; readonly reason: string }
   | { readonly kind: "ready"; readonly preferences: ModelPreferences };
+
+interface Change {
+  readonly favorite?: boolean;
+  readonly hidden?: boolean;
+}
 
 /** The stars and hidden models as this browser saw them last, so a reload shows them at once. */
 const kept = lastSeen<ModelPreferences>("model-preferences", (stored) => {
@@ -26,17 +32,25 @@ const failureText = (failure: unknown): string =>
 /**
  * The model menu's stars and hidden models on one server, for every pane of the page. They are the server's, so every
  * device lists the models the same way: read once, then kept current by the server's `changed` events (another
- * device's change shows here too). A change shows at once and is then saved; one the server refuses is undone.
+ * device's change shows here too). A change shows at once and is then saved; one the server refuses is undone. Changes are
+ * saved one after another, and lie over what the server has until it has taken them: two stars given quickly refused each
+ * other, and the first one's answer took the second away for a moment.
  */
 export class ModelPreferencesStore {
   readonly #client: AppClient;
   readonly #listeners = new Set<() => void>();
-  #state: PreferencesState;
+  readonly #pressed = new Pressed<string, Change>({ oneLane: true });
+  /** As the server has them; the state shows the changes on their way over them. */
+  #saved: ModelPreferences | null = null;
+  #state: PreferencesState = { kind: "loading" };
 
   constructor(client: AppClient) {
     this.#client = client;
     const saved = kept.get();
-    this.#state = saved === undefined ? { kind: "loading" } : { kind: "ready", preferences: saved };
+    if (saved !== undefined) this.#show(saved);
+    this.#pressed.subscribe(() => {
+      if (this.#saved !== null) this.#show(this.#saved);
+    });
     follow(client.subscribe(ModelPreferenceStore, "changed"), (preferences) =>
       this.#adopt(preferences),
     );
@@ -52,29 +66,28 @@ export class ModelPreferencesStore {
   readonly getSnapshot = (): PreferencesState => this.#state;
 
   /** Stars or unstars, hides or shows a model (`provider/id`). Rejects when the server could not save it. */
-  async change(model: string, change: { readonly favorite?: boolean; readonly hidden?: boolean }) {
-    const state = this.#state;
-    if (state.kind !== "ready")
+  async change(model: string, change: Change): Promise<void> {
+    if (this.#state.kind !== "ready")
       throw new Error("This app server keeps no stars or hidden models yet.");
-    this.#set({
-      kind: "ready",
-      preferences: {
-        ...applyModelPreferenceChange(state.preferences, model, change),
-        revision: state.preferences.revision,
-      },
-    });
     const port = this.#client.port(ModelPreferenceStore);
-    const save = (revision: string) => port.set({ model, ...change, expectedRevision: revision });
+    const save = async (): Promise<ModelPreferences> =>
+      port.set({
+        model,
+        ...change,
+        expectedRevision: this.#saved?.revision ?? (await port.read({})).revision,
+      });
     try {
-      let saved: ModelPreferences;
-      try {
-        saved = await save(state.preferences.revision);
-      } catch (failure) {
-        // Another device (or another change from here) came first: apply this one to what is saved now.
-        if (!(failure instanceof AppFailure && failure.appError.code === "conflict")) throw failure;
-        saved = await save((await port.read({})).revision);
-      }
-      this.#adopt(saved);
+      await this.#pressed.press(model, change, async () => {
+        try {
+          this.#adopt(await save());
+        } catch (failure) {
+          // Another device came first: apply this one to what is saved now.
+          if (!(failure instanceof AppFailure && failure.appError.code === "conflict"))
+            throw failure;
+          this.#adopt(await port.read({}));
+          this.#adopt(await save());
+        }
+      });
     } catch (failure) {
       await this.#read();
       throw failure;
@@ -92,6 +105,17 @@ export class ModelPreferencesStore {
 
   #adopt(preferences: ModelPreferences): void {
     kept.set(preferences);
+    this.#show(preferences);
+  }
+
+  #show(saved: ModelPreferences): void {
+    this.#saved = saved;
+    let preferences = saved;
+    for (const { on, as } of this.#pressed.getSnapshot())
+      preferences = {
+        ...applyModelPreferenceChange(preferences, on, as),
+        revision: saved.revision,
+      };
     this.#set({ kind: "ready", preferences });
   }
 
