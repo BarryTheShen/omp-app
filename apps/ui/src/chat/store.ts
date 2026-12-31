@@ -596,8 +596,9 @@ const CUT_KEPT_MS = 60 * 60_000;
 /** That of a `!` run: its time here is not the one omp gives its own copy. */
 const LIVE_SHELL_ID = `${LIVE_ID}shell-`;
 
-/** A message's time, as omp stamped it. */
+/** A message's time, as omp stamped it; the file has a notice as an entry of its own kind (`keyOfEntry`). */
 function timeOf(entry: SessionEntry): number | undefined {
+  if (entry.type === "custom_message") return Date.parse(entry.timestamp);
   if (entry.type !== "message") return undefined;
   return (entry.message as { readonly timestamp?: number }).timestamp;
 }

@@ -1147,6 +1147,33 @@ describe("ChatStore", () => {
     expect(said(anew)).toEqual([30_000, "Working"]);
   });
 
+  test("a reply cut off in its thoughts goes as omp, started anew, begins a turn by itself", () => {
+    const store = new ChatStore();
+    const asked = fileEntry("u1", { role: "user", content: "go", timestamp: T });
+    store.setWindow([asked], false, true);
+    store.setPhase("live");
+    const thinks = assistant([{ type: "thinking", thinking: "so" }], T + 1_000);
+    store.apply(event({ type: "agent_start" }));
+    store.apply(event({ type: "message_start", messageId: "a1", message: thinks }));
+    // The server and omp ended; the new omp works on what a job left.
+    store.setPhase("connecting");
+    store.setPhase("live");
+    store.apply(event({ type: "agent_start" }), true);
+    const job = {
+      type: "custom_message",
+      id: "c1",
+      parentId: "u1",
+      timestamp: new Date(T + 60_000).toISOString(),
+      customType: "async-result",
+      content: "done",
+      display: true,
+    } as unknown as SessionEntry;
+    expect(store.getSnapshot().activity?.label).toBe("Thinking");
+    store.setWindow([asked, job], false, true);
+    expect(store.getSnapshot().stream).toBeNull();
+    expect(store.getSnapshot().activity?.label).toBe("Working");
+  });
+
   test("a message that goes from the queue into the chat stands in one of them all the while, and never in both", () => {
     const store = new ChatStore();
     const queue = (steering: string[], liveSteered = 0) =>
