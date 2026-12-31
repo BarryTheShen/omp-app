@@ -38,6 +38,8 @@ function server(drafts = new Map<string, string>()) {
   const state = {
     refuses: null as string | Error | null,
     waits: ["a", "b", "c"],
+    /** What the thread `t-a` has as its question's answer. */
+    answered: null as string | null,
     /** Until when an answer is on its way. */
     line: Promise.resolve(),
   };
@@ -60,6 +62,19 @@ function server(drafts = new Map<string, string>()) {
       if (state.refuses !== null) throw new Error(state.refuses);
       told.push([args.questionId, args.answer]);
     },
+    read: async () => ({
+      entries:
+        state.answered === null
+          ? []
+          : [
+              {
+                type: "answer",
+                ask: "e2",
+                questionId: "a",
+                answer: { picked: [], typed: state.answered, skipped: false },
+              },
+            ],
+    }),
     message: async ({ id, text }: { id: string; text: string }) => {
       told.push([id, text]);
       return { id };
@@ -276,6 +291,25 @@ test("a round left with words for a question nobody asks any more leaves them in
   ]);
   // Back in the app, it says where they are.
   expect([left(run), run.getSnapshot()?.told]).toEqual([["b"], IN_ITS_BOX]);
+});
+
+test("words sent from the question's own thread while the round had it on the screen wait in no box", async () => {
+  const { client, drafts, state } = server(
+    new Map([
+      ["answers:t-a:e2", JSON.stringify({ a: { picked: [], typed: "Half an", skipped: false } })],
+      ["reply:t-a", "written before"],
+    ]),
+  );
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  await wait(100);
+  expect(Object.values(run.getSnapshot()?.drafts ?? {})).toMatchObject([{ typed: "Half an" }]);
+  state.answered = "Half an answer";
+  run.heard(items("b"));
+  run.lookAway();
+  await wait(TAKE_BACK_MS + 1_000);
+  expect(drafts.get("reply:t-a")).toBe("written before");
+  expect(run.getSnapshot()?.told).toBeNull();
 });
 
 test("refused after the round was left, it is told, and the words are kept with the thread", async () => {

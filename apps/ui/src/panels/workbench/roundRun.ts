@@ -12,6 +12,7 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import type { HostDialogAnswer } from "@omp-app/contracts/chat-host";
+import { afterSend } from "../../chat/restored";
 import { timedSend } from "../../perf/sends";
 import { changeKept, keepBack, readKept } from "./kept";
 import { type Draft, keptDrafts, NO_DRAFTS, withoutAnswers } from "./keptForms";
@@ -299,8 +300,35 @@ export class RoundRun {
   /** Not sent, and never asked for again: it waits in the thread's reply box. */
   #toItsBox(item: ThreadItem, draft: Draft): void {
     void this.#forget(item);
-    void keepBack(this.#client, replyBox(item), asMessage(item.asked.question, draft));
+    const box = replyBox(item);
+    const text = asMessage(item.asked.question, draft);
+    void keepBack(this.#client, box, text).then(async () => {
+      if (!(await this.#isAnswered(item, draft))) return;
+      await changeKept(this.#client, box, (held) => afterSend(held, text));
+      this.#change((round) => (round.told === IN_ITS_BOX ? { ...round, told: null } : round));
+    });
     this.#change((round) => boxed(round, item.key, Date.now()));
+  }
+
+  /**
+   * Whether these words are in the answer the question has: begun in its thread, on another device too, they were read
+   * here as what is kept, and were sent from there while this round had the question on the screen.
+   */
+  async #isAnswered({ asked }: ThreadItem, { typed = "", note = "" }: Draft): Promise<boolean> {
+    try {
+      const { entries } = await this.#client.port(WorkThreadsPort).read({ id: asked.thread });
+      const last = entries.findLast(
+        (entry) =>
+          entry.type === "answer" &&
+          entry.ask === asked.ask &&
+          entry.questionId === asked.question.id,
+      );
+      if (last?.type !== "answer") return false;
+      const said = `${last.answer.typed ?? ""}\n${last.answer.note ?? ""}`;
+      return said.includes(typed.trim()) && said.includes(note.trim());
+    } catch {
+      return false;
+    }
   }
 
   /** Whether the question still waits. */
