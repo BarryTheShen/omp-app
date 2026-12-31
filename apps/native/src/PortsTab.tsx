@@ -5,9 +5,10 @@
  * minute); Copy link copies such a link.
  */
 import type { AppClient } from "@omp-app/client";
-import { type ListeningService, type Share, type SharesList, SharesPort } from "@omp-app/contracts";
+import { type ListeningService, type Share, SharesList, SharesPort } from "@omp-app/contracts";
 import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { checkedBy, lastSeen, useLastSeen } from "../../ui/src/lastSeen";
 import { useGone } from "../../ui/src/useAtPress";
 import { fmtDuration } from "../../ui/src/vendor/collab-web/lib/format";
 import { Icon } from "./chrome";
@@ -16,10 +17,13 @@ import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
 import { SharedRow } from "./SharedRow";
 import { colors } from "./theme";
 
+/** The ports as this phone saw them last: they show at once, and the server's answer replaces them. */
+const kept = lastSeen<SharesList>("ports", checkedBy(SharesList));
+
 type Said = { readonly text: string; readonly failed: boolean };
 
 export function PortsTab({ client }: { client: AppClient }) {
-  const [list, setList] = useState<SharesList | null>(null);
+  const [list, setList] = useLastSeen(kept);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [showOthers, setShowOthers] = useState(false);
@@ -40,7 +44,7 @@ export function PortsTab({ client }: { client: AppClient }) {
                 : `Could not list the services: ${sayFailure(failure)}`,
             ),
         ),
-    [client],
+    [client, setList],
   );
   useReadOnChange(client, SharesPort, read);
   // A share stopped is gone from the press on, and a port being shared says so, until the list is read with it.
@@ -54,8 +58,7 @@ export function PortsTab({ client }: { client: AppClient }) {
     }).catch((failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }));
   };
 
-  if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
-  if (list === null) return <Text style={kit.muted}>Looking at the ports…</Text>;
+  if (list === null) return <Text style={kit.muted}>{problem ?? "Looking at the ports…"}</Text>;
   const shares = list.shares.filter((share) => !pressed.has(share.id));
   const shareOf = (service: ListeningService): Share | undefined =>
     shares.find((share) => share.kind === "service" && share.port === service.port);
@@ -113,6 +116,7 @@ export function PortsTab({ client }: { client: AppClient }) {
   };
   return (
     <View style={styles.tab}>
+      {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       <Text style={kit.note}>
         {list.address === null
           ? "This machine has no address for shares, so nothing can be shared."

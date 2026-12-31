@@ -12,6 +12,8 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useLastSeen } from "../../ui/src/lastSeen";
+import { keptMachines, useWhatRan } from "../../ui/src/panels/access/machines";
 import { clock, timeLeft } from "../../ui/src/panels/access/time";
 import { useGone } from "../../ui/src/useAtPress";
 import { Icon } from "./chrome";
@@ -21,18 +23,6 @@ import { colors } from "./theme";
 
 /** The most recent things that ran, as the tab keeps them while open. */
 const FEED_KEPT = 200;
-
-/** A command's start and its end are two records with one `seq`: the finished one is shown, in the place of the first. */
-function oneRowPerRun(activity: readonly AccessActivity[]): AccessActivity[] {
-  const rows = new Map<string, AccessActivity>();
-  for (const each of activity) {
-    const key = `${each.record.machineId}-${each.record.seq}`;
-    const kept = rows.get(key);
-    if (kept === undefined || (kept.record.endedAt === null && each.record.endedAt !== null))
-      rows.set(key, each);
-  }
-  return [...rows.values()];
-}
 
 function stateText(machine: AccessMachine): string {
   if (machine.state.on) {
@@ -54,11 +44,11 @@ export function AccessTab({
   client: AppClient;
   onOpenChat: (threadId: ThreadId) => void;
 }) {
-  const [listed, setMachines] = useState<readonly AccessMachine[] | null>(null);
+  const [listed, setListed] = useLastSeen(keptMachines);
   // A computer removed is gone from the press on.
   const { gone, away } = useGone<string>();
   const machines = useMemo(
-    () => listed?.filter((machine) => !gone.has(machine.id)) ?? null,
+    () => listed?.machines.filter((machine) => !gone.has(machine.id)) ?? null,
     [listed, gone],
   );
   const [problem, setProblem] = useState<string | null>(null);
@@ -66,8 +56,10 @@ export function AccessTab({
     null,
   );
   const [feed, setFeed] = useState<readonly AccessActivity[]>([]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [history, setHistory] = useState<readonly AccessActivity[]>([]);
+  const { open, history, toggle } = useWhatRan(client, (failure) =>
+    setSaid({ text: sayFailure(failure), failed: true }),
+  );
+  const [, setMinutes] = useState(0);
   /** The computer whose Remove was pressed once: its confirmation row shows. */
   const [removing, setRemoving] = useState<string | null>(null);
 
@@ -77,7 +69,7 @@ export function AccessTab({
       .list({})
       .then(
         (read) => {
-          setMachines(read.machines);
+          setListed(read);
           setProblem(null);
         },
         (failure: unknown) =>
@@ -87,7 +79,7 @@ export function AccessTab({
               : `The computers could not be listed: ${sayFailure(failure)}`,
           ),
       );
-  }, [client]);
+  }, [client, setListed]);
   useEffect(() => {
     read();
     let live = true;
@@ -99,7 +91,7 @@ export function AccessTab({
     };
     client
       .subscribe(DeviceAccessPort, "changed", {
-        onEvent: (payload) => setMachines((payload as { machines: AccessMachine[] }).machines),
+        onEvent: (payload) => setListed(payload as { machines: AccessMachine[] }),
       })
       .then((subscription) => keep(() => void subscription.unsubscribe()))
       .catch(() => undefined);
@@ -124,27 +116,14 @@ export function AccessTab({
       .then((subscription) => keep(() => void subscription.unsubscribe()))
       .catch(() => undefined);
     // The minutes left count down without a change from the server.
-    const tick = setInterval(() => setMachines((was) => (was === null ? was : [...was])), 30_000);
+    const tick = setInterval(() => setMinutes((was) => was + 1), 30_000);
     return () => {
       live = false;
       clearInterval(tick);
       for (const stop of stops) stop();
     };
-  }, [client, read]);
+  }, [client, read, setListed]);
 
-  const toggle = (machineId: string): void => {
-    if (open === machineId) {
-      setOpen(null);
-      return;
-    }
-    setOpen(machineId);
-    setHistory([]);
-    client
-      .port(DeviceAccessPort)
-      .history({ machineId, limit: 100 })
-      .then(({ activity }) => setHistory(oneRowPerRun(activity)))
-      .catch((failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }));
-  };
   const turnOff = (machine: AccessMachine): void => {
     setSaid({ text: `${machine.alias} is turning off.`, failed: false });
     client
@@ -160,9 +139,8 @@ export function AccessTab({
   const remove = (machine: AccessMachine): void => {
     setRemoving(null);
     away(machine.id, () => client.port(DeviceAccessPort).remove({ machineId: machine.id })).then(
-      ({ machines: left }) => {
-        setMachines(left);
-        if (open === machine.id) setOpen(null);
+      (left) => {
+        setListed(left);
         setSaid({
           text: `${machine.alias} was removed from this server; its keys no longer work.`,
           failed: false,
@@ -172,11 +150,11 @@ export function AccessTab({
     );
   };
 
-  if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
-  if (machines === null) return <Text style={kit.muted}>Loading computers…</Text>;
+  if (machines === null) return <Text style={kit.muted}>{problem ?? "Loading computers…"}</Text>;
   const aliasOf = (machineId: string) => machines.find((each) => each.id === machineId)?.alias;
   return (
     <View style={styles.tab}>
+      {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       <Text style={kit.note}>
         Agents can reach a computer only while agent access is on. Access can be turned on only at
         the computer itself, in its desktop app's Agent access panel or with omp-app-device on. It
@@ -247,8 +225,12 @@ export function AccessTab({
               <Text style={kit.note}>Reachable from this computer: {machine.reach.join("; ")}</Text>
             ) : null}
             {open === machine.id ? (
-              history.length === 0 ? (
-                <Text style={kit.note}>No commands have run on this computer.</Text>
+              history === null || history.length === 0 ? (
+                <Text style={kit.note}>
+                  {history === null
+                    ? "Reading what ran…"
+                    : "No commands have run on this computer."}
+                </Text>
               ) : (
                 history.map((activity) => (
                   <ActivityRow

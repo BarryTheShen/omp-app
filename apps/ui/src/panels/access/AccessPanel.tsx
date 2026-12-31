@@ -13,9 +13,10 @@ import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../../chat/controller";
 import { useSavedTitle } from "../../chat/savedTitles";
 import { afterOutage } from "../../follow";
-import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
+import { useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useGone } from "../../useAtPress";
+import { keptMachines, useWhatRan } from "./machines";
 import { ThisComputer } from "./ThisComputer";
 import { clock, timeLeft } from "./time";
 
@@ -33,29 +34,8 @@ const isOff = (failure: unknown): boolean =>
   failure instanceof AppFailure &&
   (failure.appError.code === "not_found" || failure.appError.code === "invalid_args");
 
-/** The computers as this device saw them last: they show at once, and the server's answer replaces them. */
-const KEPT = lastSeen<{ readonly machines: readonly AccessMachine[] }>(
-  "access",
-  checkedBy(DeviceAccessPort.methods.list.result),
-);
-
 /** The most recent things that ran, as the panel keeps them while open. */
 const FEED_KEPT = 200;
-
-/**
- * One row per run: the machine sends a record when a command starts and the same record (same `seq`) when it ends, and
- * the history keeps both. The finished one is shown, in the place of the first.
- */
-function oneRowPerRun(activity: readonly AccessActivity[]): AccessActivity[] {
-  const rows = new Map<string, AccessActivity>();
-  for (const each of activity) {
-    const key = `${each.record.machineId}-${each.record.seq}`;
-    const kept = rows.get(key);
-    if (kept === undefined || (kept.record.endedAt === null && each.record.endedAt !== null))
-      rows.set(key, each);
-  }
-  return [...rows.values()];
-}
 
 function stateText(machine: AccessMachine): string {
   if (machine.state.on) {
@@ -148,7 +128,7 @@ export function AccessPanel({
   readonly current: ThreadId | null;
   readonly openChat?: (target: ChatTarget) => void;
 }): ReactNode {
-  const [listed, setListed] = useLastSeen(KEPT);
+  const [listed, setListed] = useLastSeen(keptMachines);
   // A computer removed is gone from the press on.
   const { gone, away } = useGone<string>();
   const machines = useMemo(
@@ -160,8 +140,9 @@ export function AccessPanel({
     null,
   );
   const [feed, setFeed] = useState<readonly AccessActivity[]>([]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [history, setHistory] = useState<readonly AccessActivity[]>([]);
+  const { open, history, toggle } = useWhatRan(client, (failure) =>
+    setSaid({ text: failureText(failure), failed: true }),
+  );
   /** The computer whose Remove was clicked once: a second click forgets it. */
   const [removing, setRemoving] = useState<string | null>(null);
   /** The name the computer this desktop window runs on is listed by: its Remove is in "This computer" above. */
@@ -224,20 +205,6 @@ export function AccessPanel({
     };
   }, [client, read, setListed]);
 
-  const toggle = (machineId: string): void => {
-    if (open === machineId) {
-      setOpen(null);
-      return;
-    }
-    setOpen(machineId);
-    setHistory([]);
-    client
-      .port(DeviceAccessPort)
-      .history({ machineId, limit: 100 })
-      .then(({ activity }) => setHistory(oneRowPerRun(activity)))
-      .catch((failure: unknown) => setSaid({ text: failureText(failure), failed: true }));
-  };
-
   const turnOff = (machine: AccessMachine): void => {
     setSaid({ text: `${machine.alias} is turning off.`, failed: false });
     client
@@ -256,7 +223,6 @@ export function AccessPanel({
     away(machine.id, () => client.port(DeviceAccessPort).remove({ machineId: machine.id })).then(
       (left) => {
         setListed(left);
-        if (open === machine.id) setOpen(null);
         setSaid({
           text: `${machine.alias} was removed from this server; its keys no longer work.`,
           failed: false,
@@ -396,9 +362,11 @@ export function AccessPanel({
               )}
               {open === machine.id && (
                 <ul aria-label={`What ran on ${machine.alias}`} className="border-t border-l1">
-                  {history.length === 0 ? (
+                  {history === null || history.length === 0 ? (
                     <li className="px-4 py-2 text-xs text-t3">
-                      No commands have run on this computer.
+                      {history === null
+                        ? "Reading what ran…"
+                        : "No commands have run on this computer."}
                     </li>
                   ) : (
                     history.map((activity) => (
