@@ -391,6 +391,7 @@ export class ChatDraft {
     this.#failures = 0;
     this.#keepHere(text, true);
     this.#queue(text);
+    if (this.#gone) this.#writesAsItGoes();
     this.#box?.(shown);
   }
 
@@ -595,6 +596,11 @@ export class ChatDraft {
     this.#follower = null;
     this.#stopFollowing?.();
     this.#stopFollowing = null;
+    this.#writesAsItGoes();
+  }
+
+  /** Writes what waits now, and the next draft of the same box waits for it: also what its box had for it as it went. */
+  #writesAsItGoes(): void {
     clearTimeout(this.#timer);
     if (this.#timer !== undefined) void this.#flush();
     const going = this.#writes;
