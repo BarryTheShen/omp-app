@@ -131,6 +131,10 @@ export interface GoingMessage extends SentMessage {
   readonly sentAt?: number;
   /** It begins a turn of its own (`goingBegins`), once the chat is open. */
   readonly begins?: true;
+  /** Stop was pressed as it was on its way. */
+  readonly stopped?: true;
+  /** The file has one sent after it, and not this one, which Stop was meant for: it had no turn. */
+  readonly passed?: true;
   /** One an earlier run of the app left there (`takeUp`), until omp's list is heard. */
   readonly before?: WaitedBefore;
   /** The line went down since it was sent, and what was told of it with the line. */
@@ -1298,7 +1302,13 @@ export class ChatStore {
           }
         : begins === undefined
           ? null
-          : { text: begins.text, images: begins.images, at: begins.sentAt ?? Date.now(), after };
+          : {
+              text: begins.text,
+              images: begins.images,
+              at: begins.sentAt ?? Date.now(),
+              after,
+              ...(begins.stopped === true ? { stopped: true as const } : {}),
+            };
     const waits = (queue: GoingMessage["queue"], sent: SentMessage): WaitedBefore => ({
       at: Date.now(),
       after,
@@ -1312,10 +1322,11 @@ export class ChatStore {
       ...followUp.map((text, at) => waits("followUp", { text, images: images.followUp[at] ?? [] })),
       ...this.#going
         .filter((going) => going.taken && going !== begins)
-        .map(({ queue, text, images, before, begins: isNext, at = Date.now() }) => {
-          const kept = before ?? { ...waits(queue, { text, images }), at };
-          return isNext === true ? { ...kept, begins: isNext } : kept;
-        }),
+        .map(({ queue, text, images, before, begins: isNext, stopped, at = Date.now() }) => ({
+          ...(before ?? { ...waits(queue, { text, images }), at }),
+          ...(isNext === true ? { begins: isNext } : {}),
+          ...(stopped === true ? { stopped } : {}),
+        })),
       ...this.#held.map((text) => waits("steering", { text, images: [] })),
     ];
     const stream = this.#shownStream();
@@ -1424,7 +1435,8 @@ export class ChatStore {
     if (this.#going.every((message) => sentBefore(message) === null)) return new Set();
     const pending = this.#pendingCopy(entries);
     const found = new Set(pending === null ? [] : [pending]);
-    this.#going = this.#going.filter((message) => {
+    const all = this.#going;
+    const others = all.filter((message) => {
       const before = sentBefore(message);
       // Each copy is one message's: the same words may be sent twice.
       const isShown = (key: string): boolean => this.#keys.has(key) || found.has(key);
@@ -1432,6 +1444,12 @@ export class ChatStore {
       if (copy !== null) found.add(copy);
       return copy === null;
     });
+    const last = all.findLastIndex((message) => !others.includes(message));
+    this.#going = others.map((message) =>
+      message.before?.stopped === true && all.indexOf(message) < last
+        ? { ...message, passed: true }
+        : message,
+    );
     return found;
   }
 
@@ -1626,6 +1644,7 @@ export class ChatStore {
     this.#queueToldAgain = null;
     if (queue !== null) this.#setQueue(queue);
     this.#dropWaited();
+    if (phase === "live") this.#handBackPassed();
     this.#letBegin();
     // In a chat at work it goes as one sent from here does.
     if (phase === "live")
@@ -1757,6 +1776,8 @@ export class ChatStore {
       this.#dropPending();
       this.#stopWaiting();
     }
+    // What is kept of a chat left meanwhile has them still.
+    if (messages.length > 0) this.onSentOver?.();
     this.#held = this.#held.filter((text) => {
       const at = back.indexOf(text);
       if (at !== -1) back.splice(at, 1);
@@ -2049,6 +2070,8 @@ export class ChatStore {
 
   /** Stop was pressed (or did not get through): the chat says so until its reply ends. */
   setStopping(stopping: boolean): void {
+    // (Pressed again with the first on its way, it is meant for what was sent since.)
+    if (stopping) this.#going = this.#going.map((going) => ({ ...going, stopped: true }));
     if (this.#stopping === stopping || !(this.#working || this.#compacting)) return;
     this.#stopping = stopping;
     this.#stopMissed = false;
@@ -2088,7 +2111,8 @@ export class ChatStore {
     const longest = Date.now() + PREPARING_STAYS_MS;
     const over = (): void => {
       const going = this.#going.find((message) => message.sendId === sendId);
-      if (going === undefined) return;
+      // (Of a chat that is closed, the next open of it goes by its file: `left`.)
+      if (going === undefined || (this.#isClosed && !failed)) return;
       // The line stands still: the news of it is on its way, as is all else. It goes a while after the next that comes.
       if (!failed && this.#heard === heard) {
         this.#onHeard.push(over);
@@ -2162,6 +2186,13 @@ export class ChatStore {
     return true;
   }
 
+  #handBackPassed(): void {
+    for (const going of this.#going.filter(({ passed }) => passed)) {
+      this.#going = this.#going.filter((message) => message !== going);
+      if (!this.#queued.includes(going.text) && !this.handBack(going)) this.onNoBox?.(going);
+    }
+  }
+
   #letBegin(): void {
     // A chat that opens still hears what came before the server's answer.
     if (this.#working || this.#phase === "connecting") return;
@@ -2169,6 +2200,7 @@ export class ChatStore {
     if (going === undefined) return;
     this.#going = this.#going.filter((message) => message !== going);
     this.sendStarted(going.text, going.images, { taken: true, at: going.sentAt ?? Date.now() });
+    this.#pendingStopped = going.before?.stopped === true;
     this.#wasOver();
   }
 
@@ -3493,9 +3525,12 @@ export class ChatStore {
     for (const listener of this.#listeners) listener();
   }
 
+  #isClosed = false;
+
+  /** What is on its way stays known: the server's answer to it may still come, and is kept for the next open. */
   dispose(): void {
     clearTimeout(this.#sayTimer);
-    this.#going = [];
+    this.#isClosed = true;
     this.#onHeard = [];
     this.#cancelFrame?.();
     this.#cancelFrame = null;

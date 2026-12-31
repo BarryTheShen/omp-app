@@ -14,16 +14,13 @@ import { NEWEST_AGENTS } from "../agents/endedRead";
 
 /** A message sent from here that the server has, whose copy in the chat was not heard of yet. */
 export interface SaidBefore {
+  /** Stop was pressed since, and nothing said yet whether its turn had begun. */
+  readonly stopped?: true;
   readonly text: string;
   readonly images: readonly ChatHostImage[];
   /** When it was sent, and the newest entry of the file shown then: the chat's own copy comes after both. */
   readonly at: number;
   readonly after: string | null;
-}
-
-export interface PendingBefore extends SaidBefore {
-  /** Stop was pressed since, and nothing said yet whether its turn had begun. */
-  readonly stopped?: true;
 }
 
 /** One that waited for the reply's end, in omp's queue or on its way there. */
@@ -45,7 +42,7 @@ export interface ChatLeft {
   /** What came by events. */
   readonly rows: readonly SessionEntry[];
   /** The message shown since Send. */
-  readonly pending: PendingBefore | null;
+  readonly pending: SaidBefore | null;
   readonly queue: readonly WaitedBefore[];
   readonly stream: AssistantMessage | null;
   /** The replies that omp ended in, which no file has. (Not in one kept by an app from before.) */
