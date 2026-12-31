@@ -1307,7 +1307,7 @@ export class SessionFileStore {
   /**
    * When the chat last had a conversation message (`activity.ts`). The cached time serves while the file is as it was when
    * the time was read. A file changed since a time loaded from the cache file is listed at that time and refreshed in the
-   * background (`#refresh`); any other change is read now.
+   * background (`#refresh`), but for one that grew: its end is read now, as after any other change.
    */
   async #updatedAt(file: string, real: string, stat: Stats): Promise<string> {
     const identity = identityOf(stat);
@@ -1319,7 +1319,11 @@ export class SessionFileStore {
       }
       if (this.#cache.isUnverified(real)) {
         this.#refresh(file, real);
-        return cached.updatedAt;
+        // Something may have been said in one that grew: at its time from before it stood further down in the list, and
+        // went up a moment later. Its end says it, by when the file was written it does not: a new name is written there
+        // too, and moves no chat.
+        if (stat.size <= cached.identity.size) return cached.updatedAt;
+        return (await this.#readUpdatedAt(file, stat, this.#budget)) ?? cached.updatedAt;
       }
     }
     const updatedAt = await this.#readUpdatedAt(file, stat, this.#budget);

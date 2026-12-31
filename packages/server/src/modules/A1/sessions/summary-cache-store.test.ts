@@ -341,6 +341,43 @@ describe("SessionFileStore summary cache", () => {
     }
   });
 
+  test("a chat that was written while no server ran has its place from the first list on", async () => {
+    const { root, cwd, bucket, options } = await fixture();
+    try {
+      const older = path.join(bucket, "2026-10-01_older.jsonl");
+      const newer = path.join(bucket, "2026-10-02_newer.jsonl");
+      await writeChat(older, headerLine("older", cwd, at(1)) + userLine("u1", at(1, 1), "one"));
+      await writeChat(newer, headerLine("newer", cwd, at(2)) + userLine("u1", at(2, 1), "one"));
+      const first = new SessionFileStore(options);
+      const ids = async (store: SessionFileStore) =>
+        (await store.listSessions({ folder: cwd })).sessions.map(({ id }) => id);
+      expect(await ids(first)).toEqual(["newer", "older"]);
+      await first.close();
+      const starts = async (order: readonly string[]) => {
+        const restarted = new SessionFileStore(options);
+        const refreshed = nextBackground(restarted, "refreshed");
+        expect(await ids(restarted)).toEqual([...order]);
+        await refreshed;
+        expect(await ids(restarted)).toEqual([...order]);
+        await restarted.close();
+      };
+      // A name is written at the file's end too, and moves no chat.
+      const named = {
+        type: "title_change",
+        id: "t1",
+        parentId: "u1",
+        timestamp: at(4),
+        title: "A",
+      };
+      await appendFile(older, `${JSON.stringify(named)}\n`);
+      await starts(["newer", "older"]);
+      await appendFile(older, userLine("u2", at(3), "two"));
+      await starts(["older", "newer"]);
+    } finally {
+      await removeTree(root);
+    }
+  });
+
   test("a chat named while no server ran is listed by that name from the first list on", async () => {
     const { root, cwd, bucket, options } = await fixture();
     try {
