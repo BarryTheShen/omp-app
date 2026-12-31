@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { FolderPath } from "@omp-app/contracts";
 import {
   asKept,
+  asListed,
   type ChatPanes,
   chatPanes,
   freeHome,
@@ -166,6 +167,14 @@ describe("the next start", () => {
     const target = { kind: "new", folder: WORK, home: "phone", threadId: "a" as never } as const;
     expect(found(state)).toEqual([{ key: "a", target, threadId: "a" as never }]);
     expect(found(chatPanes(state, { type: "begun", key: "new-1" }))).toEqual([chat("a")]);
+  });
+
+  test("a new chat the list has by now is opened with what was typed in it as a new one", () => {
+    const [kept] = keptOf(after(open("a")))?.chats ?? [];
+    if (kept === undefined) throw new Error("nothing kept");
+    expect(asListed(kept, chat("a"))).toEqual(chat("a"));
+    const target = { kind: "new", folder: WORK, home: "phone", threadId: "a" as never } as const;
+    expect(asListed({ ...kept, home: "phone" }, chat("a"))).toEqual({ ...chat("a"), target });
   });
 
   test("a chat the list cannot know of is opened as it was kept: another folder's, or an old one", () => {

@@ -493,6 +493,7 @@ export class ChatDraft {
   /** This device's copy as it is kept. One emptied under a new chat's key says so under the id alone (`#keepHere`). */
   async #rawHere(key?: string): Promise<string | undefined> {
     const keeper = deviceKeeper();
+    if (this.#moved !== null) await this.#moved;
     try {
       const kept = await keeper.get(key ?? this.#loadKey);
       if (kept !== undefined || key !== undefined || this.#loadScope?.kind !== "thread")
@@ -541,8 +542,7 @@ export class ChatDraft {
   /**
    * A new chat that has an id and a message in it: its text is no longer kept under the pane's key, and the copy there
    * goes. The phone shows every new chat under one key, so text left in this chat's box would otherwise come back in
-   * the next new chat's (native CI, 2026-12-11). Before an id, or for a saved chat's draft, it does nothing; a draft
-   * never read nor typed in has no copy there to delete.
+   * the next new chat's (native CI, 2026-12-11). Before an id, or for a saved chat's draft, it does nothing.
    */
   leaveNewChatKey(): void {
     if (!this.#isNew || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey) return;
@@ -552,10 +552,23 @@ export class ChatDraft {
     this.#loadKey = this.#keys[0] ?? left;
     this.#loadScope = this.#scope;
     this.#isNew = false;
-    if (this.#text === null && !this.#unsentHere) return;
-    void deviceKeeper()
-      .del(left)
-      .catch(() => undefined);
+    const id = this.#keys[0];
+    // Not read yet, after a relaunch: what stands there goes along, or it was in the next new chat's box as well.
+    if (this.#text === null && !this.#unsentHere && id !== undefined)
+      this.#moved = this.#moves(left, id).catch(() => undefined);
+    else
+      void deviceKeeper()
+        .del(left)
+        .catch(() => undefined);
+  }
+  /** This device's copy on its way to the id, from the pane's key it was never read under. */
+  #moved: Promise<void> | null = null;
+  async #moves(from: string, id: string): Promise<void> {
+    const keeper = deviceKeeper();
+    const raw = await keeper.get(from);
+    if (raw === undefined) return;
+    await keeper.update(id, (has) => has ?? raw);
+    await keeper.del(from);
   }
 
   /**
