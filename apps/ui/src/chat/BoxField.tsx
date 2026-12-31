@@ -36,7 +36,6 @@ export function BoxField({
   phone,
   live,
   className = "",
-  onTyped,
   onFocus,
   onKeyDown,
 }: {
@@ -47,7 +46,6 @@ export function BoxField({
   /** Only said on the box (`data-live`): a box that changed with it moved under the hand. */
   readonly live?: boolean | undefined;
   readonly className?: string;
-  readonly onTyped?: (() => void) | undefined;
   readonly onFocus: () => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
 }): ReactNode {
@@ -148,7 +146,6 @@ export function BoxField({
         onFocus={onFocus}
         onChange={(event) => {
           setProblem(null);
-          onTyped?.();
           const area = event.target;
           // An edit that touched part of a reference takes it whole (an input method's word in the making is left to
           // finish first). A picture stays as omp keeps it: one whose name is gone is left out of the message when the

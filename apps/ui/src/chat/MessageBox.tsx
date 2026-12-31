@@ -66,7 +66,6 @@ export function MessageBox({
   secret,
   quick,
   onKey,
-  onTyped,
   above,
   below,
 }: {
@@ -111,7 +110,6 @@ export function MessageBox({
   };
   /** The owner's own keys, after the menu's and before Enter: true when it took the press. */
   readonly onKey?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
-  readonly onTyped?: () => void;
   readonly above?: ReactNode;
   readonly below?: ReactNode;
 }): ReactNode {
@@ -469,7 +467,6 @@ export function MessageBox({
               phone={phone}
               live={live}
               className={phone ? `min-w-0${tall ? " order-first basis-full" : ""}` : ""}
-              onTyped={onTyped}
               // The keyboard takes the quick panel's place.
               onFocus={() => setPanel(false)}
               onKeyDown={onKeyDown}

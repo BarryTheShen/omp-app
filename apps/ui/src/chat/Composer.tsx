@@ -59,6 +59,7 @@ import { QueuedMessages } from "./QueuedMessages";
 import { QueueLater } from "./QueueLater";
 import { RoleTrack } from "./RoleTrack";
 import { afterSend, withRestored } from "./restored";
+import { type Browsing, stepThroughSent } from "./sentBefore";
 import type {
   ChatActivity,
   ChatModel,
@@ -277,8 +278,7 @@ export const Composer = memo(function Composer({
     return usagePause?.hold == null ? undefined : holdReason(usagePause.percent, usagePause.hold);
   });
   const shell = shellRun(text);
-  /** Where Up and Down are in the history, and what the box held before; null while not going through it. */
-  const browsing = useRef<{ readonly index: number; readonly kept: string } | null>(null);
+  const browsing = useRef<Browsing | null>(null);
   const holds = (): boolean => {
     const { pictures, files: held, reading } = files.now();
     return words.now().trim() !== "" || reading || pictures.length > 0 || held.length > 0;
@@ -498,18 +498,11 @@ export const Composer = memo(function Composer({
     const value = words.now();
     if (area.selectionStart !== area.selectionEnd) return false;
     if (!caretOnEdgeRow(area, step < 0 ? "first" : "last")) return false;
-    const at = browsing.current;
-    if (at === null && (step > 0 || history.length === 0)) return false;
-    const kept = at?.kept ?? value;
-    const index = (at?.index ?? history.length) + step;
-    if (index < 0) return true;
-    if (index >= history.length) {
-      browsing.current = null;
-      words.change(kept);
-    } else {
-      browsing.current = { index, kept };
-      words.change(history[index] as string);
-    }
+    const next = stepThroughSent(history, browsing.current, value, step);
+    if (next === null) return false;
+    browsing.current = next.at;
+    if (next.value === value) return true;
+    words.change(next.value);
     requestAnimationFrame(() => {
       const end = words.now().length;
       words.field.current?.setSelectionRange(end, end);
@@ -790,10 +783,6 @@ export const Composer = memo(function Composer({
           secret={controller.addSecretToggle}
           quick={{ where: "chat", history, onSend: sendPrompt }}
           onKey={onKey}
-          onTyped={() => {
-            // Typing makes what is in the box the text, wherever Up and Down had got to.
-            browsing.current = null;
-          }}
           above={
             <>
               {lite !== null && <EmbedContextChip />}
