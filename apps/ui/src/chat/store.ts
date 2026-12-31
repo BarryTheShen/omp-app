@@ -154,6 +154,8 @@ export interface ActivityMark {
   readonly agents: number;
   /** The server said that it has a message sent from here. */
   readonly taken: number;
+  /** omp said that it has nothing at work. */
+  readonly rests: number;
 }
 
 /** A `!` or `$` run while omp runs it; once it ends, the transcript holds it with omp's result. */
@@ -838,6 +840,7 @@ export class ChatStore {
     pause: 0,
     agents: 0,
     taken: 0,
+    rests: 0,
   };
   #phase: ConnectionPhase = "connecting";
   #landed: number | null = null;
@@ -1585,7 +1588,8 @@ export class ChatStore {
       if (this.#pausedAt === null) this.#held = [];
     }
     if (same("turn")) {
-      if (state.isStreaming === true) {
+      // (It also works by its state while it prepares a turn. A Stop ends that with the word that it rests, and no other.)
+      if (state.isStreaming === true && same("rests")) {
         this.#turnRuns = true;
         // Stop was answered, which is with the end of the turn it was for: that end was not heard, and this is the next.
         if (!this.#queueStays) this.#stopping = false;
@@ -2191,6 +2195,7 @@ export class ChatStore {
    * and nothing told of an end: the chat worked on for good.
    */
   #settles(): void {
+    this.#moved("rests");
     this.#turnRuns = false;
     if (this.#pending === null) this.#stopWorking();
     else if (!this.#pendingTaken) this.#pendingSettled = true;

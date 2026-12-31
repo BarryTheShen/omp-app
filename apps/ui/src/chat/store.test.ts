@@ -1267,6 +1267,21 @@ describe("ChatStore", () => {
     expect([...says(), ...back]).toEqual(["another's", "mine", "the next", true, "stopped"]);
   });
 
+  test("a state asked for before omp said that it rests does not set the chat to work: a Stop ended the turn it prepared", () => {
+    for (const rested of [true, false]) {
+      const store = new ChatStore();
+      store.setPhase("live");
+      const asked = store.activityMark;
+      const said = { requestId: "r1", agentInvoked: true, status: "aborted" };
+      if (rested) store.apply(event({ type: "prompt_result", ...said, sessionSettled: true }));
+      store.setState(
+        { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never,
+        asked,
+      );
+      expect(store.getSnapshot().working).toBe(!rested);
+    }
+  });
+
   test("a message sent before this page knew that the chat is paused stands in the queue alone", () => {
     const store = new ChatStore();
     const places = () => {
