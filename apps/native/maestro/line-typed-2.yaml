@@ -1,0 +1,11 @@
+# Still gone, and the app was ended: opened again, the words are in that chat's box.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+      text: "typed while the line was gone"
+    timeout: 30000
+- takeScreenshot: line-typed-opened
