@@ -1184,7 +1184,7 @@ export async function answerThreadCall(
         );
         return withNeeds(
           [
-            `Asked in thread ${summary.id} (ask ${entry.id}). The user answers when they have time; the answers reach this chat as one notice from the thread. Keep working on what does not depend on them, and do not ask again.`,
+            `Asked in thread ${summary.id} (ask ${entry.id}). The user answers when they have time; the answers reach this chat as a notice from the thread, and that to a question they put off, or have to do something for first, later by itself. Keep working on what does not depend on them, and do not ask again.`,
             ...(plan === null
               ? []
               : ["It is your plan: build nothing of it before their yes, which reaches you so."]),

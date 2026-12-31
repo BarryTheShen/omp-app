@@ -645,6 +645,24 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     if (from !== undefined) context.said.posted(thread, entry, from.connectionId);
     return context.said.holds(thread, entry);
   };
+  /**
+   * Whether an ask's answers go to its chat now: some are not sent, and no other of its questions is about to have one. One
+   * the person put off, or has to do something for first, is asked days later, and what they had answered beside it stood
+   * in the thread until then, with nobody told.
+   */
+  const isReady = (thread: WorkThreadId, ask: string): boolean => {
+    const state = store.askOf(thread, ask);
+    if (state === null) return false;
+    return (
+      state.questions.some(({ id }) => state.answers.has(id) && !state.sent.has(id)) &&
+      state.questions.every(
+        (question) =>
+          state.answers.has(question.id) ||
+          away?.until(thread, ask, question.id) !== undefined ||
+          types?.of(thread, ask, question) === "do",
+      )
+    );
+  };
   /** The asks whose answers are on their way to the chat now. */
   const handingOver = new Map<string, Promise<WorkThreadSummary>>();
   /**
@@ -678,7 +696,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     const ready = state.questions.filter(
       (question) => state.answers.has(question.id) && !state.sent.has(question.id),
     );
-    if (ready.length === 0) throw new WorkThreadRefused("no answer waits to be sent");
+    // They went with the last one answered, or with a call whose answer the page's line lost.
+    if (ready.length === 0) return found(summary.id);
     // The chat that asked goes on with them; the others of a shared thread hear what was answered.
     const chats = chatsOf(summary);
     const entries = store.read(summary.id)?.entries ?? [];
@@ -1108,7 +1127,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (!asked.answers.has(questionId)) await away.set(thread, ask, questionId, until);
         const { summary } = store.read(thread) ?? { summary: found(id) };
         tell(summary);
-        return summary;
+        // The others of its ask wait for it no longer.
+        return isReady(thread, ask) ? sendReady(summary, ask) : summary;
       }),
     setQuestionType: (args: unknown): Promise<WorkThreadSummary> =>
       forApps(async () => {
@@ -1126,7 +1146,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (!asked.answers.has(questionId)) await types.set(thread, ask, questionId, type);
         // What takes the person's hands, or their knowledge, is no choice their chat can make for them.
         if (type !== "decide") await context.clocks?.stop(thread, ask, questionId);
-        return found(id);
+        return isReady(thread, ask) ? sendReady(found(id), ask) : found(id);
       }),
     stopQuestionClock: (args: unknown): Promise<WorkThreadSummary> =>
       forApps(async () => {
@@ -1154,12 +1174,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           : await store.post(before.id, { type: "answer", ask, questionId, answer }, PERSON);
         await isTheirs(before.id, said?.entry, from);
         const summary = said?.summary ?? before;
-        // All answered and not sent yet, also when a server stopped between the two: they go now.
-        const state = store.askOf(summary.id, ask);
-        const complete =
-          state?.questions.every((question) => state.answers.has(question.id)) === true &&
-          state.questions.some((question) => !state.sent.has(question.id));
-        return complete ? sendReady(summary, ask) : summary;
+        // Also when a server stopped between the answer and the sending: they go now.
+        return isReady(summary.id, ask) ? sendReady(summary, ask) : summary;
       }),
     sendAnswers: (args: unknown): Promise<WorkThreadSummary> =>
       forApps(async () => {
@@ -1451,8 +1467,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           // An ask's answers go together as the last one is given: that server ended just then, and the page that would
           // have given it again is gone as well. One of long ago is left: its chat has gone on without it.
           const isWhole =
-            left.length > 0 &&
-            state.questions.every(({ id }) => state.answers.has(id)) &&
+            isReady(summary.id, ask) &&
             left.every(({ id }) => {
               const given = entries.findLast(
                 (entry) => entry.type === "answer" && entry.ask === ask && entry.questionId === id,
@@ -1491,12 +1506,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       handingOver.set(key, handing);
       const after = await handing.finally(() => handingOver.delete(key));
       // What the person answered of the same ask waited for this one.
-      const left = store.askOf(thread, ask);
-      if (
-        left?.questions.every(({ id }) => left.answers.has(id)) === true &&
-        left.questions.some(({ id }) => !left.sent.has(id))
-      )
-        await sendReady(after, ask);
+      if (isReady(thread, ask)) await sendReady(after, ask);
     },
   };
 }

@@ -1109,9 +1109,65 @@ describe("Workbench's port", () => {
       answer: { picked: [], typed: "no", skipped: false },
     });
     expect(sent.map((one) => one.text.split("\n").at(-1))).toEqual(["yes", "no"]);
-    expect((await failure(call("sendAnswers", { id: thread.id, ask: ask.id }))).appError.code).toBe(
+    // Asked again, as by a page whose line lost the answer: they went, which is no failure.
+    const again = await call<WorkThreadSummary>("sendAnswers", { id: thread.id, ask: ask.id });
+    expect(again.unanswered).toBe(0);
+    expect(sent).toHaveLength(2);
+    expect((await failure(call("sendAnswers", { id: thread.id, ask: "e99" }))).appError.code).toBe(
       "invalid_args",
     );
+  });
+
+  test("an answer does not wait for what the person put off or has to do first", async () => {
+    const { sent, call, store, types } = await setup({ away: true, typed: true });
+    const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+    const { id } = await store.open({ title: "Move", kind: "task", text: "", owner: CHAT }, by);
+    const ask = async (other: "do" | "tell") => {
+      const questions = ["name", "other"].map((one) => ({
+        id: one,
+        question: `${one}?`,
+        options: [],
+        multi: false,
+      }));
+      const { entry } = await store.post(id, { type: "question", questions }, by);
+      await types?.said(
+        id,
+        entry.id,
+        new Map([
+          ["name", "tell"],
+          ["other", other],
+        ]),
+      );
+      return entry.id;
+    };
+    const answer = (of: string, questionId: string, typed: string) =>
+      call("answer", { id, ask: of, questionId, answer: { picked: [], typed, skipped: false } });
+    const last = () => sent.map(({ text }) => text.split("\n").at(-1));
+    const until = Date.now() + 60_000;
+
+    const doing = await ask("do");
+    await answer(doing, "name", "one");
+    expect(last()).toEqual(["one"]);
+    await answer(doing, "other", "done");
+    expect(last()).toEqual(["one", "done"]);
+
+    // Put off once the first was answered, and before.
+    const later = await ask("tell");
+    await answer(later, "name", "two");
+    expect(sent).toHaveLength(2);
+    await call("putAway", { id, ask: later, questionId: "other", until });
+    expect(last()).toEqual(["one", "done", "two"]);
+    const before = await ask("tell");
+    await call("putAway", { id, ask: before, questionId: "other", until });
+    expect(sent).toHaveLength(3);
+    await answer(before, "name", "three");
+
+    // Moved to what they do themselves.
+    const moved = await ask("tell");
+    await answer(moved, "name", "four");
+    expect(sent).toHaveLength(4);
+    await call("setQuestionType", { id, ask: moved, questionId: "other", type: "do" });
+    expect(last()).toEqual(["one", "done", "two", "three", "four"]);
   });
 
   test("tells the chat a thread is handed to, and keeps the person's words when no chat can be reached", async () => {
