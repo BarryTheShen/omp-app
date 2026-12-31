@@ -5,13 +5,15 @@
  */
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { type BtwRecord, type BtwTurn, copyText, latestTurn, turnsOf } from "../../ui/src/btw/btw";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { useInSight } from "./inView";
 import { Md } from "./Rows";
+import { useOpenQuestion } from "./sideQuestions";
 import { colors } from "./theme";
 
 const say = (failure: unknown): string =>
@@ -43,17 +45,11 @@ function statusWord(status: BtwTurn["status"]): string | null {
 }
 
 export function QuestionsTab({ chat }: { chat: NativeChat }) {
-  const snapshot = useSyncExternalStore(chat.btw.subscribe, chat.btw.getSnapshot);
+  const { records, open, setOpen } = useOpenQuestion(chat.btw, useInSight());
   const [problem, setProblem] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(snapshot.wanted ? snapshot.selected : null);
-  // Shown here: an answer of this chat's that ends while the tab is away is said in the chat instead (omp's words).
   useEffect(() => {
-    chat.btw.setShown(true);
-    chat.btw.revealed();
     chat.loadBtw().catch((failure: unknown) => setProblem(say(failure)));
-    return () => chat.btw.setShown(false);
   }, [chat]);
-  const records = snapshot.records;
   useWaitProbe(
     chat.client,
     "side questions: list",
@@ -62,7 +58,7 @@ export function QuestionsTab({ chat }: { chat: NativeChat }) {
   );
   const record = records?.find((each) => each.id === open);
   if (record !== undefined)
-    return <Topic chat={chat} record={record} onBack={() => setOpen(null)} />;
+    return <Topic key={record.id} chat={chat} record={record} onBack={() => setOpen(null)} />;
   if (records === null)
     return (
       <Text style={[styles.muted, styles.pad]}>{problem ?? "Reading the side questions…"}</Text>
