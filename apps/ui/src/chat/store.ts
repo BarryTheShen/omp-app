@@ -2005,6 +2005,21 @@ export class ChatStore {
   }
 
   /**
+   * The next message's turn begins, and this one, which Stop was meant for, had none: an open chat has read the file and
+   * hears all since in its order. (A command's turn may have come in other words.)
+   */
+  #wasPassed(sent: SentMessage | undefined): boolean {
+    return (
+      sent !== undefined &&
+      this.#pendingStopped &&
+      this.#phase === "live" &&
+      !this.#hearsLate &&
+      !this.#isBehind &&
+      !isCommand(sent.text)
+    );
+  }
+
+  /**
    * The chat goes on past the message shown since Send, whose own word was not heard. While the line is just back, the
    * file is read next and says where it stands: until then it stays where it is, rather than be gone and come again.
    */
@@ -2985,7 +3000,8 @@ export class ChatStore {
           // The app's own word that omp was started anew stands before those the new omp is given.
           else if (!replayed && this.#pendingTaken && !isRestart(said[0])) {
             // The next message's turn, while a result came that says that this one had none.
-            const told = this.#toldAgain;
+            const told =
+              this.#toldAgain ?? (this.#wasPassed(this.#pending?.sent) ? STOPPED_UNBEGUN : null);
             if (told === null || told.status === "completed") this.#leavePending();
             else this.#sentOver(told);
           }

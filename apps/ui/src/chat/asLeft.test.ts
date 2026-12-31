@@ -1093,6 +1093,30 @@ describe("a line that comes back", () => {
       return { back, shown: shown(store).filter((words) => /^(this|that)$/.test(words)) };
     };
 
+    test.each([
+      ["had no turn", [], ["this"]],
+      ["had one", said(1, "this"), []],
+    ])(
+      "the next message's turn begins once the chat is open again, and it %s",
+      (_, file, inBox) => {
+        const before = open();
+        before.setPhase("live");
+        before.sendStarted("this", [], { taken: true });
+        before.setStopping(true);
+        const store = again(before);
+        const back: string[] = [];
+        store.onSendDropped((sent) => back.push(sent.text));
+        reads(store, [...FILE, ...file]);
+        store.setPhase("live");
+        const next = user("and that", T + 62_000);
+        store.apply({ kind: "event", event: { type: "agent_start" } } as never);
+        store.apply({ kind: "event", event: { type: "message_end", message: next } } as never);
+        expect(back).toEqual(inBox);
+        expect(shown(store).filter((words) => words === "this")).toHaveLength(1 - inBox.length);
+        expect(shown(store).at(-1)).toBe("and that");
+      },
+    );
+
     test("the answer to the message comes after the chat was closed, and the next one is at work: it is in the box", () => {
       const before = open();
       before.setPhase("live");
