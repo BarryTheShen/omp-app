@@ -31,6 +31,8 @@ export interface KeptWaiting extends WaitingQueue {
 /** The same, as it is read back. */
 export interface LeftWaiting extends KeptWaiting {
   readonly at: number;
+  /** The chat was closed since this server began: what waits does so until somebody opens it. */
+  readonly closed?: true;
 }
 
 const Texts = z.array(z.string());
@@ -119,7 +121,7 @@ export class WaitingMessages {
   /** The chat was stopped with this waiting in it. */
   leave(threadId: ThreadId, waiting: KeptWaiting): void {
     this.keep(threadId, waiting);
-    this.#left.set(threadId, { at: Date.now(), ...waiting });
+    this.#left.set(threadId, { at: Date.now(), ...waiting, closed: true });
   }
 
   /**

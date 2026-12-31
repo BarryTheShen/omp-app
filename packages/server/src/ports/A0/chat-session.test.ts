@@ -5607,6 +5607,56 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await runtime.dispose();
   });
 
+  test("one passed over for a page that was opening it is gone on with once that page is gone before its omp is there", async () => {
+    const kept = await ended(false, queue(["one"]));
+    const created: FakeChatHost[] = [];
+    const starting = Promise.withResolvers<void>();
+    const { runtime } = server(kept, {
+      processRegistry: registryKeeping(created, (process) => {
+        if (created.length === 0) process.startGate = starting.promise;
+      }),
+    });
+    const leaves = new AbortController();
+    const opened = getHandler(runtime.registrations[0]?.handlers as HandlerSet, "open")(
+      { threadId: authorityThread },
+      call("one", leaves.signal),
+    );
+    await until(() => created.length === 1);
+    // As the server begins: the chat has its page.
+    await runtime.goOnWithWaiting();
+    leaves.abort("superseded");
+    starting.resolve();
+    await expect(opened).rejects.toMatchObject({ appError: { code: "cancelled" } });
+    await until(() => paramsOf(created[1], "prompt").some(({ text }) => text === "one"));
+    expect(paramsOf(created[0], "prompt")).toEqual([]);
+    await runtime.dispose();
+  });
+
+  test("one that was closed with messages waiting stays closed when a page opens it and is gone at once", async () => {
+    const created: FakeChatHost[] = [];
+    const starting = Promise.withResolvers<void>();
+    const { runtime, open, stop } = server(join(scratch, crypto.randomUUID()), {
+      processRegistry: registryKeeping(created, (process) => {
+        if (created.length === 1) process.startGate = starting.promise;
+      }),
+    });
+    await open();
+    created[0]?.emitEvent(queue(["one"]));
+    await stop();
+    const leaves = new AbortController();
+    const opened = getHandler(runtime.registrations[0]?.handlers as HandlerSet, "open")(
+      { threadId: authorityThread },
+      call("two", leaves.signal),
+    );
+    await until(() => created.length === 2);
+    leaves.abort("superseded");
+    starting.resolve();
+    await expect(opened).rejects.toMatchObject({ appError: { code: "cancelled" } });
+    await ticks();
+    expect(created).toHaveLength(2);
+    await runtime.dispose();
+  });
+
   test("they go with a chat that is deleted, and with one that is there no more", async () => {
     const deleted = await ended(false, queue(["one"]));
     const first = server(deleted);

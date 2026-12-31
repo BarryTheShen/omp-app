@@ -1649,11 +1649,16 @@ export class ChatSessionPortRuntime {
       if (this.#closed) throw error;
       entry.client.dispose();
       this.#dropEntry(entry);
+      const { threadId } = entry.bootstrap;
       // The failed process is stopped and forgotten: the next open starts the chat again. A stop that fails is logged
       // where it happens; the start's own failure is what the callers hear.
       await this.#context.processRegistry
-        .stopIfUnwatched(entry.bootstrap.threadId, "opened")
+        .stopIfUnwatched(threadId, "opened")
         .catch(() => undefined);
+      // Passed over as this server began, for the page that was opening it: with that page gone, nobody went on with it.
+      const left = this.#waiting?.left.get(threadId);
+      if (left !== undefined && left.closed !== true && opens.every((signal) => signal.aborted))
+        void this.goOnWithWaiting(0, threadId);
       throw error;
     }
   }
@@ -3820,20 +3825,21 @@ export class ChatSessionPortRuntime {
   /**
    * Goes on, as the server starts, with the chats whose reply was under way when their omp ended with the server before
    * this one: each is opened, one after another, is told so and gets what waited behind it (`#giveWaiting`). One the
-   * reader had paused is theirs to go on with, and gets that once it is opened.
+   * reader had paused is theirs to go on with, and gets that once it is opened. `only`: with this one alone.
    */
-  goOnWithWaiting(tries = 0): Promise<void> {
-    this.#goingOn = this.#goingOn.then(() => this.#goOnWithLeft(tries));
+  goOnWithWaiting(tries = 0, only?: ThreadId): Promise<void> {
+    this.#goingOn = this.#goingOn.then(() => this.#goOnWithLeft(tries, only));
     return this.#goingOn;
   }
   #goingOn: Promise<void> = Promise.resolve();
 
-  async #goOnWithLeft(tries: number): Promise<void> {
+  async #goOnWithLeft(tries: number, only?: ThreadId): Promise<void> {
     const waiting = this.#waiting;
     if (waiting === undefined) return;
     await waiting.read;
     let failed = false;
     for (const [threadId, left] of [...waiting.left]) {
+      if (only !== undefined && threadId !== only) continue;
       // What waits in one that was cut off too often goes to it once somebody opens it.
       if (left.pausedAt !== null || (left.cuts ?? 0) >= CUTS_TAKEN_UP) continue;
       // One whose omp is there still says itself how it stands (`#takeOver`).
@@ -3876,7 +3882,7 @@ export class ChatSessionPortRuntime {
     const wait = RESTART_AFTER_MS[tries];
     if (failed && wait !== undefined)
       this.#timer.setTimeout(() => {
-        if (!this.#closed) void this.goOnWithWaiting(tries + 1);
+        if (!this.#closed) void this.goOnWithWaiting(tries + 1, only);
       }, wait);
   }
 
