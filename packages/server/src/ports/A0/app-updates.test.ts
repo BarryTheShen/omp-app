@@ -264,7 +264,17 @@ test("the package's bytes are counted as they arrive, for the progress bar", asy
   const { updater: one } = await updater({ fetch });
   expect(one.progress()).toBeNull();
   await one.update("0.3.1700");
-  await Bun.sleep(30);
+  // However long this computer takes for it.
+  const comesTo = async (step: string, received: number): Promise<void> => {
+    const at = () => one.progress();
+    for (
+      let time = 0;
+      time < 400 && !(at()?.step === step && at()?.received === received);
+      time += 1
+    )
+      await Bun.sleep(10);
+  };
+  await comesTo("downloading", half);
   expect(one.progress()).toEqual({
     version: "0.3.1700",
     step: "downloading",
@@ -272,7 +282,7 @@ test("the package's bytes are counted as they arrive, for the progress bar", asy
     total: DEB.length,
   });
   release();
-  await Bun.sleep(50);
+  await comesTo("installing", DEB.length);
   expect(one.progress()).toEqual({
     version: "0.3.1700",
     step: "installing",
