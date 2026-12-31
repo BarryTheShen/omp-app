@@ -80,7 +80,7 @@ import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
 import { goInFiles } from "./filesPlace";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
-import { useInboxFeed } from "./inboxFeed";
+import { showsChat, useInboxFeed } from "./inboxFeed";
 import { KeyboardArea } from "./KeyboardArea";
 import { KeyboardFollowed } from "./KeyboardNow";
 import { keepLayout, keptLayout, listOpen, withList, withPanel } from "./keptLayout";
@@ -294,11 +294,12 @@ export function Navigator({
   // The side panel's tab, the one it was left on.
   const [panelTab, setPanelTab] = useState<DetailsTab>(() => lastDetailsTab() ?? "progress");
   useWaitProbe(client, "app: the first chat", current === null && list.problem === null, "chat");
-  // The inbox follows every running chat; the one on screen (in front) is the one being looked at. Another chat that
-  // starts waiting for you, or ends its turn, also shows a banner while the app is open.
+  // The inbox follows every running chat; the one in front is the one being looked at, unless another page lies over it.
+  // Another chat that starts waiting for you, or ends its turn, also shows a banner while the app is open.
   const banner = useBannerNews();
   const running = useRunningChats(client);
-  useInboxFeed(client, running, current?.threadId ?? null, banner.tell);
+  const [chatSeen, setChatSeen] = useState(true);
+  useInboxFeed(client, running, chatSeen ? (current?.threadId ?? null) : null, banner.tell);
   // The chats shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
   const [saved] = useState(lastChats);
   // Those of them that were opened again though nothing said that the server still has them.
@@ -966,6 +967,7 @@ export function Navigator({
                 // The flight recorder's line: where the app is (a crash report says what it was doing last).
                 const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
                 setOnChats(route?.name === "Chat");
+                setChatSeen(showsChat(route?.name));
                 setSettingsOpen(chatsRoute.current?.getState().routes.some(isSettings) ?? false);
                 const shown = `${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`;
                 crumb(`screen ${shown}`);

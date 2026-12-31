@@ -6,7 +6,7 @@ import type { Known } from "../src/inboxFeed";
 import "./fakeFiles";
 import "./fakeReactNative";
 
-const { feedInbox } = await import("../src/inboxFeed");
+const { feedInbox, showsChat } = await import("../src/inboxFeed");
 
 const chat = (
   id: string,
@@ -92,5 +92,21 @@ describe("the banner's news of other chats", () => {
     expect(
       news([[chat("a", "working")], [chat("a", "waiting")], [chat("a", "idle")]], "a"),
     ).toEqual([]);
+  });
+
+  test("the chat under another page is not looked at: what it asks is told", () => {
+    const id = "a" as ThreadId;
+    const told = (page: string) => {
+      const news: string[] = [];
+      const inbox = new Inbox();
+      const known = feedInbox(inbox, new Map(), [chat("a", "working")], id);
+      feedInbox(inbox, known, [chat("a", "waiting")], showsChat(page) ? id : null, ({ state }) =>
+        news.push(state),
+      );
+      return news;
+    };
+    expect(told("Chat")).toEqual([]);
+    expect(told("Questions")).toEqual([]);
+    expect(told("Dashboard")).toEqual(["waiting"]);
   });
 });

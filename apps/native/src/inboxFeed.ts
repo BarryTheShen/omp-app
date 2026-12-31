@@ -57,6 +57,14 @@ export function feedInbox(
 }
 
 /**
+ * Whether the chat in front is looked at while this page is on show: its own, or its questions over it. Under another one
+ * (the dashboard, settings, a file) nobody sees it, and what it asked was told nowhere: as it is open here, the server
+ * does not push it.
+ */
+export const showsChat = (page: string | undefined): boolean =>
+  page === "Chat" || page === "Questions";
+
+/**
  * Feeds the inbox from the running chats; `tell` hears the news for the banner. The first list after the app opens is
  * no news: what it holds was there before.
  */
