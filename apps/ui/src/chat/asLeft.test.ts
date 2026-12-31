@@ -1061,4 +1061,46 @@ describe("a line that comes back", () => {
     now(next);
     expect(shown(next)).toEqual(["first", "second"]);
   });
+
+  describe("left as its Stop was on the way", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(T + 60_000);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const said = (at: number, words: string) => [
+      entry(`u${at}`, user(words, T + 60_000 + at * 1_000)),
+      entry(`a${at}`, reply(`Yes, ${words}.`, T + 60_500 + at * 1_000)),
+    ];
+    /** The chat with a message, stopped, and one sent right behind it, of which nothing more was heard; opened again. */
+    const opens = (file: readonly SessionEntry[]) => {
+      const before = open();
+      before.setPhase("live");
+      before.sendStarted("this", [], { taken: true });
+      before.setStopping(true);
+      before.addGoing({ sendId: "s1", text: "that", images: [], queue: "steering" });
+      before.goingAnswered("s1");
+      before.goingBegins("s1");
+      const store = again(before);
+      const back: string[] = [];
+      store.onSendDropped((sent) => back.push(sent.text));
+      reads(store, [...FILE, ...file]);
+      store.setPhase("live");
+      store.setState(state(false), store.activityMark);
+      reads(store, [...FILE, ...file]);
+      vi.advanceTimersByTime(5_000);
+      return { back, shown: shown(store).filter((words) => /^(this|that)$/.test(words)) };
+    };
+
+    test.each([
+      ["both had their turn", [...said(1, "this"), ...said(2, "that")], []],
+      ["the first had none", said(2, "that"), ["this"]],
+      ["the second had none", said(1, "this"), ["that"]],
+    ])("%s: each is in the chat or in the box, once", (_, file, inBox) => {
+      const { back, shown: stands } = opens(file);
+      expect(back).toEqual(inBox);
+      expect([...stands, ...back].sort()).toEqual(["that", "this"]);
+    });
+  });
 });
