@@ -40,8 +40,6 @@ import {
   type TaskWhen,
   type ThreadId,
   type UsageBudgetsResult,
-  UsageLimitStore,
-  type UsageLimitsResult,
   type UsageSharesResult,
 } from "@omp-app/contracts";
 import {
@@ -1628,11 +1626,6 @@ export class NativeChat {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a first message, then give the chat a budget.");
     await this.client.port(ChatSessionPort).setUsageBudget({ threadId, percent });
-  }
-
-  /** Hears each new reading of the accounts' limits; returns the stop. */
-  followLimits(listener: (limits: UsageLimitsResult) => void): () => void {
-    return follow(this.client.subscribe(UsageLimitStore, "changed"), listener);
   }
 
   /**

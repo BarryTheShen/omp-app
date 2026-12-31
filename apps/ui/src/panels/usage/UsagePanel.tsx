@@ -6,9 +6,7 @@ import {
   StatsPort,
   USAGE_PAUSE_DEFAULT_PERCENT,
   type UsageLimitProvider,
-  UsageLimitStore,
   type UsageLimitWindow,
-  type UsageSharesResult,
 } from "@omp-app/contracts";
 import { ChevronRight } from "lucide-react";
 import {
@@ -25,7 +23,6 @@ import { Switch } from "@/components/ui/switch";
 import type { ChatController, ChatUsage } from "../../chat/controller";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../chat/usagePause";
 import { oldReadingAt, useLimits } from "../../dashboard/limits";
-import { follow } from "../../follow";
 import { ownLastSeenOf } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { usePhone } from "../../phone";
@@ -40,6 +37,7 @@ import {
   resetsInWords,
   spendWords,
 } from "./usage-words";
+import { useBudget } from "./useBudget";
 
 /** The budget a chat's field shows before one is set (#14). */
 const BUDGET_DEFAULT_PERCENT = 40;
@@ -788,34 +786,11 @@ function UsageBudgetSection({
     chat.store.subscribe,
     () => chat.store.getSnapshot().usagePause?.hold ?? null,
   );
-  const [shares, setShares] = useState<UsageSharesResult | null>(null);
-  /** The chat's budget as the server keeps it; undefined until read. */
-  const [budget, setBudget] = useState<number | null | undefined>(undefined);
+  const { shares, budget, setBudget, unread } = useBudget(client, chat);
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const readParts = (): void => {
-      chat.usageShares().then(
-        (read) => alive && setShares(read),
-        (failure: unknown) => alive && setProblem(failureText(failure)),
-      );
-    };
-    readParts();
-    chat.usageBudgets().then(
-      (read) =>
-        alive &&
-        setBudget(read.budgets.find((each) => each.threadId === chat.threadId)?.percent ?? null),
-      (failure: unknown) => alive && setProblem(failureText(failure)),
-    );
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), readParts);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [client, chat]);
+  const wrong = problem ?? unread;
 
   const window =
     provider === null ? undefined : shares?.providers.find((each) => each.providerId === provider);
@@ -914,7 +889,7 @@ function UsageBudgetSection({
       {!saved && (
         <p className="text-xs text-t3">Send a first message, then this chat can have a budget.</p>
       )}
-      {problem !== null && <p className="text-xs text-bad-ink">{problem}</p>}
+      {wrong !== null && <p className="text-xs text-bad-ink">{wrong}</p>}
     </div>
   );
 }

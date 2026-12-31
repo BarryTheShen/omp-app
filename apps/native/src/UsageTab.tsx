@@ -12,13 +12,13 @@ import {
   USAGE_PAUSE_DEFAULT_PERCENT,
   type UsageLimitProvider,
   type UsageLimitWindow,
-  type UsageSharesResult,
 } from "@omp-app/contracts";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
 import { oldReadingAt, useLimits } from "../../ui/src/dashboard/limits";
 import { percentOf } from "../../ui/src/dashboard/usageControl";
+import { ownLastSeenOf } from "../../ui/src/lastSeen";
 import {
   barPercent,
   combinedShare,
@@ -27,6 +27,7 @@ import {
   resetsInWords,
   spendWords,
 } from "../../ui/src/panels/usage/usage-words";
+import { useBudget } from "../../ui/src/panels/usage/useBudget";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useStatusSection } from "../../ui/src/status/useStatus";
 import { AppSwitch } from "./AppSwitch";
@@ -261,6 +262,9 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
 
 type WholeChat = { readonly chat: StatsChat | null } | { readonly problem: string };
 
+/** A chat's whole history (by its file) as the tab showed it last. */
+const keptWhole = ownLastSeenOf<WholeChat>("usage-whole", 24);
+
 /** The chat's whole history from omp's statistics: read when shown, every minute while a turn runs, and after it ends. */
 function useWholeChat(
   chat: NativeChat,
@@ -282,7 +286,11 @@ function useWholeChat(
       chat
         .wholeChat(file)
         .then(
-          (found) => alive && setRead({ file, whole: { chat: found } }),
+          (found) => {
+            if (!alive) return;
+            keptWhole(file).set({ chat: found });
+            setRead({ file, whole: { chat: found } });
+          },
           (failure: unknown) => alive && setRead({ file, whole: { problem: say(failure) } }),
         )
         .finally(() => {
@@ -304,7 +312,10 @@ function useWholeChat(
       clearTimeout(again);
     };
   }, [chat, file, working, inView]);
-  return read !== null && read.file === file ? read.whole : undefined;
+  if (read !== null && read.file === file && !("problem" in read.whole)) return read.whole;
+  // Until it is read, and when it cannot be, what this phone showed last.
+  const kept = file === undefined ? undefined : keptWhole(file).get();
+  return kept ?? (read !== null && read.file === file ? read.whole : undefined);
 }
 
 function WholeChatNumbers({ whole }: { whole: WholeChat | undefined }) {
@@ -454,35 +465,15 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
   const saved = chat.threadId !== null;
   const provider = useChatPart(chat.store, ({ model }) => model?.provider ?? null);
   const hold = useChatPart(chat.store, ({ usagePause }) => usagePause?.hold ?? null);
-  const [shares, setShares] = useState<UsageSharesResult | null>(null);
-  const [budget, setBudget] = useState<number | null | undefined>(undefined);
+  const { shares, budget, setBudget, unread } = useBudget(chat.client, chat);
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    const readParts = () =>
-      chat.usageShares().then(
-        (read) => alive && setShares(read),
-        (failure: unknown) => alive && setProblem(say(failure)),
-      );
-    void readParts();
-    chat.usageBudgets().then(
-      (read) =>
-        alive &&
-        setBudget(read.budgets.find((each) => each.threadId === chat.threadId)?.percent ?? null),
-      (failure: unknown) => alive && setProblem(say(failure)),
-    );
-    const stop = chat.followLimits(() => void readParts());
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [chat]);
   const window =
     provider === null ? undefined : shares?.providers.find((each) => each.providerId === provider);
   const part = window?.chats.find((each) => each.threadId === chat.threadId);
   const set = budget !== undefined && budget !== null;
+  const wrong = problem ?? unread;
   const shown = draft ?? String(budget ?? BUDGET_DEFAULT_PERCENT);
   const save = (percent: number | null) => {
     setBusy(true);
@@ -547,7 +538,7 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
       {saved ? null : (
         <Text style={styles.note}>Send a first message, then this chat can have a budget.</Text>
       )}
-      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+      {wrong === null ? null : <Text style={styles.problem}>{wrong}</Text>}
     </>
   );
 }
