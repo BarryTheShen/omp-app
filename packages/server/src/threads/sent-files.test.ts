@@ -13,7 +13,7 @@ afterEach(async () => {
   root = null;
 });
 
-const CHAT = SessionFilePath.parse(join("/chats", "work", "a.jsonl"));
+const CHAT = SessionFilePath.parse("/chats/work/a.jsonl");
 const FILES = [
   { name: "a plan#2.md", size: "2.4 MB" },
   { name: "pasted-text.txt", size: "60 KB" },
