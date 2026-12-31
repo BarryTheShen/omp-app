@@ -73,48 +73,43 @@ async function embeddedStatsDashboard(): Promise<Record<string, string>> {
 
 /**
  * omp's packages in its legacy-module registry, as `BUNDLED_PACKAGES` in its `scripts/legacy-pi-virtual-module.ts` at
- * v19.3.0 names them by monorepo folder (agent, ai, catalog, coding-agent, natives, ui, utils, omptype). Since omp 19.2
+ * v19.9.0 names them by monorepo folder (agent, ai, catalog, coding-agent, natives, ui, utils, omptype). Since omp 19.2
  * pi-tui has no root shim (its reactive runtime, theme and painter registries are shared through its modules), and
  * omptype is shared so extensions use the host's schema runtime.
  */
 const LEGACY_PI_PACKAGES = [
-  {
-    name: "@oh-my-pi/pi-agent-core",
-    identifier: "PiAgentCore",
-    rootShim: null,
-    rootWildcard: null,
-  },
-  {
-    name: "@oh-my-pi/pi-ai",
-    identifier: "PiAi",
-    rootShim: "legacy-pi-ai-shim.ts",
-    rootWildcard: null,
-  },
-  { name: "@oh-my-pi/pi-catalog", identifier: "PiCatalog", rootShim: null, rootWildcard: "flat" },
+  { name: "@oh-my-pi/pi-agent-core", rootShim: null, rootWildcard: null },
+  { name: "@oh-my-pi/pi-ai", rootShim: "legacy-pi-ai-shim.ts", rootWildcard: null },
+  { name: "@oh-my-pi/pi-catalog", rootShim: null, rootWildcard: "flat" },
   {
     name: "@oh-my-pi/pi-coding-agent",
-    identifier: "PiCodingAgent",
     rootShim: "legacy-pi-coding-agent-shim.ts",
     rootWildcard: null,
   },
-  { name: "@oh-my-pi/pi-natives", identifier: "PiNatives", rootShim: null, rootWildcard: null },
-  { name: "@oh-my-pi/pi-tui", identifier: "PiUi", rootShim: null, rootWildcard: "nested" },
-  { name: "@oh-my-pi/pi-utils", identifier: "PiUtils", rootShim: null, rootWildcard: "flat" },
-  { name: "@oh-my-pi/omptype", identifier: "OmpType", rootShim: null, rootWildcard: "flat" },
+  { name: "@oh-my-pi/pi-natives", rootShim: null, rootWildcard: null },
+  { name: "@oh-my-pi/pi-tui", rootShim: null, rootWildcard: "nested" },
+  { name: "@oh-my-pi/pi-utils", rootShim: null, rootWildcard: "flat" },
+  { name: "@oh-my-pi/omptype", rootShim: null, rootWildcard: "flat" },
 ] as const;
 
-function bindingForSubpath(identifier: string, subpath: string): string {
-  const segments = subpath
-    .split("/")
-    .filter(Boolean)
-    .map((segment) =>
-      segment
-        .split(/[^a-zA-Z0-9]+/)
-        .filter(Boolean)
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(""),
-    );
-  return `bundled${identifier}${segments.join("")}`;
+/** What an extension can import as a module; an export may also be a notice or a `.wasm` its package does not even hold. */
+const MODULE_TARGET = /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
+
+/**
+ * omp's native parts built for browsers: they need `@emnapi`, which omp's repository has and an install does not, and a
+ * `.wasm` file that is published nowhere, so no extension can use them.
+ */
+const FOR_BROWSERS: ReadonlySet<string> = new Set([
+  "@oh-my-pi/pi-natives/wasm",
+  "@oh-my-pi/pi-natives/browser",
+]);
+
+/** The file an entry of a package's `exports` gives to an `import`. */
+function importTarget(target: unknown): string | undefined {
+  if (typeof target === "string") return target;
+  return typeof target === "object" && target !== null && "import" in target
+    ? String(target.import)
+    : undefined;
 }
 
 function isSafeWildcardBasename(basename: string): boolean {
@@ -129,13 +124,13 @@ function isSafeWildcardBasename(basename: string): boolean {
  * needs no resolution context of its own.
  */
 async function legacyPiModulesSource(): Promise<string> {
-  const entries: { key: string; binding: string; file: string }[] = [];
+  const entries: { key: string; file: string }[] = [];
   const seen = new Set<string>();
-  const add = (key: string, binding: string, specifier: string): void => {
+  const add = (key: string, specifier = key): void => {
     if (seen.has(key)) return;
     seen.add(key);
     const file = specifier.startsWith("/") ? specifier : Bun.resolveSync(specifier, packageDir);
-    entries.push({ key, binding, file });
+    entries.push({ key, file });
   };
   const shim = (file: string): string => join(packageDir, "src/extensibility", file);
   for (const pkg of LEGACY_PI_PACKAGES) {
@@ -146,24 +141,17 @@ async function legacyPiModulesSource(): Promise<string> {
       exports?: Record<string, unknown>;
     };
     const exportsField = manifest.exports ?? {};
-    add(pkg.name, `bundled${pkg.identifier}`, pkg.rootShim ? shim(pkg.rootShim) : pkg.name);
-    for (const exportKey of Object.keys(exportsField)) {
+    add(pkg.name, pkg.rootShim ? shim(pkg.rootShim) : pkg.name);
+    for (const [exportKey, value] of Object.entries(exportsField)) {
       if (!exportKey.startsWith("./") || exportKey === "." || exportKey.includes("*")) continue;
-      const subpath = exportKey.slice(2);
-      add(
-        `${pkg.name}/${subpath}`,
-        bindingForSubpath(pkg.identifier, subpath),
-        `${pkg.name}/${subpath}`,
-      );
+      const target = importTarget(value);
+      if (target !== undefined && !MODULE_TARGET.test(target)) continue;
+      const key = `${pkg.name}/${exportKey.slice(2)}`;
+      if (!FOR_BROWSERS.has(key)) add(key);
     }
     for (const [exportKey, target] of Object.entries(exportsField)) {
       if (!exportKey.startsWith("./") || exportKey === "." || !exportKey.includes("*")) continue;
-      const sourcePattern =
-        typeof target === "string"
-          ? target
-          : typeof target === "object" && target !== null && "import" in target
-            ? String(target.import)
-            : undefined;
+      const sourcePattern = importTarget(target);
       const exportStar = exportKey.indexOf("*");
       const sourceStar = sourcePattern?.indexOf("*") ?? -1;
       if (sourcePattern === undefined || !sourcePattern.startsWith("./") || sourceStar === -1)
@@ -177,7 +165,7 @@ async function legacyPiModulesSource(): Promise<string> {
       const exportSuffix = exportKey.slice(exportStar + 1);
       const sourcePrefix = sourcePattern.slice(2, sourceStar);
       const sourceSuffix = sourcePattern.slice(sourceStar + 1);
-      if (!/\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/.test(sourceSuffix)) continue;
+      if (!MODULE_TARGET.test(sourceSuffix)) continue;
       const rootWildcard = exportPrefix === "" || exportPrefix === "/";
       if (rootWildcard && !pkg.rootWildcard) continue;
       // A `.js` target names TypeScript sources: Bun resolves `x.js` to `x.ts` / `x.tsx` (omp 19.3).
@@ -204,23 +192,15 @@ async function legacyPiModulesSource(): Promise<string> {
         if (segments.some((segment) => segment.startsWith(".") || segment.startsWith("_")))
           continue;
         if (!isSafeWildcardBasename(segments.at(-1) ?? "")) continue;
-        const subpath = `${exportPrefix}${basename}${exportSuffix}`;
-        add(
-          `${pkg.name}/${subpath}`,
-          bindingForSubpath(pkg.identifier, subpath),
-          `${pkg.name}/${subpath}`,
-        );
+        add(`${pkg.name}/${exportPrefix}${basename}${exportSuffix}`);
       }
     }
   }
-  add("typebox", "bundledTypeBoxShim", shim("legacy-typebox.ts"));
+  add("typebox", shim("legacy-typebox.ts"));
   const loaders = entries.map(
-    (entry) => `const ${entry.binding} = () => import(${JSON.stringify(entry.file)});`,
+    ({ key, file }) => `\t${JSON.stringify(key)}: () => import(${JSON.stringify(file)}),`,
   );
-  const modules = entries.map((entry) => `\t${JSON.stringify(entry.key)}: ${entry.binding},`);
-  return [...loaders, "", "export const BUNDLED_PI_MODULE_LOADERS = {", ...modules, "};", ""].join(
-    "\n",
-  );
+  return ["export const BUNDLED_PI_MODULE_LOADERS = {", ...loaders, "};", ""].join("\n");
 }
 
 /** omp's `createLegacyPiVirtualModulePlugin`, over the registry built above. */
