@@ -299,10 +299,11 @@ function processAlive(pid: number): boolean {
 
 /**
  * Waits for an operating-system event (a child process starting or ending) that no in-process signal reports,
- * so a bounded poll is the only way to observe it; the child is a real process, so real time is the subject.
+ * so a bounded poll is the only way to observe it; the child is a real process, so real time is the subject. The bound is
+ * a guard: on a slow computer the first run is stopped before it wrote that it ran, and the one after it takes its place.
  */
 async function untilOsEvent(condition: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 3_000;
+  const deadline = Date.now() + 25_000;
   while (!(await condition())) {
     if (Date.now() > deadline) throw new Error("The operating system did not reach the state.");
     await Bun.sleep(10);
