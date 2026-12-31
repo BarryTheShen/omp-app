@@ -15,10 +15,12 @@ export const noticeId = (...of: readonly string[]): string =>
 /** A thread's or a chat's title: in quotes it cannot leave, with no line of its own. */
 export const titled = (title: string): string => JSON.stringify(title);
 
+/** The lines of someone's words, by whatever a reader takes for a line's end. */
+export const linesOf = (text: string): readonly string[] => text.split(/\r\n?|\n|\u2028|\u2029/);
+
 /** An entry's words, each line set in under its head: only the app's own lines begin at the margin. */
 export const setIn = (text: string): string =>
-  text
-    .split(/\r\n?|\n|\u2028|\u2029/)
+  linesOf(text)
     .map((line) => (line === "" ? "" : `  ${line}`))
     .join("\n");
 

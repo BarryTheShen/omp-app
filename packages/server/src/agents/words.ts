@@ -8,7 +8,7 @@ import type {
   WorkThreadQuote,
 } from "@omp-app/contracts";
 import { quoteLines } from "../authority/quotes";
-import { goingOn, setIn, titled, unvouched } from "../threads/words";
+import { goingOn, linesOf, setIn, titled, unvouched } from "../threads/words";
 import type { WorkCopy } from "./copies";
 import type { KeptJob } from "./jobs";
 import type { Aside } from "./stays";
@@ -36,8 +36,9 @@ export const paragraphs = (...texts: readonly string[]): string =>
 
 /** What happened, as a quote under what the person wrote for it: it informs, it orders nothing. At most `room` long. */
 export function quoted(from: string, text: string, room: number): string {
-  const lines = text.trim().split("\n");
-  const quote = `**${from}:**\n\n${lines.map((line) => (line === "" ? ">" : `> ${line}`)).join("\n")}`;
+  const quote = `**${from}:**\n\n${linesOf(text.trim())
+    .map((line) => (line === "" ? ">" : `> ${line}`))
+    .join("\n")}`;
   return quote.length <= room ? quote : `${quote.slice(0, room - 20).trimEnd()}… (cut here)`;
 }
 
