@@ -25,11 +25,17 @@ interface Checks<T> {
   ): { readonly success: true; readonly data: T } | { readonly success: false };
 }
 
+/**
+ * How long one request may take: a line that died under it says nothing for minutes, and the page, which asks one thing at
+ * a time, then stood at "Waiting…" though it had been allowed.
+ */
+const REQUEST_MS = 15_000;
+
 async function post<T>(
   path: string,
   body: unknown,
   schema: Checks<T>,
-  timeoutMs?: number,
+  timeoutMs = REQUEST_MS,
 ): Promise<Answer<T>> {
   let response: Response;
   try {
@@ -38,7 +44,7 @@ async function post<T>(
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
       credentials: "same-origin",
-      ...(timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(timeoutMs) }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     return { ok: false, message: "The app could not be reached." };

@@ -4,6 +4,7 @@ import {
   askMachine,
   askToPair,
   askWithScan,
+  claimPairing,
   codeFromAddress,
   enterPairingCode,
   takePairingCode,
@@ -116,6 +117,22 @@ describe("a code that another screen shows", () => {
     });
     expect(sent[1]?.by).toBe(by);
   });
+});
+
+test("a request whose line died under it ends, so that the page asks again", async () => {
+  vi.stubGlobal(
+    "fetch",
+    (_path: string, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      }),
+  );
+  const limit = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+  const asked = claimPairing("request");
+  limit.abort();
+  expect(await asked).toEqual({ ok: false, message: "The app could not be reached." });
+  timeout.mockRestore();
 });
 
 describe("the frame a pairing page tells the app", () => {
