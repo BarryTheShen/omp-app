@@ -488,6 +488,7 @@ export class Server {
       externalOmp: async (id: string) => (world.chats.get(id)?.inTerminal ? "active" : "none"),
       latestThread: async () => undefined,
       sessionFileExists: async (file: string) => existsSync(file),
+      sessionFileGone: (file: string) => this.files.isGone(file),
       serverInfo: {
         instanceId: `instance-${world.servers}`,
         serverVersion: "test",

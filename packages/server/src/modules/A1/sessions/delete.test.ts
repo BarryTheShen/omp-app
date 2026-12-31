@@ -73,6 +73,24 @@ describe("SessionFileStore.deleteSession", () => {
     }
   });
 
+  test("a chat is gone for an open once its delete goes through, and not when that is refused", async () => {
+    const root = await makeTempRoot();
+    try {
+      const cwd = "/workspace/app";
+      let isHeld = true;
+      const store = storeFor(root, { serverOwnsSession: () => isHeld });
+      const file = path.join(store.bucketPath(cwd), "2026-10-10_chat-one.jsonl");
+      await writeSession(file, "chat-one", cwd);
+      await refusal(store.deleteSession({ folder: cwd, sessionFile: file }));
+      expect(store.isGone(file)).toBe(false);
+      isHeld = false;
+      await store.deleteSession({ folder: cwd, sessionFile: file });
+      expect(store.isGone(file)).toBe(true);
+    } finally {
+      await removeTree(root);
+    }
+  });
+
   test("refuses a ../ path that leaves the folder for another folder's chat, and deletes nothing", async () => {
     const root = await makeTempRoot();
     try {

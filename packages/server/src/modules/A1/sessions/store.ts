@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Dirent, Stats } from "node:fs";
+import { type Dirent, type Stats, statSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
@@ -384,6 +384,8 @@ export class SessionFileStore {
    * cache entry, until a summary of the file as it is now is kept: a large changed chat is served from it (`#largeChanged`).
    */
   readonly #earlierSummaries = new Map<string, StoredSummary>();
+  /** The files being removed right now (`isGone`). */
+  readonly #removing = new Set<string>();
   /** Set by `close`: no refresh starts, and nothing is cached, after it. */
   #closed = false;
   /** Reads a chat's summary for a listing and a background refresh: the store's own reader unless one is given. */
@@ -856,11 +858,15 @@ export class SessionFileStore {
       this.#restoreViews(file, sessionFile, caller, ownViews);
       throw error;
     }
+    // Nothing is awaited since that check: an open that looked the chat up before finds it gone from here on (`isGone`).
+    this.#removing.add(sessionFile);
     try {
       await fs.rm(sessionFile);
     } catch (error) {
       if (isMissing(error)) throw notListed();
       throw appFailure("permission", "Unable to delete the omp session file", true, error);
+    } finally {
+      this.#removing.delete(sessionFile);
     }
     this.#forget(real);
     this.#options.deleted?.(file.id);
@@ -873,6 +879,19 @@ export class SessionFileStore {
       }
     }
     return { id: file.id, sessionFile, ...(artifactsKept === undefined ? {} : { artifactsKept }) };
+  }
+
+  /**
+   * Whether a chat's file is gone, or going at this moment: asked as omp is about to start on it, some time after the chat
+   * was looked up. A file that cannot be looked at may well be there.
+   */
+  isGone(sessionFile: string): boolean {
+    if (this.#removing.has(sessionFile)) return true;
+    try {
+      return statSync(sessionFile, { throwIfNoEntry: false }) === undefined;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -944,11 +963,15 @@ export class SessionFileStore {
         reason: serverProcess && !others ? "finishing" : "open-elsewhere",
       };
     }
-    const real = await this.#realPathOf(file.sessionFile);
+    this.#removing.add(file.sessionFile);
+    let real: string | undefined;
     try {
+      real = await this.#realPathOf(file.sessionFile);
       await fs.rm(file.sessionFile, { force: true });
     } catch (error) {
       throw appFailure("permission", "Unable to delete the omp session file", true, error);
+    } finally {
+      this.#removing.delete(file.sessionFile);
     }
     if (real !== undefined) this.#forget(real);
     this.#options.deleted?.(file.id);

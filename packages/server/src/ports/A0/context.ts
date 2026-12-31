@@ -135,6 +135,8 @@ export interface A0PortContext {
    * been saved, so a chat whose omp stopped before that has nothing to resume. Defaults to the file system.
    */
   readonly sessionFileExists?: (sessionFile: SessionFilePath) => Promise<boolean>;
+  /** Whether it is gone at this moment, or being removed: asked as an open is about to start a chat it looked up before. */
+  readonly sessionFileGone?: (sessionFile: SessionFilePath) => boolean;
   /** The debug log; browser-reported errors are written to it. */
   readonly logger?: Logger;
   /** The slow-load and lost-send alarm, which a device's `reportTimes` feeds. */

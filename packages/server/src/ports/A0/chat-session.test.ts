@@ -1731,6 +1731,29 @@ describe("the chat session runtime: opening a chat", () => {
     expect(missingContext.processRegistry.has(authorityThread)).toBe(false);
   });
 
+  test("starts no host for a chat that another page deleted while it was being opened", async () => {
+    const created: FakeChatHost[] = [];
+    const looksAtLease = Promise.withResolvers<"inactive">();
+    let isGone = false;
+    const deletedMeanwhile: A0PortContext = {
+      ...context(created),
+      leaseProbe: () => looksAtLease.promise,
+      sessionFileGone: (sessionFile) => sessionFile === authorityFile && isGone,
+    };
+    const handlers = handlersFor(deletedMeanwhile);
+
+    const opened = getHandler(handlers, "open")({ threadId: authorityThread }, call("late"));
+    await Bun.sleep(1);
+    isGone = true;
+    looksAtLease.resolve("inactive");
+
+    await expect(opened).rejects.toMatchObject({
+      appError: { code: "not_found", notFoundReason: "chat_gone" },
+    });
+    expect(created).toHaveLength(0);
+    expect(deletedMeanwhile.processRegistry.has(authorityThread)).toBe(false);
+  });
+
   test("a host that stops while it opens a chat that exists fails as not_found without the reason that says the chat is gone", async () => {
     const created: FakeChatHost[] = [];
     const handlers = handlersFor({

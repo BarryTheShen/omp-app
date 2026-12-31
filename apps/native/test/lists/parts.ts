@@ -35,6 +35,7 @@ export interface Files {
   readSessionRow(file: string): Promise<Json>;
   resolveThread(id: string): Promise<Any>;
   newestCopy(file: string, id: string): Promise<Any>;
+  isGone(file: string): boolean;
   refreshed(): Promise<void>;
   close(): Promise<void>;
 }

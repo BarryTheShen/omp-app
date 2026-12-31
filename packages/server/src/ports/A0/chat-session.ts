@@ -1555,6 +1555,14 @@ export class ChatSessionPortRuntime {
         retryable: false,
       });
     }
+    // Deleted by another page since it was looked up: a delete is refused only once a view is there. omp started on
+    // nothing, and what was said to it went into a file that no list can read.
+    if (
+      existing === undefined &&
+      "threadId" in args &&
+      this.#context.sessionFileGone?.(bootstrap.sessionFile) === true
+    )
+      throw chatGone(`Session file not found: ${bootstrap.sessionFile}`);
     const process = registry.acquire(this.#processOptions(bootstrap));
     const entry = existing ?? this.#newEntry(bootstrap, process);
     this.#addViewer(entry, call.connectionId);
