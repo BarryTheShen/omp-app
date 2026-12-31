@@ -640,6 +640,29 @@ describe("ChatStore", () => {
     expect(back).toEqual([{ text: "hi", images: [image] }]);
   });
 
+  test("Retry's turn is its own, also when it begins before the server's answer: the chat rests at its end", () => {
+    for (const status of ["completed", "error", "aborted"]) {
+      const store = new ChatStore();
+      const back: unknown[] = [];
+      store.onSendDropped((sent) => back.push(sent));
+      store.sendStarted("/retry", []);
+      store.apply(event({ type: "agent_start" }));
+      store.sentTaken();
+      const content = [{ type: "text", text: "Now." }];
+      const message = { role: "assistant", content, stopReason: status, timestamp: T };
+      store.apply(event({ type: "message_end", messageId: "msg-1", message }));
+      store.apply(event({ type: "agent_end", messages: [], isTerminal: true }));
+      const error = { message: "No.", retryable: false };
+      store.apply(
+        event({ type: "prompt_result", requestId: "r1", agentInvoked: true, status, error }),
+      );
+      expect(store.getSnapshot().entries).toHaveLength(1);
+      expect(store.getSnapshot().working).toBe(false);
+      expect(store.getSnapshot().notices).toEqual([]);
+      expect(back).toEqual([]);
+    }
+  });
+
   test("Stop during the turn leaves the message in the chat, not in the box", () => {
     const store = new ChatStore();
     const back: unknown[] = [];

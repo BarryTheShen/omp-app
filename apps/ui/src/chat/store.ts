@@ -1865,9 +1865,13 @@ export class ChatStore {
    * (`agentInvoked` false), its setup failed, or Stop came before omp started the turn (`aborted` with no run: omp drops
    * the message and hands it back, as its own editor gets it again), and then it goes back to the box. A setup that failed
    * (`error`: no model yet, a provider refusing) says why, and the message goes back to the box too, so it is neither lost
-   * nor shown as sent.
+   * nor shown as sent. A command whose turn failed had one: omp put it into words of its own, which were not known for it.
    */
-  #sentOver({ status, error }: Pick<PromptResultEvent, "status" | "error">): void {
+  #sentOver({
+    status,
+    error,
+    agentInvoked = false,
+  }: Pick<PromptResultEvent, "status" | "error"> & { readonly agentInvoked?: boolean }): void {
     const pending = this.#pending;
     if (pending === null) return;
     this.#dropPending();
@@ -1875,6 +1879,7 @@ export class ChatStore {
     // A Stop was for this one, though another's turn runs by now.
     this.#stopping = false;
     this.#stopWaiting();
+    if (status === "error" && agentInvoked && isCommand(pending.sent.text)) return;
     if (status === "aborted" && this.#queueStays) this.#handedBack.push(pending.sent.text);
     if ((status === "aborted" || status === "error") && !this.handBack(pending.sent))
       this.onNoBox?.(pending.sent);
@@ -2770,8 +2775,13 @@ export class ChatStore {
       }
       case "agent_start":
         this.#turnsHeard += 1;
-        // The server answers a message before its turn begins: until then this is another's, sent on another device.
-        if (!replayed && this.#pendingTaken) this.#pendingBegan = true;
+        // The server answers a message before its turn begins: until then this is another's, sent on another device. A
+        // command that begins a turn itself (`/retry`) may be answered only after: sent to a chat at rest, it is its own.
+        if (
+          !replayed &&
+          (this.#pendingTaken || (this.#sinceSent && isCommand(this.#pending?.sent.text ?? "")))
+        )
+          this.#pendingBegan = true;
         this.#failing = false;
         this.#moved("turn");
         // A reply that failed is tried again in the same turn: its clock goes on.

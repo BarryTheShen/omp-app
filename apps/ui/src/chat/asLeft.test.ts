@@ -461,11 +461,11 @@ describe("a chat opened again", () => {
   });
 
   describe("with the results of all messages told again at the open", () => {
-    const result = (status: string, error?: string) =>
+    const result = (status: string, error?: string, agentInvoked = true) =>
       event({
         type: "prompt_result",
         requestId: "r1",
-        agentInvoked: true,
+        agentInvoked,
         status,
         ...(error === undefined ? {} : { error: { message: error, retryable: false } }),
         sessionSettled: true,
@@ -496,9 +496,9 @@ describe("a chat opened again", () => {
     };
     const all = ["hello", "Hi.", "And now?"];
 
-    const left = (): ChatStore => {
+    const left = (text = "And now?"): ChatStore => {
       const before = open();
-      before.sendStarted("And now?", [], { taken: true });
+      before.sendStarted(text, [], { taken: true });
       return again(before);
     };
     const sentAgain = (): ChatStore => {
@@ -550,6 +550,19 @@ describe("a chat opened again", () => {
         expect(store.left).toBeNull();
       });
     }
+
+    test("a command whose reply failed is not given back, as it ran; one that could not begin is", () => {
+      for (const ran of [true, false]) {
+        const store = left("/retry");
+        const back = boxOf(store);
+        toldAgain(store, [...stoppedReply, result("error", "The provider refused it.", ran)]);
+        store.sentTaken();
+        rests(store, FILE);
+        expect(shown(store)).toEqual(["hello", "Hi."]);
+        expect(back).toEqual(ran ? [] : ["/retry"]);
+        expect(store.getSnapshot().notices).toHaveLength(ran ? 0 : 1);
+      }
+    });
 
     test("one that went through without a turn, as a command does, is not given back", () => {
       for (const [store, stands] of [
