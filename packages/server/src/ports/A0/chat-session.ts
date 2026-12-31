@@ -458,6 +458,9 @@ const KEPT_SENDS: ReadonlySet<string> = new Set([...ONCE_METHODS, "navigate_tree
 /** How far the clock of a device that sends may be ahead of this computer's. */
 const CLOCKS_DIFFER_MS = 10_000;
 
+/** What waits in a chat is kept as each message is given to it: words said this long after are of another server's time. */
+const KEPT_WITHIN_MS = 60_000;
+
 /** Those that change what waits in the chat, and go to it once this server knows what that is. */
 const QUEUE_METHODS: ReadonlySet<string> = new Set([
   ...ONCE_METHODS,
@@ -3673,10 +3676,12 @@ export class ChatSessionPortRuntime {
     const rest = (left: WaitingQueue) => messagesOf(left).filter(({ text }) => !has.includes(text));
     entry.left = rest(kept);
     if (pausedAt !== null) entry.pausedAt = pausedAt;
-    entry.respawning = this.#keepPause(entry)
-      .then(async () => {
-        entry.left = rest(await this.#unsaid(entry.bootstrap, kept));
-        await this.#noteCut(entry, kept);
+    entry.respawning = this.#unsaid(entry.bootstrap, kept)
+      .then(async (left) => {
+        if (left.pausedAt === null && pausedAt !== null) entry.pausedAt = null;
+        await this.#keepPause(entry);
+        entry.left = rest(left);
+        await this.#noteCut(entry, left);
       })
       .then(() => this.#takeUp(entry, kept.at))
       .catch((error: unknown) => {
@@ -3693,12 +3698,28 @@ export class ChatSessionPortRuntime {
       });
   }
 
-  /** What waited in a chat and was not said meanwhile: an omp that outlives its server goes on with its queue. */
-  async #unsaid(chat: ThreadBootstrap | undefined, left: LeftWaiting): Promise<WaitingQueue> {
+  /**
+   * What waited in a chat and was not said meanwhile: an omp that outlives its server goes on with its queue. Nothing
+   * waits, and no pause holds, where other words were said later on: a version of the app that knows nothing of what is
+   * kept has run since, and the chat went on in it. A message of then came into it days later, and a chat that was
+   * resumed there was paused again.
+   */
+  async #unsaid(chat: ThreadBootstrap | undefined, left: LeftWaiting): Promise<LeftWaiting> {
     const { saidSince } = this.#context;
     if (saidSince === undefined || chat?.sessionFile == null) return left;
-    if (left.steering.length + left.followUp.length === 0) return left;
-    const said = [...(await saidSince(chat.sessionFile, left.at).catch(() => []))];
+    const { sessionFile } = chat;
+    if (left.steering.length + left.followUp.length === 0 && left.pausedAt === null) return left;
+    const waited = [...left.steering, ...left.followUp];
+    const [since, later] = await Promise.all(
+      [left.at, left.at + KEPT_WITHIN_MS].map((at) => saidSince(sessionFile, at).catch(() => [])),
+    );
+    // (Of a chat that is paused nothing is said until a server resumes it.)
+    const isOther = (text: string) =>
+      splitAppNotice(text) === null && (left.pausedAt !== null || !waited.includes(text));
+    // (What a server from before `at` kept says nothing of when.)
+    if (left.at > 0 && later?.some(isOther) === true)
+      return { ...left, steering: [], followUp: [], images: undefined, pausedAt: null };
+    const said = [...(since ?? [])];
     const rest = (kind: "steering" | "followUp") =>
       left[kind].flatMap((text, at) => {
         const found = said.indexOf(text);
@@ -3708,6 +3729,7 @@ export class ChatSessionPortRuntime {
       });
     const [steering, followUp] = [rest("steering"), rest("followUp")];
     return {
+      ...left,
       steering: steering.map(({ text }) => text),
       followUp: followUp.map(({ text }) => text),
       images: {

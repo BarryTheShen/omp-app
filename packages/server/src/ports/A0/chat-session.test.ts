@@ -5069,6 +5069,23 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     }
   });
 
+  test("what waited in a chat is left out once the chat went on in an older app, which knows nothing of it", async () => {
+    for (const paused of [false, true]) {
+      const kept = await ended(paused, queue([], ["then deploy it"]));
+      const said = [{ text: "Never mind that", at: Date.now() + 3_600_000 }];
+      const { created, runtime, open } = server(kept, {
+        cutOffBy: async () => null,
+        saidSince: async (_, since) => said.filter(({ at }) => at >= since).map(({ text }) => text),
+      });
+      await runtime.goOnWithWaiting();
+      await open();
+      await untilKept(kept, (now) => now === null);
+      expect(paramsOf(created[0], "prompt")).toEqual([]);
+      expect(paramsOf(created[0], "pause")).toEqual([]);
+      await runtime.dispose();
+    }
+  });
+
   test("a reply a usage rule held as the computer was started again goes on once the rule lets it, also when somebody looked at it", async () => {
     for (const looked of [false, true]) {
       const dir = join(scratch, crypto.randomUUID());
