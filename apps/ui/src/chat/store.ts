@@ -2917,6 +2917,10 @@ export class ChatStore {
           (this.#pendingTaken || (this.#sinceSent && isCommand(this.#pending?.sent.text ?? "")))
         )
           this.#pendingBegan = true;
+        // Retry says nothing in the chat that would take it off those on their way: its turn's beginning does. Left there,
+        // it went to the box as words never said, once that turn had failed.
+        if (!replayed)
+          this.#going = this.#going.filter(({ begins, text }) => !(begins && isRetry(text)));
         this.#failing = false;
         this.#moved("turn");
         this.#begunAt = Date.now();

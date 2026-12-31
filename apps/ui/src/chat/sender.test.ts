@@ -762,6 +762,35 @@ describe("sending a chat's messages", () => {
     }
   });
 
+  test("Retry whose turn failed again is over: it is not put in the box, also with a message written right after it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, sender, asked } = chatOf();
+      const back: string[] = [];
+      store.onNoBox = ({ text }) => back.push(text);
+      const waits = () => store.getSnapshot().going.map(({ text }) => text);
+      const says = (event: object) => store.apply({ kind: "event", event } as never);
+      store.setPhase("live");
+      const retry = sender.send("/retry", "auto", []);
+      const message = sender.send("and the tests", "auto", []);
+      await vi.advanceTimersByTimeAsync(0);
+      asked[0]?.answer();
+      await retry;
+      asked[1]?.fail(failure("agent_busy"));
+      await vi.advanceTimersByTimeAsync(0);
+      asked[2]?.answer();
+      await message;
+      says({ type: "agent_start" });
+      expect(waits()).not.toContain("/retry");
+      says({ type: "agent_end", messages: [] });
+      says({ type: "prompt_result", agentInvoked: true, status: "error", sessionSettled: true });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(back).not.toContain("/retry");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("a command sent into a reply is carried out at once: nothing of it waits, also in a chat paused since", async () => {
     const { sender, store, last } = chatOf();
     store.markWorking();
