@@ -82,29 +82,51 @@ import {
 } from "./usageControl";
 import { useStages } from "./useStages";
 
+/**
+ * A part as it was read last, with why it could not be read again under it: on a line that drops many times a day, one
+ * failed read is no reason to take away what is known.
+ */
+function LastRead({
+  problem,
+  children,
+}: {
+  readonly problem: string | null;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <div className="flex flex-col gap-2">
+      {children}
+      {problem !== null && <p className="text-xs text-t3">{problem}</p>}
+    </div>
+  );
+}
+
 /** Each window's pace from the server's readings of the last hour, read again with every usage read. */
-function PaceSection({ client }: { readonly client: AppClient }): ReactNode {
+export function PaceSection({ client }: { readonly client: AppClient }): ReactNode {
   const { pace, problem } = usePace(client);
-  if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
-  if (pace === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
+  if (pace === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   if (pace.windows.length === 0)
     return (
-      <p className="text-[0.8125rem] text-t3">
-        No readings yet: the server keeps them from its next usage read.
-      </p>
+      <LastRead problem={problem}>
+        <p className="text-[0.8125rem] text-t3">
+          No readings yet: the server keeps them from its next usage read.
+        </p>
+      </LastRead>
     );
   const now = Date.now();
   return (
-    <ul className="flex flex-col gap-1.5">
-      {pace.windows.map((window) => (
-        <li key={`${window.providerId}\u0000${window.label}`} className="text-[0.8125rem]">
-          <span className="text-t1">
-            {window.providerId}, {window.label}
-          </span>
-          <span className="text-t3"> · {paceWords(window, now)}</span>
-        </li>
-      ))}
-    </ul>
+    <LastRead problem={problem}>
+      <ul className="flex flex-col gap-1.5">
+        {pace.windows.map((window) => (
+          <li key={`${window.providerId}\u0000${window.label}`} className="text-[0.8125rem]">
+            <span className="text-t1">
+              {window.providerId}, {window.label}
+            </span>
+            <span className="text-t3"> · {paceWords(window, now)}</span>
+          </li>
+        ))}
+      </ul>
+    </LastRead>
   );
 }
 
@@ -583,17 +605,18 @@ export function HeldSection({
   readonly reload: () => void;
 }): ReactNode {
   const { pressed, press, failure } = useHeldPresses(client, held, reload);
-  if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
-  if (held === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
+  if (held === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   if (held.chats.length === 0)
     return (
-      <p className="text-[0.8125rem] text-t3">
-        No chat is held: every chat a rule lists runs as you left it.
-      </p>
+      <LastRead problem={problem}>
+        <p className="text-[0.8125rem] text-t3">
+          No chat is held: every chat a rule lists runs as you left it.
+        </p>
+      </LastRead>
     );
   const now = Date.now();
   return (
-    <div className="flex flex-col gap-2">
+    <LastRead problem={problem}>
       <ul className="flex flex-col gap-2">
         {held.chats.map((chat) => {
           const name = chatName(chat.id, running);
@@ -636,12 +659,12 @@ export function HeldSection({
           {failure}
         </p>
       )}
-    </div>
+    </LastRead>
   );
 }
 
 /** What the rules did, newest first: the chat, what happened, when, and the rule and condition that held it. */
-function ActivitySection({
+export function ActivitySection({
   activity,
   running,
   rules,
@@ -653,14 +676,17 @@ function ActivitySection({
   readonly problem: string | null;
 }): ReactNode {
   const [all, setAll] = useState(false);
-  if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
-  if (activity === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
+  if (activity === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   if (activity.entries.length === 0)
-    return <p className="text-[0.8125rem] text-t3">Nothing yet: no rule has paused a chat.</p>;
+    return (
+      <LastRead problem={problem}>
+        <p className="text-[0.8125rem] text-t3">Nothing yet: no rule has paused a chat.</p>
+      </LastRead>
+    );
   const now = Date.now();
   const shown = all ? activity.entries : activity.entries.slice(0, ACTIVITY_SHOWN);
   return (
-    <div className="flex flex-col gap-2">
+    <LastRead problem={problem}>
       <ol className="flex flex-col">
         {shown.map((entry, index) => {
           const by =
@@ -693,7 +719,7 @@ function ActivitySection({
           Show all {activity.entries.length}
         </Button>
       )}
-    </div>
+    </LastRead>
   );
 }
 

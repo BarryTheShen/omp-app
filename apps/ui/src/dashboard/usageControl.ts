@@ -20,7 +20,7 @@ import {
   UsageRulesResult,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
-import { follow } from "../follow";
+import { afterOutage, keepReading } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { problemWords } from "./problems";
@@ -80,7 +80,7 @@ export function paceWords(window: UsagePaceResult["windows"][number], now: numbe
       }`;
 }
 
-/** Each window's pace from the server's readings of the last hour, read again with every usage read. */
+/** Each window's pace from the server's readings of the last hour, read again with every usage read and after an outage. */
 export function usePace(client: AppClient): {
   readonly pace: UsagePaceResult | null;
   readonly problem: string | null;
@@ -103,8 +103,7 @@ export function usePace(client: AppClient): {
             alive && setProblem(problemWords(failure, PACE_LATER, "read the pace")),
         );
     };
-    read();
-    const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);
+    const stop = keepReading(client, UsageLimitStore, read);
     return () => {
       alive = false;
       stop();
@@ -303,8 +302,11 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
           alive && setActivityProblem(problemWords(failure, ACTIVITY_LATER, "read the activity")),
       );
     const timer = setTimeout(reload, READ_EVERY_MS);
+    // What the line took along is read at once when it is back.
+    const stopOutages = afterOutage(client, reload);
     return () => {
       alive = false;
+      stopOutages();
       clearTimeout(timer);
     };
   }, [client, round, paused, reload, showRules, showHeld, showActivity]);

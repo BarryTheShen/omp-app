@@ -13,6 +13,7 @@ it("the held chats show although a chat began a turn before they were read, and 
   const never = () => new Promise(() => undefined);
   const client = {
     noteEvent: () => undefined,
+    onOutage: () => () => undefined,
     port: () => ({
       usageRules: never,
       usageActivity: never,

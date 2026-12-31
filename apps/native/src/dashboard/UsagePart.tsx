@@ -241,15 +241,21 @@ function ChatParts({ client, running }: { client: AppClient; running: readonly R
   );
 }
 
+/** Why a part could not be read again, under what is known of it. */
+const NotRead = ({ problem }: { problem: string | null }) =>
+  problem === null ? null : <Text style={kit.note}>{problem}</Text>;
+
 function Pace({ client }: { client: AppClient }) {
   const { pace, problem } = usePace(client);
-  if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
-  if (pace === null) return <Text style={kit.muted}>Reading…</Text>;
+  if (pace === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
   if (pace.windows.length === 0)
     return (
-      <Text style={kit.muted}>
-        No readings yet: the server keeps them from its next usage read.
-      </Text>
+      <>
+        <Text style={kit.muted}>
+          No readings yet: the server keeps them from its next usage read.
+        </Text>
+        <NotRead problem={problem} />
+      </>
     );
   const now = Date.now();
   return (
@@ -260,6 +266,7 @@ function Pace({ client }: { client: AppClient }) {
           <Text style={kit.muted}> · {paceWords(window, now)}</Text>
         </Text>
       ))}
+      <NotRead problem={problem} />
     </>
   );
 }
@@ -402,7 +409,7 @@ function Rules({
         </View>
       ) : null}
       <Text style={kit.note}>Hours are the server's time ({rules.timeZone}).</Text>
-      {problem === null ? null : <Text style={kit.note}>{problem}</Text>}
+      <NotRead problem={problem} />
       {failure === null ? null : <Text style={kit.problem}>{failure}</Text>}
     </>
   );
@@ -661,11 +668,13 @@ function Held({
 }) {
   const { held, rules, heldProblem: problem, reload } = control;
   const { pressed, press, failure } = useHeldPresses(client, held, reload);
-  if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
-  if (held === null) return <Text style={kit.muted}>Reading…</Text>;
+  if (held === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
   if (held.chats.length === 0)
     return (
-      <Text style={kit.muted}>No chat is held: every chat a rule lists runs as you left it.</Text>
+      <>
+        <Text style={kit.muted}>No chat is held: every chat a rule lists runs as you left it.</Text>
+        <NotRead problem={problem} />
+      </>
     );
   const now = Date.now();
   const ruleList = rules?.rules.map((each) => each.rule) ?? [];
@@ -699,6 +708,7 @@ function Held({
         );
       })}
       <Text style={kit.note}>Skip leaves a chat paused for you to resume.</Text>
+      <NotRead problem={problem} />
       {failure === null ? null : <Text style={kit.problem}>{failure}</Text>}
     </>
   );
@@ -708,10 +718,14 @@ function Held({
 function Activity({ running, control }: { running: readonly RunningChat[]; control: Control }) {
   const [all, setAll] = useState(false);
   const { activity, rules, activityProblem: problem } = control;
-  if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
-  if (activity === null) return <Text style={kit.muted}>Reading…</Text>;
+  if (activity === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
   if (activity.entries.length === 0)
-    return <Text style={kit.muted}>Nothing yet: no rule has paused a chat.</Text>;
+    return (
+      <>
+        <Text style={kit.muted}>Nothing yet: no rule has paused a chat.</Text>
+        <NotRead problem={problem} />
+      </>
+    );
   const now = Date.now();
   const shown = all ? activity.entries : activity.entries.slice(0, ACTIVITY_SHOWN);
   const ruleList = rules?.rules.map((each) => each.rule) ?? [];
@@ -743,6 +757,7 @@ function Activity({ running, control }: { running: readonly RunningChat[]; contr
           <Button label={`Show all ${activity.entries.length}`} onPress={() => setAll(true)} />
         </View>
       ) : null}
+      <NotRead problem={problem} />
     </>
   );
 }
