@@ -80,6 +80,8 @@ function ownFor(path: string): void {
 for (const each of [
   "chat/firstPrompts.ts",
   "chat/savedTitles.ts",
+  "chat/sendingHere.ts",
+  "chat/unsent.ts",
   "inbox/inbox.ts",
   "standing/persistentChats.ts",
 ])
@@ -293,7 +295,7 @@ export abstract class Page {
   }
   protected shows(chat: Opened): void {
     this.front = chat;
-    chat.store.onSendDropped(({ text }) => this.box.push(text));
+    chat.store.onSendDropped(({ text }) => this.#takesBack(text));
     this.draws();
   }
   goesBack(): void {
@@ -304,6 +306,11 @@ export abstract class Page {
       this.draws();
     });
   }
+  /** Into the message box, unless the run it was said in is over: its box went with it. */
+  #takesBack(text: string): void {
+    if (!over.has(whose.getStore() ?? "")) this.box.push(text);
+  }
+
   searches(words: string): void {
     this.words = words;
     this.as(() => this.draws());
@@ -320,7 +327,7 @@ export abstract class Page {
       try {
         await chat.send(text);
       } catch (failure) {
-        this.box.push(text);
+        this.#takesBack(text);
         throw failure;
       }
     });
@@ -328,7 +335,7 @@ export abstract class Page {
   /** Stops the reply of the chat in front. */
   stopsReply(): void {
     this.does(async (chat) => {
-      for (const { text } of await chat.stop()) this.box.push(text);
+      for (const { text } of await chat.stop()) this.#takesBack(text);
     });
   }
 
