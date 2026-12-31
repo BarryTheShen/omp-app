@@ -341,7 +341,7 @@ export class Course {
       const thing = this.#things.get(name);
       if (thing?.gone == null) continue;
       if (thing.gone.how === "sent") isBack = true;
-      if (this.#mayStay(thing) || this.#mayHaveRun(thing)) continue;
+      if (this.#mayStay(thing) || this.#mayHaveRun(thing) || thing.isAsked) continue;
       if (thing.gone.page !== page && !this.#isTold(thing)) continue;
       if (thing.gone.how === "taken out")
         this.#isWrong(`${name}, taken out before, is in the box of ${page.name} again`);
@@ -351,6 +351,9 @@ export class Course {
     // What came back, and is in no chat, stands there as what was put in by now.
     for (const name of come) {
       const thing = this.#things.get(name);
+      // A run whose server went before it answered.
+      if (thing !== undefined && this.#mayHaveRun(thing))
+        Object.assign(thing, { isAsked: true, sends: thing.sends + 1 });
       if (thing?.isSent !== true || this.#chatsWith(name).length >= thing.sends) continue;
       // Shown by another device before it heard.
       if (thing.gone?.page !== page && !this.#isTold(thing)) continue;
@@ -444,8 +447,10 @@ export class Course {
     return change.at >= at || !isHeard(change.seen.get(page)) || !isHeard(change.reached);
   }
   /** Whether something may be gone from the box of its chat. */
-  #mayGo(thing: Thing, _from: Page | null): boolean {
+  #mayGo(thing: Thing, from: Page | null): boolean {
     if (thing.gone !== null) return true;
+    // Two windows of one browser share its copy, which is read ahead of what the server has: it may go for a moment.
+    if (this.plan.window && from !== null) return true;
     return this.#changes.some(
       (change) =>
         isSameBox(change, thing) &&
@@ -611,6 +616,14 @@ export class Course {
     });
     if (!sent) {
       const visit = this.#visitOf(page);
+      // (A command goes, and leaves the pictures and files there.)
+      const { box: left } = page;
+      const went = left === null ? [] : [...names].filter((name) => !everyName(left).has(name));
+      if (went.length > 0) {
+        this.#tells(`${page.name} ${how} ${JSON.stringify(text)}, of ${this.#says(shown)}`);
+        this.#goes(went, "sent", page);
+        return;
+      }
       if (!page.isWaiting || visit === null) return;
       this.#tells(`${page.name} ${how}, once it can: ${this.#says(shown)}`);
       this.#sendsOnceThere.set(page, visit);
@@ -799,7 +812,9 @@ export class Course {
               this.#things.delete(name);
               return;
             }
-            const isHere = this.#visits.get(page) === visit;
+            const isHere =
+              this.#visits.get(page) === visit ||
+              (visit?.chat != null && visit.chat === page.chatId && page.canType);
             if (!isHere && page.device === "browser") {
               // The recording goes on until its box is shown again: its own tests have that.
               this.#things.delete(name);
