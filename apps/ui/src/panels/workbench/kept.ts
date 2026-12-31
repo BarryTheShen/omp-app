@@ -87,10 +87,18 @@ export function useKeptText(
       return true;
     };
     const { current: changeShown } = changeHere;
-    boxesOf(client).set(key, changeShown);
+    const onScreen: OnScreen = {
+      change: changeShown,
+      hear: (text) => {
+        if (isRead || kept.isTyped) return null;
+        show(text);
+        return () => kept.isTyped;
+      },
+    };
+    boxesOf(client).set(key, onScreen);
     return () => {
       gone = true;
-      if (boxesOf(client).get(key) === changeShown) boxesOf(client).delete(key);
+      if (boxesOf(client).get(key) === onScreen) boxesOf(client).delete(key);
       stopFollowing?.();
       SHOWN.set(key, (SHOWN.get(key) ?? 1) - 1);
       // What it held is kept under its new name.
@@ -178,9 +186,14 @@ export const formBack = (
  * the place of what it shows then.
  */
 type ChangeShown = (change: (held: string) => string) => boolean;
-/** How to change the boxes that are on screen. */
-const BOXES = new WeakMap<AppClient, Map<WorkDraftKey, ChangeShown>>();
-function boxesOf(client: AppClient): Map<WorkDraftKey, ChangeShown> {
+/** A box on screen: how to change it, and what tells it of a change of what is kept while it has read nothing yet. */
+interface OnScreen {
+  readonly change: ChangeShown;
+  /** Null: it has read what is kept, or was typed in. Else whether what was typed since stands on that text. */
+  readonly hear: (text: string) => (() => boolean) | null;
+}
+const BOXES = new WeakMap<AppClient, Map<WorkDraftKey, OnScreen>>();
+function boxesOf(client: AppClient): Map<WorkDraftKey, OnScreen> {
   const boxes = BOXES.get(client) ?? new Map();
   BOXES.set(client, boxes);
   return boxes;
@@ -207,14 +220,24 @@ export async function changeKept(
 ): Promise<void> {
   const home = homeOf(key);
   const shown = here ? undefined : boxesOf(client).get(home);
-  if (shown?.(change) === true) return;
+  if (shown?.change(change) === true) return;
   const boxes = CHANGING.get(client) ?? new Map();
   CHANGING.set(client, boxes);
   const box = boxes.get(home) ?? { kept: ChatDraft.forWork(client, home), by: 0 };
   boxes.set(home, box);
   box.by += 1;
   try {
-    await (here ? box.kept.rewriteHere(change) : box.kept.rewrite(change));
+    // A box that waits for the server's copy, on a line that is gone, shows it meanwhile: what was typed next in the
+    // empty one was kept over it.
+    let isTaken: (() => boolean) | null = null;
+    const told = (held: string): string => {
+      // That box writes it to the server with what was typed after it: once more on that, it would stand there twice.
+      if (isTaken?.()) return held;
+      const next = change(held);
+      isTaken = boxesOf(client).get(home)?.hear(next) ?? isTaken;
+      return next;
+    };
+    await (here ? box.kept.rewriteHere(change) : box.kept.rewrite(told));
   } finally {
     box.by -= 1;
     if (box.by === 0) {
