@@ -158,7 +158,7 @@ index 51ca9bb..cfd203d 100644
  	return count;
  }
 diff --git a/src/session/agent-session.ts b/src/session/agent-session.ts
-index 1f564d1..05cf5ed 100644
+index 7cffb19..e79fd00 100644
 --- a/src/session/agent-session.ts
 +++ b/src/session/agent-session.ts
 @@ -836,6 +836,7 @@ import {
@@ -227,7 +227,7 @@ index 1f564d1..05cf5ed 100644
  		}
  		for (; index.scanned < branch.length; index.scanned++) {
  			const entry = branch[index.scanned]!;
-@@ -10803,9 +10814,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -10804,9 +10815,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  	#buildEvalStateContextMessage(messages: AgentMessage[]): CustomMessage | undefined {
  		const session = this.#evalToolSession;
  		if (!session) return undefined;
@@ -241,7 +241,7 @@ index 1f564d1..05cf5ed 100644
  		const content = formatEvalStateContext(session, { historyHasEval });
  		if (!content) return undefined;
  		for (let index = messages.length - 1; index >= 0; index--) {
-@@ -11177,6 +11189,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+@@ -11178,6 +11190,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
  	 */
  	#rehydrateCheckpointRewindState(): void {
  		this.#clearCheckpointRuntimeState();
@@ -581,7 +581,7 @@ index cc20839..b3c3b67 100644
  		// Remote replacement items take the place of raw kept turns for the
  		// provider, but never for the display transcript.
 diff --git a/src/session/session-loader.ts b/src/session/session-loader.ts
-index 3e11000..c9cbf94 100644
+index 9a30765..8312378 100644
 --- a/src/session/session-loader.ts
 +++ b/src/session/session-loader.ts
 @@ -25,6 +25,7 @@ import {
@@ -706,7 +706,7 @@ index 3e11000..c9cbf94 100644
  		const reader = sessionContentReader(await storage.readText(filePath));
  		loaded = reader.result(await parseJsonlLenientAsync<FileEntry>(reader.body, reader));
 diff --git a/src/session/session-maintenance.ts b/src/session/session-maintenance.ts
-index 6d9952d..4fff09f 100644
+index 1389aee..7631272 100644
 --- a/src/session/session-maintenance.ts
 +++ b/src/session/session-maintenance.ts
 @@ -165,6 +165,7 @@ import {
@@ -754,7 +754,7 @@ index 6d9952d..4fff09f 100644
  			this.cancelSpeculation();
  		}
  		const model = this.#model;
-@@ -3404,7 +3416,7 @@ export class SessionMaintenance {
+@@ -3407,7 +3419,7 @@ export class SessionMaintenance {
  					? armed.snapshotLeafId
  					: undefined),
  		});
@@ -763,7 +763,7 @@ index 6d9952d..4fff09f 100644
  		const nonMessageTokens = computeNonMessageTokens(
  			this.#host.nonMessageTokenSource(),
  			this.#tokenizer,
-@@ -3511,7 +3523,7 @@ export class SessionMaintenance {
+@@ -3514,7 +3526,7 @@ export class SessionMaintenance {
  				if (contextWindow > 0 && minProjectedWithPending >= contextWindow) return false;
  				return true;
  			}
@@ -772,7 +772,7 @@ index 6d9952d..4fff09f 100644
  			const nonMessageTokens = computeNonMessageTokens(
  				this.#host.nonMessageTokenSource(),
  				this.#tokenizer,
-@@ -5738,7 +5750,7 @@ export class SessionMaintenance {
+@@ -5741,7 +5753,7 @@ export class SessionMaintenance {
  			this.#tokenizer,
  			this.#host.settings.revision,
  		);
@@ -781,7 +781,7 @@ index 6d9952d..4fff09f 100644
  		const leaf = branch.at(-1);
  		const archive = snapcompact.getPreservedArchive(args.preserveData);
  		const blocks = archive
-@@ -5782,7 +5794,7 @@ export class SessionMaintenance {
+@@ -5785,7 +5797,7 @@ export class SessionMaintenance {
  				message: args.followingMessage,
  			});
  		}
@@ -790,7 +790,7 @@ index 6d9952d..4fff09f 100644
  		return nonMessageTokens + this.#countProjectedMessages(rebuilt.messages, projected);
  	}
  
-@@ -5820,17 +5832,20 @@ export class SessionMaintenance {
+@@ -5823,17 +5835,20 @@ export class SessionMaintenance {
  	}
  
  	/**
@@ -816,7 +816,7 @@ index 6d9952d..4fff09f 100644
  	}
  
 diff --git a/src/session/session-manager.ts b/src/session/session-manager.ts
-index 6d88059..f876511 100644
+index 576898a..23c96e3 100644
 --- a/src/session/session-manager.ts
 +++ b/src/session/session-manager.ts
 @@ -35,7 +35,7 @@ import {
@@ -897,7 +897,7 @@ index 6d88059..f876511 100644
  	/** Malformed records the loader skipped for the current session file; reported by `/dump anon`. */
  	#loadedMalformedRecords = 0;
  	/** Byte length this manager last loaded or durably wrote; `null` means the path was absent. */
-@@ -2131,6 +2161,11 @@ export class SessionManager {
+@@ -2135,6 +2165,11 @@ export class SessionManager {
  			managed: true,
  			onError: err => this.#noteDiskFailure(err),
  		});
@@ -909,7 +909,7 @@ index 6d88059..f876511 100644
  		return this.#writer;
  	}
  
-@@ -2143,6 +2178,7 @@ export class SessionManager {
+@@ -2147,6 +2182,7 @@ export class SessionManager {
  
  	#recordFullRewrite(bytes: number): void {
  		this.#expectedDiskSize = bytes;
@@ -917,7 +917,7 @@ index 6d88059..f876511 100644
  	}
  
  	/**
-@@ -3290,7 +3326,8 @@ export class SessionManager {
+@@ -3296,7 +3332,8 @@ export class SessionManager {
  		this.#clearDiskError();
  		this.#draftOnlySessionCleanupArmed = false;
  		const resolvedSessionFile = path.resolve(sessionFile);
@@ -927,7 +927,7 @@ index 6d88059..f876511 100644
  		const sourceSize =
  			loaded.sourceSize !== undefined
  				? loaded.sourceSize
-@@ -3329,7 +3366,7 @@ export class SessionManager {
+@@ -3335,7 +3372,7 @@ export class SessionManager {
  		}
  
  		const migrated = migrateToCurrentVersion(fileEntries);
@@ -936,7 +936,7 @@ index 6d88059..f876511 100644
  		// loadEntriesFromFile guarantees entries[0] is a valid session header.
  		const header = fileEntries[0] as SessionHeader;
  
-@@ -3361,12 +3398,15 @@ export class SessionManager {
+@@ -3367,12 +3404,15 @@ export class SessionManager {
  		}
  
  		this.#applyEntries(header, fileEntries.slice(1) as SessionEntry[]);
@@ -953,7 +953,7 @@ index 6d88059..f876511 100644
  		this.#loadedMalformedRecords = loaded.malformedRecords;
  		this.#forceFileCreation = true;
  		this.#artifactManager = null;
-@@ -5030,19 +5070,25 @@ export class SessionManager {
+@@ -5045,19 +5085,25 @@ export class SessionManager {
  
  	/**
  	 * Rewrite the session file after in-place entry updates (e.g. pruning old tool
@@ -982,7 +982,7 @@ index 6d88059..f876511 100644
  	 * branch's latest compaction, or off the branch) in {@link ColdStore} spill space next to the session
  	 * file. Compaction shrinks the context, never the journal: without this a long session's memory grows
  	 * with its whole history. Reading a stowed field loads it back. File-backed sessions only.
-@@ -5063,28 +5109,13 @@ export class SessionManager {
+@@ -5078,28 +5124,13 @@ export class SessionManager {
  		const context = new Set<string>();
  		for (let index = contextStart; index < branch.length; index++) context.add(branch[index].id);
  		for (const entry of this.#entries) {
@@ -1014,7 +1014,7 @@ index 6d88059..f876511 100644
  		}
  	}
  
-@@ -5342,6 +5373,8 @@ export class SessionManager {
+@@ -5357,6 +5388,8 @@ export class SessionManager {
  		let changed = false;
  		for (const entry of this.#entries) {
  			if (entry.type !== "message" || entry.message.role !== "assistant") continue;
@@ -1023,7 +1023,7 @@ index 6d88059..f876511 100644
  			const sanitized = sanitizeRehydratedOpenAIResponsesAssistantMessage(entry.message);
  			if (sanitized === entry.message) continue;
  
-@@ -5442,9 +5475,10 @@ export class SessionManager {
+@@ -5457,9 +5490,10 @@ export class SessionManager {
  	 * The loader reconstructs the active branch from the last physical journal
  	 * entry, so changing the in-memory leaf alone is lost on reload. Known
  	 * metadata children are chained onto the discarded entry's parent before the
@@ -1037,7 +1037,7 @@ index 6d88059..f876511 100644
  	 *
  	 * A removed assistant turn was still billed, so its usage is re-journaled as
  	 * an off-branch `model_usage` entry; session totals and `omp stats` keep
-@@ -5455,10 +5489,12 @@ export class SessionManager {
+@@ -5470,10 +5504,12 @@ export class SessionManager {
  		const entry = this.#index.get(entryId);
  		if (!entry) return;
  		const children = this.#index.childrenOf(entryId);
@@ -1054,7 +1054,7 @@ index 6d88059..f876511 100644
  		let leafId = entry.parentId;
  		if (canReparentChildren) {
  			for (const child of children) {
-@@ -5902,8 +5938,14 @@ export class SessionManager {
+@@ -5918,8 +5954,14 @@ export class SessionManager {
  			launchSessionDir?: string;
  		},
  	): Promise<SessionManager> {
@@ -1071,7 +1071,7 @@ index 6d88059..f876511 100644
  		// Resume into the session's recorded cwd only when it is verifiably
  		// accessible. A deleted or permission-blocked (macOS TCC denial) project
  		// dir would make the constructor's #cwd — and the `setProjectDir` chdir
-@@ -5928,9 +5970,13 @@ export class SessionManager {
+@@ -5944,9 +5986,13 @@ export class SessionManager {
  		// transcript deleted, truncated, or replaced mid-probe then fails
  		// closed here (ENOENT / holds-no-entries, without minting) instead of
  		// reviving stale history. Other callers keep the single probe read.
