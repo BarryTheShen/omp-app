@@ -186,6 +186,8 @@ export class ChatDraft {
   /** Who hears texts other writers saved (`follow`), and the stop of the subscription for the scope followed now. */
   #follower: ((before: string, next: string) => void) | null = null;
   #stopFollowing: (() => void) | null = null;
+  /** It was let go of (`dispose`). */
+  #gone = false;
   /** The box on the screen that shows it (`showIn`). */
   #box: ((text: string) => void) | null = null;
 
@@ -270,6 +272,7 @@ export class ChatDraft {
   async load(early?: (text: string) => void): Promise<string> {
     const loadScope = this.#loadScope;
     const changes = this.#changes;
+    this.#gone = false;
     const here = deviceKeeper()
       .get(this.#loadKey)
       .catch(() => undefined);
@@ -291,6 +294,8 @@ export class ChatDraft {
       this.#revision = theirs === null ? undefined : (theirs.draft?.revision ?? null);
     const fromHere = mine !== undefined && (mine.unsent || theirs === null);
     const kept = fromHere ? mine.text : (theirs?.draft?.text ?? "");
+    // Its box went before the answer: one shown since has read the same, and what was sent from that came back.
+    if (this.#gone) return this.#shown(kept);
     if (!fromHere && mine !== undefined && mine.text !== kept) this.#keepHere(kept, false);
     // Loaded again as its chat is shown again, it may hold what the box had before: with the older text kept here, a text
     // finished and sent on another device stayed in this box, ready to go twice (2026-12-24).
@@ -433,10 +438,10 @@ export class ChatDraft {
     return done;
   }
 
-  async #here(): Promise<KeptHere | undefined> {
+  async #here(key = this.#loadKey): Promise<KeptHere | undefined> {
     return decodeKept(
       await deviceKeeper()
-        .get(this.#loadKey)
+        .get(key)
         .catch(() => undefined),
     );
   }
@@ -504,6 +509,7 @@ export class ChatDraft {
 
   /** Writes the app's copy now and stops following it; the chat is being closed. */
   dispose(): void {
+    this.#gone = true;
     this.#follower = null;
     this.#stopFollowing?.();
     this.#stopFollowing = null;
@@ -626,6 +632,18 @@ export class ChatDraft {
     return this.#writes;
   }
 
+  /**
+   * One that was let go of tries on while this device's copy is still what it holds: shown again since, the box has a
+   * draft of its own, and what was sent from that came back in it as the older words got through.
+   */
+  async #writeAgain(): Promise<void> {
+    if (this.#gone) {
+      const here = await this.#here(this.#keys.at(-1));
+      if (here?.unsent !== true || here.text !== this.#pending) return;
+    }
+    await this.#flush();
+  }
+
   async #writeOut(): Promise<void> {
     let text = this.#pending;
     const scope = this.#scope;
@@ -673,7 +691,7 @@ export class ChatDraft {
       // Not written, and nothing typed since: the same text goes again a while later.
       this.#pending = text;
       this.#timer = setTimeout(
-        () => void this.#flush(),
+        () => void this.#writeAgain(),
         Math.min(RETRY_MS * 2 ** this.#failures, RETRY_MAX_MS),
       );
       this.#failures += 1;

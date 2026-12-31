@@ -598,4 +598,38 @@ describe("this device's copy of a draft", () => {
     expect(box).toBe("written there");
     expect(copy.text).toBe("written there");
   });
+
+  test("a box left before it was read, or offline, does not bring back what was sent from it after", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    copy.offline(true);
+    const typed = new ChatDraft(copy.client, threadId);
+    typed.change("hello");
+    typed.dispose();
+    await vi.advanceTimersByTimeAsync(100);
+    copy.offline(false);
+
+    const left = new ChatDraft(copy.client, threadId);
+    const read = left.load();
+    left.dispose();
+    const shown = new ChatDraft(copy.client, threadId);
+    shown.change("hello, all of it");
+    shown.change("");
+    await read;
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe(null);
+  });
+
+  test("what was written offline in a box that was left still reaches the app's copy", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    copy.offline(true);
+    const typed = new ChatDraft(copy.client, threadId);
+    typed.change("hello");
+    typed.dispose();
+    await vi.advanceTimersByTimeAsync(100);
+    copy.offline(false);
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe("hello");
+  });
 });
