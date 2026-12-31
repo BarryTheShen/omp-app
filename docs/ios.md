@@ -80,7 +80,8 @@ Devices too; the app says so.
   it plays sound, so the app plays silence for that time.
 - **Notifications:** now and then (iOS decides when, at the earliest every 15 minutes) the app looks at the server and
   shows one for each chat that began waiting for you or ended its turn. To get them at once, use
-  [Bark](devices.md#notifications-through-bark).
+  [Bark](devices.md#notifications-through-bark). When they reach this iPhone already, through Bark or through the web app
+  on its Home Screen, the app shows none of its own.
 - **A file** you take out of the app goes to the iPhone's share sheet: Save to Files, AirDrop, or another app.
 - **Links** to other sites open in your browser.
 - **The microphone, the camera and your photos** are asked for the first time you use each.

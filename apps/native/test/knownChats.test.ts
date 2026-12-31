@@ -4,7 +4,7 @@ import type { RunningChat } from "@omp-app/contracts";
 import "./fakeFiles";
 import "./fakeReactNative";
 
-const { keepKnownChats, readKnownChats } = await import("../src/knownChats");
+const { isToldByPush, keepKnownChats, readKnownChats } = await import("../src/knownChats");
 const { feedInbox } = await import("../src/inboxFeed");
 
 const running = (state: RunningChat["state"]) =>
@@ -28,4 +28,12 @@ test("a chat that ended while the app was in front is no news to the next check;
   expect(look("idle")).toEqual([]);
   look("working");
   expect(look("idle")).toEqual(["done"]);
+});
+
+test("a phone the server's own notifications reach is told nothing a second time by the check", () => {
+  const listed = [{ device: "Chrome on Mac" }, { device: "iPhone" }];
+  expect(isToldByPush(false, listed, false)).toBe(true);
+  expect(isToldByPush(false, listed, true)).toBe(false);
+  expect(isToldByPush(false, [], false)).toBe(false);
+  expect(isToldByPush(true, [], false)).toBe(true);
 });

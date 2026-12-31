@@ -2,13 +2,14 @@
  * The background check: now and then (iOS decides when, at the earliest every 15 minutes, often hours apart) iOS wakes
  * the app for a moment; it asks the server which chats run, and shows a notification for each chat that started
  * waiting for you or ended its turn since the last check, or since you had the app before you (`knownChats.ts`), in the
- * inbox's words, a tap opening that chat. A server that
- * sends its notifications through Bark already reaches the phone, so the check then shows nothing. Needs no push and
- * no entitlement: the notifications are the app's own (`modules/local-notify`).
+ * inbox's words, a tap opening that chat. A server whose own notifications reach the phone (`isToldByPush`) has told of
+ * them already, so the check then shows nothing. Needs no push and no entitlement: the notifications are the app's own
+ * (`modules/local-notify`).
  */
 import { PushPort, type RunningChat, RunningChatsPort } from "@omp-app/contracts";
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
+import { Platform } from "react-native";
 import { INBOX_SAID } from "../../ui/src/inbox/inbox";
 import { LocalNotify } from "../modules/local-notify";
 import { fetchBundleInBackground } from "./bundleUpdates";
@@ -18,7 +19,7 @@ import { refreshChats } from "./chatRefresh";
 import { connect } from "./connection";
 import { feedInbox, type News } from "./inboxFeed";
 import { keptFolder } from "./keptFolder";
-import { keepKnownChats, readKnownChats } from "./knownChats";
+import { isToldByPush, keepKnownChats, readKnownChats } from "./knownChats";
 import { loadServer } from "./saved";
 
 export const CHECK_TASK = "omp-app.chats-check";
@@ -26,7 +27,7 @@ export const CHECK_TASK = "omp-app.chats-check";
 /** The link opens, the server answers once, then the link closes; at most `ms`. */
 async function askServer(
   ms: number,
-): Promise<{ running: readonly RunningChat[]; bark: boolean } | null> {
+): Promise<{ running: readonly RunningChat[]; isTold: boolean } | null> {
   const server = await loadServer();
   if (server === null) return null;
   const client = connect(server, true);
@@ -38,7 +39,15 @@ async function askServer(
         .bark({})
         .then((settings) => settings !== null)
         .catch(() => false),
-    ]).then(([listed, bark]) => ({ running: listed.chats, bark }));
+      client
+        .port(PushPort)
+        .devices({})
+        .then((listed) => listed.devices)
+        .catch(() => []),
+    ]).then(([listed, bark, devices]) => ({
+      running: listed.chats,
+      isTold: isToldByPush(bark, devices, Platform.OS === "ios" && Platform.isPad),
+    }));
     const late = new Promise<null>((done) => setTimeout(() => done(null), ms));
     return await Promise.race([answer, late]);
   } finally {
@@ -60,8 +69,8 @@ export async function checkOnce(): Promise<void> {
     (item) => news.push(item),
   );
   keepKnownChats(now);
-  // The first check only learns what runs; a server with Bark has told the phone already.
-  if (was === null || answer.bark) return;
+  // The first check only learns what runs; a server whose pushes reach the phone has told it already.
+  if (was === null || answer.isTold) return;
   for (const item of news)
     await LocalNotify.notify(
       `chat-${item.chat.threadId}`,
