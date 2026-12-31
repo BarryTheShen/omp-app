@@ -6,7 +6,15 @@
 import { ChatSessionPort, type ThreadId } from "@omp-app/contracts";
 import { type Clock, numbers, whose } from "../pages/clock";
 import type { Json } from "../pages/omp";
-import { Browser, newDevices, type Page, Phone, type Row, type Section } from "./page";
+import {
+  Browser,
+  newDevices,
+  type Page,
+  Phone,
+  type Row,
+  renamedInChat,
+  type Section,
+} from "./page";
 import { sessionDisplayTitle } from "./parts";
 import { type Chat, World } from "./world";
 
@@ -25,6 +33,9 @@ const STEPS = {
   deletes: 3,
   "stops the reply": 2,
   "pauses or goes on": 3,
+  searches: 2,
+  "omp in a terminal": 4,
+  "a chat moves to a new file": 1,
   "a chat asks": 3,
   answers: 3,
   "a helper starts or ends": 3,
@@ -55,6 +66,7 @@ export interface Plan {
   readonly chats: number;
   readonly hasLarge: boolean;
   readonly isReadyAhead: boolean;
+  readonly filesLate: boolean;
   /** How long the lists take to be read, at most. */
   readonly readsMs: number;
   readonly steps: readonly Step[];
@@ -81,6 +93,7 @@ export function planOf(seed: number): Plan {
     chats: Math.floor(next() * 5),
     hasLarge: next() < 0.25,
     isReadyAhead: next() < 0.5,
+    filesLate: next() < 0.15,
     readsMs: pick([4, 12, 12, 60, 400], next()) as number,
     steps: Array.from({ length: 5 + Math.floor(next() * 40) }, () => ({
       what: pick(all, next()) as What,
@@ -91,8 +104,8 @@ export function planOf(seed: number): Plan {
   };
 }
 
-/** Until every page has read all it reads by itself after an outage. */
-const RESTS_MS = 45_000;
+/** Until every page has read all it reads by itself after an outage, and sent what it could not send before (60 s). */
+const RESTS_MS = 75_000;
 /** What a row says of a chat it knows no name of. */
 const WORDS = ["New chat", "Untitled chat"];
 
@@ -109,6 +122,17 @@ class Told {
   /** Two did something to it at once, or it was not done: which came last nobody can say. */
   isMixed = false;
   isDeleted = false;
+  /**
+   * Its turn or its program was ended: what is said right after goes on as the same turn here, and as another program
+   * starts the server says for a moment that it works, and that it does not.
+   */
+  hasEnded = false;
+  /** The chat it goes on as: the server takes what is asked of this one for that one's. */
+  goesOnAs: Told | null = null;
+  /** When it was last made an agent, or a chat. */
+  movedAt = Number.NEGATIVE_INFINITY;
+  /** How often omp in a terminal wrote to it. */
+  written = 0;
   /** A reply was stopped in it: what was said first may never have come into the chat. */
   isStopped = false;
 
@@ -140,6 +164,10 @@ export class Course {
   readonly #turns = new Map<string, { count: number; runs: boolean }>();
   /** The same of a chat that had no name yet to know it by. */
   #isNewStopped = false;
+  /** The new chats that are to be agents, until they have their id. */
+  readonly #beginAsAgents = new Set<NonNullable<Page["front"]>>();
+  /** What omp in a terminal does is not told to anyone: the lists have it when they are read next. */
+  #hasUntold = false;
   #serial = 0;
   readonly #next: () => number;
 
@@ -151,9 +179,11 @@ export class Course {
     newDevices();
     this.world = new World(clock, folder, plan.hasLarge);
     this.world.isReadyAhead = plan.isReadyAhead;
+    this.world.filesLate = plan.filesLate;
     this.#next = numbers(plan.seed + 77);
     this.world.readsMs = () => 1 + Math.floor(this.#next() * plan.readsMs);
     this.world.hasEnded = () => {
+      this.#lineIsPoor();
       this.#tells("the server ends");
       this.#servesIn(400);
     };
@@ -217,7 +247,9 @@ export class Course {
     this.#begun.set(page, this.clock.now);
     page.starts();
   }
+  #serverSince = Number.NEGATIVE_INFINITY;
   #servesIn(ms: number): void {
+    this.#serverSince = this.clock.now + ms;
     // Whichever page's call it ended in.
     whose.exit(() => setTimeout(() => void this.world.serves(), ms));
   }
@@ -251,7 +283,12 @@ export class Course {
     // Its own page knows what was said first in it before omp has it.
     if (name === chat.first) return 1;
     const mayBeFirst = chat.first === null || this.#of(chat.id).isStopped || this.#isNewStopped;
-    return mayBeFirst && /^(first|word)/.test(name) ? 1 : -1;
+    if (mayBeFirst && /^(first|word)/.test(name)) return 1;
+    // A page that has just begun names a chat it knows nothing of by what is said in it there.
+    const hasBegun = [...this.#begun.values(), this.#serverSince].some(
+      (at) => this.clock.now - at < 15_000,
+    );
+    return hasBegun && /^word/.test(name) ? 1 : -1;
   }
 
   // -- while it runs
@@ -264,6 +301,16 @@ export class Course {
       turns.runs = runs;
       this.#turns.set(chat.id, turns);
     }
+    for (const begun of this.#beginAsAgents) {
+      if (begun.threadId === null) continue;
+      this.#beginAsAgents.delete(begun);
+      const told = this.#of(begun.threadId);
+      told.isAgent = true;
+      told.sections.push("Agents");
+      told.movedAt = this.clock.now;
+    }
+    const isPoor = this.#pages.some(({ way }) => way.still || way.off || way.slow);
+    if (isPoor || this.plan.readsMs > 100) this.#lineIsPoor();
     for (const [page, seen] of this.#seen) this.#looksAt(page, seen);
   }
 
@@ -288,12 +335,46 @@ export class Course {
       }
       this.#looksAtRow(page, seen, chat, row);
     }
-    for (const [id, was] of seen) if (!there.has(id)) was.isAway = true;
+    if (page.words === "") {
+      for (const [id, was] of seen) if (!there.has(id)) was.isAway = true;
+      this.#looksAtOrder(page, rows);
+    }
     const news = inbox.find(
       ({ threadId, state }) => state !== "waiting" && threadId === page.inView,
     );
     if (news !== undefined)
       this.#isWrong(`${page.name} says news of ${news.threadId}, which is in front`);
+  }
+
+  readonly #orders = new Map<string, { before: boolean; changes: number; from: number }>();
+  /** Two chats at rest change places when one of them did something, and not there and back for nothing. */
+  #looksAtOrder(page: Page, rows: readonly Row[]): void {
+    const did = (id: string) => (this.#turns.get(id)?.count ?? 0) + this.#of(id).written;
+    const rest = rows.filter(({ mark }) => mark === null);
+    for (const [at, one] of rest.entries())
+      for (const other of rest.slice(at + 1)) {
+        if (one.section !== other.section || one.section === "Agents") continue;
+        const [a, b] = [one.id, other.id].sort() as [string, string];
+        const key = `${page.name}${page.run} ${a} ${b}`;
+        const before = a === one.id;
+        const was = this.#orders.get(key);
+        const now = did(a) + did(b);
+        if (was === undefined) this.#orders.set(key, { before, changes: 0, from: now });
+        else if (was.before !== before) {
+          Object.assign(was, { before, changes: was.changes + 1 });
+          if (was.changes > now - was.from + 1)
+            this.#isWrong(`${page.name}: ${a} and ${b} change places there and back`);
+        }
+      }
+  }
+
+  /**
+   * A press on an agent is held half a second past its answer; when the line stops between the two, or the server is slow
+   * to read, the news of it comes later than that, and the row is back for a while.
+   */
+  #lineIsPoor(): void {
+    for (const told of this.#told.values())
+      if (this.clock.now - told.movedAt < 2_500) told.isMixed = true;
   }
 
   #looksAtRow(page: Page, seen: Map<string, Seen>, chat: Chat, row: Row): void {
@@ -311,13 +392,17 @@ export class Course {
     const who = `${page.name}: ${chat.id}`;
     // One of another folder stands there while it does something.
     const isOurs = chat.folder === this.world.work;
-    if (was.isAway && isOurs && page.words === "" && !told.isMixed)
+    // An agent made a chat before any list had it has no row until one has.
+    const isMoved = this.clock.now - told.movedAt < 3_000;
+    if (was.isAway && isOurs && page.words === "" && !told.isMixed && !isMoved)
       this.#isWrong(`${who} went away and came back`);
     was.isAway = false;
 
     const name = this.#placeOf(chat, row.name);
+    const isNew = chat.first === null || this.clock.now - this.#serverSince < 5_000;
     if (name === -1) this.#isWrong(`${who} is called "${row.name}", which nobody named it`);
-    else if (name < was.name && !told.isMixed)
+    // One whose first message was lost with its program has none, and a server that has just come does not know it.
+    else if (name < was.name && !told.isMixed && !(name === 0 && was.name === 1 && isNew))
       this.#isWrong(`${who} went back to the name "${row.name}"`);
     was.name = name;
 
@@ -329,7 +414,8 @@ export class Course {
     }
 
     if (row.mark === "running") {
-      if (was.rested && was.turn === turns.count)
+      // What is asked of a chat that went on as another is asked of that one.
+      if (was.rested && was.turn === turns.count && told.goesOnAs === null && !told.hasEnded)
         this.#isWrong(
           turns.runs
             ? `${who} was shown at rest within a turn`
@@ -350,7 +436,10 @@ export class Course {
     const press = `${page.name} ${kind}`;
     told.open.add(press);
     void Promise.resolve(run()).then(
-      () => told.open.delete(press),
+      () => {
+        told.open.delete(press);
+        if (kind === "agent") told.movedAt = this.clock.now;
+      },
       (why: unknown) => {
         told.open.delete(press);
         told.isMixed = true;
@@ -415,7 +504,75 @@ export class Course {
         this.#tells(`${page.name} begins a chat with "${text}"`);
         page.opens(null);
         await this.clock.passes(pick(WAITS, more) as number);
+        if (by < 0.2 && page.front?.threadId === null) {
+          this.#tells("  as a persistent agent");
+          page.front.beginsPersistent = true;
+          this.#beginAsAgents.add(page.front);
+        }
         page.does((chat) => chat.send(text));
+        return;
+      }
+      case "searches": {
+        const words = page.words === "" ? (pick(["first", "omp", "old", "his"], by) as string) : "";
+        this.#tells(`${page.name} searches "${words}"`);
+        page.searches(words);
+        return;
+      }
+      case "omp in a terminal": {
+        const chat = pick(
+          [...world.chats.values()].filter((each) => each.isThere && each.omp?.alive !== true),
+          by,
+        );
+        this.#hasUntold = true;
+        if (chat === undefined || more < 0.2) {
+          const begun = world.newChat(world.work);
+          const text = this.#word("first");
+          this.#tells(`omp in a terminal begins ${begun.id} with "${text}"`);
+          world.saysInTerminal(begun, text);
+          return;
+        }
+        const told = this.#of(chat.id);
+        if (more < 0.4) {
+          told.isPinned = !told.isPinned;
+          told.sections.push(told.section);
+          // Which page knows of it, and when, depends on what else happens.
+          told.isMixed = true;
+          this.#tells(`omp in a terminal ${told.isPinned ? "pins" : "unpins"} ${chat.id}`);
+          world.pinsInTerminal(chat.id, told.isPinned);
+        } else if (more < 0.6) {
+          const title = this.#word("omp's");
+          this.#tells(`omp in a terminal names ${chat.id} "${title}"`);
+          this.#names(chat, title);
+          told.isMixed = true;
+        } else {
+          this.#tells(`omp in a terminal writes in ${chat.id}`);
+          told.written += 1;
+          world.saysInTerminal(chat, this.#word("word"));
+        }
+        return;
+      }
+      case "a chat moves to a new file": {
+        const chat = pick(
+          // omp sees that its file is another's as it writes to it.
+          omps.filter(({ omp, isThere }) => isThere && omp?.running === true && omp.open === null),
+          by,
+        );
+        if (chat === undefined) return;
+        const to = world.moves(chat);
+        this.#tells(`${chat.id} goes on as ${to.id}`);
+        const [was, is] = [this.#of(chat.id), this.#of(to.id)];
+        if (was.open.size > 0) Object.assign(is, { isMixed: true });
+        is.called.push(...was.called);
+        // What a page knew it by is what was said in it as it was the other chat.
+        is.isStopped = true;
+        was.goesOnAs = is;
+        if (was.isAgent) {
+          is.isAgent = true;
+          is.sections.push("Agents");
+          is.movedAt = this.clock.now;
+          was.isAgent = false;
+          was.sections.push(was.section);
+        }
         return;
       }
       case "says something": {
@@ -446,8 +603,14 @@ export class Course {
         if (row === undefined || !page.can(row.id)) return;
         const name = this.#word("his");
         this.#tells(`${page.name} renames ${row.id} "${name}"`);
-        this.#of(row.id).called.push(name);
-        this.#presses(page, row.id, "name", () => page.renames(row.id, name));
+        for (let told: Told | null = this.#of(row.id); told !== null; told = told.goesOnAs) {
+          told.called.push(name);
+          if (told.goesOnAs !== null) told.isMixed = true;
+        }
+        const inChat = page.front?.threadId === row.id && more < 0.5;
+        this.#presses(page, row.id, "name", () =>
+          inChat ? renamedInChat(page, row.id, name) : page.renames(row.id, name),
+        );
         return;
       }
       case "pins": {
@@ -471,6 +634,7 @@ export class Course {
         const told = this.#of(row.id);
         told.isAgent = isAgent;
         told.sections.push(told.section);
+        told.movedAt = this.clock.now;
         this.#presses(page, row.id, "agent", () => page.moves(row.id, isAgent));
         return;
       }
@@ -485,7 +649,7 @@ export class Course {
         if (page.front === null) return;
         this.#tells(`${page.name} stops the reply in ${page.front.threadId}`);
         if (page.front.threadId === null) this.#isNewStopped = true;
-        else this.#of(page.front.threadId).isStopped = true;
+        else Object.assign(this.#of(page.front.threadId), { isStopped: true, hasEnded: true });
         page.does((chat) => chat.stop());
         return;
       case "pauses or goes on": {
@@ -493,6 +657,7 @@ export class Course {
         if (front?.threadId == null) return;
         const isPaused = world.chats.get(front.threadId)?.omp?.pausedAt != null;
         this.#tells(`${page.name} ${isPaused ? "goes on with" : "pauses"} ${front.threadId}`);
+        this.#of(front.threadId).hasEnded = true;
         page.does((chat) => (isPaused ? chat.resume() : chat.pause()));
         return;
       }
@@ -537,6 +702,7 @@ export class Course {
         const chat = pick(omps, by);
         if (chat === undefined) return;
         this.#tells(`${page.name} stops the program of ${chat.id}`);
+        this.#of(chat.id).hasEnded = true;
         page.stops(chat.id).catch(page.fails);
         return;
       }
@@ -544,6 +710,7 @@ export class Course {
         const chat = pick(omps, by);
         if (chat === undefined || this.clock.now - (chat.omp?.born ?? 0) < 1_000) return;
         this.#tells(`the program of ${chat.id} ends`);
+        this.#of(chat.id).hasEnded = true;
         world.server?.crashes(chat);
         return;
       }
@@ -556,6 +723,7 @@ export class Course {
           `the line of ${page.name} drops: ${kept[0]} of ${up} arrive there, ${kept[1]} of ${down} here`,
         );
         line.cut(...kept);
+        this.#lineIsPoor();
         return;
       }
       case "loses the network":
@@ -597,6 +765,7 @@ export class Course {
         this.#tells("the server is started anew");
         world.endsIn = null;
         world.server.ends(by < 0.4);
+        this.#lineIsPoor();
         this.#servesIn(Math.round(200 + more * 2_000));
         return;
       case "the server ends at any moment":
@@ -627,6 +796,8 @@ export class Course {
       Object.assign(page.way, { off: false, slow: false, still: false });
       page.goesOn();
       if (page.hidden) page.looksAway(false);
+      if (page.words !== "") page.searches("");
+      if (this.#hasUntold) page.loses();
     }
     await this.clock.passes(RESTS_MS);
     if (world.server?.alive !== true) this.#isWrong("the server did not come back");
@@ -645,24 +816,47 @@ export class Course {
       const front = page.front?.threadId ?? null;
       if (front !== null) fresh.opens(front);
       await this.clock.passes(6_000);
-      const { rows, dashboard } = this.#truth();
-      const [has, news] = [page.says(), fresh.says()];
+      const { rows, dashboard, waiting, titles } = this.#truth();
+      const named = new Set(titles.map((each) => each.split(" ")[0]));
+      const [has, news] = [page.says(this.#isNameless), fresh.says(this.#isNameless)];
       this.#same(`${page.name} against one opened anew`, inOrder(has), inOrder(news));
       this.#same(
         `${page.name} against the machine`,
         {
           rows: page.rows
-            .map(({ section, id, name, mark }) => [section, id, name, mark].join(" | "))
+            .map(({ section, id, name, mark }) =>
+              [section, id, this.#isNameless(id) ? "…" : name, mark].join(" | "),
+            )
             .sort(),
           dashboard: has.dashboard,
+          titles: (has.titles as string[]).filter((each) => named.has(each.split(" ")[0])),
         },
-        { rows, dashboard },
+        { rows, dashboard, titles },
+      );
+      const waits = (ids: readonly string[]) => ({
+        waiting: ids.filter((id) => id !== front).sort(),
+      });
+      this.#same(
+        `the inbox of ${page.name}`,
+        waits(
+          page.now.inbox.filter(({ state }) => state === "waiting").map(({ threadId }) => threadId),
+        ),
+        waits(waiting),
       );
       fresh.ends();
       this.#pages.pop();
       if (this.wrong.length > 0) break;
     }
   }
+
+  /**
+   * An older omp has no file for a chat's name before its first reply, and nobody hears when it has one: its row says
+   * what its page knew, until the turn is over.
+   */
+  readonly #isNameless = (id: string): boolean => {
+    const chat = this.world.chats.get(id);
+    return chat?.isThere !== true || (this.plan.filesLate && chat.omp?.running === true);
+  };
 
   #same(who: string, has: Json, should: Json): void {
     for (const key of Object.keys(should)) {
@@ -672,12 +866,20 @@ export class Course {
   }
 
   /** What the lists have to say, by the files and the programs. */
-  #truth(): { readonly rows: readonly string[]; readonly dashboard: readonly number[] } {
+  #truth(): {
+    readonly rows: readonly string[];
+    readonly dashboard: readonly number[];
+    readonly waiting: readonly string[];
+    /** What the running list calls those that have a name. */
+    readonly titles: readonly string[];
+  } {
     const { world } = this;
     const held = new Set((world.server?.registry.held() ?? []).map(({ threadId }) => threadId));
     const pinned = new Set(world.pinned);
     const counts = { running: 0, waiting: 0, paused: 0, idle: 0 };
     const rows: string[] = [];
+    const waiting: string[] = [];
+    const titles: string[] = [];
     for (const chat of world.chats.values()) {
       const { omp, file } = chat;
       const has = held.has(chat.id);
@@ -693,8 +895,12 @@ export class Course {
                 ? "running"
                 : null;
       if (has) counts[mark ?? "idle"] += 1;
-      if (!chat.isThere) continue;
+      if (mark === "waiting") waiting.push(chat.id);
+      if (has && file.name !== null && !this.#isNameless(chat.id))
+        titles.push(`${chat.id} "${sessionDisplayTitle(file.name.title)}"`);
       const isAgent = world.server?.book.has(chat.id) === true;
+      // One without a file has a row while it works, or as an agent whose program the server holds.
+      if (!chat.isThere && !(isAgent && has) && !(omp?.alive === true && omp.running)) continue;
       const isShown =
         chat.folder === world.work ||
         isAgent ||
@@ -706,14 +912,17 @@ export class Course {
         : pinned.has(chat.id) && chat.folder === world.work
           ? "Pinned"
           : "Chats";
-      const name =
-        file.name === null
+      const name = this.#isNameless(chat.id)
+        ? "…"
+        : file.name === null
           ? (chat.first ?? world.server?.runtime.firstPromptOf(chat.id) ?? "Untitled chat")
           : sessionDisplayTitle(file.name.title);
       rows.push([section, chat.id, name, mark].join(" | "));
     }
     return {
       rows: rows.sort(),
+      waiting,
+      titles: titles.sort(),
       dashboard: [counts.running, counts.waiting, counts.paused, counts.idle],
     };
   }

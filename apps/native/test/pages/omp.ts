@@ -79,6 +79,8 @@ export class ChatFile {
     folder: string,
     /** As omp's own: it begins with the line of the chat's name, and is there from the first message on. */
     readonly isListed = false,
+    /** As an older omp's: it is there from the first reply on. */
+    readonly isLate = false,
   ) {
     const header = { type: "session", version: 3, id: threadId, cwd: folder };
     this.#header = `${JSON.stringify({ ...header, timestamp: new Date().toISOString() })}\n`;
@@ -121,6 +123,16 @@ export class ChatFile {
 
   get end(): string | null {
     return this.entries.at(-1)?.id ?? null;
+  }
+
+  /** A chat goes on in this file: what the other one held is in it. */
+  continues(from: ChatFile): void {
+    this.name = from.name;
+    this.entries.push(...from.entries);
+    this.#last = this.entries.length;
+    this.#late = this.entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
+    if (from.isThere) this.makes();
+    this.write();
   }
 
   add(parentId: string | null, fields: Json & { readonly type: string }): Entry {
@@ -220,7 +232,7 @@ export class Omp {
   readonly #asking = new Map<string, string[]>();
 
   constructor(
-    readonly file: ChatFile,
+    public file: ChatFile,
     readonly folder: string,
     /** The number of the next thing, and each Retry whose turn began. */
     readonly names: { next: number; readonly retried?: string[] },
@@ -596,6 +608,7 @@ export class Omp {
     this.#reply = null;
     this.#event({ type: "message_end", message });
     this.#add({ type: "message", message });
+    this.file.makes();
     if (this.#tries > 0 && stopReason !== "error" && stopReason !== "aborted") {
       this.#event({ type: "auto_retry_end", success: true, attempt: this.#tries });
       this.#tries = 0;
@@ -724,6 +737,15 @@ export class Omp {
     this.file.write();
     this.#say({ type: "session_info_update", sessionId: this.file.threadId, title });
     return true;
+  }
+
+  /** Another program holds the chat's file: it goes on in a new one, as another chat. */
+  movesTo(file: ChatFile): void {
+    this.file.write();
+    file.continues(this.file);
+    this.file = file;
+    const message = "The chat goes on in a file of its own.";
+    this.#say({ type: "notice", level: "warning", source: "session-persistence", message });
   }
 
   /** What was sent while he waited for a summary is taken once that is over. */
@@ -1171,7 +1193,7 @@ export class Omp {
     const behavior = params.streamingBehavior;
     // No two of a millisecond: a message is known by its time.
     const message: Waiting = { text, at: this.#stamp(), request: id };
-    this.file.makes();
+    if (!this.file.isLate) this.file.makes();
     if (this.phase === "rests" && this.pausedAt === null) {
       this.phase = "prepares";
       this.#first = message;

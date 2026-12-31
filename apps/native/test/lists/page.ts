@@ -179,6 +179,8 @@ interface Shown {
 /** What both kinds of chat are asked. */
 interface Opened {
   readonly threadId: ThreadId | null;
+  /** A new chat is to be a persistent agent. */
+  beginsPersistent: boolean;
   send(text: string, mode?: never): Promise<void>;
   stop(): Promise<unknown>;
   pause(): Promise<void>;
@@ -226,6 +228,10 @@ export abstract class Page {
   }
   goesOn(): void {
     for (const line of this.#lines) line.goesOn();
+  }
+  /** Every line it has is lost, one it opened beside a silent one too. */
+  loses(): void {
+    for (const line of this.#lines) line.cut(0, 0);
   }
 
   starts(): void {
@@ -331,16 +337,19 @@ export abstract class Page {
     this.words = "";
   }
 
-  /** What it shows, for a page opened anew to show the same. */
-  says(): Record<string, unknown> {
+  /** What it shows, for a page opened anew to show the same; `isNameless`: what it calls a chat is left out. */
+  says(isNameless: (id: string) => boolean): Record<string, unknown> {
     const { rows, running, waiting } = this.now;
     const states = ["working", "waiting", "paused", "idle"] as const;
     return {
       rows: rows.map(({ section, id, name, mark, helpers }) =>
-        [section, id, name, mark, helpers].join(" | "),
+        [section, id, isNameless(id) ? "…" : name, mark, helpers].join(" | "),
       ),
       dashboard: states.map((state) => running.filter((each) => each.state === state).length),
       waiting,
+      titles: running
+        .map(({ threadId, title }) => `${threadId} "${isNameless(threadId) ? "…" : title}"`)
+        .sort(),
     };
   }
 }
