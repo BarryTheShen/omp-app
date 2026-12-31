@@ -372,6 +372,10 @@ describe("a chat opened again", () => {
       store.setPhase("live");
       expect(store.showsSaid("for later", T + 60_000)).toBe(true);
       expect(store.showsSaid("something else", T + 60_000)).toBe(false);
+      // A command stands in the chat in omp's words.
+      expect(store.hasSent("something else", T)).toBe(false);
+      expect(store.hasSent("/review", T)).toBe(true);
+      expect(store.hasSent("/review", T + 3_600_000)).toBe(false);
     });
 
     test("of the same words twice, one goes into the chat and one still waits", () => {

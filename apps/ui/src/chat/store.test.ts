@@ -1729,6 +1729,38 @@ describe("ChatStore", () => {
       expect(says()).toEqual([0, 0, false, "go on"]);
     });
 
+    test("goes back to the box when omp, which had it, has nothing under way: a page that is gone was told why", () => {
+      const state = (isSettled: boolean) =>
+        ({
+          queuedMessages: { steering: [], followUp: [] },
+          isStreaming: false,
+          isSettled,
+        }) as never;
+      const said = { role: "user", content: "and the tests", timestamp: Date.now() };
+      const other = [{ type: "message", id: "e1", message: said } as never];
+      for (const [isSettled, window, end] of [
+        [true, [], [0, 0, false, "go on"]],
+        // omp still prepares its turn.
+        [false, [], [1, 0, false]],
+        // Another was said since, which may be this one in omp's words.
+        [true, other, [2, 0, false]],
+      ] as const) {
+        const { store, says } = opened();
+        store.sendStarted("go on", [], { taken: true });
+        store.setState(state(isSettled), store.activityMark);
+        if (store.windowAsked()()) store.setWindow(window, false, true);
+        expect(says()).toEqual(end);
+      }
+      // Asked before the server had it, the state says nothing of it.
+      const { store, says } = opened();
+      store.sendStarted("go on", []);
+      const asked = store.activityMark;
+      store.sentTaken();
+      store.setState(state(true), asked);
+      if (store.windowAsked()()) store.setWindow([], false, true);
+      expect(says()).toEqual([1, 0, false]);
+    });
+
     test('does not have the next turn say "Stopping", though its own end was lost with the server', () => {
       const { store } = opened();
       const works = { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never;

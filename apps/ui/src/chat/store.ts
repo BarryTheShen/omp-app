@@ -152,6 +152,8 @@ export interface ActivityMark {
   readonly todos: number;
   readonly pause: number;
   readonly agents: number;
+  /** The server said that it has a message sent from here. */
+  readonly taken: number;
 }
 
 /** A `!` or `$` run while omp runs it; once it ends, the transcript holds it with omp's result. */
@@ -777,6 +779,8 @@ export class ChatStore {
   #anewAt = 0;
   /** omp has come to rest since it is shown, and before the server's answer to it. */
   #pendingSettled = false;
+  /** omp had it, and then nothing under way: its turn is over, or it never gets one. */
+  #pendingOver = false;
   /** A turn's end was the last that was heard: its result comes next. */
   #justEnded = false;
   /** So was a result: those of the messages that were sent into the same turn come with it. */
@@ -833,6 +837,7 @@ export class ChatStore {
     todos: 0,
     pause: 0,
     agents: 0,
+    taken: 0,
   };
   #phase: ConnectionPhase = "connecting";
   #landed: number | null = null;
@@ -1553,7 +1558,12 @@ export class ChatStore {
    */
   setState(
     state: Pick<ChatHostState, "model" | "thinkingLevel" | "queuedMessages"> &
-      Partial<Pick<ChatHostState, "todoPhases" | "isStreaming" | "isCompacting" | "pausedAt">>,
+      Partial<
+        Pick<
+          ChatHostState,
+          "todoPhases" | "isStreaming" | "isCompacting" | "isSettled" | "pausedAt"
+        >
+      >,
     asked: ActivityMark,
   ): void {
     this.#hears();
@@ -1584,6 +1594,8 @@ export class ChatStore {
         // what the server tells again at the open is through: its copy or its result may be among it.
         const mayCome = this.#pending !== null && this.#phase === "connecting";
         if (this.#pendingTaken && !mayCome) this.#stopWorking();
+        if (state.isSettled === true && this.#pendingTaken && same("taken"))
+          this.#pendingOver = this.#pending !== null;
       }
       this.#dropFurtherUp();
     }
@@ -1691,6 +1703,7 @@ export class ChatStore {
     this.#pendingBegan = false;
     this.#pendingStopped = false;
     this.#pendingSettled = false;
+    this.#pendingOver = false;
     this.#entries = [...this.#entries, entry];
   }
 
@@ -1744,6 +1757,24 @@ export class ChatStore {
           ? timeOf(entry) === at
           : (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS) &&
         splitHostContext(messageText(entry.message as unknown as SessionMessage)).text === text,
+    );
+  }
+
+  /**
+   * Whether the chat has what an earlier run of the app sent at `at`. A command stands there in other words: the first
+   * said since is taken for it.
+   */
+  hasSent(text: string, at: number): boolean {
+    if (this.showsSaid(text, at)) return true;
+    return (
+      isCommand(text) &&
+      this.#entries.some(
+        (entry) =>
+          entry.type === "message" &&
+          entry.message.role === "user" &&
+          entry !== this.#pending?.entry &&
+          (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS,
+      )
     );
   }
 
@@ -1804,12 +1835,14 @@ export class ChatStore {
     const sentAfter = window.findIndex((entry) => entry.id === this.#pendingAfter);
     const isPassed = this.#pendingStopped && window.slice(sentAfter + 1).some(isPast);
     if ((!this.#askedAtRest || this.#askedBefore) && !isPassed) return null;
-    // The server may have ended with the word of it: a Stop asked for here since says as much, or that nothing runs a
-    // command twice.
+    // The server may have ended with the word of it, or a page that is gone had it: a Stop asked for here since says as
+    // much, or that nothing runs a command twice, or that omp has nothing under way (unless others were said meanwhile, of
+    // which one may be it in other words).
     const isLost =
       this.#pendingTaken &&
       (this.#pendingStopped ||
-        (isCommand(this.#pending.sent.text) && this.#anewAt > this.#pendingAt));
+        (isCommand(this.#pending.sent.text) && this.#anewAt > this.#pendingAt) ||
+        (this.#pendingOver && !window.slice(sentAfter + 1).some(isPast)));
     const told = this.#toldAgain ?? (isLost ? STOPPED_UNBEGUN : null);
     if (told === null || told.status === "completed") return null;
     if ((this.#pausedAt !== null && !isPassed) || this.#queued.includes(this.#pending.sent.text))
@@ -1866,6 +1899,7 @@ export class ChatStore {
   sentTaken(): void {
     if (this.#pendingTaken) return;
     this.#pendingTaken = true;
+    this.#moved("taken");
     if (this.#told !== "again" && this.#isOfEarlier) this.#toldAgain = null;
     this.#wasOver();
     this.#publish();

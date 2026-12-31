@@ -388,7 +388,7 @@ export class MessageSender {
     const chat = this.#chat;
     const { store } = chat;
     // Whether the chat shows it already: the run of the app that sent it did not hear that it had arrived.
-    const stands = (): boolean => again && store.showsSaid(text, at);
+    const stands = (): boolean => again && store.hasSent(text, at);
     const before = again ? { sentAt: at } : {};
     const dressed = (withNextReply ? undefined : chat.dress?.(text)) ?? { text };
     const line = chat.home;
