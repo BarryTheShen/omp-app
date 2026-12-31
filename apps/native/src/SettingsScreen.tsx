@@ -10,8 +10,9 @@ import type { FolderPath } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { appSectionsMatching } from "../../ui/src/settings/appSections";
-import { changedHere, matches } from "../../ui/src/settings/model";
+import { changedHere, firstFound, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
+import { Button } from "./dashboard/kit";
 import { SearchField } from "./SearchField";
 import { type AppPart, partOf } from "./settings/appParts";
 import { SECTIONS } from "./settings/phoneSections";
@@ -200,7 +201,10 @@ export function SearchResults({
   onPart: (part: AppPart) => void;
 }) {
   const needle = query.toLowerCase();
+  /** The search whose finds are all asked for. */
+  const [whole, setWhole] = useState<string | null>(null);
   const found = settings.visible.filter((def) => matches(def, needle));
+  const first = whole === needle ? found : firstFound(found, needle);
   const sections = appSectionsMatching(needle, true, SECTIONS);
   if (found.length === 0 && sections.length === 0)
     return <Text style={styles.muted}>No settings match “{query}”.</Text>;
@@ -219,7 +223,7 @@ export function SearchResults({
         </View>
       )}
       {(settings.data?.tabs ?? []).map((tab) => {
-        const inTab = found.filter((def) => def.tab === tab.id);
+        const inTab = first.filter((def) => def.tab === tab.id);
         if (inTab.length === 0) return null;
         return (
           <View key={tab.id}>
@@ -230,6 +234,14 @@ export function SearchResults({
           </View>
         );
       })}
+      {first.length === found.length ? null : (
+        <View style={styles.rest}>
+          <Button
+            label={`Show the other ${found.length - first.length}`}
+            onPress={() => setWhole(needle)}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -261,6 +273,7 @@ const styles = StyleSheet.create({
   note: { color: colors.accent, fontSize: 13 },
   muted: { color: colors.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 16, paddingVertical: 4 },
+  rest: { alignItems: "center", paddingVertical: 16 },
   foot: { color: colors.muted, fontSize: 12, paddingHorizontal: 16, paddingTop: 18 },
   scope: { gap: 2 },
   toggle: {

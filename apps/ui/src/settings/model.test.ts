@@ -8,6 +8,7 @@ import {
   choiceValue,
   codeParts,
   type Entries,
+  firstFound,
   forTerminal,
   inForce,
   matches,
@@ -16,6 +17,18 @@ import {
   shown,
   valueText,
 } from "./model";
+
+test("a search that finds hundreds shows few at first, those named so before those that mention it", () => {
+  const found = Array.from({ length: 300 }, (_, at) =>
+    def({ key: `one.${at}`, label: at === 250 ? "Model role" : `Setting ${at}` }),
+  );
+  const first = firstFound(found, "model");
+  expect(first).toHaveLength(40);
+  expect(first.at(-1)?.label).toBe("Model role");
+  expect(first[0]).toBe(found[0]);
+  const few = found.slice(0, 40);
+  expect(firstFound(few, "model")).toBe(few);
+});
 
 const plain = (key: string, value: unknown, source: ConfigEntry["source"]) =>
   ({ key, secret: false, value, source, overrides: [] }) as ConfigEntry;

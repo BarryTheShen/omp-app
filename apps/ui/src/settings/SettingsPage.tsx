@@ -27,6 +27,7 @@ import {
   changedHere,
   codeParts,
   type Entries,
+  firstFound,
   forTerminal,
   inForce,
   matches,
@@ -512,7 +513,10 @@ function SearchResults({
   readonly config: Config;
   readonly layer: ConfigWriteLayer;
 }): ReactNode {
+  /** The search whose finds are all asked for. */
+  const [whole, setWhole] = useState<string | null>(null);
   const found = defs.filter((def) => matches(def, needle));
+  const first = whole === needle ? found : firstFound(found, needle);
   if (found.length === 0 && sections.length === 0)
     return <p className="pt-5 text-sm text-t3">No settings match “{needle}”.</p>;
   return (
@@ -537,7 +541,7 @@ function SearchResults({
         </>
       )}
       {data.tabs.map((tab) => {
-        const rows = found.filter((def) => def.tab === tab.id);
+        const rows = first.filter((def) => def.tab === tab.id);
         if (rows.length === 0) return null;
         return (
           <Fragment key={tab.id}>
@@ -548,6 +552,11 @@ function SearchResults({
           </Fragment>
         );
       })}
+      {first.length < found.length && (
+        <Button size="sm" variant="outline" className="mt-4" onClick={() => setWhole(needle)}>
+          Show the other {found.length - first.length}
+        </Button>
+      )}
     </section>
   );
 }

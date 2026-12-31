@@ -74,6 +74,19 @@ export function matches(def: SettingDef, query: string): boolean {
   return `${def.label}\n${def.description}\n${def.key}`.toLowerCase().includes(query);
 }
 
+/** A letter or two finds hundreds of settings, and drawing them all holds the page up at each key typed. */
+const FOUND_AT_FIRST = 40;
+
+/** The finds a search shows before the rest are asked for: those named so first, in omp's order as they stand. */
+export function firstFound(found: readonly SettingDef[], query: string): readonly SettingDef[] {
+  if (found.length <= FOUND_AT_FIRST) return found;
+  const named = (def: SettingDef): boolean => def.label.toLowerCase().includes(query);
+  const first = new Set(
+    [...found.filter(named), ...found.filter((def) => !named(def))].slice(0, FOUND_AT_FIRST),
+  );
+  return found.filter((def) => first.has(def));
+}
+
 /** A tab's settings in its sections: the unsectioned first, then omp's order, then any section omp does not list. */
 export function sections(
   tab: SettingsTab,
