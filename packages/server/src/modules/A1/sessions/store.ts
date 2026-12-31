@@ -757,6 +757,10 @@ export class SessionFileStore {
       ...(args.prepareOlder === true ? { prepareOlder: true } : {}),
       ...(args.since === undefined ? {} : { since: args.since }),
       blobsDir: this.#blobsOf(sessionFile),
+    }).catch((error: unknown) => {
+      // Deleted between the look at it and the read: a chat that is gone, not a fault of the server.
+      if (isMissing(error)) throw appFailure("not_found", "Session file was not found", false);
+      throw error;
     });
     return { sessionFile: args.sessionFile, ...window };
   }

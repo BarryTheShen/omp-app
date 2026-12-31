@@ -11,6 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import * as path from "node:path";
+import { SessionFilePath } from "@omp-app/contracts";
 import { removeTree } from "../fs/remove-tree";
 import { type SessionBackgroundEvent, SessionFileStore } from "./store";
 import { summarizeSessionFile } from "./summary";
@@ -827,6 +828,24 @@ describe("SessionFileStore summary cache", () => {
       } finally {
         await store.close();
       }
+    } finally {
+      await removeTree(root);
+    }
+  });
+
+  test("a chat whose file went after it was listed is not found, and no fault of the server", async () => {
+    const { root, cwd, bucket, options } = await fixture();
+    try {
+      const chat = path.join(bucket, "2026-10-01_gone.jsonl");
+      await writeChat(chat, headerLine("gone", cwd, at(1)) + userLine("u1", at(1, 1), "one"));
+      const store = new SessionFileStore(options);
+      await store.listSessions({ folder: cwd });
+      await rm(chat);
+      const failure = await store
+        .readEntryWindow({ sessionFile: SessionFilePath.parse(chat) })
+        .catch((error: unknown) => error);
+      expect((failure as { appError?: { code: string } }).appError?.code).toBe("not_found");
+      await store.close();
     } finally {
       await removeTree(root);
     }
