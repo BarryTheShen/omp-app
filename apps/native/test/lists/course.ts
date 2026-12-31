@@ -1,7 +1,7 @@
 /**
  * A random course for the lists of chats: a machine with a few chats, a phone and a browser, and what happens to them. On
  * the way no row goes back to what it was, goes away and comes, or stands twice; at rest each page shows what a page
- * opened at that moment shows, and what the chats' files and programs say.
+ * opened at that moment shows, and what the chats' files and programs say, and what was said is in one chat, once.
  */
 import { ChatSessionPort, type ThreadId } from "@omp-app/contracts";
 import { type Clock, numbers, whose } from "../pages/clock";
@@ -140,6 +140,8 @@ class Told {
   written = 0;
   /** A reply was stopped in it: what was said first may never have come into the chat. */
   isStopped = false;
+  /** Its program was ended, or it was deleted: what was said and not written yet went with it. */
+  loses = false;
 
   get section(): Section {
     return this.isAgent ? "Agents" : this.isPinned ? "Pinned" : "Chats";
@@ -169,6 +171,8 @@ export class Course {
   readonly #turns = new Map<string, { count: number; runs: boolean }>();
   /** The same of a chat that had no name yet to know it by. */
   #isNewStopped = false;
+  /** What was said, when and where. */
+  #said: { text: string; at: number; page: Page; chat: NonNullable<Page["front"]> }[] = [];
   /** The new chats that are to be agents, until they have their id. */
   readonly #beginAsAgents = new Set<NonNullable<Page["front"]>>();
   /** What omp in a terminal does is not told to anyone: the lists have it when they are read next. */
@@ -530,7 +534,7 @@ export class Course {
           page.front.beginsPersistent = true;
           this.#beginAsAgents.add(page.front);
         }
-        page.does((chat) => chat.send(text));
+        this.#says(page, text);
         return;
       }
       case "searches": {
@@ -610,7 +614,7 @@ export class Course {
         if (page.front === null) return;
         const text = this.#word("word");
         this.#tells(`${page.name} says "${text}" in ${page.front.threadId}`);
-        page.does((chat) => chat.send(text));
+        this.#says(page, text);
         return;
       }
       case "goes back to the list":
@@ -681,7 +685,7 @@ export class Course {
         this.#tells(`${page.name} stops the reply in ${page.front.threadId}`);
         if (page.front.threadId === null) this.#isNewStopped = true;
         else Object.assign(this.#of(page.front.threadId), { isStopped: true, hasEnded: true });
-        page.does((chat) => chat.stop());
+        page.stopsReply();
         return;
       case "pauses or goes on": {
         const { front } = page;
@@ -733,7 +737,7 @@ export class Course {
         const chat = pick(omps, by);
         if (chat === undefined) return;
         this.#tells(`${page.name} stops the program of ${chat.id}`);
-        this.#of(chat.id).hasEnded = true;
+        Object.assign(this.#of(chat.id), { hasEnded: true, loses: true });
         page.stops(chat.id).catch(page.fails);
         return;
       }
@@ -741,7 +745,7 @@ export class Course {
         const chat = pick(omps, by);
         if (chat === undefined || this.clock.now - (chat.omp?.born ?? 0) < 1_000) return;
         this.#tells(`the program of ${chat.id} ends`);
-        this.#of(chat.id).hasEnded = true;
+        Object.assign(this.#of(chat.id), { hasEnded: true, loses: true });
         world.server?.crashes(chat);
         return;
       }
@@ -779,6 +783,9 @@ export class Course {
         this.#tells(`${page.name} is started anew`);
         const front = page.front?.threadId ?? null;
         this.#seen.delete(page);
+        // A device takes a moment to write down what is sent.
+        const { now } = this.clock;
+        this.#said = this.#said.filter((each) => each.page !== page || now - each.at > 50);
         page.ends();
         for (const told of this.#told.values())
           for (const press of [...told.open])
@@ -806,9 +813,16 @@ export class Course {
     }
   }
 
+  #says(page: Page, text: string): void {
+    if (page.front === null) return;
+    this.#said.push({ text, at: this.clock.now, page, chat: page.front });
+    page.sends(text);
+  }
+
   #deletes(page: Page, id: string): void {
     const told = this.#of(id);
     told.isDeleted = true;
+    told.loses = true;
     told.movedAt = this.clock.now;
     if (told.open.size > 0) told.isMixed = true;
     void page.deletes(id).catch((why: unknown) => {
@@ -833,6 +847,7 @@ export class Course {
     }
     await this.clock.passes(RESTS_MS);
     if (world.server?.alive !== true) this.#isWrong("the server did not come back");
+    this.#hasSaid();
     if (this.wrong.length > 0) return;
     // What goes on writes on: which of those did so last is read with the next turn's end.
     const inOrder = ({ rows: of, ...others }: Record<string, unknown>) => {
@@ -885,6 +900,24 @@ export class Course {
       fresh.ends();
       this.#pages.pop();
       if (this.wrong.length > 0) break;
+    }
+  }
+
+  /** What was said is in one chat, once, or back in a box: where it was said, or where Stop was pressed. */
+  #hasSaid(): void {
+    const tolds = [...this.#told.values()];
+    // One that goes on as another has the same messages.
+    const chats = [...this.world.chats.values()].filter(({ id }) => !this.#of(id).goesOnAs);
+    for (const { text, page, chat } of this.#said) {
+      const times =
+        chats.reduce((sum, each) => sum + each.times(text), 0) +
+        this.#pages.flatMap(({ box }) => box).filter((words) => words === text).length;
+      if (times === 1) continue;
+      // Of a chat left before it had an id nobody knows which one its words went to.
+      const lost = chat.threadId === null ? tolds : [this.#of(chat.threadId)];
+      if (times === 0 && lost.some(({ loses, goesOnAs }) => loses || goesOnAs !== null)) continue;
+      const where = times === 0 ? "nowhere" : `there ${times} times`;
+      this.#isWrong(`"${text}", said on ${page.name}, is ${where}`);
     }
   }
 

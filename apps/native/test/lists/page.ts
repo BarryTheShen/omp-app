@@ -17,7 +17,8 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { useMemo } from "react";
-import type { ChatController } from "../../../ui/src/chat/controller";
+import type { ChatController, ChatTarget } from "../../../ui/src/chat/controller";
+import { LinkReopens } from "../../../ui/src/chat/reopens";
 import type { InboxEntry } from "../../../ui/src/inbox/inbox";
 import type { NativeChat as Phones } from "../../src/chat";
 import { whose } from "../pages/clock";
@@ -114,6 +115,7 @@ const { Sidebar } = await load<{ Sidebar(props: Record<string, unknown>): unknow
   "../../../ui/src/sidebar/Sidebar",
 );
 const { ChatController: Controller } = await import("../../../ui/src/chat/controller");
+const { deliverUnsent } = await import("../../../ui/src/chat/deliverUnsent");
 const { deliverUnsentChats } = await import("../../../ui/src/chat/deliverUnsentChats");
 
 interface BrowserList {
@@ -179,10 +181,13 @@ interface Shown {
 /** What both kinds of chat are asked. */
 interface Opened {
   readonly threadId: ThreadId | null;
+  readonly store: {
+    onSendDropped(listener: (message: { readonly text: string }) => void): () => void;
+  };
   /** A new chat is to be a persistent agent. */
   beginsPersistent: boolean;
   send(text: string, mode?: never): Promise<void>;
-  stop(): Promise<unknown>;
+  stop(): Promise<readonly { readonly text: string }[]>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   dispose(): Promise<void>;
@@ -201,6 +206,8 @@ export abstract class Page {
   front: Opened | null = null;
   /** What failed, in the app's words: the person was told. */
   readonly told: string[] = [];
+  /** Words given back to a message box, of any of its chats. */
+  readonly box: string[] = [];
   run = 0;
   /** What it says of the lists is looked at once it has read them. */
   words = "";
@@ -278,9 +285,13 @@ export abstract class Page {
   opens(id: string | null): void {
     this.as(() => {
       this.leaves();
-      this.front = this.chat(id as ThreadId | null);
-      this.draws();
+      this.shows(this.chat(id as ThreadId | null));
     });
+  }
+  protected shows(chat: Opened): void {
+    this.front = chat;
+    chat.store.onSendDropped(({ text }) => this.box.push(text));
+    this.draws();
   }
   goesBack(): void {
     this.as(() => {
@@ -298,6 +309,23 @@ export abstract class Page {
   does(run: (chat: Opened) => Promise<unknown>): void {
     const { front } = this;
     if (front !== null) this.as(() => void run(front).catch(this.fails));
+  }
+
+  sends(text: string): void {
+    this.does(async (chat) => {
+      try {
+        await chat.send(text);
+      } catch (failure) {
+        this.box.push(text);
+        throw failure;
+      }
+    });
+  }
+  /** Stops the reply of the chat in front. */
+  stopsReply(): void {
+    this.does(async (chat) => {
+      for (const { text } of await chat.stop()) this.box.push(text);
+    });
   }
 
   abstract renames(id: string, name: string): Promise<void>;
@@ -444,13 +472,47 @@ export class Browser extends Page {
       id === null
         ? { kind: "new" as const, folder }
         : { kind: "existing" as const, threadId: id, sessionFile: session?.sessionFile ?? null };
+    this.#opened += 1;
+    return this.#pane(target) as unknown as Opened;
+  }
+
+  readonly #reopens = new LinkReopens();
+  /** How many chats it opened. */
+  #opened = 0;
+  #stopPane = (): void => undefined;
+  /** A chat as its pane has it (`useOpenedChat`): one that asks for it is opened afresh in its place. */
+  #pane(target: ChatTarget): ChatController {
+    const folder = this.world.work as FolderPath;
     const chat: ChatController = new Controller(this.client, target, folder, "pane");
     attend(chat, (of) => of === this.inView);
     chat.open().catch(() => undefined);
-    return chat as unknown as Opened;
+    const stopFollowing = this.#reopens.follow(chat.store);
+    const stopAsks = chat.onPaneAsk((ask) => {
+      if (ask.kind !== "reopen") return;
+      if (!this.#reopens.take(`${this.#opened}`)) {
+        chat.notReopened();
+        return;
+      }
+      this.as(() => {
+        const { threadId, sessionFile } = chat;
+        const hasBegun = target.kind === "new" && chat.store.hasMessages && sessionFile !== null;
+        this.leaves();
+        const next = this.#pane(
+          hasBegun && threadId !== null ? { kind: "existing", threadId, sessionFile } : target,
+        );
+        next.draft.goesOnFrom(chat.draft);
+        this.shows(next as unknown as Opened);
+      });
+    });
+    this.#stopPane = () => {
+      stopAsks();
+      stopFollowing();
+    };
+    return chat;
   }
 
   protected leaves(): void {
+    this.#stopPane();
     void this.front?.dispose().catch(() => undefined);
   }
 
@@ -491,12 +553,30 @@ export class Browser extends Page {
 }
 
 export class Phone extends Page {
+  #stopDelivering = (): void => undefined;
   #stopAgain = (): void => undefined;
   #list!: ReturnType<typeof phoneList.useChatList>;
   #opening = 0;
 
   protected begins(): void {
     this.part = new Part(this.#body);
+    const { client } = this;
+    // As `App` does.
+    this.#stopDelivering = deliverUnsent(
+      client,
+      (left) =>
+        new NativeChat(
+          client,
+          "threadId" in left
+            ? { kind: "existing", threadId: left.threadId, folder: null }
+            : { kind: "new", folder: left.folder, home: left.key },
+        ),
+    );
+  }
+
+  override ends(): void {
+    this.as(() => this.#stopDelivering());
+    super.ends();
   }
 
   readonly #body = (): Shown => {

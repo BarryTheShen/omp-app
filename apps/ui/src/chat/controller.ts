@@ -1447,7 +1447,10 @@ export class ChatController {
     return new MessageSender({
       client: this.client,
       store: this.store,
-      folder: this.folder,
+      // Asked for as a message goes: the sender is made before the chat has its folder.
+      get folder() {
+        return controller.#chatFolder ?? controller.folder;
+      },
       get home() {
         return controller.#home;
       },

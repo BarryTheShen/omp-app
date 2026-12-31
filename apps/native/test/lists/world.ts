@@ -112,6 +112,17 @@ export class Chat implements Home {
     return omp;
   }
 
+  /** How often it has a message, written or waiting. */
+  times(text: string): number {
+    const { file, omp } = this;
+    const said = file.entries.filter(({ message }) => {
+      const [block] = (message?.role === "user" ? message.content : []) as { text?: string }[];
+      return block?.text === text;
+    }).length;
+    const waits = omp?.alive === true ? [omp.prepares, ...omp.waits] : [];
+    return said + waits.filter((each) => each === text).length;
+  }
+
   /** What it said first, as the lists show it; null: nothing yet. */
   get first(): string | null {
     const said = this.file.entries.find(({ message }) => message?.role === "user")?.message;

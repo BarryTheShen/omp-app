@@ -12,6 +12,7 @@ import { ChatController } from "./controller";
 import { keepDraftsIn } from "./drafts";
 import { fakeKeeper } from "./fakeKeeper";
 import { firstPromptOf } from "./firstPrompts";
+import { newChatHome, unsentMessages } from "./unsent";
 import { forgetWindow, leftOf } from "./windowCache";
 
 // The browser's IndexedDB, as a map, emptied before each test.
@@ -264,6 +265,22 @@ describe("ChatController", () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  test("a message sent into a new chat that is left before it opened is kept with its folder, for one begun anew", async () => {
+    const { controller, opens } = setUp();
+    let answer = (): void => undefined;
+    opens(() => new Promise((resolve) => (answer = resolve)));
+    const folder = "/srv/project" as FolderPath;
+    const chat = new ChatController(controller.client, { kind: "new", folder }, folder, "pane-2");
+    const opening = chat.open();
+    chat.send("look at the logs", "auto").catch(() => undefined);
+    await settle();
+    await chat.dispose();
+    answer();
+    await opening;
+    const kept = await unsentMessages.of(newChatHome("pane-2"));
+    expect(kept.map((each) => [each.text, each.folder])).toEqual([["look at the logs", folder]]);
   });
 
   test("a message whose reply never began is in the chat's box again, also when the chat was left meanwhile", async () => {

@@ -13,5 +13,11 @@ export const deliverUnsentChats = (client: AppClient, folder: FolderPath): (() =
           folder,
           left.threadId,
         )
-      : new ChatController(client, { kind: "new", folder: left.folder }, left.folder, left.key),
+      : new ChatController(
+          client,
+          // One kept before 2027-01-02 names no folder.
+          { kind: "new", folder: left.folder ?? folder },
+          left.folder ?? folder,
+          left.key,
+        ),
   );
