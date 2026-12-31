@@ -51,9 +51,20 @@ function all(): Record<string, KeptServer> {
   return kept;
 }
 
+/** What is as it was is written again only for its time, and that this seldom. */
+const TIME_EVERY_MS = 10 * 60 * 1000;
+
+/**
+ * Every opening of the model menu brings an answer, mostly the one kept: writing it holds up the frame it comes in, as
+ * all that is kept of every server is one text.
+ */
 function keep(server: string, change: Omit<KeptServer, "readAt">, read: boolean): void {
   const now = all();
-  now[server] = { ...now[server], ...change, ...(read ? { readAt: Date.now() } : {}) };
+  const was = now[server] ?? {};
+  const parts = Object.keys(change) as (keyof typeof change)[];
+  const same = parts.every((part) => JSON.stringify(was[part]) === JSON.stringify(change[part]));
+  if (same && (!read || Date.now() - (was.readAt ?? 0) < TIME_EVERY_MS)) return;
+  now[server] = { ...was, ...(same ? {} : change), ...(read ? { readAt: Date.now() } : {}) };
   try {
     file().write(JSON.stringify(now));
   } catch {

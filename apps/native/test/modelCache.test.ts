@@ -107,6 +107,24 @@ describe("models kept on the phone", () => {
     expect(again.levels(null)).toEqual(["off", "high"]);
   });
 
+  test("an answer that is what is kept writes nothing, but for its time now and then", () => {
+    const cache = modelCache(SERVER);
+    cache.keepMenu(menu);
+    const file = "documents/model-cache.json";
+    files.set(file, "untouched");
+    setSystemTime(new Date("2026-12-19T00:05:00Z"));
+    cache.keepMenu(structuredClone(menu));
+    expect(files.get(file)).toBe("untouched");
+    setSystemTime(new Date("2026-12-19T00:30:00Z"));
+    cache.keepMenu(structuredClone(menu));
+    expect(files.get(file)).toContain("GPT-6");
+    // Read half an hour in, so an hour after the first answer it is still current.
+    setSystemTime(new Date("2026-12-19T01:10:00Z"));
+    expect(cache.freshWithin(3_600_000)).toBe(true);
+    cache.keepMenu({ ...menu, recent: ["openai/gpt-6"] });
+    expect(files.get(file)).toContain("openai/gpt-6");
+  });
+
   test("an unreadable file shows nothing kept rather than failing the chat", () => {
     files.set("documents/model-cache.json", "{not json");
     const chat = fakeChat([]);
