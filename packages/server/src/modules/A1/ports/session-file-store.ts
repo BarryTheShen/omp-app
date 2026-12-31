@@ -1,6 +1,7 @@
 import {
   type SessionFile as ContractSessionFile,
   type SubagentTranscript as ContractSubagentTranscript,
+  fittingNames,
   SessionContinueChanged,
   SessionDeleteResult,
   type SessionEntryWindow,
@@ -316,6 +317,20 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
           nextCursor: result.nextCursor,
           running: result.running.map((id) => ({ id: ThreadId.parse(id), folder: args.folder })),
           ...(withPinned === true ? { pinned } : {}),
+        };
+      },
+      named: async ({ typed, limit }, handlerContext) => {
+        assertNotAborted(handlerContext);
+        const chats = fittingNames(
+          await context.sessionFileStore.names(),
+          typed,
+          (chat) => chat.name,
+        );
+        return {
+          chats: chats.slice(0, limit).flatMap(({ id, name }) => {
+            const chat = ThreadId.safeParse(id).data;
+            return chat === undefined ? [] : [{ id: chat, name }];
+          }),
         };
       },
       listFolders: async (args, handlerContext) => {

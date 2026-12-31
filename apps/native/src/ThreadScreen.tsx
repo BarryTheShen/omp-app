@@ -408,7 +408,7 @@ export function ThreadScreen({
       folder={chatId === null || owner === chatId ? folder : (ownerFolder ?? null)}
       onOpenFile={onOpenFile}
     >
-      <ThreadLinks onOpenThread={openLinkedThread}>
+      <ThreadLinks onOpenThread={openLinkedThread} onOpenChat={openChat}>
         <KnownThreadsContext.Provider value={knownThreads}>
           <ClockTap on={atTop} onTap={clockTapped} />
           <Animated.View style={[styles.screen, room.screenStyle]}>
@@ -511,6 +511,7 @@ export function ThreadScreen({
                 localFolder={localFolder}
                 onSend={send}
                 chat={mentionChat}
+                to={files}
                 testID="thread-reply"
               />
             </View>

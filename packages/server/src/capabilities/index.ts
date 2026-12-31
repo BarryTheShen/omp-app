@@ -152,6 +152,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.sessions-without-subagents",
   /** And with `withPinned` brings the folder's pinned chats that are older than its first page. */
   "host.sessions-with-pinned",
+  /** `A1.sessionFileStore.named`: the chats whose name fits what is typed of it. */
+  "host.sessions-by-name",
   "host.session-import",
   "host.session-pins",
   "host.url-catalog",

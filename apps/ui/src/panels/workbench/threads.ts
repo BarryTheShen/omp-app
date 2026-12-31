@@ -11,6 +11,7 @@ import {
   WorkThreadShares,
   type WorkThreadSummary,
   WorkThreadsPort,
+  withNamesAlone,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
@@ -219,7 +220,7 @@ export const MESSAGE_TITLE_MAX = 80;
 /**
  * A thread from what was typed in a Workbench's message box: its first line with words is the title (cut at a word,
  * with "…", when longer than 80 characters), and the text is the whole message when anything was cut, more lines follow
- * or it names pictures, else empty (the title says it all). A picture's marker (`[Image #1, 800x600]`) is left out of
+ * or it names pictures or chats, else empty (the title says it all). A picture's marker (`[Image #1, 800x600]`) is left out of
  * the title and kept in the text, where the chat reads which picture is meant. Null for a message of nothing but spaces
  * and markers (the caller names a thread of pictures alone).
  */
@@ -229,7 +230,7 @@ export function threadFromMessage(
   const whole = message.trim();
   if (whole === "") return null;
   const first =
-    renumberImageMarkers(whole, () => null)
+    withNamesAlone(renumberImageMarkers(whole, () => null))
       .split("\n")
       .map((line) => line.replace(/\s+/g, " ").trim())
       .find((line) => line !== "") ?? "";

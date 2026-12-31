@@ -77,7 +77,7 @@ export function WorkbenchBox({
   readonly hint: (sending: number) => string | null;
   /** The box takes the keys when it appears. */
   readonly autoFocus?: boolean;
-  /** The chat whose files and extensions `@` offers, while it is open here; none: no menu. */
+  /** The chat whose files and extensions `@` offers, while it is open here; none: only the other chats, by `to`. */
   readonly menuOf: ChatController | null;
   /** What the person wrote here before, oldest first (⚡'s Sent); null where each message opens a thread. */
   readonly sent: readonly string[] | null;
@@ -132,6 +132,8 @@ export function WorkbenchBox({
         place={place}
         menuOf={menuOf}
         mentionsOnly
+        to={to}
+        namesChats={to !== null}
         label={label}
         placeholder={placeholder}
         autoFocus={autoFocus}

@@ -12,7 +12,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 
 - **Chats keep running.** Each open chat runs in its own process on the server, so it keeps working when every window closes, for as long as the server runs. A restart stops the chats unless the server is set to keep them ([docs/architecture.md](docs/architecture.md#chats-that-outlive-the-server)).
 - **One chat at a time.** The middle of the window shows one chat or page, Back and Forward go through what you looked at, and every other chat goes on working behind it. Runs of tool calls fold into one card, so a long turn stays readable.
-- **A message box that speaks omp.** `/` lists omp's commands, `@` mentions a file, `!` runs a shell command and `$` runs Python. Attach pictures and files, and while omp works, steer it, queue a follow-up, pause it or stop it.
+- **A message box that speaks omp.** `/` lists omp's commands, `@` mentions a file or another chat, `!` runs a shell command and `$` runs Python. Attach pictures and files, and while omp works, steer it, queue a follow-up, pause it or stop it.
 - **Models and roles.** A model menu with Favorites, Recent and each provider's models, a thinking-level menu, and omp's roles, each with its own model.
 - **Plan mode.** omp plans first and changes nothing until you approve the plan.
 - **Usage limits.** See your accounts' usage and pace on the dashboard. Rules pause the chats you pick while a condition holds and continue them in turn afterwards, and a chat that a limit stopped continues by itself once the limit resets.

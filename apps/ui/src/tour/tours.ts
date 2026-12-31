@@ -5582,11 +5582,39 @@ const IPHONE_FILES_TOUR: Tour = {
   ],
 };
 
+const NAMED_CHATS_TOUR: Tour = {
+  id: "named-chats-2027-01-02",
+  title: "Name another chat with @",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "Name a chat",
+      text: "Type <b>@</b> and a part of another chat's name. Your agents stand first, then the chats it fits, then the folder's files.",
+      action: { kind: "appears", selector: MENU },
+    },
+    {
+      target: MESSAGE_BOX,
+      title: "What it is for",
+      text: "The chat you write to is told which one you mean. It can read that chat, and hands it what your words want from it, in a thread whose answer comes back. In your message, a click on the name opens the chat.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-02-named-chats",
+    when: "2026-12-30T22:50:00Z",
+    summary:
+      "Name another chat in a message: type @ and a part of its name, your agents first. The chat you write to is told which one you mean, can read it, and hands it what you want from it. Also in Workbench's threads, and on the iPhone.",
+    tours: [NAMED_CHATS_TOUR],
+  },
   {
     id: "2027-01-02-feature-requests",
     when: "2026-12-30T22:45:00Z",

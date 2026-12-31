@@ -124,6 +124,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
   "A1.secretStore": ["list", "reveal"],
   "A1.sessionFileStore": [
     "listSessions",
+    "named",
     "listFolders",
     "readSession",
     "readSessionRow",

@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { withAttached } from "@omp-app/contracts";
+import { expandMentions, withAttached } from "@omp-app/contracts";
 import { useEffect, useMemo, useState } from "react";
 import type { AttachedFile } from "./attachedFiles";
 import type { Attachment } from "./attachments";
@@ -7,7 +7,6 @@ import type { BoxFolder } from "./boxUploads";
 import { endUpload } from "./boxUploads";
 import { compactImageMarkers, renumberImageMarkers } from "./imageMarkers";
 import { giveBackTo, wentWithMessage, without } from "./keptBoxes";
-import { expandMentions } from "./mentionLabels";
 import { withRestored } from "./restored";
 import { type BoxFiles, useBoxFiles } from "./useBoxFiles";
 import { type BoxText, useBoxText } from "./useBoxText";

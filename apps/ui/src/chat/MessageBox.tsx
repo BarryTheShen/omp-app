@@ -1,3 +1,4 @@
+import type { ThreadId } from "@omp-app/contracts";
 import { ArrowUp, KeyRound, LoaderCircle, Mic, Paperclip, X } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -48,6 +49,8 @@ export function MessageBox({
   place,
   menuOf,
   mentionsOnly = false,
+  to,
+  namesChats = false,
   label,
   placeholder,
   closed = false,
@@ -70,10 +73,14 @@ export function MessageBox({
   readonly box: MessageBoxState;
   /** Which box it is, for a recording begun in it. */
   readonly place: VoicePlace;
-  /** The chat whose files, extensions and commands the menu offers; none: no menu. */
+  /** The chat whose files, extensions and commands the menu offers; none: none of these. */
   readonly menuOf: ChatController | null;
   /** Only `@` opens it: the text is not run as a command. */
   readonly mentionsOnly?: boolean;
+  /** The chat that gets what is written; null while it has no id. */
+  readonly to: ThreadId | null;
+  /** `@` offers the other chats too: who gets the message is told which ones it names. */
+  readonly namesChats?: boolean;
   readonly label: string;
   readonly placeholder: string;
   /** Its chat could not be opened: nothing typed waits to be sent. */
@@ -152,7 +159,12 @@ export function MessageBox({
     if (area.scrollHeight - padding > line * 1.5) setTall(true);
   }, [phone, text, tall, field]);
 
-  const menu = useComposerMenu(menuOf, text, words.caret, words.links, mentionsOnly);
+  const menu = useComposerMenu(menuOf, text, words.caret, words.links, {
+    client,
+    mentionsOnly,
+    to,
+    namesChats,
+  });
   /**
    * Puts the menu's row into the text. A row of a mention with spaces whose answer is still coming is put in once the
    * answer still has it, and only if the box was not changed meanwhile (#2846). `orSend`: Enter on a command before

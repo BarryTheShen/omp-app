@@ -4,7 +4,13 @@
  * one folded group, thinking folded.
  */
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
-import { splitAppNotice, splitAttached, splitHostContext } from "@omp-app/contracts";
+import {
+  chatsAsLinks,
+  splitAppNotice,
+  splitAttached,
+  splitHostContext,
+  withChatLinks,
+} from "@omp-app/contracts";
 import { signedOutOf } from "@omp-app/contracts/chat-host";
 import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
@@ -279,10 +285,10 @@ function showTex(tex: string): void {
 /**
  * Markdown as the transcript draws it (also a side question's answer, and a person's message, as the web draws theirs),
  * in the look's style; a tapped link follows `LinkPlace`'s rules, and a known thread's id is a link to it
- * (`linkThreadIds`).
+ * (`linkThreadIds`), as is the name of a chat a message names (`chatsAsLinks`).
  */
 export const Md = memo(function Md({
-  text,
+  text: written,
   streaming = false,
   bubble = false,
   selectable = false,
@@ -292,6 +298,7 @@ export const Md = memo(function Md({
   bubble?: boolean;
   selectable?: boolean;
 }) {
+  const text = chatsAsLinks(written);
   const follow = useFollowLink();
   const { style } = useLookPrefs();
   const known = useContext(KnownThreadsContext);
@@ -681,9 +688,9 @@ function UserMessage({
         content={notice.text}
       />
     );
-  const { text: withoutContext, context } = splitHostContext(content);
+  const { text: withoutContext, context, mentions } = splitHostContext(content);
   const { text, files } = splitAttached(withoutContext);
-  const words = text.trim() === "" ? null : <Md text={text} bubble />;
+  const words = text.trim() === "" ? null : <Md text={withChatLinks(text, mentions)} bubble />;
   return (
     <View style={[styles.userWrap, look.userAtStart && styles.userAtStart]}>
       {context === null ? null : (

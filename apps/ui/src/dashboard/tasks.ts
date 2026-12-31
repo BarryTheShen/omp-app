@@ -10,6 +10,7 @@ import {
   TaskListResult,
   TasksPort,
   type TaskTarget,
+  withNamesAlone,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepReading } from "../follow";
@@ -33,7 +34,7 @@ export function taskWords(text: string): {
   readonly source: string | null;
 } {
   const notice = splitAppNotice(text);
-  if (notice === null) return { heading: null, text, source: null };
+  if (notice === null) return { heading: null, text: withNamesAlone(text), source: null };
   const heading = describeNotice("app-notice", { source: notice.source }, notice.text).heading;
   return { heading: heading ?? null, text: notice.text, source: notice.source };
 }

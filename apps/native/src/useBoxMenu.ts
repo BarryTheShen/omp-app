@@ -1,13 +1,16 @@
 /**
  * The `/` and `@` menu for the box's text and caret, as the web app's `useComposerMenu`: omp's commands (read when a
- * `/` first asks for them), or for a mention the chat folder's files and then omp's extensions' rows (a note app's
- * pages, say), both asked once typing pauses. A mention of words with spaces (`@lecture 3`) stays open while rows match
- * and ends once nothing does. A dismissed menu stays closed while the caret stays in that trigger. Without a chat it
- * never opens; with `mentionsOnly` (a Workbench box, whose text is not run as a command) only `@` opens it.
+ * `/` first asks for them), or for a mention the other chats, the chat folder's files and then omp's extensions' rows (a
+ * note app's pages, say), all asked once typing pauses. A mention of words with spaces (`@lecture 3`) stays open while
+ * rows match and ends once nothing does. A dismissed menu stays closed while the caret stays in that trigger. Without a
+ * chat it offers the other chats alone (`namesChats`); with `mentionsOnly` (a Workbench box, whose text is not run as a
+ * command) only `@` opens it.
  */
-import type { FileSearchCandidate } from "@omp-app/contracts";
+import type { AppClient } from "@omp-app/client";
+import type { FileSearchCandidate, ThreadId } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
+import { useChatsToMention } from "../../ui/src/chat/chatsToMention";
 import { keepFiles, keptCommands, keptFiles } from "../../ui/src/chat/keptMenus";
 import { askedAs, type ExtensionAnswer, offeredRows } from "../../ui/src/chat/triggers";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
@@ -34,13 +37,24 @@ export function useBoxMenu(
   caret: number,
   /** The labels of the mentions the box holds already (`shortenMentions`): finished, never searched again. */
   taken: ReadonlyMap<string, string>,
-  mentionsOnly = false,
+  {
+    client,
+    mentionsOnly,
+    to,
+    namesChats,
+  }: {
+    readonly client: AppClient;
+    readonly mentionsOnly: boolean;
+    /** The chat that gets the message: `@` does not offer it. */
+    readonly to: ThreadId | null;
+    readonly namesChats: boolean;
+  },
 ): BoxMenu {
   const found = useMemo(() => {
-    if (chat === null) return null;
+    if (chat === null && !namesChats) return null;
     const at = triggerAt(text, caret, taken.keys());
-    return mentionsOnly && at?.kind === "command" ? null : at;
-  }, [chat, text, caret, taken, mentionsOnly]);
+    return (mentionsOnly || chat === null) && at?.kind === "command" ? null : at;
+  }, [chat, text, caret, taken, mentionsOnly, namesChats]);
   /** A mention of words whose answers found nothing: closed, and not searched, while more is typed after those words. */
   const [ended, setEnded] = useState<{ readonly start: number; readonly query: string } | null>(
     null,
@@ -102,6 +116,7 @@ export function useBoxMenu(
 
   const mention = trigger?.kind === "file" ? trigger : null;
   const mentionStart = mention?.start ?? null;
+  const others = useChatsToMention(client, mention?.query ?? null, to, namesChats);
   /** What the folder is searched for: the mention's query without the spaces around it. */
   const fileQuery = mention === null ? null : mention.query.trim();
   useEffect(() => {
@@ -167,17 +182,20 @@ export function useBoxMenu(
           commands ?? [],
           ownFiles,
           offeredRows(extension, trigger.start, { text, caret }),
+          others,
         );
-  /** Both answers for this mention as typed now are in. */
+  /** Every answer for this mention as typed now is in. */
   const answered =
     mention !== null &&
-    files !== null &&
-    files.start === mention.start &&
-    files.query === fileQuery &&
-    extension !== null &&
-    extension.start === mention.start &&
-    extension.box.text === text &&
-    extension.box.caret === caret;
+    others.answered &&
+    (chat === null ||
+      (files !== null &&
+        files.start === mention.start &&
+        files.query === fileQuery &&
+        extension !== null &&
+        extension.start === mention.start &&
+        extension.box.text === text &&
+        extension.box.caret === caret));
   const nothingMatches = mention !== null && mention.form === "spaced" && rows.length === 0;
   useEffect(() => {
     if (nothingMatches && answered && mention !== null)
@@ -185,6 +203,11 @@ export function useBoxMenu(
   }, [nothingMatches, answered, mention]);
 
   if (trigger === null || nothingMatches) return CLOSED;
-  const loading = trigger.kind === "command" ? commands === null : files?.query !== fileQuery;
+  const loading =
+    trigger.kind === "command"
+      ? commands === null
+      : chat === null
+        ? !others.answered
+        : files?.query !== fileQuery;
   return { trigger, rows, loading, dismiss: () => setDismissed(triggerId) };
 }
