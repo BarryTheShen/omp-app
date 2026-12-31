@@ -650,7 +650,9 @@ export class Course {
       file.entries.map(({ message }) => (message?.role === "user" ? textOf(message.content) : "")),
     );
     const isLost = (text: string, words: string): void => {
-      if (this.#went.has(text) || said.has(words) || omp?.waits.includes(words)) return;
+      // (A command taken out of the queue is on its way back in omp's words.)
+      if (this.#went.has(text) || this.#went.has(words)) return;
+      if (said.has(words) || omp?.waits.includes(words)) return;
       if (this.#isInBox(text)) return;
       this.#isWrong(`"${text}" is lost`);
     };
