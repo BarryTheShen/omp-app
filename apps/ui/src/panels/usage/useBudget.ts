@@ -4,7 +4,7 @@ import {
   UsageLimitStore,
   type UsageSharesResult,
 } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { afterOutage, follow } from "../../follow";
 import { ownLastSeen } from "../../lastSeen";
 
@@ -34,9 +34,12 @@ export function useBudget(client: AppClient, chat: Chat) {
     readonly shares?: string | undefined;
     readonly budgets?: string | undefined;
   }>({});
+  /** How often a budget was set here: an answer asked for before the last time is of the one before. */
+  const sets = useRef(0);
   useEffect(() => {
     let alive = true;
     const read = (): void => {
+      const asked = sets.current;
       chat.usageShares().then(
         (found) => {
           if (!alive) return;
@@ -48,7 +51,7 @@ export function useBudget(client: AppClient, chat: Chat) {
       );
       chat.usageBudgets().then(
         (found) => {
-          if (!alive) return;
+          if (!alive || asked !== sets.current) return;
           lastBudgets.set(found);
           setBudgets(found);
           setUnread(({ shares }) => ({ shares }));
@@ -83,6 +86,7 @@ export function useBudget(client: AppClient, chat: Chat) {
             ? others
             : [...others, { threadId: chat.threadId, percent }],
       } as UsageBudgetsResult;
+      sets.current += 1;
       lastBudgets.set(next);
       setBudgets(next);
     },
