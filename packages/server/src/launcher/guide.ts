@@ -65,7 +65,8 @@ export function pageOf(markdown: string): Page {
     if (text !== "") places.push({ under: [...under], text });
     block = [];
   };
-  for (const line of markdown.split("\n")) {
+  // (A build made on Windows has the pages with that system's line ends.)
+  for (const line of markdown.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) code = !code;
     const heading = code ? null : /^(#{1,6}) (.+)$/.exec(line);
     if (heading !== null) {

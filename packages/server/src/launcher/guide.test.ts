@@ -81,6 +81,12 @@ describe("omp-app guide", () => {
     expect(text.length).toBeLessThan(2_000);
   });
 
+  test("a page with the line ends of Windows has the same headings and places", () => {
+    const page = "# Chats\n\n## Pause\n\nIt waits.\n\n- one\n- two\n";
+    expect(pageOf(page.replaceAll("\n", "\r\n"))).toEqual(pageOf(page));
+    expect(pageOf(page).parts).toEqual(["Pause"]);
+  });
+
   test("the app's own pages answer", () => {
     expect(guideText(["pause", "a", "chat"])).toContain("Pause a chat");
     expect(guideText(["pair", "device"])).toContain("Other devices");
