@@ -79,6 +79,26 @@ describe.each([
   ["a phone", (of: World) => new Phone(of, "phone")],
   ["a browser", (of: World) => new Browser(of, "browser")],
 ] as const)("on %s", (_, page) => {
+  test("a chat that came to rest while the list was read does not work again", async () => {
+    const chat = chatOf("the work");
+    await world.serves();
+    const one = await opens(page(world));
+    one.opens(chat.id);
+    await clock.passes(2_000);
+    one.does((front) => front.send("go on"));
+    await clock.passes(3_000);
+    const shown = shownBy(one);
+    world.readsMs = () => 400;
+    // The list is read, for its new name; what the server read then is on its way as the reply ends.
+    chat.omp?.isNamed("Work", "auto");
+    await clock.passes(300);
+    one.does((front) => front.stop());
+    await clock.passes(3_000);
+    const rested = shown.findIndex((each) => !each.includes("running"));
+    expect(shown.slice(rested).filter((each) => each.includes("running"))).toEqual([]);
+    expect(shown.at(-1)).toBe("Chats: Work");
+  });
+
   test("a chat pinned while the pins are still read stays pinned", async () => {
     const chat = chatOf("the chat");
     await world.serves();

@@ -18,6 +18,7 @@ import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
 import { pressedSet } from "../pressed";
 import { keepSameList, keepSameSet } from "../same";
 import { useGone, usePresses } from "../useAtPress";
+import { heardMeanwhile } from "./heardMeanwhile";
 import { inOrder } from "./inOrder";
 import { chatsOf, firstPageArgs } from "./listArgs";
 import { type OlderChats, useOlderChats } from "./olderChats";
@@ -114,18 +115,26 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     setSessions(kept);
     listedIds.current = new Set(kept.map((session) => session.id));
     listedNow.current = [];
+    const turns = heardMeanwhile();
+    const pauses = heardMeanwhile();
+    const continues = heardMeanwhile();
+    const [beginsPaused, beginsContinuing] = [inOrder(), inOrder()];
     // The paused chats; a server older than the pause list has none to give, and the list reads on without them.
     const readPaused = async (): Promise<void> => {
+      const isNewest = beginsPaused();
+      const asked = pauses.asks();
       const listed = await client.port(SessionFileStore).listPaused({ folder });
-      if (!active) return;
-      const ids = new Set(listed.chats.map((chat) => chat.id));
+      if (!active || !isNewest()) return;
+      const ids = asked.now(listed.chats.map((chat) => chat.id));
       setPaused((current) => keepSameSet(current, ids));
     };
     // The chats the app continues after their usage limit; a server older than that list has none to give.
     const readContinuing = async (): Promise<void> => {
+      const isNewest = beginsContinuing();
+      const asked = continues.asks();
       const listed = await client.port(SessionFileStore).listContinuing({ folder });
-      if (!active) return;
-      const ids = new Set(listed.chats.map((chat) => chat.id));
+      if (!active || !isNewest()) return;
+      const ids = asked.now(listed.chats.map((chat) => chat.id));
       setContinuing((current) => keepSameSet(current, ids));
     };
     // The first messages of chats another page started: the rows show them as that page's do, until omp writes the
@@ -144,6 +153,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       void readPaused().catch(() => undefined);
       void readContinuing().catch(() => undefined);
       const asked = firstPageArgs(client);
+      const since = turns.asks();
       const listed = await client
         .port(SessionFileStore)
         .listSessions({ folder, limit: LIMIT, ...asked });
@@ -158,11 +168,17 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       listedIds.current = new Set(rows.map((session) => session.id));
       // Wherever a chat is named it has the name the list shows (#2829).
       noteSavedTitles(rows.map((session) => [session.id, titleOf(session)] as const));
-      setStarting((current) => keepSameList(current, listed.running ?? []));
-      void nameStarting(listed.running ?? []);
-      const busy = new Set([
+      const fileless = listed.running ?? [];
+      setStarting((current) => {
+        const known = new Set(fileless.map((chat) => chat.id));
+        // One that began or ended its first reply meanwhile keeps its row until a list has it.
+        const heard = current.filter((chat) => !known.has(chat.id) && since.hasHeard(chat.id));
+        return keepSameList(current, [...fileless, ...heard]);
+      });
+      void nameStarting(fileless);
+      const busy = since.now([
         ...rows.filter((session) => session.turn === "running").map((session) => session.id),
-        ...(listed.running ?? []).map((chat) => chat.id),
+        ...fileless.map((chat) => chat.id),
       ]);
       setRunning((current) => keepSameSet(current, busy));
     };
@@ -182,6 +198,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       }),
       follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
         if (change.folder !== folder) return;
+        turns.hears(change.id, change.busy);
         setRunning((current) => {
           const next = new Set(current);
           if (change.busy) next.add(change.id);
@@ -206,6 +223,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       }),
       follow(client.subscribe(SessionFileStore, "pauseChanged"), (change) => {
         if (change.folder !== folder) return;
+        pauses.hears(change.id, change.pausedAt !== null);
         setPaused((current) => {
           const next = new Set(current);
           if (change.pausedAt === null) next.delete(change.id);
@@ -215,6 +233,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       }),
       follow(client.subscribe(SessionFileStore, "continueChanged"), (change) => {
         if (change.folder !== folder) return;
+        continues.hears(change.id, change.continuesAt !== null);
         setContinuing((current) => {
           const next = new Set(current);
           if (change.continuesAt === null) next.delete(change.id);

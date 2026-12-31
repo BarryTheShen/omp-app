@@ -35,6 +35,7 @@ import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { pressedSet } from "../../ui/src/pressed";
 import { keepSameList, keepSameSet } from "../../ui/src/same";
+import { heardMeanwhile } from "../../ui/src/sidebar/heardMeanwhile";
 import { inOrder } from "../../ui/src/sidebar/inOrder";
 import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
 import { type OlderChats, useOlderChats } from "../../ui/src/sidebar/olderChats";
@@ -269,8 +270,10 @@ export function useChatList(client: AppClient): ChatList {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const begins = inOrder();
+    const turns = heardMeanwhile();
     const read = async (): Promise<void> => {
       const isNewest = begins();
+      const since = turns.asks();
       void client
         .port(SessionFileStore)
         .listContinuing({ folder })
@@ -309,7 +312,7 @@ export function useChatList(client: AppClient): ChatList {
       setRunning((was) =>
         keepSameSet(
           was,
-          new Set([
+          since.now([
             ...chats.filter((each) => each.turn === "running").map((each) => each.id),
             ...(listed.running ?? []).map((chat) => chat.id),
           ]),
@@ -335,6 +338,7 @@ export function useChatList(client: AppClient): ChatList {
       }),
       follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
         if (change.folder !== folder) return;
+        turns.hears(change.id, change.busy);
         setRunning((current) => {
           if (current.has(change.id) === change.busy) return current;
           const next = new Set(current);
