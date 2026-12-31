@@ -54,6 +54,7 @@ import { TO_ALL } from "../../ui/src/standing/toAll";
 import { useAgents } from "../../ui/src/standing/useAgents";
 import { hasToAll } from "../../ui/src/standing/useToAll";
 import { markOf, rowLabel, rowLine, weekWords } from "../../ui/src/standing/words";
+import { FAILED_FOR_MS, usePassing } from "../../ui/src/usePassing";
 import { hasWakeUps } from "../../ui/src/wakeUps/useWakeUps";
 import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
@@ -297,7 +298,7 @@ const ChatDrawer = memo(function ChatDrawer({
   const [searched] = useState(() => column?.search.current ?? "");
   const [query, setQuery] = useState(searched);
   const [refreshing, setRefreshing] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = usePassing(FAILED_FOR_MS);
   const [folded, fold] = useFolded();
   const open = column?.openIds ?? new Set(currentId === null ? [] : [currentId]);
   const helpers = useListedHelpers(told);
