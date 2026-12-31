@@ -240,9 +240,12 @@ test("written to as it was withdrawn, a question stays, and what is written goes
   run.change({ ...EMPTY_DRAFT, typed: "Half an answer" });
   state.waits = ["b"];
   state.refuses = 'question "a" was answered and sent already';
+  // Its own card, open on another device, put them in the thread's box as it ended.
+  drafts.set("reply:t-a", "> a?\n\nHalf an answer");
   run.answer({ picked: [], typed: "Half an answer", skipped: false });
   await wait(TAKE_BACK_MS + 1_000);
   expect(told).toEqual([["t-a", "> a?\n\nHalf an answer"]]);
+  expect(drafts.get("reply:t-a")).toBeUndefined();
   expect([left(run), run.getSnapshot()?.told]).toEqual([["b"], TO_ITS_THREAD]);
   await wait(TAKE_BACK_MS);
   expect(run.getSnapshot()?.told).toBeNull();

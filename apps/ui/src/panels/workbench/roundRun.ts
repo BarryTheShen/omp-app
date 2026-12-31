@@ -288,7 +288,11 @@ export class RoundRun {
     outboxOf(this.#client)
       .send({ kind: "message", thread: item.asked.thread, text, images: [], box })
       .then(
-        () => this.#change((round) => ({ ...round, told: TO_ITS_THREAD })),
+        () => {
+          this.#change((round) => ({ ...round, told: TO_ITS_THREAD }));
+          // The question's own card, opened as it ended, put the same words in the thread's box.
+          void changeKept(this.#client, box, (held) => afterSend(held, text));
+        },
         (failure: unknown) => {
           void keepBack(this.#client, box, text);
           this.#onLost(

@@ -565,6 +565,18 @@ export class ChatDraft {
     const revision = changed.draft?.revision ?? null;
     // This window's own write, or a text it holds already.
     if (revision === this.#revision) return;
+    // The app's copy has what waits here already, from another device that put the same words back: written once more, they
+    // came back after they were sent from there.
+    if (!this.#writing && this.#pending !== null && changed.draft?.text === this.#pending) {
+      clearTimeout(this.#timer);
+      this.#timer = undefined;
+      this.#pending = null;
+      this.#puts = null;
+      this.#revision = revision;
+      this.#unsentHere = false;
+      this.#markSent(changed.draft.text);
+      return;
+    }
     // Something typed here waits to be written, or is being written: it wins, as its write will.
     if (this.#pending !== null || this.#writing || this.#timer !== undefined) {
       this.#unheard = changed;

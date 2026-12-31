@@ -590,6 +590,21 @@ describe("this device's copy of a draft", () => {
     expect(copy.text).toBe(null);
   });
 
+  test("the same words put back on two devices are written once, and do not come back after they were sent", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    const draft = new ChatDraft(copy.client, threadId);
+    await draft.load();
+    draft.follow(() => undefined);
+    await vi.runAllTimersAsync();
+    draft.put(() => "half an answer", "half an answer");
+    await copy.theirs("half an answer");
+    await copy.theyCleared();
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe(null);
+    expect(draft.shown).toBe("");
+  });
+
   test("a message sent here shows what another device wrote in the box meanwhile", async () => {
     const copy = appCopy("");
     await copy.theyCleared();
