@@ -1090,6 +1090,36 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("what is followed goes out ahead of the calls made with it, so that no change falls between them", async () => {
+    const server = new FakeServer();
+    const client = createAppClient({
+      url: "ws://app.test/ws",
+      webSocketFactory: server.connectFactory(),
+    });
+    const sent = () =>
+      server
+        .current()
+        .received.map((frame) => (frame.type === "call" ? frame.method : frame.type))
+        .slice(1);
+    const readAndFollow = async (scope: string, afterSeq?: number) => {
+      const read = client.port(AppPort).health({});
+      const followed = client.subscribe(EventPort, "updated", {
+        scope,
+        ...(afterSeq === undefined ? {} : { afterSeq }),
+      });
+      await Promise.all([read, followed]);
+    };
+    // As the link opens, and on one that is open.
+    await readAndFollow("first");
+    expect(sent()).toEqual(["subscribe", "health"]);
+    await readAndFollow("second");
+    expect(sent().slice(2)).toEqual(["subscribe", "health"]);
+    // One with a cursor is told what it missed.
+    await readAndFollow("third", 0);
+    expect(sent().slice(4)).toEqual(["health", "subscribe"]);
+    client.dispose();
+  });
+
   test("reconnectNow leaves a page the server refused closed", async () => {
     const server = new FakeServer();
     const client = await openClient(server);

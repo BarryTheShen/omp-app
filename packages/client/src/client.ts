@@ -417,6 +417,8 @@ interface SubscriptionRecord {
 interface OpenWaiter {
   readonly deferred: Deferred<void>;
   readonly signal?: PortCallOptions["signal"];
+  /** Goes out ahead of the calls that wait with it (`subscribe`). */
+  readonly isFirst: boolean;
   abortListener?: () => void;
 }
 export interface TimerScheduler {
@@ -951,7 +953,10 @@ class AppClientImpl implements AppClient {
     this.subscriptions.set(stream, record);
     for (;;) {
       try {
-        await this.waitForOpen(options.signal);
+        // Without a cursor it goes out ahead of what is asked in the same go. A list read and followed at once missed a
+        // change between the two, and stood wrong until the next one: a chat deleted at that moment kept its row.
+        if (record.hasCursor) await this.waitForOpen(options.signal);
+        else if (!this.isUsable) await this.waitForOpen(options.signal, true);
         await this.subscribeRecord(
           record,
           record.hasCursor ? record.lastSeq : undefined,
@@ -2273,19 +2278,22 @@ class AppClientImpl implements AppClient {
     return RequestId.parse(`request-${this.requestCounter}`);
   }
 
-  private waitForOpen(signal?: PortCallOptions["signal"]): Promise<void> {
-    if (this.disposed) return Promise.reject(appFailure("cancelled", "Client disposed", false));
-    // While a link check runs (`checkLink`), a call waits for it, as for a link that is opening.
-    if (
+  /** Whether a call can go out now: while a link check runs (`checkLink`) it waits, as for a link that is opening. */
+  private get isUsable(): boolean {
+    return (
       this._connectionState === "open" &&
-      this.socket &&
+      this.socket !== undefined &&
       this.welcomeReceived &&
       this.linkCheck === undefined
-    )
-      return Promise.resolve();
+    );
+  }
+
+  private waitForOpen(signal?: PortCallOptions["signal"], isFirst = false): Promise<void> {
+    if (this.disposed) return Promise.reject(appFailure("cancelled", "Client disposed", false));
+    if (this.isUsable) return Promise.resolve();
     if (this.closedFailure) return Promise.reject(this.closedFailure);
     if (signal?.aborted) return Promise.reject(appFailure("cancelled", "Call cancelled", false));
-    const waiter: OpenWaiter = { deferred: createDeferred(), signal };
+    const waiter: OpenWaiter = { deferred: createDeferred(), signal, isFirst };
     this.openWaiters.add(waiter);
     const abortListener = () => {
       this.openWaiters.delete(waiter);
@@ -2299,7 +2307,8 @@ class AppClientImpl implements AppClient {
   }
 
   private resolveOpenWaiters(): void {
-    for (const waiter of this.openWaiters) {
+    const waiters = [...this.openWaiters].sort((a, b) => Number(b.isFirst) - Number(a.isFirst));
+    for (const waiter of waiters) {
       this.openWaiters.delete(waiter);
       const listener = waiter.abortListener;
       if (listener) waiter.signal?.removeEventListener("abort", listener);
