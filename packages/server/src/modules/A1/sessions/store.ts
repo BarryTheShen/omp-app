@@ -1399,7 +1399,7 @@ export class SessionFileStore {
       }
       if (this.#cache.isUnverified(candidate.real)) {
         this.#refresh(candidate.file, candidate.real);
-        return summaryOf(cached.summary, candidate.file);
+        return this.#asNamedNow(candidate.file, cached.summary);
       }
     }
     const earlier = cached?.summary ?? this.#earlierSummaries.get(candidate.real);
@@ -1474,7 +1474,17 @@ export class SessionFileStore {
       }
     }
     this.#refresh(candidate.file, candidate.real);
-    return summaryOf(summary, candidate.file);
+    return this.#asNamedNow(candidate.file, summary);
+  }
+
+  /**
+   * What was read of a file before it changed, with the name the chat has now: that stands at the file's start, a short
+   * read however long the chat is. A chat just named went back to its old name in every list until it was read whole.
+   */
+  async #asNamedNow(file: string, earlier: StoredSummary): Promise<SessionSummary> {
+    const summary = summaryOf(earlier, file);
+    const header = await readSessionHeader(file).catch(() => undefined);
+    return header === undefined ? summary : { ...summary, header };
   }
 
   /**

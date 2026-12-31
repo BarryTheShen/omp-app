@@ -340,6 +340,27 @@ describe("SessionFileStore summary cache", () => {
     }
   });
 
+  test("a chat named while no server ran is listed by that name from the first list on", async () => {
+    const { root, cwd, bucket, options } = await fixture();
+    try {
+      const chat = path.join(bucket, "2026-10-01_named.jsonl");
+      const rest = headerLine("named", cwd, at(1)) + userLine("u1", at(1, 1), "one");
+      await writeChat(chat, titleSlotLine("Before") + rest);
+      const first = new SessionFileStore(options);
+      await first.listSessions({ folder: cwd });
+      await first.close();
+      await writeFile(chat, titleSlotLine("After") + rest + assistantLine("a1", at(1, 2), "two"));
+
+      const restarted = new SessionFileStore(options);
+      const refreshed = nextBackground(restarted, "refreshed");
+      expect((await restarted.listSessions({ folder: cwd })).sessions[0]?.title).toBe("After");
+      await refreshed;
+      await restarted.close();
+    } finally {
+      await removeTree(root);
+    }
+  });
+
   test("a chat whose modified time changed is refreshed in the background the same way", async () => {
     const { root, cwd, bucket, options } = await fixture();
     try {
@@ -765,7 +786,7 @@ describe("SessionFileStore summary cache", () => {
     }
   });
 
-  test("a large chat whose title omp rewrote in place is served from its earlier summary at once, and read whole once in the background", async () => {
+  test("a large chat whose title omp rewrote in place has it at once, and is read whole once in the background", async () => {
     const { root, cwd, bucket, options } = await fixture();
     try {
       const chat = path.join(bucket, "2026-10-01_large.jsonl");
@@ -798,7 +819,7 @@ describe("SessionFileStore summary cache", () => {
         const refreshed = nextBackground(store, "refreshed");
         // Four pages asking at once are answered while the whole read is still held.
         const rows = await Promise.all([1, 2, 3, 4].map(() => store.readSessionRow(chat)));
-        expect(rows.map((row) => row.title)).toEqual(["Before", "Before", "Before", "Before"]);
+        expect(rows.map((row) => row.title)).toEqual(["After", "After", "After", "After"]);
         held.open();
         await refreshed;
         expect((await store.readSessionRow(chat)).title).toBe("After");
