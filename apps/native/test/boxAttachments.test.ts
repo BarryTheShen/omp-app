@@ -175,6 +175,15 @@ describe("a message that comes back to its box", () => {
     expect(phone.size).toBe(0);
   });
 
+  test("is in the new chat's box while nothing was said in it, though omp has opened it", async () => {
+    const nobody = serverWith();
+    await backToBox(nobody, { threadId: "t-ahead" as ThreadId, box: "phone-3" }, [
+      { text: "[Image #1]", images: [picture("late")] },
+    ]);
+    expect(await ChatDraft.forNewChat(nobody, "phone-3").load()).toBe("[Image #1]");
+    expect(seen("phone-3")).toEqual(["late"]);
+  });
+
   test("has its files as chips again, not as the lines omp reads", () => {
     const sent = withAttached("look", [{ name: "notes.txt", size: "5 B" }]);
     const now = inFront({ text: sent }, "typed next");
