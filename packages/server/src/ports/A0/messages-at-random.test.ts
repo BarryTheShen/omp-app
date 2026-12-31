@@ -134,6 +134,13 @@ class World {
     return this.programs.find(({ alive }) => alive);
   }
 
+  /** Nobody opened the chat since it was closed, or left it before its program was given anything. */
+  get staysClosed(): boolean {
+    const { letBe, programs } = this;
+    if (programs.length === 0) return true;
+    return letBe > 0 && programs.slice(letBe).every(({ alive, isNew }) => isNew && !alive);
+  }
+
   note(what: string): void {
     if (tells.on) tells.lines.push(`${what}\n`);
     this.did.push(what);
@@ -493,10 +500,6 @@ class Link implements OmpProcess {
   async stop(): Promise<void> {
     if (!this.server.alive) return new Promise(() => undefined);
     const { program } = this;
-    const { world } = this.server;
-    // Opened and left again before its program was given anything: the chat is closed as it was before.
-    if (program?.isNew === true && world.letBe === world.programs.length - 1)
-      world.letBe = world.programs.length;
     if (program?.alive === true) {
       program.stopping = true;
       if (this.server.world.slowly() < 0.5) {
@@ -1215,7 +1218,7 @@ class Course {
       );
     };
     const paused = () =>
-      this.world.letBe === this.world.programs.length ||
+      this.world.staysClosed ||
       (this.world.program === undefined
         ? this.server.leavesIt
         : this.world.program.pausedAt !== null);
