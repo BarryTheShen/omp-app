@@ -198,7 +198,7 @@ function ChoiceControl({ def, value, disabled, write }: Props) {
 /** A text or a number, saved when the field is left; empty takes it out of the file. */
 function TextControl({ def, value, disabled, write, numeric }: Props & { numeric: boolean }) {
   const shown = value === undefined || value === null ? "" : String(value);
-  const { draft, type, revert, save } = useDraft(shown, write);
+  const { draft, type, save } = useDraft(shown, write);
   const [wrong, setWrong] = useState<string | null>(null);
   const commit = () => {
     if (draft === shown) return;
@@ -248,7 +248,7 @@ const linesOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(
 /** A list, a line an entry; blank lines left out. */
 function LinesControl({ def, value, disabled, write }: Props) {
   const shown = linesOf(value).join("\n");
-  const { draft, type, revert, save } = useDraft(shown, write);
+  const { draft, type, save } = useDraft(shown, write);
   const commit = () => {
     const lines = draft
       .split("\n")

@@ -25,14 +25,13 @@ import {
 import { type PickedImage, shrunk } from "./attachments";
 import { Icon, type IconName } from "./chrome";
 import { SidewaysScroll } from "./sideSwipeScroll";
+import { useStripPhotos } from "./stripPhotos";
 import { colors } from "./theme";
 
 /** Photos read per page of the row. */
 const PAGE = 30;
 /** A tile's side: Notion's (about 92 pt on a 390 pt screen). */
 const TILE = 92;
-/** At most this many photos go with one message from the row (a phone's bytes, as the grid had). */
-const MOST = 10;
 
 type Access = "asking" | "all" | "limited" | "refused";
 
@@ -77,11 +76,6 @@ export function AttachPanel({
   const [access, setAccess] = useState<Access>("asking");
   /** The photos read so far; null until the first of them are there. */
   const [assets, setAssets] = useState<readonly MediaLibrary.Asset[] | null>(null);
-  /** The photos chosen from the row, in order: their asset and their key in the box. */
-  const [chosen, setChosen] = useState<readonly { readonly id: string; readonly key: string }[]>(
-    [],
-  );
-  const [adding, setAdding] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const after = useRef<string | undefined>(undefined);
   const more = useRef(true);
@@ -132,35 +126,17 @@ export function AttachPanel({
     return () => subscription.remove();
   }, [access, loadPage]);
 
-  // A photo taken off in the box is no longer chosen here.
-  const live = chosen.filter((each) => attachedKeys.has(each.key));
-
-  async function toggle(asset: MediaLibrary.Asset) {
-    const was = live.find((each) => each.id === asset.id);
-    if (was !== undefined) {
-      onRemove(was.key);
-      setChosen(live.filter((each) => each.id !== asset.id));
-      return;
-    }
-    if (live.length >= MOST || adding !== null) return;
-    setAdding(asset.id);
-    setProblem(null);
-    try {
-      // The file itself (from iCloud when the phone keeps only a preview), then shrunk for the model.
-      const info = await MediaLibrary.getAssetInfoAsync(asset, { shouldDownloadFromNetwork: true });
+  const photos = useStripPhotos<MediaLibrary.Asset, MediaLibrary.AssetInfo>({
+    attachedKeys,
+    // The file itself (from iCloud when the phone keeps only a preview), then shrunk for the model.
+    fetch: (asset) => MediaLibrary.getAssetInfoAsync(asset, { shouldDownloadFromNetwork: true }),
+    add: async (asset, info, wanted) => {
       const picture = await shrunk(info.localUri ?? info.uri, asset.width, asset.height);
-      const key = picture === null ? null : onPhoto(picture);
-      if (key !== null)
-        setChosen((current) => [
-          ...current.filter((each) => attachedKeys.has(each.key)),
-          { id: asset.id, key },
-        ]);
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-    } finally {
-      setAdding(null);
-    }
-  }
+      return picture === null || !wanted() ? null : onPhoto(picture);
+    },
+    remove: onRemove,
+  });
+  const wrong = photos.problem ?? problem;
 
   const tiles: Tile[] = [
     { kind: "camera" },
@@ -227,13 +203,14 @@ export function AttachPanel({
                 <Text style={styles.tileWords}>Choose more</Text>
               </Pressable>
             );
-          const at = live.findIndex((each) => each.id === item.asset.id);
+          const at = photos.attached.indexOf(item.asset.id);
+          const adding = photos.adding.has(item.asset.id);
           return (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={at < 0 ? "Photo" : `Photo, attached ${at + 1}`}
-              accessibilityState={{ selected: at >= 0, busy: adding === item.asset.id }}
-              onPress={() => void toggle(item.asset)}
+              accessibilityState={{ selected: at >= 0, busy: adding }}
+              onPress={() => void photos.toggle(item.asset)}
               style={styles.tile}
             >
               <Image
@@ -243,7 +220,7 @@ export function AttachPanel({
                 recyclingKey={item.asset.id}
                 transition={0}
               />
-              {adding === item.asset.id ? (
+              {adding ? (
                 <View style={[styles.dim, styles.center]}>
                   <ActivityIndicator color="#fff" />
                 </View>
@@ -261,7 +238,7 @@ export function AttachPanel({
           );
         }}
       />
-      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+      {wrong === null ? null : <Text style={styles.problem}>{wrong}</Text>}
       <ScrollView style={styles.rows} contentContainerStyle={styles.rowsInner}>
         <Row icon="photo" title="Photos" detail="Choose from your library" onPress={onLibrary} />
         {files === undefined ? null : (
