@@ -51,7 +51,9 @@ export function useKeptText(
     };
   const { links } = linked.current;
   const before = useRef<WorkDraftKey | null>(null);
-  const setNow = useRef<(text: string) => void>(() => undefined);
+  /** The box's text since words were put in, until something is typed. */
+  const put = useRef<string | null>(null);
+  const changeNow = useRef<(next: (held: string) => string) => void>(() => undefined);
 
   useEffect(() => {
     const renamed = goesOn(before.current, key);
@@ -62,6 +64,7 @@ export function useKeptText(
     let stopFollowing: (() => void) | null = null;
     let gone = false;
     let shown = renamed ? box.current.text : "";
+    put.current = null;
     if (shown !== "") kept.change(shown);
     SHOWN.set(key, (SHOWN.get(key) ?? 0) + 1);
     const take = (before: string, next: string): void =>
@@ -73,12 +76,12 @@ export function useKeptText(
     };
     void kept.load(show).then((text) => {
       if (gone) return;
-      show(text);
+      // What was put in meanwhile is in that text too.
+      take(put.current ?? shown, text);
       stopFollowing = kept.follow(take);
       boxesOf(client).set(key, changeShown);
     });
-    const changeShown = (next: (held: string) => string): void =>
-      setNow.current(next(box.current.text));
+    const changeShown = (next: (held: string) => string): void => changeNow.current(next);
     return () => {
       gone = true;
       if (boxesOf(client).get(key) === changeShown) boxesOf(client).delete(key);
@@ -95,20 +98,27 @@ export function useKeptText(
     (text: string) => {
       // Two changes can come before the box is drawn again: the second is made on the first.
       box.current = { key: key === null ? null : homeOf(key), text };
+      put.current = null;
       setHeld(box.current);
       draft.current?.change(text);
     },
     [key],
   );
-  setNow.current = set;
   const change = useCallback(
     (next: (held: string) => string) => {
       if (key === null) return;
-      if (draft.current !== null && box.current.key === homeOf(key)) set(next(box.current.text));
-      else void changeKept(client, homeOf(key), next);
+      if (draft.current === null || box.current.key !== homeOf(key)) {
+        void changeKept(client, homeOf(key), next);
+        return;
+      }
+      box.current = { key: homeOf(key), text: next(box.current.text) };
+      put.current = box.current.text;
+      setHeld(box.current);
+      draft.current.put(next, box.current.text);
     },
-    [client, key, set],
+    [client, key],
   );
+  changeNow.current = change;
   const giveBack = useCallback<GiveBack>(
     (text, pictures = 0) => change((held) => inFront(text, pictures, held)),
     [change],

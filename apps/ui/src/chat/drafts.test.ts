@@ -57,8 +57,16 @@ function appCopy(text: string) {
       reach();
       return { draft: current };
     },
-    save: async (args: { draft: { text: string } }) => {
+    save: async (args: {
+      draft: { text: string };
+      expectedRevision?: string | null | undefined;
+    }) => {
       reach();
+      if (
+        args.expectedRevision !== undefined &&
+        args.expectedRevision !== (current?.revision ?? null)
+      )
+        throw new Error("the draft changed in another window");
       count += 1;
       current = draft(args.draft.text, `r${count}`);
       emit();
@@ -528,5 +536,66 @@ describe("this device's copy of a draft", () => {
     await vi.runAllTimersAsync();
     expect(kept.has("new-chat:phone")).toBe(false);
     expect(kept.get(threadId)).not.toContain("hello");
+  });
+
+  test("words put back in a box stand beside what another device wrote there meanwhile", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    const draft = new ChatDraft(copy.client, threadId);
+    await draft.load();
+    let box = "";
+    draft.follow((before, next) => {
+      if (box === before) box = next;
+    });
+    await vi.runAllTimersAsync();
+    const back = (held: string) => (held === "" ? "did not go" : `did not go\n\n${held}`);
+    box = back("");
+    draft.put(back, box);
+    await copy.theirs("typed on the phone");
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe("did not go\n\ntyped on the phone");
+    expect(box).toBe("did not go\n\ntyped on the phone");
+    // What is typed stands as it is.
+    draft.change("typed here");
+    await copy.theirs("and there");
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe("typed here");
+  });
+
+  test("words put back before the box has read what is kept stand with that", async () => {
+    const copy = appCopy("half a message");
+    const draft = new ChatDraft(copy.client, threadId);
+    const read = draft.load();
+    draft.put((held) => (held === "" ? "did not go" : `did not go\n\n${held}`), "did not go");
+    expect(await read).toBe("did not go\n\nhalf a message");
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe("did not go\n\nhalf a message");
+  });
+
+  test("a sent message leaves the app's copy at once, as its page may go just then", async () => {
+    const copy = appCopy("hello");
+    const draft = new ChatDraft(copy.client, threadId);
+    await draft.load();
+    draft.change("");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(copy.text).toBe(null);
+  });
+
+  test("a message sent here shows what another device wrote in the box meanwhile", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    const draft = new ChatDraft(copy.client, threadId);
+    await draft.load();
+    let box = "";
+    draft.follow((before, next) => {
+      if (box === before) box = next;
+    });
+    await vi.runAllTimersAsync();
+    draft.change("sent here");
+    await copy.theirs("written there");
+    draft.change("");
+    await vi.runAllTimersAsync();
+    expect(box).toBe("written there");
+    expect(copy.text).toBe("written there");
   });
 });

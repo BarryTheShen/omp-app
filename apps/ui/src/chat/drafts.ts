@@ -152,6 +152,11 @@ export class ChatDraft {
   /** The app's copy's revision; null when it has none, undefined while that is not known (it could not be read). */
   #revision: Revision | null | undefined = null;
   #pending: string | null = null;
+  /**
+   * What put words in (`put`) since the app's copy last held this text, to be done again on the text another device wrote
+   * there meanwhile; null when something was typed as well, which stands as it is.
+   */
+  #puts: readonly Change[] | null = null;
   /** Writes that did not get through since the last that did. */
   #failures = 0;
   /** The text this draft holds: the last typed, or what `load` found. Null until one of them. */
@@ -176,6 +181,8 @@ export class ChatDraft {
   #steps: Promise<void> = Promise.resolve();
   /** `rewrite`'s changes on their way to the app's copy. */
   #rewriting: Promise<void> | null = null;
+  /** What another writer left in the app's copy while something of this one's own waited to go there. */
+  #unheard: DraftChanged | null = null;
   /** Who hears texts other writers saved (`follow`), and the stop of the subscription for the scope followed now. */
   #follower: ((before: string, next: string) => void) | null = null;
   #stopFollowing: (() => void) | null = null;
@@ -226,6 +233,11 @@ export class ChatDraft {
   /** A kept text as the box shows it: its links as their labels. */
   #shown(text: string): string {
     return shortenMentions(text, 0, this.links).text;
+  }
+
+  /** `puts` done on a kept text, as the box shows it. */
+  #on(text: string, puts: readonly Change[]): string {
+    return puts.reduce((held, change) => change(held), this.#shown(text));
   }
 
   /** The text it holds now, as the box shows it: a box drawn anew has it before `load` has read anything. */
@@ -283,6 +295,11 @@ export class ChatDraft {
     // Loaded again as its chat is shown again, it may hold what the box had before: with the older text kept here, a text
     // finished and sent on another device stayed in this box, ready to go twice (2026-12-24).
     if (changes === this.#changes && this.#pending === null && !this.#writing) this.#text = kept;
+    // Put in before any of this was read, words stand with what is kept, not in its place.
+    else if (this.#puts !== null && kept !== "" && !this.#writing) {
+      this.#set(this.#on(kept, this.#puts), this.#puts);
+      return this.shown;
+    }
     // Typed (or sent, which empties it) here while the app's copy was out of reach: it goes there now, or once that can be
     // reached again, so another device, and this one's next open, do not find the older text, and the older text heard
     // meanwhile (`#theirs`) does not take its place. What was typed or sent since this load began goes there by itself.
@@ -297,7 +314,22 @@ export class ChatDraft {
   }
 
   change(shown: string): void {
+    this.#set(shown, null);
+  }
+
+  /**
+   * As `change`, for words that are put in rather than typed: `shown` is what `change` made of the box. Words that came
+   * back in the same box on two devices, or while the other one was typed on, took the other's place.
+   */
+  put(change: Change, shown: string): void {
+    const waits = this.#pending !== null || this.#writing;
+    const puts = waits ? this.#puts : [];
+    this.#set(shown, puts === null ? null : [...puts, change]);
+  }
+
+  #set(shown: string, puts: readonly Change[] | null): void {
     const text = expandMentions(shown, this.links);
+    this.#puts = puts;
     this.#changes += 1;
     this.#text = text;
     this.#unsentHere = true;
@@ -382,14 +414,11 @@ export class ChatDraft {
           const text =
             was?.unsent === true || app === before
               ? ((await this.#here())?.text ?? "")
-              : expandMentions(
-                  changes.reduce((held, change) => change(held), this.#shown(app)),
-                  this.links,
-                );
+              : expandMentions(this.#on(app, changes), this.links);
           // The change before this one may still be on its way there, over what was just read: this one goes after it.
           const going = this.#pending !== null || this.#writing;
           if (text !== app || going || (theirs === null && was?.unsent === true))
-            this.change(this.#shown(text));
+            this.#set(this.#shown(text), was?.unsent === true || going ? null : changes);
           else if (theirs !== null) this.#keepHere(app, false);
         });
       }
@@ -529,7 +558,10 @@ export class ChatDraft {
     // This window's own write, or a text it holds already.
     if (revision === this.#revision) return;
     // Something typed here waits to be written, or is being written: it wins, as its write will.
-    if (this.#pending !== null || this.#writing || this.#timer !== undefined) return;
+    if (this.#pending !== null || this.#writing || this.#timer !== undefined) {
+      this.#unheard = changed;
+      return;
+    }
     const before = this.#text ?? "";
     const next = changed.draft?.text ?? "";
     this.#revision = revision;
@@ -579,7 +611,8 @@ export class ChatDraft {
   #queue(text: string): void {
     this.#pending = text;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => void this.#flush(), SERVER_DELAY_MS);
+    // Sent or cleared: nothing more is typed to it, and with a page that goes just then the app's copy kept the text.
+    this.#timer = setTimeout(() => void this.#flush(), text === "" ? 0 : SERVER_DELAY_MS);
   }
 
   #flush(): Promise<void> {
@@ -594,19 +627,22 @@ export class ChatDraft {
   }
 
   async #writeOut(): Promise<void> {
-    const text = this.#pending;
+    let text = this.#pending;
     const scope = this.#scope;
     // A new chat without an id has no app copy to write; `keepFor` queues its text again once it has one.
     if (text === null || scope === null) return;
     this.#pending = null;
     this.#writing = true;
     let written = false;
+    /** False: there was nothing to clear. */
+    let wrote = true;
+    let puts = this.#puts?.length ?? 0;
     try {
       if (this.#before !== undefined) {
         await this.#afterBefore();
         this.#revision = undefined;
       }
-      await this.#write(scope, text);
+      wrote = await this.#write(scope, text);
       written = true;
     } catch {
       // Another writer moved the app's copy on: take its revision and write once more. Out of reach (a slow or
@@ -617,6 +653,11 @@ export class ChatDraft {
         .catch(() => undefined);
       if (current !== undefined) {
         this.#revision = current.draft?.revision ?? null;
+        const theirs = current.draft?.text ?? "";
+        if (this.#puts !== null && theirs !== text) {
+          puts = this.#puts.length;
+          text = this.#putOn(theirs, this.#puts);
+        }
         written = await this.#write(scope, text).then(
           () => true,
           () => false,
@@ -625,8 +666,10 @@ export class ChatDraft {
     } finally {
       this.#writing = false;
     }
-    if (written) this.#failures = 0;
-    else if (this.#pending === null && this.#failures < RETRIES) {
+    if (written) {
+      this.#failures = 0;
+      this.#puts = this.#puts?.slice(puts) ?? null;
+    } else if (this.#pending === null && this.#failures < RETRIES) {
       // Not written, and nothing typed since: the same text goes again a while later.
       this.#pending = text;
       this.#timer = setTimeout(
@@ -642,19 +685,39 @@ export class ChatDraft {
       this.#unsentHere = false;
       this.#markSent(text);
     }
+    // Cleared here, and there was no text of this one's there: what another writer left there stands in the box.
+    const unheard = this.#unheard;
+    if (this.#pending !== null || unheard === null) return;
+    this.#unheard = null;
+    if (!wrote) this.#theirs(unheard);
   }
 
-  async #write(scope: DraftScope, text: string): Promise<void> {
+  /** The box holds what another writer left in the app's copy with `puts` done on it; the answer is that text. */
+  #putOn(theirs: string, puts: readonly Change[]): string {
+    const before = this.shown;
+    const next = this.#on(theirs, puts);
+    const text = expandMentions(next, this.links);
+    this.#pending = null;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#text = text;
+    this.#keepHere(text, true);
+    if (next !== before) this.#follower?.(before, next);
+    return text;
+  }
+
+  /** Answers whether there was anything to write. */
+  async #write(scope: DraftScope, text: string): Promise<boolean> {
     if (text === "") {
       if (this.#revision === undefined)
         this.#revision = (await this.#port().get({ scope })).draft?.revision ?? null;
-      if (this.#revision === null) return;
+      if (this.#revision === null) return false;
       const cleared = await this.#port().clear({
         scope,
         expectedRevision: this.#revision,
       });
       this.#revision = cleared.revision;
-      return;
+      return true;
     }
     const saved = await this.#port().save({
       scope,
@@ -662,6 +725,7 @@ export class ChatDraft {
       expectedRevision: this.#revision ?? null,
     });
     this.#revision = saved.revision;
+    return true;
   }
 }
 
