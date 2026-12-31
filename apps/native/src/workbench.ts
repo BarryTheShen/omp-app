@@ -127,7 +127,6 @@ export function useThread(
       entries: kept?.entries ?? NONE,
       quotes: kept?.quotes,
     });
-    let shown = kept;
     keepOpenedThread(client, id);
     // Read ahead with its chat and kept current since (`preloadOpenThreads`): it shows as it is, with no read.
     if (kept !== null && freshThreadRead(client, id)) {
@@ -145,18 +144,14 @@ export function useThread(
           if (change.id === id) void reread().catch(() => undefined);
           return;
         }
-        // The preload's follower may have applied it already; else the change's own entry is appended.
-        const ahead = keptThreadRead(client, id);
-        const next =
-          ahead !== null && ahead !== shown && freshThreadRead(client, id)
-            ? ahead
-            : afterChange(shown, change);
+        // On what the page holds by now: a read since the opening may have brought more, and the preload's follower may
+        // have applied this change already, which then adds nothing.
+        const next = afterChange(keptThreadRead(client, id), change);
         if (next === null) {
           held.change({ summary: change.summary });
           void reread().catch(() => undefined);
           return;
         }
-        shown = next;
         keepThreadRead(client, id, next);
         keepOpenedThread(client, id);
         held.change({ summary: next.summary, entries: next.entries, quotes: next.quotes });
