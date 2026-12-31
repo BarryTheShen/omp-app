@@ -900,6 +900,32 @@ describe("Workbench's port", () => {
     expect(store.read(owned.id)?.entries.length).toBe(count + 1);
   });
 
+  test("two messages that come at once reach the chat as they stand in the thread", async () => {
+    let first = true;
+    const { sent, call } = await setup({
+      handingOver: async () => {
+        const wait = first ? 20 : 0;
+        first = false;
+        await Bun.sleep(wait);
+      },
+    });
+    const thread = await call<WorkThreadSummary>("open", {
+      title: "In order",
+      kind: "question",
+      text: "",
+      to: { kind: "chat", threadId: CHAT },
+    });
+    first = true;
+    await Promise.all([
+      call("message", { id: thread.id, text: "the picture's words" }),
+      call("message", { id: thread.id, text: "the words after it" }),
+    ]);
+    expect(sent.slice(-2).map(({ text }) => text.includes("the picture's words"))).toEqual([
+      true,
+      false,
+    ]);
+  });
+
   test("keeps the images the person sends beside the thread, and hands them to its chat with the notice", async () => {
     const { sent, call, store } = await setup();
     const png = Buffer.from("89504e470d0a1a0a-not-really-a-png").toString("base64");

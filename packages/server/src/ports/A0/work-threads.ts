@@ -553,6 +553,21 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   const tellChats = async (summary: WorkThreadSummary, text: string): Promise<void> => {
     for (const chat of chatsOf(summary)) await tellOne(summary, chat, text);
   };
+  /** The message of each thread its chats are being told of last. */
+  const lastTold = new Map<WorkThreadId, Promise<void>>();
+  /**
+   * A thread's messages reach its chats as they stand in it: one with a picture takes longer to put together, and the
+   * words sent after it, which come at the same moment once a line is back, went ahead of it.
+   */
+  const inTurn = (thread: WorkThreadId, tell: () => Promise<void>): Promise<void> => {
+    const told = (lastTold.get(thread) ?? Promise.resolve()).then(tell, tell);
+    lastTold.set(thread, told);
+    const isOver = () => {
+      if (lastTold.get(thread) === told) lastTold.delete(thread);
+    };
+    void told.then(isOver, isOver);
+    return told;
+  };
   /**
    * Hands what the person wrote to the thread's chat. In a shared one every chat gets it, and each is told who answers:
    * two agents that both start on the same words do the work twice. A page sends its words again when the server ended
@@ -998,15 +1013,17 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
             images,
             call,
           );
-          const theirs = await isTheirs(summary.id, entry, from);
-          const sent = sentImages(
-            summary.id,
-            entry.type === "message" ? entry.images : undefined,
-            images,
-          );
-          const words = (paths: readonly string[]) => messageNotice(summary, text, paths, theirs);
-          await tellWords(summary, entry.id, words, sent);
-          if (call !== undefined) await store.told(call);
+          await inTurn(summary.id, async () => {
+            const theirs = await isTheirs(summary.id, entry, from);
+            const sent = sentImages(
+              summary.id,
+              entry.type === "message" ? entry.images : undefined,
+              images,
+            );
+            const words = (paths: readonly string[]) => messageNotice(summary, text, paths, theirs);
+            await tellWords(summary, entry.id, words, sent);
+            if (call !== undefined) await store.told(call);
+          });
           return summary;
         }),
       ),
