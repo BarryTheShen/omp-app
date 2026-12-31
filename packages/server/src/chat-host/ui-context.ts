@@ -315,6 +315,18 @@ export class HostUIContext implements ExtensionUIContext {
     };
   }
 
+  /** Takes off show, and out of the box's menus, what the extensions put there: before a `/reload` starts them anew. */
+  clearExtensions(): void {
+    this.completionProviders.length = 0;
+    for (const [key, event] of [...this.#shown]) {
+      if (event.type === "ui_status")
+        this.#show(key, { type: "ui_status", statusKey: event.statusKey }, true);
+      else if (event.type === "ui_widget")
+        this.#show(key, { type: "ui_widget", widgetKey: event.widgetKey }, true);
+      else if (event.type === "ui_title") this.#show(key, { type: "ui_title", title: "" }, true);
+    }
+  }
+
   get askDialog(): ExtensionUIContext["askDialog"] {
     if (!this.askDialogEnabled) return undefined;
     return (questions, options) => this.#ask(questions, options);

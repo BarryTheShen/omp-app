@@ -19,10 +19,6 @@ import { PASTE_CODE_LOGIN_PROVIDERS } from "@oh-my-pi/pi-ai/registry";
 import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import { cfgCycleOrder } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import {
-  clearPluginRootsAndCaches,
-  resolveActiveProjectRegistryPath,
-} from "@oh-my-pi/pi-coding-agent/discovery/helpers";
-import {
   buildSkillPromptMessage,
   parseSkillInvocation,
 } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
@@ -395,12 +391,12 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   const emitAvailableCommands = async (): Promise<void> => {
     emit({ type: "available_commands", commands: await listCommands() });
   };
-  const reloadPlugins = async (): Promise<void> => {
-    const projectPath = await resolveActiveProjectRegistryPath(session.sessionManager.getCwd());
-    clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
-    await session.refreshSkillsAndCommands();
-    await emitAvailableCommands();
-  };
+  /** As omp's RPC mode; a `/reload` starts the extensions anew too (omp 19.8.15), a change of plugins does not. */
+  const reloadPlugins: SlashCommandRuntime["reloadPlugins"] = (restartExtensions) =>
+    session.reloadSources(restartExtensions, {
+      beforeExtensionStart: () => ui.clearExtensions(),
+      refreshCommands: emitAvailableCommands,
+    });
 
   /** The hello, as the session is now: a later server must learn the chat's current id and file. */
   const helloNow = (): ChatHostHello => ({
