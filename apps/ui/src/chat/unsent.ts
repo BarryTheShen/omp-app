@@ -173,5 +173,25 @@ export type AskedBack = OnItsWay &
       }
   );
 
+class AskedBackByChat extends KeptByChat<AskedBack> {
+  /** What this page asks for now: the answers are its own. */
+  readonly #here = new Set<string>();
+
+  /** Kept until what this returns is called: `answered`, or for the next run of the page. */
+  ask(home: UnsentHome, asked: AskedBack): (answered: boolean) => void {
+    const { sendId } = asked;
+    this.keep(home, asked);
+    this.#here.add(sendId);
+    return (answered) => {
+      if (answered) this.drop(sendId);
+      this.#here.delete(sendId);
+    };
+  }
+
+  isAskedHere(sendId: string): boolean {
+    return this.#here.has(sendId);
+  }
+}
+
 /** Those without an answer yet, for the next run of the page (`MessageSender.takeBackLeft`). */
-export const askedBack = new KeptByChat<AskedBack>("chat-asked-back", deviceKeeper);
+export const askedBack = new AskedBackByChat("chat-asked-back", deviceKeeper);
