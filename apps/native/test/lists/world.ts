@@ -623,7 +623,7 @@ export class World {
   }
 
   /** omp in a terminal says something in a chat, which nobody tells the server of. */
-  saysInTerminal(chat: Chat, text: string): void {
+  saysInTerminal(chat: Chat, text: string, at = this.clock.now): void {
     const { file } = chat;
     for (const [role, words] of [
       ["user", text],
@@ -634,8 +634,9 @@ export class World {
         message: {
           role,
           content: [{ type: "text", text: words }],
-          timestamp: this.clock.now,
+          timestamp: at,
         },
+        timestamp: new Date(at).toISOString(),
       });
     file.makes();
     file.write();

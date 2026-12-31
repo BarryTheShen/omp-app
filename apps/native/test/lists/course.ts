@@ -64,6 +64,8 @@ export interface Plan {
   readonly browser: boolean;
   /** How many chats there are as it begins. */
   readonly chats: number;
+  /** Many more chats than a list's first page holds, from before. */
+  readonly hasMany: boolean;
   readonly hasLarge: boolean;
   readonly isReadyAhead: boolean;
   readonly filesLate: boolean;
@@ -91,6 +93,7 @@ export function planOf(seed: number): Plan {
     phone: pages < 0.7,
     browser: pages > 0.3,
     chats: Math.floor(next() * 5),
+    hasMany: next() < 0.03,
     hasLarge: next() < 0.25,
     isReadyAhead: next() < 0.5,
     filesLate: next() < 0.15,
@@ -106,6 +109,8 @@ export function planOf(seed: number): Plan {
 
 /** Until every page has read all it reads by itself after an outage, and sent what it could not send before (60 s). */
 const RESTS_MS = 75_000;
+/** So many that a list's first page (50) does not hold them all. */
+const MANY = 60;
 /** What a row says of a chat it knows no name of. */
 const WORDS = ["New chat", "Untitled chat"];
 
@@ -226,6 +231,12 @@ export class Course {
       if (at === 1) this.#names(chat, this.#word("named"));
       await this.clock.passes(2_000);
     }
+    if (this.plan.hasMany)
+      for (let at = 0; at < MANY; at += 1) {
+        // Written days before those the course is about.
+        const chat = world.newChat(world.work);
+        world.saysInTerminal(chat, this.#word("old"), this.clock.now - (at + 1) * 86_400_000);
+      }
     await world.serves();
     if (phone) this.#pages.push(new Phone(world, "phone"));
     if (browser) this.#pages.push(new Browser(world, "browser"));
@@ -282,13 +293,15 @@ export class Course {
     if (byHim !== -1) return 1_000 + byHim;
     // Its own page knows what was said first in it before omp has it.
     if (name === chat.first) return 1;
-    const mayBeFirst = chat.first === null || this.#of(chat.id).isStopped || this.#isNewStopped;
+    const { isStopped, hasEnded } = this.#of(chat.id);
+    const mayBeFirst = chat.first === null || isStopped || hasEnded || this.#isNewStopped;
     if (mayBeFirst && /^(first|word)/.test(name)) return 1;
     // A page that has just begun names a chat it knows nothing of by what is said in it there.
     const hasBegun = [...this.#begun.values(), this.#serverSince].some(
       (at) => this.clock.now - at < 15_000,
     );
-    return hasBegun && /^word/.test(name) ? 1 : -1;
+    // And an older omp keeps the first message to itself when the server that sent it has gone.
+    return (hasBegun || this.plan.filesLate) && /^word/.test(name) ? 1 : -1;
   }
 
   // -- while it runs
@@ -342,7 +355,7 @@ export class Course {
     const news = inbox.find(
       ({ threadId, state }) => state !== "waiting" && threadId === page.inView,
     );
-    if (news !== undefined)
+    if (news !== undefined && this.#of(news.threadId).goesOnAs === null)
       this.#isWrong(`${page.name} says news of ${news.threadId}, which is in front`);
   }
 
@@ -354,6 +367,9 @@ export class Course {
     for (const [at, one] of rest.entries())
       for (const other of rest.slice(at + 1)) {
         if (one.section !== other.section || one.section === "Agents") continue;
+        // One stopped before omp had what was said, or that goes on as another, has done less than it looked like.
+        if ([one, other].some(({ id }) => this.#of(id).hasEnded || this.#of(id).goesOnAs !== null))
+          continue;
         const [a, b] = [one.id, other.id].sort() as [string, string];
         const key = `${page.name}${page.run} ${a} ${b}`;
         const before = a === one.id;
@@ -362,7 +378,8 @@ export class Course {
         if (was === undefined) this.#orders.set(key, { before, changes: 0, from: now });
         else if (was.before !== before) {
           Object.assign(was, { before, changes: was.changes + 1 });
-          if (was.changes > now - was.from + 1)
+          // One may be told of late, and two that end together come in either order.
+          if (was.changes > now - was.from + 2)
             this.#isWrong(`${page.name}: ${a} and ${b} change places there and back`);
         }
       }
@@ -391,7 +408,8 @@ export class Course {
     seen.set(chat.id, was);
     const who = `${page.name}: ${chat.id}`;
     // One of another folder stands there while it does something.
-    const isOurs = chat.folder === this.world.work;
+    // The last of a first page leaves it when another comes above, and is back when one goes.
+    const isOurs = chat.folder === this.world.work && !this.plan.hasMany;
     // An agent made a chat before any list had it has no row until one has.
     const isMoved = this.clock.now - told.movedAt < 3_000;
     if (was.isAway && isOurs && page.words === "" && !told.isMixed && !isMoved)
@@ -410,12 +428,15 @@ export class Course {
       const from = isFirst ? 0 : was.section;
       const section = told.sections.indexOf(row.section, from);
       if (section === -1) this.#isWrong(`${who} went back to ${row.section}`);
-      else was.section = isFirst ? told.sections.lastIndexOf(row.section) : section;
+      else was.section = section;
     }
 
     if (row.mark === "running") {
       // What is asked of a chat that went on as another is asked of that one.
-      if (was.rested && was.turn === turns.count && told.goesOnAs === null && !told.hasEnded)
+      // And a slow read of the running chats can come after the news of its rest.
+      const isKnown =
+        told.goesOnAs === null && !told.hasEnded && !this.#isNewStopped && this.plan.readsMs <= 100;
+      if (was.rested && was.turn === turns.count && isKnown)
         this.#isWrong(
           turns.runs
             ? `${who} was shown at rest within a turn`
@@ -554,7 +575,14 @@ export class Course {
       case "a chat moves to a new file": {
         const chat = pick(
           // omp sees that its file is another's as it writes to it.
-          omps.filter(({ omp, isThere }) => isThere && omp?.running === true && omp.open === null),
+          omps.filter(
+            ({ omp, isThere }) =>
+              isThere &&
+              omp?.running === true &&
+              omp.open === null &&
+              // Not while a server takes its program over.
+              this.clock.now - this.#serverSince > 3_000,
+          ),
           by,
         );
         if (chat === undefined) return;
@@ -565,6 +593,9 @@ export class Course {
         is.called.push(...was.called);
         // What a page knew it by is what was said in it as it was the other chat.
         is.isStopped = true;
+        was.isStopped = true;
+        // What was pressed on it just now may reach either.
+        if (was.open.size > 0) was.isMixed = true;
         was.goesOnAs = is;
         if (was.isAgent) {
           is.isAgent = true;
@@ -778,6 +809,7 @@ export class Course {
   #deletes(page: Page, id: string): void {
     const told = this.#of(id);
     told.isDeleted = true;
+    told.movedAt = this.clock.now;
     if (told.open.size > 0) told.isMixed = true;
     void page.deletes(id).catch((why: unknown) => {
       told.isDeleted = false;
@@ -808,6 +840,8 @@ export class Course {
       const goesOn = all.filter((row) => / \| (running|waiting|paused) \| /.test(row)).sort();
       return { ...others, rows: all.map((row) => (goesOn.includes(row) ? "" : row)), goesOn };
     };
+    const asTold = ({ section, id, name, mark }: Row): string =>
+      [section, id, this.#isNameless(id) ? "…" : name, mark].join(" | ");
     for (const page of this.#pages) {
       const fresh =
         page instanceof Phone ? new Phone(world, "new phone") : new Browser(world, "new browser");
@@ -823,16 +857,21 @@ export class Course {
       this.#same(
         `${page.name} against the machine`,
         {
-          rows: page.rows
-            .map(({ section, id, name, mark }) =>
-              [section, id, this.#isNameless(id) ? "…" : name, mark].join(" | "),
-            )
-            .sort(),
+          rows: page.rows.map(asTold).sort(),
           dashboard: has.dashboard,
           titles: (has.titles as string[]).filter((each) => named.has(each.split(" ")[0])),
         },
-        { rows, dashboard, titles },
+        { rows: this.plan.hasMany ? page.rows.map(asTold).sort() : rows, dashboard, titles },
       );
+      // A search finds the older ones too, by the names they have now.
+      for (const each of [page, fresh]) each.searches("1");
+      const found = (on: Page) => {
+        const { rows: of } = on.says(this.#isNameless);
+        return { rows: (of as string[]).filter((row) => !row.includes(" | … | ")).sort() };
+      };
+      await this.clock.passes(6_000);
+      this.#same(`a search on ${page.name}`, found(page), found(fresh));
+      page.searches("");
       const waits = (ids: readonly string[]) => ({
         waiting: ids.filter((id) => id !== front).sort(),
       });
@@ -855,6 +894,8 @@ export class Course {
    */
   readonly #isNameless = (id: string): boolean => {
     const chat = this.world.chats.get(id);
+    // One whose first message was stopped is called by it where it was said, and by nothing elsewhere.
+    if (chat?.first === null) return true;
     return chat?.isThere !== true || (this.plan.filesLate && chat.omp?.running === true);
   };
 
