@@ -117,6 +117,13 @@ const { Sidebar } = await load<{ Sidebar(props: Record<string, unknown>): unknow
   "../../../ui/src/sidebar/Sidebar",
 );
 const { ChatController: Controller } = await import("../../../ui/src/chat/controller");
+const { ChatCache } = await load<{
+  ChatCache: new () => {
+    take(client: AppClient, id: ThreadId): ChatController | undefined;
+    keep(client: AppClient, chat: ChatController): void;
+    forget(id: ThreadId): void;
+  };
+}>("../../../ui/src/place/chatCache");
 const { deliverUnsent } = await import("../../../ui/src/chat/deliverUnsent");
 const { deliverUnsentChats } = await import("../../../ui/src/chat/deliverUnsentChats");
 
@@ -289,18 +296,32 @@ export abstract class Page {
   opens(id: string | null): void {
     this.as(() => {
       this.visits += 1;
+      this.#stopBox();
       this.leaves();
       this.shows(this.chat(id as ThreadId | null));
     });
   }
+  #stopBox = (): void => undefined;
   protected shows(chat: Opened): void {
+    this.#stopBox();
     this.front = chat;
-    chat.store.onSendDropped(({ text }) => this.#takesBack(text));
+    const stop = chat.store.onSendDropped(({ text }) => this.#takesBack(text));
+    this.#stopBox = () => void stop();
     this.draws();
+  }
+  /** Whether a box that is not on the screen is kept with these words in it. */
+  keeps(text: string): boolean {
+    return this.as(() => [...mine(texts)]).some(([key, raw]) => {
+      if (key === "chat-outbox" || key === "chat-asked-back") return false;
+      const of: unknown = JSON.parse(raw);
+      const words = typeof of === "object" && of !== null && "text" in of ? String(of.text) : "";
+      return words.split("\n\n").includes(text);
+    });
   }
   goesBack(): void {
     this.as(() => {
       this.visits += 1;
+      this.#stopBox();
       this.leaves();
       this.front = null;
       this.draws();
@@ -364,6 +385,7 @@ export abstract class Page {
     const kept = new Map(files);
     this.line?.cut(0, 0);
     this.as(() => {
+      this.#stopBox();
       this.leaves();
       this.part.leaves();
       this.client.dispose();
@@ -484,7 +506,19 @@ export class Browser extends Page {
         ? { kind: "new" as const, folder }
         : { kind: "existing" as const, threadId: id, sessionFile: session?.sessionFile ?? null };
     this.#opened += 1;
-    return this.#pane(target) as unknown as Opened;
+    return this.#takes(target) as unknown as Opened;
+  }
+
+  /** The chats it keeps open after it moved on from them, and which those are. */
+  #cache = new ChatCache();
+  #kept = new Set<ThreadId>();
+  #isOver = false;
+  #takes(target: ChatTarget): ChatController {
+    const kept =
+      target.kind === "existing" ? this.#cache.take(this.client, target.threadId) : undefined;
+    if (kept === undefined) return this.#pane(target);
+    this.#follows(kept, target);
+    return kept;
   }
 
   readonly #reopens = new LinkReopens();
@@ -497,6 +531,10 @@ export class Browser extends Page {
     const chat: ChatController = new Controller(this.client, target, folder, "pane");
     attend(chat, (of) => of === this.inView);
     chat.open().catch(() => undefined);
+    this.#follows(chat, target);
+    return chat;
+  }
+  #follows(chat: ChatController, target: ChatTarget): void {
     const stopFollowing = this.#reopens.follow(chat.store);
     const stopAsks = chat.onPaneAsk((ask) => {
       if (ask.kind !== "reopen") return;
@@ -508,11 +546,12 @@ export class Browser extends Page {
         const { threadId, sessionFile } = chat;
         const hasBegun = target.kind === "new" && chat.store.hasMessages && sessionFile !== null;
         this.#stopPane();
-        void (threadId === null ? chat.dispose() : chat.leaves()).catch(() => undefined);
-        const next = this.#pane(
+        if (threadId === null) void chat.dispose().catch(() => undefined);
+        else this.#keeps(threadId, chat);
+        const next = this.#takes(
           hasBegun && threadId !== null ? { kind: "existing", threadId, sessionFile } : target,
         );
-        next.draft.goesOnFrom(chat.draft);
+        if (next !== chat) next.draft.goesOnFrom(chat.draft);
         this.shows(next as unknown as Opened);
       });
     });
@@ -520,19 +559,34 @@ export class Browser extends Page {
       stopAsks();
       stopFollowing();
     };
-    return chat;
+  }
+  #keeps(threadId: ThreadId, chat: ChatController): void {
+    this.#kept.add(threadId);
+    this.#cache.keep(this.client, chat);
   }
 
   protected leaves(): void {
     this.#stopPane();
-    void this.front?.leaves().catch(() => undefined);
+    const { front } = this;
+    if (front === null) return;
+    if (this.#isOver || front.threadId === null) void front.leaves().catch(() => undefined);
+    else this.#keeps(front.threadId, front as unknown as ChatController);
   }
 
   override ends(): void {
     this.as(() => {
       for (const stop of this.#stops) stop();
+      for (const id of this.#kept) this.#cache.forget(id);
     });
+    this.#isOver = true;
     super.ends();
+    this.#isOver = false;
+    this.#cache = new ChatCache();
+    this.#kept = new Set();
+  }
+
+  override stops(id: string): Promise<unknown> {
+    return super.stops(id).finally(() => this.as(() => this.#cache.forget(id as ThreadId)));
   }
 
   override looksAway(hidden: boolean): void {
@@ -556,6 +610,7 @@ export class Browser extends Page {
     if (session === undefined) return Promise.resolve();
     return this.as(() => {
       if (this.front?.threadId === id) this.goesBack();
+      this.#cache.forget(id as ThreadId);
       return this.#list.remove(session);
     });
   }
