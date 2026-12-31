@@ -138,7 +138,12 @@ export function WakeUps({
         const asked = wakeUpOf(typed, chat);
         if (typeof asked === "string") throw new Error(asked);
         await setWakeUp(client, asked);
-        put(null);
+        // Another one's form may be open by now, with what is being written in it.
+        setForm((now) => {
+          if (now?.of !== of) return now;
+          placed.current = of ?? "new";
+          return null;
+        });
       }}
     />
   );

@@ -82,7 +82,8 @@ export function Wakes({
       onCancel={() => setForm(null)}
       onSave={async (next) => {
         await change(`wake:${next.id}`, (wakes) => withWake(wakes, next));
-        setForm(null);
+        // Another one's form may be open by now, with what is being written in it.
+        setForm((open) => (open?.id === now.id ? null : open));
       }}
     />
   );
