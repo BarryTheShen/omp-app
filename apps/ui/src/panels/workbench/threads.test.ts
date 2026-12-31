@@ -695,6 +695,52 @@ describe("a chat's open threads read ahead", () => {
     setThreadKeep(null);
   });
 
+  test("changes that come together are written for the next start once", async () => {
+    let changed: (payload: unknown) => void = () => undefined;
+    const client = {
+      ...freeLink,
+      port: () => ({ readOpen: () => Promise.resolve({ threads: [read("busy", ["e1"])] }) }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: (listener: (payload: unknown) => void) => {
+            changed = listener;
+            return () => undefined;
+          },
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    const saved: string[][] = [];
+    setThreadKeep({
+      load: async () => [],
+      save: (_owner, [busy]) =>
+        void saved.push(busy?.entries.map((each) => each.id as string) ?? []),
+    });
+    vi.useFakeTimers();
+    try {
+      await preloadOpenThreads(client, "chat-a" as never);
+      await vi.advanceTimersByTimeAsync(0);
+      saved.length = 0;
+      const add = (at: number) =>
+        changed({
+          id: "busy",
+          at,
+          summary: summary({ id: "busy", owner: "chat-a" as never, entries: at }),
+          entry: entry(`e${at}`),
+        });
+      for (const at of [2, 3, 4]) add(at);
+      expect(saved).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(saved).toEqual([["e1", "e2", "e3", "e4"]]);
+      add(5);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(saved.at(-1)).toHaveLength(5);
+    } finally {
+      vi.useRealTimers();
+      setThreadKeep(null);
+    }
+  });
+
   test("the person's words under what chats posted come with the threads, and with what is added under them later", async () => {
     const said = (words: string) => [{ thread: "t0", entry: "e1", title: null, at: 1, words }];
     const server = { entries: ["e1"], quotes: { e1: said("Yes.") } as Record<string, unknown> };

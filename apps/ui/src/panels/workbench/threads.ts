@@ -856,7 +856,7 @@ export function setThreadKeep(keep: ThreadKeep | null): void {
 /** Where the threads opened here last are kept, whatever chat they are of, beside each chat's open ones. */
 const OPENED = "opened" as ThreadId;
 const OPENED_KEPT = 20;
-/** A thread opened here, or changed while it is open, is written at most this often. */
+/** A thread opened here, or changed while it is open, is written at most this often, and so are a chat's open ones. */
 const KEEP_OPENED_MS = 2_000;
 /** Each connection's reads of what the device kept, by chat. */
 const LOADED = new WeakMap<AppClient, Map<ThreadId, Promise<void>>>();
@@ -992,6 +992,19 @@ export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<
     const started = new Map<ThreadId, Promise<void>>();
     chats = started;
     PRELOADED.set(client, started);
+    /**
+     * The chats whose threads are written in a moment: all of a chat's go in one file, half a megabyte for a busy one, which
+     * the phone writes on the thread that also draws, and one post of an agent can be four changes.
+     */
+    const saving = new Set<ThreadId>();
+    const save = (chat: ThreadId): void => {
+      if (threadKeep === null || saving.has(chat)) return;
+      saving.add(chat);
+      setTimeout(() => {
+        saving.delete(chat);
+        threadKeep?.save(chat, ownedReads(client, chat));
+      }, KEEP_OPENED_MS);
+    };
     follow(client.subscribe(WorkThreadsPort, "changed"), (change) => {
       const { id, summary } = change;
       if (id === null || summary === undefined) return;
@@ -1008,7 +1021,7 @@ export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<
           : afterChange(kept, change);
       const keep = (read: ThreadRead): void => {
         keepThreadRead(client, id, read);
-        for (const chat of chats) threadKeep?.save(chat, ownedReads(client, chat));
+        for (const chat of chats) save(chat);
       };
       if (next === null) {
         if (kept === null) return;
