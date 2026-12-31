@@ -89,13 +89,18 @@ const CallLine = z.discriminatedUnion("type", [
 ]);
 type CallLine = z.infer<typeof CallLine>;
 
-/** A call is asked again within a day at most (a page loaded again): older ones are not taken up at a start. */
+/**
+ * A call is asked again within a day at most (a page loaded again): older ones are not taken up at a start, and go from
+ * memory while the server runs.
+ */
 const CALLS_KEPT_MS = 3 * 24 * 60 * 60 * 1000;
+const CALLS_SWEPT_MS = 24 * 60 * 60 * 1000;
 
 /** What a call posted: the entry, in which thread, and whether its chat was told. */
 export interface TakenCall {
   readonly thread: WorkThreadId;
   readonly entry: string;
+  readonly at: number;
   readonly told: boolean;
 }
 
@@ -394,6 +399,8 @@ export class WorkThreadStore {
   readonly #unreadPins = new Map<string, unknown>();
   /** What was posted, by the call that did (`CallLine`). */
   readonly #calls = new Map<string, TakenCall>();
+  /** When the old ones went last. */
+  #callsSwept = 0;
 
   private constructor(folder: string, options: WorkThreadStoreOptions) {
     this.folder = folder;
@@ -620,7 +627,7 @@ export class WorkThreadStore {
       await writeFile(this.#path(id), lineOf(entry, call), { flag: "wx", mode: 0o600 });
       const kept = started(id, entry as WorkThreadEntry & { type: "created" });
       this.#threads.set(id, kept);
-      if (call !== undefined) this.#calls.set(call, { thread: id, entry: entry.id, told: false });
+      if (call !== undefined) this.#keepCall(call, id, entry);
       this.#tell(kept.summary, entry, quoted);
       return kept.summary;
     });
@@ -662,7 +669,7 @@ export class WorkThreadStore {
       });
       await appendWhole(this.#path(id), lineOf(entry, call));
       fold(kept, entry);
-      if (call !== undefined) this.#calls.set(call, { thread: id, entry: entry.id, told: false });
+      if (call !== undefined) this.#keepCall(call, id, entry);
       this.#tell(kept.summary, entry, quoted);
       return { summary: kept.summary, entry };
     });
@@ -831,11 +838,20 @@ export class WorkThreadStore {
     );
   }
 
+  #keepCall(call: string, thread: WorkThreadId, entry: WorkThreadEntry): void {
+    this.#calls.set(call, { thread, entry: entry.id, at: entry.at, told: false });
+    const now = this.#now();
+    if (now - this.#callsSwept < CALLS_SWEPT_MS) return;
+    this.#callsSwept = now;
+    for (const [old, { at }] of this.#calls) if (now - at > CALLS_KEPT_MS) this.#calls.delete(old);
+  }
+
   /** Takes up what a call posted, from the line after its entry; one of days ago is asked no more. */
   #loadCall(id: WorkThreadId, kept: Kept | null, line: CallLine): void {
-    if (kept === null || this.#now() - kept.summary.updatedAt > CALLS_KEPT_MS) return;
+    const at = kept?.summary.updatedAt;
+    if (at === undefined || this.#now() - at > CALLS_KEPT_MS) return;
     if (line.type === "taken")
-      this.#calls.set(line.call, { thread: id, entry: line.entry, told: false });
+      this.#calls.set(line.call, { thread: id, entry: line.entry, at, told: false });
     else {
       const known = this.#calls.get(line.call);
       if (known !== undefined) this.#calls.set(line.call, { ...known, told: true });

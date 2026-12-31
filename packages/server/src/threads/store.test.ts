@@ -55,6 +55,22 @@ const ASK: WorkThreadPost = {
 };
 
 describe("Workbench threads", () => {
+  test("what a call posted is let go days after, in a server that runs on as at a start", async () => {
+    const clock = { now: 1_000 };
+    const root = await folder();
+    const store = await open(root, clock);
+    const about = { kind: "bug", text: "It takes 30 s", owner: null } as const;
+    const { id } = await store.open({ title: "Slow", ...about }, YOU, [], "call-open");
+    const day = 24 * 60 * 60 * 1000;
+    clock.now += 4 * day;
+    await store.post(id, { type: "message", text: "Still so" }, YOU, [], "call-later");
+    for (const each of [store, await open(root, clock)])
+      expect(["call-open", "call-later"].map((call) => each.taken(call)?.entry)).toEqual([
+        undefined,
+        "e2",
+      ]);
+  });
+
   test("keep their timeline in their files, read back the same after a restart, newest activity first", async () => {
     const root = await folder();
     const clock = { now: 1_000 };
