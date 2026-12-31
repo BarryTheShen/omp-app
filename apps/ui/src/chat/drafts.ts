@@ -8,7 +8,7 @@ import {
   type ThreadId,
   type WorkDraftKey,
 } from "@omp-app/contracts";
-import { createStore, del, get, set, update } from "idb-keyval";
+import { createStore, del, get, promisifyRequest, set } from "idb-keyval";
 import { afterOutage, follow } from "../follow";
 import { shortenMentions } from "./mentionLabels";
 
@@ -31,7 +31,26 @@ function browserKeeper(): DraftKeeper {
     get: (key) => get<string>(key, store),
     set: (key, text) => set(key, text, store),
     del: (key) => del(key, store),
-    update: (key, change) => update<string | undefined>(key, change, store),
+    // (The library's own `update` keeps a key with nothing under it.)
+    update: (key, change) =>
+      store(
+        "readwrite",
+        (kept) =>
+          new Promise<void>((resolve, reject) => {
+            const reading: IDBRequest<string | undefined> = kept.get(key);
+            reading.onerror = () => reject(reading.error);
+            reading.onsuccess = () => {
+              try {
+                const next = change(reading.result);
+                if (next === undefined) kept.delete(key);
+                else kept.put(next, key);
+                resolve(promisifyRequest(kept.transaction));
+              } catch (error) {
+                reject(error);
+              }
+            };
+          }),
+      ),
   };
 }
 

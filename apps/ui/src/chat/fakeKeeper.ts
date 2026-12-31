@@ -11,3 +11,23 @@ export const fakeKeeper = (kept: Map<string, string>): DraftKeeper => ({
     else kept.set(key, next);
   },
 });
+
+/** For the tests that stand in for the browser's own store (`idb-keyval`): the same device; a step reads after `until`. */
+export const fakeStore = (kept: Map<string, string>, until = async (): Promise<void> => {}) => ({
+  ...fakeKeeper(kept),
+  promisifyRequest: async () => undefined,
+  createStore: () => (_mode: string, step: (store: object) => unknown) =>
+    step({
+      get: (key: string) => {
+        const request: { result?: string | undefined; onsuccess?: () => void } = {};
+        void until().then(() => {
+          request.result = kept.get(key);
+          request.onsuccess?.();
+        });
+        return request;
+      },
+      put: (text: string, key: string) => void kept.set(key, text),
+      delete: (key: string) => void kept.delete(key),
+      transaction: {},
+    }),
+});

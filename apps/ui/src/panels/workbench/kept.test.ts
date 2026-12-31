@@ -9,8 +9,7 @@ const after = vi.hoisted(() => async (count: number) => {
   for (let step = 0; step < count; step += 1) await Promise.resolve();
 });
 vi.mock("idb-keyval", async () => ({
-  createStore: () => ({}),
-  ...(await import("../../chat/fakeKeeper")).fakeKeeper(device),
+  ...(await import("../../chat/fakeKeeper")).fakeStore(device),
   get: async (key: string) => {
     const held = device.get(key);
     await after(steps.here);

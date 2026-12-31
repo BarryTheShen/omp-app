@@ -3,10 +3,7 @@ import type { WaitingQuestion } from "@omp-app/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const device = vi.hoisted(() => new Map<string, string>());
-vi.mock("idb-keyval", async () => ({
-  createStore: () => ({}),
-  ...(await import("../../chat/fakeKeeper")).fakeKeeper(device),
-}));
+vi.mock("idb-keyval", async () => (await import("../../chat/fakeKeeper")).fakeStore(device));
 
 import { changeKept } from "./kept";
 import { EMPTY_DRAFT, IN_ITS_BOX, itemsOf, type ThreadItem, TO_ITS_THREAD } from "./round";
