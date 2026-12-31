@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { type BtwRecord, type BtwTurn, copyText, latestTurn, turnsOf } from "../../ui/src/btw/btw";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { COPIED_FOR_MS, usePassing } from "../../ui/src/usePassing";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { useInSight } from "./inView";
@@ -124,7 +125,7 @@ function Topic({
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = usePassing(COPIED_FOR_MS);
   const [problem, setProblem] = useState<string | null>(null);
   const answer = copyText(record);
   const follow = () => {
@@ -219,10 +220,10 @@ function Topic({
         ) : null}
         {answer === undefined ? null : (
           <Button
-            label={copied ? "✓ Copied" : "Copy answer"}
+            label={copied ?? "Copy answer"}
             onPress={() =>
               void Clipboard.setStringAsync(answer).then(() => {
-                setCopied(true);
+                setCopied("✓ Copied");
                 void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               })
             }
