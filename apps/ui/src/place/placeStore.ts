@@ -13,6 +13,8 @@ import {
   further,
   go,
   isFresh,
+  keptPlaces,
+  keptStep,
   looksSame,
   lost,
   type Named,
@@ -38,8 +40,8 @@ const WORKSPACES_KEY = "omp-app.ui.workspace";
 
 /** What an entry of the browser's history that is the app's own carries. */
 interface Entry {
-  /** `floor`: under the first place of a desktop window, whose page before the app nobody goes back to. */
-  readonly omp: Step | "floor";
+  /** The step (`keptStep`). `floor`: under the first place of a desktop window, whose page before the app nobody goes back to. */
+  readonly omp: object | "floor";
 }
 
 function entryOf(state: unknown): Step | "floor" | null {
@@ -121,7 +123,7 @@ export class PlaceStore {
       if (now(next).n === now(this.#places).n) this.#write(next);
       else {
         this.#places = next;
-        this.#page.history.pushState({ omp: now(next) } satisfies Entry, "");
+        this.#page.history.pushState({ omp: keptStep(now(next)) } satisfies Entry, "");
         this.#tell();
       }
     });
@@ -290,7 +292,7 @@ export class PlaceStore {
   #write(places: Places): void {
     if (places === this.#places) return;
     this.#places = places;
-    this.#page.history.replaceState({ omp: now(places) } satisfies Entry, "");
+    this.#page.history.replaceState({ omp: keptStep(now(places)) } satisfies Entry, "");
     this.#tell();
   }
 
@@ -300,7 +302,7 @@ export class PlaceStore {
   }
 
   #keep(): void {
-    const kept = JSON.stringify(this.#places);
+    const kept = keptPlaces(this.#places);
     for (const storage of this.#storages) writeOverCopies(storage, PLACES_KEY, kept);
   }
 
@@ -314,7 +316,7 @@ export class PlaceStore {
     if (kept !== null) {
       if (here !== null) return arrive(kept, here);
       const next = onwards(kept);
-      this.#page.history.replaceState({ omp: now(next) } satisfies Entry, "");
+      this.#page.history.replaceState({ omp: keptStep(now(next)) } satisfies Entry, "");
       return next;
     }
     if (here !== null) return { ...placesAt(here.place, newBox(folder)), steps: [here] };
@@ -337,7 +339,7 @@ export class PlaceStore {
   #begin(places: Places): Places {
     const { history } = this.#page;
     const steps = places.steps.map((step, n) => ({ ...step, n }));
-    const entries: Entry[] = steps.map((omp) => ({ omp }));
+    const entries: Entry[] = steps.map((step) => ({ omp: keptStep(step) }));
     if (this.#inDesktopWindow) entries.unshift({ omp: "floor" });
     const [first, ...rest] = entries;
     history.replaceState(first, "");

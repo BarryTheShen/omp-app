@@ -302,6 +302,20 @@ export const setAside = (places: Places, key: string): Places => ({
 export const freshIn = (places: Places, folder: FolderPath): Places =>
   places.fresh.folder === folder ? places : { ...places, fresh: { key: places.fresh.key, folder } };
 
+/**
+ * A step as it is kept: a helper's as its chat's, with the helper beside it. A version from before helpers, gone back to,
+ * reads the chat; of a step it cannot read in front it made nothing, and the new chat's words were in no box any more.
+ */
+export function keptStep(step: Step): object {
+  if (step.place.kind !== "helper") return step;
+  const { chat, id, file } = step.place;
+  return { ...step, place: { ...chat, helper: { id, file } } };
+}
+
+/** The places as text, for `readPlaces` at the next start. */
+export const keptPlaces = (places: Places): string =>
+  JSON.stringify({ ...places, steps: places.steps.map(keptStep) });
+
 /** What is kept, for the next start: null when it cannot be read. */
 export function readPlaces(raw: string | null): Places | null {
   const kept = parsed(raw);
@@ -363,22 +377,21 @@ function readPlace(kept: unknown): Place | null {
     const id = AgentId.safeParse(place.id);
     return id.success ? { kind: "agent", id: id.data } : null;
   }
-  if (place?.kind === "helper") {
-    const chat = readPlace(place.chat);
-    if (chat?.kind !== "chat" || typeof place.id !== "string" || place.id === "") return null;
-    return {
-      kind: "helper",
-      id: place.id,
-      file: SessionFilePath.safeParse(place.file).data ?? null,
-      chat,
-    };
-  }
   if (place?.kind !== "chat") return null;
   const id = ThreadId.safeParse(place.id);
   const folder = FolderPath.safeParse(place.folder);
   if (!id.success || !folder.success) return null;
-  const file = SessionFilePath.safeParse(place.file).data ?? null;
-  return { kind: "chat", id: id.data, file, folder: folder.data };
+  const fileOf = (kept: unknown) => SessionFilePath.safeParse(kept).data ?? null;
+  const chat = {
+    kind: "chat",
+    id: id.data,
+    file: fileOf(place.file),
+    folder: folder.data,
+  } as const;
+  const helper = record(place.helper);
+  return typeof helper?.id === "string" && helper.id !== ""
+    ? { kind: "helper", id: helper.id, file: fileOf(helper.file), chat }
+    : chat;
 }
 
 function readBox(kept: unknown): NewBox | null {

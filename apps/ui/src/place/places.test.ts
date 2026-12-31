@@ -16,6 +16,7 @@ import {
   fromWorkspaces,
   further,
   go,
+  keptPlaces,
   lost,
   NEW_CHAT,
   now,
@@ -95,7 +96,12 @@ describe("places", () => {
   test("a helper's place is there again after a reload", () => {
     const place = helper("Reader.Scan", chat("a", "/a.jsonl"));
     const all = through([chat("a"), place]);
-    expect(now(readPlaces(JSON.stringify(all)) as Places).place).toEqual(place);
+    expect(readPlaces(keptPlaces(all))).toEqual(all);
+    // A version from before helpers reads its chat, and the new chat's box with it.
+    expect(JSON.parse(keptPlaces(all))).toMatchObject({
+      steps: [{}, { place: chat("a") }, { place: chat("a", "/a.jsonl") }],
+      fresh: all.fresh,
+    });
   });
 
   test("back and forward go through the places, and a new way ends the forward one", () => {
