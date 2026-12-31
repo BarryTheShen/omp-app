@@ -12,6 +12,7 @@ import {
   createAgentSession,
   createBashToolDefinition,
   createLocalBashOperations,
+  createReadToolDefinition,
   createSyntheticSourceInfo,
   DefaultResourceLoader,
   defineTool,
@@ -27,6 +28,7 @@ import type { ChatFile } from "../../chat-program/chat-file";
 import type { HelperKind } from "../../chat-program/helper-kinds";
 import type { Rule } from "../../chat-program/instructions";
 import type { OpenChat } from "../../chat-program/program";
+import { chatById, chatFolders, saidIn, turnsOf } from "../../chat-program/said-in";
 import type { Secrets } from "../../chat-program/secrets";
 import type { ModelWindow } from "../../chat-program/summed-up";
 import { forPi } from "./entries";
@@ -299,7 +301,7 @@ async function sessionOf(
     resourceLoader,
     sessionManager: manager,
     tools: offered(),
-    customTools: [shellTool(cwd, secrets.filled)],
+    customTools: [readTool(cwd), shellTool(cwd, secrets.filled)],
   });
   return { session, manager, given, missing: resourceLoader.getExtensions().errors };
 }
@@ -326,6 +328,35 @@ export function shell(filled: Secrets["filled"]): ReturnType<typeof createLocalB
     exec: (command, cwd, options) =>
       exec(filled(command), cwd, { ...options, env: { ...process.env } }),
   };
+}
+
+/** pi's own, which reads what was said in another chat too, by the address that omp has for it. */
+function readTool(cwd: string) {
+  const own = createReadToolDefinition(cwd);
+  const ours: typeof own = {
+    ...own,
+    description: `${own.description} \`session://<id>\` is another chat of the user's, by its id.`,
+    execute: async (call, params, ...more) => {
+      const [, id, turns] =
+        /^session:\/\/([^/?#\s]+)(?:\?turns=([^&#]*))?$/.exec(params.path) ?? [];
+      if (id === undefined) return own.execute(call, params, ...more);
+      const chat = await chatById(chatFolders(process.env), id);
+      if (chat === null) throw new Error(`The user has no chat with the id ${id}.`);
+      const said = Buffer.from(
+        await saidIn(chat, id, turns === undefined ? undefined : turnsOf(turns)),
+      );
+      // Its lines are counted and cut as a file's.
+      const lines = createReadToolDefinition(cwd, {
+        operations: {
+          access: async () => {},
+          readFile: async () => said,
+          detectImageMimeType: async () => null,
+        },
+      });
+      return lines.execute(call, params, ...more);
+    },
+  };
+  return defineTool(ours as unknown as ToolDefinition);
 }
 
 function shellTool(cwd: string, filled: Secrets["filled"]) {

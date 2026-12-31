@@ -9,6 +9,8 @@ import { boundChatReads } from "./long-chats";
 
 const LONG = "01a18633-f642-75c0-b0bd-ad38cbbf851a";
 const SHORT = "01a2842c-1f38-75fd-b899-3a66e1add10e";
+/** One that another program runs. */
+const OTHER = "02a2842c-1f38-75fd-b899-3a66e1add10e";
 
 /** Whose prompt it is; this address says the same in every one. */
 const HOST = {} as Parameters<NonNullable<ProtocolHandler["promptDoc"]>>[0];
@@ -51,7 +53,7 @@ function fileOf(id: string, turns: number): string {
     .join("");
 }
 
-/** omp's address over a folder with a long and a short chat; `asked`: what omp's own handler was left to answer. */
+/** omp's address over a folder with a long and a short chat, and one of another program's; `asked`: what omp's own handler was left to answer. */
 async function chats() {
   const folder = await mkdtemp(join(tmpdir(), "omp-long-chats-"));
   folders.push(folder);
@@ -65,6 +67,13 @@ async function chats() {
     fileOf(SHORT, 2),
   );
   await writeFile(join(folder, "a file beside the folders"), "");
+  const others = await mkdtemp(join(tmpdir(), "omp-long-chats-"));
+  folders.push(others);
+  await mkdir(join(others, "-work"));
+  await writeFile(
+    join(others, "-work", `2026-12-30T08-00-00-000Z_${OTHER}.jsonl`),
+    fileOf(OTHER, 3),
+  );
   const asked: string[] = [];
   let handler = {
     scheme: "session",
@@ -82,7 +91,7 @@ async function chats() {
         handler = ours;
       },
     },
-    { folder, whole: 4_000, newest: 2_000 },
+    { folder, others: [folder, others], whole: 4_000, newest: 2_000 },
   );
   const read = async (address: string): Promise<string> =>
     String((await handler.resolve(parseInternalUrl(address))).content);
@@ -114,6 +123,15 @@ test("by the start of its id too, and with what else omp's address takes", async
   expect((await read(`session://${LONG}?budget=500`)).length).toBeLessThan(all.length + 500);
   for (const wrong of ["turns=last", "detail=loud", "detail=dog:full", "budget=few"])
     await expect(read(`session://${LONG}?${wrong}`)).rejects.toThrow("session://");
+  expect(asked).toEqual([]);
+});
+
+test("a chat that another program runs is read as well", async () => {
+  const { asked, read } = await chats();
+  const said = await read(`session://${OTHER}?turns=-2,-1`);
+  expect(said).toContain("turns 2 to 3 of 3");
+  expect(said).toContain("answer 3");
+  expect(said).not.toContain("question 1");
   expect(asked).toEqual([]);
 });
 

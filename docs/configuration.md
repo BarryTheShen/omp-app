@@ -107,6 +107,7 @@ More variables that the app reads, and that are not its own:
 | `PI_CODING_AGENT_DIR` | omp's own variable for its agent folder. The app passes it to every chat, and puts its data folder under it unless `OMP_APP_DATA_DIR` says otherwise. The default is `~/.omp/agent`. |
 | `OMP_APP_ACCESS_SSH_CONFIG` | Not one to set: the server gives it to each chat while agent access is on, naming the `ssh_config` whose `Host` lines are the linked computers. |
 | `OMP_APP_AGENT_DIR` | Not one to set: the server names omp's agent folder to each chat with it, so that a chat on another program than omp finds the same instructions, skills and memory. |
+| `OMP_APP_CHATS` | Not one to set: the server names the folders of all programs' chats to each chat with it, as a list in JSON, so that a chat finds another one by its id. |
 
 ### How do I set variables for the user service?
 
