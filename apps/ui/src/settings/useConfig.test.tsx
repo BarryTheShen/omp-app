@@ -98,6 +98,7 @@ async function page(server: Server, first: string | null = null) {
       folder = next;
       await shown.draw(<Page />);
     },
+    leave: () => shown.draw(null),
   };
 }
 const set = (config: Config, key: string, to: unknown) =>
@@ -132,6 +133,36 @@ it("a switch pressed on and off again does not go on once more by itself", async
   await settle(100);
   expect(drawn.slice(from).map((config) => value(config, "a"))).not.toContain(true);
   expect(server.values[""]).toEqual({ a: false });
+});
+
+it("a page left right after a switch was pressed opens with it as pressed, before and after the answer", async () => {
+  const server = new Server();
+  server.values[""] = { a: false };
+  const first = await page(server);
+  await first.settle();
+  await set(first.now(), "a", true);
+  await first.leave();
+  const meanwhile = await page(server);
+  expect(value(meanwhile.drawn[0] as Config, "a")).toBe(true);
+  await meanwhile.leave();
+  // The press is let go half a second after its answer: from then on the kept copy alone says it.
+  await meanwhile.settle(650);
+  const later = await page(server);
+  expect(value(later.drawn[0] as Config, "a")).toBe(true);
+});
+
+it("a setting written as the other scope was picked is there when its own is shown again", async () => {
+  const server = new Server();
+  server.values[""] = { a: false };
+  const { drawn, now, settle, switchTo } = await page(server);
+  await settle();
+  await set(now(), "a", true);
+  await switchTo("/here");
+  await settle(650);
+  const from = drawn.length;
+  await switchTo(null);
+  // The first drawing still has the other scope's.
+  expect(drawn.slice(from + 1).map((config) => value(config, "a"))).not.toContain(false);
 });
 
 it("shows what a server replaced meanwhile has, once the line is back", async () => {

@@ -8,10 +8,10 @@ import {
   type ConfigWriteValue,
   type FolderPath,
 } from "@omp-app/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { afterOutage, follow } from "../follow";
 import { checkedBy, FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
-import { usePresses } from "../useAtPress";
+import { Pressed } from "../pressed";
 import type { Entries } from "./model";
 
 /** Where the page reads and writes: every folder's settings file (`global`), or one folder's (`project`). */
@@ -68,6 +68,12 @@ const held = {
       ),
       revision: read.revision,
     });
+  },
+  /** One setting as the server answered a write of it, also when no page shows its folder any more. */
+  keepOne(folder: FolderPath | null, entry: ConfigEntry, revision: Read["revision"]): void {
+    const kept = held.of(folder);
+    if (kept !== undefined)
+      held.keep(folder, { entries: new Map(kept.entries).set(entry.key, entry), revision });
   },
 };
 
@@ -139,6 +145,19 @@ interface Written {
 }
 
 /**
+ * What is written to each server and not answered for: every page's, so that one opened again before the answer shows
+ * what was pressed on it. One after the other: each names the revision the one before left, and two at once refuse each
+ * other.
+ */
+const writesTo = new WeakMap<AppClient, Pressed<string, Written>>();
+
+function writesOf(client: AppClient): Pressed<string, Written> {
+  const known = writesTo.get(client) ?? new Pressed<string, Written>({ oneLane: true });
+  writesTo.set(client, known);
+  return known;
+}
+
+/**
  * The settings in force for a scope, kept current by the config store's changes (another page's, a hand edit): those
  * this device read last show at once, and what changed since comes with the server's answer. Not `active` (a dialog
  * that is shut): nothing is read or followed.
@@ -146,8 +165,8 @@ interface Written {
 export function useConfig(client: AppClient, scope: ConfigScope, active = true): Config {
   const { layer, folder } = scope;
   const [state, setState] = useState(() => shownOf(folder, held.of(folder)));
-  // One after the other: each names the revision the one before left, and two at once refuse each other.
-  const [written, writes] = usePresses<string, Written>({ oneLane: true });
+  const written = writesOf(client);
+  const writes = useSyncExternalStore(written.subscribe, written.getSnapshot);
   /** The state as it is by now, for a write whose turn comes later than it was made. */
   const now = useRef(state);
   /** Only what is of the folder shown: an answer may come once the scope was switched. */
@@ -256,6 +275,7 @@ export function useConfig(client: AppClient, scope: ConfigScope, active = true):
             throw failure;
           result = await attempt((await read(true)).revision);
         }
+        held.keepOne(folder, result.entry, result.revision);
         show(
           (shown) => ({
             ...shown,
