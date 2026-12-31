@@ -1290,7 +1290,12 @@ export class ChatStore {
     // One the server does not have yet is kept to be sent, and shown by whoever sends it.
     const pending =
       this.#pending !== null && this.#pendingTaken
-        ? { ...this.#pending.sent, at: this.#pendingAt, after: this.#pendingAfter }
+        ? {
+            ...this.#pending.sent,
+            at: this.#pendingAt,
+            after: this.#pendingAfter,
+            ...(this.#pendingStopped ? { stopped: true as const } : {}),
+          }
         : begins === undefined
           ? null
           : { text: begins.text, images: begins.images, at: begins.sentAt ?? Date.now(), after };
@@ -1307,7 +1312,10 @@ export class ChatStore {
       ...followUp.map((text, at) => waits("followUp", { text, images: images.followUp[at] ?? [] })),
       ...this.#going
         .filter((going) => going.taken && going !== begins)
-        .map(({ queue, text, images, before }) => before ?? waits(queue, { text, images })),
+        .map(({ queue, text, images, before, begins: isNext, at = Date.now() }) => {
+          const kept = before ?? { ...waits(queue, { text, images }), at };
+          return isNext === true ? { ...kept, begins: isNext } : kept;
+        }),
       ...this.#held.map((text) => waits("steering", { text, images: [] })),
     ];
     const stream = this.#shownStream();
@@ -1366,12 +1374,15 @@ export class ChatStore {
       queue: before.queue,
       taken: true,
       before,
+      ...(before.begins === true ? { begins: before.begins, sentAt: before.at } : {}),
     }));
     // Of a message without a copy only the chat's state says whether its turn is to come.
     if (left.working || left.pending !== null) this.#startWorking();
     this.#planMode = left.planMode;
     if (left.agents.known.length > 0) this.setAgents(left.agents.known, left.agents.unread);
     this.setWindow(entries, hasOlder, true);
+    // Judged by the file, not by the copy: no box is there yet for its words.
+    this.#pendingStopped = this.#pending !== null && left.pending?.stopped === true;
     this.#putCuts(left.cuts ?? []);
     // The copy was brought up to date since, and has the end of the reply.
     if (
@@ -1616,6 +1627,10 @@ export class ChatStore {
     if (queue !== null) this.#setQueue(queue);
     this.#dropWaited();
     this.#letBegin();
+    // In a chat at work it goes as one sent from here does.
+    if (phase === "live")
+      for (const { before, sendId } of this.#going)
+        if (before !== undefined) this.goingAnswered(sendId);
     this.#publish();
   }
 
@@ -1977,7 +1992,9 @@ export class ChatStore {
       (this.#pendingStopped ||
         (isCommand(this.#pending.sent.text) && this.#anewAt > this.#pendingAt) ||
         (this.#pendingOver && !window.slice(sentAfter + 1).some(isPast)));
-    const told = this.#toldAgain ?? (isLost ? STOPPED_UNBEGUN : null);
+    // (Of those told again the last is not its own, with another message said since.)
+    const isOthers = isPassed && isLost && this.#told === "again";
+    const told = (isOthers ? null : this.#toldAgain) ?? (isLost ? STOPPED_UNBEGUN : null);
     if (told === null || told.status === "completed") return null;
     if (
       (this.#pausedAt !== null && !isPassed && !isTold) ||
@@ -2202,10 +2219,11 @@ export class ChatStore {
   /**
    * What an earlier run left waiting goes with omp's first word of its queue. While the chat opens it stays until all is
    * read: the queue may be without it since the chat has it by now, which is read beside, and it stood nowhere between.
+   * What may have begun a turn is in no queue: stopped before that turn, its words are in the chat's file neither.
    */
   #dropWaited(): void {
     if (this.#queueHeard && this.#phase !== "connecting")
-      this.#going = this.#going.filter((going) => going.before === undefined);
+      this.#going = this.#going.filter((going) => going.before === undefined || going.begins);
   }
 
   /**
