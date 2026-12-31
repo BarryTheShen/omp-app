@@ -70,20 +70,20 @@ export function TablePane({
   );
   const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
   const atTop = useToTop();
-  const spanAt = (x: number, wide: number): Span => {
+  /** Where the table stood, sideways, as its columns were last chosen: a changed file has others there. */
+  const [aside, setAside] = useState(0);
+  const span = useMemo((): Span => {
     const from = edges.findIndex(
-      (_, at) => (edges[at + 1] ?? Number.POSITIVE_INFINITY) > x - ASIDE,
+      (_, at) => (edges[at + 1] ?? Number.POSITIVE_INFINITY) > aside - ASIDE,
     );
-    const to = edges.findIndex((edge) => edge >= x + wide + ASIDE);
+    const to = edges.findIndex((edge) => edge >= aside + (room?.width ?? 0) + ASIDE);
     return { from, to: to === -1 ? columns.length : to };
-  };
-  const [moved, setMoved] = useState<Span | null>(null);
-  const span = moved ?? spanAt(0, room?.width ?? 0);
+  }, [edges, columns, aside, room]);
   const across = (x: number, wide: number): void => {
     const near =
       (span.from === 0 || (edges[span.from] ?? 0) < x - NEAR) &&
       (span.to >= columns.length || (edges[span.to] ?? 0) > x + wide + NEAR);
-    if (!near) setMoved(spanAt(x, wide));
+    if (!near) setAside(x);
   };
   const list = useRef<FlashListRef<Row>>(null);
   const [open, setOpen] = useState<Row | null>(null);
