@@ -329,7 +329,9 @@ export abstract class Page {
   }
   /** Into the message box, unless the run it was said in is over: its box went with it. */
   #takesBack(text: string): void {
-    if (!over.has(whose.getStore() ?? "")) this.box.push(text);
+    if (over.has(whose.getStore() ?? "")) return;
+    // As the message box does (`withRestored`): what it holds already is not put in twice.
+    if (!this.box.includes(text)) this.box.push(text);
   }
 
   searches(words: string): void {
