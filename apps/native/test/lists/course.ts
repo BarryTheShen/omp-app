@@ -859,6 +859,7 @@ export class Course {
     }
     await this.clock.passes(RESTS_MS);
     if (world.server?.alive !== true) this.#isWrong("the server did not come back");
+    await this.#looksForWords();
     this.#hasSaid();
     if (this.wrong.length > 0) return;
     // What goes on writes on: which of those did so last is read with the next turn's end.
@@ -915,18 +916,39 @@ export class Course {
     }
   }
 
+  /** The chats and the boxes that hold words, each as often as it does. */
+  #placesOf(text: string): readonly string[] {
+    // One that goes on as another has the same messages.
+    const chats = [...this.world.chats.values()].filter(({ id }) => !this.#of(id).goesOnAs);
+    return [
+      ...chats.flatMap((each) => Array<string>(each.times(text)).fill(each.id)),
+      ...this.#pages.flatMap(({ name, box }) =>
+        box.filter((words) => words === text).map(() => `a box of ${name}`),
+      ),
+      ...this.#pages.filter((page) => page.keeps(text)).map(({ name }) => `a kept box of ${name}`),
+    ];
+  }
+
+  /** Words that stand nowhere are looked for in the chat they were said in: it is opened again. */
+  async #looksForWords(): Promise<void> {
+    for (const { text, page, chat } of this.#said) {
+      if (this.#placesOf(text).length > 0 || chat.threadId === null) continue;
+      if (this.#of(chat.threadId).loses) continue;
+      this.#tells(`${page.name} looks for "${text}"`);
+      page.opens(chat.threadId);
+      await this.clock.passes(10_000);
+      page.goesBack();
+      await this.clock.passes(2_000);
+    }
+  }
+
   /** What was said is in one chat, once, or back in a box: where it was said, or where Stop was pressed. */
   #hasSaid(): void {
     const tolds = [...this.#told.values()];
     // One that goes on as another has the same messages.
     const chats = [...this.world.chats.values()].filter(({ id }) => !this.#of(id).goesOnAs);
     for (const { text, page, chat, run, visits } of this.#said) {
-      const places = [
-        ...chats.flatMap((each) => Array<string>(each.times(text)).fill(each.id)),
-        ...this.#pages.flatMap(({ name, box }) =>
-          box.filter((words) => words === text).map(() => `a box of ${name}`),
-        ),
-      ];
+      const places = this.#placesOf(text);
       const times = places.length;
       if (times === 1) {
         // Where it was said, for one who stayed there.
