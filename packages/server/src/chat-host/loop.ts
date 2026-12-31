@@ -1626,6 +1626,7 @@ function leafState(session: AgentSession): {
 /** The chat's state, as omp's session reports it (the fields of omp's own `get_state`, `rpc-mode.ts:2064-2107`). */
 function readState(session: AgentSession): ChatHostState {
   const { model, thinkingLevel, sessionFile, sessionName } = session;
+  const configuredThinkingLevel = session.configuredThinkingLevel();
   const slowModeScope = session.getSlowModeScope();
   const usageLimit = session.getUsageLimitState();
   const contextUsage = session.getContextUsage();
@@ -1634,6 +1635,9 @@ function readState(session: AgentSession): ChatHostState {
   return {
     ...(model ? { model } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(configuredThinkingLevel === undefined || configuredThinkingLevel === thinkingLevel
+      ? {}
+      : { configuredThinkingLevel }),
     isStreaming: session.isStreaming,
     isCompacting: session.isCompacting,
     steeringMode: session.steeringMode,
