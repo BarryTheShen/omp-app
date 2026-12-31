@@ -345,14 +345,17 @@ test("two presses at once install once; an update that cannot be installed leave
   });
   const machine = computer();
   // Looking at the installed package and at sudo takes a moment, as on a real computer.
+  const installs = Promise.withResolvers<void>();
   const slow = async (command: string, args: readonly string[]) => {
     await Bun.sleep(10);
+    if (command === "systemd-run") installs.resolve();
     return await machine.run(command, args);
   };
   const { updater: one } = await updater({ fetch: hub.fetch, run: slow });
   const pressed = await Promise.allSettled([one.update("0.3.1700"), one.update("0.3.1700")]);
   expect(pressed.map((each) => each.status)).toEqual(["fulfilled", "rejected"]);
-  await Bun.sleep(80);
+  // However long this computer takes to have the package.
+  await installs.promise;
   expect(machine.ran.filter((each) => each[0] === "systemd-run")).toHaveLength(1);
 
   const { updater: other } = await updater({
