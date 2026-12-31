@@ -710,6 +710,8 @@ describe("NativeChat", () => {
     await chat.send("are you there?");
     expect(gone).toBe(1);
 
+    // A while later, as after a relaunch (below).
+    await new Promise((done) => setTimeout(done, 2));
     const other = fakeLink({ opens: [opened("t-new")] });
     const next = new NativeChat(other.client, { kind: "new", folder: "/work" as never });
     await next.open();

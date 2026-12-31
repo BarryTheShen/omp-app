@@ -12,6 +12,7 @@ import { fakeKeeper } from "../../../ui/src/chat/fakeKeeper";
 import { LinkReopens } from "../../../ui/src/chat/reopens";
 import type { ChatSnapshot, ChatStore } from "../../../ui/src/chat/store";
 import { TranscriptRows } from "../../../ui/src/chat/transcriptRows";
+import { keepLastSeenIn } from "../../../ui/src/lastSeen";
 import type { NativeChat as Phones } from "../../src/chat";
 import { whose } from "./clock";
 import { HOST_CAN, Line, type Place, type Way } from "./place";
@@ -84,6 +85,8 @@ export function beginPages(): void {
 }
 
 export function endPages(): void {
+  // The lists the last course left are no other test's: one that ran after it in the same process began with them.
+  keepLastSeenIn(null);
   NAMES.forEach((name, at) => {
     const was = before[at];
     if (was === undefined) delete (globalThis as Record<string, unknown>)[name];
