@@ -142,7 +142,7 @@ class Pipe {
     for (const listener of [...this.#events]) listener(event);
   }
 
-  writeLine(line: string): void {
+  async writeLine(line: string): Promise<void> {
     if (this.omp?.alive !== true) throw new Error("omp has ended");
     this.omp.hears(line);
   }
