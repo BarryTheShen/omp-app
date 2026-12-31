@@ -106,7 +106,7 @@ export class AccessStore {
     return true;
   }
 
-  /** The machine's link answered now; saved with the next change, not on every link. */
+  /** The machine's link answered now. */
   seen(machineId: string): void {
     const machine = this.#machines.get(machineId);
     if (machine === undefined) return;

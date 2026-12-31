@@ -251,7 +251,6 @@ export function Sidebar({
     const timer = setTimeout(() => setNotice(null), 4_000);
     return () => clearTimeout(timer);
   }, [notice]);
-  /** Titles typed into a rename that omp has not saved yet. */
   /** The chat the delete dialog asks about; kept while the dialog closes, so its words stay put. */
   const [deleting, setDeleting] = useState<SessionFile | null>(null);
   const [confirming, setConfirming] = useState(false);
