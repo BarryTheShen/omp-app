@@ -1,13 +1,13 @@
 /**
  * The chat host protocol, version 1 (SDK plan, module H5: `reassessment/SDK-CHAT-HOST-PLAN.md`, "H5.1 design").
  *
- * A chat host is one chat on omp's SDK in its own process. The server and the host exchange JSON lines over the host's
- * stdin and stdout, one object per line, each with a `kind`:
+ * A chat host is one chat on omp's SDK in its own process. The server and the host exchange JSON lines, one object per
+ * line, over the host's stdin and stdout, or over its Unix socket when it outlives the server. Each has a `kind`:
  * - from the host: `hello` (the first line, once the chat is ready), `response`, and `event`;
  * - from the server: `request`.
  *
  * Every request gets exactly one response with its `id`. Events are numbered `seq` = 1, 2, 3, … in the order the host
- * wrote them, and stdout keeps that order with the responses. omp's own objects (session events, models, images) keep
+ * wrote them, and the line keeps that order with the responses. omp's own objects (session events, models, images) keep
  * omp's shapes: the server and the host type them from omp's SDK, so this file holds only the envelope, the method names
  * and the app's own payloads.
  */
@@ -278,7 +278,9 @@ export type QueuedInputParams = z.infer<typeof QueuedInputParams>;
 /**
  * The answer to `prompt`, sent once omp admitted the prompt. With `resultFollows`, exactly one `prompt_result` event
  * with this request's id follows; without it, the prompt was handled where it stood (an extension's input hook took it,
- * a built-in command answered it, or it was empty) and nothing follows.
+ * a built-in command answered it, or it was empty) and nothing follows. A repeat of a message (`sendId`) gets the first
+ * one's answer, and the one result comes under the first one's id; asked after that result was told, it gets
+ * `resultFollows: false`.
  */
 export interface PromptAnswer {
   readonly resultFollows: boolean;

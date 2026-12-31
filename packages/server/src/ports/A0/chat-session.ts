@@ -2857,9 +2857,9 @@ export class ChatSessionPortRuntime {
   /**
    * Starts the chat's process and waits for its host's hello. A host that was running before this server (D2,
    * `replayLive`) is then asked for what is live: a run under way, the messages being written, the tools that run and
-   * the questions waiting, which reach this chat's handlers, set before it starts (`#listen`).
+   * the questions waiting, which reach this chat's handlers, set before it starts (`#listen`). `first`: what is through
+   * before the program is there.
    */
-  /** `first`: what is through before the program is there. */
   async #start(
     entry: ChatEntry,
     options: { readonly replayLive?: boolean; readonly first?: Promise<void> | undefined } = {},
