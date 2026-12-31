@@ -1251,6 +1251,33 @@ describe("Workbench's port", () => {
     expect(next.noticeIds[0]).toBeString();
   });
 
+  test("the answers in two threads are two notices, though both are their thread's third entry", async () => {
+    const { call, store, noticeIds } = await setup();
+    for (const title of ["Relay", "Pump"]) {
+      const { id } = await store.open(
+        { title, kind: "task", text: "x", owner: CHAT },
+        { kind: "person" },
+      );
+      const { entry } = await store.post(
+        id,
+        {
+          type: "question",
+          questions: [{ id: "a", question: "Which?", options: [], multi: false }],
+        },
+        { kind: "chat", threadId: CHAT, title: null },
+      );
+      await call("answer", {
+        id,
+        ask: entry.id,
+        questionId: "a",
+        answer: { picked: [], typed: "the first", skipped: false },
+      });
+    }
+    // A chat takes a notice of one id once: the second answer never reached it.
+    expect(noticeIds).toHaveLength(2);
+    expect(new Set(noticeIds).size).toBe(2);
+  });
+
   test("answers count as sent once they are handed over: a server that stops before leaves them to be sent again", async () => {
     const stopping = await setup({ stops: true });
     const thread = await stopping.store.open(

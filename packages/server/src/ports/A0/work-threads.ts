@@ -725,7 +725,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     const planned = plan === undefined ? undefined : state.answers.get(plan.id);
     // What a program may have written is not passed on as the person's yes.
     const next = planned === undefined || !vouched ? null : nextAfter(planned);
-    // Its answers' entries: one changed before it was noted as sent is another notice.
+    // Its answers' entries: one changed before it was noted as sent is another notice. With their thread, as every thread
+    // counts its entries from one: a chat takes an id once.
     const given = entries.filter((entry) => entry.type === "answer" && entry.ask === ask);
     for (const chat of chats) {
       const of = asker === undefined || chat === asker ? undefined : await chatNamed(asker);
@@ -734,7 +735,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       if (words.length === 0) continue;
       // Only a plan that was skipped has no words of the person's.
       const skipped = text === null ? `${named(summary)}: ` : "";
-      const id = noticeId(...given.map((entry) => entry.id), chat);
+      const id = noticeId(summary.id, ...given.map((entry) => entry.id), chat);
       await tellOne(summary, chat, `${skipped}${words.join("\n\n")}`, { id });
     }
     const sent = { type: "sent", ask, questionIds: ready.map((question) => question.id) } as const;
