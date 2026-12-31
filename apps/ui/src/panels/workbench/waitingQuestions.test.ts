@@ -144,3 +144,28 @@ test("followed again, what was kept of the list shows in a list, and is not aske
   await answer(2, b);
   expect([ids(list.getSnapshot()), ids(list.getCurrent())]).toEqual([["b"], ["b"]]);
 });
+
+test("a question answered while the list is read is not asked again by a list made before", async () => {
+  let answers: (of: unknown) => void = () => undefined;
+  let changed: (news: unknown) => void = () => undefined;
+  const client = {
+    hasCapability: () => true,
+    subscribe: () =>
+      Promise.resolve({
+        onEvent: (listener: typeof changed) => {
+          changed = listener;
+          return () => undefined;
+        },
+        unsubscribe: () => Promise.resolve(),
+      }),
+    onOutage: () => () => undefined,
+    port: () => ({ waiting: () => new Promise((resolve) => (answers = resolve)) }),
+  } as unknown as AppClient;
+  const list = waitingOf(client);
+  list.subscribe(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  changed(change("one", 1, { type: "answer", ask: "e2", questionId: "a" }));
+  answers({ questions: [asked("one", "a"), asked("one", "b")] });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(list.getSnapshot()?.map(({ question }) => question.id)).toEqual(["b"]);
+});

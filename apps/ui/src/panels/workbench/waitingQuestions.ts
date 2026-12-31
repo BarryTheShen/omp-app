@@ -116,6 +116,11 @@ class WaitingList {
   #stop: (() => void) | null = null;
   #reading = false;
   #again = false;
+  /**
+   * What was heard since the read on its way was asked for, which may have been answered before: an answered question was
+   * asked again until the read after it.
+   */
+  #news: { readonly change: ThreadChange; readonly said: string | undefined }[] = [];
   /** What is kept is from before nobody followed them: an answer since then is not in it. */
   #old = false;
   /** What each thread's chat wrote in it last, until something else is added to the thread. */
@@ -159,11 +164,11 @@ class WaitingList {
       if (entry.type === "update") this.#said.set(id, entry.text);
       else this.#said.delete(id);
     }
+    if (this.#reading) this.#news.push({ change, said });
     if (this.#questions === null) return;
     const { questions, sure } = withWaitingChange(this.#questions, change, Date.now(), said);
     this.#set(questions);
-    // A read on its way may have been answered before this change.
-    if (!sure || this.#reading) this.#read();
+    if (!sure && !this.#reading) this.#read();
   };
 
   readonly #read = (): void => {
@@ -180,13 +185,25 @@ class WaitingList {
         ({ questions }) => {
           // Asked for before the ones who follow it now came, it may miss what was answered in between: read once more.
           this.#old = this.#stop === null || (this.#old && this.#again);
-          this.#set(questions);
+          let now: readonly WaitingQuestion[] = questions;
+          const unsure = new Set<string | null>();
+          for (const { change, said } of this.#news) {
+            const after = withWaitingChange(now, change, Date.now(), said);
+            now = after.questions;
+            if (after.sure) unsure.delete(change.id);
+            else unsure.add(change.id);
+          }
+          if (unsure.size > 0) this.#again = true;
+          this.#set(now);
         },
         // The link: read again once it is back (`onOutage`).
-        () => undefined,
+        () => {
+          if (this.#news.length > 0) this.#again = true;
+        },
       )
       .finally(() => {
         this.#reading = false;
+        this.#news = [];
         if (!this.#again) return;
         this.#again = false;
         if (this.#stop !== null) this.#read();
