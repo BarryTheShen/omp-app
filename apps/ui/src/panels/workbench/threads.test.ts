@@ -95,9 +95,16 @@ describe("a page's Workbench list", () => {
   /** A connection whose list answers when told to, and whose `changed` the test fires. */
   function connection() {
     const answers: ((list: unknown) => void)[] = [];
+    const refusals: ((failure: Error) => void)[] = [];
     let changed: (payload: unknown) => void = () => undefined;
     const client = {
-      port: () => ({ list: () => new Promise((resolve) => answers.push(resolve)) }),
+      port: () => ({
+        list: () =>
+          new Promise((resolve, reject) => {
+            answers.push(resolve);
+            refusals.push(reject);
+          }),
+      }),
       subscribe: () =>
         Promise.resolve({
           onEvent: (listener: (payload: unknown) => void) => {
@@ -111,8 +118,34 @@ describe("a page's Workbench list", () => {
       onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-    return { client, answers, fire: (change: unknown = { id: null }) => changed(change), settle };
+    return {
+      client,
+      answers,
+      refusals,
+      fire: (change: unknown = { id: null }) => changed(change),
+      settle,
+    };
   }
+
+  test("a list the server refused once is read again by itself", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, answers, refusals } = connection();
+      const shared = sharedListOf(client);
+      const stop = shared.subscribe(() => undefined);
+      refusals[0]?.(new Error("The server is busy."));
+      await vi.advanceTimersByTimeAsync(0);
+      expect([shared.getSnapshot().missing, answers.length]).toEqual([true, 1]);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(answers).toHaveLength(2);
+      answers[1]?.({ threads: [], chats: [] });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([shared.getSnapshot().missing, answers.length]).toEqual([false, 2]);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   test("every part of the page shares one read, and changes during a read bring one more read, not one each", async () => {
     const { client, answers, fire, settle } = connection();

@@ -16,7 +16,7 @@ import {
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
-import { afterOutage, follow } from "../../follow";
+import { afterOutage, follow, ReadAgain } from "../../follow";
 import { checkedBy, lastSeen } from "../../lastSeen";
 import { whenLinkQuiet, whenNoneWaits } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
@@ -375,6 +375,7 @@ class SharedList {
   #stop: (() => void) | null = null;
   /** Lets go of a read that waits for the link to go quiet (`#readSoon`). */
   #stopWait: (() => void) | undefined;
+  readonly #later = new ReadAgain(() => this.#readSoon());
   #keeping: ReturnType<typeof setTimeout> | undefined;
   /** This page has written the list once. */
   #kept = false;
@@ -427,6 +428,7 @@ class SharedList {
         stopShares();
         this.#stopWait?.();
         this.#stopWait = undefined;
+        this.#later.over();
         stopGoing();
       };
       const kept = this.owner === null && this.#state.list === null ? keptList.get() : undefined;
@@ -550,11 +552,13 @@ class SharedList {
             else list = moved;
           }
           keepSummaries(this.client, list.threads);
+          this.#later.over();
           this.#set({ list, missing: false });
         },
         () => {
           if (this.#news.length > 0) this.#again = true;
           this.#set({ list: this.#state.list, missing: true });
+          if (this.#stop !== null) this.#later.failed();
         },
       )
       .finally(() => {
