@@ -239,7 +239,8 @@ class Watch {
         wrong(`the answered question ${key} is asked again`);
     // One that went with its thread, which was closed, waits again with it until its answer is there.
     for (const key of this.#waited)
-      if (!now.has(key) && !this.#isOpen(key)) this.#waited.delete(key);
+      if (!now.has(key) && (!this.#isOpen(key) || this.course.wasOpenedAgain(key)))
+        this.#waited.delete(key);
       else if (!now.has(key) && this.course.isAnswered(key)) this.#gone.add(key);
     for (const key of now) this.#waited.add(key);
   }
@@ -288,6 +289,12 @@ export class Course {
     const [thread = "", ask = "", question = ""] = key.split(":");
     return this.world.store.askOf(thread, ask)?.answers.has(question) === true;
   }
+  /** Closed and opened a moment ago: the page heard of both at once. */
+  wasOpenedAgain(key: string): boolean {
+    return Date.now() - (this.#turned.get(key.split(":")[0] ?? "") ?? 0) < 1_000;
+  }
+  /** When the person closed or opened each thread last. */
+  readonly #turned = new Map<string, number>();
 
   #tells(what: string): void {
     this.story.push(`${String(this.clock.now - this.#began).padStart(7)}  ${what}`);
@@ -656,6 +663,7 @@ export class Course {
         }
         const state = thread.state === "closed" ? "open" : "closed";
         this.#tells(`${desk.name} sets ${thread.id} ${state}`);
+        this.#turned.set(thread.id, Date.now());
         desk.edits((edits) => edits.setState(thread.id, state));
         return;
       }

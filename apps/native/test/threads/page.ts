@@ -550,11 +550,14 @@ export class Desk {
       closed: threads && filtered(threads, "Closed"),
       shares,
       counts: this.counts,
-      waiting: this.waiting?.map(({ key, ...item }) => [
-        key,
-        "type" in item ? item.type : null,
-        "clock" in item ? item.clock : null,
-      ]),
+      // Answered in part, a thread keeps its place in an open page and may have another in one opened anew.
+      waiting: this.waiting
+        ?.map(({ key, ...item }) => [
+          key,
+          "type" in item ? item.type : null,
+          "clock" in item ? item.clock : null,
+        ])
+        .sort(),
       thread: view && {
         ...view.now,
         // What was read is asked as a thread opens; an open one shows nothing of it.

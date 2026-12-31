@@ -2,11 +2,20 @@ import "./fakeFiles";
 import "./fakeReactNative";
 import { afterEach, expect, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadEntry, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
+import type {
+  ThreadId,
+  WorkThreadEntry,
+  WorkThreadId,
+  WorkThreadSummary,
+} from "@omp-app/contracts";
 import { keepDraftsIn } from "../../ui/src/chat/drafts";
 import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
 import { changeKept, useKeptText } from "../../ui/src/panels/workbench/kept";
-import { keepThreadRead } from "../../ui/src/panels/workbench/threads";
+import {
+  keepThreadRead,
+  preloadOpenThreads,
+  useWorkThread,
+} from "../../ui/src/panels/workbench/threads";
 import { Part } from "./threads/hooks";
 
 const { useThread } = await import("../src/workbench");
@@ -96,4 +105,34 @@ test("what is told of an open thread is added to what was read since it opened",
   await settle();
   expect(thread.now.entries.map((each) => each.id)).toEqual(["e1", "e2", "e3"]);
   expect(reads).toBe(1);
+});
+
+test("an open thread of the web app takes what is told of it, also after the list gave it a newer summary", async () => {
+  const entry = (name: string) =>
+    ({ id: name, at: 1, by: { kind: "app" }, type: "update", text: name }) as WorkThreadEntry;
+  const of = (owner: string, ...names: string[]) => ({
+    summary: {
+      id,
+      title: "One",
+      state: "open",
+      owner: owner as ThreadId,
+      entries: names.length,
+      createdAt: 1,
+    } as WorkThreadSummary,
+    entries: names.map(entry),
+  });
+  // The opening is timed at the next picture.
+  const { requestAnimationFrame } = globalThis;
+  globalThis.requestAnimationFrame = () => 0;
+  const { client, tells } = server({ readOpen: async () => ({ threads: [] }) });
+  keepThreadRead(client, id, of("chat-a", "e1"));
+  await preloadOpenThreads(client, "chat-a" as ThreadId);
+  const thread = shows(() => useWorkThread(client, id));
+  await settle();
+  keepThreadRead(client, id, of("chat-a", "e1"));
+  // It goes to a chat whose threads this page did not read ahead.
+  tells({ id, summary: of("chat-b", "e1", "e2").summary, entry: entry("e2") });
+  await settle();
+  expect(thread.now?.entries.map((each) => each.id)).toEqual(["e1", "e2"]);
+  globalThis.requestAnimationFrame = requestAnimationFrame;
 });

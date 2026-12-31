@@ -1200,14 +1200,9 @@ export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead |
     } else load();
     const stopChanged = follow(client.subscribe(WorkThreadsPort, "changed"), (change) => {
       if (change.id !== id) return;
-      // Read ahead, the preload's own follower has applied the change already.
-      const kept = keptThreadRead(client, id);
-      if (kept !== null && kept !== shown && freshThreadRead(client, id)) {
-        shown = kept;
-        setRead(kept);
-        return;
-      }
-      const moved = afterChange(shown, change);
+      // On what the page holds by now: read ahead, the preload's own follower has made this change already, which then adds
+      // nothing. And a list read since gives it a newer summary, without what is added now.
+      const moved = afterChange(keptThreadRead(client, id) ?? shown, change);
       if (moved === null) load();
       else show(moved);
     });
