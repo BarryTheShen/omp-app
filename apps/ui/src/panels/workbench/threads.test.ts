@@ -161,6 +161,9 @@ describe("a page's Workbench list", () => {
     });
     await settle();
     expect(shared.getSnapshot().list?.threads[0]?.entries).toBe(3);
+    fire({ id: "t1", summary: summary({ id: "t1", entries: 3, seenAt: 9 }) });
+    fire({ id: "t1", summary: summary({ id: "t1", entries: 3, seenAt: 4 }) });
+    expect(shared.getSnapshot().list?.threads[0]?.seenAt).toBe(9);
     // Nor does an older answer to what was pressed here.
     shared.took(summary({ id: "t1", entries: 3, title: "As it was answered" }));
     expect(shared.getSnapshot().list?.threads[0]?.title).toBe("A thread");

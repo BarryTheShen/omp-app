@@ -459,8 +459,11 @@ class SharedList {
   #after(list: WorkThreadList, { change, isAnswer }: News): WorkThreadList | null {
     const { summary } = change;
     const shown = list.threads.find((thread) => thread.id === summary?.id);
-    // A thread only grows: heard before its line dropped, a change is older than the list read since.
+    // A thread only grows, and is read ever later: heard before its line dropped, a change is older than the list read
+    // since.
     if (shown !== undefined && shown.entries >= (summary?.entries ?? 0) + (isAnswer ? 0 : 1))
+      return list;
+    if (shown?.entries === summary?.entries && (shown?.seenAt ?? 0) > (summary?.seenAt ?? 0))
       return list;
     // One chat's list: another chat's thread is not in it, and one that moved to another chat leaves it, unread.
     if (this.owner !== null && summary !== undefined && !isOf(summary, this.owner, this.#shares))
