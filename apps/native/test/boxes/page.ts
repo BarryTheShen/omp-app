@@ -20,6 +20,7 @@ import type { ChatSnapshot, ChatStore } from "../../../ui/src/chat/store";
 import type { NativeChat as Phones } from "../../src/chat";
 import {
   asKept,
+  asListed,
   type ChatPanes,
   chatPanes,
   freeHome,
@@ -369,7 +370,7 @@ export class Phone extends Page {
         ? null
         : restored(this.#saved, (kept) => {
             const chat = this.world.chats.get(kept.threadId);
-            if (chat?.isThere === true) return this.#existing(kept.threadId);
+            if (chat?.isThere === true) return asListed(kept, this.#existing(kept.threadId));
             if (chat?.omp?.alive === true) return asKept(kept, folder);
             const blind = keptUnlisted(kept, { folder, full: this.#isListFull });
             if (blind !== null) this.#unlisted.add(blind.key);

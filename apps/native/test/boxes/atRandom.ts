@@ -85,7 +85,7 @@ test(`the message boxes, over ${to - from + 1} courses`, async () => {
   console.log(`${failed} of ${to - from + 1} courses went wrong`);
   if (failed === 0) return;
   const list = [...kinds].map(
-    ([kind, seeds]) => `${seeds.length} × ${kind} (${seeds.slice(0, 5)})`,
+    ([kind, seeds]) => `wrong ${seeds.length} × ${kind} (${seeds.slice(0, 5)})`,
   );
   throw new Error(`${failed} courses went wrong\n${list.join("\n")}\n\n${found.join("\n\n")}`);
 }, 3_600_000);
