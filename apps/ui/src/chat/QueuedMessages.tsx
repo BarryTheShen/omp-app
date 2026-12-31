@@ -3,6 +3,7 @@ import {
   splitAppNotice,
   splitAttached,
   splitHostContext,
+  withNamesAlone,
 } from "@omp-app/contracts";
 import { cn } from "cn";
 import { FileText, Pencil } from "lucide-react";
@@ -94,7 +95,7 @@ export function QueuedMessages({
         const { text, files } =
           notice === null
             ? splitAttached(splitHostContext(item.message).text)
-            : { ...notice, files: [] };
+            : { text: withNamesAlone(notice.text), files: [] };
         return (
           <li
             // Two queued messages can have the same text; their order tells them apart.
