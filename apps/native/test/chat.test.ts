@@ -395,6 +395,38 @@ describe("NativeChat", () => {
     await chat.dispose();
   });
 
+  test("the thinking levels read while a role is being picked are its model's", async () => {
+    const role = { role: "plan", provider: "made", modelId: "small", name: "Small" };
+    const plan = { ...role, thinkingLevel: "high" };
+    const used = Promise.withResolvers<void>();
+    let levels = ["off", "low"];
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      answers: {
+        use_role_model: async () => {
+          await used.promise;
+          levels = ["off", "high"];
+          return plan;
+        },
+        get_role_models: async () => ({ order: ["plan"], roles: [plan], current: "plan" }),
+        get_available_thinking_levels: async () => ({ levels }),
+      },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    const picking = chat.applyRole(plan);
+    const read = chat.thinkingLevels();
+    await settle();
+    used.resolve();
+    await picking;
+    expect(await read).toEqual(["off", "high"]);
+    await chat.dispose();
+  });
+
   test("plan mode turned on by a typed /plan or on another device shows at once; a message behind a switch waits for it", async () => {
     let answer = (_: { enabled: boolean; available: boolean }): void => {};
     const link = fakeLink({

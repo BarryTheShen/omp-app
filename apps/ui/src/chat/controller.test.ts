@@ -419,6 +419,25 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("the thinking levels read while a model is being picked are that one's", async () => {
+    const { controller, answers } = setUp();
+    answers.get_role_models = { order: [], roles: [], current: null };
+    await controller.open();
+    await settle();
+    const chosen = Promise.withResolvers<unknown>();
+    answers.set_model = chosen.promise;
+    answers.get_available_thinking_levels = { levels: ["off", "low"] };
+    const other = { provider: "made", id: "other", name: "OTHER" };
+    const picking = controller.setModel(other);
+    const levels = controller.thinkingLevels();
+    await settle();
+    answers.get_available_thinking_levels = { levels: ["off", "max"] };
+    chosen.resolve(other);
+    await picking;
+    expect(await levels).toEqual(["off", "max"]);
+    await controller.dispose();
+  });
+
   test("plan mode shows from the press on, a refusal gives way to what omp said last, and a switch made elsewhere shows at once", async () => {
     const { controller, answers, tells } = setUp();
     answers.get_plan_mode = { enabled: false, available: true };

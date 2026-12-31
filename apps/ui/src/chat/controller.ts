@@ -1784,6 +1784,8 @@ export class ChatController {
 
   /** The thinking levels omp offers for the chat's model: `off`, then the model's own, in their order. */
   async thinkingLevels(): Promise<readonly ThinkingLevelName[]> {
+    // omp answers for the model it has, which a pick on its way is not yet.
+    await this.store.chosen();
     const { levels } = await this.#request("get_available_thinking_levels", {});
     return levels.map((level): ThinkingLevelName => `${level}`);
   }
