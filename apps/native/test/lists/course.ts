@@ -912,14 +912,18 @@ export class Course {
     // One that goes on as another has the same messages.
     const chats = [...this.world.chats.values()].filter(({ id }) => !this.#of(id).goesOnAs);
     for (const { text, page, chat } of this.#said) {
-      const times =
-        chats.reduce((sum, each) => sum + each.times(text), 0) +
-        this.#pages.flatMap(({ box }) => box).filter((words) => words === text).length;
+      const places = [
+        ...chats.flatMap((each) => Array<string>(each.times(text)).fill(each.id)),
+        ...this.#pages.flatMap(({ name, box }) =>
+          box.filter((words) => words === text).map(() => `a box of ${name}`),
+        ),
+      ];
+      const times = places.length;
       if (times === 1) continue;
       // Of a chat left before it had an id nobody knows which one its words went to.
       const lost = chat.threadId === null ? tolds : [this.#of(chat.threadId)];
       if (times === 0 && lost.some(({ loses, goesOnAs }) => loses || goesOnAs !== null)) continue;
-      const where = times === 0 ? "nowhere" : `there ${times} times`;
+      const where = times === 0 ? "nowhere" : `in ${places.join(" and in ")}`;
       this.#isWrong(`"${text}", said on ${page.name}, is ${where}`);
     }
     // Each new chat's first words begin a chat of their own. (A page started anew goes on with the new chat it had.)
