@@ -783,6 +783,44 @@ describe("the chat session runtime: opening a chat", () => {
     expect(created).toHaveLength(1);
   });
 
+  test("a message sent a moment before its page opens the chat again, in a server that has it no more, waits for the start", async () => {
+    const created: FakeChatHost[] = [];
+    const base = context(created, undefined, { holdHello: true });
+    // The message's look for another omp that has the chat lasts until the open has begun to start one.
+    const looks = Promise.withResolvers<void>();
+    let looked = false;
+    const handlers = handlersFor({
+      ...base,
+      resolveThread: async (threadId, signal) => {
+        if (!looked) {
+          looked = true;
+          await looks.promise;
+        }
+        return base.resolveThread(threadId, signal);
+      },
+    });
+    const sent = Promise.resolve(
+      getHandler(handlers, "request")(
+        request(authorityThread, "prompt", { text: "typed offline" }),
+        call("one"),
+      ),
+    );
+    await until(() => looked);
+    const opening = getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
+    // Neither fails before the other is looked at.
+    const both = Promise.all([sent, opening]);
+    both.catch(() => undefined);
+    await until(() => created[0]?.status === "running");
+    looks.resolve();
+    await ticks(30);
+    created[0]?.sendHello();
+    await both;
+    expect(paramsOf(created[0], "prompt")).toEqual([{ text: "typed offline" }]);
+    expect(created[0]?.methods.indexOf("get_state")).toBeLessThan(
+      created[0]?.methods.indexOf("prompt") ?? -1,
+    );
+  });
+
   test("a page that opens a chat whose program still stops for the page before it is answered, and so is what it asks beside", async () => {
     const created: FakeChatHost[] = [];
     const exit = Promise.withResolvers<void>();

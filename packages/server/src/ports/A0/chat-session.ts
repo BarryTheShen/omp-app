@@ -1995,11 +1995,16 @@ export class ChatSessionPortRuntime {
       });
       return { pausedAt: await this.#setPause(held, args.method) };
     }
-    if (QUEUE_METHODS.has(args.method)) await this.#whenThere(args.threadId);
-    else await this.#whenOpened(args.threadId);
+    const whenAskable = () =>
+      QUEUE_METHODS.has(args.method)
+        ? this.#whenThere(args.threadId)
+        : this.#whenOpened(args.threadId);
+    await whenAskable();
     // A chat no host here serves may still be open in another omp: the request is refused with the sentence that says so.
     if (this.#entryOrUndefined(args.threadId) === undefined) {
       await this.#refuseWhenHeldElsewhere(args.threadId, call.signal);
+      // A page whose link comes back asks a moment before it opens the chat: that open may have begun since.
+      await whenAskable();
     }
     const entry = this.#entry(args.threadId);
     // An omp started anew for a Stop, or while one waits, is not told to go on with the reply it was cut off in.
