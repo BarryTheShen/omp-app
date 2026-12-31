@@ -1713,6 +1713,22 @@ describe("ChatStore", () => {
       expect(says()).toEqual([0, 0, false, "go on"]);
     });
 
+    test("goes back to the box though the server ended before its answer came, too", () => {
+      const { store, says } = opened();
+      const rests = { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never;
+      store.sendStarted("go on", []);
+      store.setStopping(true);
+      store.setLine(false);
+      store.newsLost();
+      // The state is read before the message, sent once more as the same one, is answered: it is read again then.
+      store.setState(rests, store.activityMark);
+      store.sentTaken();
+      expect([...says(), store.mayBeOver]).toEqual([1, 0, true, true]);
+      store.setState(rests, store.activityMark);
+      if (store.windowAsked()()) store.setWindow([], false, true);
+      expect(says()).toEqual([0, 0, false, "go on"]);
+    });
+
     test('does not have the next turn say "Stopping", though its own end was lost with the server', () => {
       const { store } = opened();
       const works = { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never;

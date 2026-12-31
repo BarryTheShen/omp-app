@@ -2642,8 +2642,9 @@ export class ChatController {
     }
     // The file's newest entry shown already: from the file's end only what is after it comes (a turn's end, a chat
     // opened again), not its whole window again (128 KB took 5-20 s over cross-border links, Dec 20).
+    const leaf = this.#leaf;
     const since =
-      this.#leaf === undefined && this.client.hasCapability("host.window-since")
+      leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId
         : null;
     const isNewest = this.store.windowAsked();
@@ -2651,7 +2652,7 @@ export class ChatController {
     try {
       window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
-        ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
+        ...(leaf === undefined ? {} : { leafId: leaf as EntryId }),
         byteBudget: firstWindowBytes(this.client),
         ...windowCuts(this.client),
         // The reader may scroll up from here: the server gets the earlier windows ready meanwhile.
@@ -2672,6 +2673,8 @@ export class ChatController {
       return;
     }
     if (this.#disposed || !isNewest()) return;
+    // The chat went on from where an Edit had moved to: what was said since is not in this read.
+    if (leaf !== this.#leaf) return this.#reloadWindow(cause);
     let entries = window.entries as unknown as SessionEntry[];
     if (since !== null && window.since === "missing" && this.#readerAbove) {
       const joined = await this.#readGap(sessionFile, since, entries);

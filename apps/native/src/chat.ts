@@ -1902,8 +1902,9 @@ export class NativeChat {
     }
     // The file's newest entry shown already (the kept copy, or the window before a turn ended): from the file's end
     // only what is after it comes, not the whole 128 KB again (5-20 s over a phone's cross-border link, Dec 20).
+    const leaf = this.#leaf;
     const since =
-      this.#leaf === undefined && this.client.hasCapability("host.window-since")
+      leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId
         : null;
     const isNewest = this.store.windowAsked();
@@ -1911,7 +1912,7 @@ export class NativeChat {
     try {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
-        ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
+        ...(leaf === undefined ? {} : { leafId: leaf as EntryId }),
         byteBudget: linkSpeed.pick(WINDOW_BYTES, SLOW_WINDOW_BYTES),
         ...windowCuts(this.client),
         prepareOlder: true,
@@ -1921,6 +1922,8 @@ export class NativeChat {
       if (this.#disposed) return;
       linkSpeed.note(JSON.stringify(window.entries).length, performance.now() - asked);
       if (!isNewest()) return;
+      // The chat went on from where an Edit had moved to: what was said since is not in this read.
+      if (leaf !== this.#leaf) return this.#readWindow(cause);
       this.#windowCause = cause;
       if (
         since !== null &&

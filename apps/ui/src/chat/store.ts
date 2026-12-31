@@ -1840,10 +1840,11 @@ export class ChatStore {
       this.#notify(`Not sent: ${error.message}`, "error");
   }
 
-  /** A result, or that omp is at rest, was told before the server's answer to the message shown since Send: its turn may
-   * be over. */
+  /** A result, or that omp is at rest, was told before the server's answer to the message shown since Send, or the news
+   * of it was lost: its turn may be over. */
   get mayBeOver(): boolean {
-    return this.#pending !== null && (this.#toldAgain !== null || this.#pendingSettled);
+    if (this.#pending === null) return false;
+    return this.#toldAgain !== null || this.#pendingSettled || this.#anewAt >= this.#pendingAt;
   }
 
   /** The chat rests, and a message the server has stands there without a copy: the file says whether it has one. (Of one
@@ -1991,8 +1992,10 @@ export class ChatStore {
     }
     // (A Stop on its way empties it, and has what waited stand there.)
     if (this.#hearsLate && !this.#queueStays) this.#leftQueue(was);
-    // (Or it is about to begin a turn, which omp may prepare for some seconds.)
-    else if (this.#isAnew && !this.#queueStays) this.#leftQueue(was, PREPARING_STAYS_MS);
+    // (Or it is about to begin a turn, which omp may prepare for some seconds. A paused chat begins none: another device
+    // took it back.)
+    else if (this.#isAnew && !this.#queueStays && this.#pausedAt === null)
+      this.#leftQueue(was, PREPARING_STAYS_MS);
   }
 
   /**

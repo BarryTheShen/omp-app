@@ -764,6 +764,25 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("what is said right after an Edit made elsewhere stays, though the read of where that moved to lands after it", async () => {
+    const { controller, count, entries, file, tells } = setUp({ ids: [] }, "/chats/a.jsonl");
+    file.written = 4;
+    await controller.open();
+    await settle();
+    let answer = (): void => undefined;
+    file.answers = () => new Promise<undefined>((done) => (answer = () => done(undefined)));
+    const reads = count("window");
+    tells({ type: "leaf_changed", leafId: "e2", atEnd: false });
+    expect(count("window")).toBe(reads + 1);
+    file.answers = async () => undefined;
+    tells({ type: "agent_start" });
+    file.written = 5;
+    answer();
+    await settle();
+    expect(entries()).toEqual([1, 2, 3, 4, 5]);
+    await controller.dispose();
+  });
+
   test("a read of the file asked for before an Edit of the first message does not bring the messages back", async () => {
     const { answers, controller, count, entries, eventsLost, file } = setUp(
       { ids: [] },

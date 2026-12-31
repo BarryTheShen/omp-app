@@ -925,6 +925,16 @@ describe("a line that comes back", () => {
       store.apply(ended(user("third", T + 12_000)));
       expect(shown(store)).toEqual(["first", "second", "Half a", "third"]);
     });
+
+    test("one that waited in a paused chat goes with the queue: another device took it back", () => {
+      const store = writing();
+      store.apply(queue("third"));
+      store.apply(exits);
+      store.apply(event({ type: "pause_changed", pausedAt: T + 11_000 }));
+      expect(shown(store).at(-1)).toBe("waits: third");
+      store.apply(queue());
+      expect(shown(store)).toEqual(["first", "second", "Half a"]);
+    });
   });
 
   test("a message that waited stands once, whichever says first that it was taken", () => {
