@@ -37,10 +37,10 @@ import { whose } from "../pages/clock";
 import { Life } from "../pages/life";
 import { device, mine, over } from "../pages/own";
 import { drawsIn, elementsIn, Part } from "../threads/hooks";
+import { newWindows } from "./window";
 
 const { keepDraftsIn } = await import("../../../ui/src/chat/drafts");
 const { fakeKeeper } = await import("../../../ui/src/chat/fakeKeeper");
-const { keepLastSeenIn } = await import("../../../ui/src/lastSeen");
 const { deliverUnsent } = await import("../../../ui/src/chat/deliverUnsent");
 const { chatIsGone } = await import("../../../ui/src/chat/openFailure");
 const { boxAttachments } = await import("../../src/boxAttachments");
@@ -59,23 +59,17 @@ export const BOXES_CAN: readonly CapabilityKey[] = [
   "host.workspace-files",
 ] as readonly CapabilityKey[];
 
-/** What each device keeps: its texts, and what it showed last. */
+/** The texts each device keeps. */
 const texts = new Map<string, Map<string, string>>();
-const lists = new Map<string, Map<string, string>>();
 
 /** Nothing is kept on any device: a course begins. */
 export function newDevices(): void {
   texts.clear();
-  lists.clear();
+  newWindows();
   files.clear();
   sheet.shown = null;
   forgetLoadedChatCache();
   forgetLoadedHistory();
-  keepLastSeenIn({
-    getItem: (key) => mine(lists).get(key) ?? null,
-    setItem: (key, value) => void mine(lists).set(key, value),
-    removeItem: (key) => void mine(lists).delete(key),
-  });
   keepDraftsIn({
     get: (key) => fakeKeeper(mine(texts)).get(key),
     set: (key, text) => fakeKeeper(mine(texts)).set(key, text),
@@ -109,8 +103,8 @@ export interface Waits {
   readonly message: string;
   readonly queue: Queue;
 }
-type Props = Readonly<Record<string, unknown>>;
-type Press = () => void;
+export type Props = Readonly<Record<string, unknown>>;
+export type Press = () => void;
 
 export abstract class Page extends Life<World> {
   constructor(world: World, name: string, device = name) {
@@ -128,10 +122,19 @@ export abstract class Page extends Life<World> {
   /** What each mention's label stands for in the box. */
   abstract get links(): ReadonlyMap<string, string>;
 
+  /** Whether somebody looks at it, with the field there to type in. */
+  get canType(): boolean {
+    return !this.hidden && this.box !== null;
+  }
+
   /** Opens a chat, or a new one (null). */
   abstract opens(id: string | null): void;
   /** Another drawing of it: it is looked at again. */
   abstract looksAway(hidden: boolean): void;
+  /** It ends: the phone's app by iOS, a browser's tab as it is loaded again or closed for another. */
+  goesAway(_isNewTab: boolean): void {
+    this.ends();
+  }
 
   /** The field says that it holds `next` now, with the caret at `caret`. */
   abstract types(next: string, caret: number): void;
@@ -141,6 +144,8 @@ export abstract class Page extends Life<World> {
   abstract sendsLater(): (() => boolean) | null;
   /** A file is still on its way: a message said now waits for it. */
   abstract get isUploading(): boolean;
+  /** Send was pressed, and the message goes by itself once it can. */
+  abstract get isWaiting(): boolean;
   abstract stops(): boolean;
   abstract pauses(): boolean;
   abstract takesBack(waits: Waits): void;
@@ -542,6 +547,9 @@ export class Phone extends Page {
     return this.as(() => boxAttachments.of(now.chat.box)).some(
       (item) => item.kind === "file" && !item.done && item.failed === null,
     );
+  }
+  get isWaiting(): boolean {
+    return this.isUploading;
   }
   stops(): boolean {
     return this.#presses("Stop");

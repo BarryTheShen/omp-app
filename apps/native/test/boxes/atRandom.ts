@@ -10,7 +10,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Clock } from "../pages/clock";
-import { beginPages, endPages } from "../pages/window";
 import { Course, type Plan, planOf, shortest } from "./course";
 
 const clock = new Clock();
@@ -23,14 +22,12 @@ const hears = (failure: unknown): void => unheard?.(failure);
 beforeAll(async () => {
   await clock.disk.begins(join(folder, "any"));
   process.on("unhandledRejection", hears);
-  beginPages();
   clock.begin();
 });
 afterAll(() => {
   process.off("unhandledRejection", hears);
   clock.end();
   clock.disk.ends();
-  endPages();
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -80,9 +77,9 @@ test(`the message boxes, over ${to - from + 1} courses`, async () => {
     if (found.length >= most || before.length > 0) continue;
     const less = await shortest(plan, async (each) => kindOf(await goes(each)) === kind);
     const last = await goes(less);
-    const { phone, browser, chats, isReadyAhead, isListFull } = less;
+    const { phone, browser, window, chats, isReadyAhead, isListFull } = less;
     found.push(
-      `course ${seed}: ${JSON.stringify({ phone, browser, chats, isReadyAhead, isListFull })}\n${last.story.join("\n")}\n${last.wrong.join("\n")}`,
+      `course ${seed}: ${JSON.stringify({ phone, browser, window, chats, isReadyAhead, isListFull })}\n${last.story.join("\n")}\n${last.wrong.join("\n")}`,
     );
   }
   console.log(`${failed} of ${to - from + 1} courses went wrong`);
