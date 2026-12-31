@@ -4875,6 +4875,37 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     expect(await fileIn(dir)).toMatchObject({ steering: [], followUp: [] });
   });
 
+  test("a message sent again into the turn that has said it already does not wait for the next omp", async () => {
+    const dir = join(scratch, crypto.randomUUID());
+    const said = [Date.now() - 60_000, Date.now() - 1_000];
+    const { created, runtime, open, send } = server(dir, {
+      saidSince: async (_, since) =>
+        ["it is built", "hello"].filter((_, nth) => (said[nth] ?? 0) >= since),
+    });
+    await open();
+    const [host] = created;
+    if (host === undefined) throw new Error("missing fake host");
+    const emits = host.emitEvent.bind(host);
+    // The turn goes on.
+    host.emitEvent = (event) => {
+      if (event.type !== "prompt_result" && event.type !== "session_settled") emits(event);
+    };
+    host.emitEvent({ type: "agent_start" });
+    // Sent just before this server began, by a device whose clock is ahead.
+    await send("hello", `send-${(Date.now() + 5_000).toString(36)}-aaaaaaaa`);
+    // Of the app's: told again as a new one, under the id it had.
+    await runtime.tasks.deliver({ kind: "chat", threadId: authorityThread }, "it is built", {
+      steer: true,
+      sendId: "answers:1",
+      since: Date.now() + 1,
+    });
+    await send("not said yet", `send-${Date.now().toString(36)}-bbbbbbbb`);
+    expect(paramsOf(host, "prompt")).toHaveLength(3);
+    await ticks();
+    await runtime.dispose();
+    expect(await fileIn(dir)).toMatchObject({ steering: ["not said yet"], followUp: [] });
+  });
+
   test("a Stop and a message taken out of the queue go to omp under their page's id: it knows a repeat from the next server", async () => {
     const { created, runtime, open } = server(join(scratch, crypto.randomUUID()));
     await open();

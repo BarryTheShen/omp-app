@@ -2212,6 +2212,7 @@ export class ChatSessionPortRuntime {
       // One sent again that waits in omp's queue already is answered as at first, and no news of the queue follows.
       const waits = steering.includes(message.text) || followUp.includes(message.text);
       given.took = answered.resultFollows && !waits;
+      if (given.took && entry.working === true) void this.#letGoOfSaid(entry, given);
       return answered;
     } catch (error) {
       // In one breath with its leaving the list: the chat may be stopped right now, and what waits in it kept.
@@ -2225,6 +2226,23 @@ export class ChatSessionPortRuntime {
         else this.#leaveWaiting(entry);
       }
     }
+  }
+
+  /**
+   * A message sent again, by a page or by this server, may be one that the omp that lived through this server's start took
+   * from the server before and has said by now, in the turn it still writes. It answers that one as at first, and nothing
+   * more is heard of it: kept on, it was said a second time by the next omp once this one had ended in that turn.
+   */
+  async #letGoOfSaid(entry: ChatEntry, given: Given): Promise<void> {
+    const { sendId, text } = given.message;
+    const { saidSince } = this.#context;
+    if (sendId === undefined || saidSince === undefined) return;
+    // The app's own words do not say when they were first told.
+    const since = (sentAt(sendId) ?? CLOCKS_DIFFER_MS) - CLOCKS_DIFFER_MS;
+    const said = await saidSince(entry.bootstrap.sessionFile, since).catch((): string[] => []);
+    if (!said.includes(text) || !entry.preparing.includes(given)) return;
+    this.#isGiven(entry, (each) => each !== given);
+    this.#keepWaiting(entry);
   }
 
   /** omp let go of what it had taken and not begun, or handed messages back: the next omp does not get them. */
