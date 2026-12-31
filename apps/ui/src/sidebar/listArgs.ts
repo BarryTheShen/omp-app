@@ -24,3 +24,17 @@ export const chatsOf = (
   listed: Pick<SessionListResult, "sessions" | "pinned">,
 ): readonly SessionFile[] =>
   listed.pinned === undefined ? listed.sessions : [...listed.sessions, ...listed.pinned];
+
+/**
+ * The chats with one whose turn has just ended first, where the next list has it. Rows at work stand above the others, so
+ * until that list came the chat fell to where it stood before the turn, under those that ended meanwhile, and went up again.
+ */
+export const endedFirst = (
+  sessions: readonly SessionFile[],
+  id: SessionFile["id"],
+): readonly SessionFile[] => {
+  const ended = sessions.find((session) => session.id === id);
+  return ended === undefined || ended === sessions[0]
+    ? sessions
+    : [ended, ...sessions.filter((session) => session !== ended)];
+};

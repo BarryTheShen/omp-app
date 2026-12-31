@@ -37,7 +37,7 @@ import { pressedSet } from "../../ui/src/pressed";
 import { keepSameList, keepSameSet } from "../../ui/src/same";
 import { heardMeanwhile } from "../../ui/src/sidebar/heardMeanwhile";
 import { inOrder } from "../../ui/src/sidebar/inOrder";
-import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
+import { chatsOf, endedFirst, firstPageArgs } from "../../ui/src/sidebar/listArgs";
 import { type OlderChats, useOlderChats } from "../../ui/src/sidebar/olderChats";
 import { withNames } from "../../ui/src/sidebar/title";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
@@ -350,6 +350,7 @@ export function useChatList(client: AppClient): ChatList {
       follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
         if (change.folder !== folder) return;
         turns.hears(change.id, change.busy);
+        if (!change.busy) setSessions((current) => endedFirst(current, change.id));
         setRunning((current) => {
           if (current.has(change.id) === change.busy) return current;
           const next = new Set(current);

@@ -99,6 +99,29 @@ describe.each([
     expect(shown.at(-1)).toBe("Chats: Work");
   });
 
+  test("a chat whose reply ends stands above those that ended before it, at once", async () => {
+    const [first, second] = [chatOf("the first"), chatOf("the second")];
+    await world.serves();
+    const one = await opens(page(world));
+    const other = await opens(new Phone(world, "other phone"));
+    one.opens(first.id);
+    other.opens(second.id);
+    await clock.passes(2_000);
+    one.does((front) => front.send("go on"));
+    await clock.passes(1_000);
+    other.does((front) => front.send("go on"));
+    await clock.passes(3_000);
+    other.does((front) => front.stop());
+    await clock.passes(3_000);
+    const shown = shownBy(one);
+    one.does((front) => front.stop());
+    await clock.passes(3_000);
+    expect(shown).toEqual([
+      "Chats: the first, running; Chats: the second",
+      "Chats: the first; Chats: the second",
+    ]);
+  });
+
   test("a chat of another folder has its new name while it works", async () => {
     const chat = chatOf("the work", world.other);
     await world.serves();

@@ -20,7 +20,7 @@ import { keepSameList, keepSameSet } from "../same";
 import { useGone, usePresses } from "../useAtPress";
 import { heardMeanwhile } from "./heardMeanwhile";
 import { inOrder } from "./inOrder";
-import { chatsOf, firstPageArgs } from "./listArgs";
+import { chatsOf, endedFirst, firstPageArgs } from "./listArgs";
 import { type OlderChats, useOlderChats } from "./olderChats";
 import { titleOf, withNames } from "./title";
 import { useCopiesCurrent } from "./useCopiesCurrent";
@@ -212,6 +212,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
         if (change.folder !== folder) return;
         turns.hears(change.id, change.busy);
+        if (!change.busy) setSessions((current) => endedFirst(current, change.id));
         setRunning((current) => {
           const next = new Set(current);
           if (change.busy) next.add(change.id);
