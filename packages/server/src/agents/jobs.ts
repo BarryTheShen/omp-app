@@ -422,6 +422,8 @@ export class AgentJobs {
       } while (this.#fillAgain);
     })().finally(() => {
       this.#filling = undefined;
+      // Asked in the moment between the last look and this: a job given then would wait for the next one.
+      return this.#fillAgain ? this.fill() : undefined;
     });
     return this.#filling;
   }

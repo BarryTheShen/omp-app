@@ -212,6 +212,8 @@ export class ChatHelpersBook {
       } while (this.#writeAgain);
     })().finally(() => {
       this.#writing = undefined;
+      // Changed in the moment between the last look and this.
+      if (this.#writeAgain) this.#write();
     });
   }
 }

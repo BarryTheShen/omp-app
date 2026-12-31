@@ -237,6 +237,8 @@ export class BroadcastBook {
     this.#dirty = true;
     this.#writing ??= this.#write().finally(() => {
       this.#writing = null;
+      // Changed in the moment between the last look and this.
+      if (this.#dirty) this.#save();
     });
   }
 

@@ -51,6 +51,34 @@ function hub(sections: StatusSection[]) {
 }
 
 describe("the status hub", () => {
+  test("a change in the very moment a read ends is read too", async () => {
+    // The moment is a few steps of the event loop's inner queue wide: each step after the read is tried.
+    for (let step = 0; step < 12; step += 1) {
+      let title = "old";
+      let changed = (): void => undefined;
+      const { follow } = hub([
+        {
+          name: "title",
+          scope: "app",
+          read: async () => title,
+          watch: (_thread, listener) => {
+            changed = listener;
+            return () => undefined;
+          },
+        },
+      ]);
+      const page = follow("app");
+      for (let at = 0; at < step; at += 1) await null;
+      title = "new";
+      changed();
+      await ticks();
+      expect({ step, seen: page.seen.at(-1) }).toEqual({
+        step,
+        seen: { section: "title", value: "new" },
+      });
+    }
+  });
+
   test("a chat's section is read only while its stream is followed, and sent only when it changed", async () => {
     const reads: (string | null)[] = [];
     let jobs = ["build"];

@@ -108,6 +108,8 @@ export function createStatusRuntime(context: StatusContext): {
       } while (state.again);
     })().finally(() => {
       state.reading = undefined;
+      // It changed in the moment between the last look and this: nobody else would read it before its next change.
+      return state.again ? refresh(scope, section, state) : undefined;
     });
     return state.reading;
   };
