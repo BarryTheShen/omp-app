@@ -1,6 +1,15 @@
+import type { AppClient, ConnectionState, ConnectionStateEvent } from "@omp-app/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cutOffByReload } from "./cutOff";
-import { RESCUE_AT_MOST_EVERY_MS, rescueIfServerAnswers } from "./linkRescue";
+import {
+  AFTER_ANSWER_MS,
+  LAST_TRY_MS,
+  RESCUE_AT_MOST_EVERY_MS,
+  rescueIfServerAnswers,
+  STUCK_AFTER_MS,
+  watchStuckLink,
+} from "./linkRescue";
+import { reloadKeepingChat } from "./reloadKeepsChat";
 
 // The page's own reload helpers listen on `document`, which a test run has none of; the test passes its own reload.
 vi.mock("./reloadKeepsChat", () => ({ reloadKeepingChat: vi.fn() }));
@@ -89,3 +98,41 @@ test("a recording under way is not ended by a reload nobody asked for", async ()
   sessionStorage.removeItem("omp-app:link-rescue");
   expect(await rescueIfServerAnswers("stuck", 20_000, options)).toBe(true);
 });
+
+for (const comesBack of [true, false])
+  test(`a page whose server answers again ${comesBack ? "keeps going when its link comes up right after" : "reloads when its link stays down all the same"}`, async () => {
+    vi.useFakeTimers();
+    vi.mocked(reloadKeepingChat).mockClear();
+    const page = { addEventListener: () => {}, removeEventListener: () => {} };
+    vi.stubGlobal("document", { visibilityState: "visible", ...page });
+    vi.stubGlobal("window", {
+      location: { pathname: "/" },
+      setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
+      clearTimeout: (timer: number) => clearTimeout(timer),
+    });
+    vi.stubGlobal("fetch", answering(true));
+    let state: ConnectionState = "open";
+    let tell: (event: ConnectionStateEvent) => void = () => {};
+    const stop = watchStuckLink({
+      get connectionState() {
+        return state;
+      },
+      nudge: () => {},
+      onConnectionState: (listener: typeof tell) => {
+        tell = listener;
+        return () => {};
+      },
+    } as unknown as AppClient);
+    const goes = (to: ConnectionState): void => {
+      state = to;
+      tell({ state } as ConnectionStateEvent);
+    };
+    goes("reconnecting");
+    await vi.advanceTimersByTimeAsync(STUCK_AFTER_MS + LAST_TRY_MS + 500);
+    expect(reloadKeepingChat).not.toHaveBeenCalled();
+    if (comesBack) goes("open");
+    await vi.advanceTimersByTimeAsync(AFTER_ANSWER_MS);
+    expect(reloadKeepingChat).toHaveBeenCalledTimes(comesBack ? 0 : 1);
+    stop();
+    vi.useRealTimers();
+  });

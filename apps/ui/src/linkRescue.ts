@@ -20,6 +20,11 @@ export const STUCK_AFTER_MS = 15_000;
  */
 export const LAST_TRY_MS = 12_000;
 export const BUTTON_WAITS_MS = 6_000;
+/**
+ * The server answering says as often that the network is back as that the link is stuck, and the link needs more round
+ * trips than the answer: it gets this long after it (or four round trips) before the page reloads.
+ */
+export const AFTER_ANSWER_MS = 4_000;
 /** A page reloads itself at most once in this long, so a link that fails for another reason never loops. */
 export const RESCUE_AT_MOST_EVERY_MS = 3 * 60_000;
 /** How long the server's answer to the plain request may take. */
@@ -59,13 +64,15 @@ export async function serverAnswers(fetcher: Fetcher = fetch): Promise<boolean> 
 
 /**
  * Reloads the page when the server answers while its link does not; false (no reload) when the server does not answer
- * either (it is down, or the device is offline: a reload would not help), when the page reloaded for this lately, or while
- * a reload would cut something off (`cutOff.ts`).
+ * either (it is down, or the device is offline: a reload would not help), when the link is up after all (`staysDown`), when
+ * the page reloaded for this lately, or while a reload would cut something off (`cutOff.ts`).
  */
 export async function rescueIfServerAnswers(
   how: Rescue["how"],
   downMs: number,
   options: {
+    /** Asked once the server has answered: whether the link is down even so. */
+    readonly staysDown?: () => boolean | Promise<boolean>;
     readonly fetcher?: Fetcher;
     readonly reload?: () => void;
     readonly now?: () => number;
@@ -75,6 +82,7 @@ export async function rescueIfServerAnswers(
   const last = lastRescue();
   if (how === "stuck" && last !== null && now() - last.at < RESCUE_AT_MOST_EVERY_MS) return false;
   if (!(await serverAnswers(options.fetcher))) return false;
+  if ((await options.staysDown?.()) === false) return false;
   // A recording or an upload would end with the page: only the person's own press does that.
   if (how === "stuck" && reloadCutsOff()) return false;
   try {
@@ -94,7 +102,8 @@ export function reconnectOrReload(client: AppClient): void {
   const since = Date.now();
   client.reconnectNow();
   window.setTimeout(() => {
-    if (client.connectionState !== "open") void rescueIfServerAnswers("button", Date.now() - since);
+    const staysDown = (): boolean => client.connectionState !== "open";
+    if (staysDown()) void rescueIfServerAnswers("button", Date.now() - since, { staysDown });
   }, BUTTON_WAITS_MS);
 }
 
@@ -130,7 +139,15 @@ export function watchStuckLink(client: AppClient): () => void {
       timer = window.setTimeout(
         () => {
           if (client.connectionState === "open" || downSince === null) return;
-          void rescueIfServerAnswers("stuck", Date.now() - downSince).then((reloading) => {
+          const staysDown = async (): Promise<boolean> => {
+            client.nudge();
+            await new Promise((resolve) =>
+              setTimeout(resolve, answerWithin(AFTER_ANSWER_MS, client.roundTripMs, 4)),
+            );
+            return client.connectionState !== "open";
+          };
+          const downMs = Date.now() - downSince;
+          void rescueIfServerAnswers("stuck", downMs, { staysDown }).then((reloading) => {
             // The server did not answer: tried again after another wait.
             if (!reloading && downSince !== null) {
               downSince = Date.now();
