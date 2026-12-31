@@ -608,14 +608,20 @@ const ThreadRow = memo(function ThreadRow({
   const waiting = waitsOnYou(thread);
   const lit = litOf(waiting, isNew(thread));
   const due = dueText === null ? null : { text: dueText, late };
+  // The server cannot change one it does not have yet: it only opens.
+  const arriving = isStandIn(thread.id);
   return (
     <ThreadSwipe thread={thread} onPin={() => onPin(thread)} onState={() => onState(thread)}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${due === null ? "" : `, ${due.text}`}${under ? ", sub-thread" : ""}${shared === null ? "" : `, shared ${shared}`}`}
-        accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
+        accessibilityHint={
+          arriving
+            ? undefined
+            : "Swipe left to pin or close it; touch and hold to rename it or change its kind"
+        }
         onPress={() => onOpen(thread)}
-        onLongPress={() => onMenu(thread)}
+        onLongPress={arriving ? undefined : () => onMenu(thread)}
         style={({ pressed }) => [
           styles.row,
           under && styles.under,
@@ -692,6 +698,7 @@ function ThreadSwipe({
 }) {
   const pinned = thread.pinnedAt !== undefined;
   const open = thread.state === "open";
+  if (isStandIn(thread.id)) return <View style={styles.swipeFace}>{children}</View>;
   return (
     <SwipeRow
       faceStyle={styles.swipeFace}

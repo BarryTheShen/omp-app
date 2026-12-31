@@ -18,6 +18,7 @@ import {
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Due } from "../../ui/src/panels/workbench/etas";
+import { isStandIn } from "../../ui/src/panels/workbench/outbox";
 import { chatName, hereOf } from "../../ui/src/panels/workbench/shares";
 import { threadEdits } from "../../ui/src/panels/workbench/threadEdits";
 import { isOpen, subsOf, waitsOnYou } from "../../ui/src/panels/workbench/threads";
@@ -76,7 +77,10 @@ export function ThreadHead({
   const steps = useThreads(client, ({ shares }) => shares[summary.id]?.steps);
   const chats = useThreads(client, ({ list }) => list);
   const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  // The server cannot change one it does not have yet.
+  const arriving = isStandIn(summary.id);
+  const busy = working || arriving;
   const run = (work: () => Promise<unknown>) => {
     setBusy(true);
     setProblem(null);
@@ -177,7 +181,7 @@ export function ThreadHead({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Kind: ${kindLabel(summary.kind)}`}
-          disabled={briefing}
+          disabled={arriving || briefing}
           onPress={chooseKind}
           style={styles.kind}
         >
@@ -199,6 +203,7 @@ export function ThreadHead({
               key={tag}
               accessibilityRole="button"
               accessibilityLabel={`Remove tag ${tag}`}
+              disabled={arriving}
               onPress={() => setTags(tags.filter((one) => one !== tag))}
               style={styles.tag}
             >
@@ -210,6 +215,7 @@ export function ThreadHead({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add a tag"
+              disabled={arriving}
               onPress={addTag}
               style={styles.tag}
             >

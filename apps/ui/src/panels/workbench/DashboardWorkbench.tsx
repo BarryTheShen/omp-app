@@ -13,6 +13,7 @@ import type { ChatTarget } from "../../chat/controller";
 import { useStages } from "../../dashboard/useStages";
 import { TabButton } from "../btw/BtwPanel";
 import { useThreadEtas } from "./etas";
+import { isStandIn } from "./outbox";
 import { useQuestionTypes } from "./questionTypes";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { chatName, isOf, sharedWith } from "./shares";
@@ -253,7 +254,8 @@ export function DashboardWorkbench({
                       etas={etas}
                       types={types}
                       onOpen={() => setPicked(thread.id)}
-                      edits={edits}
+                      // The server cannot change one it does not have yet.
+                      edits={isStandIn(thread.id) ? undefined : edits}
                     />
                   </li>
                 ))}
