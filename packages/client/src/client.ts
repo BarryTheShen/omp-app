@@ -2046,6 +2046,10 @@ class AppClientImpl implements AppClient {
       records.map(async (record) => {
         if (!record.active || !record.subscribed || this.disposed || !this.welcomeReceived) return;
         const started = this.clock();
+        // Asked for from its start, and none of its events came yet (the server is new, or a chat's file held them all).
+        // From its start it brings only what is in no file, so what happened while the link was down is read instead.
+        if (!instanceChanged && record.hasCursor && record.lastSeq === 0)
+          this.emitResync({ reason: "stale-resume", stream: record.stream });
         try {
           await this.subscribeRecord(
             record,

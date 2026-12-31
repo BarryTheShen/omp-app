@@ -623,14 +623,18 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
-  test("an explicit afterSeq of zero is the cursor, and a reconnect before any event sends it again", async () => {
+  test("a reconnect before any event asks from the start again, and says that events may have been missed", async () => {
     const server = new FakeServer();
     const client = await openClient(server);
+    const lost: string[] = [];
+    client.onResync(({ reason }) => lost.push(reason));
     await client.subscribe(EventPort, "updated", { scope: "thread-1", afterSeq: 0 });
     server.closeCurrent();
     await eventually(() => server.connections.length === 2 && client.connectionState === "open");
     await eventually(() => server.subscribeAfterSeq.length === 2);
     expect(server.subscribeAfterSeq).toEqual([0, 0]);
+    // From the start the server tells only what no file holds.
+    expect(lost).toEqual(["stale-resume"]);
     client.dispose();
   });
 
