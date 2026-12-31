@@ -322,7 +322,8 @@ function Rules({
   const save = async (rule: UsageRule, scope: UsageRuleScope): Promise<void> => {
     await session.setUsageRule(rule);
     await session.setUsageRuleScope({ id: rule.id, ...scope });
-    setEditing(null);
+    // Another one's editor may be open by now, with what is being written in it.
+    setEditing((now) => (now?.id === rule.id ? null : now));
     reload();
   };
   const act = (work: Promise<unknown>): Promise<void> => {

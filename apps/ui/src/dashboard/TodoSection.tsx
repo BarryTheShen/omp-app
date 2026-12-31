@@ -584,7 +584,10 @@ export function TodoSection({
                   onSave={(fields) => save(item, fields)}
                   onMove={(step) => move(item, inList, step)}
                   onRemove={() => attempt(edit.remove(item.id), "remove it")}
-                  onEdit={(open) => setEditing(open ? item : null)}
+                  onEdit={(open) =>
+                    // Closed once it is saved: another one's editor may be open by then, with what is being written in it.
+                    setEditing((now) => (open ? item : now?.id === item.id ? null : now))
+                  }
                   {...(onOpenChat === undefined ? {} : { onOpenChat })}
                 />
               ))}

@@ -310,7 +310,8 @@ export function TasksSection({
                   onSave={async ({ text, target, name, when }) => {
                     if (gone === null) await port.update({ id: task.id, text, when });
                     else await addTask(client, { text, target, when, ...labelled(name) });
-                    setEditing(null);
+                    // Another one's form may be open by now, with what is being written in it.
+                    setEditing((now) => (now?.id === task.id ? null : now));
                   }}
                 />
               </li>
