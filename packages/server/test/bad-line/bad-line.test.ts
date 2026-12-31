@@ -118,13 +118,14 @@ describe("a bad line", () => {
     const { port } = await lined({ delayMs: 2, bytesPerSecond: 1_000_000, outages });
     const socket = await joined(port);
     let [held, quick] = [0, 0];
-    // Until both came twice: a slow computer fits few answers between two drops (Windows' runner had one in 1.2 s).
+    // Until both came twice: a slow computer fits few answers between two drops (Windows' runner had one in 1.2 s, and
+    // once not two in 5 s).
     while (held < 2 || quick < 2) {
       const { ms } = await ask(socket, 10);
       if (ms > 100) held += 1;
       if (ms < 60) quick += 1;
     }
-  });
+  }, 60_000);
 
   test("a cut breaks every connection, and the next one works", async () => {
     const { port, line } = await lined({ delayMs: 2, bytesPerSecond: 1_000_000 });
