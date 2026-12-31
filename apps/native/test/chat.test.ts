@@ -1266,6 +1266,43 @@ describe("NativeChat", () => {
     });
   });
 
+  test("a message sent as the chat opens, after an Edit, does not stand under what the Edit took out", async () => {
+    const row = (id: string, content: string) => ({
+      type: "message",
+      id,
+      parentId: null,
+      message: { role: "user", content, timestamp: 1 },
+    });
+    const windowEntries = [row("e1", "first"), row("e2", "taken out")];
+    const answers: Record<string, () => Promise<unknown>> = {};
+    const link = fakeLink({ opens: [opened("t-1")], windowEntries, answers });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    await settle();
+    let answer = (): void => undefined;
+    answers.get_state = () =>
+      new Promise((done) => {
+        answer = () => done({ ...IDLE, leafId: "e1", leafAtEnd: false });
+      });
+    link.event({ type: "model_changed" });
+    await settle();
+    link.event({ type: "agent_start" });
+    const message = { role: "user", content: "anew", timestamp: 5 };
+    link.event({ type: "message_end", message, messageId: "m1" });
+    windowEntries.pop();
+    answer();
+    await settle();
+    expect(link.windowLeaves()).toContain("e1");
+    const shown = chat.store.getSnapshot()
+      .entries as unknown as readonly (typeof windowEntries)[0][];
+    expect(shown.map((entry) => entry.message.content)).toEqual(["first", "anew"]);
+    await chat.dispose();
+  });
+
   test("omp cancelling the Edit leaves the chat where it was", async () => {
     const link = fakeLink({ opens: [opened("t-1")], navigate: { cancelled: true } });
     const chat = new NativeChat(link.client, {

@@ -2463,13 +2463,20 @@ export class ChatController {
   async #refreshState(): Promise<void> {
     const asked = this.store.activityMark;
     const turns = this.#liveTurns;
+    const shown = this.store.getSnapshot().entries;
     const state = await this.#request("get_state", {});
     if (this.#disposed) return;
     this.store.setState(state, asked);
     // An Edit made before this window opened (or before a reload) still decides where the chat continues. A host of
     // before it says nothing of its leaf.
-    if (state.leafId !== undefined && state.leafAtEnd !== undefined && this.#liveTurns === turns)
-      this.#followLeaf(state.leafId, state.leafAtEnd);
+    if (state.leafId !== undefined && state.leafAtEnd !== undefined) {
+      if (this.#liveTurns === turns) this.#followLeaf(state.leafId, state.leafAtEnd);
+      // A message sent as the chat opened began a turn from there, not from the file's end, whose rows are shown.
+      else if (!state.leafAtEnd && this.store.showsPast(state.leafId, shown)) {
+        this.store.leavesBranch(shown);
+        this.#refreshWindow("left-branch", state.leafId);
+      }
+    }
     if (this.store.restsUnanswered) this.#refreshWindow("unanswered");
   }
 
@@ -2605,13 +2612,13 @@ export class ChatController {
    * Reads the newest window again after omp wrote to the file; a new chat's file waits for omp's first reply. A read the
    * link dropped under (a phone asleep, a server restart) is made again on the new link, which it waits for.
    */
-  #refreshWindow(cause: string, retried = false): void {
-    this.#reloadWindow(cause).catch((error: unknown) => {
+  #refreshWindow(cause: string, from?: string | null, retried = false): void {
+    this.#reloadWindow(cause, from).catch((error: unknown) => {
       // Of a chat closed meanwhile nothing is to be read any more.
       if (this.#disposed) return;
       if (error instanceof AppFailure && error.appError.code === "not_found") return;
       if (!retried && error instanceof AppFailure && error.appError.code === "unavailable") {
-        this.#refreshWindow(`${cause}-retry`, true);
+        this.#refreshWindow(`${cause}-retry`, from, true);
         return;
       }
       throw error;
@@ -2676,10 +2683,11 @@ export class ChatController {
     return null;
   }
 
-  async #reloadWindow(cause = "open"): Promise<void> {
+  async #reloadWindow(cause = "open", from?: string | null): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
-    if (this.#leaf === null) {
+    const leaf = from === undefined ? this.#leaf : from;
+    if (leaf === null) {
       this.#windowCause = cause;
       // An answer asked for before is of before.
       if (this.store.windowAsked()()) this.store.setWindow([], false);
@@ -2687,7 +2695,6 @@ export class ChatController {
     }
     // The file's newest entry shown already: from the file's end only what is after it comes (a turn's end, a chat
     // opened again), not its whole window again (128 KB took 5-20 s over cross-border links, Dec 20).
-    const leaf = this.#leaf;
     const since =
       leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId
@@ -2719,7 +2726,7 @@ export class ChatController {
     }
     if (this.#disposed || !isNewest()) return;
     // The chat went on from where an Edit had moved to: what was said since is not in this read.
-    if (leaf !== this.#leaf) return this.#reloadWindow(cause);
+    if (from === undefined && leaf !== this.#leaf) return this.#reloadWindow(cause);
     let entries = window.entries as unknown as SessionEntry[];
     if (since !== null && window.since === "missing" && this.#readerAbove) {
       const joined = await this.#readGap(sessionFile, since, entries);

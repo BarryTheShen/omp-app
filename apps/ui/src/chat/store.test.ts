@@ -1830,6 +1830,20 @@ describe("ChatStore", () => {
       expect(shown()).toEqual(["e1", "anew"]);
     });
 
+    test("is known to stand at rows omp had left as it was asked, and not by what was said since", () => {
+      const { store, shown } = opened();
+      const asked = store.getSnapshot().entries;
+      store.apply(event({ type: "agent_start" }));
+      const message = { role: "user", content: "anew", timestamp: 10 };
+      store.apply(event({ type: "message_end", message, messageId: "m1" }));
+      expect(store.showsPast("e3", asked)).toBe(false);
+      expect(store.showsPast("e1", asked)).toBe(true);
+      store.leavesBranch(asked);
+      store.setWindow([said("e1", 1)], false);
+      expect(shown()).toEqual(["e1", "anew"]);
+      expect(store.showsPast("e1", asked)).toBe(false);
+    });
+
     test("keeps what the file has from there, when a read up to there is answered later", () => {
       const { store, shown } = opened();
       store.setWindow([said("e1", 1), said("anew", 10)], false, true);
