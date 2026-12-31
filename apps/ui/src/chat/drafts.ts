@@ -130,13 +130,15 @@ interface LeftInBox {
   readonly keys: readonly string[];
   readonly text: string;
 }
-let left: LeftInBox | null | undefined;
+/** By the page's client: null once it was told, or there was nothing. */
+const LEFT = new WeakMap<AppClient, LeftInBox | null>();
 /**
  * What the box of this chat held as the page before went (`noteLeft`), if this one is that page loaded again; told once.
  * The tab's own storage answers at once, where the device's copy comes after the page is painted: the box stood empty,
  * then the text came in and it grew.
  */
-function leftInBox(key: string): string | null {
+function leftInBox(client: AppClient, key: string): string | null {
+  let left = LEFT.get(client);
   if (left === undefined) {
     try {
       left = JSON.parse(sessionStorage.getItem(LEFT_KEY) ?? "null") as LeftInBox | null;
@@ -144,11 +146,11 @@ function leftInBox(key: string): string | null {
     } catch {
       left = null;
     }
+    LEFT.set(client, left);
   }
   if (left === null || !left.keys.includes(key)) return null;
-  const { text } = left;
-  left = null;
-  return text;
+  LEFT.set(client, null);
+  return left.text;
 }
 
 /** What the boxes that went are still writing to the app's copy, by the scope's key. */
@@ -256,7 +258,7 @@ export class ChatDraft {
     }
     this.#keys = [this.#loadKey];
     if (this.#isNew && this.#scope?.kind === "thread") this.#keys.push(this.#scope.threadId);
-    this.#text = leftInBox(this.#loadKey);
+    this.#text = leftInBox(client, this.#loadKey);
     this.#loadScope = this.#scope;
     // Not known before `load` has read it: taken as "no copy", a message sent before that stayed in the app's copy.
     if (this.#scope !== null) this.#revision = undefined;
