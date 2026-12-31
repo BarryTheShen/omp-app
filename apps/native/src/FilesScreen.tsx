@@ -42,6 +42,7 @@ import { mentionInChat } from "./mention";
 import { PanelScroll } from "./sideSwipeScroll";
 import { colors } from "./theme";
 import { useToTop } from "./toTop";
+import { uploadsOf, useUploads } from "./uploads";
 
 /** The largest upload the server takes. */
 const UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -132,9 +133,8 @@ export function FilesScreen({
   );
   const [status, setStatus] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ name: string; trashId: string } | null>(null);
-  const [uploads, setUploads] = useState<readonly { name: string; sent: number; size: number }[]>(
-    [],
-  );
+  const uploads = uploadsOf(client, folder);
+  const { files: uploading, failure: uploadFailure } = useUploads(uploads);
   const [refreshing, setRefreshing] = useState(false);
   const where = dir === "" ? "the folder" : dir;
   const typed = match.trim();
@@ -292,10 +292,11 @@ export function FilesScreen({
     try {
       picked = await pickFiles();
     } catch (failure) {
-      setStatus(`Could not open Files: ${failureText(failure)}`);
+      uploads.say(`Could not open Files: ${failureText(failure)}`);
       return;
     }
     if (picked.length === 0) return;
+    uploads.say(null);
     const inPath = inDir === "" ? null : pathOf(inDir);
     let taken: Set<string>;
     try {
@@ -304,12 +305,12 @@ export function FilesScreen({
         .list({ folder, ...(inPath === null ? {} : { path: inPath }), showIgnored: true });
       taken = new Set(listed.entries.map((entry) => entry.name));
     } catch (failure) {
-      setStatus(`Nothing was uploaded: ${failureText(failure)}`);
+      uploads.say(`Nothing was uploaded: ${failureText(failure)}`);
       return;
     }
     for (const file of picked) {
       if (file.size > UPLOAD_BYTES) {
-        setStatus(`${file.name} is larger than 100 MB, so it was not uploaded.`);
+        uploads.say(`${file.name} is larger than 100 MB, so it was not uploaded.`);
         continue;
       }
       let name = file.name;
@@ -323,18 +324,14 @@ export function FilesScreen({
       taken.add(name);
       const path = pathOf(childPath(inDir, name));
       if (path === null) continue;
-      setUploads((was) => [...was, { name, sent: 0, size: file.size }]);
       try {
-        const sent = await sendFile(client, folder, path, file, expected, (bytes) =>
-          setUploads((was) =>
-            was.map((each) => (each.name === name ? { ...each, sent: bytes } : each)),
-          ),
+        const sent = await uploads.during({ path, name, size: file.size }, (onSent) =>
+          sendFile(client, folder, path, file, expected, onSent),
         );
-        if (sent.kind === "conflict") setStatus(`${name} appeared there meanwhile: not uploaded.`);
+        if (sent.kind === "conflict")
+          uploads.say(`${name} appeared there meanwhile: not uploaded.`);
       } catch (failure) {
-        setStatus(`Could not upload ${name}: ${failureText(failure)}`);
-      } finally {
-        setUploads((was) => was.filter((each) => each.name !== name));
+        uploads.say(`Could not upload ${name}: ${failureText(failure)}`);
       }
     }
     void read();
@@ -458,12 +455,17 @@ export function FilesScreen({
           returnKeyType="search"
         />
       </View>
-      {uploads.map((each) => (
-        <Text key={each.name} style={styles.status}>
+      {uploading.map((each) => (
+        <Text key={each.path} style={styles.status}>
           Uploading {each.name}…{" "}
           {each.size === 0 ? "" : `${Math.round((each.sent / each.size) * 100)}%`}
         </Text>
       ))}
+      {uploadFailure === null ? null : (
+        <Pressable onPress={() => uploads.say(null)} accessibilityRole="text">
+          <Text style={styles.status}>{uploadFailure}</Text>
+        </Pressable>
+      )}
       <DownloadLine downloading={download.downloading} onCancel={download.cancel} />
       {status === null ? null : (
         <Pressable onPress={() => setStatus(null)} accessibilityRole="text">
