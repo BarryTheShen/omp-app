@@ -246,7 +246,11 @@ export function useHeldPresses(
 }
 type HeldPress = "continueHeld" | "skipHeld";
 
-/** The rules, the held chats and the activity, read together, again every 30 seconds and whenever the running chats change. */
+/**
+ * The rules, the held chats and the activity, read together, again every 30 seconds and whenever a chat is paused or goes
+ * on, which is what the rules do. With many chats at work, one or another begins or ends a turn every few seconds: read at
+ * each of those, on a far line the next one came before the answers, which were then not taken.
+ */
 export function useUsageControl(client: AppClient, running: readonly RunningChat[]) {
   const [rules, showRules] = useLastSeen(keptRules);
   const [held, showHeld] = useLastSeen(keptHeld);
@@ -256,7 +260,12 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
   const [activityProblem, setActivityProblem] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const reload = useCallback(() => setRound((value) => value + 1), []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new round, or a change of the running chats, reads again
+  const paused = running
+    .filter(({ state }) => state === "paused")
+    .map(({ threadId }) => threadId)
+    .sort()
+    .join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new round, or a chat paused or gone on, reads again
   useEffect(() => {
     let alive = true;
     const session = client.port(ChatSessionPort);
@@ -298,7 +307,7 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       alive = false;
       clearTimeout(timer);
     };
-  }, [client, round, running, reload, showRules, showHeld, showActivity]);
+  }, [client, round, paused, reload, showRules, showHeld, showActivity]);
   const waits = (value: unknown, problem: string | null) => value === null && problem === null;
   useWaitProbe(client, "dashboard: usage rules", waits(rules, rulesProblem), "dashboard");
   useWaitProbe(client, "dashboard: usage queue", waits(held, heldProblem), "dashboard");
