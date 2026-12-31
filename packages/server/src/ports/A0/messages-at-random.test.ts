@@ -111,6 +111,10 @@ class World {
    * program knows: it lives on for the moment the page needs to ask again.
    */
   again = 0;
+  /** The last reply failed, which Retry has written again. */
+  failed = false;
+  /** The program that was stopped with the chat closed: what waits then does so until somebody opens it. */
+  letBe = 0;
   /** Stopped by a person, and nothing was said since: the chat does nothing. */
   stopped = false;
   readonly wrong: string[] = [];
@@ -276,6 +280,7 @@ class Program {
           if (at(of) !== -1) {
             of.splice(at(of), 1);
             this.#tellQueue();
+            if (of === this.held) this.#settles();
             const removed = { removed: true, text: params.message };
             this.#taken.set(params.sendId as string, removed);
             return respond(removed);
@@ -285,6 +290,7 @@ class Program {
       case "abort_and_restore_queue": {
         if (this.#again(params.sendId)) return respond(this.#taken.get(params.sendId as string));
         const back = this.shown;
+        const waited = this.held.length > 0;
         this.held = [];
         this.queue = [];
         const ran = this.turn !== "none";
@@ -293,7 +299,8 @@ class Program {
         this.#preparing = null;
         this.world.stopped = true;
         this.#tellQueue();
-        if (ran) this.#settles();
+        // One that waited in a paused chat has its result as it is taken back.
+        if (ran || waited) this.#settles();
         const restored = {
           steering: back.filter(({ queue }) => queue === "steering"),
           followUp: back.filter(({ queue }) => queue === "followUp"),
@@ -318,7 +325,24 @@ class Program {
   ): void {
     const { world } = this;
     if (sendId !== undefined && this.#taken.has(sendId)) {
+      // Asked again by a server that hears the answer: that one knows of it now.
+      if (this.link?.hears(id) === true) world.unheard.delete(text);
       respond({ resultFollows: this.#taken.get(sendId) === true });
+      return;
+    }
+    if (text === "/retry") {
+      const again = this.turn === "none" && this.pausedAt === null && world.failed;
+      if (sendId !== undefined) this.#taken.set(sendId, again);
+      // omp says that the turn begins before it answers, or after.
+      const before = world.slowly() < 0.5;
+      if (!before) respond({ resultFollows: again });
+      if (again) {
+        this.#asker = id;
+        this.turn = "runs";
+        world.stopped = false;
+        this.#starts();
+      }
+      if (before) respond({ resultFollows: again });
       return;
     }
     const word = splitAppNotice(text)?.source === "restart";
@@ -367,8 +391,7 @@ class Program {
       const preparing = this.#preparing;
       this.#preparing = null;
       this.turn = "runs";
-      this.world.complete = false;
-      this.emit({ type: "agent_start" });
+      this.#starts();
       if (preparing !== null) this.#says(preparing.text);
       if (preparing?.waited === true) this.#tellQueue();
       return;
@@ -387,7 +410,21 @@ class Program {
     this.#settles();
   }
 
-  #settles(): void {
+  #starts(): void {
+    this.world.complete = false;
+    this.world.failed = false;
+    this.emit({ type: "agent_start" });
+  }
+
+  /** The provider refuses the reply: the turn is over, and nothing tries it again by itself. */
+  fails(): void {
+    if (!this.alive || this.stopping || this.turn !== "runs" || this.queue.length > 0) return;
+    this.turn = "none";
+    this.world.failed = true;
+    this.#settles("error");
+  }
+
+  #settles(status = "completed"): void {
     this.livesOn = false;
     // The result of each went out: none follows a repeat.
     for (const [sendId, answer] of this.#taken) if (answer === true) this.#taken.set(sendId, false);
@@ -395,7 +432,7 @@ class Program {
       type: "prompt_result",
       requestId: this.#asker,
       agentInvoked: true,
-      status: "completed",
+      status,
       sessionSettled: true,
     });
     this.emit({ type: "session_settled" });
@@ -632,6 +669,16 @@ class Server {
     void this.runtime.goOnWithWaiting();
   }
 
+  /** It keeps the chat, which has no program, as one that is paused. */
+  get leftPaused(): boolean {
+    try {
+      const file = join(this.dir, "waiting-messages", `${encodeURIComponent(threadId)}.json`);
+      return JSON.parse(readFileSync(file, "utf8")).pausedAt !== null;
+    } catch {
+      return false;
+    }
+  }
+
   /** Ends as it does when it is asked to. */
   async closes(): Promise<void> {
     let closed = false;
@@ -677,6 +724,8 @@ interface Said {
   /** `back`: in its page's box again; `removed`: taken out of the queue by hand. */
   is: "under way" | "taken" | "back" | "removed";
   why?: string;
+  /** What became of the app's notice before its queue knew that the chat has it. */
+  was?: Said["is"];
 }
 
 class Page {
@@ -711,10 +760,11 @@ class Page {
 
   async ask<T>(name: string, args: object): Promise<T> {
     await this.course.serverThere();
-    return (await Promise.race([
-      this.course.server.ask(name, { threadId, ...args }, this.connection, this.#gone.signal),
-      this.lost.promise,
-    ])) as T;
+    // The answer takes its time on the way: a line that drops meanwhile loses it.
+    const answer = this.course.server
+      .ask(name, { threadId, ...args }, this.connection, this.#gone.signal)
+      .finally(() => ticks(Math.floor(this.course.world.slowly() * 4)));
+    return (await Promise.race([answer, this.lost.promise])) as T;
   }
 
   /** Its chat ended on the server, and it is told so. */
@@ -796,8 +846,9 @@ const OFTEN = [
 const SELDOM = [
   ...["loses its line", "loses its line", "pauses", "lets it go on", "stops", "takes one back"],
   ...["the program ends", "a stop is through", "time passes", "time passes"],
-  ...["starts it again by hand", "the chat is let go"],
+  ...["starts it again by hand", "the chat is let go", "the reply fails", "presses Retry"],
   ...["the server is replaced", "the server is dropped", "the computer goes down"],
+  ...["the server is dropped, then the program ends"],
 ];
 
 function planOf(seed: number): readonly Step[] {
@@ -859,7 +910,8 @@ class Course {
 
   message(by: string, mode: Said["mode"]): Said {
     const number = this.messages.length + 1;
-    const at = Date.now();
+    // The desktop's clock is ahead of the server's in some.
+    const at = Date.now() + (by === "desktop" && this.seed % 3 === 0 ? 5_000 : 0);
     const said: Said = {
       text: `m${number}`,
       by,
@@ -898,7 +950,11 @@ class Course {
       await ticks(Math.floor(this.world.slowly() * 4));
       if (!server.alive) break;
       this.#notices = this.#notices.filter((each) => each !== notice);
-      if (notice.is === "under way") notice.is = "taken";
+      const { program, said } = this.world;
+      const there =
+        program?.prepared === notice.text ||
+        [...said, ...(program?.shown ?? [])].some(({ text }) => text === notice.text);
+      notice.is = (there ? undefined : notice.was) ?? "taken";
     }
     if (server === this.server) this.#telling = false;
   }
@@ -935,6 +991,11 @@ class Course {
         }),
       );
     },
+    "presses Retry": (page) => {
+      this.#asks += 1;
+      this.#runs(page.once("prompt", { text: "/retry" }, `retry-${this.#asks}-at-random`));
+    },
+    "the reply fails": () => this.world.program?.fails(),
     "takes one back": (page) => {
       const waits = this.world.program?.shown ?? [];
       if (waits.length === 0) return;
@@ -965,6 +1026,7 @@ class Course {
       // What was said before and what is said while it stops are told apart by the time.
       await Bun.sleep(2);
       for (const page of this.pages) page.forgets();
+      this.world.letBe = this.world.programs.length;
       this.#asked(this.server.registry.stop(threadId, this.server.registry.watcherCount(threadId)));
     },
     "the server is replaced": async () => {
@@ -975,12 +1037,20 @@ class Course {
       this.#begins(server.dir);
     },
     "the server is dropped": () => this.#drop(false),
+    "the server is dropped, then the program ends": async () => {
+      await this.#drop(false);
+      await ticks(Math.floor(this.#choice * 12));
+      this.world.program?.ends();
+    },
     "the computer goes down": () => this.#drop(true),
   };
 
   #becomes(text: string, is: Said["is"]): void {
     const said = this.messages.find((each) => each.text === text);
-    if (said !== undefined) said.is = is;
+    if (said === undefined) return;
+    // A notice of the app's that its queue still has may be told again.
+    if (this.#notices.includes(said)) said.was = is;
+    else said.is = is;
   }
 
   #asked(what: Promise<unknown>): void {
@@ -994,7 +1064,10 @@ class Course {
     const { program } = world;
     // The same for a program that ends before the next server knows it: this one lives on until a turn of it is over.
     if (program !== undefined && !computer)
-      program.livesOn = !program.stopping && (program.livesOn || this.#choice < 0.5);
+      program.livesOn =
+        !program.stopping &&
+        (program.livesOn || this.#choice < 0.5) &&
+        program.shown.length + (program.prepared === null ? 0 : 1) > 0;
     if (computer || !world.detached || program?.greeted !== true || !program.livesOn) {
       // One write leads to the next: the messages', then the answers that rest on them.
       for (let time = 0; time < 3; time += 1) {
@@ -1037,24 +1110,26 @@ class Course {
     this.tells();
   }
 
-  /** What was held back goes on, until nothing moves any more. */
-  async #comesToRest(): Promise<void> {
+  /** What was held back goes on, until nothing moves any more; `opened`: the pages have the chat open meanwhile. */
+  async #comesToRest(opened = true): Promise<void> {
     const { world } = this;
     // The chat's program, or a message on its way to it unless it is paused: a file is still read, on a busy machine.
     const awaited = () =>
-      world.program?.greeted !== true ||
-      !world.program.alive ||
-      world.program.stopping ||
+      (opened && world.program?.alive !== true) ||
+      world.program?.greeted === false ||
+      world.program?.stopping === true ||
       this.#open > 0 ||
-      (this.#notices.length > 0 && world.program.pausedAt === null);
+      (this.#notices.length > 0 && world.program?.pausedAt === null);
     for (let still = 0, before = "", round = 0; still < (awaited() ? 40 : 6); round += 1) {
       if (round > 400) {
         world.wrong.push("it does not come to rest");
         return;
       }
-      // A chat the server no longer has is opened anew by its page.
-      if (!this.server.registry.has(threadId)) for (const page of this.pages) page.forgets();
-      for (const page of this.pages) void page.opens().catch(() => undefined);
+      if (opened) {
+        // A chat the server no longer has is opened anew by its page.
+        if (!this.server.registry.has(threadId)) for (const page of this.pages) page.forgets();
+        for (const page of this.pages) void page.opens().catch(() => undefined);
+      }
       world.program?.greet();
       this.server.stops.shift()?.();
       world.program?.reads();
@@ -1093,6 +1168,7 @@ class Course {
       await ticks(rest);
     }
     world.note("END");
+    if (this.seed % 2 === 0) await this.#unwatched();
     await this.#atRest("at rest");
     if (world.program !== undefined && world.program.pausedAt !== null) {
       void this.pages[0]?.ask("request", { method: "resume", params: {} }).catch(() => undefined);
@@ -1101,6 +1177,32 @@ class Course {
     await this.server.closes();
     if (world.wrong.length > 0)
       throw new Error(`${world.did.join(", ")}: ${[...new Set(world.wrong)].join("; ")}`);
+  }
+
+  /** Nobody looks: what a chat is still to do it does by itself, unless it is paused. */
+  async #unwatched(): Promise<void> {
+    const waits = (): string[] => {
+      const { said, letGo } = this.world;
+      return this.messages.flatMap(({ text, is }) =>
+        is === "taken" && !letGo.has(text) && !said.some((each) => each.text === text)
+          ? [text]
+          : [],
+      );
+    };
+    const paused = () =>
+      this.world.letBe === this.world.programs.length ||
+      (this.world.program === undefined
+        ? this.server.leftPaused
+        : this.world.program.pausedAt !== null);
+    await this.#comesToRest(false);
+    for (let time = 0; waits().length > 0 && !paused() && time < 5; time += 1) {
+      await Bun.sleep(30);
+      await this.#comesToRest(false);
+    }
+    if (!paused())
+      this.world.wrong.push(
+        ...waits().map((text) => `${text} waits until somebody opens the chat`),
+      );
   }
 
   /** What is wrong at rest and stays so: on a busy machine a file may still be read when nothing seems to move. */
@@ -1121,6 +1223,9 @@ class Course {
     const { program } = world;
     const paused = program?.pausedAt != null;
     if (this.#open > 0) wrong.push(`${when}: ${this.#open} never answered`);
+    const rests = program?.turn === "none" && program.shown.length === 0;
+    if (rests && this.server.registry.busyOf(threadId) === true)
+      wrong.push(`${when}: it says that it works`);
     for (const { text, is, why, by } of this.messages) {
       const said = world.said.filter((each) => each.text === text).length;
       const waits =
