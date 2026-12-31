@@ -21,9 +21,16 @@ export interface SaidBefore {
   readonly after: string | null;
 }
 
+export interface PendingBefore extends SaidBefore {
+  /** Stop was pressed since, and nothing said yet whether its turn had begun. */
+  readonly stopped?: true;
+}
+
 /** One that waited for the reply's end, in omp's queue or on its way there. */
 export interface WaitedBefore extends SaidBefore {
   readonly queue: "steering" | "followUp";
+  /** Nothing said yet that omp's queue has it: with the reply over by then, it began a turn of its own. */
+  readonly begins?: true;
 }
 
 /** A reply that was cut off, and the key of the message it stands under. */
@@ -38,7 +45,7 @@ export interface ChatLeft {
   /** What came by events. */
   readonly rows: readonly SessionEntry[];
   /** The message shown since Send. */
-  readonly pending: SaidBefore | null;
+  readonly pending: PendingBefore | null;
   readonly queue: readonly WaitedBefore[];
   readonly stream: AssistantMessage | null;
   /** The replies that omp ended in, which no file has. (Not in one kept by an app from before.) */
