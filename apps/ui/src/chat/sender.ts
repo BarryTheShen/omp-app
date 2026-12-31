@@ -113,22 +113,16 @@ export interface SendingChat {
 /** Said as words that an earlier run of the page asked back come into the box. */
 export const TAKEN_BACK = "What you had taken back is in the message box again.";
 
-/** What this page asks messages back with now: the answers are its own. */
-const askingBack = new Set<string>();
-
 /**
  * Messages are asked back with `asked`, which is kept until their words are here: closed before that, the page had them
  * nowhere, and neither had the chat (`MessageSender.takeBackLeft`). Returns what to call once that is over, `answered` or
  * not.
  */
 function asksBack(threadId: ThreadId, asked: AskedBack): (answered: boolean) => void {
-  const { sendId } = asked;
-  askedBack.keep(threadHome(threadId), asked);
-  askingBack.add(sendId);
-  const through = sendingHere(sendId);
+  const over = askedBack.ask(threadHome(threadId), asked);
+  const through = sendingHere(asked.sendId);
   return (answered) => {
-    if (answered) askedBack.drop(sendId);
-    askingBack.delete(sendId);
+    over(answered);
     through();
   };
 }
@@ -410,12 +404,12 @@ export class MessageSender {
     if (!client.hasCapability("host.send-once")) return;
     const home = threadHome(threadId);
     for (const { sendId } of await askedBack.of(home)) {
-      if (askingBack.has(sendId)) continue;
+      if (askedBack.isAskedHere(sendId)) continue;
       // Another window that asks has its answer by then, or is gone.
       await sentByNone(sendId);
       const asked = (await askedBack.of(home)).find((each) => each.sendId === sendId);
       if (this.#chat.disposed) return;
-      if (asked === undefined || askingBack.has(sendId)) continue;
+      if (asked === undefined || askedBack.isAskedHere(sendId)) continue;
       const age = Date.now() - asked.at;
       if (age > UNSENT_FOR_MS) askedBack.drop(sendId);
       else if (asked.method === "remove_queued_message") {
