@@ -5603,11 +5603,34 @@ const NAMED_CHATS_TOUR: Tour = {
   ],
 };
 
+/** The app runs omp 19.9.1. */
+const OMP_19_9_1_TOUR: Tour = {
+  id: "omp-19-9-1",
+  title: "omp 19.9.1",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "omp 19.9.1",
+      text: "Your chats run on omp 19.9.1 now, up from 19.8.14. After <b>/reload</b> a changed skill, rule or extension works in the chat at once, and the pictures, sounds and films a chat makes with code open from the card that made them. omp's own notes on what changed are in its changelog.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-05-omp-19-9-1",
+    when: "2026-12-31T20:45:00Z",
+    summary:
+      "Your chats run on omp 19.9.1 now, up from 19.8.14. After /reload a changed skill, rule or extension works in the chat at once, and the pictures, sounds and films a chat makes with code open from the card that made them. omp's own notes on what changed are in its changelog.",
+    tours: [OMP_19_9_1_TOUR],
+  },
   {
     id: "2027-01-02-named-chats",
     when: "2026-12-30T22:50:00Z",
