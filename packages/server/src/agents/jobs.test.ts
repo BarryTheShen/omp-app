@@ -206,6 +206,26 @@ describe("a job", () => {
     expect(world.chats.get(`c-${job.id}`)?.left).toBe(true);
   });
 
+  test("is kept while it counts for its agent's day, and until its commits are over, however many come after it", async () => {
+    const agent = world.agent("issues", { jobsADay: 1 });
+    const { id } = await world.give(agent);
+    await settle();
+    await world.turnEnds(id, { closed: true });
+    const other = world.agent("other");
+    for (let count = 0; count < 310; count += 1)
+      await world.jobs.stop((await world.give(other, `Job ${count}`)).id);
+    await world.later(10 * MINUTE);
+    expect(world.copies).toContain(`${id} for good`);
+    await world.give(other, "One more");
+    await world.give(agent, "A second");
+    await settle();
+    expect(world.jobs.openOf(agent.id)).toMatchObject([
+      { state: "waiting", problem: "It had its one job of these 24 hours." },
+    ]);
+    await world.later(24 * 60 * MINUTE);
+    expect(world.states(agent)).toEndWith("working");
+  });
+
   test("does not begin before the thread with its pictures is there", async () => {
     const agent = world.agent("issues");
     const opening = Promise.withResolvers<void>();

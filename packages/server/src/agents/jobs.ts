@@ -31,7 +31,7 @@ export const JOB_QUIET_MS = 45_000;
 const TRIES = 3;
 /** The longest `AgentJob.problem`. */
 const PROBLEM_MAX = 512;
-/** How many jobs are kept, over all agents. */
+/** How many jobs are kept, over all agents; more only of those still needed (`#trim`). */
 const JOBS_KEPT = 300;
 
 /** A job as the server keeps it: what the apps read, and what beginning and ending it takes. */
@@ -728,9 +728,13 @@ export class AgentJobs {
     this.#deps.changed(agent);
   }
 
-  /** Lets the oldest ended jobs go, and what an ended one said once its thread alone needs it; an open one stays. */
+  /**
+   * Lets the oldest ended jobs go, and what an ended one said once its thread alone needs it. An open one stays; so does
+   * one that counts for its agent's day (`#tooMany`), and one whose chat is not ended and its commits not brought over.
+   */
   #trim(): void {
     const old = this.#deps.now() - SAME_ALARM_MS;
+    const today = this.#deps.now() - DAY_MS;
     this.#jobs = this.#jobs.map((job) =>
       job.left && paragraphs(job.standing, job.text) !== "" && job.createdAt < old
         ? { ...job, text: "", standing: "" }
@@ -740,7 +744,9 @@ export class AgentJobs {
     if (over <= 0) return;
     const gone = new Set(
       this.#jobs
-        .filter((job) => !isOpen(job))
+        .filter(
+          (job) => !isOpen(job) && (job.left || job.chat === null) && (job.startedAt ?? 0) <= today,
+        )
         .slice(0, over)
         .map((job) => job.id),
     );
