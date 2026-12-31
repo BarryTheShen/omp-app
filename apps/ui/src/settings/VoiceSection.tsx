@@ -18,13 +18,13 @@ import {
   APIS,
   type Draft,
   draftOf,
-  inputOf,
   KEEP,
   LANGUAGES,
   newDraft,
   SERVERS_MAX,
 } from "../voice/serverDrafts";
 import { useVoiceSettings, useWords } from "../voice/settings";
+import { useVoiceSave } from "../voice/useVoiceSave";
 import { Line } from "./Line";
 
 function Choice<T extends string>({
@@ -71,13 +71,13 @@ function Choice<T extends string>({
  */
 export function VoiceSection({ client }: { readonly client: AppClient }): ReactNode {
   const read = useVoiceSettings(client);
+  const { settings, save: write } = useVoiceSave(client, read);
   const [drafts, setDrafts] = useState<readonly Draft[] | null>(null);
   const [tests, setTests] = useState<Readonly<Record<string, SpeechTestResult | "testing">>>({});
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState(false);
   const [words, typeWords] = useWords(read?.settings.context ?? "");
-  if (read === null) return null;
-  const settings = read.settings;
+  if (settings === null) return null;
   const servers = drafts ?? settings.servers.map(draftOf);
   const editing = drafts !== null;
 
@@ -87,17 +87,9 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
   ): Promise<void> => {
     setError(null);
     try {
-      await client.port(SpeechToTextPort).setSettings({
-        settings: {
-          enabled: change.enabled ?? settings.enabled,
-          language: change.language ?? settings.language,
-          context: change.context ?? settings.context,
-          keepDays: change.keepDays ?? settings.keepDays,
-          servers: (nextServers ?? settings.servers.map(draftOf)).map(inputOf),
-        },
-        expectedRevision: read.revision,
-      });
-      if (nextServers !== undefined) setDrafts(null);
+      await write(change, nextServers);
+      // What was typed in them meanwhile stays, to be saved.
+      if (nextServers !== undefined) setDrafts((now) => (now === nextServers ? null : now));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     }

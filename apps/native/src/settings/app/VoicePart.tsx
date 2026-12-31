@@ -12,13 +12,13 @@ import {
   APIS,
   type Draft,
   draftOf,
-  inputOf,
   KEEP,
   LANGUAGES,
   newDraft,
   SERVERS_MAX,
 } from "../../../../ui/src/voice/serverDrafts";
 import { useVoiceSettings, useWords } from "../../../../ui/src/voice/settings";
+import { useVoiceSave } from "../../../../ui/src/voice/useVoiceSave";
 import { AppSwitch } from "../../AppSwitch";
 import { Button, kit } from "../../dashboard/kit";
 import { colors } from "../../theme";
@@ -35,34 +35,26 @@ export function VoicePart({ client }: { client: AppClient }) {
   const read = useVoiceSettings(client);
   useReading(client, "voice settings", read === null);
   const [recentOpen, setRecentOpen] = useState(false);
+  const { settings, save: write } = useVoiceSave(client, read);
   const [drafts, setDrafts] = useState<readonly Draft[] | null>(null);
   const [tests, setTests] = useState<Readonly<Record<string, SpeechTestResult | "testing">>>({});
   const [error, setError] = useState<string | null>(null);
   const [words, typeWords] = useWords(read?.settings.context ?? "");
-  if (read === null)
+  if (settings === null)
     return (
       <Section title="Voice input">
         <Text style={kit.muted}>Reading…</Text>
       </Section>
     );
-  const settings = read.settings;
   const servers = drafts ?? settings.servers.map(draftOf);
   const editing = drafts !== null;
 
   const save = async (change: Partial<SpeechSettings>, nextServers?: readonly Draft[]) => {
     setError(null);
     try {
-      await client.port(SpeechToTextPort).setSettings({
-        settings: {
-          enabled: change.enabled ?? settings.enabled,
-          language: change.language ?? settings.language,
-          context: change.context ?? settings.context,
-          keepDays: change.keepDays ?? settings.keepDays,
-          servers: (nextServers ?? settings.servers.map(draftOf)).map(inputOf),
-        },
-        expectedRevision: read.revision,
-      });
-      if (nextServers !== undefined) setDrafts(null);
+      await write(change, nextServers);
+      // What was typed in them meanwhile stays, to be saved.
+      if (nextServers !== undefined) setDrafts((now) => (now === nextServers ? null : now));
     } catch (failure) {
       setError(failureWords(failure));
     }
