@@ -74,11 +74,12 @@ export function LinkPlace({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   children: ReactNode;
 }) {
+  const around = useFollowLink();
   const openFile = useLatest(onOpenFile);
   const follow = useMemo<Follow>(
     () => (href) => {
       if (!isFileHref(href)) {
-        openOutside(href);
+        around(href);
         return;
       }
       if (folder === null) {
@@ -92,7 +93,7 @@ export function LinkPlace({
       }
       openFile(folder, link.path);
     },
-    [folder, from, openFile],
+    [around, folder, from, openFile],
   );
   const ahead = useMemo(
     () =>
@@ -120,12 +121,33 @@ export function LinkPlace({
   );
 }
 
+/** Inside this, which is the whole app, the link of a chat that any text names opens the chat. */
+export function ChatLinks({
+  onOpenChat,
+  children,
+}: {
+  onOpenChat: (chat: ThreadId) => void;
+  children: ReactNode;
+}) {
+  const around = useFollowLink();
+  const openChat = useLatest(onOpenChat);
+  const follow = useMemo<Follow>(
+    () => (href) => {
+      const chat = chatOfAddress(href.trim());
+      if (chat === null) around(href);
+      else openChat(chat);
+    },
+    [around, openChat],
+  );
+  return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
+}
+
 /** A Workbench thread's link (`omp-thread:<id>`), as the daily briefing writes its titles. */
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
 
 /**
  * Inside this, a thread's link opens the thread (`onOpenThread`), and that of a chat a message names (`chatsAsLinks`) the
- * chat (`onOpenChat`); any other link is followed as around it.
+ * chat in `onOpenChat`'s way, where there is one; any other link is followed as around it.
  */
 export function ThreadLinks({
   onOpenThread,
@@ -138,16 +160,17 @@ export function ThreadLinks({
 }) {
   const around = useFollowLink();
   const openThread = useLatest(onOpenThread);
-  const openChat = useLatest((chat: ThreadId) => onOpenChat?.(chat));
+  const openChat = useLatest(onOpenChat ?? (() => undefined));
+  const opensChats = onOpenChat !== undefined;
   const follow = useMemo<Follow>(
     () => (href) => {
       const thread = THREAD_LINK.exec(href.trim());
-      const chat = chatOfAddress(href.trim());
+      const chat = opensChats ? chatOfAddress(href.trim()) : null;
       if (thread?.[1] !== undefined) openThread(thread[1]);
       else if (chat !== null) openChat(chat);
       else around(href);
     },
-    [around, openThread, openChat],
+    [around, openThread, openChat, opensChats],
   );
   return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
 }
