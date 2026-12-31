@@ -2202,8 +2202,8 @@ export class ChatSessionPortRuntime {
   async #give(entry: ChatEntry, message: PromptParams, owed = false): Promise<PromptAnswer> {
     const { id, answer } = entry.client.send("prompt", message);
     const given: Given = { id, message, took: false, owed };
-    // A slash command is no message: it is not run a second time.
-    if (!message.text.startsWith("/")) entry.preparing = [...entry.preparing, given];
+    // A slash command is no message: it is not run a second time. One that waited and has not begun yet is the chat's.
+    if (owed || !message.text.startsWith("/")) entry.preparing = [...entry.preparing, given];
     try {
       const answered = await answer;
       const { steering = [], followUp = [] } = entry.queue ?? {};

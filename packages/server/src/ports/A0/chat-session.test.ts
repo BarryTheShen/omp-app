@@ -4335,51 +4335,53 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(prompts().length).toBe(2);
   });
 
-  test("a Stop gives back a message that waited, though the new omp had taken it and begun no turn", async () => {
-    let begins = false;
-    const { created, handlers, timer, first } = await opened((process) => {
-      const result = process.resultOf.bind(process);
-      process.resultOf = (asked) => {
-        if (asked.method !== "abort_and_restore_queue") return result(asked);
-        if (begins) process.emitEvent({ type: "agent_start" });
-        return { steering: [], followUp: [] };
-      };
-      // omp says nothing of the turn it prepares.
-      const emit = process.emitEvent.bind(process);
-      process.emitEvent = (event) => {
-        if (!["prompt_result", "session_settled"].includes(String(event.type))) emit(event);
-      };
-    });
-    const stop = () =>
-      getHandler(handlers, "request")(
-        request(authorityThread, "abort_and_restore_queue", {}),
-        call("one"),
-      );
-    first.emitEvent({ type: "agent_start" });
-    first.emitEvent({
-      type: "queue_update",
-      steering: ["and the tests"],
-      followUp: [],
-      liveSteered: 0,
-    });
-    // Asked as omp is gone: the next one is not told to go on with the reply.
-    first.crash();
-    await ticks();
-    expect(await stop()).toEqual({ steering: [{ text: "and the tests" }], followUp: [] });
-    expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual(["and the tests"]);
+  test("a Stop gives back a message or a command that waited, though the new omp had taken it and begun no turn", async () => {
+    for (const waited of ["and the tests", "/review the tests"]) {
+      let begins = false;
+      const { created, handlers, timer, first } = await opened((process) => {
+        const result = process.resultOf.bind(process);
+        process.resultOf = (asked) => {
+          if (asked.method !== "abort_and_restore_queue") return result(asked);
+          if (begins) process.emitEvent({ type: "agent_start" });
+          return { steering: [], followUp: [] };
+        };
+        // omp says nothing of the turn it prepares.
+        const emit = process.emitEvent.bind(process);
+        process.emitEvent = (event) => {
+          if (!["prompt_result", "session_settled"].includes(String(event.type))) emit(event);
+        };
+      });
+      const stop = () =>
+        getHandler(handlers, "request")(
+          request(authorityThread, "abort_and_restore_queue", {}),
+          call("one"),
+        );
+      first.emitEvent({ type: "agent_start" });
+      first.emitEvent({
+        type: "queue_update",
+        steering: [waited],
+        followUp: [],
+        liveSteered: 0,
+      });
+      // Asked as omp is gone: the next one is not told to go on with the reply.
+      first.crash();
+      await ticks();
+      expect(await stop()).toEqual({ steering: [{ text: waited }], followUp: [] });
+      expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual([waited]);
 
-    // Begun by the time omp has the Stop, it stands in the chat.
-    begins = true;
-    created[1]?.emitEvent({
-      type: "queue_update",
-      steering: ["more"],
-      followUp: [],
-      liveSteered: 0,
-    });
-    created[1]?.crash();
-    timer.fireAll();
-    await until(() => paramsOf(created[2], "prompt").length === 1);
-    expect(await stop()).toEqual({ steering: [], followUp: [] });
+      // Begun by the time omp has the Stop, it stands in the chat.
+      begins = true;
+      created[1]?.emitEvent({
+        type: "queue_update",
+        steering: ["more"],
+        followUp: [],
+        liveSteered: 0,
+      });
+      created[1]?.crash();
+      timer.fireAll();
+      await until(() => paramsOf(created[2], "prompt").length === 1);
+      expect(await stop()).toEqual({ steering: [], followUp: [] });
+    }
   });
 
   test("starts again, goes on with the reply it was cut off in, and gets what waited in its queue, in order", async () => {
