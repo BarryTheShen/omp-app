@@ -135,6 +135,20 @@ export function useBoxFiles({
     };
   }, [keptAs]);
 
+  const under = names();
+  const keptUnder = useRef(under);
+  // A chat's id is known a moment after its page: what the box held by then was kept as the new chat's alone, and gone
+  // from it once a quick prompt began the chat and another one was looked at.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `under` is another array each time
+  useEffect(() => {
+    const left = keptUnder.current.filter((name) => !under.includes(name));
+    keptUnder.current = under;
+    const { pictures, files } = held.current;
+    if (!isBack.current || pictures.length + files.length === 0) return;
+    void keptBoxes().keep(under, held.current);
+    if (left.length > 0) void keptBoxes().keep(left, EMPTY_BOX);
+  }, [under.join("\n")]);
+
   /** Uploads a file to the chat's folder; its chip shows how far it got, then its size. */
   const upload = (file: File, to: BoxFolder): void => {
     if (file.size > MAX_FILE_BYTES) {
