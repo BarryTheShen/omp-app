@@ -508,7 +508,8 @@ function waitingProposal(
     const entry = entries[at];
     if (entry?.type !== "message") continue;
     const message = entry.message;
-    if (message.role === "user") return null;
+    if (message.role === "user" && !isNotice(messageText(message as unknown as SessionMessage)))
+      return null;
     if (message.role !== "toolResult") continue;
     const proposal = proposalOf(
       message.toolName,
@@ -519,6 +520,20 @@ function waitingProposal(
     if (proposal !== null) return { proposal, call: message.toolCallId };
   }
   return null;
+}
+
+/** Whether the person said something in the chat's file after the plan that `call` proposed: that is their answer to it. */
+function isAnswered(entries: readonly SessionEntry[], call: string): boolean {
+  let isSaid = false;
+  for (let at = entries.length - 1; at >= 0; at -= 1) {
+    const entry = entries[at];
+    if (entry?.type !== "message") continue;
+    const { message } = entry;
+    if (message.role === "toolResult" && message.toolCallId === call) return isSaid;
+    isSaid ||=
+      message.role === "user" && !isNotice(messageText(message as unknown as SessionMessage));
+  }
+  return false;
 }
 
 /**
@@ -1124,6 +1139,9 @@ export class ChatStore {
           liveKept: live.length,
         });
     }
+    // Answered while the line was away.
+    if (this.#proposalCall !== null && isAnswered(this.#entries, this.#proposalCall))
+      this.clearProposal();
     // A plan waiting for review is in the file too, which a page opened after the server restarted has to go by.
     if (this.#proposal === null) {
       const waiting = waitingProposal(this.#entries);
@@ -1652,7 +1670,12 @@ export class ChatStore {
       Partial<
         Pick<
           ChatHostState,
-          "todoPhases" | "isStreaming" | "isCompacting" | "isSettled" | "pausedAt"
+          | "configuredThinkingLevel"
+          | "todoPhases"
+          | "isStreaming"
+          | "isCompacting"
+          | "isSettled"
+          | "pausedAt"
         >
       >,
     asked: ActivityMark,
@@ -1662,7 +1685,8 @@ export class ChatStore {
     const mark = this.#mark;
     const same = (what: keyof ActivityMark): boolean => asked[what] === mark[what];
     if (same("model")) this.#model = state.model === undefined ? null : toChatModel(state.model);
-    if (same("thinking")) this.#thinkingLevel = state.thinkingLevel ?? null;
+    if (same("thinking"))
+      this.#thinkingLevel = state.configuredThinkingLevel ?? state.thinkingLevel ?? null;
     if (same("queue")) this.#setQueue(state.queuedMessages);
     if (state.todoPhases !== undefined && same("todos")) this.#todos = state.todoPhases;
     if (same("pause")) {
@@ -2880,6 +2904,8 @@ export class ChatStore {
         if (message.role === "user") {
           this.#isAnew = false;
           const text = messageText(message);
+          // Said on any device in place of a press on the plan's card, which offered the old plan while omp wrote another.
+          if (!isNotice(text) && this.#proposal !== null) this.clearProposal();
           const isKnown = isCopy || this.#queued.includes(text);
           this.#comesIn(text);
           if (!this.#arrived(text) && !isKnown) this.#commandCame(message, replayed);

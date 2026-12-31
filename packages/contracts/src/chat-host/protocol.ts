@@ -323,6 +323,8 @@ export interface PauseState {
 export interface ChatHostState {
   readonly model?: NonNullable<Session["model"]>;
   readonly thinkingLevel?: NonNullable<Session["thinkingLevel"]>;
+  /** What was picked, where it is not the level in use: `auto`, for which omp finds a level for each message. */
+  readonly configuredThinkingLevel?: string;
   readonly isStreaming: boolean;
   readonly isCompacting: boolean;
   readonly steeringMode: Session["steeringMode"];
