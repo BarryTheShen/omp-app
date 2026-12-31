@@ -2098,7 +2098,7 @@ await step(
 );
 
 await step(
-  "F18: a reply that ends in another chat shows a banner at the top; a tap goes back to that chat",
+  "F18: a reply that ends in another chat, or under the dashboard, shows a banner at the top; a tap goes back to its chat",
   // On video: the banner stays six seconds, and a slow runner's look at the screen can fall on either side of them.
   () => recorded("banner", async () => flow("f18-banner")),
 );
