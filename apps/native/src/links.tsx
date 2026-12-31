@@ -5,7 +5,12 @@
  * app, and no other address does.
  */
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import {
+  chatOfAddress,
+  type FolderPath,
+  type ThreadId,
+  type WorkspaceRelativePath,
+} from "@omp-app/contracts";
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { filesOf, resolveFileLink } from "../../ui/src/links/fileLinks";
 import { openedFiles } from "../../ui/src/panels/files/openedFiles";
@@ -118,23 +123,31 @@ export function LinkPlace({
 /** A Workbench thread's link (`omp-thread:<id>`), as the daily briefing writes its titles. */
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
 
-/** Inside this, a thread's link opens the thread (`onOpenThread`); any other link is followed as around it. */
+/**
+ * Inside this, a thread's link opens the thread (`onOpenThread`), and that of a chat a message names (`chatsAsLinks`) the
+ * chat (`onOpenChat`); any other link is followed as around it.
+ */
 export function ThreadLinks({
   onOpenThread,
+  onOpenChat,
   children,
 }: {
   onOpenThread: (id: string) => void;
+  onOpenChat?: (chat: ThreadId) => void;
   children: ReactNode;
 }) {
   const around = useFollowLink();
   const openThread = useLatest(onOpenThread);
+  const openChat = useLatest((chat: ThreadId) => onOpenChat?.(chat));
   const follow = useMemo<Follow>(
     () => (href) => {
       const thread = THREAD_LINK.exec(href.trim());
+      const chat = chatOfAddress(href.trim());
       if (thread?.[1] !== undefined) openThread(thread[1]);
+      else if (chat !== null) openChat(chat);
       else around(href);
     },
-    [around, openThread],
+    [around, openThread, openChat],
   );
   return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
 }

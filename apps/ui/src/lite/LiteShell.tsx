@@ -57,7 +57,10 @@ import {
   useSystemThemes,
 } from "../theme/theme";
 import { THEMES } from "../theme/themes";
-import { FileLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
+import {
+  ChatLinkContext,
+  FileLinkContext,
+} from "../vendor/collab-web/components/transcript/Markdown";
 import { OpenImageContext } from "../vendor/collab-web/tool-render/parts";
 import type { ToolResultImage } from "../vendor/collab-web/tool-render/types";
 import { bindChat, embed, useEmbed } from "./embed";
@@ -165,7 +168,9 @@ export function LiteShell({
     <div data-app-root="true" className="flex h-full min-w-0 flex-col bg-panel">
       <ConnectionBanner client={client} />
       <LiteContext value={choices}>
-        <LiteChats key={folder} client={client} folder={folder} />
+        <ChatLinkContext value={openNamedChat}>
+          <LiteChats key={folder} client={client} folder={folder} />
+        </ChatLinkContext>
       </LiteContext>
     </div>
   );
@@ -493,6 +498,22 @@ function pageStorage(): Storage | null {
   }
 }
 
+/** Where the full app has a chat, in the desktop app or in a browser tab. */
+const chatAddress = (threadId: ThreadId | null, where: FullAppPlace): string =>
+  where === "desktop" ? desktopAppLink(threadId, window.location.origin) : fullAppAddress(threadId);
+
+async function openFullApp(threadId: ThreadId | null, where: FullAppPlace): Promise<void> {
+  // Whole, for the host: the full app's own address is relative to this page.
+  const url = new URL(chatAddress(threadId, where), window.location.href).href;
+  if (embed !== null && (await embed.open(url))) return;
+  if (where === "desktop") window.location.assign(url);
+  else window.open(url, "_blank", "noopener");
+}
+
+/** A chat a message names opens in the full app: the panel shows the one it is in. */
+const openNamedChat = (threadId: ThreadId): void =>
+  void openFullApp(threadId, fullAppPlace(pageStorage()));
+
 /**
  * The arrow to the full app: it opens the chat where this panel chose last, a browser tab until it chooses. Its menu
  * opens the chat in the desktop app (through its `omp-app://` link, which the system hands to it) or in a browser tab,
@@ -502,24 +523,16 @@ function pageStorage(): Storage | null {
  */
 function FullApp({ threadId }: { readonly threadId: ThreadId | null }): ReactNode {
   const [place, setPlace] = useState<FullAppPlace>(() => fullAppPlace(pageStorage()));
-  const address = (where: FullAppPlace): string =>
-    where === "desktop"
-      ? desktopAppLink(threadId, window.location.origin)
-      : fullAppAddress(threadId);
   const openIn = async (where: FullAppPlace): Promise<void> => {
     keepFullAppPlace(pageStorage(), where);
     setPlace(where);
-    // Whole, for the host: the full app's own address is relative to this page.
-    const url = new URL(address(where), window.location.href).href;
-    if (embed !== null && (await embed.open(url))) return;
-    if (where === "desktop") window.location.assign(url);
-    else window.open(url, "_blank", "noopener");
+    await openFullApp(threadId, where);
   };
   const label = place === "desktop" ? "Open in the desktop app" : "Open in the full app";
   return (
     <div className="flex shrink-0 items-center">
       <a
-        href={address(place)}
+        href={chatAddress(threadId, place)}
         {...(place === "browser" ? { target: "_blank", rel: "noopener" } : {})}
         onClick={(event) => {
           // Outside another app's frame the link opens as links do.

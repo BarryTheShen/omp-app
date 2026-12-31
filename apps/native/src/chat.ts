@@ -22,6 +22,7 @@ import {
   type ChatSessionEvent,
   ChatSessionPort,
   type EntryId,
+  expandMentions,
   type FileSearchCandidate,
   FileSearchPort,
   type FolderPath,
@@ -72,7 +73,6 @@ import {
 import { readEnded, wakeFailure } from "../../ui/src/agents/endedRead";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
-import { expandMentions } from "../../ui/src/chat/mentionLabels";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";

@@ -156,6 +156,10 @@ export function usePersistentChats(client: AppClient): {
   }, [all, presses, allows, takes, read]);
 }
 
+/** The agents as the app has them now, for a moment's look (a message box's `@`): nothing is followed. */
+export const agentsNow = (): readonly LastingChat[] =>
+  lastingChats(kept.get()?.chats ?? [], pressed.getSnapshot());
+
 /** Each of them with its row as the app's own list has it, where it does: with the name just given to it. */
 export function withOwnRows(
   chats: readonly LastingChat[],

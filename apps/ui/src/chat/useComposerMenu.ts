@@ -1,8 +1,10 @@
-import type { FileSearchCandidate } from "@omp-app/contracts";
+import type { AppClient } from "@omp-app/client";
+import type { FileSearchCandidate, ThreadId } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
 import { whenLinkQuiet } from "../linkQuiet";
 import type { MenuItem } from "./ComposerMenu";
+import { type ChatToMention, chatKind, mentionChat, useChatsToMention } from "./chatsToMention";
 import type { ChatController } from "./controller";
 import { keepFiles, keptCommands, keptFiles } from "./keptMenus";
 import {
@@ -35,6 +37,22 @@ export interface ComposerMenuState {
   readonly reading: boolean;
 }
 
+const chatItem = (chat: ChatToMention): MenuItem => ({
+  key: `chat:${chat.id}`,
+  kind: "chat",
+  label: chat.name,
+  detail: chatKind(chat),
+  chat,
+});
+
+/** The `@` menu's name for a screen reader, by what is in it. */
+function mentionsLabel(items: readonly MenuItem[]): string {
+  const more = items.some((item) => item.kind === "extension");
+  if (items.some((item) => item.kind === "chat"))
+    return more ? "Chats, files and more to mention" : "Chats and files to mention";
+  return more ? "Files and more to mention" : "Files to mention";
+}
+
 /** The folder's files found for a mention: where the mention starts, and what was searched. */
 interface FileAnswer {
   readonly start: number;
@@ -43,12 +61,12 @@ interface FileAnswer {
 }
 
 /**
- * The `/` and `@` menu for the text and caret of the message box: omp's commands (read once per chat) or the folder's
- * files and omp's extensions' rows (searched as the mention is typed). A mention of words with spaces (`@lecture 3`)
+ * The `/` and `@` menu for the text and caret of the message box: omp's commands (read once per chat) or the other
+ * chats, the folder's files and omp's extensions' rows (searched as the mention is typed). A mention of words with spaces (`@lecture 3`)
  * stays open while rows match and ends once nothing does (#2846). `move` steps the highlight; `pick` returns the box
  * with a row put in, or a promise of it when the row must first be found in an answer still coming (null: it is not
- * there); `dismiss` closes the menu until the caret leaves this trigger. Without a chat it never opens; with
- * `mentionsOnly` (a Workbench box, whose text is not run as a command) only `@` opens it.
+ * there); `dismiss` closes the menu until the caret leaves this trigger. Without a chat it offers the other chats alone
+ * (`namesChats`); with `mentionsOnly` (a Workbench box, whose text is not run as a command) only `@` opens it.
  */
 export function useComposerMenu(
   controller: ChatController | null,
@@ -56,7 +74,18 @@ export function useComposerMenu(
   caret: number,
   /** The labels of the mentions the box already holds (`shortenMentions`): finished, never searched again. */
   taken: ReadonlyMap<string, string>,
-  mentionsOnly = false,
+  {
+    client,
+    mentionsOnly,
+    to,
+    namesChats,
+  }: {
+    readonly client: AppClient;
+    readonly mentionsOnly: boolean;
+    /** The chat that gets the message: `@` does not offer it. */
+    readonly to: ThreadId | null;
+    readonly namesChats: boolean;
+  },
 ): {
   readonly menu: ComposerMenuState | null;
   readonly move: (step: 1 | -1) => void;
@@ -65,10 +94,10 @@ export function useComposerMenu(
 } {
   // `taken` grows only when a row is put in, which changes the text too.
   const found = useMemo(() => {
-    if (controller === null) return null;
+    if (controller === null && !namesChats) return null;
     const at = findTrigger(text, caret, taken.keys());
-    return mentionsOnly && at?.kind === "command" ? null : at;
-  }, [controller, text, caret, taken, mentionsOnly]);
+    return (mentionsOnly || controller === null) && at?.kind === "command" ? null : at;
+  }, [controller, text, caret, taken, mentionsOnly, namesChats]);
   /** A mention of words whose answers found nothing: closed, and not searched, while more is typed after those words. */
   const [ended, setEnded] = useState<{ readonly start: number; readonly query: string } | null>(
     null,
@@ -95,7 +124,8 @@ export function useComposerMenu(
   const [files, setFiles] = useState<FileAnswer | null>(null);
   /** omp's extensions' rows (a note app's pages, say), shown after the files. */
   const [extension, setExtension] = useState<ExtensionAnswer | null>(null);
-  const [active, setActive] = useState(0);
+  /** The row the arrow keys went to, for what was typed then: more typed starts at the first row again. */
+  const [chosen, setChosen] = useState<{ typed: string; key: string } | null>(null);
 
   /** The folder's commands were never listed on this device: read once the link is quiet, so the first `/` has them. */
   const [ahead, setAhead] = useState(false);
@@ -133,6 +163,7 @@ export function useComposerMenu(
 
   const mention = open && trigger.kind === "file" ? trigger : null;
   const mentionStart = mention?.start ?? null;
+  const others = useChatsToMention(client, mention?.query ?? null, to, namesChats);
   /** What the folder is searched for: the mention's query without the spaces around it. */
   const fileQuery = mention === null ? null : mention.query.trim();
   useEffect(() => {
@@ -206,6 +237,7 @@ export function useComposerMenu(
       label: candidate.kind === "directory" ? `${candidate.path}/` : candidate.path,
     }));
     return [
+      ...others.first.map(chatItem),
       ...found,
       ...offeredRows(extension, trigger.start, { text, caret }).map((row, index) => ({
         key: `extension:${index}:${row.label}`,
@@ -214,56 +246,77 @@ export function useComposerMenu(
         detail: row.detail,
         result: row.result,
       })),
+      ...others.more.map(chatItem),
     ];
-  }, [open, trigger, commands, files, extension, text, caret, controller]);
+  }, [
+    open,
+    trigger,
+    commands,
+    files,
+    extension,
+    text,
+    caret,
+    controller,
+    others.first,
+    others.more,
+  ]);
 
-  /** Both answers for this mention as typed now are in. */
+  /** Every answer for this mention as typed now is in. */
   const answered =
     mention !== null &&
-    files !== null &&
-    files.start === mention.start &&
-    files.query === fileQuery &&
-    extension !== null &&
-    extension.start === mention.start &&
-    extension.box.text === text &&
-    extension.box.caret === caret;
-  /** Words with spaces that nothing matches: their menu is closed, and ends once both answers are in. */
+    others.answered &&
+    (controller === null ||
+      (files !== null &&
+        files.start === mention.start &&
+        files.query === fileQuery &&
+        extension !== null &&
+        extension.start === mention.start &&
+        extension.box.text === text &&
+        extension.box.caret === caret));
+  /** Words with spaces that nothing matches: their menu is closed, and ends once every answer is in. */
   const nothingMatches = mention !== null && mention.form === "spaced" && items.length === 0;
   useEffect(() => {
     if (nothingMatches && answered && mention !== null)
       setEnded({ start: mention.start, query: mention.query });
   }, [nothingMatches, answered, mention]);
 
-  // A new trigger or a new list starts at its first row.
-  const itemKeys = items.map((item) => item.key).join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the highlight resets when the trigger or the rows change
-  useEffect(() => setActive(0), [triggerId, itemKeys]);
+  // Rows that an answer still brings leave the highlight on the row it went to.
+  const typed = `${triggerId} ${trigger?.query ?? ""}`;
+  const active =
+    chosen?.typed === typed
+      ? Math.max(
+          0,
+          items.findIndex(({ key }) => key === chosen.key),
+        )
+      : 0;
 
   if (!open || nothingMatches)
     return { menu: null, move: () => undefined, pick: () => null, dismiss: () => undefined };
-  const searching = trigger.kind === "file" && files?.query !== fileQuery;
+  const searching =
+    trigger.kind === "file" &&
+    (controller === null ? !others.answered : files?.query !== fileQuery);
   const menu: ComposerMenuState = {
     kind: trigger.kind,
-    label:
-      trigger.kind === "command"
-        ? "omp's commands"
-        : items.some((item) => item.kind === "extension")
-          ? "Files and more to mention"
-          : "Files to mention",
+    label: trigger.kind === "command" ? "omp's commands" : mentionsLabel(items),
     items,
-    active: Math.min(active, Math.max(0, items.length - 1)),
+    active,
     empty:
       trigger.kind === "command"
         ? commands === null
           ? "Reading omp's commands…"
           : "No command matches."
         : searching
-          ? "Searching the folder…"
-          : "No file matches.",
+          ? controller === null
+            ? "Searching the chats…"
+            : "Searching the folder…"
+          : controller === null
+            ? "No chat matches."
+            : "No file matches.",
     reading: trigger.kind === "command" && commands === null,
   };
   /** The box with a row put in, on the text as it is now. */
   const take = (item: MenuItem): BoxState | null => {
+    if (item.chat !== undefined) return mentionChat(text, trigger, item.chat, taken);
     if (item.kind === "extension") return item.result ?? null;
     if (item.kind === "command") return replaceTrigger(text, trigger, `${item.label} `);
     // A folder's mention keeps the menu going into the folder; a file's is finished, a reference from then on.
@@ -303,13 +356,16 @@ export function useComposerMenu(
   return {
     menu,
     move: (step) => {
-      if (items.length > 0) setActive((current) => (current + step + items.length) % items.length);
+      const next = items[(active + step + items.length) % items.length];
+      if (next !== undefined) setChosen({ typed, key: next.key });
     },
     pick: (index) => {
       if (menu.reading) return takeWhenRead();
       const item = items[index];
       if (item === undefined) return null;
-      if (mention?.form === "spaced" && !answered) return takeWhenAnswered(item);
+      // (A chat's row fits what is typed now: its name was looked at here.)
+      if (mention?.form === "spaced" && !answered && item.chat === undefined)
+        return takeWhenAnswered(item);
       return take(item);
     },
     dismiss: () => setDismissed(triggerId),

@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { ThreadId } from "@omp-app/contracts";
+import { chatMention, type ThreadId, withChatsNamed } from "@omp-app/contracts";
 import { beforeEach, expect, test, vi } from "vitest";
 
 // This device's copies (IndexedDB in a browser): a map, emptied before each test.
@@ -41,6 +41,15 @@ test("what comes back once its box is gone is kept in front of what the box held
     const box = await keptBoxes().load(chat.boxNames);
     expect(box?.pictures.map((picture) => picture.image)).toEqual([image]);
   });
+  chat.draft.dispose();
+});
+
+test("a message that names a chat comes back with the name alone, and not twice into a box that holds it", () => {
+  const chat = leftChat();
+  const text = `ask ${chatMention(THREAD, "Home servers")} what it changed`;
+  backToBox(chat, [{ text: withChatsNamed(text) }]);
+  backToBox(chat, [{ text: withChatsNamed(text) }]);
+  expect(chat.draft.shown).toBe("ask @Home servers what it changed");
   chat.draft.dispose();
 });
 

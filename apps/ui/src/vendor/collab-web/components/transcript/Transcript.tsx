@@ -16,6 +16,7 @@ import {
 } from "../../lib/whole";
 import { fmtTokens } from "../../lib/format";
 import {
+	chatOfAddress,
 	describeHostContext,
 	type SentFile,
 	type SentHostContext,
@@ -23,6 +24,7 @@ import {
 	splitAppNotice,
 	splitAttached,
 	splitHostContext,
+	withChatLinks,
 } from "@omp-app/contracts";
 import { contentText, deliveredText, describeNotice, jobRows, noticeFolds, noticeStart } from "../../lib/notices";
 import type { ToolRenderHost } from "../../tool-render";
@@ -276,7 +278,8 @@ type UserContent = string | readonly (TextContent | ImageContent)[];
 
 /**
  * omp-app: the files a message names (`lib/attached.ts`, #2830), what was open in the app that embeds the panel
- * (`withHostContext`) and what it mentioned (`withMentions`), taken off its last text, and the message without them.
+ * (`withHostContext`) and what it mentioned (`withMentions`), taken off its last text, and the message without them. The
+ * chats it names are links in its text, not among the others.
  */
 function withoutAdded(content: UserContent): {
 	content: UserContent;
@@ -286,7 +289,12 @@ function withoutAdded(content: UserContent): {
 } {
 	const split = (message: string) => {
 		const { text: rest, context, mentions } = splitHostContext(message);
-		return { ...splitAttached(rest), context, mentions };
+		const items = mentions?.items.filter(({ uri }) => uri === undefined || chatOfAddress(uri) === null) ?? [];
+		return {
+			...splitAttached(withChatLinks(rest, mentions)),
+			context,
+			mentions: mentions === null || items.length === 0 ? null : { ...mentions, items },
+		};
 	};
 	if (typeof content === "string") {
 		const { text, files, context, mentions } = split(content);
@@ -296,7 +304,7 @@ function withoutAdded(content: UserContent): {
 	const block = content[last];
 	if (block?.type !== "text") return { content, files: [], context: null, mentions: null };
 	const { text, files, context, mentions } = split(block.text);
-	if (files.length === 0 && context === null && mentions === null) return { content, files, context, mentions };
+	if (text === block.text) return { content, files, context, mentions };
 	return {
 		content:
 			text === ""

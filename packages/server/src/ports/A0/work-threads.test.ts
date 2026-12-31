@@ -853,6 +853,32 @@ describe("Workbench's port", () => {
     expect(sent.at(-1)?.target).toEqual({ kind: "chat", threadId: MAIN });
   });
 
+  test("other chats the person names in a thread: its chat is told which they are and what it can do with one", async () => {
+    const { sent, call, store } = await setup();
+    const thread = await store.open(
+      { title: "Disk", kind: "task", text: "a", owner: CHAT },
+      { kind: "person" },
+    );
+    const words = `Has @[Home servers](omp-chat:${NEW}) looked at it?`;
+    await call("message", { id: thread.id, text: words });
+    expect(sent.at(-1)?.text).toContain(
+      `the person wrote:\n\n${words}\n\n@Home servers is the chat ${NEW}`,
+    );
+    expect(sent.at(-1)?.text).toContain("thread_open with `chat`");
+    // The list's row has the name alone.
+    expect(store.read(thread.id)?.summary.last?.text).toBe("Has @Home servers looked at it?");
+    const opened = await call<WorkThreadSummary>("open", {
+      title: "Ask @Home servers",
+      kind: "new",
+      text: `Ask @[Home servers](omp-chat:${NEW})`,
+      to: { kind: "chat", threadId: CHAT },
+    });
+    expect(opened.title).toBe("Ask @Home servers");
+    expect(sent.at(-1)?.text).toContain(`@Home servers is the chat ${NEW}`);
+    await call("message", { id: thread.id, text: "And you?" });
+    expect(sent.at(-1)?.text).not.toContain("is the chat");
+  });
+
   test("a post sent again with its id after a lost answer is kept and told to its chat once; a new id posts again (host.threads-send-once)", async () => {
     const { sent, call, store } = await setup();
     const owned = await store.open(

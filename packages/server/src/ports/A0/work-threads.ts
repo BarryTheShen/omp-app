@@ -1,6 +1,7 @@
 import type { FolderPath, WorkThreadImage, WorkThreadImageUpload } from "@omp-app/contracts";
 import {
   AppFailure,
+  chatsNamedIn,
   GLANCE_READS,
   RECENT_CLOSED_MS,
   type SessionFilePath,
@@ -186,6 +187,16 @@ function imagesLine(paths: readonly string[]): string[] {
   ];
 }
 
+/** Which other chats the person's words name (`chat-mentions.ts`), and what the agent that reads them can do with one. */
+function namedLine(text: string): string[] {
+  const named = chatsNamedIn(text).map(({ chat, name }) => `@${name} is the chat ${chat}`);
+  if (named.length === 0) return [];
+  return [
+    "",
+    `${named.join("; ")}, of the person's too. \`session://<id>\` is what was said in one. What these words want from one, or want it to know, you hand to its agent: thread_open with \`chat\` and its id, or share this thread with it (thread_update with \`share_with\`). A chat only referred to is told nothing.`,
+  ];
+}
+
 /** The notice that hands a thread the person opened to its chat; `theirs`: it came over one of their devices. */
 export function openedNotice(
   summary: WorkThreadSummary,
@@ -200,6 +211,7 @@ export function openedNotice(
     `${named(summary)} (${kind === "new" ? "no kind yet" : kind}), opened by the person for this chat${text === "" ? "; the title is the whole message" : ":"}`,
     ...asked,
     ...imagesLine(images),
+    ...namedLine(text),
     "",
     // What it needs first: a kind (opened as `new`) and a name (titled with the start of the message).
     ...(stillNeeds(summary) === null ? [] : [stillNeeds(summary) as string, ""]),
@@ -219,6 +231,7 @@ export function messageNotice(
     `${named(summary)}: the person wrote:`,
     ...(words === "" ? [] : ["", words]),
     ...imagesLine(images),
+    ...namedLine(text),
     "",
     `Reply in the thread, not in this chat (thread_update; its id: ${summary.id}). In this chat, one line at most, naming the thread.`,
   ].join("\n");

@@ -23,6 +23,7 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
+import { noteListed } from "../../ui/src/chat/chatsToMention";
 import { readFirstPrompts } from "../../ui/src/chat/firstPrompts";
 import {
   ENDED_REFRESH_MS,
@@ -263,6 +264,7 @@ export function useChatList(client: AppClient): ChatList {
     // Another folder's list starts with its own chats as kept (else empty), never with the last folder's chats.
     const kept = cache.list(folder);
     setSessions(kept?.sessions ?? []);
+    noteListed(kept?.sessions ?? []);
     setStarting(kept?.running ?? []);
     setLoaded(kept !== null);
     if (kept !== null)
@@ -303,6 +305,7 @@ export function useChatList(client: AppClient): ChatList {
       firstPage(listed);
       // What a read brought again is no news: nothing is drawn for it.
       setSessions((was) => keepSameList(was, chats));
+      noteListed(chats);
       setStarting((was) => keepSameList(was, listed.running ?? []));
       // Chats another device just started show their first message until omp writes their file, as the web's rows do.
       void readFirstPrompts(

@@ -110,6 +110,10 @@ export const SessionListResult = z.strictObject({
 });
 export type SessionListResult = z.infer<typeof SessionListResult>;
 
+/** A chat as a search by its name finds it (`named`). */
+export const FoundByName = z.object({ id: ThreadId, name: z.string() });
+export type FoundByName = z.infer<typeof FoundByName>;
+
 export const SessionFolderListArgs = z.strictObject({
   cursor: Cursor.optional(),
   limit: z.int().min(1).max(100).optional(),
@@ -426,6 +430,18 @@ export const SessionFileStore = definePort({
       args: SessionListArgs,
       result: SessionListResult,
       capability: "host.session-files",
+    },
+    /**
+     * The chats whose name fits what is typed of it (`fitOfName`), whatever their folder: the best fits first, and the
+     * latest of those first.
+     */
+    named: {
+      args: z.strictObject({
+        typed: z.string().min(1).max(200),
+        limit: z.int().min(1).max(50),
+      }),
+      result: z.object({ chats: z.array(FoundByName) }),
+      capability: "host.sessions-by-name",
     },
     listFolders: {
       args: SessionFolderListArgs,

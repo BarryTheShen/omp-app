@@ -147,6 +147,10 @@ describe("a folded notice's line", () => {
 		expect(
 			noticeStart('Thread mx1 "Notes store": the person wrote:\n\nUse the **small** one\nand tell me'),
 		).toBe("Notes store: Use the small one");
+		const chat = "@[Home *servers*](omp-chat:01a2a1c6-9d81-74e2-a0b2-286c66ddb2b0)";
+		expect(noticeStart(`Thread mx1 "The log": the person wrote:\n\nask ${chat} what it changed`)).toBe(
+			"The log: ask @Home servers what it changed",
+		);
 		expect(noticeStart("The __first__ run of `check_all` _failed_ in build_x")).toBe(
 			"The first run of check_all failed in build_x",
 		);

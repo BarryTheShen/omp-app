@@ -14,6 +14,7 @@ import {
   type TaskTarget,
   type ThreadId,
   type UpdateTaskArgs,
+  withChatsNamed,
 } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
@@ -379,7 +380,7 @@ export class TaskQueue {
       const delivery = await this.#deps
         .deliver(
           task.target,
-          task.text,
+          notice ? task.text : withChatsNamed(task.text),
           notice,
           images,
           `task:${id}`,

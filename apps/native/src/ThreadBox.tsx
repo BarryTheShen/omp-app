@@ -2,11 +2,11 @@
  * Workbench's boxes, a thread's reply and the list's "Message the Workbench" (which opens a thread), and the box on an
  * agent's page that gives it a job: the app's one box (`MessageBox`) for a chat that need not be open here. What is typed
  * is kept as the web's box keeps it (`useKeptText`, under the same key), so it survives leaving the screen or the app and
- * shows on the web too; its pictures and files are kept on the phone. With `chat` (the chat the box's thread goes to,
- * while its screen is open), `@` offers its files and omp's extensions' rows.
+ * shows on the web too; its pictures and files are kept on the phone. `@` offers the other chats, and with `chat` (the
+ * chat the box's thread goes to, while its screen is open) its files and omp's extensions' rows.
  */
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
+import type { FolderPath, ThreadId, WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
@@ -30,6 +30,7 @@ export const ThreadBox = memo(function ThreadBox({
   localFolder,
   onSend,
   chat = null,
+  to = null,
   testID,
 }: {
   client: AppClient;
@@ -53,8 +54,10 @@ export const ThreadBox = memo(function ThreadBox({
    * done only if nothing else was typed, sent or opened since.
    */
   onSend: (text: string, images: WorkThreadImageUpload[]) => Promise<(() => void) | undefined>;
-  /** The chat whose files and extensions `@` offers; none: no menu. */
+  /** The chat whose files and extensions `@` offers; none: only the other chats, by `to`. */
   chat?: NativeChat | null;
+  /** The chat that gets its messages, and is told which chats they name; none: `@` offers no chats. */
+  to?: ThreadId | null;
   /** The box's test id, for the simulator checks. */
   testID: string;
 }) {
@@ -141,6 +144,8 @@ export const ThreadBox = memo(function ThreadBox({
       links={links}
       menuOf={chat}
       mentionsOnly
+      to={to}
+      namesChats={to !== null}
       place={place}
       admit={threadPictures}
       quick={{ sent }}

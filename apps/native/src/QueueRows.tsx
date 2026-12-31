@@ -3,7 +3,7 @@
  * step, a follow-up after the turn; Edit takes one back into the box, pictures included; a notice is not yours to
  * take). Each says what it is; no line over them counts them (the owner, 2026-12-26: too much room).
  */
-import { attachedSummary } from "@omp-app/contracts";
+import { attachedSummary, withNamesAlone } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { ChatQueue, GoingMessage } from "../../ui/src/chat/store";
@@ -106,7 +106,8 @@ function QueueRows({ queue, going, onEdit }: Queued) {
         keyboardShouldPersistTaps="handled"
       >
         {(all ? items : items.slice(0, SHOWN)).map((item) => {
-          const words = item.notice !== null ? item.notice.text : attachedSummary(item.message);
+          const words =
+            item.notice !== null ? withNamesAlone(item.notice.text) : attachedSummary(item.message);
           return (
             <View key={item.key} style={styles.row}>
               <Text style={styles.kind}>

@@ -1,3 +1,4 @@
+import { chatOfAddress, chatsAsLinks, type ThreadId } from "@omp-app/contracts";
 import type { MarkedExtension, RendererObject, Token, Tokens } from "@oh-my-pi/pi-utils/marked";
 import { Marked, Renderer } from "@oh-my-pi/pi-utils/marked";
 import {
@@ -52,6 +53,12 @@ export const ReferenceContext = createContext<((uri: string) => void) | null>(nu
 export const ThreadLinkContext = createContext<
 	((id: string, chat?: string | null) => void) | null
 >(null);
+
+/**
+ * omp-app: opens a chat a message names (`@Home servers`, an `omp-chat:<id>` link; `chatsAsLinks`). Without one, such a
+ * link is text.
+ */
+export const ChatLinkContext = createContext<((chat: ThreadId) => void) | null>(null);
 
 /**
  * omp-app: how the app draws a reply's figures (` ```mermaid `, ` ```svg `, ` ```ui `, ` ```widget `; its `visuals`
@@ -291,6 +298,10 @@ const md = new Marked({
 				const titleAttr = ` title="${escapeHtml(title || "Open the thread")}"`;
 				return `<a href="#" class="tr-thread" data-thread="${escapeHtml(thread[1] ?? "")}"${titleAttr}>${inner}</a>`;
 			}
+			// omp-app: a chat a message names opens as from the chat list (`ChatLinkContext`).
+			const chat = chatOfAddress(href.trim());
+			if (chat !== null)
+				return `<a href="#" class="tr-chat" data-chat="${escapeHtml(chat)}" title="${escapeHtml(title || "Open the chat")}">${inner}</a>`;
 			// A path or `file:` names a file of the chat's folder: the page has no address for it, so the app opens it
 			// in its own viewer, over its signed-in connection (#17). Nothing is shared on the network by a click.
 			if (isFileHref(href)) {
@@ -384,6 +395,7 @@ function clickIn(
 	review: ((text: string) => void) | null,
 	reveal: ((uri: string) => void) | null,
 	openThread: ((id: string) => void) | null,
+	openChat: ((chat: ThreadId) => void) | null,
 ): void {
 	const target = event.target instanceof Element ? event.target : null;
 	// omp-app: a Workbench thread's link opens it where the page shows threads.
@@ -392,6 +404,12 @@ function clickIn(
 		event.preventDefault();
 		const id = thread.dataset.thread;
 		if (id !== undefined) openThread?.(id);
+		return;
+	}
+	const chat = target?.closest("a[data-chat]");
+	if (chat instanceof HTMLAnchorElement) {
+		event.preventDefault();
+		if (chat.dataset.chat !== undefined) openChat?.(chat.dataset.chat as ThreadId);
 		return;
 	}
 	// omp-app: a reference (`referenceOf`) goes to the host app that shows it, else to the system.
@@ -551,7 +569,8 @@ function Parts({
  * instead of the whole growing block (`renderStreamingMarkdown`). It keeps its element as the text ends: the HTML of a
  * finished text is mostly what stood there, and then nothing is drawn again.
  */
-const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: string; streaming: boolean }): ReactNode {
+const MarkdownBlock = memo(function MarkdownBlock({ text: given, streaming }: { text: string; streaming: boolean }): ReactNode {
+	const text = chatsAsLinks(given);
 	const known = use(ThreadIdsContext);
 	const prefixRef = useRef(NO_PREFIX);
 	const knownRef = useRef(known);
@@ -571,6 +590,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: s
 	const review = use(SetupProposalContext);
 	const reveal = use(ReferenceContext);
 	const openThread = use(ThreadLinkContext);
+	const openChat = use(ChatLinkContext);
 	const drawing = use(FigureContext);
 	const ahead = use(FilesAheadContext);
 	useEffect(() => {
@@ -585,7 +605,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: s
 	}, [html, drawing, streaming]);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div ref={root} className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
+	return <div ref={root} className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread, openChat)} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /**
