@@ -209,7 +209,7 @@ export const todoTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", mi
 /** The items as shown, as Markdown to paste elsewhere: each list a heading, each item a task with what stands by it. */
 export function listMarkdown(items: readonly TodoItem[], lists: readonly string[]): string {
   const blocks: string[] = [];
-  for (const list of lists) {
+  for (const list of listsOf(lists, items)) {
     const inList = items.filter((item) => item.list === list);
     if (inList.length === 0) continue;
     const lines = inList.map((item) => {
@@ -263,3 +263,12 @@ export function withEdited(
     ? items.map((item) => (item.id === id ? { ...item, list } : item))
     : [...items, opened];
 }
+
+/**
+ * The lists to show `items` under: the server's, and one it does not name (yet) that an item is in: a new list an item was
+ * just put into, or one that was emptied while its last item is being edited.
+ */
+export const listsOf = (
+  lists: readonly string[],
+  items: readonly TodoItem[],
+): readonly string[] => [...new Set([...lists, ...items.map((item) => item.list)])];

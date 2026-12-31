@@ -1,6 +1,6 @@
 import type { TodoItem } from "@omp-app/contracts";
 import { expect, test } from "vitest";
-import { changedFields, withEdited, withTodoEdits } from "./todos";
+import { changedFields, listMarkdown, listsOf, withEdited, withTodoEdits } from "./todos";
 
 const item = (id: string, over: Partial<TodoItem> = {}): TodoItem =>
   ({ id, title: "Call", notes: "", list: "Home", due: null, state: "open", ...over }) as TodoItem;
@@ -22,6 +22,12 @@ test("an item being edited stays where its editor opened when it is moved to ano
   expect(withEdited([moved, other], opened)).toEqual([{ ...moved, list: "Home" }, other]);
   expect(withEdited([other], opened)).toEqual([other, opened]);
   expect(withEdited([other], null)).toEqual([other]);
+});
+
+test("an item is shown, and copied, also in a list the server does not name", () => {
+  const items = [item("a"), item("b", { list: "Work" })];
+  expect(listsOf(["To do", "Home"], items)).toEqual(["To do", "Home", "Work"]);
+  expect(listMarkdown(items, ["To do", "Home"])).toContain("## Work");
 });
 
 test("what was pressed on the list shows as the server will make it: a tick, a place, gone, each on what the one before left", () => {

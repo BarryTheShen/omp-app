@@ -31,6 +31,7 @@ import {
   copyWords,
   dayWords,
   listMarkdown,
+  listsOf,
   overdue,
   SHOWS,
   type Show,
@@ -194,7 +195,7 @@ export function TodoPart({
               : "Nothing to do. Add what's next above; your chats can add to it too."}
         </Text>
       ) : null}
-      {lists.map((name) => {
+      {listsOf(lists, shown).map((name) => {
         const inList = shown.filter((item) => item.list === name);
         if (inList.length === 0) return null;
         return (

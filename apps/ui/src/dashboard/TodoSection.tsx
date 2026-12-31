@@ -44,6 +44,7 @@ import {
   dayWords,
   TODOS_LATER as LATER,
   listMarkdown,
+  listsOf,
   overdue,
   SHOWS,
   type Show,
@@ -564,7 +565,7 @@ export function TodoSection({
               : "Nothing to do. Add what's next above; your chats can add to it too."}
         </p>
       )}
-      {[...new Set([...lists, ...shown.map((item) => item.list)])].map((name) => {
+      {listsOf(lists, shown).map((name) => {
         const inList = shown.filter((item) => item.list === name);
         if (inList.length === 0) return null;
         return (
