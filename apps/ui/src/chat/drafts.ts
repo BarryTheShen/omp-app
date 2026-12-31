@@ -176,11 +176,11 @@ export class ChatDraft {
   /** Where this browser keeps the text: the pane's key for a new chat, and each id the chat has had. */
   readonly #keys: string[];
   /** Where `load` reads from: the first key. */
-  readonly #loadKey: string;
+  #loadKey: string;
   /** Whether it is a new chat's, kept under its pane's key. */
-  readonly #isNew: boolean = false;
+  #isNew = false;
   /** The app's copy `load` reads: a saved chat's own, none for a new chat without an id. */
-  readonly #loadScope: DraftScope | null;
+  #loadScope: DraftScope | null;
   /** The app's copy changes are written to; null for a new chat that has no id yet. */
   #scope: DraftScope | null;
   /** The app's copy's revision; null when it has none, undefined while that is not known (it could not be read). */
@@ -320,9 +320,7 @@ export class ChatDraft {
     const loadScope = this.#loadScope;
     const changes = this.#changes;
     this.#gone = false;
-    const here = deviceKeeper()
-      .get(this.#loadKey)
-      .catch(() => undefined);
+    const here = this.#rawHere();
     if (early !== undefined)
       void here.then((raw) => {
         const text = decodeKept(raw)?.text ?? "";
@@ -492,12 +490,20 @@ export class ChatDraft {
     return done;
   }
 
-  async #here(key = this.#loadKey): Promise<KeptHere | undefined> {
-    return decodeKept(
-      await deviceKeeper()
-        .get(key)
-        .catch(() => undefined),
-    );
+  /** This device's copy as it is kept. One emptied under a new chat's key says so under the id alone (`#keepHere`). */
+  async #rawHere(key?: string): Promise<string | undefined> {
+    const keeper = deviceKeeper();
+    try {
+      const kept = await keeper.get(key ?? this.#loadKey);
+      if (kept !== undefined || key !== undefined || this.#loadScope?.kind !== "thread")
+        return kept;
+      return await keeper.get(this.#loadScope.threadId);
+    } catch {
+      return undefined;
+    }
+  }
+  async #here(key?: string): Promise<KeptHere | undefined> {
+    return decodeKept(await this.#rawHere(key));
   }
 
   /**
@@ -518,6 +524,11 @@ export class ChatDraft {
     this.#revision = null;
     this.#followScope();
     if (this.#text === null) return;
+    // It is kept here from now on, and read here. (A new chat's under its pane's key, until something was said in it.)
+    if (!this.#isNew) {
+      this.#loadKey = threadId;
+      this.#loadScope = this.#scope;
+    }
     // An empty box (untouched, or emptied) is nothing the app's copy could lack.
     const unsent = this.#text !== "";
     if (unsent) this.#unsentHere = true;
@@ -535,10 +546,15 @@ export class ChatDraft {
    */
   leaveNewChatKey(): void {
     if (!this.#isNew || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey) return;
+    const left = this.#loadKey;
     this.#keys.shift();
+    // Shown again after another chat, its box is read as any chat's: under the key it left it was empty.
+    this.#loadKey = this.#keys[0] ?? left;
+    this.#loadScope = this.#scope;
+    this.#isNew = false;
     if (this.#text === null && !this.#unsentHere) return;
     void deviceKeeper()
-      .del(this.#loadKey)
+      .del(left)
       .catch(() => undefined);
   }
 

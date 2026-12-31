@@ -68,6 +68,37 @@ realTest.describe("new UI message box", () => {
         expect(realApp.problems).toEqual([]);
       },
     );
+
+    realTest(
+      "keeps what is typed next in a chat just begun while another chat is looked at",
+      async ({ realApp }, testInfo) => {
+        testInfo.setTimeout(240_000);
+        const page = await realApp.open({ path: "/" });
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        await startNewChat(page);
+        await box(page).fill("begin here");
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await box(page).press("Enter");
+        await expect(transcript.getByText("pong", { exact: true })).toBeVisible({
+          timeout: 90_000,
+        });
+        await box(page).fill("and one more");
+        // The app's copy is written once typing pauses.
+        await page.waitForTimeout(1_500);
+
+        await chats(page).getByRole("button", { name: "Seeded chat 2" }).click();
+        await expect(transcript.getByText("Seeded chat 2")).toBeVisible({ timeout: 60_000 });
+        await expect(box(page)).toHaveValue("");
+        await page.goBack();
+        await expect(transcript.getByText("begin here", { exact: true })).toBeVisible();
+        await expect(box(page)).toHaveValue("and one more");
+        // Nor do they go once the copies were read again, a moment after the box is there.
+        await page.waitForTimeout(1_500);
+        await expect(box(page)).toHaveValue("and one more");
+
+        expect(realApp.problems).toEqual([]);
+      },
+    );
   });
 
   realTest(

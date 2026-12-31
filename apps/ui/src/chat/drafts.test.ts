@@ -605,6 +605,62 @@ describe("this device's copy of a draft", () => {
     expect(kept.get(threadId)).toContain("left in this chat's box");
   });
 
+  test("the words typed next in a chat begun here are in its box after another chat was looked at", async () => {
+    const copy = appCopy("");
+    const draft = ChatDraft.forNewChat(copy.client, "pane");
+    await draft.load();
+    draft.keepFor(threadId);
+    draft.leaveNewChatKey();
+    draft.change("and one more");
+    await vi.runAllTimersAsync();
+    // The page keeps the chat, and with it this draft; its box is made anew.
+    expect(await draft.load()).toBe("and one more");
+  });
+
+  test("a chat begun here that goes on under another id has the words typed next in its box as well", async () => {
+    const texts = new Map<string, string>();
+    type Asked = { scope: { threadId: string } };
+    const store = {
+      get: async ({ scope }: Asked) => {
+        const text = texts.get(scope.threadId);
+        return { draft: text === undefined ? null : { scope, text, revision: text } };
+      },
+      save: async ({ scope, draft: { text } }: Asked & { draft: { text: string } }) => {
+        texts.set(scope.threadId, text);
+        return { scope, text, revision: text };
+      },
+      clear: async ({ scope }: Asked) => {
+        texts.delete(scope.threadId);
+        return { cleared: true, revision: null };
+      },
+    };
+    const client = { ...appCopy("").client, port: () => store } as unknown as AppClient;
+    const draft = ChatDraft.forNewChat(client, "pane");
+    await draft.load();
+    draft.keepFor(threadId);
+    draft.leaveNewChatKey();
+    draft.change("before it");
+    await vi.runAllTimersAsync();
+    // omp goes on in another file (`moved`).
+    draft.keepFor("another-id" as ThreadId);
+    draft.change("and one more");
+    await vi.runAllTimersAsync();
+    expect(texts.get("another-id")).toBe("and one more");
+    expect(await draft.load()).toBe("and one more");
+  });
+
+  test("a new chat opened again by its id has what was typed in it, and not what was sent from it", async () => {
+    const copy = appCopy("");
+    const before = ChatDraft.forNewChat(copy.client, "phone");
+    before.keepFor(threadId);
+    before.change("hello");
+    await vi.runAllTimersAsync();
+    expect(await ChatDraft.forNewChat(copy.client, "phone", threadId).load()).toBe("hello");
+    // Sent as the app ended, and the server has not heard of that.
+    before.change("");
+    expect(await ChatDraft.forNewChat(copy.client, "phone", threadId).load()).toBe("");
+  });
+
   test("a new chat's words are kept again once its tab is shown, after another tab sent what stood in the same box", async () => {
     const copy = appCopy("");
     const here = ChatDraft.forNewChat(copy.client, "new");
