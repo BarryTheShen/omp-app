@@ -4,7 +4,7 @@
  * while the text still named them (`[Image #1, 800x600]`). A folder a box under `Documents/draft-attachments/`: each
  * picture's own file, written once, and `list.json`; it goes with the last of them.
  */
-import type { FolderPath } from "@omp-app/contracts";
+import type { FolderPath, SentFile } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { Directory, File, Paths } from "expo-file-system";
 import type { PickedImage } from "./attachments";
@@ -20,6 +20,8 @@ export interface AttachedFile {
   /** The name in the chat's folder (another one when the folder held it). */
   readonly name: string;
   readonly size: number;
+  /** Its size as the message it came back with says it, which is all that is known of it then. */
+  readonly said?: string;
   readonly sent: number;
   readonly done: boolean;
   readonly failed: string | null;
@@ -46,6 +48,20 @@ export const pictureChip = (image: ChatHostImage): AttachedImage => ({
   kind: "image",
   key: attachedKey(),
   picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
+});
+
+/** The file of a message that came back, a chip of the box again: it is in the chat's folder already, and stays there. */
+export const fileChip = ({ name, size }: SentFile): AttachedFile => ({
+  kind: "file",
+  key: attachedKey(),
+  uri: "",
+  folder: null,
+  name,
+  size: 0,
+  said: size,
+  sent: 0,
+  done: true,
+  failed: null,
 });
 
 /** An attachment as `list.json` holds it: a picture's bytes are in a file of its own. */
