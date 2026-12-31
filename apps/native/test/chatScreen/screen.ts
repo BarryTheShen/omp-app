@@ -137,7 +137,11 @@ const ours: Readonly<Record<string, object>> = {
 };
 const shared: Readonly<Record<string, object>> = {
   "chat/openFailure": { chatIsGone: () => false },
-  "chat/rows": { replyOf: nothing, toolResults: () => new Map() },
+  "chat/rows": {
+    replyOf: nothing,
+    rowAt: (rows: readonly Row[], key: unknown) => rows.findIndex((row) => row.key === key),
+    toolResults: () => new Map(),
+  },
   "chat/transcriptRows": {
     TranscriptRows: class {
       update({ rows }: { readonly rows: readonly Row[] }): readonly Row[] {
