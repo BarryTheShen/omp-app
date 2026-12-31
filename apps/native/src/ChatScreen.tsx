@@ -446,13 +446,25 @@ export const ChatScreen = memo(function ChatScreen({
   }, [client, liveOwner]);
   // Edit: the chat goes back to just before the message, and its text and pictures go into the box.
   const canEdit = !snapshot.working && snapshot.phase === "live";
+  /** On a slow line it is asked for again: its words came into the box twice. */
+  const editing = useRef(false);
   const edit = useCallback(
     (entryId: string) => {
-      chat.rewind(entryId).then(
-        (back) => (back === null ? undefined : backToBox(client, chat, [back])),
-        (error: unknown) =>
-          Alert.alert("Could not edit it", error instanceof Error ? error.message : String(error)),
-      );
+      if (editing.current) return;
+      editing.current = true;
+      chat
+        .rewind(entryId)
+        .then(
+          (back) => (back === null ? undefined : backToBox(client, chat, [back])),
+          (error: unknown) =>
+            Alert.alert(
+              "Could not edit it",
+              error instanceof Error ? error.message : String(error),
+            ),
+        )
+        .finally(() => {
+          editing.current = false;
+        });
     },
     [client, chat],
   );
