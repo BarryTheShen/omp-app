@@ -2529,6 +2529,14 @@ describe("ChatStore", () => {
     );
     expect(answered.getSnapshot().proposal).toBeNull();
 
+    // Approved on another device: omp left plan mode for it, and may still begin the work.
+    const approved = new ChatStore();
+    approved.setPlanMode({ available: true, enabled: true });
+    approved.setWindow(proposed, false);
+    expect(approved.getSnapshot().proposal).toEqual(plan);
+    approved.apply(event({ type: "plan_mode_changed", available: true, enabled: false }));
+    expect(approved.getSnapshot().proposal).toBeNull();
+
     // omp refused the write: nothing to review.
     const refused = new ChatStore();
     refused.setWindow([fileEntry("a2", call("p2")), fileEntry("r2", answer("p2", true))], false);

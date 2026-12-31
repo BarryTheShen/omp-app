@@ -3183,7 +3183,8 @@ export class ChatStore {
         chosen.plans === undefined
           ? this.#planMode
           : { available: true, ...this.#planMode, enabled: chosen.plans },
-      proposal: this.#proposal,
+      // Plan mode ends with a plan approved on another device: the card it leaves here would ask for it again.
+      proposal: this.#planMode?.enabled === false ? null : this.#proposal,
       goal: this.#goal,
       signIn: this.#signIn,
       widgets: this.#widgets,
