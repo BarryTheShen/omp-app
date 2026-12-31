@@ -4741,6 +4741,32 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await after.runtime.dispose();
   });
 
+  test("a message that stands in the chat since before this server is not said again when its page repeats it", async () => {
+    const said = [{ text: "go on", at: Date.now() - 60_000 }];
+    const { created, runtime, open, send } = server(join(scratch, crypto.randomUUID()), {
+      saidSince: async (_, since) => said.filter(({ at }) => at >= since).map(({ text }) => text),
+    });
+    await open();
+    const sendIdOf = (at: number) => `send-${at.toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+    // The page's clock is a little ahead.
+    expect(await send("go on", sendIdOf(Date.now() - 59_000))).toEqual({ resultFollows: false });
+    expect(paramsOf(created[0], "prompt")).toEqual([]);
+    created[0]?.emitEvent({ type: "agent_start" });
+    expect(await send("go on", sendIdOf(Date.now() - 60_500))).toEqual({ resultFollows: true });
+    expect(paramsOf(created[0], "prompt")).toEqual([]);
+    // The same words once more, sent while the server was away, and others from then.
+    await send("go on", sendIdOf(Date.now() - 5_000));
+    await send("and the tests", sendIdOf(Date.now() - 60_500));
+    // And once more since it is back.
+    await send("go on", sendIdOf(Date.now() + 1));
+    expect(paramsOf(created[0], "prompt").map(({ text }) => text)).toEqual([
+      "go on",
+      "and the tests",
+      "go on",
+    ]);
+    await runtime.dispose();
+  });
+
   test("a Stop and a message taken out of the queue go to omp under their page's id: it knows a repeat from the next server", async () => {
     const { created, runtime, open } = server(join(scratch, crypto.randomUUID()));
     await open();

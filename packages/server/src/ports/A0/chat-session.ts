@@ -116,7 +116,7 @@ import type { A0PortContext, OwnToolAnswers, ThreadBootstrap } from "./context";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
 import { SignInResume, signInResumeFile } from "./sign-in-resume";
 import { startupReason } from "./startup-reason";
-import { TakenSends } from "./taken-sends";
+import { sentAt, TakenSends } from "./taken-sends";
 import type { TaskDelivery } from "./tasks";
 import { UpdateHold, updateHoldFile } from "./update-hold";
 import {
@@ -453,6 +453,9 @@ const ONCE_METHODS: ReadonlySet<ChatHostMethod> = new Set([
  * not for a command and its output, which can be large.
  */
 const KEPT_SENDS: ReadonlySet<string> = new Set([...ONCE_METHODS, "navigate_tree"]);
+
+/** How far the clock of a device that sends may be ahead of this computer's. */
+const CLOCKS_DIFFER_MS = 10_000;
 
 /** Those that change what waits in the chat, and go to it once this server knows what that is. */
 const QUEUE_METHODS: ReadonlySet<string> = new Set([
@@ -889,6 +892,7 @@ export class ChatSessionPortRuntime {
   readonly #handingBack = new Set<ThreadId>();
   /** The new chats kept ready, by folder; the folder used last comes last (`#prepareSpare`). */
   readonly #spares = new Map<FolderPath, Spare>();
+  readonly #begunAt = Date.now();
   #closed = false;
   /** The app's own continue after a usage limit (#2781); absent without its file. */
   readonly #usageResume: UsageResume | undefined;
@@ -2010,7 +2014,17 @@ export class ChatSessionPortRuntime {
             : "Only the app itself says when a chat is summarised.",
         retryable: false,
       });
-    if (method === "prompt") noteFirstPrompt(entry, (params.value as PromptParams).text);
+    if (method === "prompt") {
+      const { text } = params.value as PromptParams;
+      if (await this.#wasSaid(entry, args.sendId, text)) {
+        this.#context.logger?.info("chat_session.was_said", {
+          threadId: args.threadId,
+          connection: call.connectionId,
+        });
+        return { resultFollows: entry.working === true } satisfies PromptAnswer;
+      }
+      noteFirstPrompt(entry, text);
+    }
     const isAgents = this.#context.isAgentsChat?.(args.threadId) === true;
     // Where a file attached to the chat goes is not asked of a host behind a wall, which may name any folder.
     if (method === "local_folder" && isAgents)
@@ -2143,6 +2157,22 @@ export class ChatSessionPortRuntime {
     // A chat held at a usage limit whose model moved to another provider continues when that one's window is clear.
     if (MODEL_SWITCH_METHODS.has(method)) void this.#usagePause?.onModelChanged(args.threadId);
     return result;
+  }
+
+  /**
+   * Whether a message stands in the chat that was sent before this server began. Its page did not hear that it was taken,
+   * and sends it again. The server that took it may have kept no word of that: it ended in the same moment, or is from
+   * before `TakenSends`. The omp that took it knows, but once the chat rests an update puts a new one in its place.
+   */
+  async #wasSaid(entry: ChatEntry, sendId: string | undefined, text: string): Promise<boolean> {
+    const at = sendId === undefined ? null : sentAt(sendId);
+    const { saidSince } = this.#context;
+    if (at === null || at >= this.#begunAt || saidSince === undefined) return false;
+    const { sessionFile } = entry.bootstrap;
+    return saidSince(sessionFile, at - CLOCKS_DIFFER_MS).then(
+      (said) => said.includes(text),
+      () => false,
+    );
   }
 
   /** Gives omp a message, which is the chat's to say until it stands in its queue or its file (`ChatEntry.preparing`). */

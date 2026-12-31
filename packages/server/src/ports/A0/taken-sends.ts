@@ -4,6 +4,12 @@ import { readKept, writeKept } from "../../modules/A1/fs";
 /** How many sends are remembered, across chats. A client sends one again within a day; later it goes back to its box. */
 export const REMEMBERED_SENDS = 512;
 
+/** When a page first sent this, by its own clock (epoch ms), as its id says (`newSendId` of the apps); null: it does not. */
+export function sentAt(sendId: string): number | null {
+  const [, at] = /^send-([0-9a-z]{8})-/.exec(sendId) ?? [];
+  return at === undefined ? null : Number.parseInt(at, 36);
+}
+
 const Kept = z.object({
   version: z.literal(1),
   sends: z.array(z.object({ id: z.string(), answer: z.unknown() })),
