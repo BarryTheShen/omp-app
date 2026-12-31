@@ -376,6 +376,68 @@ describe("this device's copy of a draft", () => {
     expect(copy.text).toBeNull();
   });
 
+  test("a text finished on another device stands also where only the answer to its beginning was lost", async () => {
+    const finished = "begun on the phone, finished at the desk";
+    for (const isLeft of [true, false]) {
+      kept.clear();
+      const copy = appCopy("");
+      await copy.theyCleared();
+      const here = new ChatDraft(copy.client, threadId);
+      await here.load();
+      const heard: string[] = [];
+      here.follow((_before, next) => heard.push(next));
+      copy.losesAnswers(true);
+      here.change("begun on the phone");
+      await vi.advanceTimersByTimeAsync(1_000);
+      copy.losesAnswers(false);
+      if (isLeft) here.dispose();
+      await copy.away(() => void copy.theirs(finished));
+      if (isLeft) expect(await new ChatDraft(copy.client, threadId).load()).toBe(finished);
+      await vi.runAllTimersAsync();
+      expect(copy.text).toBe(finished);
+      expect(heard).toEqual(isLeft ? [] : [finished]);
+    }
+  });
+
+  test("words taken out while offline stay out", async () => {
+    const copy = appCopy("first, second");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    copy.offline(true);
+    here.change("first");
+    here.dispose();
+    await vi.advanceTimersByTimeAsync(1_000);
+    copy.offline(false);
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("first");
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe("first");
+  });
+
+  test("a box shown again as its text was on its way takes what another device wrote after that", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    const first = new ChatDraft(copy.client, threadId);
+    await first.load();
+    first.change("written here");
+    const store = copy.client.port(undefined as never) as unknown as {
+      get: () => Promise<unknown>;
+    };
+    const { get } = store;
+    store.get = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return get();
+    };
+    // It is drawn before the one before it is let go of, which writes only then.
+    const again = new ChatDraft(copy.client, threadId);
+    const loading = again.load();
+    first.dispose();
+    await vi.advanceTimersByTimeAsync(100);
+    await copy.theirs("written there");
+    await vi.runAllTimersAsync();
+    expect(await loading).toBe("written there");
+    expect(copy.text).toBe("written there");
+  });
+
   test("a chat opened with text typed here that the app's copy lacks writes it there", async () => {
     const copy = appCopy("older words");
     const here = new ChatDraft(copy.client, threadId);

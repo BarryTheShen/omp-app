@@ -66,24 +66,36 @@ interface KeptHere {
   readonly unsent: boolean;
   /** What `rewriteHere` began from, and the app's copy has by now, for all this device knows. */
   readonly from?: string;
+  /** The revision of the app's copy it was typed over, when that was known; null: there was none. */
+  readonly over?: Revision | null;
 }
 const KEPT_VERSION = 2;
-const encodeKept = ({ text, unsent, from }: KeptHere): string =>
-  JSON.stringify({ v: KEPT_VERSION, text, unsent, from });
+const encodeKept = (kept: KeptHere): string => JSON.stringify({ v: KEPT_VERSION, ...kept });
 function decodeKept(raw: string | undefined): KeptHere | undefined {
   if (raw === undefined) return undefined;
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed === "object" && parsed !== null) {
-      const { v, text, unsent, from } = parsed as Record<string, unknown>;
+      const { v, text, unsent, from, over } = parsed as Record<string, unknown>;
       if (v === KEPT_VERSION && typeof text === "string")
-        return { text, unsent: unsent === true, ...(typeof from === "string" ? { from } : {}) };
+        return {
+          text,
+          unsent: unsent === true,
+          ...(typeof from === "string" ? { from } : {}),
+          ...(typeof over === "string" || over === null ? { over: over as Revision | null } : {}),
+        };
     }
   } catch {
     // The bare text of an older copy.
   }
   return { text: raw, unsent: false };
 }
+/**
+ * Whether another writer's text has all of `mine` in it: that one was saved from here with its answer lost, and another
+ * device went on from it (or words were put before it there). Written over it, the older text took the newer one's place.
+ */
+const goesOnFrom = (theirs: string, mine: string): boolean =>
+  mine !== "" && (theirs.startsWith(mine) || theirs.endsWith(`\n\n${mine}`));
 /** How long typing pauses before the app's copy is written. */
 const SERVER_DELAY_MS = 800;
 /** A write that did not get through is tried again after this, doubling up to `RETRY_MAX_MS`, `RETRIES` times. */
@@ -289,24 +301,28 @@ export class ChatDraft {
         const text = decodeKept(raw)?.text ?? "";
         if (text !== "") early(this.#shown(text));
       });
-    const [raw, theirs] = await Promise.all([
-      here,
+    const ask = async () =>
       loadScope === null
         ? null
-        : this.#afterBefore()
+        : await this.#afterBefore()
             .then(() => this.#port().get({ scope: loadScope }))
-            .catch(() => null),
-    ]);
+            .catch(() => null);
+    const [raw, answer] = await Promise.all([here, ask()]);
+    let theirs = answer;
     const asRead = decodeKept(raw);
-    // What waits here for the app's copy may have had words put in while that answered (`rewrite`). Written there by now,
-    // it is still newer than that answer.
+    // What waits here for the app's copy may have had words put in while that answered (`rewrite`).
     const mine =
-      loadScope !== null && asRead?.unsent === true
-        ? { ...asRead, text: (await this.#here())?.text ?? asRead.text }
-        : asRead;
+      loadScope !== null && asRead?.unsent === true ? ((await this.#here()) ?? asRead) : asRead;
+    // Written there by now, it is newer than that answer, or another device has written over it since.
+    if (asRead?.unsent === true && mine?.unsent === false && theirs !== null) theirs = await ask();
     if (loadScope !== null)
       this.#revision = theirs === null ? undefined : (theirs.draft?.revision ?? null);
-    const fromHere = mine !== undefined && (mine.unsent || theirs === null);
+    const isOlder =
+      mine?.over !== undefined &&
+      theirs?.draft != null &&
+      theirs.draft.revision !== mine.over &&
+      goesOnFrom(theirs.draft.text, mine.text);
+    const fromHere = mine !== undefined && !isOlder && (mine.unsent || theirs === null);
     const kept = fromHere ? mine.text : (theirs?.draft?.text ?? "");
     // Its box went before the answer: one shown since has read the same, and what was sent from that came back.
     if (this.#gone) return this.#shown(kept);
@@ -606,7 +622,8 @@ export class ChatDraft {
    * no copy of the app's has to hear of it.
    */
   #keepHere(text: string, unsent: boolean): void {
-    const kept = encodeKept({ text, unsent });
+    const over = unsent ? this.#revision : undefined;
+    const kept = encodeKept(over === undefined ? { text, unsent } : { text, unsent, over });
     for (const key of this.#keys) {
       const nothing = text === "" && this.#loadScope === null && key === this.#loadKey;
       void (nothing ? deviceKeeper().del(key) : deviceKeeper().set(key, kept)).catch(
@@ -698,7 +715,14 @@ export class ChatDraft {
         this.#revision !== undefined &&
         current?.draft?.revision !== this.#revision &&
         !this.#tried.includes(theirs);
-      if (isTheirs) {
+      // Another device went on from this text, which had got there with its answer lost.
+      const wentOn =
+        this.#pending === null &&
+        theirs !== text &&
+        this.#revision !== undefined &&
+        current?.draft?.revision !== this.#revision &&
+        goesOnFrom(theirs, text);
+      if (isTheirs || wentOn) {
         this.#unheard = { scope, draft: current?.draft ?? null };
         written = true;
         wrote = false;

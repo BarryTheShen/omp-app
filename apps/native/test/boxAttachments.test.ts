@@ -37,6 +37,22 @@ const seen = (box: string, from = boxAttachments): string[] =>
         : `${item.name} ${item.failed ?? (item.done ? "done" : "on its way")}`,
     );
 
+/** A server that keeps what a box saves there; `text`: what it has at first. */
+function serverWith(text = ""): AppClient {
+  let saves = 0;
+  let draft = text === "" ? null : { text, revision: "r0" };
+  return {
+    port: () => ({
+      get: async () => ({ draft }),
+      save: async ({ draft: { text: saved } }: { readonly draft: { readonly text: string } }) => {
+        saves += 1;
+        draft = { text: saved, revision: `r${saves}` };
+        return { revision: draft.revision };
+      },
+    }),
+  } as unknown as AppClient;
+}
+
 const phone = new Map<string, string>();
 beforeEach(() => {
   phone.clear();
@@ -92,9 +108,7 @@ describe("what is attached in a box", () => {
     boxAttachments.beginNewChat("phone-2");
     expect(seen(NEW_CHAT_BOX)).toEqual(["left.pdf done"]);
     expect(seen("phone-2")).toEqual(["right.pdf It went to another new chat: add it again."]);
-    const client = {
-      port: () => ({ get: async () => ({ draft: null }), save: async () => ({ revision: "r1" }) }),
-    } as unknown as AppClient;
+    const client = serverWith();
     await backToBox(client, { threadId: null, box: "phone-2" }, [{ text: "from the right" }]);
     expect(await ChatDraft.forNewChat(client, "phone-2").load()).toBe("from the right");
     expect(await ChatDraft.forNewChat(client, NEW_CHAT_BOX).load()).toBe("");
@@ -103,9 +117,7 @@ describe("what is attached in a box", () => {
 });
 
 describe("what was said for a chat's box", () => {
-  const client = {
-    port: () => ({ get: async () => ({ draft: null }), save: async () => ({ revision: "r1" }) }),
-  } as unknown as AppClient;
+  const client = serverWith();
   const chat = { threadId: "t-said" as ThreadId, box: "t-said" };
 
   test("goes into that chat's box, not into the one on screen, and is sent only from its own", async () => {
@@ -133,12 +145,7 @@ describe("what was said for a chat's box", () => {
 });
 
 describe("a message that comes back to its box", () => {
-  const client = {
-    port: () => ({
-      get: async () => ({ draft: { text: "see [Image #1]", revision: "r1" } }),
-      save: async () => ({ revision: "r2" }),
-    }),
-  } as unknown as AppClient;
+  const client = serverWith("see [Image #1]");
   const chat = { threadId: "t-left" as ThreadId, box: "t-left" };
   const back = [
     { text: "first [Image #1]", images: [picture("a")] },
