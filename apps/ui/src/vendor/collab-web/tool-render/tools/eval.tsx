@@ -6,9 +6,9 @@
  * `===== info =====`); all render as discrete highlighted cells. When the result
  * carries typed per-cell details, each cell's output is interleaved beneath its code.
  */
-import type { ReactNode } from "react";
-import { Markdown } from "../../components/transcript/Markdown";
-import { Badges, CodeBlock, InvalidArg, Note, Output, ResultImages, ResultText } from "../parts";
+import { type ReactNode, use } from "react";
+import { FileLinkContext, Markdown } from "../../components/transcript/Markdown";
+import { Badges, CodeBlock, InvalidArg, Note, Output, PathText, ResultImages, ResultText, Row } from "../parts";
 import type { ToolRenderer, ToolRenderProps } from "../types";
 import { argsDigest, detailsRecord, isRecord, normalizeWs, num, str, truncate } from "../util";
 
@@ -479,6 +479,35 @@ function Summary({ name, args, result }: ToolRenderProps): ReactNode {
 	);
 }
 
+/**
+ * omp-app: the sounds, films, 3D models and drawings the cells saved (`media.*`, omp 19.9), which come as paths where a
+ * picture comes as itself: each opens in the app's own viewer, as a link to a file in a reply does.
+ */
+function SavedMedia({ paths }: { paths: unknown }): ReactNode {
+	const open = use(FileLinkContext);
+	const saved = Array.isArray(paths) ? paths.filter(path => typeof path === "string") : [];
+	if (saved.length === 0) return null;
+	return (
+		<div className="tv-list">
+			{saved.map((path, i) => (
+				<Row key={path} k={i === 0 ? "saved" : undefined}>
+					{open === null ? (
+						<PathText path={path} />
+					) : (
+						<button
+							type="button"
+							className="tv-open"
+							onClick={() => open(path.split("/").map(encodeURIComponent).join("/"))}
+						>
+							<PathText path={path} />
+						</button>
+					)}
+				</Row>
+			))}
+		</div>
+	);
+}
+
 function Body({ name, args, result }: ToolRenderProps): ReactNode {
 	const details = detailsRecord(result);
 	const detailCells = detailCellsOf(details);
@@ -490,6 +519,7 @@ function Body({ name, args, result }: ToolRenderProps): ReactNode {
 			<>
 				{badArgs && <InvalidArg what="cells" />}
 				<ResultImages result={result} />
+				<SavedMedia paths={details?.mediaPaths} />
 				<ResultText result={result} maxLines={12} />
 			</>
 		);
@@ -524,6 +554,7 @@ function Body({ name, args, result }: ToolRenderProps): ReactNode {
 			</div>
 			{notice && <Note>{notice}</Note>}
 			<ResultImages result={result} />
+			<SavedMedia paths={details?.mediaPaths} />
 			{detailCells.length === 0 && <ResultText result={result} maxLines={12} />}
 		</>
 	);
