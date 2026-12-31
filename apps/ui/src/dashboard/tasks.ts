@@ -136,6 +136,18 @@ const folderName = (folder: string): string =>
     .filter((part) => part !== "")
     .at(-1) ?? folder;
 
+/** Why a task whose form is open waits no more; `done`: the sent and failed ones. */
+export function leftWords(id: string, done: readonly QueuedTask[]): string {
+  switch (done.find((task) => task.id === id)?.state) {
+    case undefined:
+      return "This task was removed meanwhile.";
+    case "failed":
+      return "This task could not be sent.";
+    default:
+      return "This task was sent meanwhile, as it was before.";
+  }
+}
+
 /** When a waiting task goes, in words: "As soon as its chat is free", "After its window resets, at Wed 14:05". */
 export function whenWords(task: Pick<QueuedTask, "when" | "after">): string {
   switch (task.when.kind) {

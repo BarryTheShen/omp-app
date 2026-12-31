@@ -29,6 +29,7 @@ import {
 import { addTask } from "../../../ui/src/dashboard/addTask";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
+  leftWords,
   TASKS_LATER,
   targetChoices,
   targetWords,
@@ -92,9 +93,7 @@ export function TasksPart({
             {...(gone === null
               ? {}
               : {
-                  left: done.some(({ id }) => id === gone.id)
-                    ? "This task was sent meanwhile, as it was before."
-                    : "This task was removed meanwhile.",
+                  left: leftWords(gone.id, done),
                 })}
             onCancel={() => setEditing(null)}
             onSave={async ({ text, target, name, when }) => {

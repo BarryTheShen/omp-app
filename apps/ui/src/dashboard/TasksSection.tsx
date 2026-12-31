@@ -29,6 +29,7 @@ import { problemWords } from "./problems";
 import {
   taskClock as clock,
   TASKS_LATER as LATER,
+  leftWords,
   targetChoices,
   targetWords,
   taskWords,
@@ -302,9 +303,7 @@ export function TasksSection({
                   {...(gone === null
                     ? {}
                     : {
-                        left: done.some(({ id }) => id === gone.id)
-                          ? "This task was sent meanwhile, as it was before."
-                          : "This task was removed meanwhile.",
+                        left: leftWords(gone.id, done),
                       })}
                   onCancel={() => setEditing(null)}
                   onSave={async ({ text, target, name, when }) => {
