@@ -892,6 +892,8 @@ export class ChatStore {
   #isAnew = false;
   /** omp's queue was read or told since this store is. */
   #queueHeard = false;
+  /** The line was lost since omp's queue was last heard: an omp started anew gives its first turn one of it untold. */
+  #queueIsOld = false;
   /** Notices a Stop took out of omp's queue, until the next reply takes them: they still wait, so the queue shows them. */
   #waitingNotices: readonly SentMessage[] = [];
   /** `#queue` with them. */
@@ -1552,7 +1554,9 @@ export class ChatStore {
    */
   setLine(isUp: boolean): void {
     this.#hearsLate = !isUp;
-    if (!isUp) this.#sawTurnBegin = false;
+    if (isUp) return;
+    this.#sawTurnBegin = false;
+    this.#queueIsOld = true;
   }
 
   /** When the app continues this chat after its usage limit (#2781); null when it will not. */
@@ -2048,8 +2052,10 @@ export class ChatStore {
     const queue = this.#landing?.queue ?? null;
     this.#landing = null;
     if (queue !== null) this.#setQueue(queue);
+    if (text === undefined) return;
+    if (this.#queueIsOld) this.#queue = withoutMessage(this.#queue, text);
     // Nor does it stay there for a Stop under way.
-    if (this.#queueStays && text !== undefined)
+    if (this.#queueIsOld || this.#queueStays)
       this.#shownQueue = withoutMessage(this.#shownQueue, text);
   }
 
@@ -2063,6 +2069,7 @@ export class ChatStore {
     const before = [...this.#queued];
     this.#queued = [...queue.steering, ...queue.followUp];
     this.#queueHeard = true;
+    this.#queueIsOld = false;
     this.#dropWaited();
     for (const text of this.#queued) {
       const at = before.indexOf(text);

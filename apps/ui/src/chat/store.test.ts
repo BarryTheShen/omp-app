@@ -1277,6 +1277,21 @@ describe("ChatStore", () => {
     expect(places()).toEqual([2, 0]);
   });
 
+  test("a message that waited as the server and omp ended stands in the chat alone once the new omp begins with it", () => {
+    const store = new ChatStore();
+    store.setWindow([], false, true);
+    store.setPhase("live");
+    const queue = { steering: ["next", "later"], followUp: [], liveSteered: 0 };
+    store.apply(event({ type: "queue_update", ...queue }));
+    store.setPhase("reconnecting");
+    store.setPhase("live");
+    store.apply(event({ type: "agent_start" }));
+    const message = { role: "user", content: "next", timestamp: T };
+    store.apply(event({ type: "message_end", messageId: "u1", message }));
+    expect(store.getSnapshot().entries).toHaveLength(1);
+    expect(store.getSnapshot().queue.steering).toEqual(["later"]);
+  });
+
   test("a turn that began while the line was down is as old as its message, not as the line that is back", () => {
     vi.setSystemTime(T);
     const store = new ChatStore();
