@@ -1224,6 +1224,9 @@ class AppClientImpl implements AppClient {
     this.tryStartedAt = startedAt;
     this.tryOpenedAt = openedAt;
     if (this.outage !== undefined) this.outage.tries += 1;
+    // The next try, due as a spare is welcomed, would open another link over this one, and its calls would hang.
+    if (this.reconnectTimer !== undefined) this.timers.clearTimeout?.(this.reconnectTimer);
+    this.reconnectTimer = undefined;
     this.clearTryTimer();
     this.stopSilenceWatch();
     const elapsed = this.clock() - startedAt;

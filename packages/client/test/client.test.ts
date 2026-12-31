@@ -1477,6 +1477,44 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  /** The server's welcome on a connection that was silent until now. */
+  const welcomes = (server: FakeServer, connection: FakeConnection | undefined): void => {
+    if (connection === undefined) throw new Error("no such connection");
+    server.silent.delete(connection);
+    connection.socket.deliver({
+      type: "welcome",
+      protocol: APP_PROTOCOL,
+      instanceId: server.instanceId,
+      serverVersion: "test-server",
+      omp: null,
+      capabilities: server.capabilities,
+    } as ServerFrame);
+  };
+
+  test("a spare welcomed as the next try was due is the link, and that try is not made over it", async () => {
+    const server = new FakeServer();
+    const { client, fire, stallNext, clock } = await openStallable(server);
+    stallNext();
+    stallNext();
+    server.closeCurrent();
+    fire(); // the reconnect's wait: a try that opens and is not welcomed
+    await turns(20);
+    clock.now += 1_500;
+    fire(); // its spare, not welcomed yet
+    await turns(20);
+    expect(server.connections).toHaveLength(3);
+    clock.now += 30_500;
+    fire(); // the try is dropped, the next one due at once: a hidden page's timer comes late
+    expect(server.connections[1]?.socket.closed).toBe(true);
+    welcomes(server, server.connections[2]);
+    await eventually(() => client.connectionState === "open");
+    fire();
+    await turns(20);
+    expect(server.connections).toHaveLength(3);
+    expect(await client.port(AppPort).health({})).toEqual({ status: "ok" });
+    client.dispose();
+  });
+
   test("small answers measure the link's round trip before any check, and a slow server call does not move it", async () => {
     const server = new FakeServer();
     const { client, clock } = await openStallable(server);
