@@ -129,6 +129,20 @@ describe.each([
     expect(shown).toEqual(["Agents: the agent; Chats: another", "Chats: another"]);
   });
 
+  test("a chat just made an agent here and deleted on another device is gone", async () => {
+    const chat = chatOf("the agent");
+    chatOf("another");
+    await world.serves();
+    const one = await opens(page(world));
+    const other = await opens(new Phone(world, "other phone"));
+    void one.moves(chat.id, true);
+    await clock.passes(160);
+    const shown = shownBy(one);
+    void other.deletes(chat.id);
+    await clock.passes(3_000);
+    expect(shown).toEqual(["Agents: the agent; Chats: another", "Chats: another"]);
+  });
+
   test("a chat made an agent and deleted right after it is gone", async () => {
     const chat = chatOf("the agent");
     chatOf("another");
