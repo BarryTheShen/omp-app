@@ -407,6 +407,41 @@ describe("this device's copy of a draft", () => {
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("");
   });
 
+  test("a message sent before the app's copy was read is in neither copy, and not in the box again", async () => {
+    const copy = appCopy("a message");
+    const store = copy.client.port(undefined as never) as unknown as {
+      get: () => Promise<unknown>;
+    };
+    const get = store.get;
+    store.get = async () => {
+      const found = await get();
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      return found;
+    };
+    // As it stood here, and as a text typed here that the app's copy lacks.
+    for (const unsent of [false, true]) {
+      await copy.theirs("a message");
+      kept.set(threadId, JSON.stringify({ v: 2, text: "a message", unsent }));
+      const here = new ChatDraft(copy.client, threadId);
+      const loading = here.load(() => undefined);
+      await vi.advanceTimersByTimeAsync(50);
+      here.change("");
+      await vi.runAllTimersAsync();
+      expect(await loading).toBe("");
+      expect(copy.text).toBeNull();
+      here.dispose();
+    }
+  });
+
+  test("a box left before the app's copy was read, its message sent, leaves no text there", async () => {
+    const copy = appCopy("a message");
+    const here = new ChatDraft(copy.client, threadId);
+    here.change("");
+    here.dispose();
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBeNull();
+  });
+
   test("on a slow link, text typed while a write waits for its answer is written after it, without a conflict", async () => {
     // The app's copy as the server keeps it: a write must name the revision it replaces, and each answer is held.
     let revision = "r1";

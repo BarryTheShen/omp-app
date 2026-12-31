@@ -207,6 +207,8 @@ export class ChatDraft {
     this.#keys = [this.#loadKey];
     this.#text = leftInBox(this.#loadKey);
     this.#loadScope = this.#scope;
+    // Not known before `load` has read it: taken as "no copy", a message sent before that stayed in the app's copy.
+    if (this.#scope !== null) this.#revision = undefined;
     this.#before =
       this.#scope === null ? undefined : LEAVING.get(client)?.get(scopeKey(this.#scope));
   }
@@ -283,13 +285,15 @@ export class ChatDraft {
     if (changes === this.#changes && this.#pending === null && !this.#writing) this.#text = kept;
     // Typed (or sent, which empties it) here while the app's copy was out of reach: it goes there now, or once that can be
     // reached again, so another device, and this one's next open, do not find the older text, and the older text heard
-    // meanwhile (`#theirs`) does not take its place.
+    // meanwhile (`#theirs`) does not take its place. What was typed or sent since this load began goes there by itself.
     const lacks = theirs === null ? mine?.unsent === true : kept !== (theirs.draft?.text ?? "");
-    if (fromHere && loadScope !== null && lacks && this.#pending === null) {
+    const isNewest = changes === this.#changes && this.#pending === null;
+    if (fromHere && loadScope !== null && lacks && isNewest) {
       this.#unsentHere = true;
       this.#queue(kept);
     }
-    return this.#shown(kept);
+    // A message sent while this waited for the app's copy is not in the box again.
+    return changes === this.#changes ? this.#shown(kept) : this.shown;
   }
 
   change(shown: string): void {
