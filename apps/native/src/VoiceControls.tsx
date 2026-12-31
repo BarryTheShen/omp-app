@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import Svg, { Rect } from "react-native-svg";
 import { follow } from "../../ui/src/follow";
+import { useGone } from "../../ui/src/useAtPress";
 import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { Icon, type IconName } from "./chrome";
 import { Sheet, SheetHead } from "./Sheet";
@@ -119,7 +120,9 @@ export function RecentRecordings({
 }) {
   /** Null until the server gave them. */
   const [kept, setRecordings] = useState<readonly SpeechRecording[] | null>(null);
-  const recordings = kept ?? [];
+  /** Those deleted: gone from the press on. */
+  const { gone, away } = useGone<string>();
+  const recordings = (kept ?? []).filter(({ id }) => !gone.has(id));
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const player = voicePlayerFor(client);
@@ -178,7 +181,9 @@ export function RecentRecordings({
       {error ? <Text style={styles.problem}>{error}</Text> : null}
       <ScrollView contentContainerStyle={styles.list}>
         {recordings.length === 0 && !error ? (
-          <Text style={styles.empty}>No recordings yet.</Text>
+          <Text style={styles.empty}>
+            {kept === null ? "Reading the recordings…" : "No recordings yet."}
+          </Text>
         ) : (
           recordings.map((recording) => {
             const failed = recording.pieces.filter((piece) => piece.state === "failed");
@@ -250,7 +255,7 @@ export function RecentRecordings({
                           void client
                             .port(SpeechToTextPort)
                             .retry({ recordingId: recording.id, index: piece.index })
-                            .catch(() => undefined);
+                            .catch(() => setError("The part could not be tried again."));
                       }}
                     />
                   ) : null}
@@ -265,9 +270,9 @@ export function RecentRecordings({
                         return;
                       }
                       setDeleting(null);
-                      void voice
-                        .deleteRecording(recording.id)
-                        .catch(() => setError("Could not delete the recording."));
+                      away(recording.id, () => voice.deleteRecording(recording.id)).catch(() =>
+                        setError("Could not delete the recording."),
+                      );
                     }}
                   />
                 </View>

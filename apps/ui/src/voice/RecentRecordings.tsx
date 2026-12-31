@@ -11,7 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { writeClipboard } from "../clipboard";
-import { follow } from "../follow";
+import { afterOutage, follow } from "../follow";
+import { useGone } from "../useAtPress";
+
+const words = (failure: unknown): string =>
+  failure instanceof Error ? failure.message : String(failure);
 
 function when(startedAt: number): string {
   return new Date(startedAt).toLocaleString(undefined, {
@@ -27,39 +31,52 @@ function length(recording: SpeechRecording): string {
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
-/** The kept recordings, newest first, kept current by the server's events. */
-function useRecordings(client: AppClient, open: boolean): readonly SpeechRecording[] {
-  const [recordings, setRecordings] = useState<readonly SpeechRecording[]>([]);
+/** The kept recordings, newest first, kept current by the server's events; null until they are read. */
+function useRecordings(
+  client: AppClient,
+  open: boolean,
+  onProblem: (problem: string) => void,
+): readonly SpeechRecording[] | null {
+  const [recordings, setRecordings] = useState<readonly SpeechRecording[] | null>(null);
   useEffect(() => {
     if (!open) return;
     let active = true;
     const port = client.port(SpeechToTextPort);
-    port.list({}).then(
-      (result) => active && setRecordings(result.recordings),
-      () => undefined,
-    );
+    const read = (): void =>
+      void port.list({}).then(
+        (result) => active && setRecordings(result.recordings),
+        (failure: unknown) =>
+          active && onProblem(`The recordings could not be read: ${words(failure)}`),
+      );
+    read();
     const stops = [
+      afterOutage(client, read),
       follow(client.subscribe(SpeechToTextPort, "recording"), (recording) =>
-        setRecordings((before) =>
-          before.some((each) => each.id === recording.id)
-            ? before.map((each) => (each.id === recording.id ? recording : each))
-            : [recording, ...before],
+        setRecordings(
+          (before) =>
+            before &&
+            (before.some((each) => each.id === recording.id)
+              ? before.map((each) => (each.id === recording.id ? recording : each))
+              : [recording, ...before]),
         ),
       ),
       follow(client.subscribe(SpeechToTextPort, "removed"), ({ recordingId }) =>
-        setRecordings((before) => before.filter((each) => each.id !== recordingId)),
+        setRecordings((before) => before?.filter((each) => each.id !== recordingId) ?? null),
       ),
     ];
     return () => {
       active = false;
       for (const stop of stops) stop();
     };
-  }, [client, open]);
+  }, [client, open, onProblem]);
   return recordings;
 }
 
 /** Plays a recording's pieces one after another, fetched from the server a chunk at a time. */
-function usePlayer(client: AppClient): {
+function usePlayer(
+  client: AppClient,
+  onProblem: (problem: string) => void,
+): {
   playing: string | null;
   play: (recording: SpeechRecording) => void;
   stop: () => void;
@@ -110,8 +127,10 @@ function usePlayer(client: AppClient): {
         if (run.current !== mine) return;
       }
       if (run.current === mine) setPlaying(null);
-    })().catch(() => {
-      if (run.current === mine) setPlaying(null);
+    })().catch((failure: unknown) => {
+      if (run.current !== mine) return;
+      setPlaying(null);
+      onProblem(`The audio could not be played: ${words(failure)}`);
     });
   };
   return { playing, play, stop };
@@ -157,8 +176,10 @@ export function RecentRecordings({
 }): ReactNode {
   const [attaching, setAttaching] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const recordings = useRecordings(client, open);
-  const player = usePlayer(client);
+  const recordings = useRecordings(client, open, setProblem);
+  const player = usePlayer(client, setProblem);
+  /** Those deleted: gone from the press on. */
+  const { gone, away } = useGone<string>();
   const [deleting, setDeleting] = useState<string | null>(null);
   const port = client.port(SpeechToTextPort);
   return (
@@ -182,11 +203,18 @@ export function RecentRecordings({
             {problem}
           </p>
         )}
-        {recordings.length === 0 ? (
-          <p className="py-6 text-center text-sm text-t3">No recordings yet.</p>
+        {recordings === null || recordings.length === 0 ? (
+          <p className="py-6 text-center text-sm text-t3">
+            {recordings !== null
+              ? "No recordings yet."
+              : problem === null
+                ? "Reading the recordings…"
+                : ""}
+          </p>
         ) : (
           <ul className="flex flex-col gap-3">
             {recordings.map((recording) => {
+              if (gone.has(recording.id)) return null;
               const failed = recording.pieces.filter((piece) => piece.state === "failed");
               const writing = recording.pieces.filter(
                 (piece) => piece.state === "stored" || piece.state === "transcribing",
@@ -258,9 +286,7 @@ export function RecentRecordings({
                               onOpenChange(false);
                             })
                             .catch((failure: unknown) =>
-                              setProblem(
-                                `The audio could not be attached: ${failure instanceof Error ? failure.message : String(failure)}`,
-                              ),
+                              setProblem(`The audio could not be attached: ${words(failure)}`),
                             )
                             .finally(() => setAttaching(null));
                         }}
@@ -285,8 +311,13 @@ export function RecentRecordings({
                         size="sm"
                         variant="outline"
                         onClick={() => {
+                          setProblem(null);
                           for (const piece of failed)
-                            void port.retry({ recordingId: recording.id, index: piece.index });
+                            port
+                              .retry({ recordingId: recording.id, index: piece.index })
+                              .catch((failure: unknown) =>
+                                setProblem(`Not tried again: ${words(failure)}`),
+                              );
                         }}
                       >
                         <RotateCcw /> Retry
@@ -303,7 +334,10 @@ export function RecentRecordings({
                           return;
                         }
                         setDeleting(null);
-                        void port.discard({ recordingId: recording.id });
+                        setProblem(null);
+                        away(recording.id, () => port.discard({ recordingId: recording.id })).catch(
+                          (failure: unknown) => setProblem(`Not deleted: ${words(failure)}`),
+                        );
                       }}
                     >
                       <Trash2 /> {deleting === recording.id ? "Delete it?" : "Delete"}
