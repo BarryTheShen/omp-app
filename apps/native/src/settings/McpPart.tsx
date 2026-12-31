@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { reachWords } from "../../../ui/src/settings/mcpForm";
 import { keepMcpServers, lastMcpServers } from "../../../ui/src/settings/mcpKept";
+import { useMcpLive } from "../../../ui/src/settings/mcpLive";
 import {
   commandable,
   MCP_KIND_WORDS,
@@ -47,7 +48,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
   const [servers, setServers] = useState(last.servers);
   /** This run of the app has read the list: what it shows may be changed. */
   const [whole, setWhole] = useState(last.whole);
-  const [live, setLive] = useState<readonly McpCommandServerSummary[]>([]);
+  const { live, readLive } = useMcpLive(chat);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -72,16 +73,11 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
           setServers(read);
           setWhole(true);
         },
-        (failure: unknown) => {
-          setServers((shown) => shown ?? []);
-          setProblem(`omp's MCP files could not be read: ${failureWords(failure)}`);
-        },
+        (failure: unknown) =>
+          setProblem(`omp's MCP files could not be read: ${failureWords(failure)}`),
       );
-    const running = (chat === null ? Promise.resolve([]) : chat.mcpServers()).then(setLive, () =>
-      setLive([]),
-    );
-    await Promise.all([files, running]);
-  }, [client, folder, chat]);
+    await Promise.all([files, readLive()]);
+  }, [client, folder, readLive]);
   useEffect(() => {
     void read();
   }, [read]);
@@ -182,7 +178,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
     );
   const openEditor = (editing: McpConfigServer | null): void =>
     setEditor((shown) => ({ key: shown.key + 1, open: true, editing }));
-  const elsewhere = live.filter(
+  const elsewhere = (live ?? []).filter(
     (server) => !(servers ?? []).some((saved) => saved.name === server.name),
   );
 
@@ -196,7 +192,11 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
       <View style={kit.row}>
         <Button label="Add a server" onPress={() => openEditor(null)} />
       </View>
-      {servers === null ? null : servers.length === 0 && elsewhere.length === 0 ? (
+      {servers === null || (servers.length === 0 && live === null) ? (
+        problem === null ? (
+          <Text style={kit.muted}>Reading omp's MCP servers…</Text>
+        ) : null
+      ) : servers.length === 0 && elsewhere.length === 0 ? (
         <Text style={kit.muted}>
           No MCP servers yet. Add one, or paste its JSON from the server's page.
         </Text>
@@ -206,8 +206,8 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
             const key = `${server.scope}\u0000${server.name}`;
             if (gone.has(key)) return null;
             const state =
-              live.find((each) => each.name === server.name && each.scope === server.scope) ??
-              live.find((each) => each.name === server.name);
+              live?.find((each) => each.name === server.name && each.scope === server.scope) ??
+              live?.find((each) => each.name === server.name);
             const on = server.config.enabled !== false;
             const status = !on ? "disabled" : (state?.status ?? null);
             return (
@@ -220,7 +220,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                       {MCP_KIND_WORDS[server.config.type]} ·{" "}
                       {server.scope === "user" ? "every folder" : "this folder"}
                       {status === null
-                        ? chat === null
+                        ? live === null || chat === null
                           ? ""
                           : " · not in this chat yet"
                         : MCP_STATUS_WORDS[status] === null

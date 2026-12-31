@@ -14,6 +14,7 @@ import type {
 } from "@omp-app/contracts/chat-host";
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
+import { ownLastSeen } from "../../../../ui/src/lastSeen";
 import {
   engineGroups,
   keylessNote,
@@ -27,6 +28,9 @@ import { SearchField } from "../../SearchField";
 import { Section } from "../../UsageTab";
 import { failureWords } from "../app/kit";
 
+/** omp's engines as this phone read them last: they show at once, and omp's answer replaces them. */
+const kept = ownLastSeen<SearchEngines>("search-engines");
+
 export function SearchEnginesPart({
   chat,
   hub,
@@ -38,7 +42,7 @@ export function SearchEnginesPart({
   role: HubRole;
   onFallbacks: (chain: readonly string[]) => void;
 }) {
-  const [listed, setListed] = useState<SearchEngines | null>(null);
+  const [listed, setListed] = useState<SearchEngines | null>(() => kept.get() ?? null);
   const [problem, setProblem] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [words, setWords] = useState<Readonly<Record<string, string>>>({});
@@ -50,6 +54,7 @@ export function SearchEnginesPart({
     let alive = true;
     chat.searchEngines().then(
       (read) => {
+        kept.set(read);
         if (!alive) return;
         setListed(read);
         setProblem(null);

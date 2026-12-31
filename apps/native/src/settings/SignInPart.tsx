@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { useSignInEnds } from "../../../ui/src/chat/signInSoon";
 import { timeWords } from "../../../ui/src/chat/taskTime";
+import { ownLastSeen } from "../../../ui/src/lastSeen";
 import { showSheet } from "../actionSheet";
 import type { NativeChat } from "../chat";
 import { Button, kit } from "../dashboard/kit";
@@ -27,6 +28,13 @@ import { SignInPage } from "../SignInPage";
 import { colors } from "../theme";
 import { Section } from "../UsageTab";
 import { Field, failureWords } from "./app/kit";
+
+/** omp's providers and who is signed in, as this phone listed them last. */
+const lastProviders = ownLastSeen<readonly LoginProvider[]>("login-providers");
+
+/** A provider's accounts as this phone listed them last: they show at once, and omp's answer replaces them. */
+const lastAccounts = (providerId: string) =>
+  ownLastSeen<ProviderAccounts>(`login-accounts:${providerId}`);
 
 /** Where a provider's sign-in comes from when it is no stored account, and where to sign out of it. */
 function sourceWords(source: ProviderAuthSource): string {
@@ -56,7 +64,9 @@ export function SignInPart() {
 }
 
 function Providers({ chat }: { chat: NativeChat }) {
-  const [providers, setProviders] = useState<readonly LoginProvider[] | null>(null);
+  const [providers, setProviders] = useState<readonly LoginProvider[] | null>(
+    () => lastProviders.get() ?? null,
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
   const [busy, setBusy] = useState<LoginProvider | null>(null);
@@ -64,10 +74,16 @@ function Providers({ chat }: { chat: NativeChat }) {
   const ends = useSignInEnds(chat.client);
   const read = useCallback(
     () =>
-      chat.loginProviders().then(setProviders, (failure: unknown) => {
-        setProviders((shown) => shown ?? []);
-        setProblem(`omp could not list its providers: ${failureWords(failure)}`);
-      }),
+      chat.loginProviders().then(
+        (listed) => {
+          lastProviders.set(listed);
+          setProviders(listed);
+        },
+        (failure: unknown) => {
+          setProviders((shown) => shown ?? []);
+          setProblem(`omp could not list its providers: ${failureWords(failure)}`);
+        },
+      ),
     [chat],
   );
   useEffect(() => {
@@ -152,7 +168,7 @@ function AccountsRow({
   onAdd: (() => void) | null;
   onChanged: () => void;
 }) {
-  const [accounts, setAccounts] = useState<ProviderAccounts | null>(null);
+  const [accounts, setAccounts] = useState(() => lastAccounts(provider.id).get() ?? null);
   const [problem, setProblem] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   useEffect(() => {
@@ -160,6 +176,7 @@ function AccountsRow({
     let current = true;
     chat.providerAccounts(provider.id).then(
       (read) => {
+        lastAccounts(provider.id).set(read);
         if (!current) return;
         setAccounts(read);
         setProblem(null);
@@ -178,6 +195,7 @@ function AccountsRow({
     chat
       .logoutAccount(provider.id, account.credentialId)
       .then((after) => {
+        lastAccounts(provider.id).set(after);
         setAccounts(after);
         if (!after.removed) setProblem(`${account.label} was signed out already.`);
         onChanged();

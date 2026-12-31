@@ -25,6 +25,7 @@ import { useGone } from "../useAtPress";
 import { type McpSave, McpServerEditor } from "./McpServerEditor";
 import { reachWords } from "./mcpForm";
 import { keepMcpServers, lastMcpServers } from "./mcpKept";
+import { useMcpLive } from "./mcpLive";
 import {
   commandable,
   MCP_KIND_WORDS as KIND_WORDS,
@@ -73,7 +74,7 @@ export function McpServers({
   const [servers, setServers] = useState(last.servers);
   /** This page has read the list: what it shows may be changed. */
   const [whole, setWhole] = useState(last.whole);
-  const [live, setLive] = useState<readonly McpCommandServerSummary[]>([]);
+  const { live, readLive } = useMcpLive(controller);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   /** The row acting: its key while a switch, Test or a remove runs. */
@@ -102,17 +103,10 @@ export function McpServers({
           setServers(read);
           setWhole(true);
         },
-        (failure: unknown) => {
-          setServers((shown) => shown ?? []);
-          setProblem(`omp's MCP files could not be read: ${words(failure)}`);
-        },
+        (failure: unknown) => setProblem(`omp's MCP files could not be read: ${words(failure)}`),
       );
-    const chat = (controller === null ? Promise.resolve([]) : controller.mcpServers()).then(
-      setLive,
-      () => setLive([]),
-    );
-    await Promise.all([files, chat]);
-  }, [client, folder, controller]);
+    await Promise.all([files, readLive()]);
+  }, [client, folder, readLive]);
   useWaitProbe(client, "mcp servers", servers === null, "settings");
   useEffect(() => {
     void read();
@@ -189,7 +183,7 @@ export function McpServers({
   const openEditor = (editing: McpConfigServer | null): void =>
     setEditor((shown) => ({ key: shown.key + 1, open: true, editing }));
 
-  const elsewhere = live.filter(
+  const elsewhere = (live ?? []).filter(
     (server) => !(servers ?? []).some((saved) => saved.name === server.name),
   );
 
@@ -213,8 +207,8 @@ export function McpServers({
         in it.
         {controller === null ? " Open a chat to see which connect." : ""}
       </p>
-      {servers === null ? (
-        <p className="mt-2 text-sm text-t3">Reading omp's MCP servers…</p>
+      {servers === null || (servers.length === 0 && live === null) ? (
+        problem === null && <p className="mt-2 text-sm text-t3">Reading omp's MCP servers…</p>
       ) : servers.length === 0 && elsewhere.length === 0 ? (
         <p className="mt-2 text-sm text-pretty text-t3">
           No MCP servers yet. Add one, or paste its JSON from the server's page.
@@ -225,8 +219,8 @@ export function McpServers({
             const key = `${server.scope}\u0000${server.name}`;
             if (gone.has(key)) return null;
             const state =
-              live.find((each) => each.name === server.name && each.scope === server.scope) ??
-              live.find((each) => each.name === server.name);
+              live?.find((each) => each.name === server.name && each.scope === server.scope) ??
+              live?.find((each) => each.name === server.name);
             const on = server.config.enabled !== false;
             const status = !on
               ? STATUS.disabled
@@ -251,7 +245,7 @@ export function McpServers({
                         {KIND_WORDS[server.config.type]} ·{" "}
                         {server.scope === "user" ? "every folder" : "this folder"}
                         {status === null
-                          ? controller === null
+                          ? live === null || controller === null
                             ? ""
                             : " · not in this chat yet"
                           : status.words === null
