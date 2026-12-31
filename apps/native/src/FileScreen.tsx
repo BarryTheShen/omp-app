@@ -195,6 +195,8 @@ export function FileContent({
   const [shares, readShares] = useShares(client, kind === "html");
   const page = pageOffer(shares, kind, folder, path);
   const dirty = draft !== null && draft !== text;
+  /** A long text loaded whole: a change of its file does not take the reader back to the start of it. */
+  const isAllOfLong = shown.kind === "open" && shown.choice.partial && !shown.partial;
   const givenUp = useRef(false);
   useEffect(() => {
     onUnsaved(
@@ -374,8 +376,8 @@ export function FileContent({
   }
 
   // A change on disk: its own save is no change; with nothing typed it shows at once, while editing it waits.
-  const now = useRef({ base, draft, dirty, load });
-  now.current = { base, draft, dirty, load };
+  const now = useRef({ base, draft, dirty, load, isAllOfLong });
+  now.current = { base, draft, dirty, load, isAllOfLong };
   useEffect(() => {
     const hub = watchHub(client, folder);
     const owner = {};
@@ -392,7 +394,7 @@ export function FileContent({
         .then((stat) => {
           setDeleted(false);
           if (stat.hash !== null && stat.hash === now.current.base) return;
-          if (now.current.dirty) setChangedOnDisk(true);
+          if (now.current.dirty || now.current.isAllOfLong) setChangedOnDisk(true);
           else {
             void now.current.load();
             setStatus("Updated");
@@ -604,8 +606,12 @@ export function FileContent({
       {deleted ? <Text style={styles.banner}>Deleted on disk. Saving puts it back.</Text> : null}
       {changedOnDisk ? (
         <View style={styles.bannerRow}>
-          <Text style={[styles.banner, styles.grow]}>Changed on disk while you were editing.</Text>
-          <Button label="Reload" onPress={() => void discard()} />
+          <Text style={[styles.banner, styles.grow]}>
+            {isAllOfLong
+              ? "Changed on disk since it was loaded."
+              : "Changed on disk while you were editing."}
+          </Text>
+          <Button label="Reload" onPress={() => void (isAllOfLong ? load(true) : discard())} />
         </View>
       ) : null}
       {shown.partial ? (

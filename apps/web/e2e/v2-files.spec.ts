@@ -256,6 +256,29 @@ realTest.describe("new UI: the Files panel", () => {
   );
 
   realTest(
+    "a long text loaded whole stays so as its file goes on, and Reload brings what came",
+    async ({ realApp }) => {
+      const line = `${"0123456789".repeat(10)}\n`;
+      const log = join(realApp.folder, "run.log");
+      await writeFile(log, line.repeat(25_000));
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      await row(page, "run.log").click();
+      await page.getByRole("button", { name: "Load all" }).click();
+      await expect(page.getByText("Showing the first 2 MB")).toHaveCount(0, { timeout: 20_000 });
+
+      await appendFile(log, "the last line of it\n");
+      const told = page.getByText("Changed on disk since it was loaded.");
+      await expect(told).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText("Showing the first 2 MB")).toHaveCount(0);
+      await page.getByRole("button", { name: "Reload" }).click();
+      await expect(told).toHaveCount(0, { timeout: 20_000 });
+      await expect(page.getByText("Showing the first 2 MB")).toHaveCount(0);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a save over a file changed on disk stops and asks; Overwrite and Save as copy each leave what they say",
     async ({ realApp }) => {
       const plan = join(realApp.folder, "notes", "plan.md");

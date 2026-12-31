@@ -156,8 +156,10 @@ export function FileViewer({
   const [pdfFailure, setPdfFailure] = useState<string | null>(null);
   const dirty = shown.state === "ready" && mine !== baseText;
   const known = shown.state === "ready" && shown.complete && shown.choice.editable;
-  const keep = useRef({ known, dirty, mine, baseHash });
-  keep.current = { known, dirty, mine, baseHash };
+  /** A long text loaded whole: a change of its file does not take the reader back to the start of it. */
+  const isAllOfLong = shown.state === "ready" && shown.choice.partial && shown.complete;
+  const keep = useRef({ known, dirty, mine, baseHash, isAllOfLong });
+  keep.current = { known, dirty, mine, baseHash, isAllOfLong };
 
   /** Shows the file: `first`, as this connection last had it, until its folder says whether it still is that. */
   const load = useCallback(
@@ -295,7 +297,7 @@ export function FileViewer({
           setBanner((now) => (now === "deleted" ? null : now));
           return;
         }
-        if (keep.current.dirty) {
+        if (keep.current.dirty || keep.current.isAllOfLong) {
           setBanner("changed");
           return;
         }
@@ -550,11 +552,21 @@ export function FileViewer({
           role="alert"
           className="flex shrink-0 items-center gap-2 bg-warn/10 px-2 py-1 text-xs text-t1"
         >
-          <span className="flex-1">Changed on disk while you were editing.</span>
-          <Button variant="ghost" size="sm" onClick={() => void choose("compare")}>
-            Compare
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => void choose("discard")}>
+          <span className="flex-1">
+            {isAllOfLong
+              ? "Changed on disk since it was loaded."
+              : "Changed on disk while you were editing."}
+          </span>
+          {!isAllOfLong && (
+            <Button variant="ghost" size="sm" onClick={() => void choose("compare")}>
+              Compare
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void (isAllOfLong ? load(true) : choose("discard"))}
+          >
             Reload
           </Button>
         </div>
