@@ -24,6 +24,7 @@ import type { ChatTarget } from "../chat/controller";
 import { fromLocalInput, inAnHour, localInput } from "../chat/taskTime";
 import { WhenPicker } from "../chat/WhenPicker";
 import { usePhone } from "../phone";
+import { useTyped } from "../standing/typed";
 import { addTask } from "./addTask";
 import { problemWords } from "./problems";
 import {
@@ -62,6 +63,9 @@ function TaskLineText({ text }: { readonly text: string }): ReactNode {
 const labelled = (name: string | null): { label?: string } =>
   name === null ? {} : { label: name };
 
+/** What a form's message is kept under until it is saved or cancelled (`useTyped`), as on the phone. */
+const formOf = (task?: QueuedTask): string => `task:${task?.id ?? "new"}`;
+
 /** The form of a new task (its chat picked here) or of a waiting one (its message and when it goes). */
 function TaskForm({
   running,
@@ -87,7 +91,8 @@ function TaskForm({
   const choices = targetChoices(running);
   // A notice is edited as its text; saving puts it back in its block, so it still reaches the chat as a notice.
   const notice = task === undefined ? null : taskWords(task.text);
-  const [text, setText] = useState(notice?.text ?? "");
+  const [typed, setTyped] = useTyped<string>(formOf(task));
+  const text = typed ?? notice?.text ?? "";
   const [picked, setPicked] = useState("");
   // The first one to begin with, also where the form is open before the chats are read.
   const first = choices[0]?.value;
@@ -131,6 +136,7 @@ function TaskForm({
         name: task?.label ?? choice?.name ?? null,
         when: goes,
       });
+      setTyped(null);
     } catch (failure) {
       setProblem(problemWords(failure, LATER, "queue the task"));
       setSaving(false);
@@ -155,7 +161,7 @@ function TaskForm({
           value={text}
           rows={3}
           maxLength={TASK_TEXT_MAX}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => setTyped(event.target.value)}
         />
       </div>
       {task === undefined && (
@@ -244,7 +250,14 @@ function TaskForm({
               ? "Queue it"
               : "Save task"}
         </Button>
-        <Button type="button" variant="ghost" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setTyped(null);
+            onCancel();
+          }}
+        >
           Cancel
         </Button>
       </div>
@@ -266,7 +279,9 @@ export function TasksSection({
   readonly onOpenChat?: (target: ChatTarget) => void;
 }): ReactNode {
   const { tasks, problem, edit } = useTasks(client);
-  const [adding, setAdding] = useState(false);
+  // One half written when a phone's dashboard was closed is open again.
+  const [begun] = useTyped<string>(formOf());
+  const [adding, setAdding] = useState(begun !== null);
   /** The task whose form is open, as it was then. */
   const [editing, setEditing] = useState<QueuedTask | null>(null);
   const [failure, setFailure] = useState<string | null>(null);

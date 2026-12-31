@@ -61,7 +61,6 @@ export function Wakes({
   const [open, setForm] = useTyped<{
     readonly kind: AgentWakeKind;
     readonly id?: string;
-    readonly typed: WakeTyped;
   }>(`wake:${agent.id}`);
   // Taken away meanwhile, on another device: its form goes with it.
   const form = open?.id === undefined || agent.wakes.some(({ id }) => id === open.id) ? open : null;
@@ -77,8 +76,6 @@ export function Wakes({
       agent={agent}
       kind={now.kind}
       {...(wake === undefined ? {} : { wake })}
-      typed={now.typed}
-      onType={(typed) => setForm({ ...now, typed })}
       onCancel={() => setForm(null)}
       onSave={async (next) => {
         await change(`wake:${next.id}`, (wakes) => withWake(wakes, next));
@@ -109,7 +106,7 @@ export function Wakes({
                     wakes.map((each) => (each.id === wake.id ? { ...each, on } : each)),
                   )
                 }
-                onChange={() => setForm({ kind: wake.kind, id: wake.id, typed: wakeTyped(wake) })}
+                onChange={() => setForm({ kind: wake.kind, id: wake.id })}
                 onRemove={() =>
                   void act(`wake:${wake.id}`, (wakes) =>
                     wakes.filter((each) => each.id !== wake.id),
@@ -133,7 +130,7 @@ export function Wakes({
             {kindsToAdd(agent.wakes).map(({ kind, label }) => {
               const Icon = ICONS[kind];
               return (
-                <DropdownMenuItem key={kind} onClick={() => setForm({ kind, typed: wakeTyped() })}>
+                <DropdownMenuItem key={kind} onClick={() => setForm({ kind })}>
                   <Icon />
                   {label}
                 </DropdownMenuItem>
@@ -156,21 +153,20 @@ function WakeForm({
   agent,
   kind,
   wake,
-  typed,
-  onType,
   onSave,
   onCancel,
 }: {
   readonly agent: Agent;
   readonly kind: AgentWakeKind;
   readonly wake?: AgentWake;
-  readonly typed: WakeTyped;
-  readonly onType: (typed: WakeTyped) => void;
   readonly onSave: (wake: AgentWake) => Promise<void>;
   readonly onCancel: () => void;
 }): ReactNode {
   const ids = useId();
-  const type = (part: Partial<WakeTyped>): void => onType({ ...typed, ...part });
+  // Each form's own until it is saved or cancelled, as on the phone: another one's may be opened between.
+  const [changed, setTyped] = useTyped<WakeTyped>(`wake:${agent.id}:${wake?.id ?? kind}`);
+  const typed = changed ?? wakeTyped(wake);
+  const type = (part: Partial<WakeTyped>): void => setTyped({ ...typed, ...part });
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const save = async (): Promise<void> => {
@@ -183,6 +179,7 @@ function WakeForm({
     setSaving(true);
     try {
       await onSave(next);
+      setTyped(null);
     } catch (failure) {
       setProblem(failure instanceof Error ? failure.message : String(failure));
       setSaving(false);
@@ -271,7 +268,14 @@ function WakeForm({
         <Button type="submit" disabled={saving}>
           {wake === undefined ? "Add" : "Save"}
         </Button>
-        <Button type="button" variant="ghost" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setTyped(null);
+            onCancel();
+          }}
+        >
           Cancel
         </Button>
       </div>

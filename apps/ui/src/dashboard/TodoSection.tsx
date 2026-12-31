@@ -34,6 +34,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ChatTarget } from "../chat/controller";
 import { writeClipboard } from "../clipboard";
 import { usePhone } from "../phone";
+import { useTyped } from "../standing/typed";
 import { useAddTodo } from "./addTodo";
 import { problemWords } from "./problems";
 import {
@@ -72,14 +73,17 @@ function TodoEditor({
   readonly onSave: (fields: TodoFields) => Promise<unknown>;
   readonly onCancel: () => void;
 }): ReactNode {
-  const [title, setTitle] = useState(item.title);
-  const [notes, setNotes] = useState(item.notes);
-  const [list, setList] = useState(item.list);
-  const [due, setDue] = useState(item.due ?? "");
-  const [state, setState] = useState<TodoState>(item.state);
+  // Kept until it is saved or cancelled, as on the phone: only what was changed, over the item as it opens again.
+  const [typed, setTyped] = useTyped<Partial<TodoFields>>(`todo:${item.id}`);
+  const { title, notes, list, due, state } = { ...item, ...typed };
+  const type = (change: Partial<TodoFields>): void => setTyped((now) => ({ ...now, ...change }));
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
+  const close = (): void => {
+    setTyped(null);
+    onCancel();
+  };
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (title.trim() === "" || saving) return;
@@ -89,9 +93,9 @@ function TodoEditor({
       title: title.trim(),
       notes,
       list: list.trim() === "" ? TODO_DEFAULT_LIST : list.trim(),
-      due: due === "" ? null : due,
+      due,
       state,
-    }).then(onCancel, (failure: unknown) => {
+    }).then(close, (failure: unknown) => {
       setSaving(false);
       setProblem(problemWords(failure, LATER, "save it"));
     });
@@ -110,7 +114,7 @@ function TodoEditor({
           id={`${id}-title`}
           value={title}
           maxLength={TODO_TITLE_MAX}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={(event) => type({ title: event.target.value })}
           className="max-sm:h-11"
         />
       </div>
@@ -123,7 +127,7 @@ function TodoEditor({
           value={notes}
           maxLength={TODO_NOTES_MAX}
           rows={3}
-          onChange={(event) => setNotes(event.target.value)}
+          onChange={(event) => type({ notes: event.target.value })}
         />
       </div>
       <div className="flex flex-wrap gap-2">
@@ -136,7 +140,7 @@ function TodoEditor({
             value={list}
             list={`${id}-lists`}
             maxLength={TODO_LIST_NAME_MAX}
-            onChange={(event) => setList(event.target.value)}
+            onChange={(event) => type({ list: event.target.value })}
             className="max-sm:h-11"
           />
           <datalist id={`${id}-lists`}>
@@ -152,8 +156,10 @@ function TodoEditor({
           <Input
             id={`${id}-due`}
             type="date"
-            value={due}
-            onChange={(event) => setDue(event.target.value)}
+            value={due ?? ""}
+            onChange={(event) =>
+              type({ due: event.target.value === "" ? null : event.target.value })
+            }
             className="max-sm:h-11"
           />
         </div>
@@ -165,7 +171,7 @@ function TodoEditor({
         className="self-start rounded-lg border border-l2 p-0.5"
         value={[state]}
         onValueChange={(next: string[]) => {
-          if (next[0] !== undefined) setState(next[0] as TodoState);
+          if (next[0] !== undefined) type({ state: next[0] as TodoState });
         }}
       >
         {(
@@ -200,7 +206,7 @@ function TodoEditor({
         >
           {gone ? "Add it again" : saving ? "Saving…" : "Save"}
         </Button>
-        <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={onCancel}>
+        <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={close}>
           Cancel
         </Button>
       </div>
@@ -413,7 +419,8 @@ export function TodoSection({
   const { board, changes, problem, edit } = useTodos(client);
   const [show, setShow] = useState<Show>("open");
   const [search, setSearch] = useState("");
-  const [title, setTitle] = useState("");
+  const [typedTitle, setTitle] = useTyped<string>("todo:new");
+  const title = typedTitle ?? "";
   const [list, setList] = useState(TODO_DEFAULT_LIST);
   /** The item whose editor is open, as it was then. */
   const [editing, setEditing] = useState<TodoItem | null>(null);
@@ -451,7 +458,7 @@ export function TodoSection({
   const add = (event: FormEvent): void => {
     event.preventDefault();
     addTodo(title, list);
-    setTitle("");
+    setTitle(null);
   };
   const save = (item: TodoItem, typed: TodoFields): Promise<unknown> => {
     if (!items.some(({ id }) => id === item.id)) {

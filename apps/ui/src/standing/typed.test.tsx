@@ -63,9 +63,10 @@ it("shows the form of a wake again with what was typed, and none for a wake that
     renderToStaticMarkup(
       <Wakes agent={{ ...scout, wakes }} problems={{}} change={async () => undefined} />,
     );
-  const form = { kind: "program", id: "w1", typed: { ...wakeTyped(wake), text: "Say whether" } };
-  open("wake:scout").type(form);
+  open("wake:scout").type({ kind: "program", id: "w1" });
+  open("wake:scout:w1").type({ ...wakeTyped(wake), text: "Say whether" });
   expect(page([wake])).toContain("Say whether");
   expect(page([])).toContain("Add");
   open("wake:scout").type(null);
+  open("wake:scout:w1").type(null);
 });

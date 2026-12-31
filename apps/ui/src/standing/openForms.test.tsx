@@ -62,3 +62,23 @@ it("the form of a chat's wake-up stays open as the one saved before it is answer
   const list = <WakeUps client={client} chat={chat} its={its} />;
   expect(await goOnWhileSaved(list, () => resolve(null))).toBe("Second, being written");
 });
+
+it("the form of what wakes an agent keeps its words while another one's is open", async () => {
+  const wakes = ["w3", "w4"].map((id) => AgentWake.parse({ ...DAILY, id, kind: "time" }));
+  const { page, now } = await testPage(
+    <Wakes agent={{ ...scout, wakes }} problems={{}} change={async () => undefined} />,
+  );
+  const change = () =>
+    now(() => page.querySelector<HTMLElement>("button[aria-label^='Change']")?.click());
+  const text = () => page.querySelector("textarea");
+  await change();
+  await now(() => {
+    const field = text();
+    if (field !== null) typeInto(field, "Half written");
+  });
+  // Only the one whose form is not open has the button.
+  await change();
+  expect(text()?.value).toBe("Look around");
+  await change();
+  expect(text()?.value).toBe("Half written");
+});
