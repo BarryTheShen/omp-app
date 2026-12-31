@@ -47,12 +47,15 @@ export function ownFor(path: string): void {
         (...args: unknown[]) => (mine()[name] as (...of: unknown[]) => unknown)(...args),
       ];
     if (typeof value !== "object" || value === null) return [name, value];
-    const made = new WeakMap<object, unknown>();
+    /** By whose it is: two runs' own may share a class of another module. */
+    const bound = new WeakMap<object, WeakMap<object, unknown>>();
     return [
       name,
       new Proxy(value, {
         get: (_, key) => {
           const of = mine()[name] as Record<PropertyKey, unknown>;
+          const made = bound.get(of) ?? new WeakMap<object, unknown>();
+          bound.set(of, made);
           const field = of[key];
           if (typeof field !== "function") return field;
           if (!made.has(field)) made.set(field, field.bind(of));

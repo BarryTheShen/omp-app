@@ -13,6 +13,7 @@ const ui = resolve(import.meta.dir, "../../../ui/src");
 const REAL = ["place/Middle", "place/ShownChat", "chat/ChatPane", "chat/Composer"].concat([
   "chat/MessageBox",
   "chat/BoxField",
+  "panels/workbench/WorkbenchBox",
 ]);
 const nothing = () => null;
 

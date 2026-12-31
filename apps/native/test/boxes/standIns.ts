@@ -113,9 +113,11 @@ const ours: Readonly<Record<string, object>> = {
   ModelChip: { ModelChip: nothing },
   QueueRows: { RowsAbove: nothing },
   QuickPanel: { QuickPanel: nothing },
+  Sheet: { Sheet: nothing, SheetHead: nothing },
   sideSwipeScroll: { SidewaysScroll: nothing },
   smoothness: { smoothKey: still },
   theme: { colors: {} },
+  threadMarks: { KindMark: nothing },
   VoiceControls: {
     MicButton: nothing,
     RecentRecordings: nothing,
