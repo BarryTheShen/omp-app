@@ -124,7 +124,8 @@ export function useComposerMenu(
   const [files, setFiles] = useState<FileAnswer | null>(null);
   /** omp's extensions' rows (a note app's pages, say), shown after the files. */
   const [extension, setExtension] = useState<ExtensionAnswer | null>(null);
-  const [active, setActive] = useState(0);
+  /** The row the arrow keys went to, for what was typed then: more typed starts at the first row again. */
+  const [chosen, setChosen] = useState<{ typed: string; key: string } | null>(null);
 
   /** The folder's commands were never listed on this device: read once the link is quiet, so the first `/` has them. */
   const [ahead, setAhead] = useState(false);
@@ -279,10 +280,15 @@ export function useComposerMenu(
       setEnded({ start: mention.start, query: mention.query });
   }, [nothingMatches, answered, mention]);
 
-  // A new trigger or a new list starts at its first row.
-  const itemKeys = items.map((item) => item.key).join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the highlight resets when the trigger or the rows change
-  useEffect(() => setActive(0), [triggerId, itemKeys]);
+  // Rows that an answer still brings leave the highlight on the row it went to.
+  const typed = `${triggerId} ${trigger?.query ?? ""}`;
+  const active =
+    chosen?.typed === typed
+      ? Math.max(
+          0,
+          items.findIndex(({ key }) => key === chosen.key),
+        )
+      : 0;
 
   if (!open || nothingMatches)
     return { menu: null, move: () => undefined, pick: () => null, dismiss: () => undefined };
@@ -293,7 +299,7 @@ export function useComposerMenu(
     kind: trigger.kind,
     label: trigger.kind === "command" ? "omp's commands" : mentionsLabel(items),
     items,
-    active: Math.min(active, Math.max(0, items.length - 1)),
+    active,
     empty:
       trigger.kind === "command"
         ? commands === null
@@ -350,7 +356,8 @@ export function useComposerMenu(
   return {
     menu,
     move: (step) => {
-      if (items.length > 0) setActive((current) => (current + step + items.length) % items.length);
+      const next = items[(active + step + items.length) % items.length];
+      if (next !== undefined) setChosen({ typed, key: next.key });
     },
     pick: (index) => {
       if (menu.reading) return takeWhenRead();

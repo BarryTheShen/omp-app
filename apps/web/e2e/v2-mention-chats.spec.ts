@@ -52,11 +52,15 @@ realTest.describe("chats named with @", () => {
       const options = menu(page).getByRole("option");
       await expect(options.first()).toHaveText("Seeded chat 1Persistent agent");
       await box(page).pressSequentially("SEED");
+      // The highlight stays where it went as the folder's files come after the chats.
+      await box(page).press("ArrowDown");
       await expect(options).toHaveText([
         "Seeded chat 1Persistent agent",
         "Seeded chat 3Chat",
         "seeds.txt",
       ]);
+      await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+      await box(page).press("ArrowUp");
       await waitForFiniteAnimations(page);
       await page.screenshot({ path: join(screenshots, "v2-mention-chats-menu.png") });
       await box(page).press("Enter");
