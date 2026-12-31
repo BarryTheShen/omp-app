@@ -93,6 +93,8 @@ export interface UiSettings {
  * `spelling.autocomplete`, `update.channel` (omp's own updater and its check at start), `marketplace.autoUpdate`
  * (`main.ts`) and `stream.*` (`omp stream`) came after them, found by reading the pages one by one. `title.generator`
  * and `title.icons` say how omp's own words name a chat; the app has its own (`src/chat-host/title.ts`).
+ * `features.yieldToAsk` (omp asks it only where its own terminal draws the chat, `tuiTranscript`) and `btw.ternActions`
+ * (the Tern terminal's blocks and tabs) came with omp 19.9.0.
  * `completion.notify` and `error.notify` are not here: omp reads them only in its terminal, and the app
  * reads them too, for the desktop window's notifications (`apps/ui/src/desktop/notify.ts`).
  */
@@ -232,6 +234,8 @@ const TERMINAL_ONLY: ReadonlySet<string> = new Set([
   "marketplace.autoUpdate",
   "stream.serverUrl",
   "stream.redactPatterns",
+  "features.yieldToAsk",
+  "btw.ternActions",
 ]);
 
 /**
