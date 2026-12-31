@@ -79,7 +79,9 @@ realTest.describe("new UI device pairing", () => {
       // It said which app it runs as it connected: the one this server serves.
       await expect(itself).toContainText("omp-app dev, the newest");
 
-      // Removed: its page is refused at once, and a reload shows the pairing screen.
+      // Removed: its page is refused at once, and a reload shows the pairing screen. What that page asks just then meets a
+      // link that is closing.
+      realApp.allowProblem(/WebSocket/i);
       await row.getByRole("button", { name: "Remove" }).click();
       await owner
         .getByRole("alertdialog", { name: "Remove Test phone?" })
