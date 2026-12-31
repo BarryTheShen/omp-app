@@ -51,6 +51,7 @@ export function useKeptText(
     };
   const { links } = linked.current;
   const before = useRef<WorkDraftKey | null>(null);
+  const setNow = useRef<(text: string) => void>(() => undefined);
 
   useEffect(() => {
     const renamed = goesOn(before.current, key);
@@ -74,9 +75,13 @@ export function useKeptText(
       if (gone) return;
       show(text);
       stopFollowing = kept.follow(take);
+      boxesOf(client).set(key, changeShown);
     });
+    const changeShown = (next: (held: string) => string): void =>
+      setNow.current(next(box.current.text));
     return () => {
       gone = true;
+      if (boxesOf(client).get(key) === changeShown) boxesOf(client).delete(key);
       stopFollowing?.();
       SHOWN.set(key, (SHOWN.get(key) ?? 1) - 1);
       // What it held is kept under its new name.
@@ -88,11 +93,14 @@ export function useKeptText(
 
   const set = useCallback(
     (text: string) => {
-      setHeld({ key: key === null ? null : homeOf(key), text });
+      // Two changes can come before the box is drawn again: the second is made on the first.
+      box.current = { key: key === null ? null : homeOf(key), text };
+      setHeld(box.current);
       draft.current?.change(text);
     },
     [key],
   );
+  setNow.current = set;
   const change = useCallback(
     (next: (held: string) => string) => {
       if (key === null) return;
@@ -157,6 +165,17 @@ export const formBack = (
   form: NewThreadForm,
 ): Promise<void> => changeKept(client, key, (held) => withFormBack(held, form));
 
+/** How to change the boxes that are on screen, once each has read what was kept. */
+const BOXES = new WeakMap<
+  AppClient,
+  Map<WorkDraftKey, (change: (held: string) => string) => void>
+>();
+function boxesOf(client: AppClient): Map<WorkDraftKey, (change: (held: string) => string) => void> {
+  const boxes = BOXES.get(client) ?? new Map();
+  BOXES.set(client, boxes);
+  return boxes;
+}
+
 /** The boxes being changed while they are not shown. */
 const CHANGING = new WeakMap<
   AppClient,
@@ -164,7 +183,9 @@ const CHANGING = new WeakMap<
 >();
 
 /**
- * Changes what the box `key` keeps, while that box is not shown: on this device at once (`ChatDraft.rewrite`). Changes
+ * Changes what the box `key` keeps: in the box itself while it is on screen, as two writers of one text take turns and
+ * words that came back from a question card were gone with the next message sent there; else on this device at once
+ * (`ChatDraft.rewrite`). Changes
  * made at the same time share one draft: each with its own read the same text, and the last one's was all that stayed.
  * `here`: in this device's copy alone (`ChatDraft.rewriteHere`).
  */
@@ -175,6 +196,11 @@ export async function changeKept(
   here = false,
 ): Promise<void> {
   const home = homeOf(key);
+  const shown = here ? undefined : boxesOf(client).get(home);
+  if (shown !== undefined) {
+    shown(change);
+    return;
+  }
   const boxes = CHANGING.get(client) ?? new Map();
   CHANGING.set(client, boxes);
   const box = boxes.get(home) ?? { kept: ChatDraft.forWork(client, home), by: 0 };
