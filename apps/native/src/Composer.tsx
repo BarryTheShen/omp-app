@@ -9,7 +9,7 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import { AppFailure, type TaskWhen } from "@omp-app/contracts";
+import { AppFailure, expandMentions, type TaskWhen, withChatsNamed } from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
@@ -307,9 +307,11 @@ export const Composer = memo(function Composer({
     }
     onSending();
     try {
-      await recordedSend(chat, mode, () => chat.send(message, mode, images));
+      await recordedSend(chat, mode, () => chat.send(withChatsNamed(message), mode, images));
     } catch (error) {
-      await backToBox(client, chat, [{ text: typed, attached: items }]);
+      // With what its mentions stand for: the box may be another one by now, which learned none of them.
+      const back = expandMentions(typed, chat.draft.links);
+      await backToBox(client, chat, [{ text: back, attached: items }]);
       if (!(error instanceof TakenBack))
         setProblem(error instanceof Error ? error.message : String(error));
     }
@@ -350,6 +352,8 @@ export const Composer = memo(function Composer({
       // The mention links an extension's row put in, as the box shows them (`@Label`) and what each stands for.
       links={chat.draft.links}
       menuOf={chat}
+      to={chat.threadId}
+      namesChats
       place={chat}
       quick={{ sent }}
       gutter={gutter}

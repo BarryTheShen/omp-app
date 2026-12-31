@@ -3,13 +3,14 @@ import {
   type DraftChanged,
   type DraftScope,
   DraftStore,
+  expandMentions,
   type Revision,
   type ThreadId,
   type WorkDraftKey,
 } from "@omp-app/contracts";
 import { createStore, del, get, set, update } from "idb-keyval";
 import { afterOutage, follow } from "../follow";
-import { expandMentions, shortenMentions } from "./mentionLabels";
+import { shortenMentions } from "./mentionLabels";
 
 /** Where a device keeps its own copy of each draft, under a key. */
 export interface DraftKeeper {

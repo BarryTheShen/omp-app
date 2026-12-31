@@ -1755,7 +1755,8 @@ export class ChatStore {
    * that run left or in omp's queue.
    */
   showsSaid(text: string, at: number): boolean {
-    const isIt = (words: string): boolean => splitHostContext(words).text === text;
+    const typed = splitHostContext(text).text;
+    const isIt = (words: string): boolean => splitHostContext(words).text === typed;
     if (this.#queued.some(isIt) || this.#going.some((going) => going.before && isIt(going.text)))
       return true;
     return this.#entries.some(
@@ -1765,7 +1766,7 @@ export class ChatStore {
         (entry === this.#pending?.entry
           ? timeOf(entry) === at
           : (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS) &&
-        splitHostContext(messageText(entry.message as unknown as SessionMessage)).text === text,
+        isIt(messageText(entry.message as unknown as SessionMessage)),
     );
   }
 

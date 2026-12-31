@@ -132,6 +132,19 @@ describe("the task queue (#14)", () => {
     expect(sent.at(-1)).toBe("chat-a: second for A");
   });
 
+  test("a task that names another chat goes as a message sent now does: the name alone, which chat it is after it", async () => {
+    const { sent, queue } = setup();
+    await queue.add({
+      text: "ask @[Home servers](omp-chat:01a2a1c6-9d81-74e2-a0b2-286c66ddb2b0)",
+      target: toChat(A),
+      when: free,
+    });
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toStartWith(`${A}: ask @Home servers\n\n<mentions source="omp-app">`);
+    expect(sent[0]).toContain("omp-chat:01a2a1c6-9d81-74e2-a0b2-286c66ddb2b0");
+  });
+
   test("a busy, paused or held chat keeps its task waiting, and it goes at a later look once the chat is free", async () => {
     const { timer, sent, answers, queue } = setup();
     answers.set(A, ["busy", "held", "paused"]);

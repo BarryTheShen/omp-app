@@ -211,3 +211,28 @@ describe("listing sessions", () => {
     expect(String(warnings[0]?.fields?.first_problem)).toContain("cwd");
   });
 });
+
+test("a chat is found by its name: the best fits first, as many as asked for", async () => {
+  const names = ["Fix the parser", "Résumé", "Secret research", "Understand resumes"];
+  const id = (n: number) => `01a2a1c6-9d81-74e2-a0b2-28000000000${n}`;
+  const registration = createSessionFileStoreRegistration({
+    sessionFileStore: {
+      names: async () => names.map((name, n) => ({ id: id(n), name })),
+      onBackground: () => () => undefined,
+    },
+    publish: () => undefined,
+    watchStreamActivity: () => () => undefined,
+  } as unknown as A1PortContext);
+  const named = (typed: string, limit = 10) =>
+    registration.handlers.named?.({ typed, limit }, {
+      signal: new AbortController().signal,
+      connectionId: "c",
+      requestId: "r",
+      portContext: undefined,
+    } as never);
+  expect(await named("res")).toEqual({
+    chats: [1, 2, 3].map((n) => ({ id: id(n), name: names[n] })),
+  });
+  expect(await named("res", 1)).toEqual({ chats: [{ id: id(1), name: "Résumé" }] });
+  expect(await named("res parser")).toEqual({ chats: [] });
+});

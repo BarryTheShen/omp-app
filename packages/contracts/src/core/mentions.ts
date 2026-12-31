@@ -71,11 +71,25 @@ export function withMentions(
 const MENTION_OPEN = /^<mention ([^>]*)>$/gm;
 const ATTRIBUTE = /([a-z]+)="([^"]*)"/g;
 
-/** A message read back: what was written before the block, and what it mentioned; without the block, all text. */
-export function splitMentions(message: string): {
+interface SplitMentions {
   readonly text: string;
   readonly mentions: SentMentions | null;
-} {
+}
+
+/**
+ * A message read back: what was written before the blocks, and what it mentioned; without one, all text. The app's own
+ * block (the chats a message names, `chat-mentions.ts`) stands before an extension's; read as one, in their order.
+ */
+export function splitMentions(message: string): SplitMentions {
+  const last = splitLast(message);
+  if (last.mentions === null) return last;
+  const before = splitMentions(last.text);
+  if (before.mentions === null) return last;
+  const { source, items } = last.mentions;
+  return { text: before.text, mentions: { source, items: [...before.mentions.items, ...items] } };
+}
+
+function splitLast(message: string): SplitMentions {
   const whole = { text: message, mentions: null };
   if (message.endsWith(`\n${LEGACY_CLOSE}`)) return splitLegacy(message) ?? whole;
   if (!message.endsWith(`\n${CLOSE}`)) return whole;
@@ -101,6 +115,23 @@ export function splitMentions(message: string): {
     text: at === 0 ? "" : message.slice(0, at - 2),
     mentions: { source: fromEntities(source), items },
   };
+}
+
+/**
+ * A text with its mentions' labels (`@Birthday menu`) back as the links they stand for (`kept`): each label in it that is
+ * a whole mention, not part of a longer word.
+ */
+export function expandMentions(text: string, kept: ReadonlyMap<string, string>): string {
+  let out = text;
+  // Longer labels first, so `@Menu 2` is never read as `@Menu` and a stray "2".
+  for (const [short, link] of [...kept].sort((a, b) => b[0].length - a[0].length)) {
+    const escaped = short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(
+      new RegExp(`(^|[^\\S\\n]|\\n)${escaped}(?![\\p{L}\\p{N}_-])`, "gu"),
+      (_, before: string) => before + link,
+    );
+  }
+  return out;
 }
 
 const LEGACY_OPEN = "<siyuan-context>";

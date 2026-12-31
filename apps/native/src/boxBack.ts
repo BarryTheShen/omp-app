@@ -9,6 +9,7 @@ import type { ThreadId } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
+import { typedOf } from "../../ui/src/chat/mentionLabels";
 import { type Attached, boxAttachments, pictureChip } from "./boxAttachments";
 import { spokenAt } from "./spoken";
 
@@ -26,8 +27,8 @@ export interface BoxOwner {
 }
 
 /**
- * A message in front of what a box holds: the text of both, the markers of the box's own pictures moved up behind the
- * message's, and the chips that come back with it.
+ * A message in front of what a box holds: what was typed of it (`typedOf`) and the box's text, the markers of the box's own
+ * pictures moved up behind the message's, and the chips that come back with it.
  */
 export function inFront(
   { text, images = [], attached = images.map(pictureChip) }: Returned,
@@ -35,7 +36,8 @@ export function inFront(
 ): { readonly text: string; readonly attached: readonly Attached[] } {
   const pictures = attached.filter(({ kind }) => kind === "image").length;
   const rest = renumberImageMarkers(held, (n) => n + pictures);
-  return { text: held.trim() === "" ? text : `${text}\n\n${rest}`, attached };
+  const typed = typedOf(text);
+  return { text: held.trim() === "" ? typed : `${typed}\n\n${rest}`, attached };
 }
 
 /**

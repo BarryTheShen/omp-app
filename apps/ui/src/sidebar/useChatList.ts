@@ -10,6 +10,7 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { noteListed } from "../chat/chatsToMention";
 import { readFirstPrompts } from "../chat/firstPrompts";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
@@ -112,6 +113,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     // Another folder: its list from last time until it is read.
     const kept = keptChats(folder).get() ?? [];
     setSessions(kept);
+    noteListed(kept);
     listedIds.current = new Set(kept.map((session) => session.id));
     listedNow.current = [];
     // The paused chats; a server older than the pause list has none to give, and the list reads on without them.
@@ -153,6 +155,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       listedNow.current = listed.sessions;
       const rows = chatsOf(listed).map((session) => ({ ...session, subagents: [] }));
       keptChats(folder).set(rows);
+      noteListed(rows);
       setSessions((current) => keepSameList(current, rows));
       firstPage(listed);
       listedIds.current = new Set(rows.map((session) => session.id));

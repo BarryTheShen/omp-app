@@ -7,7 +7,9 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  expandMentions,
   type FolderPath,
+  type ThreadId,
   WorkspaceFilesPort,
   WorkspaceRelativePath,
   withAttached,
@@ -51,7 +53,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
-import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
+import { shortenMentions } from "../../ui/src/chat/mentionLabels";
 import { usePicturesAhead } from "../../ui/src/chat/usePicturesAhead";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
@@ -170,6 +172,8 @@ export function MessageBox({
   links,
   menuOf,
   mentionsOnly = false,
+  to = null,
+  namesChats = false,
   place,
   admit,
   quick,
@@ -206,10 +210,14 @@ export function MessageBox({
   readonly onText: (text: string) => void;
   /** What each mention's label in the text stands for (`mentionLabels.ts`): the message goes out with the links. */
   readonly links: Map<string, string>;
-  /** The chat whose files and extensions `@` offers, and its commands `/`; null: no menu. */
+  /** The chat whose files and extensions `@` offers, and its commands `/`; null: none of these. */
   readonly menuOf: NativeChat | null;
   /** No commands: its text is not run as one. */
   readonly mentionsOnly?: boolean;
+  /** The chat that gets what is written; null while it has no id. */
+  readonly to?: ThreadId | null;
+  /** `@` offers the other chats too: who gets the message is told which ones it names. */
+  readonly namesChats?: boolean;
   /** Its pictures and files; null: it takes none, and has no ＋. */
   readonly place: BoxPlace | null;
   /** The pictures of `picked` that may join what it holds, and what is said when some may not. */
@@ -304,7 +312,7 @@ export function MessageBox({
   /** Recent recordings, from ＋'s panel while voice input is on. */
   const [recent, setRecent] = useState(false);
   const voiceOn = voiceUsable(useVoiceSettings(client));
-  const menu = useBoxMenu(menuOf, text, caret, links, mentionsOnly);
+  const menu = useBoxMenu(menuOf, text, caret, links, { client, mentionsOnly, to, namesChats });
   useDrawn("message box");
   useWaitProbe(
     client,
@@ -315,7 +323,7 @@ export function MessageBox({
   function choose(row: MenuRow) {
     if (menu.trigger === null) return;
     void Haptics.selectionAsync();
-    const chosen = chooseRow(text, menu.trigger, row);
+    const chosen = chooseRow(text, menu.trigger, row, links);
     const next = shortenMentions(chosen.text, chosen.caret, links);
     writeAt(next.text, next.caret);
   }

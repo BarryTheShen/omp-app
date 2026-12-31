@@ -1,11 +1,11 @@
-import { splitAttached, splitHostContext } from "@omp-app/contracts";
+import { splitAttached } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { asAttachedFile } from "./attachedFiles";
 import { asAttachment } from "./attachments";
 import type { ChatDraft } from "./drafts";
 import { renumberImageMarkers } from "./imageMarkers";
 import { giveBackTo } from "./keptBoxes";
-import { shortenMentions } from "./mentionLabels";
+import { shortenMentions, typedOf } from "./mentionLabels";
 import { withRestored } from "./restored";
 import type { ChatStore } from "./store";
 
@@ -29,7 +29,7 @@ export function backToBox(
   // Each in front of what is there: the last one first.
   for (const { text, images = [] } of [...messages].reverse()) {
     if (store.handBack({ text, images })) continue;
-    const part = splitAttached(splitHostContext(text).text);
+    const part = splitAttached(typedOf(text));
     const held = renumberImageMarkers(draft.shown, (n) => n + images.length);
     draft.change(shortenMentions(withRestored([part.text], held), 0, draft.links).text);
     if (images.length + part.files.length > 0)

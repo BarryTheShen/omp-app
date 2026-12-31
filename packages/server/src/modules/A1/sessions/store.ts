@@ -56,6 +56,7 @@ import {
   summaryOf,
 } from "./summary-cache";
 import { type ResumeState, readSummary, resumeSummary, type SummaryRead } from "./summary-resume";
+import { sessionDisplayTitle } from "./title-card";
 import type {
   FencedChat,
   ListFoldersArgs,
@@ -560,6 +561,27 @@ export class SessionFileStore {
           ? this.#runningWithoutFile(args.folder, candidates)
           : [],
     };
+  }
+
+  /**
+   * The chats a person can name, of every folder, the latest first, each with its name as the lists show it; the agents'
+   * own are left out. From the cached facts (`#summary`): no file is read that a listing read before.
+   */
+  async names(): Promise<readonly { readonly id: string; readonly name: string }[]> {
+    const candidates = await this.#withoutContinued(
+      (await this.#candidates(undefined, [])).filter(({ file }) => this.#fence(file) === undefined),
+    );
+    const named = await inBatches(candidates, async (candidate) => {
+      const summary = await this.#summary(candidate).catch(() => undefined);
+      const header = summary?.header;
+      if (summary === undefined || header === undefined) return undefined;
+      const name =
+        header.title === undefined
+          ? this.#firstPromptOf(header.id, summary)
+          : sessionDisplayTitle(header.title);
+      return name === null || name === "" ? undefined : { id: header.id, name };
+    });
+    return named.filter((chat) => chat !== undefined);
   }
 
   /**

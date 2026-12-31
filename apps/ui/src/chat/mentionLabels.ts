@@ -1,8 +1,10 @@
 /**
- * A mention an extension's `@` row puts in the message box as a link (`@[Birthday menu](siyuan:20261118234433-s84elov)`)
- * shows in the box as its label only (`@Birthday menu`); the box keeps what each label stands for, and the message goes
- * out with the links back in place, which the extension reads. A label edited away is plain text again.
+ * A mention the `@` menu puts in the message box as a link (an extension's page, `@[Birthday menu](siyuan:20261118234433-s84elov)`,
+ * or a chat, `@[Home servers](omp-chat:01a2…)`) shows in the box as its label only (`@Birthday menu`); the box keeps what
+ * each label stands for, and the message goes out with the links back in place: an extension reads its own, and a chat's
+ * is said in a block after the message (`withChatsNamed`). A label edited away is plain text again.
  */
+import { splitHostContext, withChatLinks } from "@omp-app/contracts";
 
 const LINK = /@\[([^\]\n]+)\]\(([a-z][a-z0-9+.-]*:[^)\s]+)\)/g;
 
@@ -22,16 +24,8 @@ export function shortenMentions(
   return { text: shortened, caret: caret - moved };
 }
 
-/** The message as sent: each label still in it as a whole mention (not part of a longer word) back as its link. */
-export function expandMentions(text: string, kept: ReadonlyMap<string, string>): string {
-  let out = text;
-  // Longer labels first, so `@Menu 2` is never read as `@Menu` and a stray "2".
-  for (const [short, link] of [...kept].sort((a, b) => b[0].length - a[0].length)) {
-    const escaped = short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(
-      new RegExp(`(^|[^\\S\\n]|\\n)${escaped}(?![\\p{L}\\p{N}_-])`, "gu"),
-      `$1${link}`,
-    );
-  }
-  return out;
+/** What was typed of a sent message, as its box takes it back: without what was added to it, its chats as links. */
+export function typedOf(message: string): string {
+  const { text, mentions } = splitHostContext(message);
+  return withChatLinks(text, mentions);
 }

@@ -1,4 +1,10 @@
-import { type SentFile, splitAttached, splitHostContext, type TaskWhen } from "@omp-app/contracts";
+import {
+  expandMentions,
+  type SentFile,
+  splitAttached,
+  type TaskWhen,
+  withChatsNamed,
+} from "@omp-app/contracts";
 import type {
   ChatHostImage,
   ChatHostState,
@@ -45,7 +51,7 @@ import { ExtensionWidgets } from "./ExtensionWidgets";
 import { renumberImageMarkers } from "./imageMarkers";
 import { MessageBox, SendKey } from "./MessageBox";
 import { ModelPicker } from "./ModelPicker";
-import { expandMentions, shortenMentions } from "./mentionLabels";
+import { shortenMentions, typedOf } from "./mentionLabels";
 import { NewChatKind } from "./NewChatKind";
 import { PausedRow } from "./PausedRow";
 import { PHONE_BOX_KEY } from "./phoneBoxKey";
@@ -310,7 +316,7 @@ export const Composer = memo(function Composer({
     const texts: string[] = [];
     const named: SentFile[] = [];
     for (const message of messages) {
-      const part = splitAttached(splitHostContext(message.text).text);
+      const part = splitAttached(typedOf(message.text));
       const places = (message.images ?? []).map((image) => {
         const at = pictures.findIndex((attachment) => attachment.image.data === image.data);
         if (at >= 0) return at + 1;
@@ -418,7 +424,7 @@ export const Composer = memo(function Composer({
     out.take(run !== null);
     (run === null
       ? controller.send(
-          out.message,
+          withChatsNamed(out.message),
           mode,
           out.pictures.map((picture) => picture.image),
         )
@@ -741,6 +747,8 @@ export const Composer = memo(function Composer({
           box={box}
           place={{ kind: "chat", threadId: controller.threadId, pane }}
           menuOf={controller}
+          to={controller.threadId}
+          namesChats
           label="Message"
           placeholder={closed ? "This chat could not be opened" : readyPlaceholder}
           closed={closed}

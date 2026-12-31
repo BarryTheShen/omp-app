@@ -1,6 +1,7 @@
 export * from "./core/app-notice";
 export * from "./core/attached-files";
 export * from "./core/capabilities";
+export * from "./core/chat-mentions";
 export * from "./core/embed";
 export * from "./core/envelope";
 export * from "./core/errors";

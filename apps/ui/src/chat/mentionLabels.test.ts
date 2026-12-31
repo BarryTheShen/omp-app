@@ -1,5 +1,6 @@
+import { expandMentions } from "@omp-app/contracts";
 import { expect, test } from "vitest";
-import { expandMentions, shortenMentions } from "./mentionLabels";
+import { shortenMentions } from "./mentionLabels";
 
 test("a picked mention shows as its label, the caret stays after it, and the message goes out with the link", () => {
   const kept = new Map<string, string>();
