@@ -50,7 +50,7 @@ appId: app.ompapp.native
     notVisible: "how it goes"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "look after the boards"
+    visible: "look after the boards, chat menu"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: f24-opened
