@@ -14,6 +14,7 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   Keyboard,
   type LayoutChangeEvent,
@@ -62,6 +63,8 @@ export function BrowserTab({ client }: { client: AppClient }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [choosing, setChoosing] = useState<BrowserTarget | null>(null);
   const [starting, setStarting] = useState(false);
+  /** A new page is on its way. */
+  const [opening, setOpening] = useState(false);
   // Reads may answer out of order: only the newest asked shows.
   const asked = useRef(0);
   const read = useCallback(() => {
@@ -228,11 +231,24 @@ export function BrowserTab({ client }: { client: AppClient }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="New page"
+              accessibilityState={{ busy: opening }}
+              disabled={opening}
               hitSlop={6}
-              onPress={() => void client.port(BrowserPort).open({ url: "" }).then(read, fail)}
+              onPress={() => {
+                setOpening(true);
+                void client
+                  .port(BrowserPort)
+                  .open({ url: "" })
+                  .then(read, fail)
+                  .finally(() => setOpening(false));
+              }}
               style={styles.newPage}
             >
-              <Icon name="plus" size={14} color={colors.text} />
+              {opening ? (
+                <ActivityIndicator size="small" color={colors.muted} />
+              ) : (
+                <Icon name="plus" size={14} color={colors.text} />
+              )}
             </Pressable>
           </ScrollView>
           <AddressBar client={client} id={shown?.id ?? null} url={shown?.url ?? ""} onFail={fail} />

@@ -93,7 +93,10 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
   /** Look for a newer release now: the button says so until the server's look is done. */
   const [looking, setLooking] = useState(false);
   const read = (check: boolean): void => {
-    if (check) setLooking(true);
+    if (check) {
+      setLooking(true);
+      setProblem(null);
+    }
     client
       .port(AppPort)
       .appUpdates(check ? { check } : {})
@@ -103,7 +106,9 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           // An update under way is over the next time, or says so itself.
           keptUpdates.set({ ...next, job: null });
         },
-        () => undefined,
+        (failure: unknown) => {
+          if (check) setProblem(`Could not look for a newer release: ${words(failure)}`);
+        },
       )
       .finally(() => check && setLooking(false));
   };
