@@ -1093,6 +1093,50 @@ describe("a line that comes back", () => {
       return { back, shown: shown(store).filter((words) => /^(this|that)$/.test(words)) };
     };
 
+    test("the answer to the message comes after the chat was closed, and the next one is at work: it is in the box", () => {
+      const before = open();
+      before.setPhase("live");
+      before.sendStarted("this", [], { taken: true });
+      for (const [sendId, words] of [
+        ["s1", "that"],
+        ["s2", "and that"],
+      ] as const) {
+        before.addGoing({ sendId, text: words, images: [], queue: "steering" });
+        if (sendId === "s1") before.setStopping(true);
+      }
+      before.dispose();
+      for (const sendId of ["s1", "s2"]) {
+        before.goingAnswered(sendId);
+        before.goingBegins(sendId);
+        vi.advanceTimersByTime(10);
+      }
+      vi.advanceTimersByTime(20_000);
+      const store = again(before);
+      const back: string[] = [];
+      store.onSendDropped((sent) => back.push(sent.text));
+      reads(store, [...FILE, ...said(1, "this"), entry("u2", user("and that", T + 62_000))]);
+      store.setPhase("live");
+      store.setState(state(true), store.activityMark);
+      expect(back).toEqual(["that"]);
+      expect(shown(store).slice(-1)).toEqual(["and that"]);
+    });
+
+    test("what its Stop hands over once the chat is left is no longer kept with the chat", () => {
+      const before = open();
+      before.setPhase("live");
+      before.sendStarted("this", [], { taken: true });
+      before.addGoing({ sendId: "s1", text: "that", images: [], queue: "steering" });
+      before.goingAnswered("s1");
+      before.goingBegins("s1");
+      let left: ChatLeft | null = kept(before);
+      expect(left.queue.map((waits) => waits.text)).toEqual(["that"]);
+      before.onSentOver = () => {
+        left = before.left;
+      };
+      expect(before.givenBack([{ text: "that" }])).toHaveLength(1);
+      expect(left?.queue).toEqual([]);
+    });
+
     test.each([
       ["both had their turn", [...said(1, "this"), ...said(2, "that")], []],
       ["the first had none", said(2, "that"), ["this"]],
