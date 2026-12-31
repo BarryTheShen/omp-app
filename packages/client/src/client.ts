@@ -240,8 +240,8 @@ export interface AppClient {
     options?: SubscribeOptions<PortEventValue<P, E>>,
   ): Promise<AppClientSubscription<PortEventValue<P, E>>>;
   /**
-   * Connects again now: a reconnect waiting for its next try starts at once, and an open link that may be dead (one that
-   * stopped answering) is dropped and opened again. Does nothing after the server refused this page: that stays.
+   * Connects again now: a reconnect waiting for its next try starts at once (`nudge`), and an open link that may be dead
+   * (one that stopped answering) is dropped and opened again. Does nothing after the server refused this page: that stays.
    * `cause` names why, for the outage report: "no-answer" when a check got none, "away" when the page was away longer
    * than the server keeps a silent link, else "asked". `waitedMs`: how long a check that got no answer really waited.
    */
@@ -972,6 +972,12 @@ class AppClientImpl implements AppClient {
     detail: { readonly waitedMs?: number } = {},
   ): void {
     if (this.disposed || this.terminal) return;
+    // Asked for while a try is under way: that try is as good as another, unless it is an old one. Dropped at each
+    // press, no try lived long enough to be welcomed.
+    if (cause === "asked" && this._connectionState !== "open") {
+      this.nudge();
+      return;
+    }
     if (this.reconnectTimer !== undefined) {
       this.timers.clearTimeout?.(this.reconnectTimer);
       this.reconnectTimer = undefined;

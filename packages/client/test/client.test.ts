@@ -2024,6 +2024,27 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("Reconnect now pressed again and again lets a try under way finish", async () => {
+    const server = new FakeServer();
+    const { client, fire, stallNext, clock } = await openStallable(server);
+    stallNext();
+    server.closeCurrent();
+    fire();
+    await eventually(() => server.connections.length === 2);
+    for (let press = 0; press < 3; press += 1) {
+      clock.now += 500;
+      client.reconnectNow();
+      await turns(20);
+    }
+    expect(server.connections).toHaveLength(2);
+    expect(server.connections[1]?.socket.closed).toBe(false);
+    // One that got nowhere for longer is replaced.
+    clock.now += 1_000;
+    client.reconnectNow();
+    await eventually(() => server.connections.length === 3 && client.connectionState === "open");
+    client.dispose();
+  });
+
   test("reports an outage once the new link's streams are resumed: why, how long, and how many tries", async () => {
     const server = new FakeServer();
     const { client, fire, clock } = await openStallable(server);
