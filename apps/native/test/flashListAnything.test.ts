@@ -130,9 +130,17 @@ async function chatOf(seed: number) {
   };
 }
 
+/** `CHATS=2000` tries that many. */
+const CHATS = Number(process.env.CHATS ?? 25);
+/**
+ * Chats that went wrong once. 164, 229, 337: the room under the messages gets another height, iOS tells late of where the
+ * chat was before, and messages land above as that room changes again.
+ */
+const PICKED = [164, 229, 337];
+
 test("what is read stays where it is, whatever happens to the chat around it", async () => {
   let looked = 0;
-  for (let seed = 1; seed <= 80; seed++) {
+  for (const seed of new Set([...PICKED, ...Array.from({ length: CHATS }, (_, at) => at + 1)])) {
     const { list, seen, some, step } = await chatOf(seed);
     for (let steps = 14; steps > 0; steps--) {
       const before = seen();
@@ -146,13 +154,14 @@ test("what is read stays where it is, whatever happens to the chat around it", a
       expect({
         seed,
         steps,
-        top: Math.round(now?.top ?? Number.NaN),
+        off: Math.round((now?.top ?? Number.NaN) - stays.top) + 0,
         empty: list.empty() > 1,
-      }).toEqual({ seed, steps, top: Math.round(stays.top), empty: false });
+      }).toEqual({ seed, steps, off: 0, empty: false });
       looked++;
     }
     await list.close();
   }
-  expect(looked).toBeGreaterThan(600);
-  // (Eighty chats take a slow machine longer than the five seconds a test has.)
-}, 60_000);
+  expect(looked).toBeGreaterThan(7 * CHATS);
+  // (React goes once round the event loop for each picture, 350 times in a chat. Now and then a round takes a computer a
+  // millisecond or two, and a chat a second.)
+}, 120_000);

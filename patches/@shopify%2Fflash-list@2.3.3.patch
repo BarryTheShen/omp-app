@@ -212,7 +212,7 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
          this.engagedIndicesTracker = new RVEngagedIndicesTrackerImpl();
          this.renderStackManager = new RenderStackManager(props.maxItemsInRecyclePool);
          this.itemViewabilityManager = new ViewabilityManager(this);
-@@ -185,12 +201,102 @@
+@@ -185,12 +201,105 @@
      getEngagedIndices() {
          return this.engagedIndicesTracker.getEngagedIndices();
      }
@@ -301,6 +301,9 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
 +            this.moves = [];
 +            this.feet = [];
 +            this.underItems = contentHeight - this.itemsEnd;
++            // (An event told late says how high it was before. Without what the app says, the next one from before a change
++            // was taken for a new one.)
++            this.noteFoot();
 +            return 0;
 +        }
 +        return this.moves.slice(since).reduce((sum, { by }) => sum + by, 0);
@@ -316,7 +319,7 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
          if ((_b = this.layoutManager) === null || _b === void 0 ? void 0 : _b.requiresRepaint) {
              // console.log("requiresRepaint triggered");
              this.layoutManager.requiresRepaint = false;
-@@ -223,8 +329,9 @@
+@@ -223,8 +332,9 @@
      }
      processDataUpdate() {
          var _a, _b;
@@ -327,7 +330,7 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
              if (this.hasRenderedProgressively && !this.recomputeEngagedIndices()) {
                  // recomputeEngagedIndices will update the render stack if there are any changes in the engaged indices.
                  // It's important to update render stack so that elements are assgined right keys incase items were deleted.
-@@ -232,6 +339,46 @@
+@@ -232,6 +342,46 @@
              }
          }
      }
@@ -374,7 +377,7 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
      recomputeEngagedIndices() {
          return this.updateScrollOffset(this.getAbsoluteLastScrollOffset());
      }
-@@ -253,6 +400,20 @@
+@@ -253,6 +403,20 @@
              ? this.getDataLength() - 1
              : undefined));
      }
@@ -395,7 +398,7 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
      shouldMaintainVisibleContentPosition() {
          var _a;
          // Return true if maintainVisibleContentPosition is enabled
-@@ -293,12 +454,20 @@
+@@ -293,12 +457,20 @@
              // re-estimate unmeasured items with an updated average height, changing
              // the target item's position. Reading before recompute would capture a
              // stale offset, causing the wrong items to be rendered.
