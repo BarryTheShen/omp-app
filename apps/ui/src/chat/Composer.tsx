@@ -498,7 +498,7 @@ export const Composer = memo(function Composer({
     const value = words.now();
     if (area.selectionStart !== area.selectionEnd) return false;
     if (!caretOnEdgeRow(area, step < 0 ? "first" : "last")) return false;
-    const next = stepThroughSent(history, browsing.current, value, step);
+    const next = stepThroughSent(history, browsing.current, value, step, links);
     if (next === null) return false;
     browsing.current = next.at;
     if (next.value === value) return true;

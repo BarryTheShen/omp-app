@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useLongPress } from "../longPress";
+import { withLabels } from "./mentionLabels";
 import { useQuickPrompts } from "./quickPrompts";
 
 /**
@@ -68,7 +69,7 @@ export function QuickPanel({
                     className="min-h-11 w-full justify-start font-normal text-t1"
                     onClick={() => onPut(text)}
                   >
-                    <span className="truncate">{text}</span>
+                    <span className="truncate">{withLabels(text)}</span>
                   </Button>
                 </li>
               ))}

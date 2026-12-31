@@ -445,8 +445,9 @@ export function MessageBox({
     });
   }
   /** A prompt or an earlier message, put in the box to change before sending. */
-  function putQuick(words: string) {
+  function putQuick(prompt: string) {
     const current = textNow.current;
+    const words = shortenMentions(prompt, 0, links).text;
     write(current.trim() === "" ? words : `${current.trimEnd()} ${words}`);
     closePanel();
     field.current?.focus();

@@ -541,7 +541,7 @@ export function MessageBox({
           onSend={quick.onSend}
           onPut={(prompt) => {
             field.current?.focus({ preventScroll: true });
-            words.insert(prompt);
+            words.insert(shortenMentions(prompt, 0, words.links).text);
           }}
         />
       )}

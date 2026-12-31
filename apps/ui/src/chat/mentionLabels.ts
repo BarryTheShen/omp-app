@@ -4,7 +4,7 @@
  * each label stands for, and the message goes out with the links back in place: an extension reads its own, and a chat's
  * is said in a block after the message (`withChatsNamed`). A label edited away is plain text again.
  */
-import { splitHostContext, withChatLinks } from "@omp-app/contracts";
+import { splitAttached, splitHostContext, withChatLinks } from "@omp-app/contracts";
 
 const LINK = /@\[([^\]\n]+)\]\(([a-z][a-z0-9+.-]*:[^)\s]+)\)/g;
 
@@ -24,8 +24,14 @@ export function shortenMentions(
   return { text: shortened, caret: caret - moved };
 }
 
+/** A text as a box shows it, for a list of what was sent: each mention by its label. */
+export const withLabels = (text: string): string => shortenMentions(text, 0, new Map()).text;
+
 /** What was typed of a sent message, as its box takes it back: without what was added to it, its chats as links. */
 export function typedOf(message: string): string {
   const { text, mentions } = splitHostContext(message);
   return withChatLinks(text, mentions);
 }
+
+/** As `typedOf`, and without the files named under it, which stay where they are: what is sent again from the list. */
+export const wordsOf = (message: string): string => splitAttached(typedOf(message)).text.trim();

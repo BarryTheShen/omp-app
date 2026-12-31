@@ -1,4 +1,4 @@
-import { splitAttached, splitHostContext, WorkspaceRelativePath } from "@omp-app/contracts";
+import { WorkspaceRelativePath } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import {
   type KeyboardEvent,
@@ -37,6 +37,7 @@ import type { ChatController } from "./controller";
 import { FileChips } from "./FileChips";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
+import { wordsOf } from "./mentionLabels";
 import { SignInSoonStrip } from "./SignInSoonStrip";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
@@ -159,8 +160,8 @@ export function ChatPane({
     () =>
       snapshot.entries
         .map(userText)
-        .map((text) => (text === null ? null : splitAttached(splitHostContext(text).text).text))
-        .filter((text): text is string => text !== null && text.trim() !== ""),
+        .map((text) => (text === null ? "" : wordsOf(text)))
+        .filter((text) => text !== ""),
     [snapshot.entries],
   );
   const waiting = snapshot.requests[0];

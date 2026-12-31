@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { withLabels } from "../../ui/src/chat/mentionLabels";
 import { useQuickPrompts } from "./quickPrompts";
 import { colors } from "./theme";
 
@@ -81,7 +82,7 @@ export function QuickPanel({
                 style={({ pressed }) => [styles.sent, pressed && styles.pressed]}
               >
                 <Text style={styles.sentText} numberOfLines={1}>
-                  {text}
+                  {withLabels(text)}
                 </Text>
               </Pressable>
             ))

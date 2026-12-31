@@ -11,7 +11,6 @@ import { type AppClient, timed } from "@omp-app/client";
 import {
   type FolderPath,
   splitAppNotice,
-  splitHostContext,
   type ThreadId,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
@@ -52,6 +51,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { wordsOf } from "../../ui/src/chat/mentionLabels";
 import { chatIsGone } from "../../ui/src/chat/openFailure";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
@@ -516,7 +516,7 @@ export const ChatScreen = memo(function ChatScreen({
       if (entry.type !== "message" || entry.message.role !== "user") return [];
       const raw = contentText(entry.message.content);
       if (splitAppNotice(raw) !== null) return [];
-      const words = splitHostContext(raw).text.trim();
+      const words = wordsOf(raw);
       return words === "" ? [] : [words];
     });
     sentBefore.current = keepSameList(sentBefore.current, now);
