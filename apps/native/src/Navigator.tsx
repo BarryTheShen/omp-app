@@ -62,6 +62,7 @@ import { type ColumnLine, ColumnLines } from "./ColumnLines";
 import { chatOfLink, threadOfLink } from "./chatLink";
 import {
   asKept,
+  asListed,
   type ChatPane,
   chatPanes,
   folderOf,
@@ -731,7 +732,7 @@ export function Navigator({
       const back = restored(saved, (kept) => {
         const { threadId } = kept;
         const row = withRow(list).find((each) => each.id === threadId);
-        if (row !== undefined) return existing(row, folder);
+        if (row !== undefined) return asListed(kept, existing(row, folder));
         const live = running.find((each) => each.threadId === threadId);
         if (live !== undefined) return asKept(kept, live.folder);
         const blind = keptUnlisted(kept, { folder, full: rows.length >= LIST_LIMIT });

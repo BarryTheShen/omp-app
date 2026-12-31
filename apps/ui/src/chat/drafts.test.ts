@@ -661,6 +661,17 @@ describe("this device's copy of a draft", () => {
     expect(await ChatDraft.forNewChat(copy.client, "phone", threadId).load()).toBe("");
   });
 
+  test("a new chat opened again takes its words along when its message shows before they were read", async () => {
+    const copy = appCopy("");
+    const before = ChatDraft.forNewChat(copy.client, "phone");
+    before.keepFor(threadId);
+    before.change("and one more");
+    const again = ChatDraft.forNewChat(copy.client, "phone", threadId);
+    again.leaveNewChatKey();
+    expect(await again.load()).toBe("and one more");
+    expect(await ChatDraft.forNewChat(copy.client, "phone").load()).toBe("");
+  });
+
   test("a new chat's words are kept again once its tab is shown, after another tab sent what stood in the same box", async () => {
     const copy = appCopy("");
     const here = ChatDraft.forNewChat(copy.client, "new");

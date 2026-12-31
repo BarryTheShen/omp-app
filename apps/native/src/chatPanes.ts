@@ -254,6 +254,17 @@ export function asKept({ threadId, home }: KeptChat, folder: FolderPath): Opened
 }
 
 /**
+ * A kept chat that a list has, opened as `chat`. A new chat's first message may have got there with the app ended before
+ * it heard of that: what was typed next is still under the new chat's name, and goes along (`ChatDraft.leaveNewChatKey`).
+ */
+export function asListed(kept: KeptChat, chat: OpenedChat): OpenedChat {
+  const { folder } = chat.target;
+  return kept.home === undefined || folder === null
+    ? chat
+    : { ...chat, target: asKept(kept, folder).target };
+}
+
+/**
  * The chats kept at the last run, opened again: `find` gives each as the server has it now, or null while it does not
  * (deleted meanwhile, or running and not listed yet). `whole` says that every one of them is there.
  */
