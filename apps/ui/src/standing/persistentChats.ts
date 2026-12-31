@@ -77,10 +77,10 @@ export function takeRequests(client: AppClient, chat: ThreadId, requests: boolea
 export function beginPersistent(
   client: AppClient,
   chat: ThreadId,
-  { addNotice }: { readonly addNotice: (text: string, kind: "error") => void },
+  store: { addNotice(text: string, kind: "error"): void },
 ): void {
   setPersistent(client, chat, true).catch((failure: unknown) =>
-    addNotice(
+    store.addNotice(
       `This chat was not made a persistent agent: ${failure instanceof Error ? failure.message : String(failure)} Its menu in the chat list has “${PERSISTENT.toAgents}”.`,
       "error",
     ),

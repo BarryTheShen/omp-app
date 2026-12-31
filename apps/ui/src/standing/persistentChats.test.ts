@@ -1,6 +1,7 @@
+import type { AppClient } from "@omp-app/client";
 import { type PersistentChat, type SessionFile, ThreadId } from "@omp-app/contracts";
-import { describe, expect, test } from "vitest";
-import { lastingChats, withOwnRows } from "./persistentChats";
+import { describe, expect, test, vi } from "vitest";
+import { beginPersistent, lastingChats, withOwnRows } from "./persistentChats";
 
 const id = (name: string) => ThreadId.parse(name);
 const row = (name: string, title = name) =>
@@ -71,4 +72,20 @@ describe("the persistent agents a list shows", () => {
       "New one",
     ]);
   });
+});
+
+test("a new chat that could not be made an agent says so in the chat", async () => {
+  const refuses = { set: () => Promise.reject(new Error("The disk is full.")) };
+  const client = { port: () => refuses } as unknown as AppClient;
+  // As the chat's own store, which writes the row into itself.
+  class Store {
+    readonly notices: string[] = [];
+    addNotice(text: string): void {
+      this.notices.push(text);
+    }
+  }
+  const store = new Store();
+  beginPersistent(client, id("new"), store);
+  await vi.waitFor(() => expect(store.notices).toHaveLength(1));
+  expect(store.notices[0]).toContain("The disk is full.");
 });
