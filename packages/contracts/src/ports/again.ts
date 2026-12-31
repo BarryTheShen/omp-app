@@ -175,6 +175,7 @@ const PAST_WITH_LINK: readonly string[] = [
   "A0.app.reportTimes",
   "A0.app.reportEvents",
   "A0.app.reportShown",
+  "A0.app.reportRead",
   "A0.app.restLink",
   "A0.browser.view",
   "A0.chatSession.close",

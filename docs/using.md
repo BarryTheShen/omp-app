@@ -24,7 +24,7 @@ The list is the column at the left. omp works in a folder, and the list shows th
 - **To size or hide the list,** drag its right edge (the arrow keys move it when it has the focus, and a double click gives it its own width again), or hide it with the button at its top, "Hide the chat list", or Ctrl+B. A button above the chat, before its name, brings it back. The width and whether it is hidden stay in this browser.
 - **The foot of the list** shows the connection ("Connected", "Reconnecting…" or "Disconnected"; a click reconnects at once), the theme switch, the **What's new** button, the inbox bell, and the **Settings** gear. Back from an outage (offline, asleep), the app reads the chat list, pins, running chats and the dashboard's counts again, so what changed meanwhile, such as a chat another device started, shows.
 
-**The inbox** is the bell at the foot of the list, also "Inbox" in the palette. It gathers chats that wait for you, and turns that ended while you were in another chat, and a number counts them. A row takes you to its chat, and looking at a chat clears what it finished with. **Clear** empties the finished rows; a chat that waits for your answer stays until you answer it.
+**The inbox** is the bell at the foot of the list, also "Inbox" in the palette. It gathers chats that wait for you, and turns that ended while you were in another chat, and a number counts them. A row takes you to its chat, and looking at a chat for some seconds clears what it finished with, on your other devices too. **Clear** empties the finished rows; a chat that waits for your answer stays until you answer it.
 
 ### One thing at a time
 

@@ -24,6 +24,7 @@ import type { UsageShares } from "../../modules/A1/usage-limits/shares";
 import type { Moments } from "../../moments";
 import type { NetLog } from "../../netlog";
 import type { ExternalOmpState, OmpProcessRegistry, ProcessTimer } from "../../process";
+import type { ReadChats } from "../../read-chats";
 import type { EventReplayHub } from "../../replay";
 import type { RestingLinks } from "../../resting-links";
 import type { OpenLinks } from "../../shown-check";
@@ -149,6 +150,8 @@ export interface A0PortContext {
   readonly appHeard?: (connectionId: string, app: string) => void;
   /** The open links, which say where a chat's events are when an app is behind (`reportShown`). */
   readonly links?: OpenLinks;
+  /** The chats read on any device, which `reportRead` says. */
+  readonly readChats?: ReadChats;
   /** The links of apps that go on behind others, which `restLink` says. */
   readonly resting?: RestingLinks;
   /** Builds the debug report the browser can save; absent when the app runs without a debug log. */

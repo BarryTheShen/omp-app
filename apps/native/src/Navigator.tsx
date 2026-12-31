@@ -47,6 +47,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { forgetNewChatDraft } from "../../ui/src/chat/drafts";
 import { follow } from "../../ui/src/follow";
+import { useReadElsewhere } from "../../ui/src/inbox/readElsewhere";
 import { parentOf } from "../../ui/src/panels/files/names";
 import { setThreadKeep } from "../../ui/src/panels/workbench/threads";
 import { useWaitProbe } from "../../ui/src/perf/waits";
@@ -302,6 +303,7 @@ export function Navigator({
   const banner = useBannerNews();
   const running = useRunningChats(client);
   const [chatSeen, setChatSeen] = useState(true);
+  useReadElsewhere(client);
   useInboxFeed(client, running, chatSeen ? (current?.threadId ?? null) : null, banner.tell);
   // The chats shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
   const [saved] = useState(lastChats);

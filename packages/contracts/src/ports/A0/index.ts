@@ -12,6 +12,7 @@ export * from "./persistent-chats";
 export * from "./pictures";
 export * from "./push";
 export * from "./questions";
+export * from "./read-chats";
 export * from "./running-chats";
 export * from "./scan-code";
 export * from "./shares";
