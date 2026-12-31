@@ -88,6 +88,7 @@ import {
 import { ChatHelpersBook } from "../src/chat-helpers";
 import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-program/access-note";
 import { PERSONS_FOLDER_VARIABLE } from "../src/chat-program/persons-settings";
+import { CHATS_VARIABLE } from "../src/chat-program/said-in";
 import {
   createMachineNames,
   DeviceVersions,
@@ -619,6 +620,9 @@ export async function createCompositionServer(
     () => ({
       [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines),
       [PERSONS_FOLDER_VARIABLE]: agentDir,
+      [CHATS_VARIABLE]: JSON.stringify(
+        [harnesses.omp, ...harnesses.others].map(({ root }) => root),
+      ),
     }),
   );
   // What a chat may hold that its session file does not: an unsent draft, a message queued for it, a usage mark or budget.

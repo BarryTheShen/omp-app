@@ -1,7 +1,7 @@
 /** A pi chat as an app has it: a whole server with pi as a harness beside no omp (as `src/harness/echo.test.ts`). */
 import { afterEach, expect } from "bun:test";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AgentsPort,
@@ -377,6 +377,59 @@ test(
     await app.settled(threadId);
     await running.stop({ threadId });
     expect((await running.list({})).chats).toEqual([]);
+  },
+  TEST_MS,
+);
+
+test(
+  "its agent reads another chat by the address that comes with its name, one of pi's and one of omp's",
+  async () => {
+    const pc = await computer(({ lines }) => {
+      const last = lines.at(-1) ?? "";
+      const [, path] = /^user look at (\S+)$/.exec(last) ?? [];
+      return path === undefined
+        ? { text: `re: ${last}` }
+        : { calls: [{ name: "read", args: { path } }] };
+    });
+    const app = appOn(await pc.start(), pc.folder);
+    const other = await app.openNew();
+    await app.say(other.threadId, "beans or peas");
+    await app.say(other.threadId, "peas then");
+    const { threadId } = await app.openNew();
+    /** What the agent gets for an address. */
+    const read = async (address: string) => {
+      const from = pc.model.asked.length;
+      await app.say(threadId, `look at ${address}`);
+      return pc.model.asked[from + 1]?.lines.at(-1) ?? "";
+    };
+    const last = await read(`session://${other.threadId}?turns=-1`);
+    expect(last).toStartWith(`tool Chat ${other.threadId}, turn 2 of 2`);
+    expect(last).toContain("The user, 20");
+    expect(last).toContain("  peas then");
+    expect(last).toContain("  re: user peas then");
+    expect(last).not.toContain("beans");
+    expect(await read(`session://${other.threadId}`)).toContain("beans or peas");
+
+    const omps = "01b00000-0000-7000-8000-000000000001";
+    const folder = join(pc.agentDir, "sessions", "-work");
+    await mkdir(folder, { recursive: true });
+    await writeFile(
+      join(folder, `2026-12-30T08-00-00-000Z_${omps}.jsonl`),
+      [
+        { type: "session", version: 3, id: omps, timestamp: "2026-12-30T08:00:00Z", cwd: "/work" },
+        {
+          type: "message",
+          id: "a",
+          parentId: null,
+          timestamp: "2026-12-30T08:00:00Z",
+          message: { role: "user", content: [{ type: "text", text: "said in omp" }] },
+        },
+      ]
+        .map((row) => `${JSON.stringify(row)}\n`)
+        .join(""),
+    );
+    expect(await read(`session://${omps}?turns=-5,-1`)).toContain("said in omp");
+    expect(await read("session://01c")).toContain("no chat with the id 01c");
   },
   TEST_MS,
 );
