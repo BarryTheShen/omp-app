@@ -65,7 +65,11 @@ const IDLE: VoiceSnapshot = {
   error: null,
   recovered: [],
 };
+/** How long ✓ on the recordings the app was closed on waits for their text before it says so; it can be pressed again. */
 const WRITING_MS = 120_000;
+/** While a recording's text is waited for: how often what came is looked at, and at which of the looks it is asked for. */
+const LOOK_MS = 500;
+const LIST_EVERY = 4;
 const MIN_PIECE = Math.round(RATE * 0.3);
 
 function failureWords(failure: unknown): string {
@@ -290,7 +294,6 @@ export class NativeVoice {
     const recording = await this.#waitForText(id, pieces);
     // Cancelled while it was written out: another one may be under way.
     if (this.#snapshot.recordingId !== id) return null;
-    if (recording === null && this.#snapshot.phase === "error") return null;
     const failed = recording?.pieces.some((piece) => piece.state === "failed") ?? false;
     if (failed && !anyway) {
       this.#set({ phase: "review", recording });
@@ -369,30 +372,34 @@ export class NativeVoice {
     );
     return this.#sending.then(() => this.#drain());
   }
+  /**
+   * Waits until the server has every piece written out, however long: the phone may be locked right after ✓, or the line
+   * be away, and the words belong in the box all the same. ✕ ends the wait and leaves them in Recent recordings.
+   */
   async #waitForText(id: string, count: number): Promise<SpeechRecording | null> {
     if (count === 0) return null;
-    const deadline = Date.now() + WRITING_MS;
-    while (Date.now() < deadline) {
+    const written = (recording: SpeechRecording | null): recording is SpeechRecording =>
+      recording !== null &&
+      recording.pieces.length >= count &&
+      recording.pieces.every((piece) => piece.state === "done" || piece.state === "failed");
+    for (let looks = 0; ; looks++) {
+      if (written(this.#snapshot.recording)) return this.#snapshot.recording;
       await this.#drain();
       if (this.#snapshot.recordingId !== id) return null;
-      const recording = await this.#client
-        .port(SpeechToTextPort)
-        .list({})
-        .then((result) => result.recordings.find((each) => each.id === id) ?? null)
-        .catch(() => null);
+      // Its events bring it; the list, which has every recording kept, says what they missed.
+      if (looks % LIST_EVERY === 0) {
+        const recording = await this.#client
+          .port(SpeechToTextPort)
+          .list({})
+          .then((result) => result.recordings.find((each) => each.id === id) ?? null)
+          .catch(() => null);
+        if (this.#snapshot.recordingId !== id) return null;
+        if (recording !== null) this.#set({ recording });
+        if (written(recording)) return recording;
+      }
+      await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
       if (this.#snapshot.recordingId !== id) return null;
-      if (recording !== null) this.#set({ recording, unsent: 0 });
-      if (
-        recording !== null &&
-        recording.pieces.length >= count &&
-        recording.pieces.every((piece) => piece.state === "done" || piece.state === "failed")
-      )
-        return recording;
-      await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    if (this.#snapshot.recordingId !== id) return null;
-    this.#set({ phase: "error", error: "The text did not come back in time." });
-    return null;
   }
   async #uploadPiece(id: string, startedAt: number, index: number, wav: Uint8Array): Promise<void> {
     const port = this.#client.port(SpeechToTextPort);

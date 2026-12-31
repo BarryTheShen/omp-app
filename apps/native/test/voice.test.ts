@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "bun:test";
+import { beforeEach, describe, expect, setSystemTime, test, vi } from "bun:test";
 import "./fakeAudio";
 import { files, phone } from "./fakeFiles";
 import "./fakeReactNative";
@@ -283,6 +283,26 @@ describe("NativeVoice lifecycle", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("Send now, and the phone locked before the words came: they go once it is looked at again", async () => {
+    const { voice, port, onText, start } = setup();
+    await start();
+    speak(voice, 2);
+    port.holdTranscription = true;
+    const sent = voice.done(true);
+    // It has asked once, and waits before its next look.
+    await until(() => voice.getSnapshot().recording !== null);
+    try {
+      // iOS held the app meanwhile: its next step comes an hour later.
+      setSystemTime(new Date(Date.now() + 3_600_000));
+      port.completeTranscription();
+      expect(await sent).toBe("piece 0");
+    } finally {
+      setSystemTime();
+    }
+    expect(onText).toEqual([["piece 0", true]]);
+    expect(voice.getSnapshot().phase).toBe("idle");
   });
 
   test("a failed piece can be retried and Done takes the remaining text", async () => {
