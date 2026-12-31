@@ -1877,6 +1877,8 @@ export class ChatSessionPortRuntime {
       await this.#context.processRegistry
         .stopIfUnwatched(threadId, "opened")
         .catch(() => undefined);
+      // Passed over while its omp was there: what it had left to do waited until somebody opened it.
+      void this.goOnWithWaiting();
       return;
     }
     if (options.restartWhenSettled) {
@@ -3768,16 +3770,17 @@ export class ChatSessionPortRuntime {
    * this one: each is opened, one after another, is told so and gets what waited behind it (`#giveWaiting`). One the
    * reader had paused is theirs to go on with, and gets that once it is opened.
    */
-  goOnWithWaiting(): Promise<void> {
-    this.#goingOn = this.#goingOn.then(() => this.#goOnWithLeft());
+  goOnWithWaiting(tries = 0): Promise<void> {
+    this.#goingOn = this.#goingOn.then(() => this.#goOnWithLeft(tries));
     return this.#goingOn;
   }
   #goingOn: Promise<void> = Promise.resolve();
 
-  async #goOnWithLeft(): Promise<void> {
+  async #goOnWithLeft(tries: number): Promise<void> {
     const waiting = this.#waiting;
     if (waiting === undefined) return;
     await waiting.read;
+    let failed = false;
     for (const [threadId, left] of [...waiting.left]) {
       // What waits in one that was cut off too often goes to it once somebody opens it.
       if (left.pausedAt !== null || (left.cuts ?? 0) >= CUTS_TAKEN_UP) continue;
@@ -3810,12 +3813,19 @@ export class ChatSessionPortRuntime {
           () => this.#releaseView(entry, TASK_CONNECTION),
         );
       } catch (error) {
+        failed = true;
         this.#context.logger?.warn("chat_session.go_on_failed", {
           threadId,
           error: error instanceof Error ? error.message : String(error),
         });
       }
     }
+    // One whose omp did not start is tried again, as one that ended is (`#startAgainSoon`).
+    const wait = RESTART_AFTER_MS[tries];
+    if (failed && wait !== undefined)
+      this.#timer.setTimeout(() => {
+        if (!this.#closed) void this.goOnWithWaiting(tries + 1);
+      }, wait);
   }
 
   /** The chat was deleted: nothing waits in it any more. */

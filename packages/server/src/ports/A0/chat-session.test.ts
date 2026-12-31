@@ -5323,6 +5323,53 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await next.runtime.dispose();
   });
 
+  test("one whose omp ran on through the restart, and ends as it is taken over, gets them from a new omp", async () => {
+    const kept = await ended(false, queue(["one"]));
+    const { created, runtime } = server(kept);
+    const session = { threadId: authorityThread, sessionFile: authorityFile };
+    const process = new FakeChatHost({ threadId: authorityThread, folder, args: [] }, session);
+    // Slow to answer whoever takes it over.
+    process.writeLine = async () => undefined;
+    runtime.adopt(
+      process,
+      {
+        kind: "hello",
+        protocol: 1,
+        ompVersion: "18.12.5",
+        methods: [...CHAT_HOST_METHODS],
+        session: { id: authorityThread, file: authorityFile, cwd: folder },
+      },
+      { restartWhenSettled: false },
+    );
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(0);
+    process.crash();
+    await until(() => paramsOf(created[0], "prompt").some(({ text }) => text === "one"));
+    await runtime.dispose();
+  });
+
+  test("one whose new omp does not start is tried again after a while, with nobody opening it", async () => {
+    const kept = await ended(false, queue(["one"]));
+    const created: FakeChatHost[] = [];
+    const timer = firingTimer();
+    const { runtime } = server(kept, {
+      processRegistry: registryKeeping(created, (process) => {
+        if (created.length === 0)
+          process.startFailure = new AppFailure({
+            code: "omp_exited",
+            message: "Failed to start omp: no memory",
+            retryable: true,
+          });
+      }),
+      usageResumeClock: { now: Date.now, timer },
+    });
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(1);
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").some(({ text }) => text === "one"));
+    await runtime.dispose();
+  });
+
   test("they go with a chat that is deleted, and with one that is there no more", async () => {
     const deleted = await ended(false, queue(["one"]));
     const first = server(deleted);
