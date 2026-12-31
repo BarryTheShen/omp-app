@@ -116,6 +116,8 @@ export class TaskQueue {
   /** Tasks whose chat could not be opened, and since when. */
   readonly #shutSince = new Map<TaskId, number>();
   readonly #extras = new Map<TaskId, NoticeExtras>();
+  /** The tasks on their way into a chat: opening one takes seconds. */
+  readonly #going = new Map<TaskId, Promise<unknown>>();
   readonly #clock: ProcessTimer;
   #timer: unknown = null;
   /** The groups being looked at now, and those to look at once more when that is done. */
@@ -192,7 +194,9 @@ export class TaskQueue {
   }
 
   async update(args: UpdateTaskArgs): Promise<void> {
-    const task = this.#waitingTask(args.id);
+    // One on its way may be sent, as it was before: a change taken now would be written over, or make it wait again.
+    await this.#going.get(args.id);
+    let task = this.#waitingTask(args.id);
     let after = task.after;
     if (args.when !== undefined && args.when.kind === "reset" && task.when.kind !== "reset") {
       if (task.target.kind !== "chat") {
@@ -200,6 +204,8 @@ export class TaskQueue {
       }
       after = await this.#deps.resetOf(task.target.threadId);
       if (after === null) throw refused("No reading of this chat's provider's 5-hour window yet.");
+      await this.#going.get(args.id);
+      task = this.#waitingTask(args.id);
     }
     this.#replace({
       ...task,
@@ -377,7 +383,7 @@ export class TaskQueue {
       }
       if (!this.#due(task, now) || (this.#shut.get(line)?.next ?? 0) > now) continue;
       const images = this.#extras.get(id)?.images ?? [];
-      const delivery = await this.#deps
+      const going = this.#deps
         .deliver(
           task.target,
           notice ? task.text : withChatsNamed(task.text),
@@ -391,9 +397,14 @@ export class TaskQueue {
             outcome: "gone",
             problem: failure instanceof Error ? failure.message : String(failure),
           }),
-        );
+        )
+        .then((delivery) => {
+          this.#going.delete(id);
+          if (!this.#closed) this.#took(task, line, notice, delivery);
+        });
+      this.#going.set(id, going);
+      await going;
       if (this.#closed) return;
-      this.#took(task, line, notice, delivery);
     }
   }
 

@@ -115,6 +115,39 @@ describe("the task queue (#14)", () => {
     expect(sent).toEqual(["chat-a: first for A", "chat-b: for B", "chat-a: second for A"]);
   });
 
+  test("a task changed while it is on its way is not told changed when it went as it was before, nor sent twice", async () => {
+    const deliveries = [
+      Promise.withResolvers<TaskDelivery>(),
+      Promise.withResolvers<TaskDelivery>(),
+    ];
+    const texts: string[] = [];
+    const { queue, timer } = setup({
+      deliver: (_target, text) => {
+        const delivery = deliveries[texts.length];
+        texts.push(text);
+        return delivery?.promise ?? Promise.resolve({ outcome: "sent", threadId: A });
+      },
+    });
+    const { id } = await queue.add({ text: "as it was", target: toChat(A), when: free });
+    await settle();
+    const changed = queue.update({ id, text: "better", when: { kind: "reset" } });
+    deliveries[0]?.resolve({ outcome: "sent", threadId: A });
+    await expect(changed).rejects.toThrow("That task was already sent.");
+    expect(queue.list()).toMatchObject([{ text: "as it was", state: "sent" }]);
+    queue.onTurnEnd(A);
+    await timer.advance(2 * 60 * MIN);
+    expect(texts).toEqual(["as it was"]);
+
+    // Its chat was busy after all: it waits on, as it was changed.
+    const other = await queue.add({ text: "as it was", target: toChat(B), when: free });
+    await settle();
+    const taken = queue.update({ id: other.id, text: "better" });
+    deliveries[1]?.resolve({ outcome: "busy" });
+    await taken;
+    await settle();
+    expect(texts).toEqual(["as it was", "as it was", "better"]);
+  });
+
   test("a notice goes into a working chat as soon as it can take one, steered in, past the chat's waiting task", async () => {
     const { timer, sent, answers, queue } = setup();
     const notice = withAppNotice("thread", "The person wrote in a thread.");
