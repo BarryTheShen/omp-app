@@ -141,13 +141,14 @@ export async function stayOn(): Promise<void> {
 export const stayChosen = (): number => minutes ?? 9_999;
 
 /**
- * The app is back in front. True when it went on all the while, so what it knows of its link is true. By its clock, not
- * by whether the silence plays at this moment: between two stretches, or on a phone with much to do, it does not.
+ * The app is back in front: how long it stood still at most since it was left, and whether that is little enough for it
+ * to have gone on all the while, so that what it knows of its link is true. By its clock, not by whether the silence
+ * plays at this moment: between two stretches, or on a phone with much to do, it does not. Null when it did not stay.
  */
-export function backInFront(): boolean {
+export function backInFront(): { readonly stoodStillMs: number; readonly wentOn: boolean } | null {
   turn += 1;
-  if (stay === null) return false;
-  const wentOn = stay.stoodStill() < FROZEN_MS;
+  if (stay === null) return null;
+  const stoodStillMs = stay.stoodStill();
   stay.end();
-  return wentOn;
+  return { stoodStillMs, wentOn: stoodStillMs < FROZEN_MS };
 }

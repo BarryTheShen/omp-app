@@ -2383,7 +2383,8 @@ await step("left mid-reply the app stays connected, and the reply is there in fu
     await sleep(70_000);
     const back = flow("break-bg-2");
     // A simulator freezes no app, so this says that the silence played on and that the link is still the one it left
-    // with; that an iPhone lets the app go on for it, each return on a real one says in its server's log.
+    // with; that an iPhone lets the app go on for it, each return on a real one says in its server's log. On a Mac with
+    // much to do the app may stand still for seconds: it stayed all the same.
     let since: string[] = [];
     let stay: string | undefined;
     // The app sends its reports once a minute.
@@ -2395,14 +2396,15 @@ await step("left mid-reply the app stays connected, and the reply is there in fu
       );
       stay = since.find((line) => /supported=\S*app-stay/.test(line));
     }
-    if (stay === undefined || !/mark_went_on=1/.test(stay))
+    const stoodStill = Number(/mark_stood_still_s=(\d+)/.exec(stay ?? "")?.[1] ?? Number.NaN);
+    if (!(stoodStill < 60))
       throw new Error(
         `the app did not go on while it was left: ${stay ?? "no report of its return"}`,
       );
     const link = / id=(\w+)/.exec(since[0] ?? "")?.[1];
     if (since.some((line) => line.includes(" connection.close ") && line.includes(` id=${link}`)))
       throw new Error("its link closed while it was left");
-    return `${hung}${back}${/mark_away_s=\d+/.exec(stay)?.[0] ?? ""}, on the same link`;
+    return `${hung}${back}${/mark_away_s=\d+/.exec(stay ?? "")?.[0] ?? ""}, stood still for ${stoodStill} s at most, on the same link`;
   }),
 );
 

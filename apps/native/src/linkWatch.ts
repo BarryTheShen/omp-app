@@ -67,7 +67,8 @@ export function watchLink(client: AppClient): () => void {
       }
       return;
     }
-    const wentOn = backInFront();
+    const stayed = backInFront();
+    const wentOn = stayed?.wentOn === true;
     client.rest(false);
     const away = awaySince === null ? 0 : Date.now() - awaySince;
     awaySince = null;
@@ -77,6 +78,8 @@ export function watchLink(client: AppClient): () => void {
         marks: {
           away_s: Math.round(away / 1_000),
           went_on: wentOn ? 1 : 0,
+          // Without it the app did not stay at all: iOS had not let it play yet, say.
+          ...(stayed && { stood_still_s: Math.round(stayed.stoodStillMs / 1_000) }),
           link_open: client.connectionState === "open" ? 1 : 0,
           quiet_s: Math.round((client.quietMs() ?? 0) / 1_000),
           stay_minutes: stayChosen(),

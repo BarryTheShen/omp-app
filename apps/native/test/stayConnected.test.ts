@@ -77,21 +77,21 @@ describe("staying connected after the app is left", () => {
       const [first] = players;
       if (first === undefined) throw new Error("no stay");
       first.playing = false;
-      expect(backInFront()).toBe(true);
+      expect(backInFront()).toEqual({ stoodStillMs: 2_000, wentOn: true });
       expect([first.playing, first.removed]).toEqual([false, true]);
-      expect(backInFront()).toBe(false);
+      expect(backInFront()).toBeNull();
       // Frozen for a while, though it plays again since: what it knew of its link is old.
       await stayOn();
       goesOn(1);
       pass(3_600);
       goesOn(1);
       expect(players[1]?.playing).toBe(true);
-      expect(backInFront()).toBe(false);
+      expect(backInFront()?.wentOn).toBe(false);
       expect(players[1]?.removed).toBe(true);
       // Frozen until this very moment.
       await stayOn();
       pass(60);
-      expect(backInFront()).toBe(false);
+      expect(backInFront()).toEqual({ stoodStillMs: 60_000, wentOn: false });
     } finally {
       globalThis.setInterval = real;
     }
