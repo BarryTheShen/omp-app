@@ -50,6 +50,10 @@ export interface Outgoing {
   readonly sendId: string;
   readonly at: number;
   readonly post: Post;
+  /** The newest entry this page had of the thread as the message went: what is under it was there before. Not kept. */
+  readonly after?: string;
+  /** The server has it, and this many entries with it, more than the page holds yet: it shows until those come. */
+  readonly there?: number;
 }
 
 /** Where the posts on their way are kept, in this device's keeper. */
@@ -155,26 +159,42 @@ export function threadsOnTheWay(
     .map(threadOf);
 }
 
-/** The messages on their way into the thread `id` that `entries` does not hold yet. */
+/**
+ * The messages on their way into the thread `id` that `entries` does not hold yet. The server tells of a message just
+ * before it answers for it: its entry is one with the same words, and of no other message here that says the same.
+ */
 export function messagesOnTheWay(
   posts: readonly Outgoing[],
   id: WorkThreadId,
   entries: readonly WorkThreadEntry[],
 ): readonly WorkThreadEntry[] {
+  const taken = new Set<string>();
   return posts
-    .filter(
-      ({ at, post }) =>
-        post.kind === "message" &&
-        post.thread === id &&
-        !entries.some(
-          (entry) =>
-            entry.type === "message" &&
-            entry.by.kind === "person" &&
-            entry.text === post.text &&
-            entry.at > at - CLOCKS_APART_MS,
-        ),
-    )
+    .filter((going) => {
+      if (going.post.kind !== "message" || going.post.thread !== id) return false;
+      if (going.there !== undefined && entries.length >= going.there) return false;
+      const its = entryIn(entries, going, taken);
+      if (its !== undefined) taken.add(its.id);
+      return its === undefined;
+    })
     .map((going) => entryOf(going));
+}
+
+/** The entry a message became, but for those `taken` by others; undefined while it is not among `entries`. */
+function entryIn(
+  entries: readonly WorkThreadEntry[],
+  { at, after, post }: Outgoing,
+  taken: ReadonlySet<string>,
+): WorkThreadEntry | undefined {
+  const before = after === undefined ? -1 : entries.findIndex((entry) => entry.id === after);
+  return entries.find(
+    (entry, index) =>
+      entry.type === "message" &&
+      entry.by.kind === "person" &&
+      entry.text === post.text &&
+      (before === -1 ? entry.at > at - CLOCKS_APART_MS : index > before) &&
+      !taken.has(entry.id),
+  );
 }
 
 export class Outbox {
@@ -230,9 +250,41 @@ export class Outbox {
   /** Sends `post`, which shows until the answer; a failure takes it off again and is the caller's. */
   send(post: Post): Promise<WorkThreadSummary> {
     const going: Outgoing = { id: standIn(), sendId: newSendId(), at: Date.now(), post };
-    this.#show([...this.#posts, going]);
+    const after = post.kind === "message" ? this.#on.held(post.thread)?.at(-1)?.id : undefined;
+    this.#show([...this.#posts, after === undefined ? going : { ...going, after }]);
     this.#keep((kept) => [...kept, going]);
     return this.#go(going);
+  }
+
+  /** The page holds these entries of `thread` now: what the server has of it already shows as one of them. */
+  holds(thread: WorkThreadId, entries: readonly WorkThreadEntry[]): void {
+    for (const going of this.#posts) {
+      const { post, there } = going;
+      if (post.kind === "message" && post.thread === thread && there !== undefined)
+        if (there <= entries.length) this.#shows(going, entries);
+    }
+  }
+
+  /** The entry of `going` stands in its thread: the next message that says the same is another one. */
+  #shows({ id: sent }: Outgoing, entries: readonly WorkThreadEntry[]): void {
+    const going = this.#posts.find(({ id }) => id === sent);
+    if (going?.post.kind !== "message") return;
+    const { text, thread } = going.post;
+    const its = entryIn(entries, going, new Set());
+    const isLater = (after: string | undefined): boolean =>
+      its !== undefined && entries.indexOf(its) > entries.findIndex((entry) => entry.id === after);
+    this.#show(
+      this.#posts
+        .filter(({ id }) => id !== sent)
+        .map((each) =>
+          isLater(each.after) &&
+          each.post.kind === "message" &&
+          each.post.text === text &&
+          each.post.thread === thread
+            ? { ...each, after: its?.id ?? "" }
+            : each,
+        ),
+    );
   }
 
   /**
@@ -303,6 +355,7 @@ export class Outbox {
       opening.catch(() => undefined);
       this.#opening.set(going.id, opening);
     }
+    let there: number | undefined;
     try {
       const thread = await sent;
       if (post.images.length > 0)
@@ -318,16 +371,26 @@ export class Outbox {
         this.#posts = this.#posts.map(inIt);
         this.#keep((kept) => kept.map(inIt));
         this.#on.opened(thread, entryOf(going, "e1"), going.id);
+      } else {
+        // A page that missed something (its line had dropped) reads the thread before it shows the entry: until then the
+        // message stays as it is.
+        const entries = this.#on.held(thread.id);
+        if (entries === null || entries.length < thread.entries) there = thread.entries;
+        else this.#shows(going, entries);
       }
       return thread;
     } finally {
       this.#opening.delete(going.id);
-      this.#forget(going);
+      this.#forget(going, there);
     }
   }
 
-  #forget(going: Outgoing): void {
-    this.#show(this.#posts.filter(({ id }) => id !== going.id));
+  #forget(going: Outgoing, there?: number): void {
+    this.#show(
+      there === undefined
+        ? this.#posts.filter(({ id }) => id !== going.id)
+        : this.#posts.map((each) => (each.id === going.id ? { ...each, there } : each)),
+    );
     this.#keep((kept) => kept.filter(({ id }) => id !== going.id));
   }
 
@@ -374,4 +437,6 @@ export interface OutboxHooks {
   ) => void;
   /** A post of an earlier run did not go: its words go back into the box they came from. */
   readonly failed: (post: Post) => void;
+  /** The entries the page holds of a thread; null: none. */
+  readonly held: (thread: WorkThreadId) => readonly WorkThreadEntry[] | null;
 }

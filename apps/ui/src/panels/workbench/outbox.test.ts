@@ -39,7 +39,10 @@ interface Asked {
 }
 
 /** A server whose answers come when the test says so, and a device that keeps texts in memory. */
-function setUp(kept = new Map<string, string>()) {
+function setUp(
+  kept = new Map<string, string>(),
+  held: () => readonly WorkThreadEntry[] | null = () => null,
+) {
   const asked: Asked[] = [];
   const ask = (method: Asked["method"]) => (args: Record<string, unknown>) =>
     new Promise((resolve, reject) => {
@@ -61,7 +64,7 @@ function setUp(kept = new Map<string, string>()) {
     noteTrace: () => undefined,
     port: () => ({ open: ask("open"), message: ask("message") }),
   } as unknown as AppClient;
-  const on = { opened: vi.fn(), failed: vi.fn() };
+  const on = { opened: vi.fn(), failed: vi.fn(), held };
   const outbox = new Outbox(client, on, () => fakeKeeper(kept));
   return { outbox, asked, kept, on };
 }
@@ -140,6 +143,8 @@ describe("a thread sent from the box", () => {
     expect(asked[1]).toMatchObject({ method: "message", args: { id: REAL } });
     asked[1]?.answer();
     await reply;
+    // Its page has not read the thread yet: it stays until then.
+    outbox.holds(REAL, [{ id: "e1" } as WorkThreadEntry]);
     expect(outbox.getSnapshot()).toEqual([]);
   });
 
@@ -291,4 +296,55 @@ test("a message shows in its thread until the server's own entry is there", () =
   expect(shown([entry({ at: at - 3_600_000 })])).toBe(1);
   expect(shown([entry({ by: { kind: "app" } })])).toBe(1);
   expect(messagesOnTheWay([going], WorkThreadId.parse("mxother1"), [])).toEqual([]);
+});
+
+describe("messages that say the same, one right after the other", () => {
+  const message = {
+    kind: "message",
+    thread: REAL,
+    text: "ok",
+    images: [],
+    box: `reply:${REAL}`,
+  } as const;
+  const entry = (id: string, more: Partial<WorkThreadEntry> = {}): WorkThreadEntry =>
+    ({
+      id,
+      at: Date.now(),
+      by: { kind: "person" },
+      type: "message",
+      text: "ok",
+      ...more,
+    }) as WorkThreadEntry;
+  const first = entry("e1", { text: "The menu is slow" });
+
+  test("each stands there from its press on, once", async () => {
+    let held = [first];
+    const { outbox, asked } = setUp(new Map(), () => held);
+    const shown = () => held.length + messagesOnTheWay(outbox.getSnapshot(), REAL, held).length;
+    for (let count = 0; count < 3; count += 1) void outbox.send({ ...message });
+    await settle();
+    expect(shown()).toBe(4);
+    held = [...held, entry("e2")];
+    expect(shown()).toBe(4);
+    asked[0]?.answer({ entries: 2 });
+    await settle();
+    expect(shown()).toBe(4);
+    held = [...held, entry("e3")];
+    asked[1]?.answer({ entries: 3 });
+    await settle();
+    expect(shown()).toBe(4);
+  });
+
+  test("one the server has, on a page that has not read it yet, stands there until it is read", async () => {
+    let held = [first];
+    const { outbox, asked } = setUp(new Map(), () => held);
+    void outbox.send({ ...message });
+    await settle();
+    asked[0]?.answer({ entries: 3 });
+    await settle();
+    expect(messagesOnTheWay(outbox.getSnapshot(), REAL, held)).toHaveLength(1);
+    held = [...held, entry("e2", { by: { kind: "app" } }), entry("e3")];
+    outbox.holds(REAL, held);
+    expect(outbox.getSnapshot()).toEqual([]);
+  });
 });

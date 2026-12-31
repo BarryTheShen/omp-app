@@ -598,6 +598,7 @@ export function outboxOf(client: AppClient): Outbox {
               text: post.text,
             })
           : postBack(client, post)),
+      held: (thread) => keptThreadRead(client, thread)?.entries ?? null,
     });
     OUTBOXES.set(client, outbox);
     void outbox.resume();
@@ -621,21 +622,26 @@ export function useWithOnTheWay(
   const posts = useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
   const pressed = editsOnTheWay(client);
   const edits = useSyncExternalStore(pressed.subscribe, pressed.getSnapshot);
+  // What the page holds is as new or newer: the chat's threads read ahead can be here before the open one has read again
+  // what its line missed.
+  const held = keptThreadRead(client, id);
+  const newest =
+    read === null || (held !== null && held.entries.length >= read.entries.length) ? held : read;
   return useMemo(() => {
     const opening = posts.find((post) => post.id === id);
-    const held =
+    const shown =
       opening === undefined
-        ? read
+        ? newest
         : {
             summary: threadsOnTheWay([opening], null, [])[0] as WorkThreadSummary,
             entries: [entryOf(opening)],
           };
-    if (held === null) return null;
-    const summary = withEdits(held.summary, edits);
-    const going = messagesOnTheWay(posts, id, held.entries);
-    if (going.length === 0) return summary === held.summary ? held : { ...held, summary };
-    return { ...held, summary, entries: [...held.entries, ...going] };
-  }, [posts, edits, id, read]);
+    if (shown === null) return null;
+    const summary = withEdits(shown.summary, edits);
+    const going = messagesOnTheWay(posts, id, shown.entries);
+    if (going.length === 0) return summary === shown.summary ? shown : { ...shown, summary };
+    return { ...shown, summary, entries: [...shown.entries, ...going] };
+  }, [posts, edits, id, newest]);
 }
 
 const SHARED = new WeakMap<AppClient, Map<ThreadId | null, SharedList>>();
@@ -743,6 +749,7 @@ export function keepThreadRead(client: AppClient, id: WorkThreadId, read: Thread
     return;
   }
   kept.set(id, read);
+  OUTBOXES.get(client)?.holds(id, read.entries);
   const oldest = kept.keys().next();
   if (kept.size > KEPT_THREADS && oldest.done !== true) {
     kept.delete(oldest.value);
@@ -1151,5 +1158,5 @@ export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead |
       stopOutage();
     };
   }, [client, id]);
-  return useWithOnTheWay(client, id, read ?? keptThreadRead(client, id));
+  return useWithOnTheWay(client, id, read);
 }
