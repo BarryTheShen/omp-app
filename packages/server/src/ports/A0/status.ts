@@ -159,7 +159,9 @@ export function createStatusRuntime(context: StatusContext): {
           if (state.json !== undefined) sections[name] = state.value;
         return { sections, seq: context.latestSeq(streamOf(scope)) };
       }
-      // Not followed: read now; no event follows.
+      // Not followed: read now. Whoever follows it meanwhile hears of what changes, and by a seq taken after the reads
+      // this answer looked newer than that: a chat just made an agent stood under Chats until something else changed.
+      const seq = context.latestSeq(streamOf(scope));
       await Promise.all(
         sectionsOf(scope).map(async (section) => {
           try {
@@ -169,7 +171,7 @@ export function createStatusRuntime(context: StatusContext): {
           }
         }),
       );
-      return { sections, seq: context.latestSeq(streamOf(scope)) };
+      return { sections, seq };
     },
   };
 

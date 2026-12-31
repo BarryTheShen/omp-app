@@ -107,6 +107,33 @@ describe("the status hub", () => {
     page.stop();
   });
 
+  test("a read begun before the scope was followed is older than what its stream brought meanwhile", async () => {
+    let agents = ["net"];
+    const waits: (() => void)[] = [];
+    const { read, follow, replay } = hub([
+      {
+        name: "agents",
+        scope: "app",
+        read: async () => {
+          const now = agents;
+          if (waits.length === 0) await new Promise<void>((goes) => waits.push(goes));
+          return now;
+        },
+      },
+    ]);
+    const answer = read("app");
+    await ticks();
+    agents = ["net", "list"];
+    const page = follow("app");
+    await ticks();
+    expect(page.seen.at(-1)).toEqual({ section: "agents", value: ["net", "list"] });
+    waits[0]?.();
+    const stream = streamKey(StatusPort.name, "changed", "app") as StreamKey;
+    expect(await answer).toEqual({ sections: { agents: ["net"] }, seq: 0 });
+    expect(replay.latestSeq(stream)).toBe(1);
+    page.stop();
+  });
+
   test("a page subscribing from the start gets each section's newest value once, however often the stream was followed again", async () => {
     let todos = ["a"];
     const { replay, follow } = hub([
