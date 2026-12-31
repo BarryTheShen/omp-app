@@ -178,6 +178,7 @@ import {
   createWorkThreadsRuntime,
   type IndexedChat,
   OmpStats,
+  processChanges,
   readChatSearchConfig,
   runningChatTitle,
   TASKS_CHANGED,
@@ -1631,9 +1632,7 @@ export async function createCompositionServer(
       }),
     sessionFileOf: (threadId) => a0Runtime.sessionFileOf(threadId),
     changes: [
-      (listener) => processRegistry.onHeldChange(listener),
-      (listener) => processRegistry.onBusyChange(() => listener()),
-      (listener) => processRegistry.onPauseChange(() => listener()),
+      ...processChanges(processRegistry),
       (listener) => a0Runtime.waiting.onWaitingChange(listener),
       (listener) => agents.onJob(listener),
     ],

@@ -42,8 +42,8 @@ afterEach(async () => {
 });
 
 /** A chat with a message and its answer. */
-function chatOf(text: string): Chat {
-  const chat = world.newChat(world.work);
+function chatOf(text: string, folder = world.work): Chat {
+  const chat = world.newChat(folder);
   const said = (role: string, words: string) =>
     chat.file.add(chat.file.end, {
       type: "message",
@@ -97,6 +97,22 @@ describe.each([
     const rested = shown.findIndex((each) => !each.includes("running"));
     expect(shown.slice(rested).filter((each) => each.includes("running"))).toEqual([]);
     expect(shown.at(-1)).toBe("Chats: Work");
+  });
+
+  test("a chat of another folder has its new name while it works", async () => {
+    const chat = chatOf("the work", world.other);
+    await world.serves();
+    const other = await opens(new Phone(world, "other phone"));
+    other.opens(chat.id);
+    await clock.passes(2_000);
+    other.does((front) => front.send("go on"));
+    await clock.passes(3_000);
+    const one = await opens(page(world));
+    const named = () => one.now.running.map(({ title }) => title);
+    expect(named()).toEqual(["the work"]);
+    chat.omp?.isNamed("Work", "auto");
+    await clock.passes(1_000);
+    expect(named()).toEqual(["Work"]);
   });
 
   test("a persistent agent deleted on another device does not stand under Chats on its way out", async () => {

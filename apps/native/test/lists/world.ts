@@ -51,6 +51,7 @@ import {
   type ListsRuntime,
   mapSession,
   PersistentBook,
+  processChanges,
   REFRESH_READ_LIMITS,
   type Registration,
   type Registry,
@@ -93,7 +94,8 @@ export class Chat implements Home {
     readonly folder: string,
   ) {
     const at = new Date().toISOString().replace(/[:.]/g, "-");
-    this.file = new ChatFile(`${world.bucket(folder)}/${at}_${id}.jsonl`, id, folder, true);
+    const path = `${world.bucket(folder)}/${at}_${id}.jsonl`;
+    this.file = new ChatFile(path, id, folder, true, world.filesLate);
   }
 
   get threadId(): string {
@@ -268,9 +270,11 @@ export class Server {
     this.runtime = createA0Runtime(this.#chats()) as ListsRuntime;
     const { runtime, registry, book } = this;
     if (process.env.TRACE !== undefined)
-      (registry.onBusyChange as (heard: (...of: unknown[]) => void) => void)((...of) =>
-        world.tells(`      server: busy ${of}`),
-      );
+      for (const [what, on] of Object.entries({
+        busy: registry.onBusyChange,
+        named: registry.onTitleChange,
+      }) as [string, (heard: (...of: unknown[]) => void) => void][])
+        on.call(registry, (...of) => world.tells(`      server: ${what} ${of}`));
     const { views } = runtime;
     this.files = this.#reading(
       createServerSessionFileStore({
@@ -358,9 +362,7 @@ export class Server {
       titleOf,
       sessionFileOf: (id: string) => runtime.sessionFileOf(id),
       changes: [
-        (heard: () => void) => registry.onHeldChange(heard),
-        (heard: () => void) => registry.onBusyChange(() => heard()),
-        (heard: () => void) => registry.onPauseChange(() => heard()),
+        ...processChanges(registry),
         (heard: () => void) => runtime.waiting.onWaitingChange(heard),
       ],
       publish,
@@ -511,6 +513,11 @@ export class Server {
     };
   }
 
+  /** The program of a chat goes on with another: its file was held by another program. */
+  moves(from: Chat, to: Chat): void {
+    for (const [pipe, of] of this.#pipes) if (of === from) this.#pipes.set(pipe, to);
+  }
+
   /** The program of a chat ends by itself. */
   crashes(chat: Chat): void {
     const { omp } = chat;
@@ -577,6 +584,8 @@ export class World {
   readsMs: () => number = () => 12;
   /** Whether the server keeps a new chat ready. */
   isReadyAhead = true;
+  /** Whether a new chat's file is there from its first reply on, as an older omp's. */
+  filesLate = false;
 
   constructor(
     readonly clock: Clock,
@@ -611,6 +620,45 @@ export class World {
     const chat = new Chat(this, `chat-${this.chats.size + 1}x`, folder);
     this.chats.set(chat.id, chat);
     return chat;
+  }
+
+  /** omp in a terminal says something in a chat, which nobody tells the server of. */
+  saysInTerminal(chat: Chat, text: string): void {
+    const { file } = chat;
+    for (const [role, words] of [
+      ["user", text],
+      ["assistant", "r"],
+    ])
+      file.add(file.end, {
+        type: "message",
+        message: {
+          role,
+          content: [{ type: "text", text: words }],
+          timestamp: this.clock.now,
+        },
+      });
+    file.makes();
+    file.write();
+  }
+
+  /** omp in a terminal pins a chat, or takes the pin off. */
+  pinsInTerminal(id: string, pinned: boolean): void {
+    const pins = this.pinned.filter((each) => each !== id);
+    writeFileSync(`${this.agent}/session-pins.json`, JSON.stringify(pinned ? [...pins, id] : pins));
+  }
+
+  /** A chat's program goes on in a file of its own: another chat from now on, and the one before stays as it was. */
+  moves(chat: Chat): Chat {
+    const { omp } = chat;
+    if (omp === null) throw new Error("Nothing runs");
+    const to = this.newChat(chat.folder);
+    omp.movesTo(to.file);
+    to.omp = omp;
+    chat.omp = null;
+    Object.assign(to, { processId: chat.processId, starts: chat.starts });
+    to.called.push(...chat.called);
+    this.server?.moves(chat, to);
+    return to;
   }
 
   /** The next server starts, on what the one before left. */

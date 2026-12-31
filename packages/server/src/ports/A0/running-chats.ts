@@ -30,8 +30,8 @@ export interface RunningChatsContext {
   readonly titleOf: (threadId: ThreadId) => Promise<string | null>;
   /** The session file it runs, known before omp writes it; undefined when the app does not know it. */
   readonly sessionFileOf: (threadId: ThreadId) => SessionFilePath | undefined;
-  /** Each way the list can change: a process held or let go, a turn started or ended, a pause, a question. */
-  readonly changes: readonly ((listener: () => void) => () => void)[];
+  /** Each way the list can change: what the processes do (`processChanges`), and a question. */
+  readonly changes: readonly Heard[];
   /** Publishes an event into the replay hub. */
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
   /** The views each tab holds on a chat, and all of them: a stop counts the asking tab's own as its own. */
@@ -51,6 +51,24 @@ export interface RunningChatsContext {
   /** The wait between looks at a turn that is ending; a test gives its own. */
   readonly sleep?: (ms: number) => Promise<void>;
 }
+
+type Heard = (listener: () => void) => () => void;
+
+/**
+ * What changes the list by the processes themselves: one held or let go, its turn, its pause, and its name. Without the
+ * name a chat named in another folder was called by its first message until its turn was over.
+ */
+export const processChanges = (processes: {
+  readonly onHeldChange: Heard;
+  readonly onBusyChange: Heard;
+  readonly onPauseChange: Heard;
+  readonly onTitleChange: Heard;
+}): readonly Heard[] => [
+  (listener) => processes.onHeldChange(listener),
+  (listener) => processes.onBusyChange(() => listener()),
+  (listener) => processes.onPauseChange(() => listener()),
+  (listener) => processes.onTitleChange(() => listener()),
+];
 
 /** What a session file says of its name, as the chat list reads it. */
 interface NamedSession {

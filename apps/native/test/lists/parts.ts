@@ -109,7 +109,8 @@ export const { createPersistentChats } = await load<{
 export const { ChatHelpersBook } = await load<{
   ChatHelpersBook: { open(path: string, options?: Json): Promise<Helpers> };
 }>("chat-helpers");
-export const { createRunningChatsRuntime, runningChatTitle } = await load<{
+export const { createRunningChatsRuntime, processChanges, runningChatTitle } = await load<{
+  processChanges(registry: Registry): ((heard: () => void) => () => void)[];
   createRunningChatsRuntime(context: Json): { readonly registration: Registration; stop(): void };
   runningChatTitle(chat: string, from: Json): Promise<string | null>;
 }>("ports/A0/running-chats");
