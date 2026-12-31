@@ -466,7 +466,7 @@ export class MessageSender {
     };
     // The turn's starts and ends seen so far: one seen by the time the answer comes means the message is already in the
     // chat (omp starts later turns at once).
-    const asked = store.activityMark.turn;
+    const asked = store.activityMark;
     const { turnsHeard } = store;
     let answer: Awaited<ReturnType<typeof ask>>;
     try {
@@ -499,10 +499,13 @@ export class MessageSender {
         if (store.takeBackSent()) store.holdMessage(dressed.text);
       }
     } else if (answer.resultFollows) {
-      const isNext = store.activityMark.turn === asked;
-      // (The chat may be paused since: a command's turn that has begun by then waits for nothing.)
+      const isNext = store.activityMark.turn === asked.turn;
+      // (The chat may be paused since: a command's turn that has begun by then waits for nothing. One that waits stands in
+      // omp's queue in other words, told of ahead of the answer.)
       if (store.getSnapshot().pausedAt !== null) {
-        if (shows || isNext) store.holdMessage(dressed.text, waits ? sendId : undefined);
+        const isQueued = !shows && store.activityMark.queue !== asked.queue;
+        if ((shows || isNext) && !isQueued)
+          store.holdMessage(dressed.text, waits ? sendId : undefined);
       } else if (isNext) {
         // The chat went on meanwhile, and it begins a turn: it waits no more.
         if (waits) store.goingAnswered(sendId, true);

@@ -35,9 +35,11 @@ export function placesOf(now: ChatSnapshot): ReadonlyMap<string, string[]> {
 
 function readPlaces(now: ChatSnapshot): ReadonlyMap<string, string[]> {
   const places = new Map<string, string[]>();
-  const put = (text: string, where: string): void => {
-    // A command is no message, and may be sent again.
-    if (text.startsWith("/")) return;
+  const put = (words: string, where: string): void => {
+    // One of the chat's own commands, in the words omp makes of it (`wordsOf`).
+    const text = words.replace(/^Say it (\d+) times\.$/, "/say $1");
+    // Any other is no message, and may be sent again.
+    if (text.startsWith("/") && !text.startsWith("/say ")) return;
     // Nor is the app's own word, which it may say again.
     if (text.startsWith("<app-notice")) return;
     const also = places.get(text);
@@ -70,6 +72,11 @@ export class Watch {
   readonly #twice = new Map<string, number>();
   #seen: ChatSnapshot | null = null;
   readonly wrong: string[] = [];
+  /**
+   * The commands that have to stand once, all the while. Their words in the chat are not known to the page: once the line
+   * went, it may take another message for one of them for a moment.
+   */
+  readonly commands = new Set<string>();
 
   constructor(readonly page: Page) {}
 
@@ -86,6 +93,7 @@ export class Watch {
         this.#says(what);
         this.#twice.set(what, Number.POSITIVE_INFINITY);
       }
+    if (now.phase !== "live") this.commands.clear();
     if (now === this.#seen) return;
     const twice = new Set<string>();
     this.#seen = now;
@@ -110,6 +118,7 @@ export class Watch {
       if (id !== undefined && !keyOf.has(id)) keyOf.set(id, row.key);
     }
     for (const [text, places] of placesOf(now)) {
+      if (text.startsWith("/") && !this.commands.has(text)) continue;
       if (places.length > 1) twice.add(`"${text}" stands ${places.length} times: ${places}`);
       shown.set(text, { words: 0, key: keyOf.get(text) ?? null });
     }

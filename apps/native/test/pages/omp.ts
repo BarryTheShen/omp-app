@@ -184,6 +184,9 @@ interface Asked {
   readonly params: Json;
 }
 
+/** What omp makes of a command of the chat's own: it stands so in its queue and in the chat. */
+export const wordsOf = (text: string): string => text.replace(/^\/say (\d+)$/, "Say it $1 times.");
+
 type Phase = "rests" | "prepares" | "between" | "writes" | "tool" | "retries" | "summary";
 
 export const textOf = (content: unknown): string =>
@@ -358,9 +361,7 @@ export class Omp {
   /** A message of the person's goes into the chat; out of the queue between its start and its end (`queued`). */
   #user({ text, at, request }: Waiting, queued = false): void {
     if (request !== null) this.#owed.push(request);
-    // A command of the chat's own, which omp puts into words.
-    const words = text.replace(/^\/say (\d+)$/, "Say it $1 times.");
-    const content = [{ type: "text", text: words }];
+    const content = [{ type: "text", text: wordsOf(text) }];
     this.#said(
       { role: "user", content, attribution: "user", timestamp: at },
       queued ? () => this.#queue() : undefined,
@@ -1222,7 +1223,8 @@ export class Omp {
       for (const each of ids) this.#refuse(each, "Agent is already processing.", "agent_busy");
       return;
     }
-    (behavior === "followUp" ? this.followUp : this.steering).push(message);
+    const waits = { ...message, text: wordsOf(text) };
+    (behavior === "followUp" ? this.followUp : this.steering).push(waits);
     this.#queue();
     answer({ resultFollows: true });
   }

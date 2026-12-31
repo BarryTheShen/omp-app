@@ -1,5 +1,5 @@
 import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
-import type { ChatSessionEvent } from "@omp-app/contracts";
+import { type ChatSessionEvent, withAppNotice } from "@omp-app/contracts";
 import { signedOutWords } from "@omp-app/contracts/chat-host";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { buildRows, toolResults } from "./rows";
@@ -1294,6 +1294,46 @@ describe("ChatStore", () => {
     const none = { queuedMessages: { steering: [], followUp: [] }, isStreaming: false };
     store.setState(none as never, store.activityMark);
     expect(places()).toEqual([2, 0]);
+  });
+
+  test("a command on its way is not taken for the message that waited in omp's queue before it", () => {
+    const store = new ChatStore();
+    const waits = (steering: string[]) =>
+      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered: 0 }));
+    const going = () => store.getSnapshot().going.map(({ text }) => text);
+    store.setPhase("live");
+    store.apply(event({ type: "agent_start" }));
+    waits(["go on"]);
+    store.addGoing({ sendId: "s1", text: "/say it", images: [], queue: "steering" });
+    store.apply(event({ type: "message_start", messageId: "u1", message: { role: "user" } }));
+    waits([]);
+    const message = { role: "user", content: "go on", timestamp: T };
+    store.apply(event({ type: "message_end", messageId: "u1", message }));
+    expect(going()).toEqual(["/say it"]);
+    // It begins a turn of its own, and the chat says so before omp does.
+    store.apply(event({ type: "agent_end", isTerminal: true }));
+    store.goingBegins("s1");
+    const { entries, working } = store.getSnapshot();
+    expect([going(), entries.length, working]).toEqual([[], 2, true]);
+  });
+
+  test.each([
+    ["a program's notice", withAppNotice("tests", "All green"), 0, false],
+    ["one said long before", "hello", 600_000, false],
+    ["one told again as the chat opens", "hello", 0, true],
+  ])("a command on its way is not taken for %s", (_what, content, ago, isAgain) => {
+    vi.setSystemTime(T);
+    const store = new ChatStore();
+    store.addGoing({ sendId: "s1", text: "/say it", images: [], queue: "steering" });
+    store.goingAnswered("s1");
+    const message = { role: "user", content, timestamp: T - ago };
+    store.apply(event({ type: "message_end", messageId: "u1", message }), isAgain);
+    store.setPhase("live");
+    const isGoing = () => store.getSnapshot().going.length > 0;
+    expect(isGoing()).toBe(true);
+    const own = { role: "user", content: "Say it now.", timestamp: T + 1 };
+    store.apply(event({ type: "message_end", messageId: "u2", message: own }));
+    expect(isGoing()).toBe(false);
   });
 
   test("a message that waited as the server and omp ended stands in the chat alone once the new omp begins with it", () => {

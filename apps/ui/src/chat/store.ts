@@ -123,6 +123,8 @@ function withPictures(copy: SessionMessage, own: readonly ChatHostImage[]): Sess
 export interface GoingMessage extends SentMessage {
   readonly sendId: string;
   readonly queue: "steering" | "followUp";
+  /** When it was sent from here (`addGoing`). */
+  readonly at?: number;
   /** The server has it; omp's list follows in a moment. */
   readonly taken?: true;
   /** It was sent at this time by an earlier run of the app, and now again: the chat may have it. */
@@ -131,6 +133,8 @@ export interface GoingMessage extends SentMessage {
   readonly begins?: true;
   /** One an earlier run of the app left there (`takeUp`), until omp's list is heard. */
   readonly before?: WaitedBefore;
+  /** The line went down since it was sent, and what was told of it with the line. */
+  readonly missed?: true;
 }
 
 /** What omp is doing, for the working row above the message box. */
@@ -657,6 +661,9 @@ const wasLeft = (entry: SessionEntry, after: readonly SessionEntry[]): boolean =
   const next = after.findIndex((each) => each.type === "message" && each.message.role === "user");
   return calls > 0 && next !== -1 && next < calls;
 };
+
+/** Whether a message with these words is one that the app or a program put into the chat: none of the person's own. */
+const isNotice = (words: string): boolean => splitAppNotice(words) !== null;
 
 /** The app's word that omp had ended and was started anew, which begins a turn. */
 const isRestart = (entry: SessionEntry | undefined): boolean =>
@@ -1353,8 +1360,10 @@ export class ChatStore {
     for (const entry of window.slice(window.findLastIndex(({ id }) => id === newest) + 1)) {
       if (entry.type !== "message" || entry.message.role !== "user") continue;
       const key = keyOfEntry(entry) ?? "";
-      const text = messageText(entry.message as unknown as SessionMessage);
-      if (this.#keys.has(key) || known.has(key) || this.#arrived(text)) continue;
+      if (this.#keys.has(key) || known.has(key)) continue;
+      const said = entry.message as unknown as SessionMessage;
+      const text = messageText(said);
+      if (this.#arrived(text) || this.#commandCame(said, true)) continue;
       this.#queue = withoutMessage(this.#queue, text);
       this.#shownQueue = withoutMessage(this.#shownQueue, text);
       // It was on its way from the queue into the chat as the line went: what omp has told of its queue since counts now.
@@ -1561,6 +1570,7 @@ export class ChatStore {
     if (isUp) return;
     this.#sawTurnBegin = false;
     this.#queueIsOld = true;
+    this.#going = this.#going.map((going) => ({ ...going, missed: true }));
   }
 
   /** When the app continues this chat after its usage limit (#2781); null when it will not. */
@@ -1774,6 +1784,7 @@ export class ChatStore {
     // same words said before; the two clocks may differ a little.
     const since = after === -1 ? sent.at - CLOCKS_DIFFER_MS : Number.NEGATIVE_INFINITY;
     const isOne = isCommand(sent.text);
+    const isIt = (words: string): boolean => (isOne ? !isNotice(words) : words === sent.text);
     const copy = window
       .slice(after + 1)
       .find(
@@ -1782,7 +1793,7 @@ export class ChatStore {
           entry.message.role === "user" &&
           (timeOf(entry) ?? 0) >= since &&
           !isOther(entryKey(entry)) &&
-          (isOne || messageText(entry.message as unknown as SessionMessage) === sent.text),
+          isIt(messageText(entry.message as unknown as SessionMessage)),
       );
     return copy === undefined ? null : entryKey(copy);
   }
@@ -1822,7 +1833,8 @@ export class ChatStore {
           entry.type === "message" &&
           entry.message.role === "user" &&
           entry !== this.#pending?.entry &&
-          (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS,
+          (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS &&
+          !isNotice(messageText(entry.message as unknown as SessionMessage)),
       )
     );
   }
@@ -1970,7 +1982,7 @@ export class ChatStore {
 
   /** A message goes into the reply that runs: the queue shows it from Send on. */
   addGoing(message: GoingMessage): void {
-    this.#going = [...this.#going, message];
+    this.#going = [...this.#going, { at: Date.now(), ...message }];
     this.#publish();
   }
 
@@ -2092,11 +2104,14 @@ export class ChatStore {
     this.#queueHeard = true;
     this.#queueIsOld = false;
     this.#dropWaited();
-    for (const text of this.#queued) {
+    for (const [index, text] of this.#queued.entries()) {
       const at = before.indexOf(text);
       if (at !== -1) before.splice(at, 1);
+      else if (this.#arrived(text)) continue;
       // Shown in the chat at Send, before this page knew that the chat is paused: it waits, and stood in both.
-      else if (!this.#arrived(text) && this.#pending?.sent.text === text) this.takeBackSent();
+      else if (this.#pending?.sent.text === text) this.takeBackSent();
+      else if (!isNotice(text))
+        this.#commandWaits(index < queue.steering.length ? "steering" : "followUp");
     }
     // (A Stop on its way empties it, and has what waited stand there.)
     if (this.#hearsLate && !this.#queueStays) this.#leftQueue(was);
@@ -2134,11 +2149,48 @@ export class ChatStore {
   #arrived(text: string): boolean {
     const held = this.#held.indexOf(text);
     if (held !== -1) this.#held = this.#held.filter((_text, index) => index !== held);
-    const sent =
-      this.#going.find((going) => going.text === text) ??
-      this.#going.find((going) => isCommand(going.text));
-    if (sent !== undefined) this.#going = this.#going.filter((going) => going !== sent);
-    return held !== -1 || sent !== undefined;
+    const sent = this.#going.findIndex((going) => going.text === text);
+    if (sent !== -1) this.#going = this.#going.filter((_going, index) => index !== sent);
+    return held !== -1 || sent !== -1;
+  }
+
+  /**
+   * A command stands with omp in words of omp's own: what comes to its queue, and is none of the others, is taken for the
+   * likeliest of those on their way. The queue is told of ahead of the server's answer.
+   */
+  #commandWaits(queue: GoingMessage["queue"]): void {
+    const isIt = this.#dropCommand(
+      (going) => (going.taken ? 1 : 3) + (going.queue === queue ? 1 : 0),
+    );
+    // It was answered before the page knew of the queue, in a paused chat.
+    const held = isIt ? -1 : this.#held.findIndex(isCommand);
+    if (held !== -1) this.#held = this.#held.filter((_text, index) => index !== held);
+  }
+
+  /**
+   * So is a message that comes into the chat, unless it is a notice or was said long before. What the file has, or is
+   * told again (`isPast`), was said before the command was sent, unless the line went since, or an earlier run sent it.
+   */
+  #commandCame(said: SessionMessage, isPast: boolean): boolean {
+    if (isNotice(messageText(said))) return false;
+    return this.#dropCommand(({ taken, sentAt, before, missed, at = 0 }) => {
+      const since = (sentAt ?? before?.at ?? at) - CLOCKS_DIFFER_MS;
+      const isOlder = missed === true || sentAt !== undefined || before !== undefined;
+      if ((said.timestamp ?? since) < since || (isPast && !isOlder)) return 0;
+      return taken ? 2 : 1;
+    });
+  }
+
+  /** Takes the likeliest command off those on their way; one it cannot be has 0. */
+  #dropCommand(likely: (command: GoingMessage) => number): boolean {
+    let most = 0;
+    let it: GoingMessage | null = null;
+    for (const going of this.#going) {
+      const how = isCommand(going.text) ? likely(going) : 0;
+      if (how > most) [most, it] = [how, going];
+    }
+    if (it !== null) this.#going = this.#going.filter((going) => going !== it);
+    return it !== null;
   }
 
   /**
@@ -2756,6 +2808,7 @@ export class ChatStore {
         return true;
       case "message_end": {
         let message = event.message as unknown as SessionMessage;
+        let isCopy = false;
         // omp's copy of the message just sent takes the place of the one shown as it was sent (#2828): the prompt, or a
         // skill's prompt omp sends as a message of its own in the person's name.
         if (
@@ -2763,7 +2816,7 @@ export class ChatStore {
           (message.role === "custom" && message.attribution === "user")
         ) {
           const said = [{ type: "message", id: "", message } as unknown as SessionEntry];
-          const isCopy = this.#pendingCopy(said) !== null;
+          isCopy = this.#pendingCopy(said) !== null;
           if (isCopy) message = withPictures(message, this.#pending?.sent.images ?? []);
           // Replayed history is also of messages from before it, which leave it where it is, and so does one sent on
           // another device that came before the server had this one.
@@ -2778,8 +2831,10 @@ export class ChatStore {
         }
         if (message.role === "user") {
           this.#isAnew = false;
-          this.#comesIn(messageText(message));
-          this.#arrived(messageText(message));
+          const text = messageText(message);
+          const isKnown = isCopy || this.#queued.includes(text);
+          this.#comesIn(text);
+          if (!this.#arrived(text) && !isKnown) this.#commandCame(message, replayed);
         }
         this.#settleCut(message);
         this.#dropCut(message);

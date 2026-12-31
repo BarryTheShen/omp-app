@@ -1,6 +1,6 @@
 /** One course: what happens to a chat and its pages, drawn from a seed, and what is wrong with what they show. */
 import { type Clock, numbers } from "./clock";
-import { type Json, MODELS, PROVIDER, ROLES, textOf } from "./omp";
+import { type Json, MODELS, PROVIDER, ROLES, textOf, wordsOf } from "./omp";
 import { Browser, FreshPhone, newDevices, type Page, Phone } from "./pages";
 import { Place } from "./place";
 import { FRAME_MS, isReplyOf, linesOf, placesOf, saysOf, Watch } from "./watch";
@@ -152,7 +152,12 @@ export class Course {
     this.#nowhere.clear();
     for (const [text, page] of this.#sent) {
       // One just started shows what it keeps in a moment.
-      if (!this.#watches.has(page)) continue;
+      const watch = this.#watches.get(page);
+      if (watch === undefined) continue;
+      if (text.startsWith("/") && !watch.commands.has(text)) {
+        this.#sent.delete(text);
+        continue;
+      }
       if (
         page.now.phase !== "live" ||
         this.#went.has(text) ||
@@ -160,14 +165,18 @@ export class Course {
         this.#stops > 0
       )
         continue;
-      if (placesOf(page.now).has(text) || this.#pages.some(({ box }) => box.includes(text)))
-        continue;
+      if (placesOf(page.now).has(text) || this.#isInBox(text)) continue;
       const since = nowhere.get(text) ?? Date.now();
       this.#nowhere.set(text, since);
       if (Date.now() - since < FRAME_MS) continue;
       this.#sent.delete(text);
       this.#isWrong(`${page.name}: "${text}" was sent from it and stands nowhere`);
     }
+  }
+
+  /** Its words are in a page's box again: a command's as they were typed, or as omp's queue had them. */
+  #isInBox(text: string): boolean {
+    return this.#pages.some(({ box }) => box.includes(text) || box.includes(wordsOf(text)));
   }
 
   /** Messages are on their way from the chat into a page's box: they stand in neither until that is through. */
@@ -281,13 +290,21 @@ export class Course {
         line.cut(...kept);
         return;
       }
-      case "sends a command":
+      case "sends a command": {
         if (this.#stops > 0) return;
         this.#commands += 1;
-        this.#tells(`${page.name} sends "/say ${this.#commands}"`);
-        page.sends(`/say ${this.#commands}`, also < 0.3);
-        this.#sayings.set(`/say ${this.#commands}`, `Say it ${this.#commands} times.`);
+        const text = `/say ${this.#commands}`;
+        this.#tells(`${page.name} sends "${text}"`);
+        // (With another device's messages, one of those may be taken for it for a moment, too.)
+        if (this.#pages.length === 1) {
+          this.#watches.get(page)?.commands.add(text);
+          // To a chat at rest, it shows once omp has said that a reply follows.
+          if (page.now.working) this.#sent.set(text, page);
+        }
+        page.sends(text, also < 0.3);
+        this.#sayings.set(text, wordsOf(text));
         return;
+      }
       case "the reply fails":
         if (omp === null || !omp.running) return;
         this.#tells(`the provider refuses the request (from "${omp.phase}")`);
@@ -633,8 +650,8 @@ export class Course {
       file.entries.map(({ message }) => (message?.role === "user" ? textOf(message.content) : "")),
     );
     const isLost = (text: string, words: string): void => {
-      if (this.#went.has(text) || said.has(words) || omp?.waits.includes(text)) return;
-      if (this.#pages.some(({ box }) => box.includes(text))) return;
+      if (this.#went.has(text) || said.has(words) || omp?.waits.includes(words)) return;
+      if (this.#isInBox(text)) return;
       this.#isWrong(`"${text}" is lost`);
     };
     for (let at = 1; at <= this.#messages; at += 1) isLost(`message ${at}`, `message ${at}`);
