@@ -132,6 +132,37 @@ test("words typed on before the server answered stay, and are on the phone at on
   expect(there.state.text).toBe("finish this now");
 });
 
+test("words typed before the server ever answers are kept when he goes to another chat, or the app ends", async () => {
+  const there = server("");
+  const screen = openBox(there.client, "");
+  await soon();
+  screen.type("buy milk");
+  await soon();
+  // The app may end here.
+  const relaunched = server("");
+  relaunched.answer();
+  expect(await new ChatDraft(relaunched.client, CHAT).load()).toBe("buy milk");
+  screen.leave();
+  const again = openBox(there.client, "");
+  await soon();
+  expect(again.box.text).toBe("buy milk");
+});
+
+test("a letter typed before the server answers and taken out again hides nothing of what the server holds", async () => {
+  const there = server("written on the desktop");
+  const screen = openBox(there.client, "");
+  await soon();
+  screen.type("x");
+  screen.type("");
+  await soon();
+  there.answer();
+  await soon();
+  expect(screen.box.text).toBe("written on the desktop");
+  screen.leave();
+  await soon();
+  expect(there.state.text).toBe("written on the desktop");
+});
+
 test("a box that begins empty shows the phone's copy at once, and the server's in its place", async () => {
   phone.set(CHAT, kept("finish this", false));
   const there = server("finish this and that");

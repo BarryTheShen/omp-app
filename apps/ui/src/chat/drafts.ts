@@ -426,6 +426,7 @@ export class ChatDraft {
    * time it reads them, and no other window hears of half of them. The change is to come again, by `rewrite`.
    */
   rewriteHere(change: Change): Promise<void> {
+    this.#unsentHere = true;
     return this.#step(async () => {
       const mine = await this.#here();
       await this.#changeHere(mine, change, mine?.unsent ? mine.from : (mine?.text ?? ""));
@@ -436,7 +437,8 @@ export class ChatDraft {
     const held = this.#shown(mine?.text ?? "");
     const next = change(held);
     if (next === held) return;
-    const kept = { text: expandMentions(next, this.links), unsent: true };
+    // Typed and taken out again: there is nothing the app's copy could lack.
+    const kept = { text: expandMentions(next, this.links), unsent: next !== from };
     await deviceKeeper()
       .set(this.#loadKey, encodeKept(from === undefined ? kept : { ...kept, from }))
       .catch(() => undefined);
@@ -527,7 +529,7 @@ export class ChatDraft {
     if (this.#loadScope !== null || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey)
       return;
     this.#keys.shift();
-    if (this.#text === null) return;
+    if (this.#text === null && !this.#unsentHere) return;
     void deviceKeeper()
       .del(this.#loadKey)
       .catch(() => undefined);

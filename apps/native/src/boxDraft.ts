@@ -13,10 +13,14 @@ export interface DraftedBox {
   readonly take: (text: string) => void;
 }
 
+type Kept = Pick<ChatDraft, "load" | "change" | "rewriteHere" | "follow">;
+
 export class BoxDraft {
-  readonly #draft: Pick<ChatDraft, "load" | "change" | "follow">;
+  readonly #draft: Kept;
   /** The text the draft holds; null until it has been read, in a box that began empty or with a new chat's text. */
   #holds: string | null = null;
+  /** What was typed before that. */
+  #typed = "";
   #stopped = false;
   #stopFollowing: (() => void) | undefined;
 
@@ -25,11 +29,7 @@ export class BoxDraft {
    * earlier). It is no newly typed text and gives way to what the draft answers: another device may have sent it or
    * written on since. One not written to the server yet is the draft's own answer.
    */
-  constructor(
-    draft: Pick<ChatDraft, "load" | "change" | "follow">,
-    box: DraftedBox,
-    shown: string,
-  ) {
+  constructor(draft: Kept, box: DraftedBox, shown: string) {
     this.#draft = draft;
     let untouched = shown;
     if (shown !== "") this.#holds = shown;
@@ -59,13 +59,22 @@ export class BoxDraft {
 
   /** The box shows `text` now. */
   changed(text: string): void {
-    if (this.#holds === null || this.#holds === text) return;
+    if (this.#holds === text) return;
+    if (this.#holds === null) {
+      // The server has not said yet what it holds, so nothing is written there; but a line that stands still can take
+      // longer than he stays, and what he typed until then was nowhere.
+      if (this.#typed === text) return;
+      this.#typed = text;
+      void this.#draft.rewriteHere(() => this.#typed);
+      return;
+    }
     this.#holds = text;
     this.#draft.change(text);
   }
 
   stop(): void {
     this.#stopped = true;
+    if (this.#holds === null && this.#typed !== "") this.#draft.change(this.#typed);
     this.#stopFollowing?.();
   }
 }
