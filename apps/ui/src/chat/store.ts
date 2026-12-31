@@ -1808,13 +1808,13 @@ export class ChatStore {
       this.#dropPending();
       this.#stopWaiting();
     }
-    // What is kept of a chat left meanwhile has them still.
-    if (messages.length > 0) this.onSentOver?.();
     this.#held = this.#held.filter((text) => {
       const at = back.indexOf(text);
       if (at !== -1) back.splice(at, 1);
       return at === -1;
     });
+    // What is kept of a chat left meanwhile has them still.
+    if (messages.length > 0) this.onSentOver?.();
     this.#publish();
     const had = this.#handedBack;
     return messages.filter(({ text }) => {
