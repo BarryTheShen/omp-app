@@ -23,8 +23,8 @@
   "patchedDependencies": {
     "@expo/dom-webview@58.0.2": "patches/@expo%2Fdom-webview@58.0.2.patch",
     "@expo/metro-config@58.0.24": "patches/@expo%2Fmetro-config@58.0.24.patch",
-    "@oh-my-pi/pi-agent-core@19.8.14": "patches/@oh-my-pi%2Fpi-agent-core@19.8.14.patch",
-    "@oh-my-pi/pi-coding-agent@19.8.14": "patches/@oh-my-pi%2Fpi-coding-agent@19.8.14.patch",
+    "@oh-my-pi/pi-agent-core@19.9.0": "patches/@oh-my-pi%2Fpi-agent-core@19.9.0.patch",
+    "@oh-my-pi/pi-coding-agent@19.9.0": "patches/@oh-my-pi%2Fpi-coding-agent@19.9.0.patch",
     "@shopify/flash-list@2.3.3": "patches/@shopify%2Fflash-list@2.3.3.patch",
     "expo-updates@58.0.23": "patches/expo-updates@58.0.23.patch",
     "react-native-enriched-markdown@1.2.0": "patches/react-native-enriched-markdown@1.2.0.patch"

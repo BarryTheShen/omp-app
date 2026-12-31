@@ -1,8 +1,8 @@
 diff --git a/src/agent-loop.ts b/src/agent-loop.ts
-index 7956244..7872b6a 100644
+index 75613db..1075194 100644
 --- a/src/agent-loop.ts
 +++ b/src/agent-loop.ts
-@@ -3645,6 +3645,31 @@ function speculativeFinalCalls(
+@@ -3644,6 +3644,31 @@ function speculativeFinalCalls(
  	return calls;
  }
  
@@ -34,7 +34,7 @@ index 7956244..7872b6a 100644
  /**
   * Execute tool calls from an assistant message. Returns model-visible context
   * only after every result has settled, preserving assistant call order.
-@@ -4093,17 +4118,11 @@ async function executeToolCalls(
+@@ -4092,17 +4117,11 @@ async function executeToolCalls(
  						toolCall.id,
  						privateArgs,
  						record.signal,
@@ -58,10 +58,10 @@ index 7956244..7872b6a 100644
  					);
  				} finally {
 diff --git a/src/agent.ts b/src/agent.ts
-index fca5e9e..0318a27 100644
+index fa6393d..0e19466 100644
 --- a/src/agent.ts
 +++ b/src/agent.ts
-@@ -494,6 +494,8 @@ export class Agent {
+@@ -501,6 +501,8 @@ export class Agent {
  
  	#runningPrompt?: Promise<void>;
  	#isPaused = false;
@@ -70,7 +70,7 @@ index fca5e9e..0318a27 100644
  
  	/** True while this unfinished turn is safely parked by the process pause gate. */
  	get isPaused(): boolean {
-@@ -2487,7 +2489,7 @@ export class Agent {
+@@ -2510,7 +2512,7 @@ export class Agent {
  			getFollowUpMessages: signal => this.#dequeueAfterHooks("followUp", signal ?? loopSignal),
  			getAsideMessages: async boundary => (await this.#asideMessageProvider?.(boundary)) ?? [],
  			onBeforeYield: () => this.#onBeforeYield?.(),
