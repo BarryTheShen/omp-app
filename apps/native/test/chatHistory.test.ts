@@ -64,6 +64,7 @@ function fakeServer(count: number) {
     hasCapability: (key: string) => key === "host.window-since",
     onConnectionState: () => () => {},
     onNewLink: () => () => {},
+    onOutage: () => () => {},
     onResync: () => () => {},
     noteEvent: () => undefined,
     noteTrace: () => undefined,

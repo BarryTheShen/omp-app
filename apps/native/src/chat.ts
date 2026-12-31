@@ -92,7 +92,7 @@ import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "../../
 import { readStep } from "../../ui/src/chat/wholeStep";
 import { windowCuts } from "../../ui/src/chat/windowCuts";
 import { addTask } from "../../ui/src/dashboard/addTask";
-import { follow } from "../../ui/src/follow";
+import { afterOutage, follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
 import { timedWait } from "../../ui/src/perf/waits";
@@ -1485,31 +1485,41 @@ export class NativeChat {
   }
 
   /**
-   * When the app continues this chat by itself after a usage limit (#2781): read once, then followed, as the web app's.
-   * A change heard before the read answers is newer than it. A chat whose folder is not known has no such line.
+   * When the app continues this chat by itself after a usage limit (#2781): read, then followed, and read again after an
+   * outage, as a limit reached meanwhile stood without its time. A change heard while it is read is newer than the
+   * answer. A chat whose folder is not known has no such line.
    */
   #followContinue(): void {
     const folder = this.#folder;
     this.#stopContinue();
     if (folder === null) return;
-    let heard = false;
-    this.#stopContinue = follow(
+    let changes = 0;
+    const stopChanges = follow(
       this.client.subscribe(SessionFileStore, "continueChanged"),
       (change) => {
         if (change.id !== this.#threadId) return;
-        heard = true;
+        changes += 1;
         this.store.setContinuesAt(change.continuesAt);
       },
     );
-    this.client
-      .port(SessionFileStore)
-      .listContinuing({ folder })
-      .then((listed) => {
-        if (this.#disposed || heard) return;
-        const mine = listed.chats.find((chat) => chat.id === this.#threadId);
-        this.store.setContinuesAt(mine?.continuesAt ?? null);
-      })
-      .catch(() => undefined);
+    const read = (): void => {
+      const before = changes;
+      this.client
+        .port(SessionFileStore)
+        .listContinuing({ folder })
+        .then((listed) => {
+          if (this.#disposed || changes !== before) return;
+          const mine = listed.chats.find((chat) => chat.id === this.#threadId);
+          this.store.setContinuesAt(mine?.continuesAt ?? null);
+        })
+        .catch(() => undefined);
+    };
+    const stopOutages = afterOutage(this.client, read);
+    this.#stopContinue = () => {
+      stopChanges();
+      stopOutages();
+    };
+    read();
   }
 
   /** The services this chat starts that are shared by themselves (#2788): the chat's one row of them, as the web's. */
@@ -1527,19 +1537,20 @@ export class NativeChat {
   }
 
   /**
-   * This chat's usage pause (#2781): read once, then followed, as the continue above. A chat a usage rule or its own
-   * budget holds has no mark, so its hold is read from the held chats' queue. A chat whose folder is not known has none.
+   * This chat's usage pause (#2781): read, then followed, and read again after an outage, as the continue above. A chat a
+   * usage rule or its own budget holds has no mark, so its hold is read from the held chats' queue. A chat whose folder
+   * is not known has none.
    */
   #followUsagePause(): void {
     const folder = this.#folder;
     this.#stopUsagePause();
     if (folder === null) return;
-    let heard = false;
-    this.#stopUsagePause = follow(
+    let changes = 0;
+    const stopChanges = follow(
       this.client.subscribe(SessionFileStore, "usagePauseChanged"),
       (change) => {
         if (change.id !== this.#threadId) return;
-        heard = true;
+        changes += 1;
         this.store.setUsagePause(
           change.percent === null && change.hold === null
             ? null
@@ -1547,25 +1558,34 @@ export class NativeChat {
         );
       },
     );
-    this.client
-      .port(SessionFileStore)
-      .listUsagePauses({ folder })
-      .then(async (listed) => {
-        if (this.#disposed || heard) return;
-        const mine = listed.chats.find((chat) => chat.id === this.#threadId);
-        if (mine !== undefined) {
-          this.store.setUsagePause({ percent: mine.percent, hold: mine.hold });
-          return;
-        }
-        const queued = await this.client
-          .port(ChatSessionPort)
-          .usageQueue({})
-          .catch(() => null);
-        if (this.#disposed || heard) return;
-        const held = queued?.chats.find((chat) => chat.id === this.#threadId);
-        this.store.setUsagePause(held === undefined ? null : { percent: null, hold: held.hold });
-      })
-      .catch(() => undefined);
+    const read = (): void => {
+      const before = changes;
+      this.client
+        .port(SessionFileStore)
+        .listUsagePauses({ folder })
+        .then(async (listed) => {
+          if (this.#disposed || changes !== before) return;
+          const mine = listed.chats.find((chat) => chat.id === this.#threadId);
+          if (mine !== undefined) {
+            this.store.setUsagePause({ percent: mine.percent, hold: mine.hold });
+            return;
+          }
+          const queued = await this.client
+            .port(ChatSessionPort)
+            .usageQueue({})
+            .catch(() => null);
+          if (this.#disposed || changes !== before) return;
+          const held = queued?.chats.find((chat) => chat.id === this.#threadId);
+          this.store.setUsagePause(held === undefined ? null : { percent: null, hold: held.hold });
+        })
+        .catch(() => undefined);
+    };
+    const stopOutages = afterOutage(this.client, read);
+    this.#stopUsagePause = () => {
+      stopChanges();
+      stopOutages();
+    };
+    read();
   }
 
   /** The chat's numbers as omp's `/session` counts them, and the last reply's speed. */

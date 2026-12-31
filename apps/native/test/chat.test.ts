@@ -60,6 +60,8 @@ function fakeLink(options: {
   windowFailures?: number;
   /** The chats the server continues by itself after a usage limit (`listContinuing`). */
   continuing?: { id: string; continuesAt: number }[];
+  /** The chats with a usage pause (`listUsagePauses`). */
+  paused?: { id: string; percent: number; hold: null }[];
   /** What a file read answers (none: no entries). */
   windowEntries?: Record<string, unknown>[];
   /** What each file read waits for before it answers. */
@@ -93,6 +95,7 @@ function fakeLink(options: {
   const states = new Set<(event: ConnectionStateEvent) => void>();
   const links = new Set<() => void>();
   const resyncs = new Set<(event: ResyncEvent) => void>();
+  const outages = new Set<() => void>();
   let opened = 0;
   /** Each subscription to the chat's stream, in order: whether it was let go. */
   const unsubscribed: boolean[] = [];
@@ -194,7 +197,7 @@ function fakeLink(options: {
             calls.push({ what: "readSessionRow", args });
             return { cwd: "/its/own" };
           },
-          listUsagePauses: async () => ({ chats: [] }),
+          listUsagePauses: async () => ({ chats: options.paused ?? [] }),
         };
       if (port === TasksPort)
         return {
@@ -249,6 +252,10 @@ function fakeLink(options: {
       links.add(listener);
       return () => links.delete(listener);
     },
+    onOutage: (listener: () => void) => {
+      outages.add(listener);
+      return () => outages.delete(listener);
+    },
     onResync: (listener: (event: ResyncEvent) => void) => {
       resyncs.add(listener);
       return () => resyncs.delete(listener);
@@ -267,6 +274,10 @@ function fakeLink(options: {
       for (const listener of [...states])
         listener({ state: "open" } as unknown as ConnectionStateEvent);
       for (const listener of [...links]) listener();
+    },
+    /** The new link has its streams again (`onOutage`). */
+    outageOver: () => {
+      for (const listener of [...outages]) listener();
     },
     /** A spare takes the link's place: the state stays "open" throughout. */
     spareTakesOver: () => {
@@ -1165,6 +1176,30 @@ describe("NativeChat", () => {
     // "Don't continue" (here or on another device): the strip offers Retry again.
     link.continueChanged("t-1", null);
     expect(chat.store.getSnapshot().continuesAt).toBeNull();
+  });
+
+  test("a limit reached while the phone was away shows with its time once the link is back", async () => {
+    const at = Date.parse("2026-12-02T09:30:00Z");
+    const continuing: { id: string; continuesAt: number }[] = [];
+    const paused: { id: string; percent: number; hold: null }[] = [];
+    const link = fakeLink({ opens: [opened("t-1")], continuing, paused });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: "/work" as never,
+    });
+    await chat.open();
+    await settle();
+    expect(chat.store.getSnapshot()).toMatchObject({ continuesAt: null, usagePause: null });
+    continuing.push({ id: "t-1", continuesAt: at });
+    paused.push({ id: "t-1", percent: 90, hold: null });
+    link.outageOver();
+    await settle();
+    expect(chat.store.getSnapshot()).toMatchObject({
+      continuesAt: at,
+      usagePause: { percent: 90, hold: null },
+    });
+    await chat.dispose();
   });
 
   test("a side question's answer streams into its topic and stays out of the chat", async () => {
