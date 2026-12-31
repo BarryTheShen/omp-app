@@ -99,6 +99,33 @@ describe.each([
     expect(shown.at(-1)).toBe("Chats: Work");
   });
 
+  test("a persistent agent deleted on another device does not stand under Chats on its way out", async () => {
+    const chat = chatOf("the agent");
+    chatOf("another");
+    await world.serves();
+    const one = await opens(page(world));
+    const other = await opens(new Phone(world, "other phone"));
+    void other.moves(chat.id, true);
+    await clock.passes(2_000);
+    const shown = shownBy(one);
+    void other.deletes(chat.id);
+    await clock.passes(3_000);
+    expect(shown).toEqual(["Agents: the agent; Chats: another", "Chats: another"]);
+  });
+
+  test("a chat made an agent and deleted right after it is gone", async () => {
+    const chat = chatOf("the agent");
+    chatOf("another");
+    await world.serves();
+    const one = await opens(page(world));
+    void one.moves(chat.id, true);
+    await clock.passes(320);
+    const shown = shownBy(one);
+    void one.deletes(chat.id);
+    await clock.passes(3_000);
+    expect(shown).toEqual(["Chats: another"]);
+  });
+
   test("a chat pinned while the pins are still read stays pinned", async () => {
     const chat = chatOf("the chat");
     await world.serves();

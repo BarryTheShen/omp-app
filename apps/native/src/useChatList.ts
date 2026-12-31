@@ -34,7 +34,7 @@ import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { pressedSet } from "../../ui/src/pressed";
-import { keepSameList, keepSameSet } from "../../ui/src/same";
+import { keepSameList, keepSameSet, without } from "../../ui/src/same";
 import { heardMeanwhile } from "../../ui/src/sidebar/heardMeanwhile";
 import { inOrder } from "../../ui/src/sidebar/inOrder";
 import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
@@ -271,9 +271,12 @@ export function useChatList(client: AppClient): ChatList {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const begins = inOrder();
     const turns = heardMeanwhile();
+    /** The chats whose files were deleted. */
+    const removed = heardMeanwhile();
     const read = async (): Promise<void> => {
       const isNewest = begins();
       const since = turns.asks();
+      const goneSince = removed.asks();
       void client
         .port(SessionFileStore)
         .listContinuing({ folder })
@@ -289,7 +292,7 @@ export function useChatList(client: AppClient): ChatList {
         readPins(),
       ]);
       if (!isNewest()) return;
-      const chats = chatsOf(listed);
+      const chats = chatsOf(listed).filter((session) => !goneSince.hasHeard(session.id));
       cache.keepList(folder, {
         sessions: chats,
         running: listed.running ?? [],
@@ -334,7 +337,14 @@ export function useChatList(client: AppClient): ChatList {
     const stops = [
       client.onOutage(() => soon()),
       follow(client.subscribe(SessionFileStore, "changed"), (change) => {
-        if (change.folder === folder) soon();
+        if (change.folder !== folder) return;
+        // One deleted elsewhere goes at once: a persistent agent stood under Chats until the list was read again.
+        if (change.kind === "removed") {
+          removed.hears(change.id, true);
+          setSessions((current) => without(current, change.id));
+          setStarting((current) => without(current, change.id));
+        }
+        soon();
       }),
       follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
         if (change.folder !== folder) return;
@@ -568,7 +578,8 @@ export function useChatList(client: AppClient): ChatList {
       sessions.filter((session) => !gone.has(session.id)),
       named,
     );
-    const made = chatRows({ ...now, sessions: left, starting });
+    const begins = starting.filter((chat) => !gone.has(chat.id));
+    const made = chatRows({ ...now, sessions: left, starting: begins });
     const listed = new Set(sessions.map((session) => session.id));
     const rest = past.older.filter((session) => !listed.has(session.id) && !gone.has(session.id));
     kept.current = {

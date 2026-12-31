@@ -16,7 +16,7 @@ import { forgetWindow } from "../chat/windowCache";
 import { afterOutage, follow } from "../follow";
 import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
 import { pressedSet } from "../pressed";
-import { keepSameList, keepSameSet } from "../same";
+import { keepSameList, keepSameSet, without } from "../same";
 import { useGone, usePresses } from "../useAtPress";
 import { heardMeanwhile } from "./heardMeanwhile";
 import { inOrder } from "./inOrder";
@@ -67,6 +67,8 @@ export interface ChatList extends OlderChats {
   readonly rename: (id: ThreadId, name: string) => Promise<void>;
   /** The chats whose new name is not saved yet. */
   readonly naming: ReadonlySet<ThreadId>;
+  /** The chats just deleted here, until no list has them any more. */
+  readonly gone: ReadonlySet<ThreadId>;
   /** Chats as what was pressed here makes them: one just named has its new name, one just deleted is gone. */
   readonly asPressed: (sessions: readonly SessionFile[]) => readonly SessionFile[];
   /**
@@ -116,6 +118,8 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     listedIds.current = new Set(kept.map((session) => session.id));
     listedNow.current = [];
     const turns = heardMeanwhile();
+    /** The chats whose files were deleted. */
+    const removed = heardMeanwhile();
     const pauses = heardMeanwhile();
     const continues = heardMeanwhile();
     const [beginsPaused, beginsContinuing] = [inOrder(), inOrder()];
@@ -154,6 +158,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       void readContinuing().catch(() => undefined);
       const asked = firstPageArgs(client);
       const since = turns.asks();
+      const goneSince = removed.asks();
       const listed = await client
         .port(SessionFileStore)
         .listSessions({ folder, limit: LIMIT, ...asked });
@@ -161,14 +166,16 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       // Asked before the server had said what it can do (a first visit): once more, for the pinned ones.
       if (asked.withPinned !== firstPageArgs(client).withPinned) soon();
       listedNow.current = listed.sessions;
-      const rows = chatsOf(listed).map((session) => ({ ...session, subagents: [] }));
+      const rows = chatsOf(listed)
+        .filter((session) => !goneSince.hasHeard(session.id))
+        .map((session) => ({ ...session, subagents: [] }));
       keptChats(folder).set(rows);
       setSessions((current) => keepSameList(current, rows));
       firstPage(listed);
       listedIds.current = new Set(rows.map((session) => session.id));
       // Wherever a chat is named it has the name the list shows (#2829).
       noteSavedTitles(rows.map((session) => [session.id, titleOf(session)] as const));
-      const fileless = listed.running ?? [];
+      const fileless = (listed.running ?? []).filter(({ id }) => !goneSince.hasHeard(id));
       setStarting((current) => {
         const known = new Set(fileless.map((chat) => chat.id));
         // One that began or ended its first reply meanwhile keeps its row until a list has it.
@@ -194,7 +201,14 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       // streams are back.
       afterOutage(client, soon),
       follow(client.subscribe(SessionFileStore, "changed"), (change) => {
-        if (change.folder === folder) soon();
+        if (change.folder !== folder) return;
+        // One deleted elsewhere goes at once: a persistent agent stood under Chats until the list was read again.
+        if (change.kind === "removed") {
+          removed.hears(change.id, true);
+          setSessions((current) => without(current, change.id));
+          setStarting((current) => without(current, change.id));
+        }
+        soon();
       }),
       follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
         if (change.folder !== folder) return;
@@ -365,11 +379,15 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     [gone, named],
   );
   const left = useMemo(() => asPressed(sessions), [asPressed, sessions]);
+  const begins = useMemo(
+    () => (gone.size === 0 ? starting : starting.filter(({ id }) => !gone.has(id))),
+    [gone, starting],
+  );
   const olderLeft = useMemo(() => asPressed(older), [asPressed, older]);
 
   return {
     sessions: left,
-    starting,
+    starting: begins,
     running,
     paused,
     continuing,
@@ -377,6 +395,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     setPinned,
     rename,
     naming,
+    gone,
     asPressed,
     remove,
     older: olderLeft,

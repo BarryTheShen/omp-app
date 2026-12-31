@@ -334,6 +334,7 @@ export function Sidebar({
     return chat === undefined ? startingTitleOf(id) : runningTitleOf(chat);
   };
   const lasting = withOwnRows(persistent.chats, searchableChats(list))
+    .filter(({ chat }) => !list.gone.has(chat))
     .flatMap((each): readonly LastingChat[] =>
       each.session === null
         ? [each]
