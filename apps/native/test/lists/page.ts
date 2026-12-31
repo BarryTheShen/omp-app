@@ -84,6 +84,7 @@ for (const each of [
   "chat/unsent.ts",
   "inbox/inbox.ts",
   "standing/persistentChats.ts",
+  "chat/windowCache.ts",
 ])
   ownFor(`${ui}/${each}`);
 const connection = resolve(import.meta.dir, "../../src/connection.ts");
