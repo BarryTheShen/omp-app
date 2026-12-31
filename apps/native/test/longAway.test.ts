@@ -76,3 +76,36 @@ for (const away of ["browser", "phone"] as const)
       expect(said).toHaveLength(4);
       expect(shown).toEqual(said);
     });
+
+for (const away of ["browser", "phone"] as const)
+  test(`a message sent from a ${away} as its line is back waits in the queue, though the server has no more of the events since`, async () => {
+    newDevices();
+    const place = new Place(clock, folder, `${away}-queue`, false, 16);
+    place.serves();
+    const here = away === "browser" ? new Browser(place, "browser") : new Phone(place, "phone");
+    here.starts();
+    await clock.passes(3_000);
+    here.sends("message 1", false);
+    await clock.passes(35_000);
+    here.sends("message 2", false);
+    await clock.passes(30);
+    here.way.off = true;
+    here.line?.cut(0, 0);
+    // omp ends twice meanwhile, and goes on: more is told than the server keeps.
+    place.crashes();
+    await clock.passes(35_000);
+    place.crashes();
+    await clock.passes(60_000);
+    here.sends("message 3", false);
+    here.way.off = false;
+    await clock.passes(20_000);
+    const [{ queue, going }, waits] = [here.now, place.omp?.steering.map(({ text }) => text)];
+    here.ends();
+    place.server?.ends();
+    place.omp?.dies();
+    await clock.passes(1_000);
+    clock.clears();
+    expect(waits).toEqual(["message 3"]);
+    expect(queue.steering).toEqual(["message 3"]);
+    expect(going).toEqual([]);
+  });

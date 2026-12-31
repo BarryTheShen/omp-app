@@ -478,6 +478,10 @@ export class ChatController {
       )
         return;
       if (instanceChanged || event.reason === "stale-resume") this.store.newsLost();
+      // The server had the events after the last one heard no more, and the stream is followed anew only now: the state
+      // asked for as the link came is from before that, and what omp told between the two was in neither, for good.
+      if (event.reason === "stale-resume" && (this.#subscription?.lastSeq ?? 0) > 0)
+        this.#stateOfLink = null;
       if (opening) this.#missedAtOpen = { instanceChanged };
       else this.#readAgain(instanceChanged);
     });
