@@ -7,14 +7,14 @@ import {
   SessionFile,
   SessionFileStore,
   SessionPinStore,
-  type ThreadId,
+  ThreadId,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readFirstPrompts } from "../chat/firstPrompts";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
 import { afterOutage, follow } from "../follow";
-import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
+import { FOLDERS_KEPT, lastSeen, lastSeenOf } from "../lastSeen";
 import { pressedSet } from "../pressed";
 import { keepSameList, keepSameSet } from "../same";
 import { useGone, usePresses } from "../useAtPress";
@@ -43,6 +43,16 @@ const keptChats = lastSeenOf<readonly SessionFile[]>("chats", FOLDERS_KEPT, (sto
   }
   return sessions;
 });
+
+/**
+ * The pinned chats of every folder, as omp has them in one list: without them a page opened again had them under Chats
+ * until they were read.
+ */
+const keptPins = lastSeen<readonly ThreadId[]>("pins", (stored) =>
+  Array.isArray(stored) && stored.every((id) => ThreadId.safeParse(id).success)
+    ? (stored as readonly ThreadId[])
+    : undefined,
+);
 
 /** The launch folder's chats, kept current: which run a turn now, and which are pinned (omp's pins). */
 export interface ChatList extends OlderChats {
@@ -96,7 +106,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
   const [pins, setPins] = useState<{
     readonly ids: ReadonlySet<ThreadId>;
     readonly revision: string | null;
-  }>({ ids: new Set(), revision: null });
+  }>(() => ({ ids: new Set(keptPins.get()), revision: null }));
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
   // One press after another: each names the revision the one before it made.
@@ -283,6 +293,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     // At once, for a press that waits on this read (the state reaches the ref only on the next render): a second try was
     // made on the pins of before, and refused like the first.
     pinsRef.current = next;
+    keptPins.set([...next.ids]);
     setPins((current) =>
       current.revision === next.revision && keepSameSet(current.ids, next.ids) === current.ids
         ? current
@@ -328,6 +339,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
         else ids.delete(id);
         // At once, for a press that waits on this one (the state reaches the ref only on the next render).
         pinsRef.current = { ids, revision: result.revision };
+        keptPins.set([...ids]);
         setPins(pinsRef.current);
       }),
     [client, readPins, presses, beginsPins],

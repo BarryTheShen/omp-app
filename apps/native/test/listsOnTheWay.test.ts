@@ -179,6 +179,24 @@ describe.each([
     expect(shown).toEqual(["Chats: another"]);
   });
 
+  test("a page opened again has its pinned chats and its agents where they were, before it has read them", async () => {
+    const [pinned, agent] = [chatOf("the pinned"), chatOf("the agent")];
+    chatOf("another");
+    await world.serves();
+    const one = await opens(page(world));
+    void one.pins(pinned.id, true);
+    void one.moves(agent.id, true);
+    await clock.passes(2_000);
+    one.ends();
+    world.readsMs = () => 400;
+    const shown = shownBy(one);
+    one.starts();
+    await clock.passes(3_000);
+    expect(shown.filter((each) => each !== "")).toEqual([
+      "Agents: the agent; Pinned: the pinned; Chats: another",
+    ]);
+  });
+
   test("a chat pinned while the pins are still read stays pinned", async () => {
     const chat = chatOf("the chat");
     await world.serves();
