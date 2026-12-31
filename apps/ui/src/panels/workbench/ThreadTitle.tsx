@@ -1,6 +1,7 @@
 import { WORK_THREAD_TITLE_MAX } from "@omp-app/contracts";
 import { cn } from "cn";
 import { useRef, useState } from "react";
+import { isImeEnter } from "../../keys/ime";
 
 /**
  * A thread's title that renames it: a click turns it into a field holding the name; Enter or leaving the field keeps
@@ -50,6 +51,7 @@ export function ThreadTitle({
       onChange={(event) => setDraft(event.target.value)}
       onFocus={(event) => event.target.select()}
       onKeyDown={(event) => {
+        if (isImeEnter(event)) return;
         if (event.key === "Enter") {
           event.preventDefault();
           event.currentTarget.blur();

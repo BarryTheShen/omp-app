@@ -75,6 +75,7 @@ import { FileChips } from "../../chat/FileChips";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import type { Outgoing } from "../../chat/useMessageBox";
 import { useOnScreen } from "../../dashboard/useSeen";
+import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
 import { useDrawn } from "../../perf/drawn";
 import { timedSend } from "../../perf/sends";
@@ -952,6 +953,7 @@ function RowRename({
         className="h-7 text-[0.8125rem]"
         onFocus={(event) => event.currentTarget.select()}
         onKeyDown={(event) => {
+          if (isImeEnter(event)) return;
           if (event.key === "Enter") finish(event.currentTarget.value);
           else if (event.key === "Escape") finish(null);
         }}
