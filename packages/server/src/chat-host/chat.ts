@@ -26,6 +26,7 @@ import { CHAT_HOST_SOCKET_ARG } from "@omp-app/contracts/chat-host/args";
 import { openWaysOut } from "./behind-wall";
 import { startHandback } from "./handback";
 import { linesOf } from "./input";
+import { boundChatReads } from "./long-chats";
 import { runChatLoop } from "./loop";
 import { type LineWriter, takeOverStdout } from "./output";
 import { createChatSession } from "./session-factory";
@@ -80,6 +81,7 @@ export async function runChat(args: readonly string[]): Promise<never> {
   if (transport === null) return exit(1);
   // A terminal notification writes a bell or an escape sequence to stdout, inside the protocol.
   process.env.PI_NOTIFICATIONS = "off";
+  boundChatReads();
 
   let chat: Awaited<ReturnType<typeof createChatSession>>;
   try {

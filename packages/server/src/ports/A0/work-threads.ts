@@ -3,6 +3,7 @@ import {
   AppFailure,
   chatsNamedIn,
   GLANCE_READS,
+  READING_A_CHAT,
   RECENT_CLOSED_MS,
   type SessionFilePath,
   type StreamKey,
@@ -193,7 +194,7 @@ function namedLine(text: string): string[] {
   if (named.length === 0) return [];
   return [
     "",
-    `${named.join("; ")}, of the person's too. \`session://<id>\` is what was said in one. What these words want from one, or want it to know, you hand to its agent: thread_open with \`chat\` and its id, or share this thread with it (thread_update with \`share_with\`). A chat only referred to is told nothing.`,
+    `${named.join("; ")}, of the person's too. ${READING_A_CHAT} What these words want from one, or want it to know, you hand to its agent: thread_open with \`chat\` and its id, or share this thread with it (thread_update with \`share_with\`). A chat only referred to is told nothing.`,
   ];
 }
 

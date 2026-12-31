@@ -45,9 +45,12 @@ export function chatsNamedIn(text: string): readonly NamedInText[] {
 /** The text with each chat's name alone in place of its link. */
 export const withNamesAlone = (text: string): string => text.replace(LINK, "@$1");
 
+/** How an agent reads another chat. */
+export const READING_A_CHAT =
+  "`session://<id>?turns=-5,-1` is the last five turns of one. Leave `turns` out only if you need all of it: a long chat is a million letters.";
+
 /** What an agent is told of the chats a message names: what they are for is in the person's words. */
-export const ABOUT_NAMED_CHATS =
-  "Other chats of the person's, named in the message. `session://<id>` is what was said in one. What the message wants from one, or wants it to know, you hand to its agent: thread_open with `chat` and its id; the answer comes back to this chat. A chat only referred to is told nothing.";
+export const ABOUT_NAMED_CHATS = `Other chats of the person's, named in the message. ${READING_A_CHAT} What the message wants from one, or wants it to know, you hand to its agent: thread_open with \`chat\` and its id; the answer comes back to this chat. A chat only referred to is told nothing.`;
 
 /**
  * A chat's message as it goes out: the chats it names by their names alone, and which they are in a block after it. A
