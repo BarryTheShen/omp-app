@@ -1713,6 +1713,22 @@ describe("ChatStore", () => {
       expect(says()).toEqual([0, 0, false, "go on"]);
     });
 
+    test('does not have the next turn say "Stopping", though its own end was lost with the server', () => {
+      const { store } = opened();
+      const works = { queuedMessages: { steering: [], followUp: [] }, isStreaming: true } as never;
+      store.sendStarted("go on", [], { taken: true });
+      store.apply(event({ type: "agent_start" }));
+      store.setStopping(true);
+      store.letQueueStay(true);
+      store.setLine(false);
+      store.newsLost();
+      // The state is read before the Stop, asked for once more, is answered.
+      store.setState(works, store.activityMark);
+      expect(store.getSnapshot().stopping).toBe(true);
+      store.letQueueStay(false);
+      expect([store.getSnapshot().stopping, store.getSnapshot().working]).toEqual([false, true]);
+    });
+
     test("leaves every other page at rest too, which knows of nothing but that omp worked", () => {
       const { store, says } = opened();
       store.setState(
@@ -1767,13 +1783,20 @@ describe("ChatStore", () => {
   test("a message whose own word was lost with the line stays until the file is read, though the chat went on past it", () => {
     const now = Date.now();
     const said = (text: string, at: number) => ({ role: "user", content: text, timestamp: at });
-    for (const goesOn of [
-      (store: ChatStore) =>
-        store.apply(
-          event({ type: "message_end", messageId: "u2", message: said("and this", now) }),
-        ),
-      (store: ChatStore) => store.sendStarted("and this", [], { taken: true }),
-    ]) {
+    const another = event({ type: "message_end", messageId: "u2", message: said("and this", now) });
+    const cases: readonly (readonly [(store: ChatStore) => void, readonly string[]])[] = [
+      [(store) => store.apply(another), ["go on", "and this"]],
+      [(store) => store.sendStarted("and this", [], { taken: true }), ["go on", "and this"]],
+      // A turn that began after it is over.
+      [
+        (store) => {
+          store.apply(event({ type: "agent_start" }));
+          store.apply(event({ type: "agent_end", messages: [], isTerminal: true }));
+        },
+        ["go on"],
+      ],
+    ];
+    for (const [goesOn, stand] of cases) {
       const store = new ChatStore();
       const texts = () =>
         store
@@ -1782,13 +1805,10 @@ describe("ChatStore", () => {
       store.sendStarted("go on", [], { taken: true });
       store.setLine(false);
       goesOn(store);
-      expect(texts()).toEqual(["go on", "and this"]);
-      const file = [
-        fileEntry("e1", said("go on", now - 5)),
-        fileEntry("e2", said("and this", now)),
-      ];
+      expect(texts()).toEqual([...stand]);
+      const file = stand.map((text, at) => fileEntry(`e${at}`, said(text, now - 5 + 5 * at)));
       store.setWindow(file, false, true);
-      expect(texts()).toEqual(["go on", "and this"]);
+      expect(texts()).toEqual([...stand]);
       store.dispose();
     }
   });

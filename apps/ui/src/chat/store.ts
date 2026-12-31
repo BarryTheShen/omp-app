@@ -800,6 +800,8 @@ export class ChatStore {
   #askedBefore = false;
   /** Stop was pressed and the reply, or the summary under way, has not ended yet. */
   #stopping = false;
+  /** News was lost since then. */
+  #stopMissed = false;
   #queueStays = false;
   /** What came back into the box by itself while a Stop is on its way, whose answer may hold it too. */
   #handedBack: string[] = [];
@@ -1854,6 +1856,7 @@ export class ChatStore {
   setStopping(stopping: boolean): void {
     if (this.#stopping === stopping || !(this.#working || this.#compacting)) return;
     this.#stopping = stopping;
+    this.#stopMissed = false;
     this.#pendingStopped = stopping && this.#pending !== null;
     this.#publish();
   }
@@ -2010,6 +2013,8 @@ export class ChatStore {
     this.#queueStays = stays;
     if (stays) this.#handedBack = [];
     if (stays) return;
+    // The answer comes once the turn it was for is over: a chat still at work is in the next, if that end was among it.
+    if (this.#stopMissed) this.#stopping = false;
     this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
     this.#publish();
   }
@@ -2484,6 +2489,7 @@ export class ChatStore {
    */
   newsLost(): void {
     this.#anewAt = Date.now();
+    this.#stopMissed = this.#stopping;
     if (this.#shell === null && this.#retry === null) return;
     this.#shell = null;
     this.#retry = null;
@@ -2753,7 +2759,7 @@ export class ChatStore {
         if (this.#continuing && worked) this.#working = true;
         else if (this.#continuing) this.#startWorking(true);
         this.#justEnded = true;
-        if (!isEarlier) this.#dropPending();
+        if (!isEarlier) this.#leavePending();
         return false;
       }
       case "session_settled":
