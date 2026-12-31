@@ -140,12 +140,29 @@ export class PersistentBook {
     return true;
   }
 
-  /** The chat goes on under another id. */
+  /** The chat goes on under another id; marked under both, it is one agent, which may do what either may. */
   move(from: ThreadId, to: ThreadId): void {
     const its = <Each extends { readonly chat: ThreadId }>(each: Each): Each =>
       each.chat === from ? { ...each, chat: to } : each;
     if (!this.has(from) && !this.#waiting.some(({ chat }) => chat === from)) return;
-    this.#marked = this.#marked.map(its);
+    const old = this.#marked.find((each) => each.chat === from);
+    const there = this.#marked.find((each) => each.chat === to);
+    this.#marked =
+      old === undefined || there === undefined
+        ? this.#marked.map(its)
+        : this.#marked.flatMap((each) => {
+            if (each === there) return [];
+            if (each !== old) return [each];
+            return [
+              {
+                chat: to,
+                since: Math.min(old.since, there.since),
+                asleep: old.asleep || there.asleep,
+                toAll: old.toAll || there.toAll,
+                requests: old.requests || there.requests,
+              },
+            ];
+          });
     this.#waiting = this.#waiting.map(its);
     this.#save();
     for (const listener of this.#listeners) listener(to);

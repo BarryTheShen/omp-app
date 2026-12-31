@@ -297,6 +297,19 @@ test("all of it is there again after a restart, and goes with a chat whose id ch
   expect(next.waits(NET)).toEqual([]);
 });
 
+test("a chat that goes on under the id of one that is marked too is one agent, with what it may do", async () => {
+  const { set, book, names } = await rig();
+  await set(NET, true);
+  await set(LIST, true);
+  book.allow(NET, true);
+  book.move(NET, LIST);
+  expect(await names()).toEqual([LIST]);
+  expect(book.mayTellAll(LIST)).toBe(true);
+  // Made a normal chat again, nothing of the other mark is left.
+  await set(LIST, false);
+  expect(book.has(LIST)).toBe(false);
+});
+
 test("an entry this version cannot read costs only itself, and the file as it was stays beside it", async () => {
   const { set, book } = await rig();
   await set(NET, true);
