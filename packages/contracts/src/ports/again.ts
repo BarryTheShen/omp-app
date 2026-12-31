@@ -168,6 +168,18 @@ const GONE_IS_DONE: ReadonlySet<string> = new Set([
 const CHAT_AGAIN =
   /^(?:(?:get|set|inspect|preview)_|extension_completions$|local_folder$|live_events$|assign_model_role$|clear_model_role$|use_role_model$)/;
 
+const PAST_WITH_LINK: readonly string[] = [
+  "A0.app.reportClientError",
+  "A0.app.reportClientTrace",
+  "A0.app.reportClientLog",
+  "A0.app.reportTimes",
+  "A0.app.reportEvents",
+  "A0.app.reportShown",
+  "A0.app.restLink",
+  "A0.browser.view",
+  "A0.chatSession.close",
+];
+
 /** The calls made once, by why: the person, or what sent them, decides what a lost answer means. */
 const ONCE: readonly { readonly why: string; readonly calls: readonly string[] }[] = [
   {
@@ -258,17 +270,7 @@ const ONCE: readonly { readonly why: string; readonly calls: readonly string[] }
   },
   {
     why: "It is about this one link, or a report that the next one carries: a lost one is past.",
-    calls: [
-      "A0.app.reportClientError",
-      "A0.app.reportClientTrace",
-      "A0.app.reportClientLog",
-      "A0.app.reportTimes",
-      "A0.app.reportEvents",
-      "A0.app.reportShown",
-      "A0.app.restLink",
-      "A0.browser.view",
-      "A0.chatSession.close",
-    ],
+    calls: PAST_WITH_LINK,
   },
 ];
 
@@ -289,6 +291,12 @@ export function askedAgain(port: string, method: string, args?: unknown): boolea
 /** Whether one made again that finds nothing there (`not_found`) was done by the one whose answer was lost. */
 export const goneIsDone = (port: string, method: string): boolean =>
   GONE_IS_DONE.has(`${port}.${method}`);
+
+const past: ReadonlySet<string> = new Set(PAST_WITH_LINK);
+
+/** Whether a call is over with the link it was made on: nobody waits for its answer, and nobody misses it. */
+export const isPastWithLink = (port: string, method: string): boolean =>
+  past.has(`${port}.${method}`);
 
 /** Both lists, for the test that every method is in one of them. */
 export const CALLS_BY_TRIES = { again: [...again], once: ONCE };

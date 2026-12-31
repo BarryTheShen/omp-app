@@ -1534,6 +1534,29 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("what a page says as it comes back does not hold a dead link in place of its spare", async () => {
+    const server = new FakeServer();
+    server.capabilities = {
+      "host.link-beat": { state: "available", via: "host" },
+      "host.link-rest": { state: "available", via: "host" },
+    };
+    const { client, clock } = await openStallable(server);
+    client.rest(true);
+    await turns(10);
+    const first = server.current();
+    server.silent.add(first);
+    clock.now += 60_000;
+    client.rest(false);
+    client.noteTrace({ marks: { away_s: 60 }, gaps: [], supported: ["app-stay"] });
+    client.raceSpare();
+    clock.now += 100;
+    expect(await client.checkLink(4_000)).toBe(false);
+    expect(first.socket.closed).toBe(true);
+    expect(await client.port(AppPort).health({})).toEqual({ status: "ok" });
+    expect(server.connections).toHaveLength(2);
+    client.dispose();
+  });
+
   test("a check waits its time while a call that is not made twice is out on the link", async () => {
     const server = new FakeServer();
     const { client, clock } = await openStallable(server);

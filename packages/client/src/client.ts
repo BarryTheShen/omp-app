@@ -19,6 +19,7 @@ import {
   FrameContext,
   goneIsDone,
   HelloFrame,
+  isPastWithLink,
   LINK_BEAT_STREAM,
   LINK_COMING_MIN_BYTES,
   type LightWant,
@@ -378,8 +379,8 @@ interface PendingRequest {
   readonly sentAt: number;
   /** Its place among what was asked: an answer to a later one shows that this one got there too. */
   readonly order: number;
-  /** It is asked again by itself on the next link, or counts once with its `sendId`: the link may be replaced under it. */
-  readonly repeats: boolean;
+  /** Nothing is lost with it (`isLostWithLink`): the link may be replaced under it. */
+  readonly mayGo: boolean;
   /** What it asked, and when by `performance.now()`, for the recording. */
   readonly kind: string;
   readonly askedAt: number;
@@ -621,11 +622,19 @@ function averaged(current: number | undefined, sample: number): number {
   return current === undefined ? sample : current + (sample - current) * AVERAGE_WEIGHT;
 }
 
-/** Whether a call the link loses is asked again by itself (`askedAgain`), or by its sender under the same `sendId`. */
-function repeatsItself(frame: RequestFrame): boolean {
-  if (frame.type !== "call") return true;
+/**
+ * Whether something is lost with a call that the link loses: not where it is asked again by itself (`askedAgain`) or by
+ * its sender under the same `sendId`, nor where it is past with its link (`isPastWithLink`). A page that comes back sends
+ * two of those before it looks at its link: taken for losses, they kept a dead one in place for the look's whole time.
+ */
+function isLostWithLink(frame: RequestFrame): boolean {
+  if (frame.type !== "call") return false;
   const sendId = (frame.args as { readonly sendId?: unknown } | null | undefined)?.sendId;
-  return typeof sendId === "string" || askedAgain(frame.port, frame.method, frame.args);
+  return !(
+    typeof sendId === "string" ||
+    askedAgain(frame.port, frame.method, frame.args) ||
+    isPastWithLink(frame.port, frame.method)
+  );
 }
 
 /** What a welcome says is available. */
@@ -1382,7 +1391,7 @@ class AppClientImpl implements AppClient {
     }
     if (waited(this.linkAskedAt) < Math.max(ASKED_SPARE_AFTER_MS, trips)) return false;
     // A call that would be lost with the link keeps it: it is replaced only once it is silent.
-    for (const pending of this.pending.values()) if (!pending.repeats) return false;
+    for (const pending of this.pending.values()) if (!pending.mayGo) return false;
     if (this.spare?.welcome === undefined) {
       this.startSpare();
       return false;
@@ -1399,7 +1408,7 @@ class AppClientImpl implements AppClient {
   private checkOvertaken(): boolean {
     if ((this.lastFrameAt ?? 0) > this.checkedAt) return false;
     if (this.clock() < Math.max(this.busyUntil, this.sendingUntil)) return false;
-    for (const pending of this.pending.values()) if (!pending.repeats) return false;
+    for (const pending of this.pending.values()) if (!pending.mayGo) return false;
     return true;
   }
 
@@ -2213,7 +2222,7 @@ class AppClientImpl implements AppClient {
       socket,
       sentAt: this.clock(),
       order: this.asked,
-      repeats: repeatsItself(frame),
+      mayGo: !isLostWithLink(frame),
       kind: callKind(frame),
       askedAt: performance.now(),
       signal: options.signal,

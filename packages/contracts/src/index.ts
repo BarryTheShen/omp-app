@@ -19,4 +19,4 @@ export * from "./core/provenance";
 export * from "./core/secret-placeholder";
 export * from "./ports/A0";
 export * from "./ports/A1";
-export { askedAgain, CALLS_BY_TRIES, goneIsDone } from "./ports/again";
+export { askedAgain, CALLS_BY_TRIES, goneIsDone, isPastWithLink } from "./ports/again";
