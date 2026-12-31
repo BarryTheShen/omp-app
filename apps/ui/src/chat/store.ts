@@ -913,6 +913,8 @@ export class ChatStore {
   #hearsLate = false;
   #lineWentAt = 0;
   #compacting = false;
+  /** When the summary was heard to begin, or found. */
+  #compactingSince = 0;
   #pausedAt: number | null = null;
   #held: readonly string[] = [];
   #continuesAt: number | null = null;
@@ -2282,6 +2284,8 @@ export class ChatStore {
   #stopWorking(): void {
     this.#endTurn();
     this.#working = false;
+    // A summary that goes on without a turn has its own clock.
+    if (this.#compacting) this.#workingSince = this.#compactingSince;
     this.#sinceSent = false;
     this.#stopping = false;
   }
@@ -2296,9 +2300,12 @@ export class ChatStore {
   }
 
   #setCompacting(compacting: boolean): void {
-    const waits = this.#working && !this.#turnRuns;
-    if (compacting !== this.#compacting && (compacting ? !this.#working : waits))
-      this.#workingSince = Date.now();
+    if (compacting !== this.#compacting) {
+      const now = Date.now();
+      if (compacting) this.#compactingSince = now;
+      const waits = this.#working && !this.#turnRuns;
+      if (compacting ? !this.#working : waits) this.#workingSince = now;
+    }
     // The Stop was for the summary, though a message waits for its end.
     if (!compacting && !this.#turnRuns) this.#stopping = false;
     this.#compacting = compacting;

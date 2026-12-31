@@ -1190,6 +1190,25 @@ describe("ChatStore", () => {
     },
   );
 
+  test("a chat opened while it is summed up counts from there, not from the stopped turn that is told again", () => {
+    vi.setSystemTime(T + 60_000);
+    const store = new ChatStore();
+    const queuedMessages = { steering: [], followUp: [] };
+    const state = { isStreaming: false, isCompacting: true, queuedMessages };
+    store.setState(state as never, store.activityMark);
+    const stopped = { ...assistant([], T + 1_000), stopReason: "aborted" };
+    const file = [
+      fileEntry("u1", { role: "user", content: "go", timestamp: T }),
+      fileEntry("a1", stopped),
+    ];
+    store.setWindow(file, false, true);
+    for (const type of ["agent_start", "agent_end", "auto_compaction_start"])
+      store.apply(event({ type, isTerminal: true }), true);
+    store.setPhase("live");
+    const { activity } = store.getSnapshot();
+    expect(activity).toEqual({ label: "Compacting the chat", since: T + 60_000 });
+  });
+
   test("a turn that omp begins by itself after a refusal counts from there, not from the message before", () => {
     vi.setSystemTime(T);
     const store = new ChatStore();

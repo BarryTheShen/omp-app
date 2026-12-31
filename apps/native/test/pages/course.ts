@@ -699,8 +699,15 @@ export class Course {
           ? [JSON.stringify(filed(is[what])), JSON.stringify(filed(value))]
           : [JSON.stringify(is[what]), JSON.stringify(value)];
       if (what === "since" && [is, should].every(({ since }) => this.#isSince(since))) continue;
-      // Nothing says since when a summary is made: a page that finds one counts from there.
-      if (what === "since" && this.place.omp?.phase === "summary") continue;
+      if (what === "since" && omp?.phase === "summary") {
+        // Nothing says since when a summary is made: a page that finds one counts from there.
+        const [first = 0] = [is, should]
+          .map(({ since }) => Number(since))
+          .toSorted((x, y) => x - y);
+        if (!omp.running && first < omp.began - 1_000 - this.#stood)
+          this.#isWrong(`since: ${name} or ${other} counts a summary from before it began`);
+        continue;
+      }
       if (what === "since" && this.place.isUnsaid) continue;
       if (what === "role" && is.role === undefined) continue;
       if (a !== b) this.#isWrong(`${what}: ${name} says ${a}, ${other} ${b}`);
