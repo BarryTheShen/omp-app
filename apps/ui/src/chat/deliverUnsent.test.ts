@@ -1,11 +1,11 @@
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath } from "@omp-app/contracts";
+import type { FolderPath, ThreadId } from "@omp-app/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { deliverUnsent, type LeftIn } from "./deliverUnsent";
 import { keepDraftsIn } from "./drafts";
 import { fakeKeeper } from "./fakeKeeper";
 import { sendingHere } from "./sendingHere";
-import { newChatHome, type UnsentMessage, unsentMessages } from "./unsent";
+import { newChatHome, threadHome, type UnsentMessage, unsentMessages } from "./unsent";
 
 const message = (sendId: string, at: number): UnsentMessage => ({
   sendId,
@@ -31,6 +31,7 @@ test("a message sent just before the app was closed goes too, though the start l
     opened.push(left);
     return {
       open: async () => undefined,
+      isGone: false,
       whenSent: async () => unsentMessages.drop("send-1"),
       dispose: async () => undefined,
     };
@@ -53,6 +54,7 @@ test("a new chat's message another window sends for longer than a minute is left
     opened.push(left);
     return {
       open: async () => undefined,
+      isGone: false,
       whenSent: async () => unsentMessages.drop("send-3"),
       dispose: async () => undefined,
     };
@@ -63,6 +65,29 @@ test("a new chat's message another window sends for longer than a minute is left
   through();
   await vi.advanceTimersByTimeAsync(120_000);
   expect(opened).toHaveLength(1);
+  stop();
+});
+
+test("a message for a chat the server does not have begins a new one in its folder", async () => {
+  const threadId = "01a00000-0000-7000-8000-000000000001" as ThreadId;
+  unsentMessages.keep(threadHome(threadId), message("send-4", Date.now() - 70_000));
+  const opened: LeftIn[] = [];
+  const stop = deliverUnsent(quiet, (left) => {
+    opened.push(left);
+    const isGone = "threadId" in left;
+    return {
+      open: async () => undefined,
+      isGone,
+      whenSent: async () => {
+        if (!isGone) unsentMessages.drop("send-4");
+      },
+      dispose: async () => undefined,
+    };
+  });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(opened).toEqual([{ threadId }, { folder: "/srv/project", key: threadId }]);
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(opened).toHaveLength(2);
   stop();
 });
 

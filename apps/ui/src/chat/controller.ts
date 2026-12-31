@@ -679,6 +679,7 @@ export class ChatController {
       this.#shown.resolve();
       this.#dropEarly();
       this.#openFailed(lostWithTheLink(failure) ? new OpensAgain() : failure);
+      this.#isGone = chatIsGone(failure);
       if (this.#disposed) return;
       if (newChatIfGone && chatIsGone(failure)) {
         // What was typed in the chat just before its tab was left (this browser's copy is read first, as the box reads it)
@@ -1434,6 +1435,12 @@ export class ChatController {
   whenSent(): Promise<void> {
     return this.#sender.whenSent();
   }
+
+  /** The last open found no such chat on the server. */
+  get isGone(): boolean {
+    return this.#isGone;
+  }
+  #isGone = false;
 
   #newSender(): MessageSender {
     const controller = this;

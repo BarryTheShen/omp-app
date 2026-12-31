@@ -2,7 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import { type FolderPath, ThreadId } from "@omp-app/contracts";
 import { whenLinkQuiet } from "../linkQuiet";
 import { isSending } from "./sendingHere";
-import { beginsChat, UNSENT_FOR_MS, type UnsentHome, unsentMessages } from "./unsent";
+import { beginsChat, newChatHome, UNSENT_FOR_MS, type UnsentHome, unsentMessages } from "./unsent";
 
 /** One newer than this is left to the window it was sent in, or to the screen that opens its chat again. */
 const LEFT_TO_ITS_WINDOW_MS = 60_000;
@@ -15,6 +15,8 @@ export type LeftIn =
 /** A chat opened only to send what it has left. */
 interface OpenedChat {
   open(): Promise<void>;
+  /** The open found no such chat on the server. */
+  readonly isGone: boolean;
   whenSent(): Promise<void>;
   dispose(): Promise<void>;
 }
@@ -28,7 +30,9 @@ function leftIn(home: UnsentHome, folder: FolderPath | null): LeftIn | null {
 
 /**
  * Sends what this device still has on its way in chats that no screen shows (the app was closed on them, or a pane
- * moved on while its chat still opened): each is opened (`chatIn`) behind the scenes until its messages are through.
+ * moved on while its chat still opened): each is opened (`chatIn`) behind the scenes until its messages are through. What
+ * was for a chat the server does not have begins a new one in its folder: a new chat leaves nothing on the server until
+ * something was said in it, and its first words waited here for good.
  * Looks once the app has started, again when a message it found then is due, and after a chat was let go of with a message
  * on its way. Returns the stop.
  */
@@ -64,6 +68,10 @@ export function deliverUnsent(client: AppClient, chatIn: (left: LeftIn) => Opene
       await chat.open().catch(() => undefined);
       await chat.whenSent();
       await chat.dispose();
+      if (chat.isGone && "threadId" in left && due.folder !== null) {
+        unsentMessages.move(home, newChatHome(left.threadId));
+        next = 0;
+      }
     }
     // Sent less than a minute before the app was closed: this start looked too soon, and nothing else would look again.
     if (next !== null) lookIn(next);

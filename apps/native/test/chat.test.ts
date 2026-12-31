@@ -18,6 +18,7 @@ import {
 } from "@omp-app/contracts";
 import { keepDraftsIn } from "../../ui/src/chat/drafts";
 import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
+import { unsentMessages } from "../../ui/src/chat/unsent";
 import { TakenBack } from "../../ui/src/perf/sends";
 import type { NativeChat as Chat } from "../src/chat";
 import { files } from "./fakeFiles";
@@ -760,6 +761,32 @@ describe("NativeChat", () => {
     await next.open();
     await next.whenSent();
     expect(texts(next)).toEqual(["are you there?"]);
+    expect(other.count("prompt")).toBe(1);
+  });
+
+  test("a message sent into a new chat that is left before it opened is kept for one begun anew", async () => {
+    keepInMemory();
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({ opens: [() => new Promise((done) => (answer = done))] });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const opening = chat.open();
+    void chat.send("look at the logs");
+    await settle();
+    await chat.dispose();
+    answer({ threadId: "t-left", sessionFile: "/chats/t-left.jsonl" });
+    await opening;
+    // With nothing in it, the chat goes from the server with its last view.
+    expect(
+      link.calls.filter(({ what }) => what === "close").map(({ args }) => args.threadId),
+    ).toEqual(["t-left"]);
+    expect(link.count("prompt")).toBe(0);
+    expect(Object.keys(await unsentMessages.all())).toEqual(["new-chat:phone"]);
+    await new Promise((done) => setTimeout(done, 2));
+    const other = fakeLink({ opens: [opened("t-new")] });
+    const next = new NativeChat(other.client, { kind: "new", folder: "/work" as never });
+    await next.open();
+    await next.whenSent();
+    expect(texts(next)).toEqual(["look at the logs"]);
     expect(other.count("prompt")).toBe(1);
   });
 

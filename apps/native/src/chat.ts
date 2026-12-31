@@ -71,7 +71,7 @@ import {
 import { readEnded, wakeFailure } from "../../ui/src/agents/endedRead";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
-import { lostWithTheLink } from "../../ui/src/chat/openFailure";
+import { chatIsGone, lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
 import { askOnce } from "../../ui/src/chat/sendOnce";
@@ -463,6 +463,7 @@ export class NativeChat {
   open(): Promise<void> {
     this.#sender.resume();
     this.#opening = this.#open().catch(async (failure: unknown) => {
+      this.#isGone = chatIsGone(failure);
       // The screen opens it again once the link is back, and its messages go then.
       if (!lostWithTheLink(failure)) this.#idKnown(failure);
       await this.#letGo();
@@ -524,6 +525,9 @@ export class NativeChat {
       this.#early = this.#goLive(target.threadId, true);
     const opened = await opening;
     this.#viewHeld = true;
+    // Left while it still opened: a new chat with nothing in it goes from the server with this view, so what waits for it
+    // stays under its own name, for one begun anew (`deliverUnsent`). Under this id it was never sent.
+    if (this.#disposed) return this.#release(opened.threadId);
     this.#threadId = opened.threadId;
     notePlace({ chat: opened.threadId });
     if (target.kind === "new") {
@@ -532,7 +536,6 @@ export class NativeChat {
     }
     this.#idKnown();
     this.#mark("open_ms");
-    if (this.#disposed) return this.#release();
     if (reading !== undefined && opened.sessionFile === early) await reading;
     else if (target.kind === "new") {
       // A new chat has no file until its first reply is done: reading it only answered "not found", one round trip of up
@@ -662,6 +665,12 @@ export class NativeChat {
   whenSent(): Promise<void> {
     return this.#sender.whenSent();
   }
+
+  /** The last open found no such chat on the server. */
+  get isGone(): boolean {
+    return this.#isGone;
+  }
+  #isGone = false;
 
   /** Where a new chat keeps what it has on its way until it has an id. */
   get #newHome(): UnsentHome {
@@ -2147,8 +2156,7 @@ export class NativeChat {
     });
   }
 
-  async #release(): Promise<void> {
-    const threadId = this.#threadId;
+  async #release(threadId = this.#threadId): Promise<void> {
     if (!this.#viewHeld || threadId === null) return;
     this.#viewHeld = false;
     await this.#chat()
