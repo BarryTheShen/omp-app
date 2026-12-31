@@ -20,6 +20,7 @@ import {
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import type { Clock } from "../pages/clock";
+import { createDraftStoreRegistration, Drafts } from "../pages/drafts";
 import { ChatFile, type Json, Omp, textOf } from "../pages/omp";
 import { HOST_CAN, type Home, type Line, Pipe } from "../pages/place";
 import {
@@ -38,10 +39,8 @@ import {
   answerThreadCall,
   type Beside,
   type Clocks,
-  createDraftStoreRegistration,
   createStatusRuntime,
   createWorkThreadsRuntime,
-  DraftConflict,
   PutAway,
   type Clock as QuestionClock,
   QuestionClocks,
@@ -104,54 +103,6 @@ export class Chat implements Home {
     return this.file.entries.flatMap(({ message }) =>
       message?.role === "user" ? [textOf(message.content)] : [],
     );
-  }
-}
-
-/** The texts of the pages' boxes, as the server keeps them. */
-class Drafts {
-  readonly texts = new Map<string, { readonly text: string; readonly revision: string }>();
-  readonly #listeners = new Set<(key: string) => void>();
-  #writes = 0;
-
-  #draft(scope: Json): Json | null {
-    const kept = this.texts.get(String(scope.key));
-    return kept === undefined
-      ? null
-      : {
-          scope,
-          ...kept,
-          attachments: [],
-          failedSends: [],
-          updatedAt: new Date().toISOString(),
-        };
-  }
-  #changes(scope: Json, expected: unknown, text: string): void {
-    const key = String(scope.key);
-    const now = this.texts.get(key)?.revision ?? null;
-    if (now !== expected) throw new DraftConflict(now);
-    this.#writes += 1;
-    if (text === "") this.texts.delete(key);
-    else this.texts.set(key, { text, revision: this.#writes.toString(16).padStart(64, "0") });
-    for (const listener of [...this.#listeners]) listener(key);
-  }
-  async get({ scope }: { scope: Json }) {
-    return { draft: this.#draft(scope) };
-  }
-  async save({ scope, draft, expectedRevision }: { scope: Json; draft: Json } & Json) {
-    this.#changes(scope, expectedRevision, String(draft.text));
-    return this.#draft(scope);
-  }
-  async clear({ scope, expectedRevision }: { scope: Json } & Json) {
-    const was = this.texts.has(String(scope.key));
-    this.#changes(scope, expectedRevision, "");
-    return { cleared: was, revision: null };
-  }
-  subscribe(scope: Json, listener: (changed: Json) => void): () => void {
-    const hears = (key: string): void => {
-      if (key === scope.key) listener({ scope, draft: this.#draft(scope) });
-    };
-    this.#listeners.add(hears);
-    return () => this.#listeners.delete(hears);
   }
 }
 

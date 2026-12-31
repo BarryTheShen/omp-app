@@ -11,12 +11,30 @@ interface Cell {
   deps?: readonly unknown[] | undefined;
   stop?: (() => void) | undefined;
   run?: (() => unknown) | null;
+  /** When its effect runs among those of one drawing: the lowest first. */
+  rank?: number;
 }
 type Deps = readonly unknown[] | undefined;
 
 const internals = (React as unknown as Record<string, { H: unknown }>)
   .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE as { H: unknown };
 let names = 0;
+/** How many parts the one that is drawn now is in, within one `Part`. */
+let depth = 0;
+
+/**
+ * Draws a part within the body of another, as React draws a child: its effects run before those around it. It has to be
+ * drawn each time, as a hook is called.
+ */
+export function drawsIn<Props>(type: unknown, props: Props): unknown {
+  const { type: memoed } = type as { readonly type?: unknown };
+  depth += 1;
+  try {
+    return ((memoed ?? type) as (props: Props) => unknown)(props);
+  } finally {
+    depth -= 1;
+  }
+}
 
 /** A part of a screen: `body` runs again whenever one of its hooks says so. */
 export class Part<T> {
@@ -28,9 +46,10 @@ export class Part<T> {
   #shown: T | undefined;
   #body: () => T;
 
-  constructor(body: () => T) {
+  /** `before`: what it takes the place of leaves once this is drawn, and before its effects run. */
+  constructor(body: () => T, before?: () => void) {
     this.#body = body;
-    this.#runs();
+    this.#runs(before);
   }
 
   /** What it returned last. */
@@ -46,7 +65,13 @@ export class Part<T> {
 
   leaves(): void {
     this.#isGone = true;
-    for (const cell of this.#cells) cell.stop?.();
+    // As React lets go of what is gone: the layout's first, each from the outside in.
+    const inOrder = [...this.#cells].sort(
+      (one, other) =>
+        Number((one.rank ?? 0) > 500) - Number((other.rank ?? 0) > 500) ||
+        (other.rank ?? 0) - (one.rank ?? 0),
+    );
+    for (const cell of inOrder) cell.stop?.();
   }
 
   readonly #due = (): void => {
@@ -58,7 +83,7 @@ export class Part<T> {
       });
   };
 
-  #runs(): void {
+  #runs(drawn?: () => void): void {
     if (this.#isGone) return;
     this.#isRunning = true;
     const before = internals.H;
@@ -77,7 +102,10 @@ export class Part<T> {
       internals.H = before;
     }
     this.#shown = shown;
-    const due = this.#cells.filter((cell) => cell.run != null);
+    drawn?.();
+    const due = this.#cells
+      .filter((cell) => cell.run != null)
+      .sort((one, other) => (one.rank ?? 0) - (other.rank ?? 0));
     for (const cell of due) cell.stop?.();
     for (const cell of due) {
       const stop = cell.run?.();
@@ -118,8 +146,9 @@ export class Part<T> {
     return cell.value as V;
   };
 
-  readonly #effect = (run: () => unknown, deps?: Deps): void => {
-    const cell = this.#cell(() => ({}));
+  /** Those of the layout come before all others, and a child's before its parent's. */
+  readonly #effect = (run: () => unknown, deps?: Deps, isLayout = false): void => {
+    const cell = this.#cell(() => ({ rank: (isLayout ? 0 : 1_000) - depth }));
     // One that is still to run runs as it is by now.
     if (this.#isSame(cell, deps) && cell.run == null) return;
     cell.run = run;
@@ -145,10 +174,22 @@ export class Part<T> {
     useRef: (value: unknown) => this.#memo(() => ({ current: value }), []),
     useMemo: this.#memo,
     useCallback: (run: unknown, deps: Deps) => this.#memo(() => run, deps),
-    useEffect: this.#effect,
-    useLayoutEffect: this.#effect,
-    useInsertionEffect: this.#effect,
+    useEffect: (run: () => unknown, deps?: Deps) => this.#effect(run, deps),
+    useLayoutEffect: (run: () => unknown, deps?: Deps) => this.#effect(run, deps, true),
+    useInsertionEffect: (run: () => unknown, deps?: Deps) => this.#effect(run, deps, true),
+    useImperativeHandle: (ref: { current: unknown }, make: () => unknown, deps?: Deps) =>
+      this.#effect(
+        () => {
+          ref.current = make();
+          return () => {
+            ref.current = null;
+          };
+        },
+        deps,
+        true,
+      ),
     useContext: (context: { readonly _currentValue: unknown }) => context._currentValue,
+    use: (context: { readonly _currentValue: unknown }) => context._currentValue,
     useId: () =>
       this.#memo(() => {
         names += 1;

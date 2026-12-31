@@ -57,6 +57,7 @@ import {
 import { useLeftWords } from "../../../ui/src/panels/workbench/useLeftWords";
 import { useWaitingItems } from "../../../ui/src/panels/workbench/waitingQuestions";
 import { whose } from "../pages/clock";
+import { mine, newRuns, over } from "../pages/own";
 import { Line, type Way } from "../pages/place";
 import { elementsIn, Part } from "./hooks";
 import { THREADS_CAN, type World } from "./world";
@@ -72,16 +73,6 @@ const { AskCard } = (await import(panel)) as {
 const lists = new Map<string, Map<string, string>>();
 const reads = new Map<string, Map<string, string>>();
 const texts = new Map<string, Map<string, string>>();
-/** The runs of a page that are over: what one still does here is kept nowhere, as a page that ended does nothing. */
-const over = new Set<string>();
-const mine = (of: Map<string, Map<string, string>>): Map<string, string> => {
-  const run = whose.getStore() ?? "";
-  if (over.has(run)) return new Map();
-  const [owner = ""] = run.split("#");
-  const kept = of.get(owner) ?? new Map<string, string>();
-  of.set(owner, kept);
-  return kept;
-};
 /** The lists of the page that starts are its own device's: the module holds those of one page. */
 const ownLists = (): void =>
   keepLastSeenIn({
@@ -95,7 +86,7 @@ export function newDesks(): void {
   lists.clear();
   reads.clear();
   texts.clear();
-  over.clear();
+  newRuns();
   keepDraftsIn({
     get: (key) => fakeKeeper(mine(texts)).get(key),
     set: (key, text) => fakeKeeper(mine(texts)).set(key, text),

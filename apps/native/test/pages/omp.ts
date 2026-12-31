@@ -187,6 +187,8 @@ export interface Pipe {
 
 interface Waiting {
   readonly text: string;
+  /** The pictures it goes with, as they came. */
+  readonly images?: readonly Json[];
   readonly at: number;
   /** The request whose result is owed once it is taken by a turn. */
   readonly request: string | null;
@@ -196,6 +198,12 @@ interface Asked {
   readonly id: string;
   readonly params: Json;
 }
+
+/** A message taken out of the queue. */
+const givenBack = ({ text, images }: Waiting): Json => ({
+  text,
+  ...(images === undefined ? {} : { images }),
+});
 
 /** What omp makes of a command of the chat's own: it stands so in its queue and in the chat. */
 export const wordsOf = (text: string): string => text.replace(/^\/say (\d+)$/, "Say it $1 times.");
@@ -293,6 +301,10 @@ export class Omp {
   get waits(): readonly string[] {
     return [...this.steering, ...this.followUp].map(({ text }) => text);
   }
+  /** The messages it has and the chat does not show yet, with their pictures. */
+  get unsaid(): readonly { readonly text: string; readonly images?: readonly Json[] }[] {
+    return [...(this.#first === null ? [] : [this.#first]), ...this.steering, ...this.followUp];
+  }
 
   get greeting(): Json {
     return {
@@ -362,19 +374,27 @@ export class Omp {
   }
 
   #queue(): void {
+    this.#event({ type: "queue_update", ...this.#queued });
+  }
+
+  get #queued(): Json {
     const texts = (list: readonly Waiting[]) => list.map(({ text }) => text);
-    this.#event({
-      type: "queue_update",
+    const pictures = (list: readonly Waiting[]) => list.map(({ images = [] }) => images);
+    const hasSome = [...this.steering, ...this.followUp].some(({ images }) => images !== undefined);
+    return {
       steering: texts(this.steering),
       followUp: texts(this.followUp),
       liveSteered: this.taken,
-    });
+      ...(hasSome
+        ? { images: { steering: pictures(this.steering), followUp: pictures(this.followUp) } }
+        : {}),
+    };
   }
 
   /** A message of the person's goes into the chat; out of the queue between its start and its end (`queued`). */
-  #user({ text, at, request }: Waiting, queued = false): void {
+  #user({ text, images = [], at, request }: Waiting, queued = false): void {
     if (request !== null) this.#owed.push(request);
-    const content = [{ type: "text", text: wordsOf(text) }];
+    const content = [{ type: "text", text: wordsOf(text) }, ...images];
     this.#said(
       { role: "user", content, attribution: "user", timestamp: at },
       queued ? () => this.#queue() : undefined,
@@ -961,7 +981,6 @@ export class Omp {
   }
 
   get state(): Json {
-    const texts = (list: readonly Waiting[]) => list.map(({ text }) => text);
     return {
       model: modelOf(this.model),
       thinkingLevel: this.level,
@@ -977,11 +996,7 @@ export class Omp {
       queuedMessageCount: this.steering.length + this.followUp.length,
       hasPendingAsyncWork: false,
       isSettled: this.phase === "rests",
-      queuedMessages: {
-        steering: texts(this.steering),
-        followUp: texts(this.followUp),
-        liveSteered: this.taken,
-      },
+      queuedMessages: this.#queued,
       todoPhases: this.todos,
       fastModeEnabled: false,
       fastModeActive: false,
@@ -1061,8 +1076,8 @@ export class Omp {
         return;
       case "abort_and_restore_queue": {
         const back = {
-          steering: this.steering.map(({ text }) => ({ text })),
-          followUp: this.followUp.map(({ text }) => ({ text })),
+          steering: this.steering.map(givenBack),
+          followUp: this.followUp.map(givenBack),
         };
         const had = this.waits.length > 0;
         this.steering = [];
@@ -1088,7 +1103,7 @@ export class Omp {
         }
         list.splice(at, 1);
         this.#queue();
-        once({ removed: true, text: found.text });
+        once({ removed: true, ...givenBack(found) });
         return;
       }
       case "pause":
@@ -1134,6 +1149,22 @@ export class Omp {
       case "navigate_tree":
         this.#back(id, params);
         return;
+      case "local_folder":
+        this.#answer(id, { folder: `${this.folder}/local-${this.file.threadId}` });
+        return;
+      case "btw": {
+        this.names.next += 1;
+        const record = {
+          id: `btw-${this.names.next}`,
+          question: params.question,
+          answer: "",
+          status: "running",
+          createdAt: Date.now(),
+        };
+        this.asked.push(String(params.question));
+        this.#answer(id, { record });
+        return;
+      }
       case "bash":
       case "python":
         this.shell = {
@@ -1166,11 +1197,22 @@ export class Omp {
       case "goal":
         this.#answer(id, { goal: null, state: null });
         return;
+      case "get_available_commands":
+        this.#answer(id, { commands: [] });
+        return;
+      case "extension_completions":
+        this.#answer(id, { items: [] });
+        return;
       default:
         this.other.add(String(said.method));
         this.#answer(id, {});
     }
   }
+
+  /** The side questions it was asked. */
+  readonly asked: string[] = [];
+  /** How many of the next messages it refuses. */
+  refuses = 0;
 
   /** The requests it only nodded to. */
   readonly other = new Set<string>();
@@ -1238,9 +1280,22 @@ export class Omp {
       this.#again(id, text, answer);
       return;
     }
+    if (this.refuses > 0) {
+      this.refuses -= 1;
+      const ids = this.#asking.get(String(params.sendId)) ?? [id];
+      this.#asking.delete(String(params.sendId));
+      for (const each of ids) this.#refuse(each, "This message is refused.");
+      return;
+    }
     const behavior = params.streamingBehavior;
+    const images = params.images as readonly Json[] | undefined;
     // No two of a millisecond: a message is known by its time.
-    const message: Waiting = { text, at: this.#stamp(), request: id };
+    const message: Waiting = {
+      text,
+      ...(images === undefined || images.length === 0 ? {} : { images }),
+      at: this.#stamp(),
+      request: id,
+    };
     if (!this.file.isLate) this.file.makes();
     if (this.phase === "rests" && this.pausedAt === null) {
       this.phase = "prepares";
@@ -1301,12 +1356,16 @@ export class Omp {
       return;
     }
     const isUser = entry.message?.role === "user";
+    const pictures = ((entry.message?.content ?? []) as Json[]).filter(
+      ({ type }) => type === "image",
+    );
     this.leaf = isUser ? entry.parentId : entry.id;
     this.#event({ type: "leaf_changed", leafId: this.leaf, atEnd: this.leaf === this.file.end });
     this.#answer(id, {
       cancelled: false,
       leafId: this.leaf,
       ...(isUser ? { editorText: textOf(entry.message?.content) } : {}),
+      ...(isUser && pictures.length > 0 ? { editorImages: pictures } : {}),
     });
   }
 }

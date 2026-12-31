@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Clock } from "./pages/clock";
 import { Course, type Plan, planOf, shortest } from "./pages/course";
-import { beginPages, endPages } from "./pages/pages";
+import { beginPages, endPages } from "./pages/window";
 
 const clock = new Clock();
 const folder = mkdtempSync(join(tmpdir(), "pages-at-random-"));

@@ -116,13 +116,6 @@ export const { TaskQueue, tasksFile } = await load<{
 export const { createStatusRuntime } = await load<{
   createStatusRuntime(context: Json): { readonly registration: unknown; stop(): void };
 }>("ports/A0/status");
-export const { createDraftStoreRegistration } = await load<{
-  createDraftStoreRegistration(context: Json): unknown;
-}>("modules/A1/ports/draft-store");
-export const { DraftConflict } = await load<{
-  DraftConflict: new (now: string | null) => Error;
-}>("modules/A1/drafts/store");
-
 /** `replay.ts`, as far as what is published here goes through it. */
 export interface Replay {
   publish(stream: StreamKey, payload: unknown, part?: unknown): unknown;
