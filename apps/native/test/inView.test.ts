@@ -4,7 +4,7 @@ import { createElement, memo, type ReactNode } from "react";
 import { Held } from "../src/held";
 import { Sight } from "../src/sight";
 
-const { SightContext, useMinutes, usePart } = await import("../src/inView");
+const { SightContext, useMinutes, usePart, useStillHere } = await import("../src/inView");
 
 /** The little of a page that React asks for to draw parts that put nothing on it. */
 const node = () => ({
@@ -129,6 +129,32 @@ test("a part hidden for two reasons is seen once neither holds", () => {
   screen.hide("covered", false);
   expect(chat.now()).toBe(true);
   expect(told.at(-1)).toBe(true);
+});
+
+test("what was pressed in a part opens by itself only while that part is in front, and about the same", () => {
+  const sight = new Sight();
+  let stillHere = (_: string): boolean => false;
+  const Part = ({ chat }: { chat: string }) => {
+    stillHere = useStillHere(chat);
+    return null;
+  };
+  const root = drawing.createRoot({ ...node(), ownerDocument: page });
+  const show = (chat: string) =>
+    drawing.flushSync(() =>
+      root.render(
+        createElement(SightContext.Provider, { value: sight }, createElement(Part, { chat })),
+      ),
+    );
+  show("a");
+  expect(stillHere("a")).toBe(true);
+  sight.hide("covered", true);
+  expect(stillHere("a")).toBe(false);
+  sight.hide("covered", false);
+  expect(stillHere("a")).toBe(true);
+  show("b");
+  expect(stillHere("a")).toBe(false);
+  drawing.flushSync(() => root.unmount());
+  expect(stillHere("b")).toBe(false);
 });
 
 test("how long ago something was is said anew each minute it is seen, and as it is seen again", () => {

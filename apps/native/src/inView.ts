@@ -9,7 +9,14 @@
  * finger on the way back is empty and its list starts over, and it leaves the screen right under the top one alone.
  */
 import type { AppClient } from "@omp-app/client";
-import { createContext, useCallback, useContext, useRef, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { AppState } from "react-native";
 import type { ChatSnapshot, ChatStore } from "../../ui/src/chat/store";
 import { type ListState, sharedListOf } from "../../ui/src/panels/workbench/threads";
@@ -22,6 +29,25 @@ export const SightContext = createContext(new Sight());
 /** The same, for what does something else out of sight: drawn again as it changes. */
 export function useInSight(sight = useContext(SightContext)): boolean {
   return useSyncExternalStore(sight.subscribe, sight.now);
+}
+
+/**
+ * For what opens by itself a moment after a press: says then whether the part it was pressed in is still in front, and
+ * still about what it was about at the press (`about`: a panel stays as its chat changes).
+ */
+export function useStillHere<T>(about: T): (atPress: T) => boolean {
+  const sight = useContext(SightContext);
+  const shown = useRef<{ readonly about: T } | null>(null);
+  useLayoutEffect(() => {
+    shown.current = { about };
+    return () => {
+      shown.current = null;
+    };
+  }, [about]);
+  return useCallback(
+    (atPress) => shown.current !== null && shown.current.about === atPress && sight.now(),
+    [sight],
+  );
 }
 
 /**

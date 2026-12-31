@@ -73,7 +73,7 @@ import { type OpenAsks, useAsked, useChatAsks } from "./chatAsks";
 import { Icon } from "./chrome";
 import { AnswerQuestions } from "./dashboard/AnswerQuestions";
 import { useFocusedChat } from "./focusedChat";
-import { useMinutes, useThreads } from "./inView";
+import { useMinutes, useStillHere, useThreads } from "./inView";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { useLatest } from "./latest";
 import { NewThreadSheet } from "./NewThreadSheet";
@@ -142,6 +142,8 @@ export function WorkbenchScreen({
   const [tab, setTab] = useState<Filter>("Open");
   const [text, setText] = useState("");
   const [creating, setCreating] = useState(false);
+  // (The form of a new thread, opened again, is in front of the list.)
+  const stillHere = useStillHere(creating ? null : chatId);
   // On the dashboard: the one chat shown (undefined: every chat; null: the threads no chat owns).
   const [only, setOnly] = useState<ThreadId | null | undefined>(undefined);
   const every = chatId === null;
@@ -251,8 +253,11 @@ export function WorkbenchScreen({
       images,
       box: `compose:${chatId}`,
     });
-    // It is in the list since the press; opening by itself seconds later it would come as a surprise.
-    return Date.now() - pressed < OPENS_WITHIN_MS ? () => onOpen(summary) : undefined;
+    // It is in the list since the press; opening by itself seconds later, or over what was gone to since, it would come
+    // as a surprise.
+    return Date.now() - pressed < OPENS_WITHIN_MS && stillHere(chatId)
+      ? () => onOpen(summary)
+      : undefined;
   };
 
   const edits = threadEdits(client);
@@ -530,8 +535,7 @@ export function WorkbenchScreen({
             visible={creating}
             onClose={() => setCreating(false)}
             onOpened={(summary) => {
-              setCreating(false);
-              onOpen(summary);
+              if (stillHere(chatId)) onOpen(summary);
             }}
           />
         </>
