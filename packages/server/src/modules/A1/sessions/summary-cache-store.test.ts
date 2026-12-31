@@ -578,15 +578,18 @@ describe("SessionFileStore summary cache", () => {
       await first.close();
       await appendFile(chat, assistantLine("a1", at(1, 2), "two"));
 
+      const held = gate();
       const failing = new SessionFileStore({
         ...options,
         summarizeFile: async () => {
+          await held.wait;
           throw new Error("The disk is busy.");
         },
       });
       const failed = nextBackground(failing, "failed");
       const listed = await failing.listSessions({ folder: cwd });
       expect(listed.sessions[0]?.messageCount).toBe(1);
+      held.open();
       expect(await failed).toEqual({
         kind: "failed",
         sessionFile: chat,
