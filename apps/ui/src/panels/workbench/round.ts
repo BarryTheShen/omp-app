@@ -283,7 +283,8 @@ export function boxed(round: Round, key: string, now: number): Round {
     drafts: without(round.drafts, key),
     over: round.over.filter((each) => each !== key),
     told: IN_ITS_BOX,
-    endedAt: left.length === 0 ? now : round.endedAt,
+    // (After the end too, as the page is left there: the end stays the one it was.)
+    endedAt: left.length === 0 ? (round.endedAt ?? now) : round.endedAt,
   };
 }
 

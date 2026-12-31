@@ -9,6 +9,7 @@ import {
   askedNow,
   asMessage,
   beginRound,
+  boxed,
   chatOffer,
   EMPTY_DRAFT,
   endWords,
@@ -16,6 +17,7 @@ import {
   type Given,
   give,
   heldWords,
+  IN_ITS_BOX,
   itemsOf,
   lineOf,
   offerWords,
@@ -186,6 +188,11 @@ describe("taking back", () => {
     ] as const;
     for (const given of [skipped, ...others])
       expect(takeBack(give(round, given, NOW)).drafts["t-a:e2:a"]).toBe(half);
+  });
+
+  test("words put in a thread's box after the end leave the end as it was: it is celebrated once", () => {
+    const ended = give(beginRound(items("a"), NOW), picked("Left"), NOW);
+    expect(boxed(ended, "t-a:e2:a", NOW + 5_000)).toMatchObject({ endedAt: NOW, told: IN_ITS_BOX });
   });
 
   test("from the end the round goes on; what is sent cannot be taken back", () => {
