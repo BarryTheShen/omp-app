@@ -27,7 +27,7 @@ import {
 	withChatLinks,
 } from "@omp-app/contracts";
 import { contentText, deliveredText, describeNotice, jobRows, noticeFolds, noticeStart } from "../../lib/notices";
-import type { ToolRenderHost } from "../../tool-render";
+import { ResultImages, type ToolRenderHost } from "../../tool-render";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
 import "./transcript.css";
@@ -215,7 +215,8 @@ function JobWords({
 
 /**
  * omp-app: a background job that finished, as omp's terminal draws it (`buildAsyncResultBlock`): one row per job, and the
- * row folds out what the job delivered (omp hands that text to the model, so the terminal does not show it).
+ * row folds out what the job delivered (omp hands that to the model, so the terminal does not show it): its text and the
+ * pictures it made.
  */
 function JobNotice({
 	noticeId,
@@ -244,6 +245,7 @@ function JobNotice({
 				</span>
 			</button>
 			{open && delivered !== "" && <pre className="tr-job-body">{delivered}</pre>}
+			{open && typeof content !== "string" && <ResultImages result={{ content }} />}
 		</div>
 	);
 }

@@ -1,6 +1,6 @@
 /**
  * `generate_image` — structured image-generation prompt plus the produced
- * image(s). Generated images travel in `details.images` (kept out of model
+ * image(s), in chats from before omp 19.9, whose eval cells make them (`media.image`). Generated images travel in `details.images` (kept out of model
  * context), so the body merges them into the result before thumbnailing.
  */
 import type { ReactNode } from "react";
