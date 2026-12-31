@@ -3050,7 +3050,7 @@ await step(
   },
 );
 
-// Last two: their chats take the window in front, and the steps before want the two they left there.
+// Last three: their chats take the window in front, and the steps before want the two they left there.
 await step(
   "iPad: a chat's own questions are asked one at a time over every column, from the row above its box",
   async () => {
@@ -3073,6 +3073,10 @@ await step(
       throw new Error(`${hung}the server has ${JSON.stringify(list.wakeUps).slice(0, 300)}`);
     return hung;
   },
+);
+
+await step("iPad: a chat named with @ in a new chat's first message opens from there", async () =>
+  flow("ipad-named"),
 );
 
 // ---- Over a bad line: every place opened twice, and what is sent (SIM_PART=line, screenshots line-*) --------------

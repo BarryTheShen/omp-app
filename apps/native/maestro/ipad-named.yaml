@@ -1,0 +1,48 @@
+# On an iPad: another chat is named with @ in a new chat's first message (the agent of `ipad-persistent.yaml`, which goes
+# before); the name in the sent message opens its chat.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Start a new chat"
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn: "Start a new chat"
+- extendedWaitUntil:
+    visible: "Persistent agent"
+    timeout: 20000
+- waitForAnimationToEnd
+# The nearest box under it is the new chat's, at whichever side of another chat it stands.
+- tapOn:
+    id: "message-box"
+    below: "Persistent agent"
+- eraseText: 60
+- inputText: "ask @"
+- extendedWaitUntil:
+    visible: "look after the shelves, persistent agent"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-named-menu
+- tapOn: "look after the shelves, persistent agent"
+- extendedWaitUntil:
+    notVisible: "look after the shelves, persistent agent"
+    timeout: 5000
+- inputText: "how it goes"
+- waitForAnimationToEnd
+# With the keyboard up the box typed in is the topmost, so the first.
+- tapOn:
+    text: "Send"
+    index: 0
+- extendedWaitUntil:
+    visible: "how it goes"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-named-sent
+- tapOn: "@look after the shelves"
+- extendedWaitUntil:
+    visible: "look after the shelves, chat menu"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-named-opened
