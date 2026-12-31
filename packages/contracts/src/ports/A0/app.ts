@@ -136,6 +136,10 @@ export const ShownAnswer = z.strictObject({
 });
 export type ShownAnswer = z.infer<typeof ShownAnswer>;
 
+/** A chat at rest that this device's person has before them, and its newest event on the screen. */
+export const ReadReport = z.strictObject({ threadId: ThreadId, shown: z.int().nonnegative() });
+export type ReadReport = z.infer<typeof ReadReport>;
+
 /** The steps one moment's recording carries at most. */
 export const MOST_MOMENT_STEPS = 48;
 
@@ -500,6 +504,11 @@ export const AppPort = definePort({
     reportShown: {
       args: ShownReport,
       result: ShownAnswer,
+    },
+    /** This app's person reads a chat that rests: it is read on their other devices too (`host.read-chats`). */
+    reportRead: {
+      args: ReadReport,
+      result: z.null(),
     },
     /**
      * This link's app went behind others with its link still open (`resting`), or came back (`host.link-rest`): while it
