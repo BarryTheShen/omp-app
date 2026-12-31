@@ -1953,6 +1953,32 @@ describe("ChatStore", () => {
       expect(other.says()).toEqual([0, 0, false, "and this"]);
     });
 
+    test("is not one sent while the line was down, of which the server had not heard as it told of another", () => {
+      const { store, says } = opened();
+      store.setLine(false);
+      vi.setSystemTime(Date.now() + 1_000);
+      const at = Date.now();
+      store.addGoing({ sendId: "s1", text: "and this", images: [], queue: "followUp" });
+      store.apply(stopped);
+      store.goingAnswered("s1");
+      store.goingBegins("s1", at);
+      expect(says()).toEqual([1, 0, true]);
+    });
+
+    test("goes back to the box though the next message begins its turn right after", () => {
+      const { store, says } = opened();
+      store.markWorking();
+      store.addGoing({ sendId: "s1", text: "/review", images: [], queue: "steering" });
+      store.goingAnswered("s1");
+      store.goingBegins("s1");
+      store.sendStarted("wait", []);
+      store.takeBackSent();
+      store.apply(stopped);
+      store.sendStarted("next", [], { taken: true });
+      vi.advanceTimersByTime(60_000);
+      expect(says()).toEqual([1, 0, true, "/review"]);
+    });
+
     test("is not one whose turn is still to come, though a turn before it was stopped as well", () => {
       // The answer to this one waited for the end of a summary, which had stopped that turn.
       const { store, says } = opened();

@@ -436,7 +436,7 @@ export class MessageSender {
       }
       // A command that was carried out waits for nothing.
       store.goingAnswered(sendId, !answer.resultFollows);
-      if (store.getSnapshot().pausedAt === null) store.goingBegins(sendId);
+      if (store.getSnapshot().pausedAt === null) store.goingBegins(sendId, at);
       else if (!stands()) store.holdMessage(dressed.text, sendId);
       // Its reply may be over, before all that the chat shows.
       if (again || store.mayBeOver(at)) void chat.readState?.();
@@ -512,7 +512,7 @@ export class MessageSender {
         // moment ended it, and its words were nowhere.
         store.addGoing({ sendId, text: dressed.text, images, queue: "steering", ...before });
         store.goingAnswered(sendId);
-        store.goingBegins(sendId);
+        store.goingBegins(sendId, at);
         if (store.mayBeOver(at)) void chat.readState?.();
       }
     }

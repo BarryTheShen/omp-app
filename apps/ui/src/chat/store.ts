@@ -911,6 +911,7 @@ export class ChatStore {
   #sinceSent = false;
   /** The line was down: what it brings until the view is taken back was sent meanwhile, and happened some time ago. */
   #hearsLate = false;
+  #lineWentAt = 0;
   #compacting = false;
   #pausedAt: number | null = null;
   #held: readonly string[] = [];
@@ -1553,6 +1554,7 @@ export class ChatStore {
    * it is back.
    */
   setLine(isUp: boolean): void {
+    if (!isUp && !this.#hearsLate) this.#lineWentAt = Date.now();
     this.#hearsLate = !isUp;
     if (isUp) return;
     this.#sawTurnBegin = false;
@@ -1950,7 +1952,7 @@ export class ChatStore {
     if (this.#pendingTaken) return;
     this.#pendingTaken = true;
     this.#moved("taken");
-    if (this.#told !== "again" && this.#isOfEarlier) this.#toldAgain = null;
+    if (this.#told !== "again" && this.#isOfEarlier(this.#pendingAt)) this.#toldAgain = null;
     this.#wasOver();
     this.#publish();
   }
@@ -2013,25 +2015,42 @@ export class ChatStore {
   /**
    * A message sent into a reply that was over by the time the server had it: it begins one of its own, and shows as any
    * that does. It left the queue's place a moment later, and stood nowhere until its turn came; stopped before that, its
-   * words were lost.
+   * words were lost. `at`: when it was sent.
    */
-  goingBegins(sendId: string): void {
+  goingBegins(sendId: string, at = 0): void {
     const going = this.#going.find((message) => message.sendId === sendId);
     if (going === undefined) return;
     this.#going = this.#going.map((message) =>
       message === going ? { ...going, begins: true } : message,
     );
     // Answered in an open chat, it had no result yet as that was opened.
-    if ((this.#told === "again" || this.#isOfEarlier) && this.#phase === "live")
+    if ((this.#told === "again" || this.#isOfEarlier(at)) && this.#phase === "live")
       this.#toldAgain = null;
     this.#letBegin();
   }
 
   /** A result told a while before the server's answer to a message is of a turn before it: that answer waited for a
-   * summary's end, say. */
-  get #isOfEarlier(): boolean {
+   * summary's end, say. So is one told late before the answer to a message sent (`at`) while the line was down: the
+   * server had not heard of that one before, and tells no result ahead of its answer. */
+  #isOfEarlier(at: number): boolean {
+    if (this.#told === "late" && at > this.#lineWentAt) return true;
     const beside = this.#told === "late" ? LATE_RESULT_MS : RESULT_BESIDE_MS;
     return Date.now() - this.#toldAt > beside;
+  }
+
+  /**
+   * A result of no turn that was heard to begin, while no message of ours stands at the chat's end for it: it is that of
+   * the one the server took first of those that begin a turn (a command, which stands with the queue). Stopped, its words
+   * go to the box now: a turn after it kept them from going there later.
+   */
+  #goingOver({ status }: Pick<PromptResultEvent, "status">): boolean {
+    if (status !== "aborted" || this.#pending !== null || this.#working) return false;
+    const going = this.#going.find(({ begins, taken }) => begins && taken);
+    if (going === undefined) return false;
+    this.#going = this.#going.filter((message) => message !== going);
+    if (this.#queueStays) this.#handedBack.push(going.text);
+    if (!this.handBack(going)) this.onNoBox?.(going);
+    return true;
   }
 
   #letBegin(): void {
@@ -2879,6 +2898,7 @@ export class ChatStore {
         return false;
       case "prompt_result": {
         if (!replayed && event.sessionSettled) this.#settles();
+        if (!replayed && !justEnded && !isMore && this.#goingOver(event)) return false;
         if (this.#pending === null && this.#going.length === 0) return false;
         // The server tells the results of all messages again, however old: whose this is, the file says (`#unanswered`).
         // So it does of one that came before the server's answer to this message: another device's, unless the line dropped
