@@ -47,5 +47,15 @@ it("a list that could not be read is not said to be empty", async () => {
     "/b",
   );
   expect(page.textContent).toContain("could not be read: The file is not JSON.");
-  expect(page.textContent).not.toContain("No MCP servers yet");
+  expect(page.textContent).not.toContain("None added yet");
+});
+
+it("says that none was added also while the chat says nothing", async () => {
+  const { page } = await show(
+    clientOf(async () => ({ servers: [] })),
+    () => new Promise(() => undefined),
+    "/c",
+  );
+  expect(page.textContent).toContain("None added yet");
+  expect(page.textContent).not.toContain("Reading");
 });

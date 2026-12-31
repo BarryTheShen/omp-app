@@ -32,7 +32,7 @@ async function openTools(page: Page): Promise<void> {
     .getByRole("navigation", { name: "Settings sections" })
     .getByRole("button", { name: /^Tools/ })
     .click();
-  await expect(servers(page)).toContainText("No MCP servers yet", { timeout: 60_000 });
+  await expect(servers(page)).toContainText("None added yet", { timeout: 60_000 });
 }
 
 realTest.describe("new UI: editing MCP servers", () => {

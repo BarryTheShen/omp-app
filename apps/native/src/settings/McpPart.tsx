@@ -192,13 +192,13 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
       <View style={kit.row}>
         <Button label="Add a server" onPress={() => openEditor(null)} />
       </View>
-      {servers === null || (servers.length === 0 && live === null) ? (
+      {servers === null ? (
         problem === null ? (
           <Text style={kit.muted}>Reading omp's MCP servers…</Text>
         ) : null
       ) : servers.length === 0 && elsewhere.length === 0 ? (
         <Text style={kit.muted}>
-          No MCP servers yet. Add one, or paste its JSON from the server's page.
+          None added yet. Add one, or paste its JSON from the server's page.
         </Text>
       ) : (
         <View style={{ gap: 8 }}>

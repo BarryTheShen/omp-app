@@ -207,11 +207,11 @@ export function McpServers({
         in it.
         {controller === null ? " Open a chat to see which connect." : ""}
       </p>
-      {servers === null || (servers.length === 0 && live === null) ? (
+      {servers === null ? (
         problem === null && <p className="mt-2 text-sm text-t3">Reading omp's MCP servers…</p>
       ) : servers.length === 0 && elsewhere.length === 0 ? (
         <p className="mt-2 text-sm text-pretty text-t3">
-          No MCP servers yet. Add one, or paste its JSON from the server's page.
+          None added yet. Add one, or paste its JSON from the server's page.
         </p>
       ) : (
         <ul aria-label="Servers" className="mt-1">
