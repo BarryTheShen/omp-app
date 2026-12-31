@@ -960,10 +960,13 @@ export class Course {
       }
       if (desk.hidden) desk.looksAway(false);
     }
-    // A program that ended again soon after it was started anew is given minutes before the next start.
-    const isDown = (): boolean =>
-      [...world.chats.values()].some(({ omp }) => omp !== null && omp !== undefined && !omp.alive);
-    for (let at = 0; at < 14 || (at < 134 && isDown()); at += 1) {
+    // A program that ended again soon after it was started anew is given minutes before the next start, and then has
+    // to work off what waited for it.
+    const works = (): boolean =>
+      [...world.chats.values()].some(
+        ({ omp }) => omp !== null && (!omp.alive || omp.phase !== "rests"),
+      );
+    for (let at = 0, still = 0; at < 14 || (at < 134 && still < 2); at += 1) {
       await this.clock.passes(3_000);
       for (const { omp } of world.chats.values())
         if (omp?.alive === true && omp.pausedAt !== null)
@@ -975,6 +978,7 @@ export class Course {
       for (const { omp } of world.chats.values())
         for (let more = 0; more < 40 && omp?.alive === true && omp.phase !== "rests"; more += 1)
           omp.goesOn(0.8);
+      still = works() ? 0 : still + 1;
     }
   }
 

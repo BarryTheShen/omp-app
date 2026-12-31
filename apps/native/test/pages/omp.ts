@@ -57,6 +57,8 @@ const PREPARES_MS = 200;
 const WRITES_MS = 10;
 /** How long it waits before it tries again after an error. */
 const TRIES_AGAIN_MS = 2_000;
+/** How soon it goes on with what waits, after a turn that failed. */
+const GOES_ON_MS = 2;
 
 /** How long the line with a chat's name is, which omp writes anew in its place. */
 const NAME_BYTES = 256;
@@ -391,11 +393,12 @@ export class Omp {
     }
   }
 
-  #begins(): void {
+  #begins(told?: () => void): void {
     if (!this.#goesOnWithTurn) this.began = Date.now();
     for (const message of this.runs.splice(0)) this.#add({ type: "message", message });
     this.phase = "between";
     this.#event({ type: "agent_start" });
+    told?.();
     const first = this.#first;
     this.#first = null;
     if (first !== null) this.#user(first);
@@ -566,7 +569,7 @@ export class Omp {
         attempt: this.#tries,
         finalError: "503 overloaded",
       });
-      this.#ends("error", "503 overloaded");
+      this.#failed("503 overloaded");
       return;
     }
     this.#replied("stop");
@@ -589,7 +592,41 @@ export class Omp {
     if (!this.alive || (this.phase !== "between" && this.phase !== "writes")) return;
     if (this.#reply === null) this.#answers();
     this.#replied("error", "400 refused");
-    this.#ends("error", "400 refused");
+    this.#failed("400 refused");
+  }
+
+  /**
+   * The turn is over with a failure. omp does not leave there what waits: it takes the first of it at once, and goes on.
+   * Was that the last one, its own result is told with those of the turn that failed, before it is in the chat.
+   */
+  #failed(error: string): void {
+    if (this.steering.length + this.followUp.length === 0 || this.pausedAt !== null) {
+      this.#ends("error", error);
+      return;
+    }
+    this.#tries = 0;
+    this.phase = "prepares";
+    this.#event({ type: "agent_end", messages: [], isTerminal: false, yielded: true });
+    setTimeout(() => {
+      if (!this.alive || this.phase !== "prepares" || this.#first !== null) return;
+      this.#begins(() => {
+        const [last, ...others] = [...this.steering, ...this.followUp];
+        if (last === undefined || others.length > 0) return;
+        const results = [...this.#owed.splice(0), ...(last.request === null ? [] : [last.request])];
+        const told = (waits: Waiting): Waiting => ({ ...waits, request: null });
+        this.steering = this.steering.map(told);
+        this.followUp = this.followUp.map(told);
+        for (const requestId of results)
+          this.#event({
+            type: "prompt_result",
+            requestId,
+            agentInvoked: true,
+            status: "error",
+            error: { message: error, retryable: false },
+            sessionSettled: false,
+          });
+      });
+    }, GOES_ON_MS);
   }
 
   /** Whether the chat ends with a reply that failed or was stopped, which Retry has omp write again. */

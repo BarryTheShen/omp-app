@@ -260,6 +260,8 @@ function usePhoneThread(client: AppClient, opened: WorkThreadId): Opened {
 function useBrowserThread(client: AppClient, opened: WorkThreadId): Opened {
   const id = useRealThreadId(client, opened);
   const read = useWorkThread(client, id);
+  // Its page shows the thread's place in the list too, and is drawn anew with that.
+  useWorkThreadList(client);
   useSeen(client, id, read);
   const box = useKeptText(client, `reply:${id}`);
   return { id, summary: read?.summary ?? null, entries: read?.entries ?? [], box };
