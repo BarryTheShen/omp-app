@@ -2,7 +2,7 @@
  * Random courses for the message box of a chat (`course.ts`), run by `boxesAtRandom.test.ts` in a process of its own.
  *
  * A course that goes wrong is printed whole, with as few steps as still go wrong. `COURSE=<seed>` runs that one,
- * `COURSES=<from>-<to>` those, `MOST=<n>` prints so many, `ONLY=<step>,<step>` and `LESS=<step>` choose what happens;
+ * `COURSES=<from>-<to>` or `COURSES=<seed>,<seed>` those, `MOST=<n>` prints so many, `ONLY=<step>,<step>` and `LESS=<step>` choose what happens;
  * `SAYS=1` tells which course runs: an error nobody catches ends the test with no story.
  */
 import { afterAll, beforeAll, test } from "bun:test";
@@ -31,12 +31,12 @@ afterAll(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-const [from, to] = ((): readonly [number, number] => {
-  const { COURSE, COURSES } = process.env;
-  if (COURSE !== undefined) return [Number(COURSE), Number(COURSE)];
-  const [first = "1", last = "20"] = (COURSES ?? "1-20").split("-");
-  return [Number(first), Number(last)];
-})();
+const seeds = (process.env.COURSE ?? process.env.COURSES ?? "1-20")
+  .split(",")
+  .flatMap((each: string) => {
+    const [first = 1, last = first] = each.split("-").map(Number);
+    return Array.from({ length: last - first + 1 }, (_, at) => first + at);
+  });
 
 async function goes(plan: Plan): Promise<Course> {
   if (process.env.SAYS !== undefined)
@@ -59,12 +59,12 @@ const kindOf = (course: Course): string =>
     .replace(/"[^"]*"/g, "…")
     .slice(0, 110);
 
-test(`the message boxes, over ${to - from + 1} courses`, async () => {
+test(`the message boxes, over ${seeds.length} courses`, async () => {
   const most = Number(process.env.MOST ?? 1);
   const found: string[] = [];
   let failed = 0;
   const kinds = new Map<string, number[]>();
-  for (let seed = from; seed <= to; seed += 1) {
+  for (const seed of seeds) {
     const plan = planOf(seed);
     const course = await goes(plan);
     if (process.env.COURSE !== undefined) console.log(course.story.join("\n"));
@@ -82,10 +82,10 @@ test(`the message boxes, over ${to - from + 1} courses`, async () => {
       `course ${seed}: ${JSON.stringify({ phone, browser, window, chats, isReadyAhead, isListFull })}\n${last.story.join("\n")}\n${last.wrong.join("\n")}`,
     );
   }
-  console.log(`${failed} of ${to - from + 1} courses went wrong`);
+  console.log(`${failed} of ${seeds.length} courses went wrong`);
   if (failed === 0) return;
   const list = [...kinds].map(
-    ([kind, seeds]) => `wrong ${seeds.length} × ${kind} (${seeds.slice(0, 5)})`,
+    ([kind, ofIt]) => `wrong ${ofIt.length} × ${kind} (${ofIt.slice(0, 5)})`,
   );
   throw new Error(`${failed} courses went wrong\n${list.join("\n")}\n\n${found.join("\n\n")}`);
 }, 3_600_000);
