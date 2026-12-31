@@ -209,6 +209,11 @@ export class Omp {
   }
 
   /** The words the chat holds, sent or waiting: what a page may show of the person's. */
+  /** The message whose turn it prepares. */
+  get prepares(): string | null {
+    return this.#first?.text ?? null;
+  }
+
   get waits(): readonly string[] {
     return [...this.steering, ...this.followUp].map(({ text }) => text);
   }

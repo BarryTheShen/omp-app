@@ -116,6 +116,8 @@ export class Course {
   readonly #untold: string[] = [];
   #messages = 0;
   #commands = 0;
+  /** The commands of the chat's own that were sent, each with the words omp makes of it. */
+  readonly #sayings = new Map<string, string>();
   readonly #began: number;
 
   constructor(
@@ -281,6 +283,7 @@ export class Course {
         this.#commands += 1;
         this.#tells(`${page.name} sends "/say ${this.#commands}"`);
         page.sends(`/say ${this.#commands}`, also < 0.3);
+        this.#sayings.set(`/say ${this.#commands}`, `Say it ${this.#commands} times.`);
         return;
       case "sends for later": {
         this.#messages += 1;
@@ -373,7 +376,7 @@ export class Course {
         this.#tells(`${page.name} is started anew`);
         this.#watches.delete(page);
         for (const [text, count] of this.#moving) if (count > 0) this.#went.add(text);
-        if (this.#stops > 0) for (const text of this.#sent.keys()) this.#went.add(text);
+        if (this.#stops > 0) this.#lets();
         page.ends();
         await this.#passes(700);
         page.starts();
@@ -463,7 +466,7 @@ export class Course {
         if (to === undefined || !this.place.file.entries.some(({ id }) => id === to.id)) return;
         const text = textOf((to.message as unknown as Json).content);
         this.#tells(`${page.name} goes back to before "${text}"`);
-        for (const each of this.#sent.keys()) this.#went.add(each);
+        this.#lets();
         this.#sent.clear();
         for (const cut of this.place.cuts) cut.mayGo = true;
         page.does(async (chat) => {
@@ -612,12 +615,18 @@ export class Course {
     const said = new Set(
       file.entries.map(({ message }) => (message?.role === "user" ? textOf(message.content) : "")),
     );
-    for (let at = 1; at <= this.#messages; at += 1) {
-      const text = `message ${at}`;
-      if (this.#went.has(text) || said.has(text) || omp?.waits.includes(text)) continue;
-      if (this.#pages.some(({ box }) => box.includes(text))) continue;
+    const isLost = (text: string, words: string): void => {
+      if (this.#went.has(text) || said.has(words) || omp?.waits.includes(text)) return;
+      if (this.#pages.some(({ box }) => box.includes(text))) return;
       this.#isWrong(`"${text}" is lost`);
-    }
+    };
+    for (let at = 1; at <= this.#messages; at += 1) isLost(`message ${at}`, `message ${at}`);
+    for (const [text, words] of this.#sayings) if (!this.place.unrun.has(text)) isLost(text, words);
+  }
+
+  /** Nothing is asked any more of what was sent until now: it went with its page, or the chat went back. */
+  #lets(): void {
+    for (const text of [...this.#sent.keys(), ...this.#sayings.keys()]) this.#went.add(text);
   }
 
   #isTrue(says: Json): void {

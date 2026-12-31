@@ -1543,6 +1543,11 @@ export class ChatStore {
     return this.#mark;
   }
 
+  /** How many turns were heard to begin. */
+  get turnsHeard(): number {
+    return this.#turnsHeard;
+  }
+
   #moved(what: keyof ActivityMark): number {
     this.#mark = { ...this.#mark, [what]: this.#mark[what] + 1 };
     return this.#mark[what];

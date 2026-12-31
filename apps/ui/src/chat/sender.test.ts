@@ -727,6 +727,41 @@ describe("sending a chat's messages", () => {
     expect([going, queue.steering, held]).toEqual([[], ["hello"], []]);
   });
 
+  test("a command stopped before its turn is back in the box, also with a message written right after it", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const begun of [false, true]) {
+        const { store, sender, asked } = chatOf();
+        const back: string[] = [];
+        store.onNoBox = ({ text }) => back.push(text);
+        const waits = () => store.getSnapshot().going.map(({ text }) => text);
+        const says = (event: object) => store.apply({ kind: "event", event } as never);
+        store.setPhase("live");
+        const command = sender.send("/review", "auto", []);
+        const message = sender.send("and the tests", "auto", []);
+        await vi.advanceTimersByTimeAsync(0);
+        if (begun) says({ type: "agent_start" });
+        asked[0]?.answer();
+        await command;
+        // One that has begun stands in the chat.
+        expect(waits()).toEqual(begun ? [] : ["/review"]);
+        asked[1]?.fail(failure("omp_error"));
+        await expect(message).rejects.toThrow();
+        says({
+          type: "prompt_result",
+          agentInvoked: true,
+          status: "aborted",
+          sessionSettled: true,
+        });
+        says({ type: "session_settled" });
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect([waits(), back]).toEqual([[], begun ? [] : ["/review"]]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("a command sent into a reply is carried out at once: nothing of it waits, also in a chat paused since", async () => {
     const { sender, store, last } = chatOf();
     store.markWorking();

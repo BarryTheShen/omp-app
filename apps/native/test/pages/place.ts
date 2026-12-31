@@ -331,6 +331,8 @@ export class Place {
   ended = 0;
 
   readonly cuts: Cut[] = [];
+  /** Commands whose turn omp prepared as it ended by itself: none is run a second time. */
+  readonly unrun = new Set<string>();
 
   #endedAt = 0;
 
@@ -355,6 +357,7 @@ export class Place {
     const { writing } = omp;
     if (writing !== null)
       this.cuts.push({ ...writing, after: omp.leaf, at: Date.now(), mayGo: false });
+    if (omp.prepares?.startsWith("/") === true) this.unrun.add(omp.prepares);
     omp.dies();
     const pipe = this.server?.pipe;
     if (pipe?.omp === omp) pipe.ended("exited");
