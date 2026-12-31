@@ -291,6 +291,11 @@ export class MessageSender {
     this.#chat.store.setWaitingNotices(notices);
   }
 
+  /** Whether anything of the chat is on its way. */
+  get isSending(): boolean {
+    return this.#onTheWay.size > 0;
+  }
+
   /** Once nothing of the chat is on its way any more. */
   async whenSent(): Promise<void> {
     await this.#resuming;

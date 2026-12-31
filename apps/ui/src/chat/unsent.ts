@@ -1,12 +1,18 @@
 import type { FolderPath, ThreadId } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { type DraftKeeper, deviceKeeper } from "./drafts";
+import { newSendId } from "./sendOnce";
 
 /** The chat a message goes to: an open one, or the new chat of a pane, which has no id until omp opens it. */
 export type UnsentHome = `thread:${string}` | `new-chat:${string}`;
 
 export const threadHome = (threadId: ThreadId): UnsentHome => `thread:${threadId}`;
 export const newChatHome = (paneChat: string): UnsentHome => `new-chat:${paneChat}`;
+/**
+ * What a new chat is called once nobody sees it, while its first message still waits for it to open: the next new chat
+ * takes what waits under the name both had.
+ */
+export const leftChat = (paneChat: string): string => `${paneChat} left ${newSendId()}`;
 
 /** Whether a message kept there begins its chat. */
 export const beginsChat = (home: UnsentHome): boolean => home.startsWith("new-chat:");

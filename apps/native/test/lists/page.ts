@@ -190,7 +190,7 @@ interface Opened {
   stop(): Promise<readonly { readonly text: string }[]>;
   pause(): Promise<void>;
   resume(): Promise<void>;
-  dispose(): Promise<void>;
+  leaves(): Promise<void>;
 }
 
 /** The page's window. */
@@ -513,7 +513,7 @@ export class Browser extends Page {
 
   protected leaves(): void {
     this.#stopPane();
-    void this.front?.dispose().catch(() => undefined);
+    void this.front?.leaves().catch(() => undefined);
   }
 
   override ends(): void {
@@ -637,7 +637,7 @@ export class Phone extends Page {
   protected leaves(): void {
     this.#opening += 1;
     this.#stopAgain();
-    void this.front?.dispose().catch(() => undefined);
+    void this.front?.leaves().catch(() => undefined);
   }
 
   renames(id: string, name: string): Promise<void> {

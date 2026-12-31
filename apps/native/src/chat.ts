@@ -86,7 +86,13 @@ import {
   toChatModel,
 } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
-import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "../../ui/src/chat/unsent";
+import {
+  leftChat,
+  newChatHome,
+  threadHome,
+  type UnsentHome,
+  unsentMessages,
+} from "../../ui/src/chat/unsent";
 import { readStep } from "../../ui/src/chat/wholeStep";
 import { windowCuts } from "../../ui/src/chat/windowCuts";
 import { addTask } from "../../ui/src/dashboard/addTask";
@@ -189,7 +195,9 @@ export class NativeChat {
    * The name a new chat's text, attachments and messages are kept under until it has an id. The phone shows one new chat
    * at a time, and a relaunch finds what it had under the same one; chats side by side each have their own (`freeHome`).
    */
-  readonly #newBox: string;
+  #newBox: string;
+  /** Nobody sees it any more, and it goes on until its first message is sent (`leaves`). */
+  #isLeft = false;
   /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
@@ -465,7 +473,8 @@ export class NativeChat {
     this.#opening = this.#open().catch(async (failure: unknown) => {
       this.#isGone = chatIsGone(failure);
       // The screen opens it again once the link is back, and its messages go then.
-      if (!lostWithTheLink(failure)) this.#idKnown(failure);
+      if (this.#isLeft) this.#idKnown(new OpensAgain());
+      else if (!lostWithTheLink(failure)) this.#idKnown(failure);
       await this.#letGo();
       throw failure;
     });
@@ -529,9 +538,9 @@ export class NativeChat {
     // stays under its own name, for one begun anew (`deliverUnsent`). Under this id it was never sent.
     if (this.#disposed) return this.#release(opened.threadId);
     this.#threadId = opened.threadId;
-    notePlace({ chat: opened.threadId });
+    if (!this.#isLeft) notePlace({ chat: opened.threadId });
     if (target.kind === "new") {
-      this.draft.keepFor(opened.threadId);
+      if (!this.#isLeft) this.draft.keepFor(opened.threadId);
       unsentMessages.move(this.#newHome, threadHome(opened.threadId));
     }
     this.#idKnown();
@@ -655,7 +664,8 @@ export class NativeChat {
   }
 
   #keepBoxUnder(threadId: ThreadId): void {
-    if (this.#box === threadId) return;
+    // (One left while it opened has nothing in the new chat's box, which is the next one's.)
+    if (this.#box === threadId || this.#isLeft) return;
     const before = this.#box;
     this.#box = threadId;
     boxAttachments.move(before, threadId);
@@ -782,7 +792,7 @@ export class NativeChat {
    */
   async stop(): Promise<readonly QueuedMessage[]> {
     this.#sender.stopped();
-    await this.#whenOpen();
+    // Nothing of a chat without an id has gone to the server: a Stop that waited for one ended what was sent after it.
     if (this.#threadId === null) return [];
     const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
       const own = this.#sender.afterStop(messages);
@@ -1650,6 +1660,26 @@ export class NativeChat {
     if (left !== null && left.after !== null && copies.newest(threadId) !== left.after)
       this.#keepCopy(threadId);
     copies.keepLeft(threadId, left);
+  }
+
+  /**
+   * The screen goes on to something else. A new chat whose first message waits for it to open goes on until the server has
+   * that: closed at once, the message went a minute later, and a new chat begun meanwhile took it for its own.
+   */
+  async leaves(): Promise<void> {
+    if (this.#threadId === null) {
+      this.#isLeft = true;
+      this.draft.dispose();
+      const waitedIn = this.#home;
+      this.#newBox = leftChat(this.#newBox);
+      unsentMessages.move(waitedIn, this.#home);
+      if (this.#sender.isSending)
+        await this.#opening?.then(
+          () => this.whenSent(),
+          () => undefined,
+        );
+    }
+    await this.dispose();
   }
 
   async dispose(): Promise<void> {

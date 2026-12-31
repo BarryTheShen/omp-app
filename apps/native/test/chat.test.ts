@@ -628,6 +628,20 @@ describe("NativeChat", () => {
     expect(link.count("prompt")).toBe(0);
   });
 
+  test("Stop in a new chat that still opens leaves alone what is sent after it", async () => {
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({ opens: [() => new Promise((done) => (answer = done))] });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const opening = chat.open();
+    expect(await chat.stop()).toEqual([]);
+    const sending = chat.send("look at the logs");
+    answer({ threadId: "t-new", sessionFile: "/chats/t-new.jsonl" });
+    await opening;
+    await sending;
+    await settle();
+    expect([link.count("prompt"), link.count("abort_and_restore_queue")]).toEqual([1, 0]);
+  });
+
   test("a message shown early goes again when its send fails, so it is not shown as sent", async () => {
     let fail: (error: Error) => void = () => {};
     const link = fakeLink({ opens: [() => new Promise((_, refuse) => (fail = refuse))] });
@@ -762,6 +776,29 @@ describe("NativeChat", () => {
     await next.whenSent();
     expect(texts(next)).toEqual(["are you there?"]);
     expect(other.count("prompt")).toBe(1);
+  });
+
+  test("a new chat left while its first message waits for it to open sends it, and the next new chat begins empty", async () => {
+    keepInMemory();
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({
+      opens: [() => new Promise((done) => (answer = done)), opened("t-next")],
+    });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    void chat.open();
+    void chat.send("look at the logs");
+    await settle();
+    const leaving = chat.leaves();
+    const next = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    await next.open();
+    await next.whenSent();
+    expect(texts(next)).toEqual([]);
+    answer({ threadId: "t-left", sessionFile: "/chats/t-left.jsonl" });
+    await leaving;
+    const sent = link.calls.filter(({ what }) => what === "prompt");
+    expect(sent.map(({ args }) => args.threadId)).toEqual(["t-left"]);
+    expect(await unsentMessages.all()).toEqual({});
+    await next.dispose();
   });
 
   test("a message sent into a new chat that is left before it opened is kept for one begun anew", async () => {

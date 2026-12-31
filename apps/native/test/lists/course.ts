@@ -148,6 +148,8 @@ class Told {
   }
 }
 
+type Front = NonNullable<Page["front"]>;
+
 /** What a page showed of a chat so far. */
 interface Seen {
   name: number;
@@ -172,9 +174,9 @@ export class Course {
   /** The same of a chat that had no name yet to know it by. */
   #isNewStopped = false;
   /** What was said, when and where. */
-  #said: { text: string; at: number; page: Page; chat: NonNullable<Page["front"]> }[] = [];
+  #said: { text: string; at: number; page: Page; run: string; chat: Front }[] = [];
   /** The new chats that are to be agents, until they have their id. */
-  readonly #beginAsAgents = new Set<NonNullable<Page["front"]>>();
+  readonly #beginAsAgents = new Set<Front>();
   /** What omp in a terminal does is not told to anyone: the lists have it when they are read next. */
   #hasUntold = false;
   #serial = 0;
@@ -815,7 +817,8 @@ export class Course {
 
   #says(page: Page, text: string): void {
     if (page.front === null) return;
-    this.#said.push({ text, at: this.clock.now, page, chat: page.front });
+    const run = `${page.name} ${page.run}`;
+    this.#said.push({ text, at: this.clock.now, page, run, chat: page.front });
     page.sends(text);
   }
 
@@ -918,6 +921,14 @@ export class Course {
       if (times === 0 && lost.some(({ loses, goesOnAs }) => loses || goesOnAs !== null)) continue;
       const where = times === 0 ? "nowhere" : `there ${times} times`;
       this.#isWrong(`"${text}", said on ${page.name}, is ${where}`);
+    }
+    // Each new chat's first words begin a chat of their own. (A page started anew goes on with the new chat it had.)
+    for (const each of chats) {
+      const begun = this.#said.filter(({ text }) => /^first/.test(text) && each.times(text) > 0);
+      const runs = new Set(begun.map(({ run }) => run));
+      if (begun.length === runs.size) continue;
+      const texts = begun.map(({ text }) => `"${text}"`).join(" and ");
+      this.#isWrong(`${texts}, each said in a new chat, are in one`);
     }
   }
 

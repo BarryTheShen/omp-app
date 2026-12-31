@@ -360,7 +360,7 @@ export const ChatScreen = memo(function ChatScreen({
       stopGone();
       stopRefused();
       stopMoved();
-      void chat.dispose();
+      void chat.leaves();
     };
   }, [chat, host, paneKey, notOpen]);
   // omp's roles and models as last read, shown at once; read again in the background once the chat is open.

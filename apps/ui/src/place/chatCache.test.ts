@@ -40,6 +40,10 @@ function chat(id: string | null, shown: Partial<Shown> = {}): FakeChat {
     dispose: async () => {
       calls.disposed += 1;
     },
+    // Nothing of it is on its way.
+    leaves: async () => {
+      calls.disposed += 1;
+    },
     park: async () => {
       calls.parked += 1;
     },

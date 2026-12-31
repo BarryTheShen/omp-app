@@ -69,7 +69,7 @@ export class ChatCache {
     const id = controller.threadId;
     const empty = controller.store.getSnapshot().entries.length === 0;
     if (id === null || this.#deleted.has(id) || empty || !usable(controller)) {
-      void controller.dispose();
+      void controller.leaves();
       return;
     }
     const before = this.#kept.get(id);

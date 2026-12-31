@@ -267,6 +267,31 @@ describe("ChatController", () => {
     vi.unstubAllGlobals();
   });
 
+  test("a new chat left while its first message waits for it to open sends it, and the next new chat begins empty", async () => {
+    const { controller, opens, count } = setUp();
+    let answer = (): void => undefined;
+    opens(() => new Promise((resolve) => (answer = resolve)));
+    const folder = "/srv/project" as FolderPath;
+    const begin = () =>
+      new ChatController(controller.client, { kind: "new", folder }, folder, "pane-2");
+    const chat = begin();
+    void chat.open();
+    void chat.send("look at the logs");
+    await settle();
+    const leaving = chat.leaves();
+    opens(async () => undefined);
+    const next = begin();
+    await next.open();
+    await next.whenSent();
+    expect(next.store.hasMessages).toBe(false);
+    expect(count(`prompt ${NEXT}`)).toBe(0);
+    answer();
+    await leaving;
+    expect(count(`prompt ${NEXT}`)).toBe(1);
+    expect(await unsentMessages.all()).toEqual({});
+    await next.dispose();
+  });
+
   test("a message sent into a new chat that is left before it opened is kept with its folder, for one begun anew", async () => {
     const { controller, opens } = setUp();
     let answer = (): void => undefined;

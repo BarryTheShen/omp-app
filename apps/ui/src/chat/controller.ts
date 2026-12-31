@@ -102,7 +102,7 @@ import {
   toChatModel,
 } from "./store";
 import type { ShellRun } from "./triggers";
-import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
+import { leftChat, newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
 import { readStep } from "./wholeStep";
 import { asPageGoes, cachedWindow, keepLeft, keepWindow, leftOf, openInPage } from "./windowCache";
 import { windowCuts } from "./windowCuts";
@@ -414,7 +414,9 @@ export class ChatController {
   #copyEnd: string | null = null;
 
   /** The pane's name for the chat: what a new one has on its way is kept under it until it has an id. */
-  readonly #paneChat: string;
+  #paneChat: string;
+  /** Nobody sees it any more, and it goes on until its first message is sent (`leaves`). */
+  #isLeft = false;
   #beginsPersistent: boolean;
   readonly #sender: MessageSender;
   /** The open's answer, for what waits for it (`#whenTaken`). */
@@ -678,7 +680,7 @@ export class ChatController {
     } catch (failure) {
       this.#shown.resolve();
       this.#dropEarly();
-      this.#openFailed(lostWithTheLink(failure) ? new OpensAgain() : failure);
+      this.#openFailed(lostWithTheLink(failure) || this.#isLeft ? new OpensAgain() : failure);
       this.#isGone = chatIsGone(failure);
       if (this.#disposed) return;
       if (newChatIfGone && chatIsGone(failure)) {
@@ -812,9 +814,9 @@ export class ChatController {
     // Kept by the page before its open answered: it holds no view while no pane shows it.
     if (this.#parked) void this.#releaseView(opened.threadId);
     this.#threadId = opened.threadId;
-    notePlace({ chat: opened.threadId });
+    if (!this.#isLeft) notePlace({ chat: opened.threadId });
     if (this.target.kind === "new") {
-      this.#draft.keepFor(opened.threadId);
+      if (!this.#isLeft) this.#draft.keepFor(opened.threadId);
       unsentMessages.move(newChatHome(this.#paneChat), threadHome(opened.threadId));
     }
     this.#sessionFile = opened.sessionFile;
@@ -2742,6 +2744,27 @@ export class ChatController {
     if (left !== null && this.#copyEnd !== left.after) this.#keepCopy(threadId);
     this.#leftKept = left !== null;
     keepLeft(threadId, left);
+  }
+
+  /**
+   * The page moved on from the chat and keeps it no longer. A new chat whose first message waits for it to open goes on
+   * until the server has that: closed at once, the message went a minute later, and a new chat begun meanwhile took it
+   * for its own.
+   */
+  async leaves(): Promise<void> {
+    if (this.#threadId === null) {
+      this.#isLeft = true;
+      this.#draft.dispose();
+      const waitedIn = this.#home;
+      this.#paneChat = leftChat(this.#paneChat);
+      unsentMessages.move(waitedIn, this.#home);
+      if (this.#sender.isSending)
+        await this.#openAnswer.then(
+          () => this.whenSent(),
+          () => undefined,
+        );
+    }
+    await this.dispose();
   }
 
   async dispose(): Promise<void> {

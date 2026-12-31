@@ -222,7 +222,7 @@ export function chatOf(threadId: string, first: readonly Row[]) {
     onMoved: off,
     onRefused: off,
     open: async () => {},
-    dispose: async () => {},
+    leaves: async () => {},
     keepAsLeft: () => {},
     noteDrawn: () => {},
     noteShown: () => {},
