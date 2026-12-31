@@ -872,14 +872,29 @@ const readQuotes = (
 export async function readThread(client: AppClient, id: WorkThreadId): Promise<ThreadRead> {
   const kept = client.hasCapability("host.thread-tails") ? keptThreadRead(client, id) : null;
   const have = kept === null ? 0 : entriesHeld(kept);
+  /** What the page held as the read's answer came. */
+  let before: ThreadRead | null = null;
   const [{ summary, entries, from = 0 }, quoted] = await Promise.all([
-    client.port(WorkThreadsPort).read({ id, ...(have === 0 ? {} : { have }) }),
+    client
+      .port(WorkThreadsPort)
+      .read({ id, ...(have === 0 ? {} : { have }) })
+      .finally(() => {
+        before = keptThreadRead(client, id);
+      }),
     readQuotes(client, { id }),
   ]);
-  const quotes = quoted === null ? keptThreadRead(client, id)?.quotes : quoted[id];
+  const now = keptThreadRead(client, id);
+  const quotes = quoted === null ? now?.quotes : quoted[id];
+  const read = from === 0 ? entries : [...(kept?.entries.slice(0, from) ?? []), ...entries];
+  // A change that came while the words under the entries were still on their way is newer than the read: without it, what
+  // was just posted went away again, until something else changed.
+  const newest =
+    now !== null && now !== before && now.entries.length >= read.length
+      ? now
+      : { summary, entries: read };
   return {
-    summary,
-    entries: from === 0 ? entries : [...(kept?.entries.slice(0, from) ?? []), ...entries],
+    summary: newest.summary,
+    entries: newest.entries,
     ...(quotes === undefined ? {} : { quotes }),
   };
 }

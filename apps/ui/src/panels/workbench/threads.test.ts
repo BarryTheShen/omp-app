@@ -518,6 +518,23 @@ describe("a chat's open threads read ahead", () => {
     ).toBeNull();
   });
 
+  test("what comes while the person's words are still being read stays", async () => {
+    let quoted: (of: unknown) => void = () => undefined;
+    const client = {
+      hasCapability: (key: string) => key === "host.quotes",
+      onOutage: () => () => undefined,
+      port: () => ({
+        read: async () => read("t", ["e1"]),
+        quotes: () => new Promise((resolve) => (quoted = resolve)),
+      }),
+    } as unknown as AppClient;
+    const reading = readThread(client, "t" as never);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    keepThreadRead(client, "t" as never, read("t", ["e1", "e2"]) as never);
+    quoted({ threads: {} });
+    expect((await reading).entries.map((each) => each.id)).toEqual(["e1", "e2"]);
+  });
+
   test("a thread opened here, whatever chat it is of, is there on the next start, before the link is up", async () => {
     vi.useFakeTimers();
     try {
