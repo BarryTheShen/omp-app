@@ -43,7 +43,7 @@ import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
 import { MessageActions } from "./MessageActions";
 import { ReadingPlaces } from "./readingPlaces";
-import { replyOf, type TranscriptRow, toolResults } from "./rows";
+import { replyOf, rowAt, type TranscriptRow, toolResults } from "./rows";
 import { NoticeRow, ShellBlock } from "./ShellBlock";
 import { SignedOutRow } from "./SignedOutRow";
 import type { ChatSnapshot } from "./store";
@@ -1139,7 +1139,7 @@ export function TranscriptList({
   const goTo = (at: { readonly key: VirtualItem["key"]; readonly into: number }): boolean => {
     gone.current = null;
     const go = (): boolean => {
-      const index = rowsNow.current.findIndex((row) => row.key === at.key);
+      const index = rowAt(rowsNow.current, at.key);
       const start = index === -1 ? undefined : virtualizer.getOffsetForIndex(index, "start")?.[0];
       if (start === undefined) return false;
       virtualizer.scrollToOffset(start + at.into);

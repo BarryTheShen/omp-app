@@ -4,7 +4,7 @@
  * a chat left at its end has none.
  */
 import { File, Paths } from "expo-file-system";
-import type { TranscriptRow } from "../../ui/src/chat/rows";
+import { rowAt, type TranscriptRow } from "../../ui/src/chat/rows";
 
 export interface KeptPlace {
   /** The row's key. */
@@ -74,7 +74,7 @@ export function placeIn(row: TranscriptRow, into: number): KeptPlace {
 /** Which of `rows` the place is in; -1 while none is. */
 export function rowOfPlace(rows: readonly TranscriptRow[], { key, call }: KeptPlace): number {
   if (call !== undefined) return rows.findIndex((row) => callsOf(row).includes(call));
-  return rows.findIndex((row) => row.key === key);
+  return rowAt(rows, key);
 }
 
 /** Forgets what was read this launch, for tests. */

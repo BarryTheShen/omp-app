@@ -79,3 +79,18 @@ test("a reply left while it was written is found once it is finished", () => {
     1,
   );
 });
+
+test("a chat left at a notice by an app from before opens there", () => {
+  const notice = {
+    type: "custom_message",
+    id: "e5",
+    parentId: null,
+    timestamp: "2026-01-05T08:00:00.000Z",
+    customType: "app-notice",
+    content: "The build is done.",
+    display: true,
+  };
+  const rows = opened([reply(1, said("Go.")), notice, reply(9, said("Done."))]);
+  expect(rows[1]?.key).not.toBe("e5");
+  expect(rowOfPlace(rows, { key: "e5", into: 0 })).toBe(1);
+});

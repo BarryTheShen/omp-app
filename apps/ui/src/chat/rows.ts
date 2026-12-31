@@ -208,6 +208,13 @@ export function keyOfEntry(entry: SessionEntry): string | null {
 }
 
 /**
+ * Where the row of a kept key is; -1 for none. An app from before keyed a notice by its entry's id: a chat left with one at
+ * the top read older messages for it, and opened at its end.
+ */
+export const rowAt = (rows: readonly TranscriptRow[], key: unknown): number =>
+  rows.findIndex((row) => row.key === key || (row.kind === "entry" && row.entry.id === key));
+
+/**
  * A message's role and time: its entry's key, which the reply being written has before it is one. A tool's result goes by
  * its call: of two that ended in the same millisecond one was taken for the other, and its step showed no output until the
  * whole turn was over (1 of 90 in the owner's chats, 2026-12-24). What the app left in the chat goes by the id it gave it.
