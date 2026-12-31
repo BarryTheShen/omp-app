@@ -287,7 +287,7 @@ describe("Workbench's tools, as the server answers them", () => {
         type: "answer",
         ask: "e2",
         questionId: "limit",
-        answer: { picked: ["Yes"], skipped: false },
+        answer: { picked: ["Yes"], note: "on the phone only", skipped: false },
       },
       { kind: "person" },
     );
@@ -299,7 +299,7 @@ describe("Workbench's tools, as the server answers them", () => {
     const resolved = words(await call(OWNER, "thread_resolve", { id, text: "keep 300" }));
     expect(resolved).toContain("Resolved in thread thread1: count of ask e2.");
     expect(resolved).toContain(
-      "The user had already answered these in the thread:\n- limit of ask e2: Yes",
+      "The user had already answered these in the thread:\n- limit of ask e2: Yes; on the phone only",
     );
     expect(store.read(id)?.summary.unanswered).toBe(0);
     const ask = store.askOf(id, "e2");

@@ -1262,19 +1262,15 @@ export async function answerThreadCall(
           const open = ask.questions.filter((question) => !ask.sent.has(question.id));
           if (open.length === 0) continue;
           for (const question of open) {
-            const held = ask.answers.get(question.id);
+            // By now: one can be answered while those before it are settled here.
+            const held = store.askOf(id, askId)?.answers.get(question.id);
             if (held !== undefined) {
               // What the person answered in the thread stands; it was only not sent yet.
+              const words = [...held.picked, held.typed, held.note].filter(
+                (each) => each !== undefined,
+              );
               given.push(
-                `- ${goingOn(question.id)} of ask ${askId}: ${
-                  held.skipped
-                    ? "skipped"
-                    : goingOn(
-                        [...held.picked, ...(held.typed === undefined ? [] : [held.typed])].join(
-                          "; ",
-                        ),
-                      )
-                }`,
+                `- ${goingOn(question.id)} of ask ${askId}: ${held.skipped ? "skipped" : goingOn(words.join("; "))}`,
               );
               continue;
             }
