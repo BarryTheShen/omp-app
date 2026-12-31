@@ -564,6 +564,22 @@ describe("a chat opened again", () => {
       }
     });
 
+    test("Retry goes back to the box as the server ended before its turn, not once that had begun", () => {
+      for (const began of [true, false]) {
+        const store = open();
+        const back = boxOf(store);
+        store.setPhase("live");
+        store.sendStarted("/retry", [], { taken: true });
+        if (began) store.apply({ kind: "event", event: { type: "agent_start" } } as never);
+        vi.advanceTimersByTime(1_000);
+        // The next server knows nothing of it.
+        store.newsLost();
+        rests(store, FILE);
+        expect(shown(store)).toEqual(["hello", "Hi."]);
+        expect(back).toEqual(began ? [] : ["/retry"]);
+      }
+    });
+
     test("one that went through without a turn, as a command does, is not given back", () => {
       for (const [store, stands] of [
         [left(), ["hello", "Hi."]],

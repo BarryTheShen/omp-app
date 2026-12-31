@@ -1932,6 +1932,8 @@ export class ChatStore {
     this.#stopping = false;
     this.#stopWaiting();
     if (status === "error" && agentInvoked && isCommand(pending.sent.text)) return;
+    // Retry's turn was heard to begin, and ended with the server: no copy of it is ever in the file.
+    if (this.#pendingBegan && isRetry(pending.sent.text)) return;
     if (status === "aborted" && this.#queueStays) this.#handedBack.push(pending.sent.text);
     if ((status === "aborted" || status === "error") && !this.handBack(pending.sent))
       this.onNoBox?.(pending.sent);
