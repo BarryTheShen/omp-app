@@ -139,12 +139,14 @@ export function watchStuckLink(client: AppClient): () => void {
       timer = window.setTimeout(
         () => {
           if (client.connectionState === "open" || downSince === null) return;
+          const isDown = (): boolean => client.connectionState !== "open";
           const staysDown = async (): Promise<boolean> => {
             client.nudge();
             await new Promise((resolve) =>
               setTimeout(resolve, answerWithin(AFTER_ANSWER_MS, client.roundTripMs, 4)),
             );
-            return client.connectionState !== "open";
+            // The server can have gone in that time, for a restart: a reload would find nothing.
+            return isDown() && (await serverAnswers()) && isDown();
           };
           const downMs = Date.now() - downSince;
           void rescueIfServerAnswers("stuck", downMs, { staysDown }).then((reloading) => {

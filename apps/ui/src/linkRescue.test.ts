@@ -99,8 +99,12 @@ test("a recording under way is not ended by a reload nobody asked for", async ()
   expect(await rescueIfServerAnswers("stuck", 20_000, options)).toBe(true);
 });
 
-for (const comesBack of [true, false])
-  test(`a page whose server answers again ${comesBack ? "keeps going when its link comes up right after" : "reloads when its link stays down all the same"}`, async () => {
+for (const [then, reloads] of [
+  ["keeps going when its link comes up right after", 0],
+  ["keeps going when the server is gone again by then", 0],
+  ["reloads when its link stays down all the same", 1],
+] as const)
+  test(`a page whose server answers again ${then}`, async () => {
     vi.useFakeTimers();
     vi.mocked(reloadKeepingChat).mockClear();
     const page = { addEventListener: () => {}, removeEventListener: () => {} };
@@ -130,9 +134,10 @@ for (const comesBack of [true, false])
     goes("reconnecting");
     await vi.advanceTimersByTimeAsync(STUCK_AFTER_MS + LAST_TRY_MS + 500);
     expect(reloadKeepingChat).not.toHaveBeenCalled();
-    if (comesBack) goes("open");
+    if (then.includes("link comes up")) goes("open");
+    if (then.includes("gone again")) vi.stubGlobal("fetch", answering(false));
     await vi.advanceTimersByTimeAsync(AFTER_ANSWER_MS);
-    expect(reloadKeepingChat).toHaveBeenCalledTimes(comesBack ? 0 : 1);
+    expect(reloadKeepingChat).toHaveBeenCalledTimes(reloads);
     stop();
     vi.useRealTimers();
   });

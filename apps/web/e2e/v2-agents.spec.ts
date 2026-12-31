@@ -107,8 +107,9 @@ realTest.describe("new UI subagents of a chat", () => {
     realTest(
       "a subagent that ends while the page is away and the server restarts shows as ended when the page is back",
       async ({ realApp }) => {
-        // The restart closes the pages' connections; the owner's launch link expires with it.
-        realApp.allowProblem(/WebSocket|401|403|expired/i);
+        // The restart closes the pages' connections; the owner's launch link expires with it. A page whose link is down
+        // for long also asks by a plain request whether the server is there (`linkRescue.ts`).
+        realApp.allowProblem(/WebSocket|401|403|expired|ERR_CONNECTION_REFUSED/i);
         // A paired device, as the desktop window and a phone are: its pairing outlasts the restart, so it comes back alone.
         const owner = await realApp.open({ path: "/" });
         const code = (await codeToType(owner)).replace("-", "");
