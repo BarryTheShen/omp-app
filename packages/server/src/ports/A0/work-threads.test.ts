@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { cp, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AppFailure,
@@ -36,6 +36,13 @@ interface Sent {
   readonly text: string;
   /** The images that went with the notice, as the chat gets them. */
   readonly images: readonly unknown[];
+}
+
+/** A folder of threads as it is now, for a server of its own. */
+async function copied(root: string): Promise<string> {
+  const copy = await mkdtemp(join(DATA, "threads-port-"));
+  await cp(root, copy, { recursive: true });
+  return copy;
 }
 
 async function setup(
@@ -106,7 +113,7 @@ async function setup(
     Promise.resolve().then(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
-  const { hook, refreshed, setAside, cameBack, goAhead } = runtime;
+  const { hook, refreshed, setAside, cameBack, goAhead, tellUntold } = runtime;
   return {
     root,
     store,
@@ -120,6 +127,7 @@ async function setup(
     setAside,
     cameBack,
     goAhead,
+    tellUntold,
   };
 }
 
@@ -1157,6 +1165,18 @@ describe("Workbench's port", () => {
     };
     await expect(stopping.call("answer", answer)).rejects.toThrow("the server stops");
     expect(stopping.store.askOf(thread.id, entry.id)?.sent.size).toBe(0);
+
+    // A page that is still open gives it again; for one that is gone the next server tells of it as it starts.
+    const alone = await setup({ root: await copied(stopping.root) });
+    await alone.tellUntold();
+    await alone.tellUntold();
+    expect(alone.sent.map(({ text }) => text.includes("Yes"))).toEqual([true]);
+    const late = await setup({
+      root: await copied(stopping.root),
+      now: () => Date.now() + 2 * 86_400_000,
+    });
+    await late.tellUntold();
+    expect(late.sent).toEqual([]);
 
     const next = await setup({ root: stopping.root });
     await next.call("answer", answer);

@@ -131,6 +131,8 @@ const READ_OPEN_PIECE = 48 * 1024;
 const TOGETHER_MS = 5_000;
 /** And the one before it, when it is no older than this: written in the same go. */
 const SAME_GO_MS = 60_000;
+/** For how long after an answer a server that starts tells of it, when the one before had not. */
+const TOLD_LATE_MS = 86_400_000;
 
 /** What a question's chat wrote in the thread together with it; undefined for nothing. */
 function wordsBeside(entries: readonly WorkThreadEntry[], at: number): string | undefined {
@@ -430,7 +432,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly goAhead: (clock: QuestionClock) => Promise<void>;
   /** An answered question closed by itself: the chat that asked and sleeps is woken, as the answer did not wake it. */
   readonly closedByItself: (thread: WorkThreadId) => Promise<void>;
-  /** At a start: the answers to plans, and the closes, that the server before had taken and not told of. */
+  /** At a start: the answers and the closes that the server before had taken and not told of. */
   readonly tellUntold: () => Promise<void>;
 } {
   const now = context.now ?? Date.now;
@@ -1407,17 +1409,29 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (summary?.state === "closed" && end?.id === entry) await tellEnd(summary, end);
         await store.told(call);
       }
-      for (const summary of store.list().filter(({ state }) => state === "open"))
-        for (const { id: ask, type } of store.read(summary.id)?.entries ?? []) {
+      for (const summary of store.list().filter(({ state }) => state === "open")) {
+        const entries = store.read(summary.id)?.entries ?? [];
+        for (const { id: ask, type } of entries) {
           const state = type === "question" ? store.askOf(summary.id, ask) : null;
-          const left = state?.questions.some(
-            ({ id }) =>
-              context.plans?.isPlan(summary.id, ask, id) === true &&
-              state.answers.has(id) &&
-              !state.sent.has(id),
+          if (state === null) continue;
+          const left = state.questions.filter(
+            ({ id }) => state.answers.has(id) && !state.sent.has(id),
           );
-          if (left === true) await sendReady(summary, ask);
+          const isPlan = left.some(({ id }) => context.plans?.isPlan(summary.id, ask, id) === true);
+          // An ask's answers go together as the last one is given: that server ended just then, and the page that would
+          // have given it again is gone as well. One of long ago is left: its chat has gone on without it.
+          const isWhole =
+            left.length > 0 &&
+            state.questions.every(({ id }) => state.answers.has(id)) &&
+            left.every(({ id }) => {
+              const given = entries.findLast(
+                (entry) => entry.type === "answer" && entry.ask === ask && entry.questionId === id,
+              );
+              return given?.by.kind === "person" && given.at > now() - TOLD_LATE_MS;
+            });
+          if (isPlan || isWhole) await sendReady(summary, ask);
         }
+      }
     },
     goAhead: async ({ thread, ask, question: questionId, pick, undo }) => {
       // The person's answers on their way, and those given meanwhile: neither tells the chat of this one as theirs.
