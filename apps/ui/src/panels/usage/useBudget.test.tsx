@@ -8,6 +8,7 @@ import { useBudget } from "./useBudget";
 
 let limits: () => void;
 let refused: boolean;
+let slow: Promise<void> | undefined;
 const client = {
   onOutage: () => () => undefined,
   subscribe: async () => ({
@@ -22,6 +23,7 @@ const chat = {
   threadId: "t1",
   usageShares: async () => ({ providers: [] }),
   usageBudgets: async () => {
+    await slow;
     if (refused) throw new Error("The server is busy.");
     return { budgets: [{ threadId: "t1" as ThreadId, percent: 30 }] };
   },
@@ -34,6 +36,7 @@ function Panel() {
 beforeEach(() => {
   forgetLastSeen();
   refused = false;
+  slow = undefined;
 });
 
 it("a budget that could not be read is read with the next reading, and its problem goes", async () => {
@@ -57,4 +60,14 @@ it("a panel opened again has the budget at once, also one just set", async () =>
   }
   await testPage(<Again />);
   expect(drawn[0]).toBe(45);
+});
+
+it("a budget set while an older one is on its way stands", async () => {
+  const page = await testPage(<Panel />);
+  const line = Promise.withResolvers<void>();
+  slow = line.promise;
+  await page.now(() => limits());
+  await page.now(() => now.setBudget(45));
+  await page.now(() => line.resolve());
+  expect(now.budget).toBe(45);
 });

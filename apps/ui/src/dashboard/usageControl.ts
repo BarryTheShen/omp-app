@@ -19,7 +19,7 @@ import {
   type UsageRuleScope,
   UsageRulesResult,
 } from "@omp-app/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { afterOutage, keepReading } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
@@ -207,7 +207,8 @@ export const ACTIVITY_SHOWN = 20;
 
 /**
  * Continue now and Skip on the held chats: `pressed` says which a chat got, from the press until the list read after it
- * is here. On a far line that is two answers away, and the press looked missed.
+ * is here. On a far line that is two answers away, and the press looked missed. A list read for another reason before the
+ * press is answered says nothing of it.
  */
 export function useHeldPresses(
   client: AppClient,
@@ -222,24 +223,38 @@ export function useHeldPresses(
     readonly {
       readonly on: ThreadId;
       readonly as: HeldPress;
-      readonly over: UsageQueueResult | null;
+      /** The list shown as it was answered; undefined until then. */
+      readonly over: UsageQueueResult | null | undefined;
     }[]
   >([]);
+  const shown = useRef(held);
+  shown.current = held;
+  const stands = ({ over }: { readonly over: UsageQueueResult | null | undefined }): boolean =>
+    over === undefined || over === held;
   const [failure, setFailure] = useState<string | null>(null);
   return {
     failure,
-    pressed: (chat) => presses.find(({ on, over }) => on === chat && over === held)?.as,
+    pressed: (chat) => presses.find((each) => each.on === chat && stands(each))?.as,
     press: (chat, as) => {
-      const mine = { on: chat, as, over: held };
+      const mine = { on: chat, as, over: undefined };
       setFailure(null);
-      setPresses((now) => [...now.filter(({ over }) => over === held), mine]);
+      setPresses((now) => [...now.filter(stands), mine]);
       client
         .port(ChatSessionPort)
         [as]({ threadId: chat })
-        .then(reload, (caught: unknown) => {
-          setPresses((now) => now.filter((each) => each !== mine));
-          setFailure(problemWords(caught, HELD_LATER, "change that"));
-        });
+        .then(
+          () => {
+            const { current } = shown;
+            setPresses((now) =>
+              now.map((each) => (each === mine ? { ...mine, over: current } : each)),
+            );
+            reload();
+          },
+          (caught: unknown) => {
+            setPresses((now) => now.filter((each) => each !== mine));
+            setFailure(problemWords(caught, HELD_LATER, "change that"));
+          },
+        );
     },
   };
 }
