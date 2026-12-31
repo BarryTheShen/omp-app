@@ -619,10 +619,18 @@ export class OmpProcessRegistry {
         retryable: false,
       });
     }
+    // Its turn goes on under the new id: the lists marked the old one as working until they were read again. Told while
+    // the old id is known here, as whoever hears it asks for its folder.
+    const { busy } = entry;
+    this.#endTurn(entry);
     this.#entries.delete(from);
     entry.key = to;
     this.#entries.set(to, entry);
     entry.process.serves?.(to);
+    if (busy) {
+      entry.busy = true;
+      this.#notifyBusy(to, true);
+    }
     // A paused chat's mark moves with it to omp's own id.
     if (entry.pausedAt !== null) {
       this.#notifyPause(from, entry.folder, null);

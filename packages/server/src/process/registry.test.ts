@@ -577,6 +577,24 @@ describe("OmpProcessRegistry", () => {
     expect(registry.has(authoritative)).toBe(false);
   });
 
+  test("a turn that goes on under another id is told of as over under the first, in its folder, and begun under the other", () => {
+    const registry = new OmpProcessRegistry({
+      createProcess: (processOptions) => new StubProcess(processOptions),
+    });
+    const before = ThreadId.parse("chat-before");
+    const after = ThreadId.parse("chat-after");
+    registry.acquire(options(before, "/workspace/moves"));
+    registry.setBusy(before, true);
+    const told: unknown[] = [];
+    registry.onBusyChange((id, busy) => told.push([id, busy, registry.folderOf(id)]));
+    registry.rekey(before, after);
+    expect(told).toEqual([
+      [before, false, "/workspace/moves"],
+      [after, true, "/workspace/moves"],
+    ]);
+    expect(registry.busyOf(after)).toBe(true);
+  });
+
   test("closeAll stops every process and clears the registry", async () => {
     const created: StubProcess[] = [];
     const registry = new OmpProcessRegistry({
