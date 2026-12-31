@@ -66,8 +66,9 @@ export class ChatHostClient {
   /** The pieces of a line whose end has not come yet. */
   #parts: string[] = [];
   /** Lines that came and are not handled yet, and whether an answer before them is still on its way (`#goOn`). */
-  readonly #lines: string[] = [];
+  readonly #lines: { readonly line: string; readonly at: number }[] = [];
   #answering = false;
+  #cameAt = Date.now();
   /** The host ended: nothing comes after these lines. */
   #over = false;
   readonly #ids: string;
@@ -149,6 +150,11 @@ export class ChatHostClient {
     return () => this.#listeners.delete(listener);
   }
 
+  /** When the line that was handled last came (epoch ms): what the host said after it is still to be heard. */
+  get cameAt(): number {
+    return this.#cameAt;
+  }
+
   /** Sets the one handler that answers the host's requests (its dialogs). */
   onRequest(handler: HostRequestHandler): void {
     this.#requestHandler = handler;
@@ -165,6 +171,7 @@ export class ChatHostClient {
    */
   #read(chunk: Uint8Array): void {
     const text = this.#decoder.decode(chunk, { stream: true });
+    const at = Date.now();
     let from = 0;
     for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", from)) {
       this.#keep(text.slice(from, end));
@@ -173,7 +180,7 @@ export class ChatHostClient {
       this.#parts = [];
       this.#length = 0;
       this.#tooLong = false;
-      if (line.trim() !== "") this.#lines.push(line);
+      if (line.trim() !== "") this.#lines.push({ line, at });
     }
     if (from < text.length) this.#keep(text.slice(from));
     if (!this.#answering) this.#goOn();
@@ -186,8 +193,9 @@ export class ChatHostClient {
    */
   #goOn(): void {
     this.#answering = false;
-    for (let line = this.#lines.shift(); line !== undefined; line = this.#lines.shift()) {
-      if (this.#handle(line) !== "answer" || this.#lines.length === 0) continue;
+    for (let next = this.#lines.shift(); next !== undefined; next = this.#lines.shift()) {
+      this.#cameAt = next.at;
+      if (this.#handle(next.line) !== "answer" || this.#lines.length === 0) continue;
       this.#answering = true;
       setImmediate(() => this.#goOn());
       return;

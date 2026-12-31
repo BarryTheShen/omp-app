@@ -27,7 +27,8 @@ import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { type OmpProcess, type OmpProcessEvent, OmpProcessRegistry } from "../../process";
 import { EventReplayHub } from "../../replay";
 import { type A0PortContext, type A0Runtime, createA0Runtime } from "./index";
-import { WaitingMessages } from "./waiting-messages";
+import { TakenSends } from "./taken-sends";
+import { CUTS_TAKEN_UP, WaitingMessages } from "./waiting-messages";
 
 const folder = FolderPath.parse(join(process.cwd(), "nowhere"));
 const threadId = ThreadId.parse("omp-session-at-random");
@@ -46,7 +47,9 @@ function numbers(seed: number): () => number {
 }
 
 /** What keeps the messages of the servers there were. */
-const stores = new Set<WaitingMessages>();
+const stores = new Set<{ written: () => Promise<void> }>();
+/** How often they were given something of the chat to keep. */
+let keeps = 0;
 
 /** What `TRACE=1` prints. */
 const tells = { on: false, lines: [] as string[] };
@@ -669,11 +672,12 @@ class Server {
     void this.runtime.goOnWithWaiting();
   }
 
-  /** It keeps the chat, which has no program, as one that is paused. */
-  get leftPaused(): boolean {
+  /** What waits in the chat, which has no program, goes to it once somebody opens it: paused, or cut off too often. */
+  get leavesIt(): boolean {
     try {
       const file = join(this.dir, "waiting-messages", `${encodeURIComponent(threadId)}.json`);
-      return JSON.parse(readFileSync(file, "utf8")).pausedAt !== null;
+      const { pausedAt, cuts = 0 } = JSON.parse(readFileSync(file, "utf8"));
+      return pausedAt !== null || cuts >= CUTS_TAKEN_UP;
     } catch {
       return false;
     }
@@ -1057,24 +1061,31 @@ class Course {
     void what.catch(() => undefined);
   }
 
+  /** All the server took is on the disk: one write leads to the next, the messages', then the answers that rest on them. */
+  async #written(): Promise<void> {
+    for (let quiet = 0, before = keeps; quiet < 3; quiet += 1) {
+      for (const store of stores) await store.written();
+      await writesDone(1_000);
+      await ticks(2);
+      if (keeps !== before) [quiet, before] = [0, keeps];
+    }
+  }
+
   async #drop(down: boolean): Promise<void> {
     const { server, world } = this;
     const computer = down && world.program?.stays !== true;
     // With the program gone too, what came in the last moment before is lost: no file has it yet.
-    const { program } = world;
+    const running = world.program;
     // The same for a program that ends before the next server knows it: this one lives on until a turn of it is over.
-    if (program !== undefined && !computer)
-      program.livesOn =
-        !program.stopping &&
-        (program.livesOn || this.#choice < 0.5) &&
-        program.shown.length + (program.prepared === null ? 0 : 1) > 0;
-    if (computer || !world.detached || program?.greeted !== true || !program.livesOn) {
-      // One write leads to the next: the messages', then the answers that rest on them.
-      for (let time = 0; time < 3; time += 1) {
-        for (const store of stores) await store.written();
-        await writesDone(1_000);
-      }
-    }
+    if (running !== undefined && !computer)
+      running.livesOn =
+        !running.stopping &&
+        (running.livesOn || this.#choice < 0.5) &&
+        running.shown.length + (running.prepared === null ? 0 : 1) > 0;
+    if (computer || !world.detached || running?.greeted !== true || !running.livesOn)
+      await this.#written();
+    // It may have been started while the last writes were waited for.
+    const { program } = world;
     const dir = this.#dir();
     // What is on the disk at this moment, a file half written among it: the server that goes writes on in its own.
     copyNow(server.dir, dir);
@@ -1083,8 +1094,6 @@ class Course {
       program.link = null;
       if (computer || !world.detached || program.stopping) program.alive = false;
     }
-    // Started while the last writes were waited for.
-    if (computer && world.program !== undefined) world.program.alive = false;
     if (computer) world.startedAgain = true;
     this.#there = Promise.withResolvers();
     for (const page of this.pages) page.drops();
@@ -1192,7 +1201,7 @@ class Course {
     const paused = () =>
       this.world.letBe === this.world.programs.length ||
       (this.world.program === undefined
-        ? this.server.leftPaused
+        ? this.server.leavesIt
         : this.world.program.pausedAt !== null);
     await this.#comesToRest(false);
     for (let time = 0; waits().length > 0 && !paused() && time < 5; time += 1) {
@@ -1302,7 +1311,15 @@ describe("what is said in a chat, at random", () => {
         ...kept
       ) {
         stores.add(this);
+        keeps += 1;
         keep.apply(this, kept);
+      }),
+    );
+    const { once } = TakenSends.prototype;
+    spies.push(
+      spyOn(TakenSends.prototype, "once").mockImplementation(function (this: TakenSends, ...asked) {
+        stores.add(this);
+        return once.apply(this, asked);
       }),
     );
   });

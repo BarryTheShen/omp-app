@@ -186,7 +186,7 @@ interface ChatEntry {
   pausedAt?: number | null;
   /** When the chat's current process started: an entry written before it belongs to an earlier process. */
   startedAt: number;
-  /** When its host last sent an event (epoch ms). */
+  /** When the last came that was heard of its omp (epoch ms): what stands in the chat's file from then on was not. */
   heardAt?: number;
   /**
    * Set while the chat is started for those who open it (`#startOpened`): it is through, or has failed, for all of them
@@ -244,6 +244,8 @@ interface ChatEntry {
   takingUp?: boolean;
   /** How often what waited was ended before its turn since one last began (`#gotNoTurn`). */
   noTurn?: number;
+  /** What omp handed back of its queue since it last came to rest, and when (`#give`). */
+  readonly handedBack: Map<string, number>;
   /**
    * Its omp is started anew and gets what waits: since when that waits. Should this server end before it has it all, the
    * next one gives it the rest (`KeptWaiting.giving`).
@@ -1563,6 +1565,8 @@ export class ChatSessionPortRuntime {
       this.#context.sessionFileGone?.(bootstrap.sessionFile) === true
     )
       throw chatGone(`Session file not found: ${bootstrap.sessionFile}`);
+    // The next server has the chats from here on: a second omp ran beside its own, and what waits was kept as it was before.
+    if (this.#closed) throw unavailable("The server is stopping.");
     const process = registry.acquire(this.#processOptions(bootstrap));
     const entry = existing ?? this.#newEntry(bootstrap, process);
     this.#addViewer(entry, call.connectionId);
@@ -2193,14 +2197,15 @@ export class ChatSessionPortRuntime {
   }
 
   /**
-   * Whether a message stands in the chat that was sent before this server began. Its page did not hear that it was taken,
-   * and sends it again. The server that took it may have kept no word of that: it ended in the same moment, or is from
-   * before `TakenSends`. The omp that took it knows, but once the chat rests an update puts a new one in its place. A
-   * notice of the app's own queue is told again in the same way.
+   * Whether a message stands or waits in the chat that was sent before this server began. Its page did not hear that it
+   * was taken, and sends it again. The server that took it may have kept no word of that: it ended in the same moment, or
+   * is from before `TakenSends`. The omp that took it knows, but once the chat rests an update puts a new one in its place.
+   * A notice of the app's own queue is told again in the same way.
    */
   async #wasSaid(entry: ChatEntry, at: number | null, text: string): Promise<boolean> {
     const { saidSince } = this.#context;
     if (at === null || at >= this.#begunAt || saidSince === undefined) return false;
+    if (messagesOf(this.#queueOf(entry)).some((message) => message.text === text)) return true;
     const { sessionFile } = entry.bootstrap;
     return saidSince(sessionFile, at - CLOCKS_DIFFER_MS).then(
       (said) => said.includes(text),
@@ -2216,10 +2221,16 @@ export class ChatSessionPortRuntime {
     if (owed || !message.text.startsWith("/")) entry.preparing = [...entry.preparing, given];
     try {
       const answered = await answer;
+      this.#heard(entry);
       const { steering = [], followUp = [] } = entry.queue ?? {};
       // One sent again that waits in omp's queue already is answered as at first, and no news of the queue follows.
       const waits = steering.includes(message.text) || followUp.includes(message.text);
-      given.took = answered.resultFollows && !waits;
+      // And so is one that was taken back since, on another device: kept, it was said by the omp after this one. (The same
+      // words sent anew into this turn stand in the queue.)
+      const sent = message.sendId === undefined ? null : sentAt(message.sendId);
+      const back = entry.handedBack.get(message.text) ?? 0;
+      const isBack = sent !== null && sent <= back + CLOCKS_DIFFER_MS;
+      given.took = answered.resultFollows && !waits && !isBack;
       if (given.took && entry.working === true) void this.#letGoOfSaid(entry, given);
       return answered;
     } catch (error) {
@@ -2253,6 +2264,12 @@ export class ChatSessionPortRuntime {
     this.#keepWaiting(entry);
   }
 
+  /** What omp said so far was heard, unless it is being stopped (`#receive`). */
+  #heard(entry: ChatEntry): void {
+    if (!this.#context.processRegistry.isStopping(entry.bootstrap.threadId))
+      entry.heardAt = entry.client.cameAt;
+  }
+
   /** omp let go of what it had taken and not begun, or handed messages back: the next omp does not get them. */
   #tookBack(entry: ChatEntry, method: ChatHostMethod, params: unknown, result: unknown): void {
     let back: string[] = [];
@@ -2265,6 +2282,7 @@ export class ChatSessionPortRuntime {
       back = [...steering, ...followUp].map(({ text }) => text);
       this.#isGiven(entry, ({ took }) => !took);
     }
+    for (const text of back) entry.handedBack.set(text, Date.now());
     // Its queue is told as it changes, but nothing more is heard of an omp that is being stopped (`#receive`).
     if (back.length === 0 || !this.#context.processRegistry.isStopping(entry.bootstrap.threadId))
       return;
@@ -2858,6 +2876,7 @@ export class ChatSessionPortRuntime {
       ownCalls: Promise.resolve(),
       payloadListeners: new Set(),
       panelCommands: 0,
+      handedBack: new Map(),
       leaving: new Map(),
     };
   }
@@ -3039,7 +3058,7 @@ export class ChatSessionPortRuntime {
     if (payload.kind === "process" && payload.status === "exited" && entry.rekeyed)
       this.#endedByItself(entry, payload.error?.message);
     if (payload.kind === "event") {
-      entry.heardAt = Date.now();
+      this.#heard(entry);
       this.#trackTurn(entry.bootstrap.threadId, payload.event);
       const { event } = payload;
       if (event.type === "pause_changed") {
@@ -3086,6 +3105,7 @@ export class ChatSessionPortRuntime {
         // One with no reply before it ends none that was cut off.
         if (entry.working === true) entry.cuts = undefined;
         entry.working = false;
+        entry.handedBack.clear();
         this.#isGiven(entry, ({ took }) => !took);
         this.#keepWaiting(entry);
         // omp refused what waited, as when nobody was signed in: it takes messages again.
@@ -3452,7 +3472,7 @@ export class ChatSessionPortRuntime {
     }
     const args = ["--resume", sessionFile, ...modelArgs(entry.bootstrap.model)];
     // Should this server end before the new omp has what waits, the next one finds it there, and gives it the rest.
-    const at = Date.now();
+    const at = entry.heardAt ?? Date.now();
     entry.givenFrom = at;
     this.#keepWaiting(entry);
     // The registry stops the old process (already gone after a crash) and keeps the chat's viewers.
@@ -3474,6 +3494,7 @@ export class ChatSessionPortRuntime {
     entry.queueOfBefore ||= messagesOf(entry.queue).length > 0;
     entry.queue = undefined;
     entry.preparing = [];
+    entry.handedBack.clear();
     entry.takingUp = true;
     entry.appliedLevel = undefined;
     entry.appliedMessageUpdates = undefined;
@@ -3481,6 +3502,7 @@ export class ChatSessionPortRuntime {
     entry.process = process;
     entry.client = new ChatHostClient(process, { ids: REQUEST_IDS });
     entry.startedAt = Date.now();
+    entry.heardAt = undefined;
     entry.unsubscribe = this.#listen(entry);
     // Stopped before this chat had it as its process, so nobody heard of that end (`#forgetStopped`).
     if (registry.get(threadId) !== process && !registry.isStopping(threadId)) this.#forget(entry);
@@ -3670,7 +3692,9 @@ export class ChatSessionPortRuntime {
       goal: goalOn === true,
       ...(underWay ? {} : { idle: true }),
       ...(cuts === undefined ? {} : { cuts }),
-      ...(givenFrom === undefined ? {} : { at: givenFrom, giving: true }),
+      // Not since now: on a busy machine omp has said a part of it by then, and this server did not hear that yet.
+      at: givenFrom ?? entry.heardAt ?? Date.now(),
+      ...(givenFrom === undefined ? {} : { giving: true }),
     };
   }
 
@@ -3686,10 +3710,9 @@ export class ChatSessionPortRuntime {
   #leaveWaiting(entry: ChatEntry): void {
     // Its start, or its takeover, was not through: what was kept before stands.
     if (!entry.rekeyed) return;
+    // Its last events were not heard any more (`#receive`): what was said since then does not wait (`at`, `#unsaid`).
     const waiting = this.#waitingOf(entry, true);
-    // Its last events were not heard any more (`#receive`): what was said since then does not wait (`#unsaid`).
-    const at = (entry.heardAt ?? Date.now()) + 1;
-    if (waiting !== null) this.#waiting?.leave(entry.bootstrap.threadId, { at, ...waiting });
+    if (waiting !== null) this.#waiting?.leave(entry.bootstrap.threadId, waiting);
     else this.#keepWaiting(entry, true);
   }
 

@@ -24,13 +24,12 @@ export interface KeptWaiting extends WaitingQueue {
   readonly cuts?: number;
   /** The chat's omp is being given it, one after another: it has a part of it by now. */
   readonly giving?: true;
-  /** Since when it waits; absent: now, as it is written. */
+  /** Since when it waits, as far as is known: what the chat's file says from then on was not heard; absent: now. */
   readonly at?: number;
 }
 
 /** The same, as it is read back. */
 export interface LeftWaiting extends KeptWaiting {
-  /** When it was kept (epoch ms). */
   readonly at: number;
 }
 

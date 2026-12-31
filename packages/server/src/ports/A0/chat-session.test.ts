@@ -322,9 +322,9 @@ class FakeChatHost implements OmpProcess {
     return () => this.#eventListeners.delete(listener);
   }
 
-  /** Writes one line of the host's output. */
-  send(line: Record<string, unknown>): void {
-    const bytes = encoder.encode(`${JSON.stringify(line)}\n`);
+  /** Writes lines of the host's output, in one piece. */
+  send(...lines: Record<string, unknown>[]): void {
+    const bytes = encoder.encode(lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
     for (const listener of [...this.#chunkListeners]) listener(bytes);
   }
 
@@ -4927,6 +4927,127 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await ticks();
     await runtime.dispose();
     expect(await fileIn(dir)).toMatchObject({ steering: ["not said yet"], followUp: [] });
+  });
+
+  test("what waits in the chat since before this server is not given to it again by who never heard that it was taken", async () => {
+    const kept = await ended(false, queue(["the build is done", "and the tests"]));
+    const { created, runtime, send } = server(kept, {
+      cutOffBy: async () => null,
+      saidSince: async () => [],
+    });
+    const more = () => paramsOf(created[0], "prompt").map(({ text }) => text);
+    void runtime.goOnWithWaiting();
+    await until(() => created.length > 0);
+    const [host] = created;
+    if (host === undefined) throw new Error("missing fake host");
+    const emits = host.emitEvent.bind(host);
+    host.emitEvent = (event) => {
+      if (event.type !== "prompt_result" && event.type !== "session_settled") emits(event);
+    };
+    await until(() => more().length === 2);
+    // They wait behind a turn.
+    host.emitEvent({ type: "agent_start" });
+    host.emitEvent(queue(["the build is done", "and the tests"]));
+    const sendIdOf = (at: number) => `send-${at.toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+    const before = Date.now() - 60_000;
+    expect(await send("and the tests", sendIdOf(before))).toEqual({ resultFollows: true });
+    const notice = { steer: true, sendId: "task:1", since: before };
+    const chat = { kind: "chat" as const, threadId: authorityThread };
+    expect(await runtime.tasks.deliver(chat, "the build is done", notice)).toMatchObject({
+      outcome: "sent",
+    });
+    expect(more()).toEqual(["the build is done", "and the tests"]);
+    // The same words, said once more since.
+    await send("and the tests", sendIdOf(Date.now() + 1));
+    expect(more()).toEqual(["the build is done", "and the tests", "and the tests"]);
+    await runtime.dispose();
+  });
+
+  test("a chat asked for while the server ends is the next one's to start, and what waits in it stays", async () => {
+    const kept = await ended(true, queue(["later"]));
+    const before = await fileIn(kept);
+    const { created, runtime, open } = server(kept);
+    const ends = runtime.dispose();
+    await expect(open()).rejects.toMatchObject({ appError: { code: "unavailable" } });
+    await ends;
+    expect(created).toHaveLength(0);
+    expect(await fileIn(kept)).toEqual(before);
+  });
+
+  test("what omp said, but this server did not go through before it ended, is not said again", async () => {
+    const dir = join(scratch, crypto.randomUUID());
+    const { created, runtime, open, send } = server(dir);
+    await open();
+    const [host] = created;
+    if (host === undefined) throw new Error("missing fake host");
+    const says = host.send.bind(host);
+    const answers: Record<string, unknown>[] = [];
+    host.send = (...lines) => void answers.push(...lines);
+    const sent = send("hello");
+    await until(() => answers.length > 0);
+    // The turn begins right after the answer, behind lines the server is still at as it ends; the machine is busy.
+    const others = Array.from({ length: 5_000 }, () => ({
+      kind: "response",
+      id: "none",
+      ok: true,
+    }));
+    says(...answers.slice(0, 1), ...others, {
+      kind: "event",
+      seq: 9,
+      event: { type: "agent_start" },
+    });
+    const said = [{ text: "hello", at: Date.now() }];
+    Bun.sleepSync(5);
+    await sent;
+    await runtime.dispose();
+    expect(await fileIn(dir)).toMatchObject({ steering: ["hello"], idle: true });
+
+    const next = server(dir, {
+      saidSince: async (_, since) => said.filter(({ at }) => at >= since).map(({ text }) => text),
+    });
+    await next.open();
+    await untilKept(dir, (now) => now === null);
+    expect(paramsOf(next.created[0], "prompt")).toEqual([]);
+    await next.runtime.dispose();
+  });
+
+  test("a message taken back by hand waits no more, also once a page that never heard of it sends it again", async () => {
+    const back = { text: "hello" };
+    const ways: [string, Record<string, unknown>, Record<string, unknown>][] = [
+      [
+        "remove_queued_message",
+        { message: "hello", queue: "steering" },
+        { removed: true, text: "hello" },
+      ],
+      ["abort_and_restore_queue", {}, { steering: [back], followUp: [] }],
+    ];
+    for (const [method, params, result] of ways) {
+      const dir = join(scratch, crypto.randomUUID());
+      const { created, runtime, open, send } = server(dir);
+      await open();
+      const [host] = created;
+      if (host === undefined) throw new Error("missing fake host");
+      const emits = host.emitEvent.bind(host);
+      // The turn goes on.
+      host.emitEvent = (event) => {
+        if (event.type !== "prompt_result" && event.type !== "session_settled") emits(event);
+      };
+      const answers = host.resultOf.bind(host);
+      host.resultOf = (asked) => (asked.method === method ? result : answers(asked));
+      host.emitEvent({ type: "agent_start" });
+      const ask = getHandler(runtime.registrations[0]?.handlers as HandlerSet, "request");
+      await ask(request(authorityThread, method, params), call("one"));
+      // By a device whose clock is ahead.
+      await send("hello", `send-${(Date.now() + 5_000).toString(36)}-aaaaaaaa`);
+      await send("and more", `send-${(Date.now() + 5_000).toString(36)}-bbbbbbbb`);
+      const waits = () => fileIn(dir).then((kept) => kept?.steering);
+      await untilKept(dir, (kept) => JSON.stringify(kept).includes("and more"));
+      expect(await waits()).toEqual(["and more"]);
+      // The same words, sent anew into this turn.
+      host.emitEvent(queue(["hello"]));
+      await runtime.dispose();
+      expect(await waits()).toEqual(["and more", "hello"]);
+    }
   });
 
   test("a Stop and a message taken out of the queue go to omp under their page's id: it knows a repeat from the next server", async () => {
