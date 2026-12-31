@@ -263,7 +263,9 @@ self.addEventListener("push", (event) => {
       body: typeof message.body === "string" ? message.body : "",
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      ...(typeof message.tag === "string" ? { tag: message.tag } : {}),
+      // One a chat: a newer one takes the older one's place, and is a new one all the same. Browsers put it there without a
+      // sound otherwise, a question over a "Complete" nobody had looked at yet.
+      ...(typeof message.tag === "string" ? { tag: message.tag, renotify: true } : {}),
       data: { chat: message.chat ?? null, path: message.path ?? null },
     }),
   );
