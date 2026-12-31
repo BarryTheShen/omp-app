@@ -4,6 +4,9 @@ import { readKept, writeKept } from "../../modules/A1/fs";
 /** How many sends are remembered, across chats. A client sends one again within a day; later it goes back to its box. */
 export const REMEMBERED_SENDS = 512;
 
+/** A client gives a send up after a day, by its own clock. What a Stop or an Edit handed back has its pictures in it. */
+const KEPT_FOR_MS = 26 * 60 * 60_000;
+
 /** When a page first sent this, by its own clock (epoch ms), as its id says (`newSendId` of the apps); null: it does not. */
 export function sentAt(sendId: string): number | null {
   const [, at] = /^send-([0-9a-z]{8})-/.exec(sendId) ?? [];
@@ -100,7 +103,10 @@ export class TakenSends {
 
   #keep(id: string, answer: unknown): void {
     if (this.#file === undefined) return;
-    this.#answered = [...this.#answered, { id, answer }].slice(-REMEMBERED_SENDS);
+    const since = Date.now() - KEPT_FOR_MS;
+    this.#answered = [...this.#answered, { id, answer }]
+      .filter((send) => (sentAt(send.id) ?? since) >= since)
+      .slice(-REMEMBERED_SENDS);
     this.#changed = true;
     this.#writing ??= this.#write(this.#file);
   }

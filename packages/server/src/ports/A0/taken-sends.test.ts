@@ -88,3 +88,17 @@ test("the last ones are kept, the oldest go; a file that cannot be read is set a
   );
   expect(await open(file).once("new", never, () => undefined)).toBe(1);
 });
+
+test("what no page sends again any more leaves the file, with the pictures a Stop gave back", async () => {
+  const file = join(scratch, "days.json");
+  const sentHoursAgo = (hours: number) =>
+    `send-${(Date.now() - hours * 60 * 60_000).toString(36)}-${hours}`;
+  const stopped = { steering: [{ text: "look", images: [{ data: "x".repeat(50_000) }] }] };
+  const sends = open(file);
+  await sends.once(sentHoursAgo(30), async () => stopped, never);
+  const recent = sentHoursAgo(20);
+  await sends.once(recent, async () => ({ resultFollows: true }), never);
+  await sends.written();
+  expect(Bun.file(file).size).toBeLessThan(200);
+  expect(await open(file).once(recent, never, () => undefined)).toEqual({ resultFollows: true });
+});
