@@ -96,6 +96,7 @@ import { agentHolds } from "../standing/words";
 import { useSwipe } from "../swipe";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { WhatsNew } from "../tour/WhatsNew";
+import { FAILED_FOR_MS, usePassing } from "../usePassing";
 import { hasWakeUps } from "../wakeUps/useWakeUps";
 import { WakeUpsDialog } from "../wakeUps/WakeUps";
 import { WAKE_UPS } from "../wakeUps/words";
@@ -243,14 +244,9 @@ export function Sidebar({
   const updateDot = updateAvailable && (
     <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
   );
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = usePassing(FAILED_FOR_MS);
   /** What the last action did, for a moment: "Added “X” to the to-do list." */
-  const [notice, setNotice] = useState<string | null>(null);
-  useEffect(() => {
-    if (notice === null) return;
-    const timer = setTimeout(() => setNotice(null), 4_000);
-    return () => clearTimeout(timer);
-  }, [notice]);
+  const [notice, setNotice] = usePassing(4_000);
   /** The chat the delete dialog asks about; kept while the dialog closes, so its words stay put. */
   const [deleting, setDeleting] = useState<SessionFile | null>(null);
   const [confirming, setConfirming] = useState(false);
