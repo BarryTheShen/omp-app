@@ -68,11 +68,12 @@ const boxOf = (chat: BoxOwner): BoxOnScreen | undefined =>
       (chat.threadId !== null && box.chat.threadId === chat.threadId),
   );
 
-/** A new chat's is under its box's name until something was said in it, an id or not: `box` is the id from then on. */
+/**
+ * A new chat's is under its box's name alone until something was said in it, an id or not: `box` is the id from then on.
+ * (Under its id may stand what New chat had before it was sent from the next one.)
+ */
 const draftOf = (client: AppClient, { threadId, box }: BoxOwner): ChatDraft =>
-  threadId === box
-    ? new ChatDraft(client, threadId)
-    : ChatDraft.forNewChat(client, box, threadId ?? undefined);
+  threadId === box ? new ChatDraft(client, threadId) : ChatDraft.forNewChat(client, box);
 
 /**
  * Puts what was said into the box it was recorded for, or after what is kept of it once the person left its chat: false
