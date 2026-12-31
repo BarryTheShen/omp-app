@@ -1,6 +1,6 @@
 /**
- * The `/` and `@` menu for the box's text and caret, as the web app's `useComposerMenu`: omp's commands (read when a
- * `/` first asks for them), or for a mention the other chats, the chat folder's files and then omp's extensions' rows (a
+ * The `/` and `@` menu for the box's text and caret, as the web app's `useComposerMenu`: omp's commands (as omp has
+ * them when a `/` opens it), or for a mention the other chats, the chat folder's files and then omp's extensions' rows (a
  * note app's pages, say), all asked once typing pauses. A mention of words with spaces (`@lecture 3`) stays open while
  * rows match and ends once nothing does. A dismissed menu stays closed while the caret stays in that trigger. Without a
  * chat it offers the other chats alone (`namesChats`); with `mentionsOnly` (a Workbench box, whose text is not run as a
@@ -76,7 +76,7 @@ export function useBoxMenu(
   const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(() =>
     folder === null ? null : (keptCommands(folder).get() ?? null),
   );
-  /** This box has read omp's commands: until then the menu shows the folder's list from last time. */
+  /** This box has read omp's commands ahead of the first `/`. */
   const [read, setRead] = useState(false);
   const [files, setFiles] = useState<{
     readonly start: number;
@@ -97,14 +97,17 @@ export function useBoxMenu(
     });
   }, [unlisted, chat, folder]);
 
-  const wantsCommands = !read && (ahead || trigger?.kind === "command");
+  // Asked for each time a `/` opens the menu: the chat holds the list and keeps it current (a tool server's prompts come
+  // seconds after the chat, a skill is added later), and one that could not be read over a dead line is read then.
+  const wantsCommands = (ahead && !read) || trigger?.kind === "command";
   useEffect(() => {
     if (!wantsCommands || chat === null) return;
     let alive = true;
     chat
       .commands()
       .then((list) => {
-        if (folder !== null) keptCommands(folder).set(list);
+        const kept = folder === null ? null : keptCommands(folder);
+        if (kept?.get() !== list) kept?.set(list);
         if (alive) setCommands(list);
       })
       .catch(() => alive && setCommands((shown) => shown ?? []))

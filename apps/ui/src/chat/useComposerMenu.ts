@@ -61,7 +61,7 @@ interface FileAnswer {
 }
 
 /**
- * The `/` and `@` menu for the text and caret of the message box: omp's commands (read once per chat) or the other
+ * The `/` and `@` menu for the text and caret of the message box: omp's commands (as omp has them when it opens) or the other
  * chats, the folder's files and omp's extensions' rows (searched as the mention is typed). A mention of words with spaces (`@lecture 3`)
  * stays open while rows match and ends once nothing does (#2846). `move` steps the highlight; `pick` returns the box
  * with a row put in, or a promise of it when the row must first be found in an answer still coming (null: it is not
@@ -119,7 +119,7 @@ export function useComposerMenu(
   const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(() =>
     controller === null ? null : (keptCommands(controller.folder).get() ?? null),
   );
-  /** This box has read omp's commands: until then the menu shows the folder's list from last time. */
+  /** This box has read omp's commands ahead of the first `/`. */
   const [read, setRead] = useState(false);
   const [files, setFiles] = useState<FileAnswer | null>(null);
   /** omp's extensions' rows (a note app's pages, say), shown after the files. */
@@ -139,14 +139,17 @@ export function useComposerMenu(
     });
   }, [unlisted, controller]);
 
-  const wantsCommands = !read && (ahead || (open && trigger.kind === "command"));
+  // Asked for each time a `/` opens the menu: the chat holds the list and keeps it current (a tool server's prompts come
+  // seconds after the chat, a skill is added later), and one that could not be read over a dead line is read then.
+  const wantsCommands = (ahead && !read) || (open && trigger.kind === "command");
   useEffect(() => {
     if (!wantsCommands || controller === null) return;
     let alive = true;
     controller
       .commands()
       .then((list) => {
-        keptCommands(controller.folder).set(list);
+        const kept = keptCommands(controller.folder);
+        if (kept.get() !== list) kept.set(list);
         if (!alive) return;
         setCommands(list);
         setRead(true);
