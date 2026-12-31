@@ -50,9 +50,12 @@ export function VersionPart({ client }: { client: AppClient }) {
 
   const look = (): void => {
     setLooking(true);
+    setProblem(null);
     update
       .read(true)
-      .catch(() => undefined)
+      .catch((failure: unknown) =>
+        setProblem(`Could not look for a newer release: ${failureWords(failure)}`),
+      )
       .finally(() => setLooking(false));
   };
   const install = (version: string): void => {
