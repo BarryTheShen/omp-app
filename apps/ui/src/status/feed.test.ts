@@ -1,12 +1,14 @@
 import type { AppClient, ResyncEvent } from "@omp-app/client";
 import { type StatusChange, StreamKey } from "@omp-app/contracts";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { followStatusSection, holdStatus, type StatusKeep, type StatusView } from "./feed";
 
 /** A client whose status read answers when the test says, and whose stream the test feeds. */
 function fakeClient(hub = true, firstSubscribeLost = false, state = "open") {
   let onEvent: ((change: StatusChange, seq: number) => void) | undefined;
   let answer: (read: { sections: Record<string, unknown>; seq: number }) => void = () => undefined;
+  let refuse: (failure: Error) => void = () => undefined;
+  let reads = 0;
   let unsubscribed = 0;
   let subscribes = 0;
   const opened = new Set<(event: { state: string }) => void>();
@@ -38,8 +40,10 @@ function fakeClient(hub = true, firstSubscribeLost = false, state = "open") {
     },
     port: () => ({
       read: () =>
-        new Promise((resolve) => {
+        new Promise((resolve, reject) => {
+          reads += 1;
           answer = resolve;
+          refuse = reject;
         }),
     }),
   } as unknown as AppClient;
@@ -47,6 +51,8 @@ function fakeClient(hub = true, firstSubscribeLost = false, state = "open") {
     client,
     event: (section: string, value: unknown, seq: number) => onEvent?.({ section, value }, seq),
     answer: (sections: Record<string, unknown>, seq: number) => answer({ sections, seq }),
+    refuse: () => refuse(new Error("The server is busy.")),
+    reads: () => reads,
     counts: () => ({ subscribes, unsubscribed }),
     reopen: () => {
       state = "open";
@@ -105,6 +111,29 @@ describe("a scope's status on a device", () => {
     expect(held.feed.section("jobs")).toEqual(["newer"]);
     expect(held.feed.section("subagents")).toEqual([]);
     held.release();
+  });
+
+  test("a read the server refused is made again by itself, not once the panel is gone", async () => {
+    vi.useFakeTimers();
+    try {
+      const server = fakeClient();
+      const held = holdStatus(server.client, "chat:t1");
+      if (held === null) throw new Error("no feed");
+      server.refuse();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(server.reads()).toBe(2);
+      server.answer({ jobs: ["build"] }, 1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([held.feed.section("jobs"), server.reads()]).toEqual([["build"], 2]);
+      held.release();
+      const gone = holdStatus(server.client, "chat:t1");
+      gone?.release();
+      server.refuse();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(server.reads()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("after the server restarted, its answer replaces what the last run said, whatever that run's number was", async () => {
