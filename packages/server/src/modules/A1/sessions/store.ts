@@ -658,6 +658,11 @@ export class SessionFileStore {
     await this.#subagentScans.close();
   }
 
+  /** Until nothing is read in the background any more (tests). */
+  async refreshed(): Promise<void> {
+    await Promise.allSettled([...this.#refreshing]);
+  }
+
   /**
    * The chats this server runs a turn for in the folder that have no session file yet. omp names a file after its
    * session id, so a chat has a file when some file's name holds its id.

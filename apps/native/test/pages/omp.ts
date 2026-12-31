@@ -3,7 +3,7 @@
  * in omp's order; its events go through the chat host's own stream (`chat-host/events.ts`). Each thing it does is one
  * step, so a course can put anything between two of them.
  */
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, openSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { CHAT_HOST_FEATURES, CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
 import { SessionEventStream } from "./server";
 
@@ -58,19 +58,65 @@ const WRITES_MS = 10;
 /** How long it waits before it tries again after an error. */
 const TRIES_AGAIN_MS = 2_000;
 
+/** How long the line with a chat's name is, which omp writes anew in its place. */
+const NAME_BYTES = 256;
+/** Every write of a listed file has a time of its own, as two that are apart in a course can fall into one on the disk. */
+let writes = 0;
+
 /** The chat's file: what omp has written, and what it is about to (`late`: it writes a moment after it says so). */
 export class ChatFile {
   readonly entries: Entry[] = [];
+  /** What the chat is called, and who said so. */
+  name: { readonly title: string; readonly source: "auto" | "user" } | null = null;
+  isThere = false;
   #late = "";
   #last = 0;
+  readonly #header: string;
 
   constructor(
     readonly path: string,
     readonly threadId: string,
     folder: string,
+    /** As omp's own: it begins with the line of the chat's name, and is there from the first message on. */
+    readonly isListed = false,
   ) {
     const header = { type: "session", version: 3, id: threadId, cwd: folder };
-    writeFileSync(path, `${JSON.stringify({ ...header, timestamp: new Date().toISOString() })}\n`);
+    this.#header = `${JSON.stringify({ ...header, timestamp: new Date().toISOString() })}\n`;
+    if (!isListed) this.makes();
+  }
+
+  makes(): void {
+    if (this.isThere) return;
+    this.isThere = true;
+    writeFileSync(this.path, `${this.isListed ? this.#nameLine() : ""}${this.#header}`);
+    this.#dates();
+  }
+
+  #nameLine(): string {
+    const { title = "", source } = this.name ?? {};
+    const updatedAt = new Date().toISOString();
+    const line = { type: "title", v: 1, title, ...(source && { source }), updatedAt, pad: "" };
+    const pad = " ".repeat(NAME_BYTES - 1 - Buffer.byteLength(JSON.stringify(line)));
+    return `${JSON.stringify({ ...line, pad })}\n`;
+  }
+
+  #dates(): void {
+    if (!this.isListed) return;
+    writes += 1;
+    const at = Date.now() / 1_000 + (writes % 1_000) / 1_000_000;
+    utimesSync(this.path, at, at);
+  }
+
+  /** Names the chat; false: a name of the person's stays. */
+  named(title: string, source: "auto" | "user"): boolean {
+    if (this.name?.source === "user" && source === "auto") return false;
+    this.name = { title, source };
+    if (!this.isThere) return true;
+    const file = openSync(this.path, "r+");
+    writeSync(file, this.#nameLine(), 0);
+    closeSync(file);
+    this.#dates();
+    return true;
   }
 
   get end(): string | null {
@@ -88,10 +134,11 @@ export class ChatFile {
   }
 
   write(): void {
-    if (this.#late === "") return;
+    if (this.#late === "" || !this.isThere) return;
     const late = this.#late;
     this.#late = "";
     appendFileSync(this.path, late);
+    this.#dates();
   }
 
   /** The entries from the chat's start to `leaf`. */
@@ -232,6 +279,13 @@ export class Omp {
 
   hello(): void {
     this.#out(this.greeting);
+    // A server that has just attached hears of all of them.
+    if (this.helpers.size > 0)
+      this.#helpersSay(
+        [...this.helpers.values()]
+          .filter(({ status }) => status !== "running")
+          .map(({ id, status, lastUpdate }) => ({ id, status, at: lastUpdate })),
+      );
   }
 
   dies(): void {
@@ -663,6 +717,15 @@ export class Omp {
     if (this.phase === "rests") this.#summaryOver();
   }
 
+  /** The chat has a name: from omp itself, or from the person. */
+  isNamed(title: string, source: "auto" | "user"): boolean {
+    if (!this.alive || !this.file.named(title, source)) return false;
+    this.#add({ type: "title_change", title, source });
+    this.file.write();
+    this.#say({ type: "session_info_update", sessionId: this.file.threadId, title });
+    return true;
+  }
+
   /** What was sent while he waited for a summary is taken once that is over. */
   #afterSummary: (() => void)[] = [];
 
@@ -719,6 +782,7 @@ export class Omp {
         type: "subagent_lifecycle",
         payload: { id, index: 0, agent: "task", agentSource: "bundled", status: "started" },
       });
+      this.#helpersSay([]);
       return;
     }
     const status = chance > 0.8 ? "failed" : "completed";
@@ -727,6 +791,15 @@ export class Omp {
       type: "subagent_lifecycle",
       payload: { id: first.id, index: 0, agent: "task", agentSource: "bundled", status },
     });
+    this.#helpersSay([{ id: first.id, at: Date.now(), status }]);
+  }
+
+  /** The server is told who works now, whatever the pages follow. */
+  #helpersSay(ended: readonly Json[]): void {
+    const working = [...this.helpers.values()]
+      .filter(({ status }) => status === "running")
+      .map(({ id }) => id);
+    this.#say({ type: "helpers", working, ended });
   }
 
   #helperSays(event: Json): void {
@@ -894,6 +967,10 @@ export class Omp {
           { ...params, streamingBehavior: said.method === "steer" ? "steer" : "followUp" },
           once,
         );
+        return;
+      case "set_session_name":
+        this.isNamed(String(params.name), "user");
+        this.#answer(id, {});
         return;
       case "get_state":
         this.#answer(id, this.state);
@@ -1094,6 +1171,7 @@ export class Omp {
     const behavior = params.streamingBehavior;
     // No two of a millisecond: a message is known by its time.
     const message: Waiting = { text, at: this.#stamp(), request: id };
+    this.file.makes();
     if (this.phase === "rests" && this.pausedAt === null) {
       this.phase = "prepares";
       this.#first = message;

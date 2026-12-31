@@ -497,7 +497,8 @@ export class Line implements WebSocketLike {
       },
       "test",
     );
-    this.#hears = (text) => session.receive(text);
+    // The server's own timers go on when the page that asked is over.
+    this.#hears = (text) => whose.exit(() => session.receive(text));
     const beats = setInterval(() => {
       const frame = beat.due(Date.now(), last);
       if (frame !== null && !this.#lost) write(frame);
@@ -506,7 +507,7 @@ export class Line implements WebSocketLike {
       clearInterval(beats);
       server.lines.delete(this);
       paced.close();
-      server.dispatcher.close(session, { code: 1006 });
+      whose.exit(() => server.dispatcher.close(session, { code: 1006 }));
     };
     whose.run(this.#owner, () => this.onopen?.({}));
   }

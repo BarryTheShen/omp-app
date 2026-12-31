@@ -13,6 +13,7 @@ interface Timer {
   readonly id: number;
   at: number;
   readonly every: number | null;
+  readonly owner: string | undefined;
   readonly run: () => void;
 }
 
@@ -41,6 +42,8 @@ export class Clock {
   onBreath: () => void = () => undefined;
   #last = 0;
   readonly #timers = new Map<number, Timer>();
+  /** Those that are over: nothing they still wait for comes. */
+  readonly #over = new Set<string>();
 
   begin(): void {
     const set = (run: () => void, ms = 0, every: number | null = null) => {
@@ -48,12 +51,14 @@ export class Clock {
       const id = this.#last;
       const owner = whose.getStore();
       const own = owner === undefined ? run : () => whose.run(owner, run);
-      this.#timers.set(id, {
-        id,
-        at: Math.ceil((this.now + Math.max(ms, 1)) / GRAIN_MS) * GRAIN_MS,
-        every,
-        run: own,
-      });
+      if (owner === undefined || !this.#over.has(owner))
+        this.#timers.set(id, {
+          id,
+          owner,
+          at: Math.ceil((this.now + Math.max(ms, 1)) / GRAIN_MS) * GRAIN_MS,
+          every,
+          run: own,
+        });
       const handle = { id, unref: () => handle, ref: () => handle, hasRef: () => false };
       return handle;
     };
@@ -91,6 +96,17 @@ export class Clock {
     this.disk.clears();
     this.onBreath = () => undefined;
     this.#timers.clear();
+    this.#over.clear();
+    // The next course begins at the same moment, and goes the same way whichever came before it.
+    this.now = START;
+    setSystemTime(START);
+  }
+
+  /** A page's device ended it: no timer of it runs any more. */
+  leaves(owner: string): void {
+    this.#over.add(owner);
+    for (const { id, owner: of } of [...this.#timers.values()])
+      if (of === owner) this.#timers.delete(id);
   }
 
   /** Until nothing goes on any more without time passing. */

@@ -117,6 +117,11 @@ export class Disk {
   readonly #keepers = new Set<Keeps>();
   #restore: (() => void)[] = [];
 
+  /** What `keeper` still reads or writes is waited for too. */
+  waitsFor(keeper: Keeps): void {
+    this.#keepers.add(keeper);
+  }
+
   /** `any`: a file to try the disk on. */
   async begins(any: string): Promise<void> {
     const file = await open(any, "w");
