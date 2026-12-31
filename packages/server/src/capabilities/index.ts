@@ -75,6 +75,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.link-rest",
   /** An app says how far its chats are on the screen, and hears which are behind (`A0.app.reportShown`). */
   "host.shown-check",
+  /** An app says which chat its person reads (`A0.app.reportRead`); the `app` status has those read on any device. */
+  "host.read-chats",
   /** A chat request with a `sendId` is taken once; its repeats get the first one's answer (`ChatRequestArgs.sendId`). */
   "host.send-once",
   /** A Workbench post (`A0.threads.open`, `message`) with a `sendId` is kept once; its repeats get the first's answer. */

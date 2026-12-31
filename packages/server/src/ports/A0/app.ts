@@ -17,6 +17,7 @@ import {
   OMP_UPDATE_HOURS,
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
+  type ReadReport,
   type SetOmpUpdatesArgs,
   type ShownAnswer,
   type ShownReport,
@@ -253,6 +254,10 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           ]);
         }
         return { behind };
+      },
+      reportRead: (args: unknown): null => {
+        context.readChats?.report(args as ReadReport);
+        return null;
       },
       restLink: (args: unknown, call: PortHandlerContext): null => {
         const { resting } = args as { resting: boolean };

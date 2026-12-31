@@ -15,6 +15,7 @@ import {
   HELPERS_SECTION,
   PERSISTENT_CHATS_SECTION,
   PersistentChatsPort,
+  READ_CHATS_SECTION,
   RunningChatsPort,
   SessionFile,
   type SessionFileChanged,
@@ -216,6 +217,7 @@ import {
 import { createPushRegistration, PushService } from "../src/push/service";
 import { type Told, watchForPush } from "../src/push/triggers";
 import { readWaitingQuestions } from "../src/questions/open-questions";
+import { ReadChats } from "../src/read-chats";
 import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { EventReplayHub } from "../src/replay";
@@ -775,6 +777,10 @@ export async function createCompositionServer(
       : new NetLog({ dir: join(dirname(logger.path), "netlog"), paths: readTailnetPaths });
   const resting = new RestingLinks();
   const links = new OpenLinks();
+  const readChats = new ReadChats(replay, (threadId) => processRegistry.busyOf(threadId) === true);
+  processRegistry.onBusyChange((threadId, busy) => {
+    if (busy) readChats.works(threadId);
+  });
   // What the person could notice in their apps, with what each app did around it and whose it was, beside the network log.
   const moments =
     options.logger === undefined
@@ -851,6 +857,7 @@ export async function createCompositionServer(
     appHeard: (connectionId, app) => deviceVersions.heard(connectionId, app),
     resting,
     links,
+    readChats,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
     signInResume: {
       file: join(appDataDir, "sign-in-resume.json"),
@@ -1362,6 +1369,12 @@ export async function createCompositionServer(
             runningChats.registration.handlers.list?.({}, undefined as never) as Promise<unknown>,
           ),
         watch: (_threadId, changed) => replay.subscribe(runningChanged, () => changed()),
+      },
+      {
+        name: READ_CHATS_SECTION,
+        scope: "app",
+        read: async () => readChats.list(),
+        watch: (_threadId, changed) => readChats.subscribe(changed),
       },
       {
         name: "todos",

@@ -10,6 +10,8 @@ import { AppPort, type ShownWhere, type ThreadId } from "@omp-app/contracts";
 const SAY_EVERY_MS = 15_000;
 /** A chat read again and still behind is not read again before this long: reading it is no help then. */
 const CATCH_UP_EVERY_MS = 60_000;
+/** A chat that rests is read once its person has had it before them for so long. */
+const READ_AFTER_MS = 2_000;
 
 export interface ShownChat {
   readonly client: AppClient;
@@ -19,6 +21,8 @@ export interface ShownChat {
   readonly now: () => { readonly threadId: ThreadId; readonly arrived: number } | null;
   /** The view has drawn everything the chat holds. */
   readonly drawn: () => boolean;
+  /** The chat rests: no reply is on its way. */
+  readonly rests: () => boolean;
   /** Reads or draws the chat again, as fits where its missing events are. */
   readonly catchUp: (where: Exclude<ShownWhere, "waiting" | "on-the-way">) => void;
 }
@@ -59,6 +63,33 @@ export class ShownSaid {
       seen = visible();
       if (seen && stayed) void this.say();
     }, SAY_EVERY_MS);
+    return () => clearInterval(timer);
+  }
+
+  /**
+   * Says that the chat is read, once for each end of a reply, when it stands before its person (`looks`): "Done" goes from
+   * their other devices then. Not one passed over on the way to another. Returns the stop.
+   */
+  startRead(looks: () => boolean): () => void {
+    let told = "";
+    let before = "";
+    const timer = setInterval(() => {
+      const { client, rests } = this.#chat;
+      const now = looks() && rests() ? this.#chat.now() : null;
+      if (now !== null) this.note();
+      const read = now === null ? "" : `${now.threadId} ${now.arrived}`;
+      const stayed = read !== "" && read === before && this.#shown === now?.arrived;
+      before = read;
+      if (!stayed || read === told || client.connectionState !== "open") return;
+      if (now === null || !client.hasCapability("host.read-chats")) return;
+      told = read;
+      client
+        .port(AppPort)
+        .reportRead({ threadId: now.threadId, shown: now.arrived })
+        .catch(() => {
+          told = "";
+        });
+    }, READ_AFTER_MS);
     return () => clearInterval(timer);
   }
 
