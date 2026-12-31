@@ -1,6 +1,8 @@
 /** The chats open side by side: which is in front, what opens where, and what the next start finds. */
 import { describe, expect, test } from "bun:test";
+import type { FolderPath } from "@omp-app/contracts";
 import {
+  asKept,
   type ChatPanes,
   chatPanes,
   freeHome,
@@ -14,6 +16,7 @@ import {
   shownPanes,
 } from "../src/chatPanes";
 
+const WORK = "/work" as FolderPath;
 const chat = (id: string): OpenedChat => ({
   key: id,
   target: { kind: "existing", threadId: id as never, folder: "/work" as never },
@@ -152,6 +155,17 @@ describe("the next start", () => {
     expect(back.whole).toBe(false);
     expect(keys(back.panes)).toBe("c");
     expect(back.panes.recent).toEqual(["c"]);
+  });
+
+  test("a new chat nothing was said in is a new chat again, with its box; one that was begun is opened as any other", () => {
+    const state = after(
+      { type: "open", chat: fresh("new-1", "phone") },
+      { type: "named", key: "new-1", threadId: "a" as never },
+    );
+    const found = (now: ChatPanes) => (keptOf(now)?.chats ?? []).map((kept) => asKept(kept, WORK));
+    const target = { kind: "new", folder: WORK, home: "phone", threadId: "a" as never } as const;
+    expect(found(state)).toEqual([{ key: "a", target, threadId: "a" as never }]);
+    expect(found(chatPanes(state, { type: "begun", key: "new-1" }))).toEqual([chat("a")]);
   });
 
   test("a chat the list cannot know of is opened as it was kept: another folder's, or an old one", () => {

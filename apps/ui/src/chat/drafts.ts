@@ -177,7 +177,9 @@ export class ChatDraft {
   readonly #keys: string[];
   /** Where `load` reads from: the first key. */
   readonly #loadKey: string;
-  /** The app's copy `load` reads: a saved chat's own, none for a new chat. */
+  /** Whether it is a new chat's, kept under its pane's key. */
+  readonly #isNew: boolean = false;
+  /** The app's copy `load` reads: a saved chat's own, none for a new chat without an id. */
   readonly #loadScope: DraftScope | null;
   /** The app's copy changes are written to; null for a new chat that has no id yet. */
   #scope: DraftScope | null;
@@ -226,13 +228,16 @@ export class ChatDraft {
   #box: ((text: string) => void) | null = null;
 
   /**
-   * The draft of a saved chat, under its id; with a pane key, of a new chat that has no id yet; or of one of
-   * Workbench's boxes (`{ work: key }`). `links`: what each mention's label in the box stands for, which the box adds
-   * to as its `@` menu puts one in (`mentionLabels.ts`).
+   * The draft of a saved chat, under its id; with a pane key, of a new chat that has no id yet, or has had this one
+   * since the app ran last (`threadId`); or of one of Workbench's boxes (`{ work: key }`). `links`: what each mention's
+   * label in the box stands for, which the box adds to as its `@` menu puts one in (`mentionLabels.ts`).
    */
   constructor(
     client: AppClient,
-    home: ThreadId | { readonly paneChat: string } | { readonly work: WorkDraftKey },
+    home:
+      | ThreadId
+      | { readonly paneChat: string; readonly threadId?: ThreadId }
+      | { readonly work: WorkDraftKey },
     links: Map<string, string> = new Map(),
   ) {
     this.#client = client;
@@ -244,10 +249,13 @@ export class ChatDraft {
       this.#scope = { kind: "work", key: home.work };
       this.#loadKey = scopeKey(this.#scope);
     } else {
-      this.#loadKey = newChatKey(home.paneChat);
-      this.#scope = null;
+      const { paneChat, threadId } = home;
+      this.#isNew = true;
+      this.#loadKey = newChatKey(paneChat);
+      this.#scope = threadId === undefined ? null : { kind: "thread", threadId };
     }
     this.#keys = [this.#loadKey];
+    if (this.#isNew && this.#scope?.kind === "thread") this.#keys.push(this.#scope.threadId);
     this.#text = leftInBox(this.#loadKey);
     this.#loadScope = this.#scope;
     // Not known before `load` has read it: taken as "no copy", a message sent before that stayed in the app's copy.
@@ -257,8 +265,8 @@ export class ChatDraft {
   }
 
   /** The draft of a new chat: kept under its pane's key, which the saved layout keeps across a reload. */
-  static forNewChat(client: AppClient, paneChat: string): ChatDraft {
-    return new ChatDraft(client, { paneChat });
+  static forNewChat(client: AppClient, paneChat: string, threadId?: ThreadId): ChatDraft {
+    return new ChatDraft(client, { paneChat, ...(threadId === undefined ? {} : { threadId }) });
   }
 
   /** The text of one of Workbench's boxes, kept as a chat's is until it is sent. */
@@ -526,8 +534,7 @@ export class ChatDraft {
    * never read nor typed in has no copy there to delete.
    */
   leaveNewChatKey(): void {
-    if (this.#loadScope !== null || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey)
-      return;
+    if (!this.#isNew || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey) return;
     this.#keys.shift();
     if (this.#text === null && !this.#unsentHere) return;
     void deviceKeeper()
@@ -646,7 +653,7 @@ export class ChatDraft {
     const over = unsent ? this.#revision : undefined;
     const kept = encodeKept(over === undefined ? { text, unsent } : { text, unsent, over });
     for (const key of this.#keys) {
-      const nothing = text === "" && this.#loadScope === null && key === this.#loadKey;
+      const nothing = text === "" && this.#isNew && key === this.#loadKey;
       void (nothing ? deviceKeeper().del(key) : deviceKeeper().set(key, kept)).catch(
         () => undefined,
       );

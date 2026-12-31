@@ -13,12 +13,13 @@ const kept = () => new File(Paths.document, "last-chat.json");
 /** One chat as the file holds it; null for anything else. */
 function chatIn(value: unknown): KeptChat | null {
   if (typeof value !== "object" || value === null) return null;
-  const { threadId, folder, share } = value as Partial<Record<keyof KeptChat, unknown>>;
+  const { threadId, folder, share, home } = value as Partial<Record<keyof KeptChat, unknown>>;
   return typeof threadId === "string"
     ? {
         threadId: threadId as ThreadId,
         folder: (typeof folder === "string" ? folder : null) as FolderPath | null,
         share: typeof share === "number" && share > 0 ? share : 1,
+        ...(typeof home === "string" ? { home } : {}),
       }
     : null;
 }
@@ -50,11 +51,11 @@ export function lastChats(): KeptChats | null {
 export function rememberChats({ chats, recent }: KeptChats): void {
   const front = chats.find((each) => each.threadId === recent[0]);
   if (front === undefined) return;
-  const { threadId, folder } = front;
+  const { threadId, folder, home } = front;
   try {
     kept().write(
       JSON.stringify(
-        chats.length === 1 ? { threadId, folder } : { threadId, folder, chats, recent },
+        chats.length === 1 ? { threadId, folder, home } : { threadId, folder, chats, recent },
       ),
     );
   } catch {

@@ -19,6 +19,8 @@ export interface ChatPane extends OpenedChat {
   readonly share: number;
   /** Its folder, once the server named it for a chat opened without one (`folderOf`). */
   readonly folder?: FolderPath;
+  /** Something was said in it: a new chat no more. */
+  readonly isBegun?: true;
 }
 
 /** The folder a chat is of; null while it is not known. */
@@ -47,6 +49,8 @@ export type PanesAction =
   | { readonly type: "gone"; readonly key: string; readonly next: OpenedChat | null }
   /** The server gave the chat its id, or a new one. */
   | { readonly type: "named"; readonly key: string; readonly threadId: ThreadId }
+  /** Something was said in a new chat. */
+  | { readonly type: "begun"; readonly key: string }
   /** The server named the chat's folder. */
   | { readonly type: "folder"; readonly key: string; readonly folder: FolderPath }
   /** The widths the chats on the screen have now, after a line between two was dragged. */
@@ -132,6 +136,13 @@ export function chatPanes(state: ChatPanes, action: PanesAction): ChatPanes {
         ),
       };
     }
+    case "begun":
+      return {
+        ...state,
+        panes: state.panes.map((pane) =>
+          pane.key === action.key ? { ...pane, isBegun: true } : pane,
+        ),
+      };
     case "folder":
       return {
         ...state,
@@ -184,6 +195,8 @@ export interface KeptChat {
   readonly threadId: ThreadId;
   readonly folder: FolderPath | null;
   readonly share: number;
+  /** The name its box is kept under (`freeHome`), of a new chat nothing was said in: it is opened as one again. */
+  readonly home?: string;
 }
 
 export interface KeptChats {
@@ -200,7 +213,16 @@ export function keptOf(state: ChatPanes): KeptChats | null {
     chats: state.panes.flatMap((pane) =>
       pane.threadId === null
         ? []
-        : [{ threadId: pane.threadId, folder: folderOf(pane), share: pane.share }],
+        : [
+            {
+              threadId: pane.threadId,
+              folder: folderOf(pane),
+              share: pane.share,
+              ...(pane.target.kind === "new" && pane.isBegun !== true
+                ? { home: pane.target.home ?? NEW_CHAT_HOMES[0] }
+                : {}),
+            },
+          ],
     ),
     recent: state.recent.flatMap((key) => ids.get(key) ?? []),
   };
@@ -211,11 +233,24 @@ export function keptOf(state: ChatPanes): KeptChats | null {
  * or older than the newest the list holds (`full`), whose omp has ended. Null for one the list would show: it is gone.
  */
 export function keptUnlisted(
-  { threadId, folder }: KeptChat,
+  kept: KeptChat,
   list: { readonly folder: FolderPath | null; readonly full: boolean },
 ): OpenedChat | null {
+  const { folder } = kept;
   if (folder === null || (folder === list.folder && !list.full)) return null;
-  return { key: threadId, target: { kind: "existing", threadId, folder }, threadId };
+  return asKept(kept, folder);
+}
+
+/**
+ * A kept chat that is in no list, in this folder. A new chat that nothing was said in is a new chat still: opened as any
+ * other, what was typed in it stood in no New chat's box after the next one was shown, or came back there once it was sent.
+ */
+export function asKept({ threadId, home }: KeptChat, folder: FolderPath): OpenedChat {
+  const target: ChatTarget =
+    home === undefined
+      ? { kind: "existing", threadId, folder }
+      : { kind: "new", folder, home, threadId };
+  return { key: threadId, target, threadId };
 }
 
 /**

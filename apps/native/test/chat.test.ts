@@ -12,6 +12,7 @@ import {
 import {
   AppFailure,
   ChatSessionPort,
+  DraftStore,
   lightEntry,
   SessionFileStore,
   TasksPort,
@@ -39,6 +40,10 @@ const notFound = (what: string) =>
 
 /** One of omp's questions, as the server holds it. */
 const question = (id: string) => ({ id, method: "ui.confirm", params: { title: id } });
+
+const refuses = async (): Promise<never> => {
+  throw new Error("not here");
+};
 
 interface Call {
   readonly what: string;
@@ -207,6 +212,8 @@ function fakeLink(options: {
             return { id: "task-1" };
           },
         };
+      // The boxes' texts stay on the phone here.
+      if (port === DraftStore) return { get: refuses, save: refuses, clear: refuses };
       throw new Error("unexpected port");
     },
     subscribe: async (
@@ -799,6 +806,45 @@ describe("NativeChat", () => {
     expect(sent.map(({ args }) => args.threadId)).toEqual(["t-left"]);
     expect(await unsentMessages.all()).toEqual({});
     await next.dispose();
+  });
+
+  test("a new chat that is open again after a relaunch takes its words along once its message is sent, and the next one begins empty", async () => {
+    keepInMemory();
+    const target = { kind: "new", folder: "/work" as never } as const;
+    const before = new NativeChat(fakeLink({ opens: [opened("t-1")] }).client, target);
+    await before.open();
+    before.draft.change("hello");
+    await settle();
+
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, { ...target, threadId: "t-1" as never });
+    let begun = 0;
+    chat.onBegun(() => (begun += 1));
+    expect(await chat.draft.load()).toBe("hello");
+    await chat.open();
+    expect(link.calls.find(({ what }) => what === "open")?.args.threadId).toBe("t-1");
+    await chat.send("hello");
+    chat.draft.change("and one more");
+    expect(begun).toBe(1);
+    await settle();
+    const next = new NativeChat(link.client, target);
+    expect(await next.draft.load()).toBe("");
+  });
+
+  test("a new chat left while its message is on its way keeps the words in its box, which the next one has not", async () => {
+    keepInMemory();
+    const target = { kind: "new", folder: "/work" as never } as const;
+    const link = fakeLink({ opens: [opened("t-1")], prompt: () => new Promise(() => {}) });
+    const chat = new NativeChat(link.client, target);
+    await chat.open();
+    void chat.send("look at the logs");
+    chat.draft.change("and one more");
+    await settle();
+    await chat.leaves();
+    await settle();
+    expect(await new NativeChat(link.client, target).draft.load()).toBe("");
+    const again = { kind: "existing", threadId: "t-1" as never, folder: null } as const;
+    expect(await new NativeChat(link.client, again).draft.load()).toBe("and one more");
   });
 
   test("a message sent into a new chat that is left before it opened is kept for one begun anew", async () => {

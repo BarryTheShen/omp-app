@@ -61,6 +61,7 @@ import { ChatWindow } from "./ChatWindow";
 import { type ColumnLine, ColumnLines } from "./ColumnLines";
 import { chatOfLink, threadOfLink } from "./chatLink";
 import {
+  asKept,
   type ChatPane,
   chatPanes,
   folderOf,
@@ -544,6 +545,7 @@ export function Navigator({
       }
     },
     named: (key, threadId) => act({ type: "named", key, threadId }),
+    begun: (key) => act({ type: "begun", key }),
     inFolder: (key, folder) => act({ type: "folder", key, folder }),
     lost: (key) => {
       const target = chats.panes.find((each) => each.key === key)?.target;
@@ -731,12 +733,7 @@ export function Navigator({
         const row = withRow(list).find((each) => each.id === threadId);
         if (row !== undefined) return existing(row, folder);
         const live = running.find((each) => each.threadId === threadId);
-        if (live !== undefined)
-          return {
-            key: live.threadId,
-            target: { kind: "existing", threadId: live.threadId, folder: live.folder },
-            threadId: live.threadId,
-          };
+        if (live !== undefined) return asKept(kept, live.folder);
         const blind = keptUnlisted(kept, { folder, full: rows.length >= LIST_LIMIT });
         if (blind !== null) unlisted.add(blind.key);
         return blind;

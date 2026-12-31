@@ -237,6 +237,8 @@ export interface ChatHost {
   readonly close: (key: string) => void;
   /** The chat's id once the server gave it (a new chat gets one when it opens). */
   readonly named: (key: string, threadId: ThreadId) => void;
+  /** Something was said in this new chat. */
+  readonly begun: (key: string) => void;
   /** The server named the folder of a chat opened without one. */
   readonly inFolder: (key: string, folder: FolderPath) => void;
   /** The server lost this new, empty chat (it restarted): a new one takes its place. */
@@ -356,7 +358,9 @@ export const ChatScreen = memo(function ChatScreen({
     const stopGone = chat.onGone(() => host.lost(paneKey));
     const stopRefused = chat.onRefused(notOpen);
     const stopMoved = chat.onMoved((threadId) => host.named(paneKey, threadId));
+    const stopBegun = chat.onBegun(() => host.begun(paneKey));
     return () => {
+      stopBegun();
       stopGone();
       stopRefused();
       stopMoved();

@@ -220,6 +220,7 @@ export function chatOf(threadId: string, first: readonly Row[]) {
     onFolder: off,
     onGone: off,
     onMoved: off,
+    onBegun: off,
     onRefused: off,
     open: async () => {},
     leaves: async () => {},

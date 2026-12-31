@@ -166,6 +166,8 @@ export type ChatTarget =
       readonly folder: FolderPath;
       /** The name its box and messages are kept under until it has an id (`freeHome`); the phone's one without. */
       readonly home?: string;
+      /** The id it had when the app ended, with nothing said in it. */
+      readonly threadId?: ThreadId;
     };
 
 /** What the phone keeps of the chats, as a chat on screen uses it. */
@@ -269,7 +271,7 @@ export class NativeChat {
     private readonly target: ChatTarget,
     windows: ChatCopies | null = null,
   ) {
-    this.#threadId = target.kind === "existing" ? target.threadId : null;
+    this.#threadId = target.threadId ?? null;
     this.#folder = target.folder;
     this.#windows = windows;
     openChats(client).add(this);
@@ -291,7 +293,7 @@ export class NativeChat {
     this.draft =
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
-        : ChatDraft.forNewChat(client, target.home ?? NEW_CHAT_BOX);
+        : ChatDraft.forNewChat(client, target.home ?? NEW_CHAT_BOX, target.threadId);
     this.#newBox = (target.kind === "new" ? target.home : undefined) ?? NEW_CHAT_BOX;
     this.#box = target.kind === "existing" ? target.threadId : this.#newBox;
     this.#sender = this.#newSender();
@@ -396,6 +398,13 @@ export class NativeChat {
     return () => this.#moved.delete(listener);
   }
 
+  /** Something was said in this new chat: whoever would open it again opens it as any other. Returns what stops it. */
+  onBegun(listener: () => void): () => void {
+    this.#begun.add(listener);
+    return () => this.#begun.delete(listener);
+  }
+  readonly #begun = new Set<() => void>();
+
   /** A new chat with nothing in it yet, which the server lost. */
   #lostEmpty(failure: unknown): boolean {
     return (
@@ -475,6 +484,8 @@ export class NativeChat {
       // The screen opens it again once the link is back, and its messages go then.
       if (this.#isLeft) this.#idKnown(new OpensAgain());
       else if (!lostWithTheLink(failure)) this.#idKnown(failure);
+      // One the app before had open, which the server lost since.
+      if (this.target.threadId !== undefined && this.#lostEmpty(failure)) this.#giveWay();
       await this.#letGo();
       throw failure;
     });
@@ -647,10 +658,15 @@ export class NativeChat {
     images: readonly ChatHostImage[] = [],
   ): Promise<void> {
     await this.#sender.send(text, mode === "followUp" ? "followUp" : "auto", images);
-    // Sent: the chat is its own now, and the next new chat starts with an empty box.
-    if (this.target.kind === "new") this.draft.leaveNewChatKey();
+  }
+
+  /** Sent: the chat is its own now, and the next new chat starts with an empty box. */
+  #hasBegun(): void {
+    if (this.target.kind !== "new") return;
+    this.draft.leaveNewChatKey();
     // (Left meanwhile, what is under the new chat's name is the next one's.)
     if (!this.#disposed && this.#threadId !== null) this.#keepBoxUnder(this.#threadId);
+    for (const listener of [...this.#begun]) listener();
   }
 
   /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`). */
@@ -713,7 +729,10 @@ export class NativeChat {
       },
       bringBack: (failure) => this.#bringBack(failure),
       readState: () => this.#readState().catch(() => undefined),
-      taken: () => this.keepAsLeft(true),
+      taken: () => {
+        this.keepAsLeft(true);
+        this.#hasBegun();
+      },
     });
   }
 
@@ -1664,7 +1683,8 @@ export class NativeChat {
 
   /**
    * The screen goes on to something else. A new chat whose first message waits for it to open goes on until the server has
-   * that: closed at once, the message went a minute later, and a new chat begun meanwhile took it for its own.
+   * that: closed at once, the message went a minute later, and a new chat begun meanwhile took it for its own. One that
+   * has its id is a chat of its own from there on, with the words in its box: they stood in the next new chat's as well.
    */
   async leaves(): Promise<void> {
     if (this.#threadId === null) {
@@ -1678,7 +1698,7 @@ export class NativeChat {
           () => this.whenSent(),
           () => undefined,
         );
-    }
+    } else if (this.#sender.isSending) this.#hasBegun();
     await this.dispose();
   }
 
