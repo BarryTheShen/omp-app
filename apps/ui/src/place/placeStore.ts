@@ -176,8 +176,9 @@ export class PlaceStore {
       readonly file: SessionFilePath | null;
       readonly folder: FolderPath;
     },
+    was: ThreadId | null = null,
   ): void {
-    this.#write(became(this.#places, key, { kind: "chat", ...chat }));
+    this.#write(became(this.#places, key, { kind: "chat", ...chat }, was));
   }
 
   /** The first message of the new chat `key` is not on its way, and no chat came of it. */

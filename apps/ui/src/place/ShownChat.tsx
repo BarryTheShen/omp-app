@@ -30,10 +30,15 @@ export interface ChatHost {
   readonly composers: Map<string, ComposerHandle>;
   /** This chat's controller, a new one at each fresh open; null once it goes. */
   readonly onController: (chat: OpenChat, controller: ChatController | null) => void;
-  /** A new chat's first message went; `made`: the chat it became, once that is known. */
+  /** A new chat's first message went; `made`: the chat it became, once that is known, and what it was before that. */
   readonly onSent: (
     chat: OpenChat,
-    made: { readonly id: ThreadId; readonly file: SessionFilePath } | null,
+    made: {
+      readonly key: string;
+      readonly id: ThreadId;
+      readonly file: SessionFilePath;
+      readonly was: ThreadId | null;
+    } | null,
   ) => void;
   /** That message came back to the box, and nothing was said in the chat: it is a new one still. */
   readonly onBack: (chat: ChatController) => void;
@@ -128,6 +133,22 @@ export function ShownChat({
   );
 }
 
+const watched = new WeakSet<ChatController>();
+/** Tells when a new chat's first message comes back. It may do so with another chat shown by then: it is watched on. */
+function watchFirst(controller: ChatController, onBack: ChatHost["onBack"]): void {
+  if (watched.has(controller)) return;
+  watched.add(controller);
+  const { store } = controller;
+  let goes = store.getSnapshot().entries.length > 0;
+  const stop = store.subscribe(() => {
+    if (store.hasMessages) return stop();
+    const isThere = store.getSnapshot().entries.length > 0;
+    // Once its words are in the box again.
+    if (goes && !isThere) setTimeout(onBack, 0, controller);
+    goes = isThere;
+  });
+}
+
 /**
  * Tells the page of a new chat's first message, of the chat it became once omp has opened it, and of a message that came
  * back.
@@ -146,24 +167,18 @@ function Beginning({
     if (controller.store.getSnapshot().entries.length === 0) return null;
     return (controller.sessionFile !== null && controller.threadId) || "";
   });
-  const isSaid = useSyncExternalStore(
-    controller.store.subscribe,
-    () => controller.store.hasMessages,
-  );
   const latest = useRef(chat);
   latest.current = chat;
-  /** Its first message is on its way. */
-  const goes = useRef(false);
+  useEffect(() => watchFirst(controller, host.onBack), [controller, host]);
   useEffect(() => {
-    if (begun === null || isSaid) {
-      const isBack = goes.current && !isSaid;
-      goes.current = false;
-      if (isBack) host.onBack(controller);
-    } else goes.current = true;
-    if (begun === null || latest.current.target.kind !== "new") return;
-    const { threadId: id, sessionFile: file } = controller;
-    host.onSent(latest.current, id === null || file === null ? null : { id, file });
-  }, [begun, isSaid, controller, host]);
+    if (begun === null) return;
+    const { newChatKey: key, threadId: id, sessionFile: file } = controller;
+    const { target } = latest.current;
+    // Its omp ended before the message reached it, and another one took it: the chat has another id.
+    const was = target.kind === "new" ? null : target.threadId;
+    if (was !== null && (was === id || file === null)) return;
+    host.onSent(latest.current, id === null || file === null ? null : { key, id, file, was });
+  }, [begun, controller, host]);
   return null;
 }
 

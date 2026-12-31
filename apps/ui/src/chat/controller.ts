@@ -431,6 +431,7 @@ export class ChatController {
   constructor(client: AppClient, target: ChatTarget, folder: FolderPath, paneChat: string) {
     this.client = client;
     this.#paneChat = paneChat;
+    this.newChatKey = paneChat;
     this.#openAnswer.catch(() => undefined);
     this.#sender = this.#newSender();
     this.target = target;
@@ -647,9 +648,7 @@ export class ChatController {
   }
 
   /** What a new chat's box is kept under until something is said in it. */
-  get newChatKey(): string {
-    return this.#paneChat;
-  }
+  readonly newChatKey: string;
 
   /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`); the tab keeps it. */
   get beginsPersistent(): boolean {
@@ -1423,7 +1422,7 @@ export class ChatController {
     return [
       ...(this.#threadId === null ? [] : [threadHome(this.#threadId)]),
       ...(this.target.kind === "new" && !this.store.hasMessages
-        ? [newChatHome(this.#paneChat)]
+        ? [newChatHome(this.newChatKey)]
         : []),
     ];
   }
