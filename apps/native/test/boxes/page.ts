@@ -570,14 +570,18 @@ export class Phone extends Page {
     const { props } = top;
     this.as(() => (props.onEdit as (message: string, queue: Queue) => void)(message, queue));
   }
+  /** As `ChatScreen`: one Edit at a time. */
+  readonly #editing = new Set<unknown>();
   edits(entry: string): void {
     const chat = this.#now?.chat;
-    if (chat === undefined) return;
+    if (chat === undefined || this.#editing.has(chat)) return;
+    this.#editing.add(chat);
     this.as(() =>
       chat
         .rewind(entry)
         .then((back) => (back === null ? undefined : backToBox(this.client, chat, [back])))
-        .catch(this.fails),
+        .catch(this.fails)
+        .finally(() => this.#editing.delete(chat)),
     );
   }
   async quick(sends: boolean): Promise<((prompt: string) => void) | null> {
