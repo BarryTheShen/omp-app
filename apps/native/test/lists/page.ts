@@ -7,7 +7,7 @@ import { files } from "../fakeFiles";
 import "../fakeReactNative";
 import { mock } from "bun:test";
 import { resolve } from "node:path";
-import { type AppClient, createAppClient } from "@omp-app/client";
+import type { AppClient } from "@omp-app/client";
 import {
   ChatSessionPort,
   type FolderPath,
@@ -22,61 +22,12 @@ import { LinkReopens } from "../../../ui/src/chat/reopens";
 import type { InboxEntry } from "../../../ui/src/inbox/inbox";
 import type { NativeChat as Phones } from "../../src/chat";
 import { whose } from "../pages/clock";
-import { Line, type Way } from "../pages/place";
+import { Life } from "../pages/life";
+import { device, mine, newRuns, over, ownFor } from "../pages/own";
 import { elementsIn, Part } from "../threads/hooks";
 import { LISTS_CAN, type World } from "./world";
 
-/** The runs of a page that are over: what one still does here is kept nowhere, as a page that ended does nothing. */
-const over = new Set<string>();
-
-/*
- * What a module keeps for as long as its page lives is each run's own: all pages of a course are in one process. A value
- * of such a module stands for that of the run it is used in.
- */
-type Module = Record<string, unknown>;
 const ui = resolve(import.meta.dir, "../../../ui/src");
-const forgets: (() => void)[] = [];
-let modules = 0;
-const isClass = (of: unknown): boolean =>
-  typeof of === "function" && /^class\b/.test(Function.prototype.toString.call(of));
-function ownFor(path: string): void {
-  const first = require(`${path}?of-nobody`) as Module;
-  const own = new Map<string, Module>();
-  const mine = (): Module => {
-    const run = whose.getStore() ?? "";
-    let has = own.get(run);
-    if (has === undefined) {
-      modules += 1;
-      has = require(`${path}?${modules}`) as Module;
-      own.set(run, has);
-    }
-    return has;
-  };
-  const stands = ([name, value]: [string, unknown]): [string, unknown] => {
-    if (isClass(value)) return [name, value];
-    if (typeof value === "function")
-      return [
-        name,
-        (...args: unknown[]) => (mine()[name] as (...of: unknown[]) => unknown)(...args),
-      ];
-    if (typeof value !== "object" || value === null) return [name, value];
-    const made = new WeakMap<object, unknown>();
-    return [
-      name,
-      new Proxy(value, {
-        get: (_, key) => {
-          const of = mine()[name] as Record<PropertyKey, unknown>;
-          const field = of[key];
-          if (typeof field !== "function") return field;
-          if (!made.has(field)) made.set(field, field.bind(of));
-          return made.get(field);
-        },
-      }),
-    ];
-  };
-  mock.module(path, () => Object.fromEntries(Object.entries(first).map(stands)));
-  forgets.push(() => own.clear());
-}
 for (const each of [
   "chat/firstPrompts.ts",
   "chat/savedTitles.ts",
@@ -140,21 +91,13 @@ interface BrowserList {
 /** What each device keeps: its texts, and what it showed last. */
 const texts = new Map<string, Map<string, string>>();
 const lists = new Map<string, Map<string, string>>();
-const device = (): string => (whose.getStore() ?? "").split("#")[0] ?? "";
-const mine = (of: Map<string, Map<string, string>>): Map<string, string> => {
-  if (over.has(whose.getStore() ?? "")) return new Map();
-  const kept = of.get(device()) ?? new Map<string, string>();
-  of.set(device(), kept);
-  return kept;
-};
 
 /** Nothing is kept on any device: a course begins. */
 export function newDevices(): void {
   texts.clear();
   lists.clear();
-  over.clear();
   files.clear();
-  for (const forget of forgets) forget();
+  newRuns();
   forgetLoadedChatCache();
   forgetLoadedHistory();
   Object.assign(window, {
@@ -208,72 +151,30 @@ const window_ = () =>
   document as unknown as { visibilityState: string; hasFocus(): boolean } & EventTarget;
 
 /** A page's life on its device. */
-export abstract class Page {
-  readonly way: Way = { off: false, slow: false, still: false };
-  client!: AppClient;
-  hidden = false;
+export abstract class Page extends Life<World> {
   /** The chat in front of the list. */
   front: Opened | null = null;
-  /** What failed, in the app's words: the person was told. */
-  readonly told: string[] = [];
   /** Words given back to a message box, of any of its chats. */
   readonly box: string[] = [];
   /** How often it went on to something else. */
   visits = 0;
-  run = 0;
   /** What it says of the lists is looked at once it has read them. */
   words = "";
   protected part!: Part<Shown>;
-  #lines: Line[] = [];
 
-  constructor(
-    readonly world: World,
-    readonly name: string,
-  ) {}
-
-  protected get owner(): string {
-    return `${this.name}#${this.run}`;
-  }
-  as<T>(run: () => T): T {
-    return whose.run(this.owner, run);
+  constructor(world: World, name: string) {
+    super(world, name, LISTS_CAN);
   }
 
-  readonly fails = (failure: unknown): void => {
-    this.told.push(failure instanceof Error ? failure.message : String(failure));
-  };
-
-  get line(): Line | undefined {
-    return this.#lines.findLast(({ readyState }) => readyState === 1);
-  }
-  goesOn(): void {
-    for (const line of this.#lines) line.goesOn();
-  }
-  /** Every line it has is lost, one it opened beside a silent one too. */
-  loses(): void {
-    for (const line of this.#lines) line.cut(0, 0);
-  }
-
-  starts(): void {
-    this.as(() => {
+  override starts(): void {
+    this.as(() =>
       keepLastSeenIn({
         getItem: (key) => mine(lists).get(key) ?? null,
         setItem: (key, value) => void mine(lists).set(key, value),
         removeItem: (key) => void mine(lists).delete(key),
-      });
-      this.#lines = [];
-      this.client = createAppClient({
-        url: "ws://place/ws",
-        clientName: "test",
-        clientVersion: "1",
-        knownCapabilities: LISTS_CAN,
-        webSocketFactory: () => {
-          const line = new Line(this.world, this.way);
-          this.#lines.push(line);
-          return line;
-        },
-      });
-      this.begins();
-    });
+      }),
+    );
+    super.starts();
   }
 
   get now(): Shown {
@@ -287,7 +188,6 @@ export abstract class Page {
     return this.hidden ? null : (this.front?.threadId ?? null);
   }
 
-  protected abstract begins(): void;
   /** Draws it anew: another chat is in front, or other words are searched. */
   protected abstract draws(): void;
   protected abstract chat(id: ThreadId | null): Opened;
@@ -381,22 +281,13 @@ export abstract class Page {
     this.as(() => this.draws());
   }
 
-  /** The device ends it at once: nothing it does after this reaches the server or what it keeps. */
-  ends(): void {
-    const { owner } = this;
-    over.add(owner);
-    const kept = new Map(files);
-    this.line?.cut(0, 0);
-    this.as(() => {
-      this.#stopBox();
-      this.leaves();
-      this.part.leaves();
-      this.client.dispose();
-    });
-    files.clear();
-    for (const [key, text] of kept) files.set(key, text);
-    this.world.clock.leaves(owner);
-    this.run += 1;
+  protected closes(): void {
+    this.#stopBox();
+    this.leaves();
+    this.part.leaves();
+  }
+  override ends(): void {
+    super.ends();
     this.front = null;
     this.words = "";
   }

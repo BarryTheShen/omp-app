@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Browser, newDevices, type Page, Phone } from "./lists/page";
 import { type Chat, World } from "./lists/world";
 import { Clock } from "./pages/clock";
-import { beginPages, endPages } from "./pages/pages";
+import { beginPages, endPages } from "./pages/window";
 
 const clock = new Clock();
 const folder = mkdtempSync(join(tmpdir(), "lists-on-the-way-"));

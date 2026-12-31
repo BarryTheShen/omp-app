@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Clock } from "./pages/clock";
-import { beginPages, endPages } from "./pages/pages";
+import { beginPages, endPages } from "./pages/window";
 import type { Course, Plan } from "./threads/course";
 
 beginPages();

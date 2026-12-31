@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Course, type Plan, planOf, shortest } from "./lists/course";
 import { Clock } from "./pages/clock";
-import { beginPages, endPages } from "./pages/pages";
+import { beginPages, endPages } from "./pages/window";
 
 const clock = new Clock();
 const folder = mkdtempSync(join(tmpdir(), "lists-at-random-"));
