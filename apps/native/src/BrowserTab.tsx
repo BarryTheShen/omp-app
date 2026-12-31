@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import { InputLine } from "../../ui/src/panels/browser/inputLine";
 import { useGone, usePresses } from "../../ui/src/useAtPress";
+import { useAddress } from "./addressTyped";
 import { Icon, type IconName } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
 import { useWatched } from "./inView";
@@ -264,17 +265,14 @@ function AddressBar({
   url: string;
   onFail: (failure: unknown) => void;
 }) {
-  const [typed, setTyped] = useState(url);
-  const [editing, setEditing] = useState(false);
-  useEffect(() => {
-    if (!editing) setTyped(url === "about:blank" ? "" : url);
-  }, [url, editing]);
+  const field = useAddress(url);
   const go = (to: BrowserGo): void => {
     if (id !== null) void client.port(BrowserPort).go({ id, to }).catch(onFail);
   };
   const enter = (): void => {
-    const address = typed.trim();
+    const address = field.text.trim();
     if (address === "") return;
+    field.send();
     if (id === null) void client.port(BrowserPort).open({ url: address }).catch(onFail);
     else go({ kind: "url", url: address });
   };
@@ -298,7 +296,7 @@ function AddressBar({
       {arrow("arrow.clockwise", "Reload", { kind: "reload" })}
       <TextInput
         accessibilityLabel="Address"
-        value={typed}
+        value={field.text}
         placeholder="Type an address"
         placeholderTextColor={colors.muted}
         autoCapitalize="none"
@@ -306,9 +304,9 @@ function AddressBar({
         keyboardType="url"
         returnKeyType="go"
         selectTextOnFocus
-        onFocus={() => setEditing(true)}
-        onBlur={() => setEditing(false)}
-        onChangeText={setTyped}
+        onFocus={field.focus}
+        onBlur={field.blur}
+        onChangeText={field.type}
         onSubmitEditing={enter}
         style={styles.field}
       />
