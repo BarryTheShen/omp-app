@@ -5,12 +5,12 @@
  * that is, else to what is kept of it (`ChatDraft`, `boxAttachments`), where its next opening finds them.
  */
 import type { AppClient } from "@omp-app/client";
-import type { ThreadId } from "@omp-app/contracts";
+import { splitAttached, type ThreadId } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { typedOf } from "../../ui/src/chat/mentionLabels";
-import { type Attached, boxAttachments, pictureChip } from "./boxAttachments";
+import { type Attached, boxAttachments, fileChip, pictureChip } from "./boxAttachments";
 import { spokenAt } from "./spoken";
 
 export interface Returned {
@@ -36,8 +36,12 @@ export function inFront(
 ): { readonly text: string; readonly attached: readonly Attached[] } {
   const pictures = attached.filter(({ kind }) => kind === "image").length;
   const rest = renumberImageMarkers(held, (n) => n + pictures);
-  const typed = typedOf(text);
-  return { text: held.trim() === "" ? typed : `${typed}\n\n${rest}`, attached };
+  // Its files stood in the box as the lines the message has for omp.
+  const { text: typed, files } = splitAttached(typedOf(text));
+  return {
+    text: held.trim() === "" ? typed : typed === "" ? rest : `${typed}\n\n${rest}`,
+    attached: [...attached, ...files.map(fileChip)],
+  };
 }
 
 /**

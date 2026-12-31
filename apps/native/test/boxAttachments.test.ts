@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
-import type { ThreadId } from "@omp-app/contracts";
+import { type ThreadId, withAttached } from "@omp-app/contracts";
 import { ChatDraft, keepDraftsIn } from "../../ui/src/chat/drafts";
 import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
 import { files } from "./fakeFiles";
@@ -173,6 +173,19 @@ describe("a message that comes back to its box", () => {
     stop();
     expect(box).toEqual({ text, pictures: ["a", "b", "c"] });
     expect(phone.size).toBe(0);
+  });
+
+  test("has its files as chips again, not as the lines omp reads", () => {
+    const sent = withAttached("look", [{ name: "notes.txt", size: "5 B" }]);
+    const now = inFront({ text: sent }, "typed next");
+    expect(now.text).toBe("look\n\ntyped next");
+    expect(now.attached).toMatchObject([
+      { kind: "file", name: "notes.txt", said: "5 B", done: true, failed: null },
+    ]);
+    // A file alone: nothing was typed with it.
+    const alone = inFront({ text: withAttached("", [{ name: "a.pdf", size: "2 MB" }]) }, "");
+    expect(alone.text).toBe("");
+    expect(alone.attached).toHaveLength(1);
   });
 
   test("is kept for the chat's next opening when the person left it", async () => {

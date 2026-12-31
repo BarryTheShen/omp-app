@@ -640,7 +640,9 @@ export function MessageBox({
     const compacted = compactImageMarkers(value, pictures.length);
     const images = compacted.keep.flatMap((at) => pictures[at] ?? []);
     const files = items.flatMap((each) =>
-      each.kind === "file" && each.done ? [{ name: each.name, size: sizeText(each.size) }] : [],
+      each.kind === "file" && each.done
+        ? [{ name: each.name, size: each.said ?? sizeText(each.size) }]
+        : [],
     );
     late.took(value, downOnSend);
     write("");
@@ -771,7 +773,7 @@ export function MessageBox({
                       {item.failed !== null
                         ? "Not sent. Tap to try again"
                         : item.done
-                          ? sizeText(item.size)
+                          ? (item.said ?? sizeText(item.size))
                           : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
                     </Text>
                   </Pressable>
