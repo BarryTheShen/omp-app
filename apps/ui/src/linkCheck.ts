@@ -15,7 +15,7 @@ export const WAKE_AFTER_MS = 5_000;
  * and calls made meanwhile wait for it (#2808).
  */
 export const WAKE_ANSWER_WITHIN_MS = 4_000;
-/** A page away at least this long has a link the server already closed: it reconnects without checking first. */
+/** A link that brought nothing for this long is one the server already closed: it reconnects without checking first. */
 export const SURELY_CLOSED_AFTER_MS = LINK_SILENCE_LIMIT_SECONDS * 1_000;
 /** The page looks at the clock this often; a look this much later than due means the device slept in between. */
 export const TICK_MS = 5_000;
@@ -53,12 +53,12 @@ export function onReturn(listener: () => void): () => void {
  * server how it is every 30 seconds, and at once when the page is shown again, the window is focused again or the device
  * is back online. No answer in time drops the link for a new one; any answer, an error included, shows the link works.
  *
- * A page back after being away (hidden, or the device asleep, told by a clock that jumped): away longer than the server
- * keeps a silent link, it reconnects at once, as that link is surely closed; away 5 seconds or more, it checks before
- * anything else goes on the link, with 4 seconds for the answer, so a message sent at once waits for that instead of
- * going into a dead link (#2808). While the link is down, each of these signs (and being back online) sends a reconnect
- * that waits for its next try at once. Each outage is reported to the server's debug log as a `link` trace. Returns what
- * stops it.
+ * A page back after being away (hidden, or the device asleep, told by a clock that jumped): with a link silent for
+ * longer than the server keeps one, it reconnects at once, as that link is surely closed; away 5 seconds or more, it
+ * checks before anything else goes on the link, with 4 seconds for the answer, so a message sent at once waits for that
+ * instead of going into a dead link (#2808). A device back online does the same: the network it was on is gone, and a
+ * link made there with it. While the link is down, each of these signs sends a reconnect that waits for its next try at
+ * once. Each outage is reported to the server's debug log as a `link` trace. Returns what stops it.
  */
 export function watchLink(client: AppClient): () => void {
   let checking = false;
@@ -102,6 +102,13 @@ export function watchLink(client: AppClient): () => void {
     }
     if (performance.now() - checkedAt >= RECHECK_AFTER_MS) check();
   };
+  /** The link may have died unseen: it is checked before anything else goes on it. */
+  const checkFirst = (): void => {
+    checkedAt = performance.now();
+    // A spare goes beside the check, and takes the link's place if it is welcomed before the link answers.
+    client.raceSpare();
+    void client.checkLink(answerWithin(WAKE_ANSWER_WITHIN_MS, client.roundTripMs, 4));
+  };
   /** The page is back after `awayMs` away. */
   const cameBack = (awayMs: number, how: Return["how"]): void => {
     lastReturn = { at: Date.now(), awayMs, how };
@@ -111,16 +118,14 @@ export function watchLink(client: AppClient): () => void {
       client.nudge();
       return;
     }
-    if (awayMs >= SURELY_CLOSED_AFTER_MS) {
+    // Only the page was away: a hidden tab's link goes on, with the server's beats on it.
+    if (Math.min(awayMs, client.quietMs() ?? awayMs) >= SURELY_CLOSED_AFTER_MS) {
       checkedAt = performance.now();
       client.reconnectNow("away");
       return;
     }
     if (awayMs >= WAKE_AFTER_MS) {
-      checkedAt = performance.now();
-      // A spare goes beside the check: if the link died while the page was away, it is ready when the check gives up.
-      client.raceSpare();
-      void client.checkLink(answerWithin(WAKE_ANSWER_WITHIN_MS, client.roundTripMs, 4));
+      checkFirst();
       return;
     }
     again();
@@ -144,8 +149,8 @@ export function watchLink(client: AppClient): () => void {
     if (late >= SLEPT_AFTER_MS && document.visibilityState === "visible") cameBack(late, "awake");
   };
   const online = (): void => {
-    client.nudge();
-    check();
+    if (client.connectionState === "open") checkFirst();
+    else client.nudge();
   };
   const stopOutages = client.onOutage((report) => {
     const recent =

@@ -38,11 +38,13 @@ function page() {
 
 /** A client whose link is in `state`, noting what the watcher asks of it. */
 function client(state: "open" | "reconnecting") {
+  let lastFrameAt = Date.now();
   const asked: string[] = [];
   const traces: ClientTraceReport[] = [];
   let outage: ((report: OutageReport) => void) | undefined;
   const fake = {
     connectionState: state,
+    quietMs: () => (state === "open" ? Date.now() - lastFrameAt : undefined),
     nudge: () => asked.push("nudge"),
     raceSpare: () => asked.push("spare"),
     reconnectNow: (cause?: string) => asked.push(`reconnect ${cause}`),
@@ -65,6 +67,10 @@ function client(state: "open" | "reconnecting") {
     client: fake as unknown as AppClient,
     asked,
     traces,
+    /** The link brings a frame. */
+    brings: () => {
+      lastFrameAt = Date.now();
+    },
     outage: (report: OutageReport) => outage?.(report),
   };
 }
@@ -106,6 +112,19 @@ describe("the link watcher", () => {
     stop();
   });
 
+  test("a tab hidden for ten minutes keeps the link its server went on beating, once it has answered", () => {
+    const shown = page();
+    const link = client("open");
+    const stop = watchLink(link.client);
+    shown.hide();
+    vi.setSystemTime(Date.now() + 597_000);
+    link.brings();
+    vi.setSystemTime(Date.now() + 3_000);
+    shown.show();
+    expect(link.asked).toEqual(["spare", "check 4000"]);
+    stop();
+  });
+
   test("a page back after half a minute checks its link first, with 4 seconds for the answer, a spare link ready beside it", () => {
     const shown = page();
     const link = client("open");
@@ -113,6 +132,15 @@ describe("the link watcher", () => {
     shown.hide();
     vi.setSystemTime(Date.now() + 30_000);
     shown.show();
+    expect(link.asked).toEqual(["spare", "check 4000"]);
+    stop();
+  });
+
+  test("a device back online checks the link it had on the network before, a spare link beside it", () => {
+    const shown = page();
+    const link = client("open");
+    const stop = watchLink(link.client);
+    shown.fire("online");
     expect(link.asked).toEqual(["spare", "check 4000"]);
     stop();
   });
