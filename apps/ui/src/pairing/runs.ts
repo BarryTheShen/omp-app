@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import { type AppEdition, type DeviceRuns, DevicesPort } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
+import { checkedBy, lastSeen } from "../lastSeen";
 
 const PUBLISHED = new Intl.DateTimeFormat("en", {
   month: "short",
@@ -9,9 +10,15 @@ const PUBLISHED = new Intl.DateTimeFormat("en", {
   minute: "2-digit",
 });
 
+/** As this device read it last: the line each device has of it is there as the list opens. */
+const kept = lastSeen<{ devices: DeviceRuns[] }>(
+  "device-runs",
+  checkedBy(DevicesPort.methods.versions.result),
+);
+
 /** What each paired device runs, read as the list is opened; nothing from a server that does not keep it. */
 export function useDeviceRuns(client: AppClient): readonly DeviceRuns[] {
-  const [runs, setRuns] = useState<readonly DeviceRuns[]>([]);
+  const [runs, setRuns] = useState<readonly DeviceRuns[]>(() => kept.get()?.devices ?? []);
   useEffect(() => {
     if (!client.hasCapability("host.device-versions")) return;
     let alive = true;
@@ -19,7 +26,10 @@ export function useDeviceRuns(client: AppClient): readonly DeviceRuns[] {
       .port(DevicesPort)
       .versions({})
       .then(
-        ({ devices }) => alive && setRuns(devices),
+        (read) => {
+          kept.set(read);
+          if (alive) setRuns(read.devices);
+        },
         // The list is whole without it.
         () => undefined,
       );

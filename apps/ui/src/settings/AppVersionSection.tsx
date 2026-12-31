@@ -1,9 +1,9 @@
 import type { AppClient } from "@omp-app/client";
-import { APP_RELEASES, AppPort, type AppUpdates, isNewerRelease } from "@omp-app/contracts";
+import { APP_RELEASES, AppPort, AppUpdates, isNewerRelease } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "../desktop/bridge";
-import { lastSeen, useLastSeen } from "../lastSeen";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { serverUpdate, versionWords } from "./appUpdates";
 
 /** How often an update under way is read again. */
@@ -24,6 +24,9 @@ const timeOf = (at: string): string =>
 const keptServerVersion = lastSeen<string>("server-version", (stored) =>
   typeof stored === "string" ? stored : undefined,
 );
+
+/** What the server said last of newer releases: the page opens with it, where its lines came in at the very top. */
+const keptUpdates = lastSeen<AppUpdates>("app-updates", checkedBy(AppUpdates));
 
 /**
  * The release the server runs, and in the desktop window, the desktop app's own (its pages come from the server, so the
@@ -77,7 +80,7 @@ function Command({ text }: { readonly text: string }): ReactNode {
  */
 export function AppVersionSection({ client }: { readonly client: AppClient }): ReactNode {
   const { server, desktop } = useAppVersions(client);
-  const [updates, setUpdates] = useState<AppUpdates | null>(null);
+  const [updates, setUpdates] = useState<AppUpdates | null>(() => keptUpdates.get() ?? null);
   /** The release Update server or Go back is about to install, while its confirmation shows. */
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,7 +98,11 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
       .port(AppPort)
       .appUpdates(check ? { check } : {})
       .then(
-        (next) => setUpdates(next),
+        (next) => {
+          setUpdates(next);
+          // An update under way is over the next time, or says so itself.
+          keptUpdates.set({ ...next, job: null });
+        },
         () => undefined,
       )
       .finally(() => check && setLooking(false));
