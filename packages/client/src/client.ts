@@ -702,6 +702,8 @@ class AppClientImpl implements AppClient {
   private capabilities: ReadonlySet<CapabilityKey>;
   /** The link check that runs (`checkLink`): new calls wait until it settles. */
   private linkCheck: Promise<boolean> | undefined;
+  /** When the last check went out (`clock()`). */
+  private checkedAt = 0;
   /** The current try: when it started and when its socket opened; its time limit, and how long that is now. */
   private tryStartedAt: number | undefined;
   private tryOpenedAt: number | undefined;
@@ -1033,6 +1035,7 @@ class AppClientImpl implements AppClient {
     });
     const deadline = new AbortController();
     const checkedAt = this.clock();
+    this.checkedAt = checkedAt;
     // Without a timer (a scheduler that has none) the check waits for the answer or the link's close.
     const timer = this.timers.setTimeout?.(() => deadline.abort(), withinMs);
     const check = this.request(frame, AppPort.methods.health.result, { signal: deadline.signal })
@@ -1382,6 +1385,18 @@ class AppClientImpl implements AppClient {
     return true;
   }
 
+  /**
+   * Whether the link is dead although the time of its check (`checkLink`) is not over: a spare, whose handshake takes
+   * several round trips, was welcomed, and the link brought nothing since it was asked. What is under way, or a call
+   * that would be lost with the link, gives it the whole time.
+   */
+  private checkOvertaken(): boolean {
+    if ((this.lastFrameAt ?? 0) > this.checkedAt) return false;
+    if (this.clock() < Math.max(this.busyUntil, this.sendingUntil)) return false;
+    for (const pending of this.pending.values()) if (!pending.repeats) return false;
+    return true;
+  }
+
   /** Opens a spare link (`Spare`) unless one is open: it says hello and waits for its welcome, apart from the link. */
   private startSpare(renewed = 0): void {
     if (this.spare !== undefined || this.disposed || this.terminal) return;
@@ -1446,7 +1461,9 @@ class AppClientImpl implements AppClient {
           }
           if (spare.timer !== undefined) this.timers.clearTimeout?.(spare.timer);
           keep(SPARE_KEPT_MS, spare.welcomedAt);
-          if (this.silenceTimer !== undefined) this.lookAtOwed();
+          if (this.linkCheck !== undefined && this.checkOvertaken())
+            this.reconnectNow("no-answer", { waitedMs: spare.welcomedAt - this.checkedAt });
+          else if (this.silenceTimer !== undefined) this.lookAtOwed();
         })
         .catch(() => {
           if (this.spare === spare) this.dropSpare();

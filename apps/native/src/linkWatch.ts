@@ -96,7 +96,7 @@ export function watchLink(client: AppClient): () => void {
     const quiet = Math.min(away, client.quietMs() ?? away);
     if (quiet >= SURELY_CLOSED_AFTER_MS) client.reconnectNow("away");
     else if (away >= WAKE_AFTER_MS && !(wentOn && quiet < HEARD_JUST_NOW_MS)) {
-      // A spare goes beside the check: if the link died in the background, it is ready when the check gives up.
+      // A spare goes beside the check, and takes the link's place if it is welcomed before the link answers.
       client.raceSpare();
       void client.checkLink(answerWithin(WAKE_ANSWER_WITHIN_MS, client.roundTripMs, 4));
     } else check();

@@ -1515,6 +1515,42 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("a spare welcomed while the link's check has no answer takes its place without waiting the check out", async () => {
+    const server = new FakeServer();
+    const { client, clock } = await openStallable(server);
+    const reports: OutageReport[] = [];
+    client.onOutage((report) => reports.push(report));
+    server.silent.add(server.current());
+    clock.now += 60_000;
+    client.raceSpare();
+    clock.now += 100;
+    const checked = client.checkLink(4_000);
+    const pressed = client.port(AppPort).health({});
+    expect(await checked).toBe(false);
+    expect(await pressed).toEqual({ status: "ok" });
+    expect(server.connections).toHaveLength(2);
+    await eventually(() => reports.length === 1);
+    expect(reports[0]).toMatchObject({ cause: "no-answer", spare: true });
+    client.dispose();
+  });
+
+  test("a check waits its time while a call that is not made twice is out on the link", async () => {
+    const server = new FakeServer();
+    const { client, clock } = await openStallable(server);
+    const first = server.current();
+    server.silent.add(first);
+    const once = settle(client.port(AppPort).requestOmpUpdate({}));
+    await turns(10);
+    clock.now += 60_000;
+    client.raceSpare();
+    void client.checkLink(4_000);
+    await turns(40);
+    expect(server.connections).toHaveLength(2);
+    expect(first.socket.closed).toBe(false);
+    expect(once.settled).toBe(false);
+    client.dispose();
+  });
+
   test("small answers measure the link's round trip before any check, and a slow server call does not move it", async () => {
     const server = new FakeServer();
     const { client, clock } = await openStallable(server);
