@@ -88,8 +88,7 @@ export function lastingRows(
   return chats.map(({ chat, session, toAll, requests }): ChatRow => {
     const now = states.get(chat);
     const at = session?.cwd ?? now?.folder ?? folder;
-    // One with no file yet is on its first reply.
-    const runs = running.has(chat) || session === null;
+    const runs = running.has(chat);
     return {
       id: chat,
       title:

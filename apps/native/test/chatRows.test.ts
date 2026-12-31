@@ -108,6 +108,16 @@ describe("the chat list", () => {
     expect(agents.map(({ requests }) => requests)).toEqual([true, undefined, undefined]);
   });
 
+  test("a persistent agent whose program ended before it had a file does not work", () => {
+    const [row] = lastingRows([{ chat: "gone" as never, session: null, toAll: false }], {
+      folder: "/work",
+      running: new Set(),
+      runningChats: [],
+      continuing: new Set(),
+    } as never);
+    expect([row?.mark, row?.running]).toEqual([null, false]);
+  });
+
   test("a read that brought one chat's news leaves the other rows as they were, and one with none the whole list", () => {
     const read = (title: string) =>
       chatRows({
