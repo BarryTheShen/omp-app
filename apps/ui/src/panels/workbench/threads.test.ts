@@ -111,7 +111,7 @@ describe("a page's Workbench list", () => {
       onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-    return { client, answers, fire: () => changed({ id: null }), settle };
+    return { client, answers, fire: (change: unknown = { id: null }) => changed(change), settle };
   }
 
   test("every part of the page shares one read, and changes during a read bring one more read, not one each", async () => {
@@ -131,6 +131,75 @@ describe("a page's Workbench list", () => {
     expect(answers).toHaveLength(2);
     expect(shared.getSnapshot().list).toEqual({ threads: [] });
     for (const stop of stops) stop();
+  });
+
+  test("a change heard during a read stands over a list made before it", async () => {
+    const { client, answers, fire, settle } = connection();
+    const shared = sharedListOf(client);
+    const stop = shared.subscribe(() => undefined);
+    const titles = () => shared.getSnapshot().list?.threads.map(({ title }) => title);
+    const named = (title: string) => summary({ id: "t1", title });
+    await settle();
+    fire({ id: "t1", summary: named("Its new name") });
+    answers[0]?.({ chats: [{ threadId: "chat-a", title: "A" }], threads: [named("Its old name")] });
+    await settle();
+    expect(titles()).toEqual(["Its new name"]);
+    expect(answers).toHaveLength(1);
+    stop();
+  });
+
+  test("a change heard before the line dropped does not stand over the list read since", async () => {
+    const { client, answers, fire, settle } = connection();
+    const shared = sharedListOf(client);
+    const stop = shared.subscribe(() => undefined);
+    await settle();
+    // The read goes again by itself on the next link, and is answered with what this page has not heard of.
+    fire({ id: "t1", summary: summary({ id: "t1", entries: 2 }) });
+    answers[0]?.({
+      chats: [{ threadId: "chat-a", title: "A" }],
+      threads: [summary({ id: "t1", entries: 3 })],
+    });
+    await settle();
+    expect(shared.getSnapshot().list?.threads[0]?.entries).toBe(3);
+    // Nor does an older answer to what was pressed here.
+    shared.took(summary({ id: "t1", entries: 3, title: "As it was answered" }));
+    expect(shared.getSnapshot().list?.threads[0]?.title).toBe("A thread");
+    stop();
+  });
+
+  test("a thread this page holds is as the list has it: read on another device, it is not new here", async () => {
+    const { client, answers, settle } = connection();
+    const [before, now] = [
+      summary({ id: "t1", entries: 1 }),
+      summary({ id: "t1", entries: 1, seenAt: 9 }),
+    ];
+    keepThreadRead(client, before.id, { summary: before, entries: [{ id: "e1" } as never] });
+    const stop = sharedListOf(client).subscribe(() => undefined);
+    await settle();
+    answers[0]?.({ chats: [], threads: [now] });
+    await settle();
+    expect(keptThreadRead(client, before.id)?.summary.seenAt).toBe(9);
+    stop();
+  });
+
+  test("a thread sent again after a restart stays as the list has it by now; one not in it is in it at once", async () => {
+    const { client, answers, settle } = connection();
+    const shared = sharedListOf(client);
+    const stop = shared.subscribe(() => undefined);
+    await settle();
+    answers[0]?.({
+      chats: [{ threadId: "chat-a", title: "A" }],
+      threads: [summary({ id: "t1", entries: 3 })],
+    });
+    await settle();
+    shared.took(summary({ id: "t1", entries: 1 }));
+    shared.took(summary({ id: "t2", entries: 1 }));
+    const { list } = shared.getSnapshot();
+    expect(list?.threads.map(({ id, entries }) => [String(id), entries]).sort()).toEqual([
+      ["t1", 3],
+      ["t2", 1],
+    ]);
+    stop();
   });
 
   test("a change that brings the thread moves the list in place, with no read; one it cannot place reads it", async () => {

@@ -7,6 +7,7 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { type Press, Pressed } from "../../pressed";
+import { answered } from "./threads";
 
 /** What the person changes of a thread themselves; `pinnedAt` null takes the pin off. */
 export type ThreadEdit = Partial<Pick<WorkThreadSummary, "title" | "kind" | "state" | "tags">> & {
@@ -38,16 +39,22 @@ export interface ThreadEdits {
 export function threadEdits(client: AppClient): ThreadEdits {
   const port = () => client.port(WorkThreadsPort);
   const edits = editsOnTheWay(client);
+  const press = async (
+    id: WorkThreadId,
+    as: ThreadEdit,
+    send: () => Promise<WorkThreadSummary>,
+  ): Promise<void> => answered(client, await edits.press(id, as, send));
   return {
     pin: (id, pinned) =>
+      // A pin adds no entry, by which an answer is known to be newer than what the list has.
       edits.press(id, { pinnedAt: pinned ? Date.now() : null }, () =>
         port().setPinned({ id, pinned }),
       ),
-    rename: (id, title) => edits.press(id, { title }, () => port().setTitle({ id, title })),
-    setKind: (id, kind) => edits.press(id, { kind }, () => port().setKind({ id, kind })),
-    setState: (id, state) => edits.press(id, { state }, () => port().setState({ id, state })),
+    rename: (id, title) => press(id, { title }, () => port().setTitle({ id, title })),
+    setKind: (id, kind) => press(id, { kind }, () => port().setKind({ id, kind })),
+    setState: (id, state) => press(id, { state }, () => port().setState({ id, state })),
     setTags: (id, tags) =>
-      edits.press(id, { tags: [...tags] }, () => port().setTags({ id, tags: [...tags] })),
+      press(id, { tags: [...tags] }, () => port().setTags({ id, tags: [...tags] })),
   };
 }
 

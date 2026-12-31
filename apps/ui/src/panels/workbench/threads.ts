@@ -338,12 +338,18 @@ const KEEP_EVERY_MS = 10_000;
 const farLink = (client: AppClient): boolean =>
   client.welcomeMs === undefined || client.welcomeMs > 500 || slowLink(client);
 
+/** What a list hears of a thread: from the server's `changed`, or in the answer to what this page did to it. */
+interface News {
+  readonly change: ThreadChange;
+  readonly isAnswer: boolean;
+}
+
 /**
  * One connection's list, shared by every part of the page that shows it (the rail's count, the panel, the dashboard's
  * parts, the phone's Details button): read when the page starts following it and after an outage; a change moves it in
  * place from the thread's summary the server sends with it, and reads it again only when that cannot (`withChange`).
- * A change while a read runs asks for one more read after it, however many changes came; so a page sends at most one
- * list request at a time. Before this every change on any device read the whole list on every page.
+ * A change while a read runs is made on what it brings as well; so a page sends at most one list request at a time.
+ * Before this every change on any device read the whole list on every page.
  *
  * The device keeps the list (`keptList`): a start shows it at once and reads only what changed since (`since`), and on
  * a far link only once the chat's own messages are in. The whole list went ahead of them at every start and return: 28
@@ -360,6 +366,11 @@ class SharedList {
   readonly #listeners = new Set<() => void>();
   #reading = false;
   #again = false;
+  /**
+   * What was heard since the read on its way was asked for. The server makes a list over a while (it reads the chats'
+   * names), and one begun before a change comes after it: a thread just renamed had its old name again.
+   */
+  #news: News[] = [];
   #stop: (() => void) | null = null;
   /** Lets go of a read that waits for the link to go quiet (`#readSoon`). */
   #stopWait: (() => void) | undefined;
@@ -444,22 +455,37 @@ class SharedList {
       this.#read();
   }
 
-  readonly #heard = (change: ThreadChange): void => {
-    const list = this.#state.list;
-    const summary = change.summary;
+  /** `list` after one change; null when it has to be read again. */
+  #after(list: WorkThreadList, { change, isAnswer }: News): WorkThreadList | null {
+    const { summary } = change;
+    const shown = list.threads.find((thread) => thread.id === summary?.id);
+    // A thread only grows: heard before its line dropped, a change is older than the list read since.
+    if (shown !== undefined && shown.entries >= (summary?.entries ?? 0) + (isAnswer ? 0 : 1))
+      return list;
     // One chat's list: another chat's thread is not in it, and one that moved to another chat leaves it, unread.
-    if (this.owner !== null && summary !== undefined && !isOf(summary, this.owner, this.#shares)) {
-      if (list?.threads.some((thread) => thread.id === summary.id))
-        this.#set({
-          list: { ...list, threads: list.threads.filter((thread) => thread.id !== summary.id) },
-          missing: false,
-        });
-      return;
-    }
-    const moved = list === null || this.#reading ? null : withChange(list, change);
-    if (moved === null) this.#read();
-    else this.#set({ list: moved, missing: false });
-  };
+    if (this.owner !== null && summary !== undefined && !isOf(summary, this.owner, this.#shares))
+      return shown === undefined
+        ? list
+        : { ...list, threads: list.threads.filter((thread) => thread !== shown) };
+    return withChange(list, change);
+  }
+
+  readonly #heard = (change: ThreadChange): void => this.#takes({ change, isAnswer: false });
+  /**
+   * The thread as the server answered for what this page did to it (`answered`), which its line may have dropped the news
+   * of. A list that holds as many of its entries is as new or newer.
+   */
+  took(summary: WorkThreadSummary): void {
+    this.#takes({ change: { id: summary.id, summary }, isAnswer: true });
+  }
+  #takes(news: News): void {
+    const { list } = this.#state;
+    if (this.#reading) this.#news.push(news);
+    const moved = list === null ? null : this.#after(list, news);
+    if (moved === null) {
+      if (!this.#reading) this.#read();
+    } else if (moved !== list) this.#set({ list: moved, missing: false });
+  }
 
   /**
    * Reads the list at once, or, where one shows already and the link is far, once the chat's own reads are through. A page
@@ -511,17 +537,25 @@ class SharedList {
         ...(since === undefined ? {} : { since }),
       })
       .then(
-        (list) => {
+        (read) => {
           const shown = this.#state.list;
-          this.#set({
-            list: list.since === "found" && shown !== null ? withNews(shown, list) : list,
-            missing: false,
-          });
+          let list = read.since === "found" && shown !== null ? withNews(shown, read) : read;
+          for (const news of this.#news) {
+            const moved = this.#after(list, news);
+            if (moved === null) this.#again = true;
+            else list = moved;
+          }
+          keepSummaries(this.client, list.threads);
+          this.#set({ list, missing: false });
         },
-        () => this.#set({ list: this.#state.list, missing: true }),
+        () => {
+          if (this.#news.length > 0) this.#again = true;
+          this.#set({ list: this.#state.list, missing: true });
+        },
       )
       .finally(() => {
         this.#reading = false;
+        this.#news = [];
         if (!this.#again || this.#stop === null) return;
         this.#again = false;
         this.#read();
@@ -587,7 +621,10 @@ export function outboxOf(client: AppClient): Outbox {
     outbox = new Outbox(client, {
       // The thread opened under its stand-in goes on as it was, with no read in between.
       opened: (summary, first, standIn) => {
-        keepThreadRead(client, summary.id, { summary, entries: [first] });
+        // Sent once more after a restart, it may have been read meanwhile, with what was added to it since.
+        if (keptThreadRead(client, summary.id) === null)
+          keepThreadRead(client, summary.id, { summary, entries: [first] });
+        answered(client, summary);
         void renameKept(client, `reply:${standIn}`, `reply:${summary.id}`);
       },
       failed: (post) =>
@@ -755,6 +792,27 @@ export function keepThreadRead(client: AppClient, id: WorkThreadId, read: Thread
     kept.delete(oldest.value);
     freshReads(client).delete(oldest.value);
   }
+}
+
+/**
+ * The threads kept here as the list has them now. One read ahead is sent again only when something was added to it, so
+ * what another device read of it while this page's line was down was unread here, and it opened there.
+ */
+function keepSummaries(client: AppClient, threads: readonly WorkThreadSummary[]): void {
+  const reads = keptReads(client);
+  for (const summary of threads) {
+    const read = reads.get(summary.id);
+    if (read !== undefined && read.entries.length === summary.entries)
+      reads.set(summary.id, { ...read, summary });
+  }
+}
+
+/**
+ * The server's answer to what the person did to a thread, for every list. Its `changed` is lost to a line that dropped
+ * meanwhile, and the list read after that comes later than the press lets go: the old name stood there again.
+ */
+export function answered(client: AppClient, summary: WorkThreadSummary): void {
+  for (const list of SHARED.get(client)?.values() ?? []) list.took(summary);
 }
 
 const FRESH = new WeakMap<AppClient, Set<WorkThreadId>>();
