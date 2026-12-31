@@ -672,7 +672,7 @@ realTest.describe("new UI transcript: a long chat's earlier messages on a phone"
             );
           });
         });
-      await page.waitForTimeout(1_000);
+      await stands(transcript);
 
       // One swipe from the chat's end goes no higher than the top of what is shown, though the older window it read on
       // the way is already here.
@@ -691,7 +691,7 @@ realTest.describe("new UI transcript: a long chat's earlier messages on a phone"
       // Swipe after swipe goes on, up to the chat's first question, with the chat's beginning above it.
       for (let swipe = 0; swipe < 30 && !(await firstInView()); swipe += 1) {
         await swipeUpToTheTop(page, transcript);
-        await page.waitForTimeout(600);
+        await stands(transcript);
       }
       expect(await firstInView()).toBe(true);
       await expect(transcript.getByText(/^Beginning of the chat/)).toBeVisible();
@@ -797,6 +797,35 @@ function edgeLook(transcript: Locator): Promise<{
       rowsInView: rows.filter((row) => row.bottom > box.top && row.top < box.bottom).length,
     };
   });
+}
+
+/**
+ * Waits until the list stands: every row that was read is measured, and the room kept above the first one for what they
+ * would grow by is set (after a scroll has rested) and gone again. A swipe begun before that, within some 1.5 s of an
+ * opening on a busy machine, goes by a guess from the few rows measured first, and may run on into that room, whose top
+ * says that earlier messages are loading.
+ */
+async function stands(transcript: Locator): Promise<void> {
+  let looks = 0;
+  let before = 0;
+  await expect
+    .poll(
+      async () => {
+        const { room, height } = await transcript.evaluate((element) => {
+          const band = element.querySelector("[data-transcript-edge]") as HTMLElement;
+          const list = element.firstElementChild as HTMLElement;
+          return {
+            room: Math.round(band.getBoundingClientRect().top - list.getBoundingClientRect().top),
+            height: element.scrollHeight,
+          };
+        });
+        looks = room === 0 && height === before ? looks + 1 : 0;
+        before = height;
+        return looks;
+      },
+      { intervals: [500], timeout: 30_000 },
+    )
+    .toBeGreaterThanOrEqual(3);
 }
 
 /** One finger down on the transcript, or lifted, as iOS reports it. */
