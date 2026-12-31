@@ -216,8 +216,14 @@ export const linesOf = (entries: readonly unknown[]): unknown[] => {
     const { type } = entry as Json;
     return type === "model_change" || type === "thinking_level_change";
   };
+  // Nor is Retry one, which has no row.
+  const isRetry = (entry: unknown): boolean => {
+    const message = messageOf(entry);
+    return message?.role === "user" && textOf(message.content).startsWith("/retry");
+  };
   const first = entries.findIndex((entry) => !isPick(entry));
-  return (first === -1 ? [] : entries.slice(first)).map((entry) => entryOf(entry));
+  const lines = first === -1 ? [] : entries.slice(first);
+  return lines.filter((entry) => !isRetry(entry)).map((entry) => entryOf(entry));
 };
 
 /** What a page says of its chat, in the words two pages are compared by. */

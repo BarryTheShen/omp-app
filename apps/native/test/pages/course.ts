@@ -57,6 +57,8 @@ const WEIGHTS: Readonly<Record<string, number>> = {
   "omp ends at work": 3,
   "both end": 1,
   "sends a command": 3,
+  "the reply fails": 4,
+  "presses Retry": 8,
   rests: 2,
 };
 const NAMES = Object.keys(WEIGHTS);
@@ -116,6 +118,7 @@ export class Course {
   readonly #untold: string[] = [];
   #messages = 0;
   #commands = 0;
+  #retries = 0;
   /** The commands of the chat's own that were sent, each with the words omp makes of it. */
   readonly #sayings = new Map<string, string>();
   readonly #began: number;
@@ -285,6 +288,20 @@ export class Course {
         page.sends(`/say ${this.#commands}`, also < 0.3);
         this.#sayings.set(`/say ${this.#commands}`, `Say it ${this.#commands} times.`);
         return;
+      case "the reply fails":
+        if (omp === null || !omp.running) return;
+        this.#tells(`the provider refuses the request (from "${omp.phase}")`);
+        omp.fails();
+        return;
+      case "presses Retry": {
+        const { working, activity, phase, entries } = page.now;
+        if (this.#stops > 0 || phase !== "live" || working || activity !== null) return;
+        if (!/^assistant .*(error|aborted)/.test(String(linesOf(entries).at(-1)))) return;
+        this.#retries += 1;
+        this.#tells(`${page.name} presses Retry (${this.#retries})`);
+        page.sends(`/retry ${this.#retries}`, false);
+        return;
+      }
       case "sends for later": {
         this.#messages += 1;
         const text = `message ${this.#messages}`;
@@ -622,6 +639,9 @@ export class Course {
     };
     for (let at = 1; at <= this.#messages; at += 1) isLost(`message ${at}`, `message ${at}`);
     for (const [text, words] of this.#sayings) if (!this.place.unrun.has(text)) isLost(text, words);
+    for (const text of this.place.names.retried)
+      if (this.#pages.some(({ box }) => box.includes(text)))
+        this.#isWrong(`"${text}" had its turn, and is in a box`);
   }
 
   /** Nothing is asked any more of what was sent until now: it went with its page, or the chat went back. */

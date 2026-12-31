@@ -175,7 +175,8 @@ export class Omp {
   constructor(
     readonly file: ChatFile,
     readonly folder: string,
-    readonly names: { next: number },
+    /** The number of the next thing, and each Retry whose turn began. */
+    readonly names: { next: number; readonly retried?: string[] },
     /** It takes no time to begin a turn. */
     readonly isQuick: boolean,
   ) {
@@ -468,6 +469,10 @@ export class Omp {
       return;
     }
     if (chance > 0.92) {
+      if (chance > 0.97) {
+        this.fails();
+        return;
+      }
       this.#replied("error", "503 overloaded");
       this.#tries += 1;
       if (this.#tries <= 2) {
@@ -494,8 +499,7 @@ export class Omp {
         attempt: this.#tries,
         finalError: "503 overloaded",
       });
-      this.#tries = 0;
-      this.#ends("failed");
+      this.#ends("error", "503 overloaded");
       return;
     }
     this.#replied("stop");
@@ -511,6 +515,22 @@ export class Omp {
     }
     this.followUp = this.followUp.slice(1);
     this.#user(next, true);
+  }
+
+  /** The provider refuses the request: omp does not try again by itself. */
+  fails(): void {
+    if (!this.alive || (this.phase !== "between" && this.phase !== "writes")) return;
+    if (this.#reply === null) this.#answers();
+    this.#replied("error", "400 refused");
+    this.#ends("error", "400 refused");
+  }
+
+  /** Whether the chat ends with a reply that failed or was stopped, which Retry has omp write again. */
+  get failed(): boolean {
+    const last = this.file
+      .branch(this.leaf)
+      .findLast(({ message }) => message !== undefined)?.message;
+    return last?.role === "assistant" && /^(error|aborted)$/.test(String(last.stopReason));
   }
 
   #replied(stopReason: string, errorMessage?: string): void {
@@ -579,7 +599,7 @@ export class Omp {
     if (this.#calls.length === 0 && this.phase === "tool") this.phase = "between";
   }
 
-  #ends(status: string): void {
+  #ends(status: string, error?: string): void {
     this.phase = "rests";
     this.#tries = 0;
     this.#event({ type: "agent_end", messages: [], isTerminal: true, yielded: true });
@@ -591,6 +611,7 @@ export class Omp {
         requestId,
         agentInvoked: true,
         status,
+        ...(error === undefined ? {} : { error: { message: error, retryable: false } }),
         sessionSettled: true,
       });
     this.#event({ type: "session_settled" });
@@ -754,14 +775,15 @@ export class Omp {
       this.#first = null;
       this.#byItself = null;
       this.phase = "rests";
-      if (first?.request != null)
-        this.#event({
-          type: "prompt_result",
-          requestId: first.request,
-          agentInvoked: true,
-          status: "aborted",
-          sessionSettled: true,
-        });
+      for (const requestId of [first?.request ?? null, ...this.#owed.splice(0)])
+        if (requestId !== null)
+          this.#event({
+            type: "prompt_result",
+            requestId,
+            agentInvoked: true,
+            status: "aborted",
+            sessionSettled: true,
+          });
       this.#event({ type: "session_settled" });
       return;
     }
@@ -1065,6 +1087,10 @@ export class Omp {
       this.#afterSummary.push(() => this.#prompt(id, params, answer));
       return;
     }
+    if (text.startsWith("/retry")) {
+      this.#again(id, text, answer);
+      return;
+    }
     const behavior = params.streamingBehavior;
     // No two of a millisecond: a message is known by its time.
     const message: Waiting = { text, at: this.#stamp(), request: id };
@@ -1091,6 +1117,28 @@ export class Omp {
     (behavior === "followUp" ? this.followUp : this.steering).push(message);
     this.#queue();
     answer({ resultFollows: true });
+  }
+
+  /** Retry: omp begins the turn once more by itself, a quick one before it answers. */
+  #again(id: string, text: string, answer: (result: Json) => void): void {
+    if (this.phase !== "rests" || this.pausedAt !== null || !this.failed) {
+      answer({ resultFollows: false });
+      return;
+    }
+    this.#owed.push(id);
+    this.phase = "prepares";
+    if (this.isQuick) {
+      this.names.retried?.push(text);
+      this.#begins();
+      answer({ resultFollows: true });
+      return;
+    }
+    answer({ resultFollows: true });
+    setTimeout(() => {
+      if (!this.alive || this.phase !== "prepares" || !this.#owed.includes(id)) return;
+      this.names.retried?.push(text);
+      this.#begins();
+    }, PREPARES_MS);
   }
 
   #back(id: string, { entryId }: Json): void {

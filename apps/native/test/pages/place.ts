@@ -302,7 +302,7 @@ export class Place {
   readonly file: ChatFile;
   /** Where its servers keep their own files. */
   readonly data: string;
-  readonly names = { next: 0 };
+  readonly names = { next: 0, retried: [] as string[] };
   omp: Omp | null = null;
   server: Server | null = null;
   servers = 0;
