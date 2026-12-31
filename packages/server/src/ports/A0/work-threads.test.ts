@@ -1485,6 +1485,9 @@ describe("Workbench's port", () => {
     expect((await put("one", clock.now + 1_000)).unanswered).toBe(1);
     expect(events.at(-1)).toMatchObject({ id, summary: { unanswered: 1 } });
     expect(await counted()).toBe(1);
+    // Also by a call that changes nothing: the one put away is taken off the count once.
+    expect(await call("setKind", { id, kind: "task" })).toMatchObject({ unanswered: 1 });
+    expect(await call("read", { id })).toMatchObject({ summary: { unanswered: 1 } });
     const listed = await call<WaitingQuestions>("waiting", {});
     expect(listed.questions.map((each) => [each.question.id, each.until])).toEqual([
       ["one", clock.now + 1_000],

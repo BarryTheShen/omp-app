@@ -515,6 +515,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     unsubscribe();
   };
 
+  /** A thread as the store has it: what goes to an app of it passes `shown` once. */
   const found = (id: unknown): WorkThreadSummary => {
     const summary = store.read(WorkThreadId.parse(id))?.summary;
     if (summary === undefined) {
@@ -524,7 +525,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         retryable: false,
       });
     }
-    return shown(summary);
+    return summary;
   };
   /** The chat a thread's notices go to: its owner, else the main chat; null when neither is there. */
   const chatOf = (summary: WorkThreadSummary): ThreadId | null => summary.owner ?? store.mainChat();
@@ -890,7 +891,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     },
     read: (args: unknown, call?: Pick<PortHandlerContext, "client">) => {
       const { id, have } = args as { id: string; have?: number };
-      const summary = found(id);
+      const summary = shown(found(id));
       const entries = store.read(summary.id)?.entries ?? [];
       if (have !== undefined) {
         const from = heldOf(entries, have);
