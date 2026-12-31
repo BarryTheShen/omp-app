@@ -59,6 +59,30 @@ describe("an agent's message in the transcript", () => {
 	});
 });
 
+describe("a background job that finished", () => {
+	test("folds out what it delivered: its text and the pictures it made", () => {
+		const entry = {
+			type: "custom_message",
+			id: "entry-3",
+			parentId: null,
+			timestamp: "2026-12-31T06:00:00.000Z",
+			customType: "async-result",
+			display: true,
+			details: { jobs: [{ jobId: "Teapot", type: "eval", durationMs: 40_000 }] },
+			content: [
+				{ type: "text", text: "<system-notice>\nBackground job Teapot has completed.\nSaved 1 file(s)\n</system-notice>" },
+				{ type: "image", data: "aGk=", mimeType: "image/png" },
+			],
+		} as unknown as SessionEntry;
+		const folded = draw(entry);
+		expect(folded).toContain("Teapot");
+		expect(folded).not.toContain("<img");
+		const opened = draw(entry, { open: true, epoch: 1 });
+		expect(opened).toContain("Saved 1 file(s)");
+		expect(opened).toContain('src="data:image/png;base64,aGk="');
+	});
+});
+
 /** A user message as omp's file holds it. */
 function userMessage(text: string): SessionEntry {
 	return {
