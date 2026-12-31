@@ -16,11 +16,14 @@ import type { FileWatchRegistry, WatchDirectory } from "./file-watch-registry";
 const WATCH_SETTLE_MS = 300;
 
 /**
- * On macOS the file is also checked this often while it is watched: Bun's directory watch there now and then raises no
- * event for a change (seen on GitHub's macOS runner, 2026-11-21: of an outside edit's two writes, the second never
- * arrived). The check compares the content's hash, so an unchanged file tells nothing; the files watched are small.
+ * How often is looked beside the watch, where that does not hear everything:
+ * - On macOS at the file: Bun's directory watch there now and then raises no event for a change (seen on GitHub's macOS
+ *   runner, 2026-11-21: of an outside edit's two writes, the second never arrived). The check compares the content's hash,
+ *   so an unchanged file tells nothing; the files watched are small.
+ * - On Windows at which folder stands in the place: a folder that is renamed away raises no event for its own watch, which
+ *   goes on with it, and hears nothing of the one put in its place.
  */
-const MACOS_CHECK_MS = 1_000;
+const CHECK_MS = 1_000;
 
 export interface FileChangeEvent {
   readonly path: string;
@@ -177,7 +180,7 @@ export function watchFile(
     if (disposed || poll !== undefined) return;
     poll = setInterval(() => {
       if (disposed) return;
-      armWatcher();
+      armAgain();
       if (poll !== undefined) void flush();
     }, pollMs);
     poll.unref();
@@ -246,18 +249,32 @@ export function watchFile(
     }
   };
 
+  // From a timer, where what it throws (a folder that may not be looked at just now) would take the whole server down.
+  const armAgain = (): void => {
+    try {
+      armWatcher();
+    } catch (error) {
+      reportError(error, options.onError);
+    }
+  };
+
   try {
     armWatcher();
   } catch (error) {
     unregisterSelfWriteConsumer();
     throw error;
   }
-  const backstop =
+  const check =
     process.platform === "darwin"
-      ? setInterval(() => {
-          if (poll === undefined) void flush();
-        }, MACOS_CHECK_MS)
-      : undefined;
+      ? () => void flush()
+      : process.platform === "win32"
+        ? armAgain
+        : undefined;
+  const backstop =
+    check &&
+    setInterval(() => {
+      if (poll === undefined) check();
+    }, CHECK_MS);
   backstop?.unref?.();
 
   return {
