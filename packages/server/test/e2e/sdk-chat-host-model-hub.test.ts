@@ -526,7 +526,8 @@ describe("the chat host's model hub methods", () => {
         expect(result).toEqual({ applied: true, status: "Default model: fake/claude-fable-5" });
         const state = await chat.client.request("get_state", {});
         expect(state.model?.id).toBe("claude-fable-5");
-        // omp reports auto mode in its thinking-level event; the state's level is the one auto picked for now.
+        // The level is the one auto picked for now; the pick itself stands beside it.
+        expect(state.configuredThinkingLevel).toBe("auto");
         await chat.nextAfter(
           mark,
           (event) => event.type === "thinking_level_changed" && event.configured === "auto",

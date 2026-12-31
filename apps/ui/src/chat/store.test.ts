@@ -2873,6 +2873,23 @@ describe("ChatStore", () => {
     );
     expect(answered.getSnapshot().proposal).toBeNull();
 
+    // What the app told the chat meanwhile is no answer.
+    const told = new ChatStore();
+    const notice = withAppNotice("tests", "A thread was closed.");
+    const news = fileEntry("u1", { role: "user", content: notice, timestamp: T + 2 });
+    told.setWindow([...proposed, news], false);
+    expect(told.getSnapshot().proposal).toEqual(plan);
+    // Answered in words on another device: heard as it is said, or read once the line is back.
+    const said = { role: "user", content: "Plan more", timestamp: T + 3 };
+    const missed = new ChatStore();
+    for (const store of [told, missed]) {
+      store.setPhase("live");
+      store.setWindow([...proposed, news], false);
+    }
+    told.apply(event({ type: "message_end", message: said, messageId: "m1" }));
+    missed.setWindow([...proposed, news, fileEntry("u2", said)], false);
+    expect([told, missed].map((store) => store.getSnapshot().proposal)).toEqual([null, null]);
+
     // Approved on another device: omp left plan mode for it, and may still begin the work.
     const approved = new ChatStore();
     approved.setPlanMode({ available: true, enabled: true });
@@ -2885,6 +2902,15 @@ describe("ChatStore", () => {
     const refused = new ChatStore();
     refused.setWindow([fileEntry("a2", call("p2")), fileEntry("r2", answer("p2", true))], false);
     expect(refused.getSnapshot().proposal).toBeNull();
+  });
+
+  test("the level picked shows on a page opened since, not the one omp found for the last message", () => {
+    const store = new ChatStore();
+    const state = { queuedMessages: { steering: [], followUp: [] }, thinkingLevel: "medium" };
+    store.setState({ ...state, configuredThinkingLevel: "auto" } as never, store.activityMark);
+    expect(store.getSnapshot().thinkingLevel).toBe("auto");
+    store.setState(state as never, store.activityMark);
+    expect(store.getSnapshot().thinkingLevel).toBe("medium");
   });
 
   test("a sign-in's page to open is kept until the sign-in ends, without omp's local link; the latest page wins", () => {
