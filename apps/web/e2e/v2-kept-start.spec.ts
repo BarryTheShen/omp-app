@@ -2,6 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /**
  * The page without its link (`apps/ui`): a reload shows what this browser kept before the server answers, and what is
@@ -281,6 +282,48 @@ export default function slowStart(pi) {
       },
     );
   });
+
+  for (const [name, method] of [
+    ["Edit queued message", "remove_queued_message"],
+    ["Stop", "abort_and_restore_queue"],
+  ] as const)
+    realTest(
+      `the words "${name}" takes out of the queue are in the box, once, when the page ended before the answer`,
+      async ({ realApp }) => {
+        const late = new LateAnswers();
+        const page = await realApp.open({ path: "/", beforeLoad: late.attach });
+        await openSeeded(page);
+        await send(page, "stream_steady");
+        await expect(transcript(page).getByText(/Steady line 1:/)).toBeVisible({ timeout: 60_000 });
+        await box(page).fill("after this, the docs");
+        await box(page).press("Control+Enter");
+        const queued = (of: Page) => of.getByRole("list", { name: "Queued messages" });
+        await expect(queued(page).getByText("after this, the docs")).toBeVisible({
+          timeout: 30_000,
+        });
+
+        late.hold(({ args }) => args.method === method);
+        await page.getByRole("button", { name, exact: true }).click();
+        await expect.poll(() => late.waiting, { timeout: 30_000 }).toBe(1);
+        const context = page.context();
+        await page.close();
+
+        const again = await realApp.open({ path: "/", context });
+        await expect(box(again)).toHaveValue("after this, the docs", { timeout: 60_000 });
+        await live(again);
+        await again.waitForTimeout(3_000);
+        await expect(box(again)).toHaveValue("after this, the docs");
+        await expect(queued(again)).toHaveCount(0);
+        await expect(said(again, "after this, the docs")).toHaveCount(0);
+
+        // Nor does it come back at the next start.
+        await again.reload();
+        await live(again);
+        await again.waitForTimeout(3_000);
+        await expect(box(again)).toHaveValue("after this, the docs");
+        expect(realApp.problems).toEqual([]);
+      },
+    );
 
   realTest(
     "a message on its way in a chat that is not shown after the reload is sent all the same",
