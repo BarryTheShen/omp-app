@@ -67,7 +67,6 @@ import {
   cacheWords,
   chatName,
   conditionWords,
-  HELD_LATER,
   holdWords,
   LISTED_CHATS,
   NEW_RULE,
@@ -76,6 +75,7 @@ import {
   REASON_WORDS,
   RULES_LATER,
   scopeWords,
+  useHeldPresses,
   usePace,
   useUsageControl,
   whenWords,
@@ -468,10 +468,12 @@ export function RulesSection({
     setEditing((now) => (now?.id === rule.id ? null : now));
     reload();
   };
-  const act = (work: Promise<unknown>): Promise<void> =>
-    work
+  const act = (work: Promise<unknown>): Promise<void> => {
+    setFailure(null);
+    return work
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
+  };
   if (rules === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   return (
     <div className="flex flex-col gap-2">
@@ -565,7 +567,7 @@ export function RulesSection({
 }
 
 /** The held chats: why each waits and until when, and the reader's say over it. */
-function HeldSection({
+export function HeldSection({
   client,
   running,
   held,
@@ -580,13 +582,7 @@ function HeldSection({
   readonly problem: string | null;
   readonly reload: () => void;
 }): ReactNode {
-  const [failure, setFailure] = useState<string | null>(null);
-  const session = client.port(ChatSessionPort);
-  const act = (work: Promise<unknown>): void => {
-    work
-      .then(reload)
-      .catch((caught: unknown) => setFailure(problemWords(caught, HELD_LATER, "change that")));
-  };
+  const { pressed, press, failure } = useHeldPresses(client, held, reload);
   if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
   if (held === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   if (held.chats.length === 0)
@@ -601,6 +597,7 @@ function HeldSection({
       <ul className="flex flex-col gap-2">
         {held.chats.map((chat) => {
           const name = chatName(chat.id, running);
+          const as = pressed(chat.id);
           return (
             <li
               key={chat.id}
@@ -616,16 +613,18 @@ function HeldSection({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => act(session.continueHeld({ threadId: chat.id }))}
+                disabled={as !== undefined}
+                onClick={() => press(chat.id, "continueHeld")}
               >
-                Continue now
+                {as === "continueHeld" ? "Continuing…" : "Continue now"}
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => act(session.skipHeld({ threadId: chat.id }))}
+                disabled={as !== undefined}
+                onClick={() => press(chat.id, "skipHeld")}
               >
-                Skip
+                {as === "skipHeld" ? "Skipping…" : "Skip"}
               </Button>
             </li>
           );

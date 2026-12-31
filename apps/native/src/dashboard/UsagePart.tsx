@@ -26,7 +26,6 @@ import {
   cacheWords,
   chatName,
   conditionWords,
-  HELD_LATER,
   holdWords,
   LISTED_CHATS,
   NEW_RULE,
@@ -35,6 +34,7 @@ import {
   REASON_WORDS,
   RULES_LATER,
   scopeWords,
+  useHeldPresses,
   usePace,
   useUsageControl,
   whenWords,
@@ -659,15 +659,8 @@ function Held({
   running: readonly RunningChat[];
   control: Control;
 }) {
-  const [failure, setFailure] = useState<string | null>(null);
   const { held, rules, heldProblem: problem, reload } = control;
-  const session = client.port(ChatSessionPort);
-  const act = (work: Promise<unknown>): void => {
-    setFailure(null);
-    work
-      .then(reload)
-      .catch((caught: unknown) => setFailure(problemWords(caught, HELD_LATER, "change that")));
-  };
+  const { pressed, press, failure } = useHeldPresses(client, held, reload);
   if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
   if (held === null) return <Text style={kit.muted}>Reading…</Text>;
   if (held.chats.length === 0)
@@ -680,6 +673,7 @@ function Held({
     <>
       {held.chats.map((chat) => {
         const name = chatName(chat.id, running);
+        const as = pressed(chat.id);
         return (
           <View key={chat.id} style={kit.card} accessibilityLabel={name}>
             <Text style={kit.text} numberOfLines={1}>
@@ -691,10 +685,15 @@ function Held({
             )}
             <View style={styles.buttons}>
               <Button
-                label="Continue now"
-                onPress={() => act(session.continueHeld({ threadId: chat.id }))}
+                label={as === "continueHeld" ? "Continuing…" : "Continue now"}
+                disabled={as !== undefined}
+                onPress={() => press(chat.id, "continueHeld")}
               />
-              <Button label="Skip" onPress={() => act(session.skipHeld({ threadId: chat.id }))} />
+              <Button
+                label={as === "skipHeld" ? "Skipping…" : "Skip"}
+                disabled={as !== undefined}
+                onPress={() => press(chat.id, "skipHeld")}
+              />
             </View>
           </View>
         );

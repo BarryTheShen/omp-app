@@ -35,7 +35,7 @@ const keptActivity = lastSeen<UsageActivityResult>(
 const keptPace = lastSeen<UsagePaceResult>("usage-pace", checkedBy(UsagePaceResult));
 
 export const RULES_LATER = "Rules come with the next server update.";
-export const HELD_LATER = "The held chats come with the next server update.";
+const HELD_LATER = "The held chats come with the next server update.";
 export const ACTIVITY_LATER = "The activity comes with the next server update.";
 export const PACE_LATER = "The pace comes with the next server update.";
 
@@ -205,6 +205,46 @@ export const REASON_WORDS: Record<UsagePauseReason, string> = {
 
 /** How many of the newest things the activity shows before Show all. */
 export const ACTIVITY_SHOWN = 20;
+
+/**
+ * Continue now and Skip on the held chats: `pressed` says which a chat got, from the press until the list read after it
+ * is here. On a far line that is two answers away, and the press looked missed.
+ */
+export function useHeldPresses(
+  client: AppClient,
+  held: UsageQueueResult | null,
+  reload: () => void,
+): {
+  readonly pressed: (chat: ThreadId) => HeldPress | undefined;
+  readonly press: (chat: ThreadId, as: HeldPress) => void;
+  readonly failure: string | null;
+} {
+  const [presses, setPresses] = useState<
+    readonly {
+      readonly on: ThreadId;
+      readonly as: HeldPress;
+      readonly over: UsageQueueResult | null;
+    }[]
+  >([]);
+  const [failure, setFailure] = useState<string | null>(null);
+  return {
+    failure,
+    pressed: (chat) => presses.find(({ on, over }) => on === chat && over === held)?.as,
+    press: (chat, as) => {
+      const mine = { on: chat, as, over: held };
+      setFailure(null);
+      setPresses((now) => [...now.filter(({ over }) => over === held), mine]);
+      client
+        .port(ChatSessionPort)
+        [as]({ threadId: chat })
+        .then(reload, (caught: unknown) => {
+          setPresses((now) => now.filter((each) => each !== mine));
+          setFailure(problemWords(caught, HELD_LATER, "change that"));
+        });
+    },
+  };
+}
+type HeldPress = "continueHeld" | "skipHeld";
 
 /** The rules, the held chats and the activity, read together, again every 30 seconds and whenever the running chats change. */
 export function useUsageControl(client: AppClient, running: readonly RunningChat[]) {
