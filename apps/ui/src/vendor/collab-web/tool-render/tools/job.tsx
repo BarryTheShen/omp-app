@@ -8,7 +8,7 @@
  */
 import type { ReactNode } from "react";
 import type { Tone } from "../parts";
-import { Badge, Badges, Note, ResultText, Row } from "../parts";
+import { Badge, Badges, Note, ResultImages, ResultText, Row } from "../parts";
 import type { ToolRenderer, ToolRenderProps } from "../types";
 import { detailsRecord, isRecord, normalizeWs, num, str, truncate } from "../util";
 
@@ -257,6 +257,7 @@ function Body({ args, result }: ToolRenderProps): ReactNode {
 			{badOutcomes.length > 0 && (
 				<Note tone="warn">{badOutcomes.map(o => `${o.id}: ${o.status.replace(/_/g, " ")}`).join(" · ")}</Note>
 			)}
+			<ResultImages result={result} />
 			<ResultText result={result} maxLines={10} title={jobs.length > 0 ? "snapshot" : undefined} />
 		</>
 	);

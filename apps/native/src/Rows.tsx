@@ -651,13 +651,32 @@ function ReplyActions({ text }: { text: string }) {
   );
 }
 
-/** The pictures a person's message carries (its image parts), as data URIs for thumbnails under the bubble. */
+/** The pictures a message carries (its image parts), as data URIs for thumbnails under it. */
 function picturesOf(content: unknown): string[] {
   if (!Array.isArray(content)) return [];
   return content.flatMap((part: { type?: string; data?: string; mimeType?: string }) =>
     part.type === "image" && typeof part.data === "string"
       ? [`data:${part.mimeType ?? "image/jpeg"};base64,${part.data}`]
       : [],
+  );
+}
+
+function Pictures({ uris }: { uris: readonly string[] }) {
+  if (uris.length === 0) return null;
+  return (
+    <View style={styles.pictures}>
+      {uris.map((uri, index) => (
+        // The data's last characters tell the pictures apart (one picture attached twice would share a key).
+        <View key={uri.slice(-32)} style={styles.picture}>
+          <Image
+            source={{ uri }}
+            style={styles.pictureImage}
+            accessibilityLabel={`Image ${index + 1}`}
+          />
+          <Text style={styles.pictureCaption}>Image {index + 1}</Text>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -715,21 +734,7 @@ function UserMessage({
         )}
         <SentFiles files={files} />
       </Pressable>
-      {pictures.length === 0 ? null : (
-        <View style={styles.pictures}>
-          {pictures.map((uri, index) => (
-            // The data's last characters tell the pictures apart (one picture attached twice would share a key).
-            <View key={uri.slice(-32)} style={styles.picture}>
-              <Image
-                source={{ uri }}
-                style={styles.pictureImage}
-                accessibilityLabel={`Image ${index + 1}`}
-              />
-              <Text style={styles.pictureCaption}>Image {index + 1}</Text>
-            </View>
-          ))}
-        </View>
-      )}
+      <Pictures uris={pictures} />
     </View>
   );
 }
@@ -780,7 +785,8 @@ function NoticeRowLine({ row, lead }: { row: NoticeRowView; lead?: string }) {
  * One of omp's messages, or a notice something other than the person put into the chat, as the web draws it
  * (`Transcript.tsx` `Note`, `JobNotice`, transcript.css `tr-custom`): under its heading in the text's colour, folded to
  * one line when longer (`noticeFolds`), a tap opens the rest; a finished background job as its rows (a ✓ or ✕ in the
- * theme's ok or error colour, the job's type dim, its id in the accent), what it delivered folded under them.
+ * theme's ok or error colour, the job's type dim, its id in the accent), what it delivered, text and pictures, folded
+ * under them.
  */
 function Notice({
   id,
@@ -889,6 +895,11 @@ function Notice({
       </Pressable>
       {heading === undefined ? null : rowLines}
       {body}
+      {job && open ? (
+        <View style={styles.noticePictures}>
+          <Pictures uris={picturesOf(content)} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1313,6 +1324,7 @@ const styles = StyleSheet.create({
   noticeToggle: { minHeight: 32, justifyContent: "center" },
   noticeStart: { color: colors.muted, fontSize: 13, fontWeight: "400" },
   noticeRows: { gap: 8 },
+  noticePictures: { alignSelf: "flex-start" },
   noticeRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   noticeLead: { width: 8, color: colors.muted },
   // ✕ is narrower than ✓: the words after both begin at one edge.

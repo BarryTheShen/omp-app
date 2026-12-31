@@ -199,6 +199,21 @@
 	color: var(--tv-fg);
 }
 
+/* omp-app: a file a card names that opens in the app's viewer */
+.tv-open {
+	all: unset;
+	cursor: pointer;
+}
+
+.tv-open:hover .tv-path {
+	text-decoration: underline;
+}
+
+.tv-open:focus-visible {
+	outline: 1px solid var(--tv-accent);
+	outline-offset: 2px;
+}
+
 .tv-lines {
 	color: var(--tv-faint);
 }
