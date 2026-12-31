@@ -665,6 +665,23 @@ describe("this device's copy of a draft", () => {
     expect(await ChatDraft.forNewChat(copy.client, "phone", threadId).load()).toBe("");
   });
 
+  test("a new chat's words stand in the next one under its name after a relaunch", async () => {
+    const first = ChatDraft.forNewChat(appCopy("").client, "phone");
+    await first.load();
+    first.keepFor("another-id" as ThreadId);
+    first.change("not sent yet");
+    await vi.runAllTimersAsync();
+    first.dispose();
+    // The next new chat has them, and its own app's copy never did.
+    const relaunched = appCopy("");
+    await relaunched.theyCleared();
+    expect(await ChatDraft.forNewChat(relaunched.client, "phone", threadId).load()).toBe(
+      "not sent yet",
+    );
+    await vi.runAllTimersAsync();
+    expect(relaunched.text).toBe("not sent yet");
+  });
+
   test("a new chat opened again takes its words along when its message shows before they were read", async () => {
     const copy = appCopy("");
     const before = ChatDraft.forNewChat(copy.client, "phone");

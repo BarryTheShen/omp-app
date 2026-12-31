@@ -701,9 +701,13 @@ export class ChatDraft {
    * moment: what was typed, sent or let go in it (`leaveNewChatKey`) stands, or a message just sent came back in the box
    * of the next new chat. In one step, as another draft of the same box may let go of it at that moment (`changeKept`):
    * an answer that had gone into its thread as a message stood in the thread's reply box as well.
+   *
+   * Not under a new chat's name: the phone's next new chat has the words from there, and the app's copy of that one never
+   * had them. Marked written, they gave way to its empty copy once the app was started again.
    */
   #markSent(text: string): void {
-    for (const key of this.#keys)
+    const keys = this.#isNew ? this.#keys.filter((key) => key !== this.#loadKey) : this.#keys;
+    for (const key of keys)
       void deviceKeeper()
         .update(key, (raw) => {
           const kept = decodeKept(raw);
