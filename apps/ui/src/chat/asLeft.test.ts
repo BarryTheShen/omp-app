@@ -1128,12 +1128,14 @@ describe("a line that comes back", () => {
       before.addGoing({ sendId: "s1", text: "that", images: [], queue: "steering" });
       before.goingAnswered("s1");
       before.goingBegins("s1");
+      // One that waits in a paused chat.
+      before.holdMessage("and that");
       let left: ChatLeft | null = kept(before);
-      expect(left.queue.map((waits) => waits.text)).toEqual(["that"]);
+      expect(left.queue.map((waits) => waits.text)).toEqual(["that", "and that"]);
       before.onSentOver = () => {
         left = before.left;
       };
-      expect(before.givenBack([{ text: "that" }])).toHaveLength(1);
+      expect(before.givenBack([{ text: "that" }, { text: "and that" }])).toHaveLength(2);
       expect(left?.queue).toEqual([]);
     });
 
