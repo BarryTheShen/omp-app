@@ -216,7 +216,7 @@ export function chatOf(threadId: string, first: readonly Row[]) {
       },
       getSnapshot: () => snapshot,
     },
-    shown: { start: off },
+    shown: { start: off, startRead: off },
     onFolder: off,
     onGone: off,
     onMoved: off,
