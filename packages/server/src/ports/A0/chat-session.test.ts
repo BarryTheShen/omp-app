@@ -5974,6 +5974,40 @@ describe("the chat session runtime: what an omp update relies on", () => {
     await runtimeContext.processRegistry.closeAll();
   });
 
+  test("a chat an earlier server left with a background job shows no reply under way, and one with a reply does", async () => {
+    for (const isStreaming of [false, true]) {
+      const left: FakeIdentity = {
+        threadId: ThreadId.parse(`omp-session-left-${isStreaming}`),
+        sessionFile: SessionFilePath.parse(hostPath(`/workspace/a0-7/.omp/${isStreaming}.jsonl`)),
+      };
+      const runtimeContext = context([], left);
+      const host = new FakeChatHost({ threadId: left.threadId, folder, args: [] }, left);
+      host.extraState = { isSettled: false, isStreaming };
+      const answer = host.writeLine.bind(host);
+      host.writeLine = (line) => {
+        if (line.includes('"replay_live"')) host.emitEvent({ type: "agent_start" });
+        return answer(line);
+      };
+      const runtime = createA0Runtime(runtimeContext);
+      const hello = {
+        kind: "hello" as const,
+        protocol: 1,
+        ompVersion: "18.18.5",
+        methods: [...CHAT_HOST_METHODS],
+        session: { id: left.threadId, file: left.sessionFile, cwd: folder },
+      };
+      runtime.adopt(host, hello, { restartWhenSettled: true });
+      await until(() => host.methods.includes("get_state"));
+      await ticks(30);
+      expect(runtimeContext.processRegistry.busyOf(left.threadId)).toBe(true);
+      const starts = replayed(runtimeContext, left.threadId).filter((payload) =>
+        JSON.stringify(payload).includes("agent_start"),
+      );
+      expect(starts).toHaveLength(isStreaming ? 1 : 0);
+      await runtimeContext.processRegistry.closeAll();
+    }
+  });
+
   test("a paused chat an earlier server left running on an older omp comes back paused on this server's", async () => {
     const left: FakeIdentity = {
       threadId: ThreadId.parse("omp-session-paused-left"),

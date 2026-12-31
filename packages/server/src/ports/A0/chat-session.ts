@@ -1855,6 +1855,7 @@ export class ChatSessionPortRuntime {
         await this.#knowPrepared(entry, left);
       // Stopped meanwhile: what waits in it is kept for the omp it is opened in next.
       if (this.#entries.get(threadId) !== entry) return;
+      if (!identity.isStreaming) this.#dropStart(entry);
       this.#rekey(entry, threadId, identity);
       if (partly) this.#giveWaiting(entry);
       else this.#keepWaiting(entry);
@@ -1878,6 +1879,18 @@ export class ChatSessionPortRuntime {
       entry.restartWhenSettled = true;
       await this.#restartIfSettled(entry);
     }
+  }
+
+  /**
+   * A chat taken over says that a turn began while it is busy with a background job or a helper alone, for this server to
+   * know it is not at rest. No reply is being written: a page that opened the chat since showed it at work, its clock
+   * running, for as long as the job ran, which may be days.
+   */
+  #dropStart({ startupEvents }: ChatEntry): void {
+    const at = startupEvents.findIndex(
+      (payload) => payload.kind === "event" && payload.event.type === "agent_start",
+    );
+    if (at !== -1) startupEvents.splice(at, 1);
   }
 
   /** A message omp had taken for the server before, and still prepares its turn: neither its queue nor its file holds it. */
@@ -3204,9 +3217,12 @@ export class ChatSessionPortRuntime {
   }
 
   /** The chat's own id and file, from its state. */
-  async #identity(
-    entry: ChatEntry,
-  ): Promise<{ threadId: ThreadId; sessionFile: SessionFilePath; messageCount: number }> {
+  async #identity(entry: ChatEntry): Promise<{
+    threadId: ThreadId;
+    sessionFile: SessionFilePath;
+    messageCount: number;
+    isStreaming: boolean;
+  }> {
     const state = await entry.client.request("get_state", {});
     if (state.sessionFile === undefined) {
       throw new AppFailure({
@@ -3224,7 +3240,7 @@ export class ChatSessionPortRuntime {
     // it was asked is newer.
     entry.queue ??= state.queuedMessages;
     entry.goalOn = state.goal?.enabled === true;
-    return { ...chat, messageCount: state.messageCount };
+    return { ...chat, messageCount: state.messageCount, isStreaming: state.isStreaming };
   }
 
   /** Moves the chat from its provisional id to its own, then publishes the events that waited for it. */
