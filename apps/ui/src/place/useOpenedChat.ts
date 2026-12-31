@@ -73,7 +73,8 @@ export function useOpenedChat(
   // third of a second.
   useLayoutEffect(() => {
     let times = 0;
-    let leave = (): void => undefined;
+    /** `again`: it is opened afresh in its own place. */
+    let leave = (_again: boolean): void => undefined;
     const take = (target: ChatTarget): { chat: ChatController; kept: boolean } => {
       const kept = target.kind === "existing" ? chatCache.take(client, target.threadId) : undefined;
       const { folder, box } = latest.current.chat;
@@ -98,12 +99,14 @@ export function useOpenedChat(
         }
         afresh(next);
       });
-      leave = () => {
+      leave = (again) => {
         stopAsks();
         stopFollowing();
         latest.current.hears.onController?.(null);
+        // What waits for a new chat that could not open is the next one's here (`ChatController.leaves` takes it along).
+        if (again && next.threadId === null) void next.dispose();
         // A chat that never opened is empty: the cache closes it rather than keep it.
-        chatCache.keep(client, next);
+        else chatCache.keep(client, next);
       };
     };
     const afresh = (before: ChatController): void => {
@@ -114,7 +117,7 @@ export function useOpenedChat(
       // A chat begun here as a new one has its own id and file by now: opened as a new one again, an empty chat stood in
       // its place.
       const begun = asked.kind === "new" && before.store.hasMessages && sessionFile !== null;
-      leave();
+      leave(true);
       const next = take(
         begun && threadId !== null ? { kind: "existing", threadId, sessionFile } : asked,
       );
@@ -136,7 +139,7 @@ export function useOpenedChat(
     const first = take(latest.current.chat.target);
     setOpened({ id, controller: first.chat, times });
     follow(first.chat, first.kept);
-    return () => leave();
+    return () => leave(false);
   }, [client, id, reopens]);
   return opened?.id === id ? opened : null;
 }

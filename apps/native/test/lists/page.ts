@@ -208,6 +208,8 @@ export abstract class Page {
   readonly told: string[] = [];
   /** Words given back to a message box, of any of its chats. */
   readonly box: string[] = [];
+  /** How often it went on to something else. */
+  visits = 0;
   run = 0;
   /** What it says of the lists is looked at once it has read them. */
   words = "";
@@ -284,6 +286,7 @@ export abstract class Page {
   /** Opens a chat, or a new one (null). */
   opens(id: string | null): void {
     this.as(() => {
+      this.visits += 1;
       this.leaves();
       this.shows(this.chat(id as ThreadId | null));
     });
@@ -295,6 +298,7 @@ export abstract class Page {
   }
   goesBack(): void {
     this.as(() => {
+      this.visits += 1;
       this.leaves();
       this.front = null;
       this.draws();
@@ -496,7 +500,8 @@ export class Browser extends Page {
       this.as(() => {
         const { threadId, sessionFile } = chat;
         const hasBegun = target.kind === "new" && chat.store.hasMessages && sessionFile !== null;
-        this.leaves();
+        this.#stopPane();
+        void (threadId === null ? chat.dispose() : chat.leaves()).catch(() => undefined);
         const next = this.#pane(
           hasBegun && threadId !== null ? { kind: "existing", threadId, sessionFile } : target,
         );

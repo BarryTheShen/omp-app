@@ -149,6 +149,15 @@ class Told {
 }
 
 type Front = NonNullable<Page["front"]>;
+interface Said {
+  readonly text: string;
+  readonly at: number;
+  readonly page: Page;
+  /** The run of the page it was said in, and how often that had gone on to something else by then. */
+  readonly run: number;
+  readonly visits: number;
+  readonly chat: Front;
+}
 
 /** What a page showed of a chat so far. */
 interface Seen {
@@ -174,7 +183,7 @@ export class Course {
   /** The same of a chat that had no name yet to know it by. */
   #isNewStopped = false;
   /** What was said, when and where. */
-  #said: { text: string; at: number; page: Page; run: string; chat: Front }[] = [];
+  #said: Said[] = [];
   /** The new chats that are to be agents, until they have their id. */
   readonly #beginAsAgents = new Set<Front>();
   /** What omp in a terminal does is not told to anyone: the lists have it when they are read next. */
@@ -817,8 +826,8 @@ export class Course {
 
   #says(page: Page, text: string): void {
     if (page.front === null) return;
-    const run = `${page.name} ${page.run}`;
-    this.#said.push({ text, at: this.clock.now, page, run, chat: page.front });
+    const { run, visits, front } = page;
+    this.#said.push({ text, at: this.clock.now, page, run, visits, chat: front });
     page.sends(text);
   }
 
@@ -911,7 +920,7 @@ export class Course {
     const tolds = [...this.#told.values()];
     // One that goes on as another has the same messages.
     const chats = [...this.world.chats.values()].filter(({ id }) => !this.#of(id).goesOnAs);
-    for (const { text, page, chat } of this.#said) {
+    for (const { text, page, chat, run, visits } of this.#said) {
       const places = [
         ...chats.flatMap((each) => Array<string>(each.times(text)).fill(each.id)),
         ...this.#pages.flatMap(({ name, box }) =>
@@ -919,7 +928,14 @@ export class Course {
         ),
       ];
       const times = places.length;
-      if (times === 1) continue;
+      if (times === 1) {
+        // Where it was said, for one who stayed there.
+        const has = chats.find(({ id }) => id === places[0]);
+        const front = page.run === run && page.visits === visits ? page.front?.threadId : null;
+        if (has !== undefined && front && !this.#of(front).goesOnAs && has.id !== front)
+          this.#isWrong(`"${text}", said on ${page.name} in ${front}, is in ${has.id}`);
+        continue;
+      }
       // Of a chat left before it had an id nobody knows which one its words went to.
       const lost = chat.threadId === null ? tolds : [this.#of(chat.threadId)];
       if (times === 0 && lost.some(({ loses, goesOnAs }) => loses || goesOnAs !== null)) continue;
@@ -929,7 +945,7 @@ export class Course {
     // Each new chat's first words begin a chat of their own. (A page started anew goes on with the new chat it had.)
     for (const each of chats) {
       const begun = this.#said.filter(({ text }) => /^first/.test(text) && each.times(text) > 0);
-      const runs = new Set(begun.map(({ run }) => run));
+      const runs = new Set(begun.map(({ page, run }) => `${page.name} ${run}`));
       if (begun.length === runs.size) continue;
       const texts = begun.map(({ text }) => `"${text}"`).join(" and ");
       this.#isWrong(`${texts}, each said in a new chat, are in one`);
