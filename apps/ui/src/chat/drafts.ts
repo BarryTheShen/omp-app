@@ -160,6 +160,8 @@ export class ChatDraft {
   #puts: readonly Change[] | null = null;
   /** Writes that did not get through since the last that did. */
   #failures = 0;
+  /** The texts of those writes: one may stand in the app's copy, as only its answer was lost. */
+  #tried: string[] = [];
   /** The text this draft holds: the last typed, or what `load` found. Null until one of them. */
   #text: string | null = null;
   /** How often it was changed here: a text typed while `load` was on its way is newer than what that found. */
@@ -688,9 +690,20 @@ export class ChatDraft {
       const current = await this.#port()
         .get({ scope })
         .catch(() => undefined);
-      if (current !== undefined) {
+      const theirs = current?.draft?.text ?? "";
+      // The message went as the line did, and by now another device writes in this box: its words are not what was sent.
+      const isTheirs =
+        text === "" &&
+        theirs !== "" &&
+        this.#revision !== undefined &&
+        current?.draft?.revision !== this.#revision &&
+        !this.#tried.includes(theirs);
+      if (isTheirs) {
+        this.#unheard = { scope, draft: current?.draft ?? null };
+        written = true;
+        wrote = false;
+      } else if (current !== undefined) {
         this.#revision = current.draft?.revision ?? null;
-        const theirs = current.draft?.text ?? "";
         if (this.#puts !== null && theirs !== text) {
           puts = this.#puts.length;
           text = this.#putOn(theirs, this.#puts);
@@ -700,11 +713,13 @@ export class ChatDraft {
           () => false,
         );
       }
+      if (!written && text !== "") this.#tried.push(text);
     } finally {
       this.#writing = false;
     }
     if (written) {
       this.#failures = 0;
+      this.#tried = [];
       this.#puts = this.#puts?.slice(puts) ?? null;
     } else if (this.#pending === null && this.#failures < RETRIES) {
       // Not written, and nothing typed since: the same text goes again a while later.

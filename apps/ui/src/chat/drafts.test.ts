@@ -35,6 +35,8 @@ function appCopy(text: string) {
   let count = 1;
   /** The app's copy cannot be reached (this device is offline). */
   let offline = false;
+  /** What is saved gets there, and nothing comes back. */
+  let answersLost = false;
   const reach = () => {
     if (offline) throw new Error("offline");
   };
@@ -55,6 +57,7 @@ function appCopy(text: string) {
   const store = {
     get: async () => {
       reach();
+      if (answersLost) throw new Error("the answer was lost");
       return { draft: current };
     },
     save: async (args: {
@@ -69,11 +72,14 @@ function appCopy(text: string) {
         throw new Error("the draft changed in another window");
       count += 1;
       current = draft(args.draft.text, `r${count}`);
+      if (answersLost) throw new Error("the answer was lost");
       emit();
       return current;
     },
-    clear: async () => {
+    clear: async (args?: { expectedRevision: string }) => {
       reach();
+      if (args !== undefined && args.expectedRevision !== current?.revision)
+        throw new Error("the draft changed in another window");
       current = null;
       emit();
       return { cleared: true, revision: null };
@@ -115,6 +121,9 @@ function appCopy(text: string) {
     },
     offline(value: boolean) {
       offline = value;
+    },
+    losesAnswers(value: boolean) {
+      answersLost = value;
     },
     /** The app says what its copy holds now, as it does when a dropped link comes back. */
     announce() {
@@ -331,6 +340,40 @@ describe("this device's copy of a draft", () => {
     expect(copy.text).toBeNull();
     expect(heard).toEqual([]);
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("");
+  });
+
+  test("a text sent as the link went leaves what another device wrote in the box since", async () => {
+    const copy = appCopy("");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    const heard: string[] = [];
+    here.follow((_before, next) => heard.push(next));
+    here.change("sent on a bad link");
+    await vi.runAllTimersAsync();
+    copy.offline(true);
+    here.change("");
+    await vi.advanceTimersByTimeAsync(1_000);
+    copy.offline(false);
+    await copy.away(() => void copy.theirs("written at the desk"));
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe("written at the desk");
+    expect(heard).toEqual(["written at the desk"]);
+  });
+
+  test("a text that was saved though its answer was lost is cleared once it is sent", async () => {
+    const copy = appCopy("");
+    const here = new ChatDraft(copy.client, threadId);
+    await here.load();
+    here.change("first words");
+    await vi.runAllTimersAsync();
+    copy.losesAnswers(true);
+    here.change("first words, then sent");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(copy.text).toBe("first words, then sent");
+    here.change("");
+    copy.losesAnswers(false);
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBeNull();
   });
 
   test("a chat opened with text typed here that the app's copy lacks writes it there", async () => {
