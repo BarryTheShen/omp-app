@@ -287,7 +287,7 @@ export class Omp {
     return {
       kind: "hello",
       protocol: 1,
-      ompVersion: "19.9.0",
+      ompVersion: "19.9.1",
       methods: [...CHAT_HOST_METHODS],
       features: [...CHAT_HOST_FEATURES],
       session: { id: this.file.threadId, file: this.file.path, cwd: this.folder },
