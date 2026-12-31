@@ -69,6 +69,8 @@ async function setup(
     },
   });
   const sent: Sent[] = [];
+  /** The id of each notice handed over, taken or not. */
+  const noticeIds: (string | undefined)[] = [];
   const told = (target: TaskTarget, text: string, images: readonly unknown[]): void => {
     const notice = splitAppNotice(text);
     sent.push({ target, source: notice?.source, text: notice?.text ?? text, images });
@@ -84,7 +86,8 @@ async function setup(
     ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.lastActiveOf === undefined ? {} : { lastActiveOf: options.lastActiveOf }),
-    tell: async (threadId, text, { images = [], onFailed }) => {
+    tell: async (threadId, text, { images = [], onFailed, id }) => {
+      noticeIds.push(id);
       if (options.stops === true) throw new Error("the server stops");
       await options.handingOver?.();
       if (options.gone === true) return onFailed?.("Thread chat-owner was not found");
@@ -104,7 +107,20 @@ async function setup(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
   const { hook, refreshed, setAside, cameBack, goAhead } = runtime;
-  return { root, store, types, sent, events, call, hook, refreshed, setAside, cameBack, goAhead };
+  return {
+    root,
+    store,
+    types,
+    sent,
+    noticeIds,
+    events,
+    call,
+    hook,
+    refreshed,
+    setAside,
+    cameBack,
+    goAhead,
+  };
 }
 
 test("a question whose time is over goes ahead with the chat's own pick, once, and takes the person's other answers along", async () => {
@@ -1114,6 +1130,9 @@ describe("Workbench's port", () => {
     expect(next.sent.map((notice) => notice.text)).toHaveLength(1);
     expect(next.sent[0]?.text).toContain("told late");
     expect(next.store.read(thread.id)?.entries).toHaveLength(2);
+    // It may have been handed over already, and only not noted: a chat takes one id once.
+    expect(next.noticeIds).toEqual(stopping.noticeIds);
+    expect(next.noticeIds[0]).toBeString();
   });
 
   test("answers count as sent once they are handed over: a server that stops before leaves them to be sent again", async () => {

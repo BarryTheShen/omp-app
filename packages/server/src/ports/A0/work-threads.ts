@@ -553,10 +553,12 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   };
   /**
    * Hands what the person wrote to the thread's chat. In a shared one every chat gets it, and each is told who answers:
-   * two agents that both start on the same words do the work twice.
+   * two agents that both start on the same words do the work twice. A page sends its words again when the server ended
+   * before it answered: told under the id of their entry, they reach the chat once.
    */
   const tellWords = async (
     summary: WorkThreadSummary,
+    entry: WorkThreadEntry["id"],
     words: (paths: readonly string[]) => string,
     { paths, inline }: SentImages,
   ): Promise<void> => {
@@ -564,7 +566,11 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       words(await Promise.all(paths.map(async (path) => context.pictureFor?.(chat, path) ?? path)));
     const [lead, ...others] = chatsOf(summary);
     if (lead === undefined) return;
-    if (others.length === 0) return tellOne(summary, lead, await textFor(lead), { images: inline });
+    const extrasFor = (chat: ThreadId) => ({
+      images: inline,
+      id: noticeId(summary.id, entry, chat),
+    });
+    if (others.length === 0) return tellOne(summary, lead, await textFor(lead), extrasFor(lead));
     for (const chat of [lead, ...others]) {
       const rest = await Promise.all(
         [lead, ...others].filter((one) => one !== chat).map(chatNamed),
@@ -577,7 +583,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         summary,
         chat,
         `${await textFor(chat)}\n\nThe thread is shared: ${rest.join(" and ")} got this too. ${answers}`,
-        { images: inline },
+        extrasFor(chat),
       );
     }
   };
@@ -946,7 +952,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           const words = (paths: readonly string[]) =>
             openedNotice(summary, kind, text, paths, theirs);
           if (to.kind !== "new" || summary.owner !== null) {
-            await tellWords(summary, words, sent);
+            await tellWords(summary, first?.id ?? "e1", words, sent);
             if (call !== undefined) await store.told(call);
             return summary;
           }
@@ -997,7 +1003,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
             images,
           );
           const words = (paths: readonly string[]) => messageNotice(summary, text, paths, theirs);
-          await tellWords(summary, words, sent);
+          await tellWords(summary, entry.id, words, sent);
           if (call !== undefined) await store.told(call);
           return summary;
         }),
