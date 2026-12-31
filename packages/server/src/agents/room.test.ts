@@ -119,6 +119,14 @@ describe("the agents' room on the disk", () => {
     folders.clear();
     at.now = 20 * MINUTE;
     expect((await room.tooMuch(working)).size).toBe(0);
+    expect(at.measured).toBe(3);
+    // Nor is it counted over and over, or forgotten how much there was at the start.
+    at.now = 21 * MINUTE;
+    expect((await room.tooMuch(working)).size).toBe(0);
+    expect(at.measured).toBe(3);
+    folders.set("/a", 12 * GB);
+    at.now = 25 * MINUTE;
+    expect((await room.tooMuch(working)).get("1")).toContain("grew by 11 GB");
   });
 
   test("a real disk and a real folder", async () => {

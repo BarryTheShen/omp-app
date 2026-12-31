@@ -38,7 +38,8 @@ interface AtWork {
 
 /** What a job's folders held when it began, or when the person had it go on, and when they were measured last. */
 interface Measured {
-  readonly began: number;
+  /** Null while they could not be measured. */
+  readonly began: number | null;
   readonly at: number;
 }
 
@@ -104,8 +105,9 @@ export class DiskRoom {
         else {
           const bytes = await this.#deps.measure(folders);
           const began = last?.began ?? bytes;
-          if (bytes === null || began === null) continue;
-          if (bytes - began <= JOB_ADDS) measured.set(id, { began, at: this.#deps.now() });
+          // One that could not be told is looked at again as late as any: counting it takes the disk a minute.
+          if (bytes === null || began === null || bytes - began <= JOB_ADDS)
+            measured.set(id, { began, at: this.#deps.now() });
           else
             why.set(
               id,
