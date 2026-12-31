@@ -107,6 +107,7 @@ import {
   withAdmission,
 } from "../../modules/A1/gateway/command-session";
 import { localFolderOf } from "../../modules/A1/paste-files/paste-file-store";
+import { textOfContent } from "../../modules/A1/sessions/summary";
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
 import { programMemory } from "../../process/program-memory";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
@@ -3040,6 +3041,15 @@ export class ChatSessionPortRuntime {
         // For a turn omp began by itself, as after a job's end: there was no message for them to stand before.
         void this.#leaveNotices(entry);
         this.#context.persistent?.setAsleep(entry.bootstrap.threadId, false);
+      } else if (event.type === "message_end" && event.message.role === "user") {
+        // omp may begin a new chat's turn before it answers that it took the message: kept as one that waits, it was said
+        // a second time once the chat's omp and this server had ended.
+        const text = textOfContent(event.message.content);
+        const said = entry.preparing.find(({ message }) => message.text === text);
+        if (said !== undefined) {
+          this.#isGiven(entry, (given) => given !== said);
+          this.#keepWaiting(entry);
+        }
       } else if (event.type === "session_settled") {
         // One with no reply before it ends none that was cut off.
         if (entry.working === true) entry.cuts = undefined;

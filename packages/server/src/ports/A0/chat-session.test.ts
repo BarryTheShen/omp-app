@@ -4805,6 +4805,32 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await runtime.dispose();
   });
 
+  test("a message whose turn begins before omp answers that it took it does not wait any more", async () => {
+    const dir = join(scratch, crypto.randomUUID());
+    const { created, runtime, open, send } = server(dir);
+    await open();
+    const [host] = created;
+    if (host === undefined) throw new Error("missing fake host");
+    const emits = host.emitEvent.bind(host);
+    // The reply goes on.
+    host.emitEvent = (event) => {
+      if (event.type !== "prompt_result" && event.type !== "session_settled") emits(event);
+    };
+    const answers = Promise.withResolvers<void>();
+    host.holdPrompt = answers.promise;
+    const sent = send("hello");
+    await until(() => host.methods.includes("prompt"));
+    const message = { role: "user", content: "hello", timestamp: 1 };
+    host.emitEvent({ type: "agent_start" });
+    host.emitEvent({ type: "message_start", message, messageId: "msg-1" });
+    host.emitEvent({ type: "message_end", message, messageId: "msg-1" });
+    answers.resolve();
+    await sent;
+    await runtime.dispose();
+    // Its reply was under way, which the next server takes up; the message stands in the chat.
+    expect(await fileIn(dir)).toMatchObject({ steering: [], followUp: [] });
+  });
+
   test("a Stop and a message taken out of the queue go to omp under their page's id: it knows a repeat from the next server", async () => {
     const { created, runtime, open } = server(join(scratch, crypto.randomUUID()));
     await open();
