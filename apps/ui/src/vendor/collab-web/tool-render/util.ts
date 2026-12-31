@@ -195,12 +195,15 @@ export function resultTextOf(result: ToolResultLike | undefined): string {
 	return parts.join("\n");
 }
 
+/** The pictures of a result; of a film that went to the model as itself, the sheet of its frames (omp-app). */
 export function resultImagesOf(result: ToolResultLike | undefined): ToolResultImage[] {
 	if (!result) return [];
 	const images: ToolResultImage[] = [];
 	for (const block of result.content) {
-		const img = block as Partial<ToolResultImage>;
-		if (block.type === "image" && typeof img.data === "string" && typeof img.mimeType === "string") {
+		const picture = block.type === "video" ? (block as { preview?: unknown }).preview : block;
+		if (!isRecord(picture)) continue;
+		const img = picture as Partial<ToolResultImage>;
+		if (img.type === "image" && typeof img.data === "string" && typeof img.mimeType === "string") {
 			images.push(img as ToolResultImage);
 		}
 	}
