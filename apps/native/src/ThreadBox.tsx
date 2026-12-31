@@ -11,7 +11,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { changeKept, homeOf, useKeptText } from "../../ui/src/panels/workbench/kept";
-import { boxAttachments } from "./boxAttachments";
+import { type Attached, boxAttachments } from "./boxAttachments";
 import type { NativeChat } from "./chat";
 import { type BoxMessage, type BoxPlace, MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { spokenAt } from "./spoken";
@@ -89,6 +89,12 @@ export const ThreadBox = memo(function ThreadBox({
     };
   }, []);
 
+  /** Puts them in front of what the box holds by now, on the screen or not. */
+  const back = (typed: string, items: readonly Attached[] = []) => {
+    giveBack(typed, items.filter((each) => each.kind === "image").length);
+    boxAttachments.change(place.box, (now) => [...items, ...now]);
+  };
+
   /** `message`: what left the box for it, which comes back in front of what was typed since when it does not go. */
   const send = (words: string, images: WorkThreadImageUpload[], message?: BoxMessage) => {
     countSends(1);
@@ -102,11 +108,7 @@ export const ThreadBox = memo(function ThreadBox({
           if (here.current && underWay.current === 1 && free) then?.();
         },
         (failure: unknown) => {
-          if (message !== undefined) {
-            const { typed, items } = message;
-            giveBack(typed, items.filter((each) => each.kind === "image").length);
-            boxAttachments.change(place.box, (now) => [...items, ...now]);
-          }
+          if (message !== undefined) back(message.typed, message.items);
           box.current?.say(
             `Not sent: ${failure instanceof Error ? failure.message : String(failure)}`,
           );
@@ -147,6 +149,7 @@ export const ThreadBox = memo(function ThreadBox({
       to={to}
       namesChats={to !== null}
       place={place}
+      onLate={({ text, attached }) => back(text, attached)}
       admit={threadPictures}
       quick={{ sent }}
       {...(below === undefined ? {} : { below })}

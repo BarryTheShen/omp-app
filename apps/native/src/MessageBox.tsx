@@ -221,7 +221,7 @@ export function MessageBox({
   readonly namesChats?: boolean;
   /** Its pictures and files; null: it takes none, and has no ＋. */
   readonly place: BoxPlace | null;
-  /** Pictures chosen for it that came with the box gone from the screen. */
+  /** Pictures chosen for it that came with the box gone from the screen, or another chat's in its place. */
   readonly onLate?: (pictures: Returned) => void;
   /** The pictures of `picked` that may join what it holds, and what is said when some may not. */
   readonly admit?: {
@@ -457,6 +457,8 @@ export function MessageBox({
   }
   // Kept with the text, while other chats are looked at and after iOS ended the app (`boxAttachments`).
   const attached = useSyncExternalStore(boxAttachments.subscribe, () => heldNow());
+  const placeNow = useRef(place);
+  placeNow.current = place;
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
@@ -575,7 +577,7 @@ export function MessageBox({
     if (images.length === 0) return [];
     const first = held.filter((each) => each.kind === "image").length + 1;
     const added = images.map((picked): Attached => ({ kind: "image", key: attachedKey(), picked }));
-    if (gone.current && onLate !== undefined) {
+    if ((gone.current || placeNow.current !== place) && onLate !== undefined) {
       onLate({ text: markersFor("", 1, images).trim(), attached: added });
       return [];
     }

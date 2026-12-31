@@ -3,7 +3,7 @@ import { WorkspaceFilesPort, WorkspaceRelativePath } from "@omp-app/contracts";
 import { useEffect, useRef, useState } from "react";
 import { sizeText } from "../panels/files/transfer";
 import { type AttachedFile, MAX_FILE_BYTES } from "./attachedFiles";
-import { MAX_IMAGE_BYTES, readImages } from "./attachments";
+import { type Attachment, MAX_IMAGE_BYTES, readImages } from "./attachments";
 import { type BoxFolder, BoxUpload, beginUpload, endUpload, uploadOf } from "./boxUploads";
 import { imageMarker, renumberImageMarkers } from "./imageMarkers";
 import { EMPTY_BOX, joined, type KeptBox, keptBoxes, showBox, without } from "./keptBoxes";
@@ -50,6 +50,8 @@ export interface BoxFilesOptions {
   /** The most pictures one message takes. */
   readonly room?: number | undefined;
   readonly onProblem: (problem: string | null) => void;
+  /** Pictures that were read with the box gone, or another one in its place: they go the way of what comes back. */
+  readonly onLate: (pictures: readonly Attachment[]) => void;
   /** A picture or file did not get in: a message that waits for it is not sent without it. */
   readonly onStuck: () => void;
 }
@@ -69,6 +71,7 @@ export function useBoxFiles({
   folder,
   room,
   onProblem,
+  onLate,
   onStuck,
 }: BoxFilesOptions): BoxFiles {
   const namesNow = useRef(names);
@@ -85,6 +88,8 @@ export function useBoxFiles({
   /** Done once what was kept of the box is in it again; only then is it written. */
   const back = useRef<Promise<void>>(Promise.resolve());
   const isBack = useRef(false);
+  /** How many boxes it was before this one. */
+  const before = useRef(0);
 
   const change = (next: (held: KeptBox) => KeptBox): void => {
     const before = held.current;
@@ -130,6 +135,7 @@ export function useBoxFiles({
     });
     return () => {
       active = false;
+      before.current += 1;
       gone();
       for (const file of held.current.files) uploadOf(file.id)?.follow(null);
     };
@@ -171,6 +177,7 @@ export function useBoxFiles({
   const add = (given: readonly File[]): void => {
     onProblem(null);
     countReads(1);
+    const own = before.current;
     void (async () => {
       await back.current;
       const { pictures } = held.current;
@@ -179,7 +186,8 @@ export function useBoxFiles({
         pictures.reduce((sum, { bytes }) => sum + bytes, 0),
         room === undefined ? undefined : room - pictures.length,
       );
-      if (added.length > 0) {
+      if (added.length > 0 && before.current !== own) onLate(added);
+      else if (added.length > 0) {
         const first = held.current.pictures.length + 1;
         change((now) => ({ ...now, pictures: [...now.pictures, ...added] }));
         const markers = added.map((picture, index) => imageMarker(first + index, picture.size));

@@ -5,8 +5,8 @@ import type { AttachedFile } from "./attachedFiles";
 import type { Attachment } from "./attachments";
 import type { BoxFolder } from "./boxUploads";
 import { endUpload } from "./boxUploads";
-import { compactImageMarkers, renumberImageMarkers } from "./imageMarkers";
-import { giveBackTo, wentWithMessage, without } from "./keptBoxes";
+import { compactImageMarkers, imageMarker, renumberImageMarkers } from "./imageMarkers";
+import { giveBackTo, type KeptBox, wentWithMessage, without } from "./keptBoxes";
 import { withRestored } from "./restored";
 import { type BoxFiles, useBoxFiles } from "./useBoxFiles";
 import { type BoxText, useBoxText } from "./useBoxText";
@@ -104,6 +104,20 @@ export function useMessageBox({
   const [waiting, setWaiting] = useState<SendMode | null>(null);
   const [plusOpen, setPlusOpen] = useState(false);
   const text = useBoxText(shown, onText, links, kept);
+  /** Puts them in front of what the box holds by now, on the screen or not. */
+  const comesBack = (typed: string, { pictures, files }: KeptBox): void => {
+    // What was added since follows the pictures that come back, and the markers typed since move along with them.
+    const count = pictures.length;
+    if (giveBack !== undefined) giveBack(typed, count);
+    else
+      text.change(
+        withRestored(
+          [typed],
+          renumberImageMarkers(text.now(), (n) => n + count),
+        ),
+      );
+    if (count > 0 || files.length > 0) giveBackTo(names(), { pictures, files });
+  };
   const files = useBoxFiles({
     client,
     box: text,
@@ -112,6 +126,11 @@ export function useMessageBox({
     folder,
     room,
     onProblem: setProblem,
+    onLate: (pictures) =>
+      comesBack(pictures.map(({ size }, at) => imageMarker(at + 1, size)).join(" "), {
+        pictures,
+        files: [],
+      }),
     onStuck: () => setWaiting(null),
   });
   usePicturesAhead(
@@ -165,18 +184,8 @@ export function useMessageBox({
           for (const file of held.files) endUpload(file.id);
         },
         back: () => {
-          // What was added since follows the pictures that come back, and the markers typed since move along with them.
-          const count = taken.pictures.length;
-          if (giveBack !== undefined) giveBack(typed, count);
-          else
-            text.change(
-              withRestored(
-                [typed],
-                renumberImageMarkers(text.now(), (n) => n + count),
-              ),
-            );
+          comesBack(typed, taken);
           for (const mention of mentions) text.fileMentions.add(mention);
-          if (count > 0 || taken.files.length > 0) giveBackTo(names(), taken);
         },
       },
       mode,
