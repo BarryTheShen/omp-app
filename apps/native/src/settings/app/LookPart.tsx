@@ -7,10 +7,8 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import { type AppLook, AppLookStore, type AppLookValues } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import type { AppLookValues } from "@omp-app/contracts";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { follow } from "../../../../ui/src/follow";
 import { PALETTES } from "../../../../ui/src/theme/palettes";
 import { STYLES } from "../../../../ui/src/theme/style";
 import { THEMES, type ThemeInfo } from "../../../../ui/src/theme/themes";
@@ -21,8 +19,9 @@ import { styleLook } from "../../styleLook";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { lookChangeAsked } from "../../useThemeSync";
-import { failureWords, Line, Segments } from "./kit";
-import { useKept, useReading } from "./useKept";
+import { Line, Segments } from "./kit";
+import { useReading } from "./useKept";
+import { useLook } from "./useLook";
 
 const MODES = [
   { value: "system", label: "iPhone" },
@@ -72,39 +71,19 @@ function swatchOf(id: string): Swatch {
 }
 
 export function LookPart({ client }: { client: AppClient }) {
-  const [look, setLook] = useKept<AppLook>("look");
-  const [problem, setProblem] = useState<string | null>(null);
+  const { look, problem, setProblem, change: write } = useLook(client);
   useReading(client, "look", look === null && problem === null);
-  useEffect(() => {
-    const stop = follow(client.subscribe(AppLookStore, "changed"), setLook);
-    client
-      .port(AppLookStore)
-      .read({})
-      .then(setLook, (failure: unknown) => setProblem(failureWords(failure)));
-    return stop;
-  }, [client, setLook]);
-
-  /** Writes the look with `change`, read again once if another device changed it meanwhile. */
-  const change = async (patch: Partial<AppLookValues>): Promise<void> => {
+  const change = (patch: Partial<AppLookValues>): Promise<void> => {
     setProblem(null);
     lookChangeAsked(() =>
       setProblem(
         "Saved, but the server did not give the theme's colours. The app asks again when it opens next.",
       ),
     );
-    const write = (from: AppLook) =>
-      client
-        .port(AppLookStore)
-        .set({ look: { ...from.look, ...patch }, expectedRevision: from.revision });
-    try {
-      const now = look ?? (await client.port(AppLookStore).read({}));
-      setLook(await write(now).catch(async () => write(await client.port(AppLookStore).read({}))));
-    } catch (failure) {
-      setProblem(`Not changed: ${failureWords(failure)}`);
-    }
+    return write(patch);
   };
 
-  const values = look?.look ?? {};
+  const values = look ?? {};
   const mode: Mode = values.themeMode ?? "dark";
   const style = values.style ?? "tern";
   const chosen = {
