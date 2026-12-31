@@ -39,24 +39,30 @@ export function SettingRow({
   const [problem, setProblem] = useState<string | null>(null);
   /** The changes of it on their way. */
   const [saving, setSaving] = useState(0);
+  const [resets, setResets] = useState(0);
   const { config, layer } = settings;
   const entry = config.entries.get(def.key);
   const changed = changedHere(entry, layer);
   const variable = entry?.source === "env" ? (entry.overriddenBy ?? "a variable") : null;
-  const write = (value: ConfigWriteValue | "unset"): void => {
+  const write = async (value: ConfigWriteValue | "unset"): Promise<boolean> => {
     setProblem(null);
     setSaving((count) => count + 1);
-    config
-      .write(def.key, value)
-      .catch((failure: unknown) =>
-        setProblem(
-          `Could not save it: ${failure instanceof Error ? failure.message : String(failure)}`,
-        ),
-      )
-      .finally(() => setSaving((count) => count - 1));
+    try {
+      await config.write(def.key, value);
+      return true;
+    } catch (failure) {
+      setProblem(
+        `Could not save it: ${failure instanceof Error ? failure.message : String(failure)}`,
+      );
+      return false;
+    } finally {
+      setSaving((count) => count - 1);
+    }
   };
   const control = (
     <SettingControl
+      // Reset takes what is typed in the field along.
+      key={resets}
       def={def}
       entry={entry}
       value={inForce(def, config.entries)}
@@ -108,7 +114,10 @@ export function SettingRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Reset ${def.label}`}
-          onPress={() => write("unset")}
+          onPress={() => {
+            setResets((count) => count + 1);
+            void write("unset");
+          }}
           hitSlop={8}
           style={styles.reset}
         >

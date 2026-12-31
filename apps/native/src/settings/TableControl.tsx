@@ -22,12 +22,9 @@ export function TableControl({
   table: Table;
   value: unknown;
   disabled: boolean;
-  write: (value: ConfigWriteValue) => void;
+  write: (value: ConfigWriteValue) => Promise<boolean>;
 }) {
-  const draft = useTable(table, value, (next) => {
-    write(next);
-    return undefined;
-  });
+  const draft = useTable(table, value, write);
   return (
     <View style={styles.table}>
       {draft.rows.map((row, at) => (

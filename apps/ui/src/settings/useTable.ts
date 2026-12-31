@@ -19,7 +19,7 @@ export interface TableDraft {
 export function useTable(
   table: Table,
   value: unknown,
-  write: (value: ConfigWriteValue) => Promise<boolean> | undefined,
+  write: (value: ConfigWriteValue) => Promise<boolean>,
 ): TableDraft {
   const [typed, setTyped] = useState<readonly TableRow[] | null>(null);
   const [wrong, setWrong] = useState<string | null>(null);
@@ -39,8 +39,8 @@ export function useTable(
       const next = tableValue(table, rows);
       if ("wrong" in next) return setWrong(next.wrong);
       // Not saved, they stay as typed, with Save beside them.
-      void Promise.resolve(write({ secret: false, value: next.value })).then((saved) => {
-        if (saved !== false) setTyped((now) => (now === rows ? null : now));
+      void write({ secret: false, value: next.value }).then((saved) => {
+        if (saved) setTyped((now) => (now === rows ? null : now));
       });
     },
     cancel: () => change(null),

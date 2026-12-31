@@ -6,8 +6,8 @@
  * secret, set or replaced without ever being shown.
  */
 
-import type { ConfigEntry, ConfigWriteValue, JsonValue } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import type { ConfigEntry, JsonValue } from "@omp-app/contracts";
+import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { SettingDef } from "../../../ui/src/settings/data";
 import {
@@ -20,13 +20,12 @@ import {
   segmented,
 } from "../../../ui/src/settings/model";
 import { rowsOf, tableOf } from "../../../ui/src/settings/tables";
+import { useDraft, type Write } from "../../../ui/src/settings/useDraft";
 import { AppSwitch } from "../AppSwitch";
 import { useChoices } from "../choices";
 import { colors } from "../theme";
 import { Picker } from "./app/kit";
 import { TableControl } from "./TableControl";
-
-type Write = (value: ConfigWriteValue | "unset") => void;
 
 interface Props {
   def: SettingDef;
@@ -199,13 +198,12 @@ function ChoiceControl({ def, value, disabled, write }: Props) {
 /** A text or a number, saved when the field is left; empty takes it out of the file. */
 function TextControl({ def, value, disabled, write, numeric }: Props & { numeric: boolean }) {
   const shown = value === undefined || value === null ? "" : String(value);
-  const [draft, setDraft] = useState(shown);
+  const { draft, type, revert, save } = useDraft(shown, write);
   const [wrong, setWrong] = useState<string | null>(null);
-  useEffect(() => setDraft(shown), [shown]);
   const commit = () => {
     if (draft === shown) return;
     if (draft.trim() === "") {
-      write("unset");
+      save(draft, "unset");
       return;
     }
     if (numeric) {
@@ -215,10 +213,10 @@ function TextControl({ def, value, disabled, write, numeric }: Props & { numeric
         return;
       }
       setWrong(null);
-      write({ secret: false, value: number });
+      save(draft, { secret: false, value: number });
       return;
     }
-    write({ secret: false, value: draft });
+    save(draft, { secret: false, value: draft });
   };
   return (
     <View style={numeric ? styles.numeric : styles.field}>
@@ -226,7 +224,7 @@ function TextControl({ def, value, disabled, write, numeric }: Props & { numeric
         style={[styles.input, numeric && styles.number]}
         value={draft}
         onChangeText={(text) => {
-          setDraft(text);
+          type(text);
           setWrong(null);
         }}
         onEndEditing={commit}
@@ -250,21 +248,20 @@ const linesOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(
 /** A list, a line an entry; blank lines left out. */
 function LinesControl({ def, value, disabled, write }: Props) {
   const shown = linesOf(value).join("\n");
-  const [draft, setDraft] = useState(shown);
-  useEffect(() => setDraft(shown), [shown]);
+  const { draft, type, revert, save } = useDraft(shown, write);
   const commit = () => {
     const lines = draft
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "");
     if (lines.join("\n") === shown) return;
-    write({ secret: false, value: lines });
+    save(draft, { secret: false, value: lines });
   };
   return (
     <TextInput
       style={[styles.input, styles.multi]}
       value={draft}
-      onChangeText={setDraft}
+      onChangeText={type}
       onEndEditing={commit}
       editable={!disabled}
       multiline
@@ -346,12 +343,11 @@ function MemberControl({ def, value, disabled, write }: Props) {
 function JsonControl({ def, value, disabled, write }: Props) {
   const list = def.type === "array";
   const shown = value === undefined || value === null ? "" : JSON.stringify(value, null, 2);
-  const [draft, setDraft] = useState(shown);
+  const { draft, type, revert, save } = useDraft(shown, write);
   const [wrong, setWrong] = useState<string | null>(null);
-  useEffect(() => setDraft(shown), [shown]);
-  const save = () => {
+  const commit = () => {
     if (draft.trim() === "") {
-      write("unset");
+      save(draft, "unset");
       return;
     }
     let parsed: unknown;
@@ -366,7 +362,7 @@ function JsonControl({ def, value, disabled, write }: Props) {
       return;
     }
     setWrong(null);
-    write({ secret: false, value: parsed as JsonValue });
+    save(draft, { secret: false, value: parsed as JsonValue });
   };
   return (
     <View style={styles.field}>
@@ -374,7 +370,7 @@ function JsonControl({ def, value, disabled, write }: Props) {
         style={[styles.input, styles.multi, styles.code]}
         value={draft}
         onChangeText={(text) => {
-          setDraft(text);
+          type(text);
           setWrong(null);
         }}
         editable={!disabled}
@@ -389,8 +385,8 @@ function JsonControl({ def, value, disabled, write }: Props) {
       {wrong === null ? null : <Text style={styles.problem}>{wrong}</Text>}
       {draft === shown ? null : (
         <View style={styles.row}>
-          <Pill label="Save" disabled={disabled} onPress={save} />
-          <Pill label="Cancel" onPress={() => setDraft(shown)} />
+          <Pill label="Save" disabled={disabled} onPress={commit} />
+          <Pill label="Cancel" onPress={revert} />
         </View>
       )}
     </View>
