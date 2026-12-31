@@ -164,7 +164,7 @@ function failure(entry: SessionEntry): { readonly error: string; readonly empty:
  * What Retry sends, omp's own command: it stands at the chat's end until its turn is over, and no file has it. The reply
  * that is written again says it all. Drawn, it was a message nobody wrote, and what was under it moved up as it went.
  */
-const RETRY = /^\/retry(?:\s|$)/;
+export const isRetry = (text: string): boolean => /^\/retry(?:\s|$)/.test(text);
 
 /** Whether collab-web's `EntryRow` draws anything for the entry: tool results show inside their call's card. */
 export function drawn(entry: SessionEntry): boolean {
@@ -181,7 +181,7 @@ export function drawn(entry: SessionEntry): boolean {
         return !saidNothing(reply) || !silentAbort(reply);
       }
       const { content } = entry.message as { readonly content?: unknown };
-      return role === "user" && !(typeof content === "string" && RETRY.test(content));
+      return role === "user" && !(typeof content === "string" && isRetry(content));
     }
     case "custom_message":
       return entry.customType === "collab-prompt" || entry.display === true;

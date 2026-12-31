@@ -40,7 +40,7 @@ import {
   saidLength,
   type WaitedBefore,
 } from "./asLeft";
-import { entryKey, FIRST, isChoice, keyOfEntry, keyOfMessage } from "./rows";
+import { entryKey, FIRST, isChoice, isRetry, keyOfEntry, keyOfMessage } from "./rows";
 
 /**
  * The newest of `entries` that fit `bytes` (at least one): what is kept for a chat's next open, which grows with each
@@ -603,10 +603,19 @@ function timeOf(entry: SessionEntry): number | undefined {
   return (entry.message as { readonly timestamp?: number }).timestamp;
 }
 
-const hasFailed = (entry: SessionEntry | undefined): boolean =>
+/** Whether an entry is a reply that failed or was stopped: what Retry has omp write again. */
+const wasCutShort = (entry: SessionEntry | undefined): boolean =>
   entry?.type === "message" &&
   entry.message.role === "assistant" &&
-  entry.message.stopReason === "error";
+  (entry.message.stopReason === "error" || entry.message.stopReason === "aborted");
+/**
+ * When a reply was over: its message has the time it began, the file's entry is written at its end. (A server from before
+ * leaves both out of a reply that says nothing.)
+ */
+const endOf = (entry: SessionEntry): number => {
+  const { message } = entry as { readonly message?: { readonly completedAt?: number } };
+  return message?.completedAt ?? (Date.parse(entry.timestamp) || (timeOf(entry) ?? 0));
+};
 /** Whether an entry is a `!` or `$` run. */
 const isRun = (entry: SessionEntry): boolean => {
   const role: string = entry.type === "message" ? entry.message.role : "";
@@ -630,9 +639,13 @@ const haveRun = (
     );
   });
 
-/** Whether an entry is a message to omp: what a turn begins with. */
+/** Whether an entry is a message to omp: what a turn begins with. (A notice, `custom`, has a kind of its own in the file.) */
 const isSaid = (entry: SessionEntry | undefined): boolean =>
-  entry?.type === "custom_message" || (entry?.type === "message" && entry.message.role === "user");
+  entry?.type === "custom_message" ||
+  (entry?.type === "message" && /^(user|custom)$/.test(entry.message.role));
+
+const isResult = (entry: SessionEntry): boolean =>
+  entry.type === "message" && entry.message.role === "toolResult";
 
 const isReply = (entry: SessionEntry): boolean =>
   entry.type === "message" && entry.message.role === "assistant";
@@ -651,21 +664,35 @@ const isRestart = (entry: SessionEntry | undefined): boolean =>
   entry.message.role === "user" &&
   splitAppNotice(messageText(entry.message))?.source === "restart";
 
+/** A reply that failed is tried again in its own turn when no more than this lies between: the wait is part of the work. */
+const TRY_WITHIN_MS = 10 * 60_000;
+
 /**
  * When the turn that `entries` end in began: with the last message before its first reply. Of a turn that is longer than
- * they are, the time of the first of them; undefined when nothing came after the last reply that is over.
+ * they are, the time of the first of them; undefined when nothing came after the last reply that is over. `goesOnAt`:
+ * when omp began what comes after them.
  */
-function turnBegan(entries: readonly SessionEntry[]): number | undefined {
+function turnBegan(entries: readonly SessionEntry[], goesOnAt: number): number | undefined {
   // A `!` or `$` run is the person's own, whenever it ends.
   const said = entries.filter((entry) =>
     entry.type === "message" ? !isRun(entry) : entry.type === "custom_message",
   );
-  // One that failed is tried again in the same turn; with a message after it, its turn had ended.
-  const isOver = (entry: SessionEntry, at: number): boolean =>
+  // What comes after one that failed: the calls in it have their results from omp as it ends.
+  const after = (at: number): SessionEntry | undefined =>
+    said.find((entry, index) => index > at && !isResult(entry));
+  // One that failed is tried again in the same turn. With a message after it, its turn had ended, and one tried again
+  // hours later would count them all as work.
+  const isTriedAgain = (entry: SessionEntry, next: SessionEntry | undefined): boolean =>
+    wasCutShort(entry) &&
+    !isSaid(next) &&
+    ((next && timeOf(next)) ?? goesOnAt) - endOf(entry) <= TRY_WITHIN_MS;
+  const over = said.findLastIndex((entry, at) =>
     isRestart(said[at + 1]) || endsWithReply([entry])
-      ? !hasFailed(entry) || isSaid(said[at + 1])
-      : wasLeft(entry, said.slice(at + 1));
-  const turn = said.slice(said.findLastIndex(isOver) + 1);
+      ? !isTriedAgain(entry, after(at))
+      : wasLeft(entry, said.slice(at + 1)),
+  );
+  const first = over === -1 ? said[0] : after(over);
+  const turn = first === undefined ? [] : said.slice(said.indexOf(first));
   const reply = turn.findIndex(
     (entry) => entry.type === "message" && entry.message.role === "assistant",
   );
@@ -674,7 +701,8 @@ function turnBegan(entries: readonly SessionEntry[]): number | undefined {
     .slice(0, reply === -1 ? undefined : Math.max(1, reply))
     .map((entry) => timeOf(entry) ?? Date.parse(entry.timestamp))
     .filter(Number.isFinite);
-  return at.length === 0 ? undefined : Math.max(...at);
+  if (at.length > 0) return Math.max(...at);
+  return wasCutShort(said[over]) ? goesOnAt : undefined;
 }
 
 function scheduleFrame(callback: () => void): () => void {
@@ -873,6 +901,8 @@ export class ChatStore {
   /** How many turns were heard to begin. */
   #turnsHeard = 0;
   #workingSince = 0;
+  /** When the turn that runs was heard to begin, or the chat was found at work. */
+  #begunAt = 0;
   /** The turn's start was heard here; else the chat was found at work, and its rows say since when (`#dateTurn`). */
   #sawTurnBegin = false;
   /** The clock counts from a message sent here, whose turn was not heard to begin yet. */
@@ -2167,19 +2197,34 @@ export class ChatStore {
   #startWorking(begins = false): void {
     if (this.#working) return;
     this.#working = true;
+    this.#begunAt = Date.now();
     // What is said while the chat is summed up waits for that: the clock stays the summary's until it is through.
-    if (!this.#compacting) this.#workingSince = Date.now();
+    if (!this.#compacting) this.#workingSince = this.#begunAt;
     this.#sawTurnBegin = begins;
     this.#dateTurn();
+  }
+
+  /** Whether the turn that begins now writes the chat's last reply again, which failed or was stopped. */
+  get #triesAgain(): boolean {
+    const pending = this.#pending;
+    if (pending !== null && this.#pendingBegan && !isRetry(pending.sent.text)) return false;
+    return wasCutShort(
+      this.#entries.findLast(
+        (entry) =>
+          entry.type === "message" && !isRun(entry) && !isResult(entry) && entry !== pending?.entry,
+      ),
+    );
   }
 
   /** A chat found at work says since when it is, once what its file has is among its rows. */
   #dateTurn(): void {
     if (!this.#working || this.#sawTurnBegin || this.#landed === null) return;
-    // One that waits for its own turn is no part of the one that runs.
-    const waits = this.#turnRuns ? this.#pending?.entry : undefined;
+    // One that waits for its own turn is no part of the one that runs, and Retry says nothing to omp.
+    const pending = this.#pending;
+    const isApart = pending !== null && (this.#turnRuns || isRetry(pending.sent.text));
     const began = turnBegan(
-      waits === undefined ? this.#entries : this.#entries.filter((entry) => entry !== waits),
+      isApart ? this.#entries.filter((entry) => entry !== pending.entry) : this.#entries,
+      this.#stream?.timestamp ?? this.#begunAt,
     );
     if (began !== undefined) this.#workingSince = Math.min(began, Date.now());
   }
@@ -2786,12 +2831,13 @@ export class ChatStore {
           this.#pendingBegan = true;
         this.#failing = false;
         this.#moved("turn");
-        // A reply that failed is tried again in the same turn: its clock goes on.
-        if (
-          !this.#continuing ||
-          !hasFailed(this.#entries.findLast((each) => each.type === "message" && !isRun(each)))
-        ) {
-          this.#workingSince = Date.now();
+        this.#begunAt = Date.now();
+        if (this.#triesAgain) {
+          // The clock is the rows' to say (`turnBegan`), for a page that finds the chat in this turn as well.
+          if (!this.#continuing) this.#workingSince = this.#begunAt;
+          this.#sawTurnBegin = false;
+        } else {
+          this.#workingSince = this.#begunAt;
           this.#sawTurnBegin = !replayed && !this.#hearsLate;
         }
         this.#working = true;

@@ -1147,6 +1147,73 @@ describe("ChatStore", () => {
     expect(said(anew)).toEqual([30_000, "Working"]);
   });
 
+  test.for([
+    ["error", 9],
+    ["aborted", 9],
+    ["error", 4 * 60],
+    ["aborted", 4 * 60],
+  ] as const)(
+    "Retry of a reply that ended with %s, %d minutes later: every page counts from the same moment",
+    ([stopReason, minutes]) => {
+      const END = T + 30 * 60_000;
+      const again = END + minutes * 60_000;
+      const asked = { role: "user", content: "go", timestamp: T };
+      // It worked for long before it failed.
+      const failed = { ...assistant([], T + 1_000), stopReason };
+      const file = [
+        fileEntry("u1", asked),
+        { ...fileEntry("a1", failed), timestamp: new Date(END).toISOString() },
+      ];
+      const since = (at: ChatStore) => ((at.getSnapshot().activity?.since ?? 0) - T) / 60_000;
+      const opened = () => {
+        const store = new ChatStore();
+        store.setWindow(file, false, true);
+        store.setPhase("live");
+        return store;
+      };
+      vi.setSystemTime(again);
+      const [other, here] = [opened(), opened()];
+      here.sendStarted("/retry", []);
+      for (const page of [other, here]) page.apply(event({ type: "agent_start" }));
+      // Opened as the new reply is written.
+      vi.setSystemTime(again + 60_000);
+      const anew = new ChatStore();
+      const state = { isStreaming: true, queuedMessages: { steering: [], followUp: [] } };
+      anew.setState(state as never, anew.activityMark);
+      anew.setWindow(file, false, true);
+      const message = assistant([{ type: "text", text: "now" }], again);
+      for (const page of [other, here, anew])
+        page.apply(event({ type: "message_start", messageId: "a2", message }), page === anew);
+      anew.setPhase("live");
+      const began = minutes < 10 ? 0 : 30 + minutes;
+      expect([other, here, anew].map(since)).toEqual([began, began, began]);
+    },
+  );
+
+  test("a turn that omp begins by itself after a refusal counts from there, not from the message before", () => {
+    vi.setSystemTime(T);
+    const store = new ChatStore();
+    const tells = (...events: Record<string, unknown>[]) => {
+      for (const each of events) store.apply(event(each));
+    };
+    store.setWindow([], false, true);
+    store.setPhase("live");
+    const asked = { role: "user", content: "go", timestamp: T };
+    tells({ type: "agent_start" }, { type: "message_end", messageId: "u1", message: asked });
+    const failed = { ...assistant([], T + 1_000), stopReason: "error" };
+    tells(
+      { type: "message_end", messageId: "a1", message: failed },
+      { type: "agent_end", messages: [] },
+    );
+    vi.setSystemTime(T + 60_000);
+    const job = { role: "custom", customType: "async-result", content: "done", display: true };
+    tells(
+      { type: "agent_start" },
+      { type: "message_end", messageId: "c1", message: { ...job, timestamp: T + 60_000 } },
+    );
+    expect((store.getSnapshot().activity?.since ?? 0) - T).toBe(60_000);
+  });
+
   test("a reply cut off in its thoughts goes as omp, started anew, begins a turn by itself", () => {
     const store = new ChatStore();
     const asked = fileEntry("u1", { role: "user", content: "go", timestamp: T });

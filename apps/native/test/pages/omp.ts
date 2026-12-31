@@ -391,8 +391,8 @@ export class Omp {
   }
 
   #begins(): void {
+    if (!this.#goesOnWithTurn) this.began = Date.now();
     for (const message of this.runs.splice(0)) this.#add({ type: "message", message });
-    this.began = Date.now();
     this.phase = "between";
     this.#event({ type: "agent_start" });
     const first = this.#first;
@@ -688,6 +688,14 @@ export class Omp {
   #stamp(): number {
     this.#lastAt = Math.max(Date.now(), this.#lastAt + 1);
     return this.#lastAt;
+  }
+
+  /** Whether what begins is a reply that failed or was stopped, tried again within ten minutes: the same turn. */
+  get #goesOnWithTurn(): boolean {
+    if (!this.failed || this.#first !== null || this.#byItself !== null) return false;
+    if (this.steering.length + this.followUp.length > 0) return false;
+    const last = this.file.branch(this.leaf).findLast(({ message }) => message !== undefined);
+    return Date.now() - Date.parse(String(last?.timestamp)) <= 10 * 60_000;
   }
 
   /** Since when a page may say that it works: from the turn's beginning, or, found under way, from one of its messages. */

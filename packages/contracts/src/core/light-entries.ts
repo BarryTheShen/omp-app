@@ -265,8 +265,12 @@ export function undrawnEntry(entry: Json): boolean {
   }
 }
 
-/** Whether a reply says anything beside its steps and thinking: only such a row has its time to show. */
-function hasWords(message: Json): boolean {
+/**
+ * Whether a reply's row reads when it ended: one that says something beside its steps and thinking shows it, and of one
+ * that failed or was stopped the clock of a try after it goes by that.
+ */
+function tellsItsEnd(message: Json): boolean {
+  if (message.stopReason === "error" || message.stopReason === "aborted") return true;
   return (
     Array.isArray(message.content) &&
     message.content.some(
@@ -291,7 +295,7 @@ export function lightEntry(entry: Json): Json {
   switch (message.role) {
     case "assistant":
       return {
-        ...only(entry, hasWords(message) ? ["type", "id", "timestamp"] : ["type", "id"]),
+        ...only(entry, tellsItsEnd(message) ? ["type", "id", "timestamp"] : ["type", "id"]),
         message: lightReply(message),
       };
     case "toolResult":
