@@ -245,6 +245,24 @@ describe("buildRows", () => {
     expect(retrying.some((row) => row.kind === "failure" && row.latest)).toBe(false);
   });
 
+  test("Retry is no message of the person's: only the reply that is written again shows", () => {
+    const failed = {
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: "No.",
+      timestamp: T,
+    };
+    const entries = [
+      message("u1", { role: "user", content: "Go", timestamp: T - 1 }),
+      message("a1", failed),
+      message("live-pending-1", { role: "user", content: "/retry", timestamp: T + 1 }),
+    ];
+    const rows = buildRows({ ...idle, entries, working: true });
+    expect(rows.map((row) => row.kind)).toEqual(["entry", "failure", "working"]);
+    expect(rows.some((row) => row.kind === "failure" && row.latest)).toBe(false);
+  });
+
   test("a reply that failed after it had begun keeps what it said, then shows the failure", () => {
     const rows = buildRows({
       ...idle,
