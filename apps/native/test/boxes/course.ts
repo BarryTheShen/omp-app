@@ -137,15 +137,17 @@ interface Visit {
   readonly isNew: boolean;
   /** The chat, once it has an id and something was said in it. */
   id: string | null;
+  /** Its id, as soon as the page knows one. */
+  chat: string | null;
 }
 type Kind = "word" | "page" | "named" | "picture" | "file";
 /** Something put in a box. */
 interface Thing {
   readonly name: string;
   readonly kind: Kind;
-  readonly page: Page;
+  page: Page;
   readonly run: number;
-  readonly at: number;
+  at: number;
   /** Where it was put in, or shown last on the page it was put in on. */
   visit: Visit;
   /** Whether a box has shown it. */
@@ -154,6 +156,12 @@ interface Thing {
   newOn: string | null;
   /** How often a chat may have it: once more for each device that sent it before it heard of the time before. */
   sends: number;
+  /** It stood in the new chat's box two windows of one browser have. */
+  isShared: boolean;
+  /** When it went last. */
+  wentAt: number;
+  /** It is of a side question that is on its way with the box written on: it may be there and here. */
+  isAsked: boolean;
   /** It was sent, and did not come back since. */
   isSent: boolean;
   /** Another device held it as it went, and could not hear of that. */
@@ -280,9 +288,10 @@ export class Course {
     if (box === null) return null;
     const was = this.#looked.get(page)?.visit;
     const isSame = was !== undefined && this.#visits.get(page) === was;
-    const visit = isSame ? was : { page, isNew: page.isNew, id: null };
+    const visit = isSame ? was : { page, isNew: page.isNew, id: null, chat: null };
     this.#visits.set(page, visit);
     if (!page.isNew) visit.id = page.chatId;
+    visit.chat = page.chatId;
     return visit;
   }
   /** The visit each page is at; none once it went on. */
@@ -319,15 +328,11 @@ export class Course {
     const come = [...after].filter((name) => !before.has(name));
     for (const name of gone) {
       const thing = this.#things.get(name);
-      if (thing !== undefined && !this.#mayGo(thing, page))
+      if (thing === undefined || this.clock.now - thing.wentAt < 3_000) continue;
+      if (!this.#mayGo(thing, page))
         this.#isWrong(`${name} went from the box of ${page.name} by itself`);
     }
     let isBack = false;
-    for (const name of come) {
-      const thing = this.#things.get(name);
-      if (thing?.isSent === true && this.#chatsWith(name).length < thing.sends)
-        thing.isSent = false;
-    }
     for (const name of come) {
       const thing = this.#things.get(name);
       if (thing?.gone == null) continue;
@@ -338,6 +343,12 @@ export class Course {
         this.#isWrong(`${name}, taken out before, is in the box of ${page.name} again`);
       else if (this.#chatsWith(name).length > 0)
         this.#isWrong(`${name} is in the box of ${page.name} again, and its chat has it`);
+    }
+    // What came back, and is in no chat, stands there as what was put in by now.
+    for (const name of come) {
+      const thing = this.#things.get(name);
+      if (thing?.isSent !== true || this.#chatsWith(name).length >= thing.sends) continue;
+      Object.assign(thing, { isSent: false, gone: null, page, at: this.clock.now });
     }
     // What comes back to a box is written on from there, as what is typed.
     const isPicked = come.some((name) => {
@@ -366,6 +377,7 @@ export class Course {
       if (thing.page !== page || thing.gone !== null) continue;
       thing.visit = visit;
       thing.newOn = visit.id === null ? page.device : null;
+      if (visit.id === null && this.plan.window) thing.isShared = page.device === "browser";
     }
     const now = wordsOf(text);
     for (const change of this.#changes) {
@@ -428,13 +440,15 @@ export class Course {
   #isTold({ gone }: Thing): boolean {
     const last =
       gone && this.#changes.findLast(({ page, at }) => page === gone.page && at <= gone.at);
-    return last?.reached != null;
+    // (What was asked for before that is on its way for a moment more.)
+    return last?.reached != null && last.reached < this.clock.now - 1_500;
   }
   /** Whether something that was sent or taken out may be in a box all the same: another device wrote on with it. */
-  #mayStay({ name, gone, isHeld }: Thing): boolean {
+  #mayStay({ name, gone, isHeld, isShared }: Thing): boolean {
     return (
       gone !== null &&
       (isHeld ||
+        isShared ||
         this.#changes.some(
           (change) => change.names.has(name) && this.#isApart(change, gone.page, gone.at),
         ))
@@ -500,11 +514,14 @@ export class Course {
       page,
       run: page.run,
       at: this.clock.now,
-      visit: this.#visitOf(page) ?? { page, isNew: true, id: null },
+      visit: this.#visitOf(page) ?? { page, isNew: true, id: null, chat: null },
       isIn: false,
       newOn: null,
       sends: 1,
+      wentAt: Number.NEGATIVE_INFINITY,
+      isAsked: false,
       isSent: false,
+      isShared: false,
       isHeld: false,
       gone: null,
     };
@@ -519,19 +536,34 @@ export class Course {
       if (how === "sent" && thing.isSent && (isApart || this.#mayStay(thing))) thing.sends += 1;
       if (how === "sent") thing.isSent = true;
       thing.gone = { how, page, at: this.clock.now };
+      thing.wentAt = this.clock.now;
       thing.isHeld = this.#pages.some(
         (other) =>
           other !== page &&
           (other.line === undefined || other.way.off || other.way.still || other.way.slow) &&
-          this.#changes.some((made) => made.page === other && made.names.has(name)),
+          (this.#showsNow(other, name) ||
+            this.#changes.some((made) => made.page === other && made.names.has(name))),
       );
     }
+  }
+
+  #showsNow(page: Page, name: string): boolean {
+    const looked = this.#looked.get(page);
+    return looked !== undefined && everyName(looked.shown).has(name);
   }
 
   /** Types something at a place of the text: its first letter, and the rest of it. */
   #types(page: Page, typed: string, by: number): void {
     const { text } = page;
-    const at = by < 0.75 ? text.length : by < 0.85 ? 0 : text.indexOf(" ", 1) + 1 || text.length;
+    if (this.#sendsOnceThere.has(page) && text.startsWith("/btw"))
+      for (const name of namesIn(text)) {
+        const thing = this.#things.get(name);
+        if (thing !== undefined) thing.isAsked = true;
+      }
+    const space = text.indexOf(" ", 1) + 1;
+    // Nobody types into a picture's marker.
+    const isFree = space > 0 && !/\[Image #[^\]]*$/.test(text.slice(0, space));
+    const at = by < 0.75 || (by >= 0.85 && !isFree) ? text.length : by < 0.85 ? 0 : space;
     const [before, after] = [text.slice(0, at), text.slice(at)];
     const lead = before === "" || /\s$/.test(before) ? "" : (by * 100) % 1 < 0.2 ? "\n\n" : " ";
     const tail = after === "" || /^\s/.test(after) ? "" : " ";
@@ -551,6 +583,7 @@ export class Course {
     const { text } = shown;
     let sent = false;
     const names = everyName(shown);
+    if (names.size === 0) return;
     this.#acts(page, () => {
       sent = run();
     });
@@ -616,8 +649,9 @@ export class Course {
         const name = box === null ? undefined : pick(namesIn(box.text), by);
         if (name === undefined || !page.canType) return;
         const { text } = page;
-        const next = text.replace(new RegExp(`@?${name}\\b ?`), "");
-        this.#acts(page, () => page.types(next, next.length));
+        const taken = new RegExp(`@?${name}(?!\\d) ?`);
+        const next = text.replace(taken, "");
+        this.#acts(page, () => page.types(next, text.search(taken)));
         this.#typed.set(page, this.clock.now);
         this.#tells(`${page.name} takes ${name} out: ${this.#says(page.box as Shown)}`);
         this.#goes([name], "taken out", page);
@@ -744,6 +778,11 @@ export class Course {
               return;
             }
             const isHere = this.#visits.get(page) === visit;
+            if (!isHere && page.device === "browser") {
+              // The recording goes on until its box is shown again: its own tests have that.
+              this.#things.delete(name);
+              return;
+            }
             if (!isHere) {
               // Its words go to the box of the chat they were said for, whatever is shown.
               if (visit !== null) this.#made(page, visit, { ...(box as Shown), text: name });
@@ -888,7 +927,10 @@ export class Course {
     const boxes: { readonly page: Page; readonly chat: string; readonly shown: Shown }[] = [];
     // What was typed without a line goes to the server once its chat is shown again: all of them are, before any is read.
     for (const page of [...this.#pages, ...this.#pages]) {
-      const ids = [...world.chats.values()].filter(({ isThere }) => isThere).map(({ id }) => id);
+      // No list has a chat with nothing said in it.
+      const ids = [...world.chats.values()]
+        .filter((chat) => chat.isThere && chat.file.entries.some(({ message }) => message != null))
+        .map(({ id }) => id);
       const reads = (chat: string): void => {
         if (page.box !== null) boxes.push({ page, chat, shown: page.box });
       };
@@ -950,7 +992,10 @@ export class Course {
           .filter(({ shown }) => everyName(shown).has(name))
           .map(({ chat, page: on }) => (isLocal ? `${chat} on ${on.device}` : chat)),
       ),
-    ];
+    ].filter(
+      (chat, _at, all) =>
+        !thing.isShared || !chat.startsWith("new") || all.length + chats.length < 2,
+    );
     const places = [
       ...chats.map((chat) => `in ${chat}`),
       ...held.map((chat) => `in the box of ${chat}`),
@@ -977,7 +1022,7 @@ export class Course {
       // Sent once more from a device that had not heard of it.
       if (held.length === 0 && chats.length <= thing.sends) return;
       if (chats.length <= thing.sends && this.#mayStay(thing)) return;
-      if (chats.length <= 1 && this.#mayHaveRun(thing)) return;
+      if (chats.length <= 1 && (thing.isAsked || this.#mayHaveRun(thing))) return;
       // An Edit is undone by a program that starts anew: the chat has the message again.
       const isUndone = this.#ended.size > 0 || this.#startedAnew > 0;
       if (chats.length > 0 && chats.every((id) => this.#edited.has(id)) && isUndone) return;
@@ -985,6 +1030,9 @@ export class Course {
       return;
     }
     const at = chats[0] ?? held[0] ?? "";
+    // omp ended before anything was said in it: the chat went on under another id.
+    const of = this.world.chats.get(visit.id ?? "");
+    if (of?.file.entries.every(({ message }) => message == null)) return;
     if (visit.id !== null && !at.startsWith(visit.id))
       this.#isWrong(`${said} ${places[0]}, not in ${visit.id}`);
   }
@@ -996,6 +1044,7 @@ function isSameBox(
   other: { readonly visit: Visit; readonly newOn: string | null },
 ): boolean {
   if (one.visit === other.visit) return true;
+  if (one.visit.chat !== null && one.visit.chat === other.visit.chat) return true;
   if (one.newOn !== null || other.newOn !== null) return one.newOn === other.newOn;
   return one.visit.id !== null && one.visit.id === other.visit.id;
 }

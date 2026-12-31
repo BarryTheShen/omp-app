@@ -134,6 +134,12 @@ class Channel {
 /** The locks each browser's windows take turns with: held until what was done under one is over, or its page. */
 const locks = new Map<string, { readonly run: string; readonly over: Promise<unknown> }>();
 const LOCKS = {
+  query: async () => {
+    const held = [...locks].filter(
+      ([key, by]) => key.startsWith(`${device()} `) && !over.has(by.run),
+    );
+    return { held: held.map(([key]) => ({ name: key.slice(device().length + 1) })), pending: [] };
+  },
   request: async (name: string, ...rest: readonly unknown[]): Promise<unknown> => {
     const does = rest.at(-1) as (lock: object | null) => unknown;
     const { ifAvailable = false } = (rest.length > 1 ? rest[0] : {}) as { ifAvailable?: boolean };

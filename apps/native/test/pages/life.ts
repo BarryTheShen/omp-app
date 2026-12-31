@@ -69,6 +69,11 @@ export abstract class Life<World extends Far & { readonly clock: Clock }> {
   /** What it shows goes. */
   protected abstract closes(): void;
 
+  /** Its connection goes with it. */
+  protected letsGo(): void {
+    this.client.dispose();
+  }
+
   /** The device ends it at once: nothing it does after this reaches the server or what it keeps. */
   ends(): void {
     const { owner } = this;
@@ -77,7 +82,7 @@ export abstract class Life<World extends Far & { readonly clock: Clock }> {
     this.line?.cut(0, 0);
     this.as(() => {
       this.closes();
-      this.client.dispose();
+      this.letsGo();
     });
     files.clear();
     for (const [key, text] of kept) files.set(key, text);

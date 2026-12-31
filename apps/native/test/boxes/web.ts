@@ -265,6 +265,9 @@ export class Browser extends Page {
     this.#layers.clear();
   }
 
+  /** Nothing of a page that goes is told that it does. */
+  protected override letsGo(): void {}
+
   /** Its tab is loaded again, or (`isNewTab`) closed and another one opened. */
   override goesAway(isNewTab: boolean): void {
     if (this.line !== undefined) this.as(goes);
@@ -311,6 +314,8 @@ export class Browser extends Page {
 
   opens(id: string | null): void {
     this.as(() => {
+      // Its bar stands in one box: the others have their field.
+      records(false);
       if (id === null) {
         this.#places.go({ place: { kind: "new" } });
         return;

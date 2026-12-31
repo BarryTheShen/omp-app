@@ -1167,6 +1167,8 @@ export class Omp {
       }
       case "bash":
       case "python":
+        // One after the other.
+        this.shellEnds();
         this.shell = {
           request: id,
           command: String(params.command ?? params.code),
