@@ -294,9 +294,13 @@ export class ChatDraft {
             .then(() => this.#port().get({ scope: loadScope }))
             .catch(() => null),
     ]);
-    // What waits here for the app's copy may have had words put in while that answered (`rewrite`).
+    const asRead = decodeKept(raw);
+    // What waits here for the app's copy may have had words put in while that answered (`rewrite`). Written there by now,
+    // it is still newer than that answer.
     const mine =
-      loadScope !== null && decodeKept(raw)?.unsent === true ? await this.#here() : decodeKept(raw);
+      loadScope !== null && asRead?.unsent === true
+        ? { ...asRead, text: (await this.#here())?.text ?? asRead.text }
+        : asRead;
     if (loadScope !== null)
       this.#revision = theirs === null ? undefined : (theirs.draft?.revision ?? null);
     const fromHere = mine !== undefined && (mine.unsent || theirs === null);
