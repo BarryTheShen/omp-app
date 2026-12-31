@@ -12,6 +12,7 @@ import { type ComponentType, type ReactNode, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { SIGN_IN_HERE, useServerBrowser } from "../../ui/src/chat/signInHere";
 import { COPY_BACK_STEPS, endsOnServer, signInHref } from "../../ui/src/chat/signInHref";
+import { COPIED_FOR_MS, usePassing } from "../../ui/src/usePassing";
 import { Icon } from "./chrome";
 import { kit } from "./dashboard/kit";
 import { SignInHere } from "./SignInHere";
@@ -93,7 +94,7 @@ function InSafari({
   Press: PressButton;
   children: ReactNode;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = usePassing(COPIED_FOR_MS);
   const href = signInHref(link.url);
   return (
     <View style={styles.page}>
@@ -116,8 +117,8 @@ function InSafari({
           <Press label="Open the sign-in page" primary onPress={() => void Linking.openURL(href)} />
         )}
         <Press
-          label={copied ? "Copied" : "Copy link"}
-          onPress={() => void Clipboard.setStringAsync(link.url).then(() => setCopied(true))}
+          label={copied ?? "Copy link"}
+          onPress={() => void Clipboard.setStringAsync(link.url).then(() => setCopied("Copied"))}
         />
       </View>
       {children}
