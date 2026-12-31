@@ -1486,9 +1486,16 @@ export class ChatStore {
     return since.length > 0 && since.every(({ id }) => !other.has(id));
   }
 
-  /** The chat goes on from another entry, whose window is read now. */
-  leavesBranch(): void {
-    this.#ofOtherBranch = new Set(this.#entries.map(({ id }) => id));
+  /** The chat goes on from another entry, whose window is read now; `shown`: the rows as omp stood there, if not now. */
+  leavesBranch(shown = this.#entries): void {
+    this.#ofOtherBranch = new Set(shown.map(({ id }) => id));
+  }
+
+  /** Whether any of these rows still stands here though the file has it behind `leaf`, where omp said it goes on. */
+  showsPast(leaf: string | null, shown: readonly SessionEntry[]): boolean {
+    const past = shown.slice(shown.findLastIndex(({ id }) => id === leaf) + 1);
+    const ids = new Set(past.filter((entry) => this.#ofFile(entry)).map(({ id }) => id));
+    return this.#entries.some(({ id }) => ids.has(id));
   }
 
   /**
