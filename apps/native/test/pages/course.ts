@@ -425,9 +425,12 @@ export class Course {
       case "is started anew":
         this.#tells(`${page.name} is started anew`);
         this.#watches.delete(page);
-        for (const text of [...this.#sent.keys(), ...this.#sayings.keys()])
-          if (this.#stops > 0 || (this.#moving.get(text) ?? 0) > 0)
-            this.#asksAgain.set(text, Date.now() + 5_000);
+        for (const text of [...this.#sent.keys(), ...this.#sayings.keys()]) {
+          if (this.#stops === 0 && (this.#moving.get(text) ?? 0) === 0) continue;
+          this.#asksAgain.set(text, Date.now() + 5_000);
+          // A command that a Stop ended before its turn is in no answer: only the page that sent it knew its words.
+          if (this.#stops > 0 && this.#sayings.has(text)) this.#went.add(text);
+        }
         page.ends();
         await this.#passes(700);
         page.starts();
