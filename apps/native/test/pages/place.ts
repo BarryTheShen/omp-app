@@ -41,8 +41,18 @@ export const HOST_CAN: readonly CapabilityKey[] = [
   "host.link-beat",
 ];
 
+/** A chat, as far as its program's pipe asks about it. */
+export interface Home {
+  readonly threadId: string;
+  readonly folder: string;
+  processId: string;
+  readonly inOneRead: boolean;
+  starts: number;
+  begins(): Omp;
+}
+
 /** The server's end of the chat's program: started by it, or one that outlived the server before. */
-class Pipe {
+export class Pipe {
   readonly #chunks = new Set<(chunk: Uint8Array) => void>();
   readonly #closes = new Set<(cause?: unknown) => void>();
   readonly #events = new Set<(event: Json) => void>();
@@ -56,8 +66,8 @@ class Pipe {
   #started: Promise<void> | null = null;
 
   constructor(
-    readonly place: Place,
-    readonly server: Server,
+    readonly place: Home,
+    readonly server: { readonly alive: boolean },
     omp: Omp | null,
   ) {
     this.omp = omp;
@@ -413,6 +423,15 @@ interface Parcel {
 
 let connections = 0;
 
+/** Where a line leads: a server, while there is one. */
+export interface Far {
+  readonly server: {
+    readonly alive: boolean;
+    readonly lines: Set<Line>;
+    readonly dispatcher: Dispatcher;
+  } | null;
+}
+
 /** One WebSocket, both of its ends. */
 export class Line implements WebSocketLike {
   onopen: ((event: unknown) => void) | null = null;
@@ -431,7 +450,7 @@ export class Line implements WebSocketLike {
   readonly #owner = whose.getStore() ?? "";
 
   constructor(
-    readonly place: Place,
+    readonly place: Far,
     readonly way: Way,
   ) {
     setTimeout(() => this.#opens(), 2 * tripOf(way) + 1);
