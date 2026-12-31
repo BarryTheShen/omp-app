@@ -1874,10 +1874,10 @@ export class ChatStore {
   }
 
   /** A result, or that omp is at rest, was told before the server's answer to the message shown since Send, or the news
-   * of it was lost: its turn may be over. */
-  get mayBeOver(): boolean {
+   * was lost since it was sent (`at`): its turn may be over. */
+  mayBeOver(at: number): boolean {
     if (this.#pending === null) return false;
-    return this.#toldAgain !== null || this.#pendingSettled || this.#anewAt >= this.#pendingAt;
+    return this.#toldAgain !== null || this.#pendingSettled || this.#anewAt >= at;
   }
 
   /** The chat rests, and a message the server has stands there without a copy: the file says whether it has one. (Of one

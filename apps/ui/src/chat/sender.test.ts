@@ -278,6 +278,28 @@ describe("sending a chat's messages", () => {
     expect(reads).toBe(1);
   });
 
+  test("one whose answer came from the next server has the chat's state read: its turn may be over, or taken from it", async () => {
+    for (const lost of [true, false]) {
+      let reads = 0;
+      const { store, sender, last } = chatOf({
+        readState: async () => {
+          reads += 1;
+        },
+      });
+      store.setPhase("live");
+      store.markWorking();
+      const sent = sender.send("look", "auto", []);
+      await settle();
+      if (lost) store.newsLost();
+      const rests = { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never;
+      store.setState(rests, store.activityMark);
+      await settle();
+      last().answer();
+      await sent;
+      expect(reads).toBe(lost ? 1 : 0);
+    }
+  });
+
   test("one that arrived unheard and stands in the chat is not shown twice; the chat works only if its state says so", async () => {
     const open = { kind: "note", title: "Pears" };
     for (const said of ["hello", withHostContext("hello", "notes", open)])

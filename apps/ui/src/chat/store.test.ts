@@ -1251,7 +1251,7 @@ describe("ChatStore", () => {
     store.apply(event({ type: "agent_end", messages: [] }));
     result("completed");
     expect(says()).toEqual(["another's", "mine", true]);
-    expect(store.mayBeOver).toBe(true);
+    expect(store.mayBeOver(T)).toBe(true);
     store.sentTaken();
     turn("mine", T + 1);
     expect(says()).toEqual(["another's", "mine", true]);
@@ -1716,6 +1716,7 @@ describe("ChatStore", () => {
     test("goes back to the box though the server ended before its answer came, too", () => {
       const { store, says } = opened();
       const rests = { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never;
+      const at = Date.now();
       store.sendStarted("go on", []);
       store.setStopping(true);
       store.setLine(false);
@@ -1723,7 +1724,7 @@ describe("ChatStore", () => {
       // The state is read before the message, sent once more as the same one, is answered: it is read again then.
       store.setState(rests, store.activityMark);
       store.sentTaken();
-      expect([...says(), store.mayBeOver]).toEqual([1, 0, true, true]);
+      expect([...says(), store.mayBeOver(at)]).toEqual([1, 0, true, true]);
       store.setState(rests, store.activityMark);
       if (store.windowAsked()()) store.setWindow([], false, true);
       expect(says()).toEqual([0, 0, false, "go on"]);

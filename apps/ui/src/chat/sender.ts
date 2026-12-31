@@ -439,7 +439,7 @@ export class MessageSender {
       if (store.getSnapshot().pausedAt === null) store.goingBegins(sendId);
       else if (!stands()) store.holdMessage(dressed.text, sendId);
       // Its reply may be over, before all that the chat shows.
-      if (again || store.mayBeOver) void chat.readState?.();
+      if (again || store.mayBeOver(at)) void chat.readState?.();
       return "joined";
     };
     if (store.getSnapshot().working) return join();
@@ -490,7 +490,7 @@ export class MessageSender {
       return "none";
     }
     // Its reply may be over, before all that the chat shows: only the chat's state says whether it is still to come.
-    if (early && (again || store.mayBeOver)) void chat.readState?.();
+    if (early && (again || store.mayBeOver(at))) void chat.readState?.();
     if (early) {
       if (!answer.resultFollows) takeBack();
       else if (store.getSnapshot().pausedAt !== null) {
