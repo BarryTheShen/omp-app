@@ -1411,7 +1411,7 @@ export function TranscriptList({
               <span>Loading earlier messages…</span>
             </>
           ) : (
-            <span>Beginning of the chat</span>
+            <span>{beginning}</span>
           )}
         </div>
       )}
@@ -1467,7 +1467,7 @@ function Welcome({
     );
   const keys: readonly (readonly [string, string])[] = [
     ["/", "commands"],
-    ["@", "files"],
+    ["@", "files and chats"],
     ["!", "shell"],
     ...(phone ? [] : ([["Enter", "send"]] as const)),
   ];
