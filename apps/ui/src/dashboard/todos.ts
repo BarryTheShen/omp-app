@@ -55,13 +55,16 @@ export interface TodoEdits {
 /**
  * The list and its newest changes: the list from the status hub's `todos` section when the server has one (its changes
  * as it sends them), else read again each time the server says the list changed; the changes read with each. `edit`
- * changes it, with what was pressed in `board` at once.
+ * changes it, with what was pressed in `board` at once. `undo` takes a change back; `undoing` from its press until the
+ * changes are read again: the newest one is then what was undone, and a second press would do it over.
  */
 export function useTodos(client: AppClient): {
   readonly board: TodoBoard | null;
   readonly changes: readonly TodoChange[];
   readonly problem: string | null;
   readonly edit: TodoEdits;
+  readonly undo: (change: TodoChange["id"]) => Promise<unknown>;
+  readonly undoing: boolean;
 } {
   const [board, setBoard] = useState<TodoBoard | null>(() => kept.get() ?? null);
   const [changes, setChanges] = useState<readonly TodoChange[]>([]);
@@ -131,7 +134,21 @@ export function useTodos(client: AppClient): {
       remove: (id) => pressed.press(id, { gone: true }, () => todos.remove({ id })),
     };
   }, [client, pressed]);
-  return { board: shown, changes, problem, edit };
+  const [undoing, setUndoing] = useState(false);
+  const undo = (change: TodoChange["id"]): Promise<unknown> => {
+    const todos = client.port(TodosPort);
+    setUndoing(true);
+    return todos
+      .undo({ change })
+      .then(() =>
+        todos.history({}).then(
+          (history) => setChanges(history.changes),
+          () => undefined,
+        ),
+      )
+      .finally(() => setUndoing(false));
+  };
+  return { board: shown, changes, problem, edit, undo, undoing };
 }
 
 export type Show = "open" | "done" | "all";

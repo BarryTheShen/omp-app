@@ -74,7 +74,7 @@ export function TodoPart({
   client: AppClient;
   onOpenChat: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
-  const { board, changes, problem, edit } = useTodos(client);
+  const { board, changes, problem, edit, undo, undoing } = useTodos(client);
   const [show, setShow] = useState<Show>("open");
   const [search, setSearch] = useState("");
   const [title, setTitle] = useState("");
@@ -244,7 +244,8 @@ export function TodoPart({
           <View style={kit.row}>
             <Button
               label="Undo"
-              onPress={() => attempt(todos.undo({ change: newest.id }), "take it back")}
+              disabled={undoing}
+              onPress={() => attempt(undo(newest.id), "take it back")}
             />
             <Button
               label={copied ? "Copied" : "Copy as Markdown"}
@@ -274,7 +275,8 @@ export function TodoPart({
                   <Button
                     label="Undo"
                     accessibilityLabel={`Undo: ${authorWords(change.author)} ${changeWords(change)} “${change.title}”`}
-                    onPress={() => attempt(todos.undo({ change: change.id }), "take it back")}
+                    disabled={undoing}
+                    onPress={() => attempt(undo(change.id), "take it back")}
                   />
                 </View>
               ))

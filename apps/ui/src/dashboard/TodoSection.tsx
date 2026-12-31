@@ -416,7 +416,7 @@ export function TodoSection({
   readonly client: AppClient;
   readonly onOpenChat?: (target: ChatTarget) => void;
 }): ReactNode {
-  const { board, changes, problem, edit } = useTodos(client);
+  const { board, changes, problem, edit, undo, undoing } = useTodos(client);
   const [show, setShow] = useState<Show>("open");
   const [search, setSearch] = useState("");
   const [typedTitle, setTitle] = useTyped<string>("todo:new");
@@ -614,7 +614,8 @@ export function TodoSection({
               variant="ghost"
               size="xs"
               className="max-sm:h-11"
-              onClick={() => attempt(todos.undo({ change: newest.id }), "take it back")}
+              disabled={undoing}
+              onClick={() => attempt(undo(newest.id), "take it back")}
             >
               Undo
             </Button>
@@ -657,7 +658,8 @@ export function TodoSection({
                     size="xs"
                     className="max-sm:h-11"
                     aria-label={`Undo: ${authorWords(change.author)} ${changeWords(change)} “${change.title}”`}
-                    onClick={() => attempt(todos.undo({ change: change.id }), "take it back")}
+                    disabled={undoing}
+                    onClick={() => attempt(undo(change.id), "take it back")}
                   >
                     Undo
                   </Button>
