@@ -138,7 +138,8 @@ export interface A0Runtime {
   readonly tasks: {
     /**
      * With `steer`, a chat in a turn takes the message at its next step instead of answering `busy`. A chat takes one sent
-     * again under its `sendId` once.
+     * again under its `sendId` once; one that stands in the chat with these words `since` then (epoch ms) is not said
+     * again by the next server either.
      */
     deliver(
       target: TaskTarget,
@@ -147,6 +148,7 @@ export interface A0Runtime {
         readonly steer?: boolean;
         readonly images?: readonly ChatHostImage[];
         readonly sendId?: string;
+        readonly since?: number;
       },
     ): Promise<TaskDelivery>;
     /** When the 5-hour window of the chat's provider next resets, by the last usage reading; null: not known. */

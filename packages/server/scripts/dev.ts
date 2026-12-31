@@ -1460,8 +1460,13 @@ export async function createCompositionServer(
   const taskQueue = new TaskQueue({
     now: Date.now,
     ...tasksFile(join(appDataDir, "tasks.json")),
-    deliver: (target, text, steer, images, sendId) =>
-      a0Runtime.tasks.deliver(target, asItGoes(text, Date.now()), { steer, images, sendId }),
+    deliver: (target, text, steer, images, sendId, since) =>
+      a0Runtime.tasks.deliver(target, asItGoes(text, Date.now()), {
+        steer,
+        images,
+        sendId,
+        ...(since !== undefined && { since }),
+      }),
     resetOf: (threadId) => a0Runtime.tasks.resetOf(threadId),
     changed: () => {
       publish(TASKS_CHANGED, { at: Date.now() });

@@ -62,7 +62,8 @@ export interface TaskQueueDeps {
   /**
    * Sends the message, into the chat (opened again from its file if need be) or a new chat of the folder. With `steer`,
    * also into a running turn, as the person's message while the chat works. `sendId`: the same for the same message each
-   * time it is sent, also by the next server.
+   * time it is sent, also by the next server. `since`: a notice's age (epoch ms); with its words said in the chat since,
+   * that is this one.
    */
   readonly deliver: (
     target: TaskTarget,
@@ -70,6 +71,7 @@ export interface TaskQueueDeps {
     steer: boolean,
     images: readonly ChatHostImage[],
     sendId: string,
+    since: number | undefined,
   ) => Promise<TaskDelivery>;
   /** When the 5-hour window of the chat's provider next resets (epoch ms), from the last reading; null: not known. */
   readonly resetOf: (threadId: ThreadId) => Promise<number | null>;
@@ -375,7 +377,14 @@ export class TaskQueue {
       if (!this.#due(task, now) || (this.#shut.get(line)?.next ?? 0) > now) continue;
       const images = this.#extras.get(id)?.images ?? [];
       const delivery = await this.#deps
-        .deliver(task.target, task.text, notice, images, `task:${id}`)
+        .deliver(
+          task.target,
+          task.text,
+          notice,
+          images,
+          `task:${id}`,
+          notice ? task.createdAt : undefined,
+        )
         .catch(
           (failure: unknown): TaskDelivery => ({
             outcome: "gone",

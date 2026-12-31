@@ -2038,7 +2038,8 @@ export class ChatSessionPortRuntime {
       });
     if (method === "prompt") {
       const { text } = params.value as PromptParams;
-      if (await this.#wasSaid(entry, args.sendId, text)) {
+      const at = args.sendId === undefined ? null : sentAt(args.sendId);
+      if (await this.#wasSaid(entry, at, text)) {
         this.#context.logger?.info("chat_session.was_said", {
           threadId: args.threadId,
           connection: call.connectionId,
@@ -2184,10 +2185,10 @@ export class ChatSessionPortRuntime {
   /**
    * Whether a message stands in the chat that was sent before this server began. Its page did not hear that it was taken,
    * and sends it again. The server that took it may have kept no word of that: it ended in the same moment, or is from
-   * before `TakenSends`. The omp that took it knows, but once the chat rests an update puts a new one in its place.
+   * before `TakenSends`. The omp that took it knows, but once the chat rests an update puts a new one in its place. A
+   * notice of the app's own queue is told again in the same way.
    */
-  async #wasSaid(entry: ChatEntry, sendId: string | undefined, text: string): Promise<boolean> {
-    const at = sendId === undefined ? null : sentAt(sendId);
+  async #wasSaid(entry: ChatEntry, at: number | null, text: string): Promise<boolean> {
     const { saidSince } = this.#context;
     if (at === null || at >= this.#begunAt || saidSince === undefined) return false;
     const { sessionFile } = entry.bootstrap;
@@ -3964,6 +3965,7 @@ export class ChatSessionPortRuntime {
       readonly steer?: boolean;
       readonly images?: readonly ChatHostImage[];
       readonly sendId?: string;
+      readonly since?: number;
     } = {},
   ): Promise<TaskDelivery> {
     // While an omp update moves the chats to the new omp, a task waits: it would open a chat or start a turn mid-move.
@@ -4009,6 +4011,8 @@ export class ChatSessionPortRuntime {
       );
       if (state === undefined || state.isCompacting) return { outcome: "busy" };
       if (state.isStreaming && options.steer !== true) return { outcome: "busy" };
+      if (options.since !== undefined && (await this.#wasSaid(entry, options.since, text)))
+        return { outcome: "sent", threadId };
       if (!state.isStreaming) await within(this.#leaveNotices(entry), HOST_ANSWER_MS, this.#timer);
       // Looked at again with nothing awaited before the send: a hold or a pause that came while the chat opened.
       if (this.#updateHold?.held() === true) return { outcome: "held" };

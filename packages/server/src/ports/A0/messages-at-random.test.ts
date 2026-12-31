@@ -672,6 +672,7 @@ interface Said {
   readonly text: string;
   readonly by: string;
   readonly sendId: string;
+  readonly at: number;
   readonly mode: "steer" | "followUp" | undefined;
   /** `back`: in its page's box again; `removed`: taken out of the queue by hand. */
   is: "under way" | "taken" | "back" | "removed";
@@ -857,11 +858,14 @@ class Course {
   }
 
   message(by: string, mode: Said["mode"]): Said {
-    const at = this.messages.length + 1;
+    const number = this.messages.length + 1;
+    const at = Date.now();
     const said: Said = {
-      text: `m${at}`,
+      text: `m${number}`,
       by,
-      sendId: `send-${at}-at-random`,
+      // A page's says when it was sent (`newSendId`), the app's own names the notice.
+      sendId: by === "the app" ? `task:${number}` : `send-${at.toString(36)}-${number}`,
+      at,
       mode,
       is: "under way",
     };
@@ -885,6 +889,7 @@ class Course {
         server.runtime.tasks.deliver({ kind: "chat", threadId }, notice.text, {
           steer: true,
           sendId: notice.sendId,
+          since: notice.at,
         }),
         this.#dropped.promise,
       ]);

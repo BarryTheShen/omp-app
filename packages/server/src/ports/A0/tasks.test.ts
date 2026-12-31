@@ -398,6 +398,21 @@ describe("the task queue (#14)", () => {
     }
   });
 
+  test("a notice goes with its age, and a task does not: the person may have typed the same words since", async () => {
+    const ages: (number | undefined)[] = [];
+    const { queue, timer } = setup({
+      deliver: async (_target, _text, _steer, _images, _sendId, since) => {
+        ages.push(since);
+        return { outcome: "sent", threadId: A };
+      },
+    });
+    await queue.tell(A, withAppNotice("wake-up", "Look."));
+    await settle();
+    await queue.add({ text: "go on", target: toChat(A), when: free });
+    await settle();
+    expect(ages).toEqual([timer.now, undefined]);
+  });
+
   test("a notice told under an id of its own goes under it, and told again takes the place of the one before", async () => {
     const ids: string[] = [];
     const { queue } = setup({

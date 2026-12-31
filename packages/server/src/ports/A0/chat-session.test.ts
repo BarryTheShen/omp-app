@@ -4805,6 +4805,29 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await runtime.dispose();
   });
 
+  test("a notice of the app's that stands in the chat since before this server is not told again", async () => {
+    const said = [{ text: "the build is done", at: Date.now() - 60_000 }];
+    const { created, runtime, open } = server(join(scratch, crypto.randomUUID()), {
+      saidSince: async (_, since) => said.filter(({ at }) => at >= since).map(({ text }) => text),
+    });
+    await open();
+    const tell = (text: string, since: number) =>
+      runtime.tasks.deliver({ kind: "chat", threadId: authorityThread }, text, {
+        steer: true,
+        sendId: `task:${text} ${since}`,
+        since,
+      });
+    const told = () => paramsOf(created[0], "prompt").map(({ text }) => text);
+    const sent = { outcome: "sent" as const, threadId: authorityThread };
+    expect(await tell("the build is done", Date.now() - 61_000)).toEqual(sent);
+    expect(told()).toEqual([]);
+    // Another one of that time, and the same words of later.
+    expect(await tell("the tests are done", Date.now() - 61_000)).toEqual(sent);
+    expect(await tell("the build is done", Date.now() + 1)).toEqual(sent);
+    expect(told()).toEqual(["the tests are done", "the build is done"]);
+    await runtime.dispose();
+  });
+
   test("a message whose turn begins before omp answers that it took it does not wait any more", async () => {
     const dir = join(scratch, crypto.randomUUID());
     const { created, runtime, open, send } = server(dir);
