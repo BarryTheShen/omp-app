@@ -7,9 +7,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Clock } from "./pages/clock";
-import { Browser, beginPages, endPages, newDevices, type Page, Phone } from "./pages/pages";
+import { Browser, newDevices, type Page, Phone } from "./pages/pages";
 import { Place } from "./pages/place";
 import { linesOf } from "./pages/watch";
+import { beginPages, endPages } from "./pages/window";
 
 const clock = new Clock();
 const folder = mkdtempSync(join(tmpdir(), "long-away-"));

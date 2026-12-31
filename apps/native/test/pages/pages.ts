@@ -12,10 +12,11 @@ import { fakeKeeper } from "../../../ui/src/chat/fakeKeeper";
 import { LinkReopens } from "../../../ui/src/chat/reopens";
 import type { ChatSnapshot, ChatStore } from "../../../ui/src/chat/store";
 import { TranscriptRows } from "../../../ui/src/chat/transcriptRows";
-import { keepLastSeenIn } from "../../../ui/src/lastSeen";
 import type { NativeChat as Phones } from "../../src/chat";
 import { whose } from "./clock";
+import { mine } from "./own";
 import { HOST_CAN, Line, type Place, type Way } from "./place";
+import { newDatabases, page } from "./window";
 
 // After the stand-ins for the phone's own modules.
 const { NativeChat } = await import("../../src/chat");
@@ -24,81 +25,13 @@ const { forgetLoadedHistory } = await import("../../src/chatHistory");
 const { openAgain } = await import("../../src/openAgain");
 const { showsBox } = await import("../../src/boxBack");
 
-/** What each device keeps: its texts, and a browser's kept chats. */
+/** The texts each device keeps. */
 const texts = new Map<string, Map<string, string>>();
-const databases = new Map<string, Map<string, unknown>>();
-const mine = <T>(of: Map<string, Map<string, T>>): Map<string, T> => {
-  const owner = whose.getStore() ?? "";
-  let kept = of.get(owner);
-  if (kept === undefined) {
-    kept = new Map();
-    of.set(owner, kept);
-  }
-  return kept;
-};
-
-/** An `indexedDB` with one store, as `idb-keyval` uses it. */
-function database() {
-  const asked = (result: unknown) => {
-    const request = { result, onsuccess: null as (() => void) | null };
-    queueMicrotask(() => queueMicrotask(() => request.onsuccess?.()));
-    return request;
-  };
-  const transaction = () => {
-    const kept = mine(databases);
-    const done = { oncomplete: null as (() => void) | null, commit: () => undefined };
-    queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => done.oncomplete?.())));
-    const store = {
-      transaction: done,
-      get: (key: string) => asked(structuredClone(kept.get(key))),
-      put: (value: unknown, key: string) => asked(void kept.set(key, structuredClone(value))),
-      delete: (key: string) => asked(void kept.delete(key)),
-      clear: () => asked(kept.clear()),
-    };
-    return { objectStore: () => store };
-  };
-  return { open: () => asked({ transaction }) };
-}
-
-/** The page's window, as far as a chat looks at it. */
-const page = Object.assign(new EventTarget(), {
-  visibilityState: "visible" as "visible" | "hidden",
-  hasFocus: () => true,
-  querySelector: () => null,
-  documentElement: { hasAttribute: () => false },
-});
-const NAMES = ["document", "window", "matchMedia", "indexedDB"] as const;
-const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
-
-export function beginPages(): void {
-  const frame = Object.assign(new EventTarget(), {
-    location: { search: "", hash: "" },
-    screen: { width: 1_440, height: 900 },
-    innerWidth: 1_440,
-    innerHeight: 900,
-    devicePixelRatio: 2,
-    matchMedia: () => ({ matches: false }),
-  });
-  const values = { document: page, window: Object.assign(frame, { self: frame, top: frame }) };
-  const { matchMedia } = frame;
-  for (const [name, value] of Object.entries({ ...values, matchMedia, indexedDB: database() }))
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-}
-
-export function endPages(): void {
-  // The lists the last course left are no other test's: one that ran after it in the same process began with them.
-  keepLastSeenIn(null);
-  NAMES.forEach((name, at) => {
-    const was = before[at];
-    if (was === undefined) delete (globalThis as Record<string, unknown>)[name];
-    else Object.defineProperty(globalThis, name, was);
-  });
-}
 
 /** Nothing is kept on any device: a course begins. */
 export function newDevices(): void {
   texts.clear();
-  databases.clear();
+  newDatabases();
   files.clear();
   forgetLoadedChatCache();
   forgetLoadedHistory();

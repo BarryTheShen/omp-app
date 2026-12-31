@@ -447,6 +447,7 @@ export class Server {
           }),
         }),
         only(TodosPort, { list: async () => ({ items: [], lists: [], revision: 0 }) }),
+        ...world.more({ publish, watchStreamActivity }),
       ]),
       replay,
       welcome: WelcomeFrame.parse({
@@ -456,7 +457,7 @@ export class Server {
         serverVersion: "test",
         omp: null,
         capabilities: CapabilityMap.parse(
-          Object.fromEntries(LISTS_CAN.map((key) => [key, { state: "available", via: "host" }])),
+          Object.fromEntries(world.can.map((key) => [key, { state: "available", via: "host" }])),
         ),
       }),
       answerOrder: chatAnswersInOrder((id) => runtime.sessionFileOf(id)),
@@ -594,6 +595,9 @@ export class World {
   tells: (what: string) => void = () => undefined;
   /** How long what is read of the lists takes. */
   readsMs: () => number = () => 12;
+  can = LISTS_CAN;
+  /** What each of its servers answers beside the lists. */
+  more: (server: Json) => readonly Registration[] = () => [];
   /** Whether the server keeps a new chat ready. */
   isReadyAhead = true;
   /** Whether a new chat's file is there from its first reply on, as an older omp's. */
