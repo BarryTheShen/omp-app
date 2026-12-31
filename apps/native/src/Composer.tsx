@@ -231,12 +231,12 @@ export const Composer = memo(function Composer({
     );
   });
 
-  function pauseOrResume() {
+  function setPaused(paused: boolean) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setProblem(null);
-    (pausedAt === null ? chat.pause() : chat.resume()).catch((error: unknown) =>
+    (paused ? chat.pause() : chat.resume()).catch((error: unknown) =>
       setProblem(
-        `${pausedAt === null ? "Not paused" : "Not resumed"}: ${error instanceof Error ? error.message : String(error)}`,
+        `${paused ? "Not paused" : "Not resumed"}: ${error instanceof Error ? error.message : String(error)}`,
       ),
     );
   }
@@ -274,7 +274,7 @@ export const Composer = memo(function Composer({
     const mode = by === "key" || (by === "voice" && !working) ? "steer" : "followUp";
     // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
     if (PAUSE_TEXT.test(typed.trim()) && items.length === 0) {
-      pauseOrResume();
+      setPaused(true);
       return;
     }
     // omp's `/btw`: a side question, answered beside the chat and kept out of it; `/btw` alone shows them.
@@ -391,7 +391,7 @@ export const Composer = memo(function Composer({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={pausedAt === null ? "Pause" : "Resume"}
-            onPress={pauseOrResume}
+            onPress={() => setPaused(pausedAt === null)}
             hitSlop={8}
             style={({ pressed }) => [boxKey.key, boxKey.quiet, pressed && boxKey.pressed]}
           >
