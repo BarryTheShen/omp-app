@@ -877,6 +877,8 @@ class Course {
   #notices: Said[] = [];
   #there = Promise.withResolvers<void>();
   #telling = false;
+  /** The server kept the app's last notice back, as the chat is paused: it may be that with no program. */
+  #heldBack = false;
   #asks = 0;
   /** What was asked and is not answered yet. */
   #open = 0;
@@ -949,6 +951,7 @@ class Course {
         }),
         this.#dropped.promise,
       ]);
+      this.#heldBack = outcome === "paused";
       if (outcome !== "sent") continue;
       // Written to its file.
       await ticks(Math.floor(this.world.slowly() * 4));
@@ -1179,13 +1182,19 @@ class Course {
     world.note("END");
     if (this.seed % 2 === 0) await this.#unwatched();
     await this.#atRest("at rest");
-    if (world.program !== undefined && world.program.pausedAt !== null) {
+    if (this.#isPaused) {
       void this.pages[0]?.ask("request", { method: "resume", params: {} }).catch(() => undefined);
       await this.#atRest("gone on");
     }
     await this.server.closes();
     if (world.wrong.length > 0)
       throw new Error(`${world.did.join(", ")}: ${[...new Set(world.wrong)].join("; ")}`);
+  }
+
+  /** A paused chat whose program ended with nobody there gets another one once something is asked of it. */
+  get #isPaused(): boolean {
+    const { program } = this.world;
+    return program === undefined ? this.#heldBack : program.pausedAt !== null;
   }
 
   /** Nobody looks: what a chat is still to do it does by itself, unless it is paused. */
@@ -1230,7 +1239,7 @@ class Course {
     const { world } = this;
     const wrong: string[] = [];
     const { program } = world;
-    const paused = program?.pausedAt != null;
+    const paused = this.#isPaused;
     if (this.#open > 0) wrong.push(`${when}: ${this.#open} never answered`);
     const rests = program?.turn === "none" && program.shown.length === 0;
     if (rests && this.server.registry.busyOf(threadId) === true)
