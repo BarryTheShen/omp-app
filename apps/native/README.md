@@ -32,7 +32,8 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   server's data folder (`--data`, else `OMP_APP_DATA_DIR`, else `~/.omp/agent/app`), keeps the newest five per
   runtime version, and logs each publish in `app-updates/publish.log`.
 - The runtime version is a fingerprint of the native side. It must equal the installed `.ipa`'s, or the phone never
-  takes the update; the script checks and stops when they differ.
+  takes the update; the script checks and stops when they differ. The `scripts` of `package.json` count in it: they stay
+  as they are until the next `.ipa`.
 - The server signs each manifest when it serves it, with `app-updates/signing/private-key.pem`, and sends the bundle
   and assets gzipped to a phone that accepts it.
 - The phone looks at launch, and again when it comes back to the front (at most every ten minutes). An update found
@@ -144,5 +145,7 @@ From `apps/native`:
 
 ```sh
 bun run typecheck
-bun run test
+BUN_JSC_numberOfGCMarkers=1 bun run test
 ```
+
+(With one thread for Bun's memory clean-up the tests take half the time, and a tenth of the processor's.)

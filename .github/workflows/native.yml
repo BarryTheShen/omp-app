@@ -95,6 +95,9 @@ jobs:
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
 
       - name: Install, typecheck, test and make the Xcode project
+        env:
+          # For the tests: see the unit tests of the phone app in browser.yml.
+          BUN_JSC_numberOfGCMarkers: 1
         run: |
           set -euo pipefail
           bash .github/install.sh
