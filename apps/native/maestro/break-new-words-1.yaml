@@ -1,0 +1,21 @@
+# Break it (1/2): words are typed in New chat and not sent. sim-check.ts waits until that chat has its id, and the app is
+# ended with it on the screen.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 30000
+- tapOn:
+    id: "message-box"
+- eraseText: 200
+- inputText: "words before it ended"
+- assertVisible:
+    id: "message-box"
+    text: "words before it ended"

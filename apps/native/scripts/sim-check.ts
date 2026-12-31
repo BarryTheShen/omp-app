@@ -2376,6 +2376,17 @@ await step("the app killed mid-reply reopens into the chat still answering; Stop
   recorded("kill", async () => flow("break-kill")),
 );
 
+await step(
+  "what is typed in New chat is in its box after the app ended, and in no other's once it was sent (screenshots new-words-*)",
+  () =>
+    recorded("new-words", async () => {
+      const typed = flow("break-new-words-1");
+      // By then the chat has its id, and nothing was said in it.
+      await sleep(6_000);
+      return `${typed}${flow("break-new-words-2")}`;
+    }),
+);
+
 await step("left mid-reply the app stays connected, and the reply is there in full on return", () =>
   recorded("background", async () => {
     const hung = flow("break-bg-1");
@@ -3214,6 +3225,20 @@ await step(
       const times = await saidIn("before it was left", "stream_steady as it was left");
       if (times !== 1) throw new Error(`the message came ${times} times`);
       return `${sent}${opened}${back}`;
+    }),
+);
+
+await step(
+  "Line: typed while it is gone, the words are in the chat's box after another chat, after the app ended, and go once",
+  () =>
+    recorded("line-typed", async () => {
+      await line?.become("dead");
+      const typed = `${flow("line-typed-1")}${flow("line-typed-2")}`;
+      await line?.become("back");
+      const back = flow("line-typed-3");
+      const times = await saidIn("Why does the build fail?", "typed while the line was gone");
+      if (times !== 1) throw new Error(`the message came ${times} times`);
+      return `${typed}${back}`;
     }),
 );
 line?.close();
