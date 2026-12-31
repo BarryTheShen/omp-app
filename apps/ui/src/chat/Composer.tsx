@@ -326,8 +326,10 @@ export const Composer = memo(function Composer({
       texts.push(renumberImageMarkers(part.text, (n) => places[n - 1] ?? n));
       named.push(...part.files);
     }
-    // omp gives them back as they were sent: a mention's link shows as its label again.
-    words.change(shortenMentions(withRestored(texts, words.now()), 0, links).text);
+    // omp gives them back as they were sent, with a mention's link: so is the box's text held against them, and each link
+    // shows as its label again.
+    const held = expandMentions(words.now(), links);
+    words.change(shortenMentions(withRestored(texts, held), 0, links).text);
     files.change((held) => {
       const there = new Set(held.files.map((file) => file.name));
       const fresh = named.filter((file) => !there.has(file.name));
