@@ -6,6 +6,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import { type StatusChange, StatusPort, type StatusScope } from "@omp-app/contracts";
+import { ReadAgain } from "../follow";
 
 /** Where a device keeps each scope's last sections (the phone: a file; the web: its storage). */
 export interface StatusKeep {
@@ -23,6 +24,7 @@ export class StatusFeed {
   #live = false;
   #stopped = false;
   #stop: (() => void) | undefined;
+  readonly #again = new ReadAgain(() => void this.#read());
 
   constructor(client: AppClient, scope: StatusScope, keep?: StatusKeep) {
     this.#client = client;
@@ -89,6 +91,7 @@ export class StatusFeed {
 
   dispose(): void {
     this.#stopped = true;
+    this.#again.over();
     this.#stop?.();
     this.#listeners.clear();
   }
@@ -105,9 +108,11 @@ export class StatusFeed {
         changed = true;
       }
       this.#live = true;
+      this.#again.over();
       if (changed) this.#changed();
     } catch {
-      // The stream's events still come; a reconnect resumes them.
+      // The stream's events still come, but only of what changes.
+      if (!this.#stopped) this.#again.failed();
     }
   }
 
