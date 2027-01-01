@@ -20,7 +20,7 @@ export function RoundEnd({
   readonly onToDo: () => void;
   readonly onDone: () => void;
 }): ReactNode {
-  const { cheer, title, line, away } = endWords(round, oneChat);
+  const { cheer, paper, title, line, away } = endWords(round, oneChat);
   const done = useRef<HTMLButtonElement>(null);
   useEffect(() => done.current?.focus({ preventScroll: true }), []);
   return (
@@ -52,7 +52,7 @@ export function RoundEnd({
           Done
         </Button>
       </div>
-      {cheer && <Confetti />}
+      {paper && <Confetti />}
     </>
   );
 }

@@ -2244,7 +2244,14 @@ await step(
       if (Date.now() > until) throw new Error(`${marked}no agent takes them`);
     const title = "Sort the threads by age";
     const id = await threadThatAsks(title, [], { text: "The list has no order.", request: true });
-    const plan = { id: "plan", type: "decide", plan: true, question: "Shall I build it?" };
+    const plan = {
+      id: "plan",
+      type: "decide",
+      plan: true,
+      question: "Shall I build it?",
+      options: [{ label: "Build it" }],
+      recommended: 0,
+    };
     await inThread(id, "thread_ask", { questions: [plan] });
     const hung = marked + flow("f23-plan", { THREAD: title });
     const read = (await port("WorkThreadsPort").read?.({ id })) as {

@@ -280,6 +280,7 @@ describe("what the end says", () => {
     round = give(round, { kind: "away", until: tomorrow }, NOW + 6 * 60_000);
     expect(endWords(round)).toEqual({
       cheer: true,
+      paper: true,
       title: "All done",
       line: "2 questions from 1 chat, in 6 minutes",
       away: "2 come back tomorrow at 09:00",
@@ -292,10 +293,24 @@ describe("what the end says", () => {
     round = give(round, { kind: "away", until: new Date(2026, 11, 24, 20).getTime() }, NOW);
     expect(endWords(round)).toEqual({
       cheer: false,
+      paper: false,
       title: "Nothing left for now",
       line: null,
       away: "2 come back, the first tonight at 20:00",
     });
+  });
+
+  test("no paper falls where a plan was refused; an ordinary answer of the same words is none", () => {
+    const end = (answer: string, labels: readonly string[]) => {
+      const options = labels.map((label) => ({ label }));
+      const question = { id: "a", question: "a?", options, multi: false };
+      const list = itemsOf([], [asked("a", { question })], unsorted, NOW).answer;
+      return endWords(give(beginRound(list, NOW), picked(answer), NOW));
+    };
+    const plan = ["Build it today", "Change it", "Don't build it"];
+    expect(end("Don't build it", plan)).toMatchObject({ title: "All done", paper: false });
+    expect(end("Build it today", plan).paper).toBe(true);
+    expect(end("Don't build it", ["Don't build it", "Later"]).paper).toBe(true);
   });
 
   test("a quick one, and one of a single chat's questions", () => {

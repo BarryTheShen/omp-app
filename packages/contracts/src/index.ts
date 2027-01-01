@@ -16,6 +16,7 @@ export * from "./core/message-host";
 export * from "./core/omp";
 export * from "./core/pasted-block";
 export * from "./core/plain-line";
+export * from "./core/plan-options";
 export * from "./core/provenance";
 export * from "./core/secret-placeholder";
 export * from "./core/thread-calls";

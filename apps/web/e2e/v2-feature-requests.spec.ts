@@ -166,6 +166,10 @@ realTest.describe("feature requests", () => {
       const card = thread.getByRole("region", { name: /^Question/ });
       // The app added the two the chat left out.
       await expect(card.getByRole("radio", { name: "Change it" })).toBeVisible();
+      // The yes is a press of its own: the recommended one is not chosen as it comes.
+      await expect(card.getByText("Recommended")).toBeVisible();
+      await expect(card.getByRole("radio", { checked: true })).toHaveCount(0);
+      await expect(card.getByRole("button", { name: "Send answer" })).toBeDisabled();
       await expect(card.getByRole("radio", { name: "Don't build it" })).toBeVisible();
       await card.getByRole("radio", { name: /^Build it/ }).click();
       await card.getByRole("button", { name: /^Send/ }).click();
