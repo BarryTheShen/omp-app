@@ -3,7 +3,7 @@
  * DOM, only `Intl`.
  */
 import type { RunningChat, StatsRange } from "@omp-app/contracts";
-import { clock } from "../clock";
+import { begun, clock, moment } from "../clock";
 
 export const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -68,13 +68,13 @@ export function durationWords(ms: number | null): string {
 }
 
 /**
- * A bucket's start as the chart names it: the hour for 24 hours, else the day. omp counts days from midnight UTC (its
+ * A bucket's start as the chart names it: the hour for 24 hours, with its day where that is not today, else the day. omp counts days from midnight UTC (its
  * day buckets are whole multiples of a day since 1970), so a day is named in UTC: in local time a day west of Greenwich
  * would read as the day before.
  */
 export function bucketWords(at: number, range: StatsRange): string {
   return range === "24h"
-    ? clock(at)
+    ? moment(at)
     : new Date(at).toLocaleDateString("en", {
         weekday: "short",
         day: "numeric",
@@ -82,3 +82,7 @@ export function bucketWords(at: number, range: StatsRange): string {
         timeZone: "UTC",
       });
 }
+
+/** The same under the chart, where the first says the day for those after it. */
+export const axisWords = (at: number, index: number, range: StatsRange): string =>
+  index > 0 && range === "24h" ? clock(at) : begun(bucketWords(at, range));

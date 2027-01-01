@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useLimits } from "../../../ui/src/dashboard/limits";
 import { useStats } from "../../../ui/src/dashboard/stats";
 import {
+  axisWords,
   bucketWords,
   compact,
   costWords,
@@ -222,9 +223,9 @@ function Statistics({ client }: { client: AppClient }) {
               </View>
               <View style={kit.row}>
                 <Text style={[kit.note, kit.grow]}>
-                  {bucketWords(summary.buckets[0]?.at ?? 0, shown)}
+                  {axisWords(summary.buckets[0]?.at ?? 0, 0, shown)}
                 </Text>
-                <Text style={kit.note}>{bucketWords(summary.buckets.at(-1)?.at ?? 0, shown)}</Text>
+                <Text style={kit.note}>{axisWords(summary.buckets.at(-1)?.at ?? 0, 1, shown)}</Text>
               </View>
               <Text style={kit.note}>
                 {shown === "24h"
