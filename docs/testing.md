@@ -4,7 +4,7 @@ The kinds of test the repository has, what each needs, and how to run it. To set
 
 | Kind | Where | Runs with | Needs |
 |---|---|---|---|
-| Unit tests | `packages/*`, `apps/ui` | `bun run test` | Bun |
+| Unit tests | `packages/*`, `apps/ui`, `apps/native`, `apps/device`, `apps/zen`, `apps/vscode` | `bun run test` | Bun |
 | Real-omp tests | `packages/server/test/e2e`, one in `packages/server/src/process` | `OMP_APP_REAL_OMP=1 bun test <file>` | Bun, `bun` on the path |
 | End-to-end specs | `apps/web/e2e` | `OMP_APP_REAL_OMP=1 bunx playwright test <spec>` in `apps/web` | The built UI, Chrome, Bun, and the network on the first run (to fetch Bun 1.5.0) |
 | Package checks | `packaging/*.sh`, `apps/desktop/src-tauri` | CI and the commands in [releasing.md](releasing.md) | A built package, a virtual display |
@@ -13,8 +13,10 @@ None of the slower kinds runs unless asked. A bare `bun run test` starts no real
 
 ## Unit tests
 
-- **The packages** (`packages/contracts`, `packages/client`, `packages/server`) use Bun's test runner: `bun test` in each. Tests sit beside the code they cover in `packages/server/src/**/*.test.ts`, and in `test/` folders in each package. `packages/server/scripts/omp-settings-ui.test.ts` also fails while the UI's copy of omp's settings is stale ([development.md](development.md#the-pinned-omp-release)).
+- **The packages** (`packages/*`) use Bun's test runner: `bun test` in each. Tests sit beside the code they cover in `packages/server/src/**/*.test.ts`, and in `test/` folders in each package. `packages/server/scripts/omp-settings-ui.test.ts` also fails while the UI's copy of omp's settings is stale ([development.md](development.md#the-pinned-omp-release)).
 - **The UI** (`apps/ui`) uses Vitest (`vitest run`, configured in `apps/ui/vitest.config.ts`). It runs `src/**/*.test.ts` and `.test.tsx` in Node with no DOM, so it covers stores, rows, key tables, the link check and the themes' contrast, not rendering.
+- **The other apps.** `apps/native` and `apps/device` use Bun's test runner, `apps/zen` and `apps/vscode` Vitest; each README says what its tests cover.
+- **The documentation.** `packages/server/src/launcher/docs.test.ts` holds these pages against the code: a link that leads nowhere, a name in bold that is on no screen, a variable nobody reads or nobody is told of, and an `omp-app` command that does not exist each fail it, with the page and the line. `guide.test.ts` beside it asks the guide (`omp-app guide`) some questions.
 - **Test doubles.** `packages/server/src/process/test-fixtures/fake-omp.ts` stands in for a chat process: it says `hello` and answers every request, and does what the `FAKE_OMP_*` variables ask (write to stderr, exit with a code, ignore SIGTERM). `packages/server/src/test-fixtures/ui/` is a small built-UI stand-in for the server's tests of what it serves.
 
 ```bash
@@ -35,7 +37,7 @@ OMP_APP_REAL_OMP=1 bun test packages/server/test/e2e/sdk-chat-host.test.ts
 
 - `packages/server/test/e2e/real-omp.test.ts` composes the whole server (`createCompositionServer` in `packages/server/scripts/dev.ts`) and drives a chat through the app's client.
 - `packages/server/test/e2e/sdk-chat-host-*.test.ts` test the chat host alone, through `ChatHostClient`, with the harness in `sdk-chat-host-harness.ts`: a fresh home and agent folder per chat, the fake model, and the host run from source and, when `OMP_APP_CHAT_HOST_BIN` names one, compiled too. `sdk-chat-host-tui.test.ts` also needs `tmux` and `script`.
-- `packages/server/test/e2e/d2-detached-hosts.test.ts` covers hosts that outlive the server.
+- `packages/server/test/e2e/d2-detached-hosts.test.ts` covers hosts that outlive the server. Agents, their wall, wake-ups, watches, messages to all and persistent agents have a file each beside it, on a whole server.
 - Every test starts the fake model with `bun`, so `bun` must be on the path.
 
 ### The fake model provider
@@ -65,6 +67,8 @@ Words that make the model call a tool:
 | `read_pasted_reference local://paste-<n>.md` | Reads that reference once, then answers `reference read` |
 | `read_attached_file` | Reads the first `local://` reference in the message once, then answers `reference read` |
 | `call_tool <name> <json>` | Calls the tool `<name>` with the JSON arguments (a host tool, or `read` of a host URI), then answers `tool said: …` |
+| `call_tools <name> <json> then <name> <json>` | The same with two calls, the second after the first one's result |
+| `work_through <n> [of <bytes>]` | Takes `n` steps, each a short command that prints that many bytes (200 by default), then answers `worked through <n> steps` |
 | `make_todos` | Writes a todo list of two items under "Plan" |
 | `make_long_todos` | Writes a todo list with long item names, in two phases |
 | `run_queued_pair` | Sends a `sleep 20` bash call and a `write` in one message (the write starts after the bash) |
@@ -98,6 +102,7 @@ Words that start subagents (the `task` tool). The child's own task text carries 
 | `spawn_held_subagent` | Starts a child whose command runs until the file `release-long-probe` appears in the agent folder (at most four minutes) |
 | `spawn_steerable_subagent` | Starts a child that keeps taking one-second steps until a message beginning `steer_probe:` reaches it |
 | `spawn_two_steerable` | Starts two such children in one message, `FirstProbe` and `SecondProbe` |
+| `spawn_steps_subagent [n]` | Starts a child that takes `n` steps of two seconds each (10 by default) |
 | `spawn_nested_probe` | Starts a worker that starts a nested worker and then waits about 30 seconds |
 | `spawn_intent_subagent [n]`, `spawn_foreground_intent [n]` | Starts a child that runs one bash step with an intent for `n` seconds (6 by default); the second child blocks its parent |
 | `spawn_slow_with_sleep` | Starts a slow worker and a 10-second bash call in one message |
@@ -128,16 +133,22 @@ Words that shape a text reply:
 | `stream_steady` | 240 lines streamed over about a minute, to keep a turn open |
 | `stream_reasoning` | About fourteen seconds of streamed reasoning, then `The answer after the reasoning.` |
 | `stream_math`, `math_shapes` | Math in every notation (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`), streamed; and a boxed result with a brace under a sum |
+| `stream_figures` | The figures a reply can hold, streamed |
 | `make_it_big` | 1,100,000 characters |
 | `long_reply_probe` | Forty paragraphs |
 | `long_word_probe` | A 306-character word with no spaces |
 | `link_probe` | A Markdown link, a bare URL, and a link whose text names a different host than its address |
 | `link_wrap_probe <n>` | A link whose text is `n` characters plus `.example.test` |
 | `table_probe` | Two Markdown tables, one with a very long address |
+| `file_links`, `file_ref_probe` | Links to files of the chat's folder; one to a line of a file |
+| `picture_probe <address>` | Two pictures of the chat's folder, and the one at the address |
+| `siyuan_ref_probe` | A link to a SiYuan block |
+| `count_images` | `images: <n>`, how many came with the message |
+| `tools_offered`, `tool_has <name> <word>`, `system_has <words>` | The names of the tools omp offers; whether a tool's definition, or omp's system prompt, holds the words |
 | `count_reply <word>` | `count-<n> <word>`, where `n` counts these replies across the whole fake server |
 | `context_has <word>` | `context has <word>` or `context lacks <word>`, depending on whether an earlier message sent to the model holds the word |
 
-Words that make the provider fail: `retry_failure_probe` (a retryable 503), `provider_failure_long` (a 400 with a very long message), `runtime_failure_long` (partial text, then the stream fails with a long message), `auth_probe` and `auth_probe_long` (a 401, "Invalid API key"). A latest message that holds `cache_warm` or `cache_cold` also changes the usage the reply reports: 800 tokens read from the prompt cache, or 800 written to it. Two more rules answer omp's own requests to name a chat: `<title-request>` gets a title ("Fake chat title marker"), and a message that starts with `<chat>` gets "Fake old chat title".
+Words that make the provider fail: `retry_failure_probe` (a retryable 503), `provider_failure_long` (a 400 with a very long message), `runtime_failure_long` (partial text, then the stream fails with a long message), `auth_probe` and `auth_probe_long` (a 401, "Invalid API key"). A latest message that holds `cache_warm` or `cache_cold` also changes the usage the reply reports: 800 tokens read from the prompt cache, or 800 written to it. Omp's own requests have answers too. To name a chat: a message that starts with `<user>` gets "Fake chat title marker", one that starts with `<chat>` "Fake old chat title", and `<title-request>` "Fake lasting name". A summary gets a short document with a goal; `slow_summary` in the chat makes it begin after six seconds.
 
 ## The end-to-end tests
 
@@ -190,7 +201,7 @@ These are not settings for a person running the app (those are in [configuration
 | `OMP_APP_VERSION` | Not an environment variable: a constant that `packages/server/scripts/build-server.ts` writes into the `omp-app` command it compiles for `packaging/build-deb.sh` and `packaging/build-desktop-deb.sh`. It is the version `omp-app --version` prints; from source it is `dev`. |
 | `OMP_APP_UI_ROOT` | The folder of the built UI that the `omp-app` launcher serves. The launcher looks there first, then beside the installed command, then in the checkout's `apps/ui/dist`. The desktop window sets it to its bundled UI when it starts its server. |
 
-Other switches the tests use: `OMP_APP_DETACHED_HOSTS=1` (hosts that outlive the server) and `OMP_APP_NEW_CHATS_READY=1` (keep a new chat ready; off in tests unless set), `OMP_APP_HANDBACK_MS` (how long a detached host waits for its server before it hands its chat back), `OMP_APP_SHARE_ADDRESS` (the address shares open at, in place of the computer's Tailscale address), `OMP_APP_BROWSER_NO_SANDBOX=1` (the app's Chrome without its sandbox, for a container that cannot start it), `OMP_APP_VSCODE` and `OMP_APP_VSCE` (a VS Code for Linux and the command that packs its extension, for `v2-vscode-real.spec.ts`), `E2E_WORKERS`, `FAKE_OPENAI_ENABLE_RULES` and `FAKE_EXTRA_MODELS` (the fake model).
+Other switches the tests use: `OMP_APP_DETACHED_HOSTS=1` (hosts that outlive the server) and `OMP_APP_NEW_CHATS_READY=1` (keep a new chat ready; off in tests unless set), `OMP_APP_HANDBACK_MS` (how long a detached host waits for its server before it hands its chat back), `OMP_APP_SHARE_ADDRESS` (the address shares open at, in place of the computer's Tailscale address), `OMP_APP_BROWSER_NO_SANDBOX=1` (the app's Chrome without its sandbox, for a container that cannot start it), `OMP_APP_FIREFOX` (a Firefox, with geckodriver on the path, for `v2-zen-firefox.spec.ts`), `OMP_APP_OTHER_CHAT_HOST` (a chat host of another omp release, for the specs of `v2-omp-update.spec.ts` that go from one to the other) and `OMP_APP_BIG_CHAT_MB` (how large the large chat there is, 640 by default), `OMP_APP_VSCODE` and `OMP_APP_VSCE` (a VS Code for Linux and the command that packs its extension, for `v2-vscode-real.spec.ts`), `E2E_WORKERS`, `FAKE_OPENAI_ENABLE_RULES` and `FAKE_EXTRA_MODELS` (the fake model).
 
 ## The desktop checks
 
