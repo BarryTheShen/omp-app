@@ -113,6 +113,7 @@ import {
   pageOf,
 } from "./Pages";
 import { PairPrompt } from "./PairPrompt";
+import { PopMenu, type RowMenu } from "./PopMenu";
 import { paced } from "./paced";
 import type { DetailsTab } from "./panelTabs";
 import type { PanePlace } from "./panePlace";
@@ -459,6 +460,8 @@ export function Navigator({
       toPage(page, params);
     },
   });
+  /** The menu of a row of the chat list's column. */
+  const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
   const columnCalls = useSteady<ChatListCalls & ColumnCalls>({
     onOpen: (row) => {
       openRow(row);
@@ -514,6 +517,7 @@ export function Navigator({
       openBeside(row);
       toChats();
     },
+    onMenu: setRowMenu,
   });
   const openIds = chats.panes.flatMap(({ threadId }) => threadId ?? []).join(" ");
   const search = useRef("");
@@ -522,6 +526,7 @@ export function Navigator({
       search,
       onHide: columnCalls.onHide,
       onBeside: columnCalls.onBeside,
+      onMenu: columnCalls.onMenu,
       openIds: new Set(openIds.split(" ")),
     }),
     [columnCalls, openIds],
@@ -1099,6 +1104,15 @@ export function Navigator({
                   showChat(news.chat.threadId);
                 }}
               />
+              {rowMenu === null ? null : (
+                <PopMenu
+                  open
+                  top={rowMenu.at}
+                  title={rowMenu.title}
+                  items={rowMenu.items}
+                  onClose={() => setRowMenu(null)}
+                />
+              )}
             </View>
           </NamedThreads>
         </SideSwipeProvider>
