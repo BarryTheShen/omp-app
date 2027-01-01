@@ -61,7 +61,7 @@ chmodSync(WRAPPER, 0o755);
 realTest.use({ ompBinary: WRAPPER });
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Side panel" });
-const thisChat = (page: Page) => page.getByRole("region", { name: "This chat" });
+const thisChat = (page: Page) => page.getByRole("region", { name: "This chat", exact: true });
 const accounts = (page: Page) => page.getByRole("region", { name: "Limits" });
 const numbers = (page: Page, title: string) =>
   page.getByRole("region", { name: "Tokens and messages" }).getByRole("group", { name: title });
@@ -377,6 +377,7 @@ realTest.describe("new UI side panel", () => {
       await expect.poll(() => link.waiting, { timeout: 30_000 }).toBeGreaterThan(0);
       await expect.poll(() => asked, { timeout: 10_000 }).toContain("A0.stats chat");
       link.release();
+      await openNumbers(page);
       await expect(numbers(page, "Tokens")).toBeVisible({ timeout: 30_000 });
     },
   );

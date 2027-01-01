@@ -90,7 +90,9 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await expect(mark("Ring")).toHaveAccessibleName("Required from you: Action");
       await mark("Name").click();
       const menu = page.getByRole("menu");
-      await expect(menu).toContainText("You have to do something first. Not asked one by one.");
+      await expect(menu).toContainText(
+        "Something you have to do before you can answer. Not asked one by one.",
+      );
       await page.screenshot({ path: join(screenshots, "question-types-card.png") });
       await menu.getByRole("menuitemradio", { name: /^Action/ }).click();
 
@@ -158,7 +160,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await dashboard(page).click();
       const { rows, question } = await onDashboard(page);
       await expect(rows).toHaveCount(2, { timeout: 30_000 });
-      await expect(rows.first()).toContainText("goes ahead tomorrow");
+      await expect(rows.first()).toContainText("continues tomorrow");
       await rows.first().getByRole("button").first().click();
       await expect(question("Logs")).toContainText(
         /Continues with “Move them” tomorrow .+ unless you answer\. To undo: They go back from the folder archive\./,

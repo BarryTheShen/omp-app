@@ -499,8 +499,8 @@ realTest.describe("Workbench", () => {
         `call_tool thread_update {"id":"${id}","kind":"feature","title":"Job app ETA"}`,
       );
       const named = panel.getByRole("region", { name: "Thread: Job app ETA" });
-      await expect(named).toContainText("made it a Feature", { timeout: 60_000 });
-      await expect(named).toContainText("named it “Job app ETA”");
+      await expect(named).toContainText("changed the kind to Feature", { timeout: 60_000 });
+      await expect(named).toContainText("renamed the thread to “Job app ETA”");
 
       // The person renames it by its title; the chat is told, and its own rename no longer takes.
       await named.getByRole("button", { name: "Job app ETA. Rename" }).click();
@@ -803,7 +803,7 @@ realTest.describe("Workbench", () => {
       });
       // Nothing waits on you; the thread the chat opened is news until you read it.
       await expect(
-        rail(page).getByRole("button", { name: "Workbench, 1 with news", exact: true }),
+        rail(page).getByRole("button", { name: "Workbench, 1 with updates", exact: true }),
       ).toBeVisible();
       await panel.getByRole("button", { name: "Recall limit, Open" }).click();
       const answered = workbench(page).getByRole("region", { name: "Answered questions" });
@@ -848,7 +848,7 @@ realTest.describe("Workbench", () => {
       // Its kind's mark lights up in the accent (no dot), and so does Workbench's button.
       await expect(row.locator('[data-lit="news"]')).toBeVisible();
       const button = rail(page).getByRole("button", {
-        name: "Workbench, 1 with news",
+        name: "Workbench, 1 with updates",
         exact: true,
       });
       await expect(button).toHaveAttribute("data-lit", "news");
@@ -865,7 +865,7 @@ realTest.describe("Workbench", () => {
         .getByRole("button", { name: /^hello/ })
         .click();
       await expect(
-        rail(other).getByRole("button", { name: "Workbench, 1 with news", exact: true }),
+        rail(other).getByRole("button", { name: "Workbench, 1 with updates", exact: true }),
       ).toBeVisible({ timeout: 60_000 });
 
       // Read on one page: it is no news on either.
@@ -1105,7 +1105,7 @@ realTest.describe("Workbench", () => {
       await page.getByRole("menuitemradio", { name: "Feature" }).click();
       await expect(thread.getByRole("button", { name: "Kind: Feature" })).toBeVisible();
       await expect(thread.getByRole("list", { name: "Timeline" })).toContainText(
-        "made it a Feature",
+        "changed the kind to Feature",
       );
       expect(realApp.problems).toEqual([]);
     },
@@ -1163,10 +1163,12 @@ realTest.describe("Workbench", () => {
       const thread = panel.getByRole("region", { name: "Thread: Release notes" });
       await thread.getByRole("button", { name: "Tag", exact: true }).click();
       await page.getByRole("combobox", { name: "Tag" }).fill("Docs");
-      await page.getByRole("option", { name: "Make “docs”" }).click();
+      await page.getByRole("option", { name: "Create “docs”" }).click();
       const tags = thread.getByRole("list", { name: "Tags" });
       await expect(tags).toContainText("docs");
-      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText("tagged it docs");
+      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText(
+        "set the tags to docs",
+      );
       await panel.getByRole("button", { name: "Threads", exact: true }).first().click();
 
       // The Filter menu writes the same words into the box.

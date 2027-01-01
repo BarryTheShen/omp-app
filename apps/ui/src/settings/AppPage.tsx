@@ -47,8 +47,9 @@ export function AppPage({
     <section aria-label="App settings">
       <h2 className="pt-5 text-lg font-medium text-t1">App</h2>
       <p className="mt-1 text-sm text-t2">
-        Updates, debug log, appearance, server connection{" "}
-        {phone ? "and paired devices" : ", paired devices and keyboard shortcuts"}.
+        {phone
+          ? "Updates, debug log, appearance, server connection and paired devices."
+          : "Updates, debug log, appearance, server connection, paired devices and keyboard shortcuts."}
       </p>
       <Anchor id="version" />
       <AboutSection client={client} />
