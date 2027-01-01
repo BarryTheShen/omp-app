@@ -1,10 +1,9 @@
 /**
  * The banner at the top while the app is open: another chat now waits for you, or its turn just ended. It slides in, a
- * tap opens that chat, a swipe up or six seconds put it away. A newer piece of news replaces the one shown. The same
- * news stays in the inbox (the bell) until looked at.
+ * tap opens that chat, a swipe up puts it away, and so do six seconds or that chat on screen (`bannerNews.ts`). A newer
+ * piece of news replaces the one shown. The same news stays in the inbox (the bell) until looked at.
  */
-import * as Haptics from "expo-haptics";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,43 +11,6 @@ import { INBOX_SAID } from "../../ui/src/inbox/inbox";
 import { Icon } from "./chrome";
 import type { News } from "./inboxFeed";
 import { colors } from "./theme";
-
-const SHOWN_MS = 6_000;
-
-/** The banner's news, newest wins: `tell` hands it in, `news` is the one shown, `clear` puts it away. */
-export function useBannerNews(): {
-  readonly news: News | null;
-  readonly tell: (news: News) => void;
-  readonly clear: () => void;
-} {
-  const [news, setNews] = useState<News | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clear = (): void => {
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = null;
-    setNews(null);
-  };
-  const tell = (next: News): void => {
-    if (timer.current !== null) clearTimeout(timer.current);
-    setNews(next);
-    void Haptics.notificationAsync(
-      next.state === "waiting"
-        ? Haptics.NotificationFeedbackType.Warning
-        : Haptics.NotificationFeedbackType.Success,
-    );
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      setNews(null);
-    }, SHOWN_MS);
-  };
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearTimeout(timer.current);
-    },
-    [],
-  );
-  return { news, tell, clear };
-}
 
 export function InboxBanner({
   news,

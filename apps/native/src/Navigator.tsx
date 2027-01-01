@@ -54,6 +54,7 @@ import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
 import { startBackgroundCheck } from "./backgroundCheck";
+import { useBannerNews } from "./bannerNews";
 import { boxAttachments } from "./boxAttachments";
 import { ChatColumn, type ChatListCalls, type ColumnCalls, SlidingChats } from "./ChatDrawer";
 import type { ChatHost } from "./ChatScreen";
@@ -81,7 +82,7 @@ import { askDetails } from "./detailsAsked";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
 import { goInFiles } from "./filesPlace";
-import { InboxBanner, useBannerNews } from "./InboxBanner";
+import { InboxBanner } from "./InboxBanner";
 import { showsChat, useInboxFeed } from "./inboxFeed";
 import { KeyboardArea } from "./KeyboardArea";
 import { KeyboardFollowed } from "./KeyboardNow";
@@ -299,10 +300,11 @@ export function Navigator({
   useWaitProbe(client, "app: the first chat", current === null && list.problem === null, "chat");
   // The inbox follows every running chat; the one in front is the one being looked at, unless another page lies over it.
   // Another chat that starts waiting for you, or ends its turn, also shows a banner while the app is open.
-  const banner = useBannerNews();
-  const running = useRunningChats(client);
   const [chatSeen, setChatSeen] = useState(true);
-  useInboxFeed(client, running, chatSeen ? (current?.threadId ?? null) : null, banner.tell);
+  const onScreen = chatSeen ? (current?.threadId ?? null) : null;
+  const banner = useBannerNews(onScreen);
+  const running = useRunningChats(client);
+  useInboxFeed(client, running, onScreen, banner.tell);
   // The chats shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
   const [saved] = useState(lastChats);
   // Those of them that were opened again though nothing said that the server still has them.

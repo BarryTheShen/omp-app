@@ -51,3 +51,12 @@ mock.module("react-native", () => ({
   Platform: { OS: "ios" },
   Share: { share: async ({ url }: { url: string }) => void shared.push(url) },
 }));
+
+// Its taps in the hand, which a computer has none of.
+mock.module("expo-haptics", () => ({
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
+  NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
+  impactAsync: async () => undefined,
+  notificationAsync: async () => undefined,
+  selectionAsync: async () => undefined,
+}));
