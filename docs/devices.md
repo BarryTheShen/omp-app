@@ -108,10 +108,16 @@ This is for the app running as the user service, as in [Install](install.md#the-
 
 ### How do I take the address away?
 
-Stop serving it: with Tailscale by the first line below, with Caddy or nginx by removing the block for the name and reloading. Then the app forgets the address:
+**1. Stop serving it.** What to type depends on what serves it:
+
+- Tailscale: `sudo tailscale serve --https=443 off`
+- Caddy, installed for the app alone: `sudo apt remove caddy`
+- Caddy that serves other sites too: delete the lines for the app's name from `/etc/caddy/Caddyfile`, then `sudo systemctl restart caddy`
+- nginx: delete the `location` block you added, then `sudo systemctl reload nginx`
+
+**2. Let the app forget it:**
 
 ```bash
-sudo tailscale serve --https=443 off
 rm ~/.config/systemd/user/omp-app.service.d/address.conf
 systemctl --user daemon-reload
 systemctl --user restart omp-app
@@ -191,7 +197,7 @@ The list tells chats what to do; it does not lock anything. If a program on the 
 
 ## How do I put the app on an iPhone or iPad Home Screen?
 
-On the device, open the app's address in Safari, tap **Share**, then **Add to Home Screen**. The icon is named "omp". It opens as an app of its own, full screen, clear of the notch and the home bar, with the message box above the keyboard. The first time it opens, pair it: allow it on a device that is already paired, or enter a one-time code. The Devices list shows it as a Home Screen app. With an iPad's keyboard, every Ctrl key works with ⌘ too.
+On the device, open the app's address in Safari and tap **Share** (it can stand behind the ⋯ button). Scroll down, tap **Add to Home Screen**, leave "Open as Web App" on, and tap Add. The icon is named "omp". It opens as an app of its own, full screen, clear of the notch and the home bar, with the message box above the keyboard. The first time it opens, pair it: allow it on a device that is already paired, or enter a one-time code. The Devices list shows it as a Home Screen app. With an iPad's keyboard, every Ctrl key works with ⌘ too.
 
 Below 640 pixels wide the app uses the phone layout, and a touch screen wider than that gets full-size controls; see [Using the app](using.md#the-phone-and-tablet-layout).
 
@@ -211,7 +217,7 @@ Open Settings → App → Notifications on that device and turn on **Notificatio
 
 ### Notifications through Bark
 
-An iPhone app that cannot get notifications of its own (the omp app, when a free Apple ID signs it, which gives no push) can get them through [Bark](https://github.com/Finb/Bark), an iPhone app that takes pushes from a server. In Settings → App → Notifications → **Bark**, give the Bark server (`https://api.day.app`, or your own bark-server) and the device key the Bark app shows; if you turned on encryption in the Bark app, give its key too (AES-CBC, 16, 24 or 32 characters), and the notifications' words then travel encrypted end to end. Every notification the app sends then also goes to Bark: the same ones, at the same moments, a newer one about a chat replacing the older. Tapping one opens that chat in the omp RN app. **Send a test** sends one to every device and to Bark. The keys stay on the server, in `push.json`; the page never shows them again.
+An iPhone app that cannot get notifications of its own (the omp app, when a free Apple ID signs it, which gives no push) can get them through [Bark](https://github.com/Finb/Bark), an iPhone app that takes pushes from a server. In Settings → App → Notifications → **Bark**, give the Bark server (`https://api.day.app`, or your own bark-server) and the device key the Bark app shows; if you turned on encryption in the Bark app, give its key too (AES-CBC, 16, 24 or 32 characters), and the notifications' words then travel encrypted end to end. Every notification the app sends then also goes to Bark: the same ones, at the same moments, a newer one about a chat replacing the older. Tapping one opens that chat in [the iPhone app](ios.md). **Send a test** sends one to every device and to Bark. The keys stay on the server, in `push.json`; the page never shows them again.
 
 **Undo:** **Remove** in the same place.
 

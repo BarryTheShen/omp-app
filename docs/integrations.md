@@ -22,7 +22,7 @@ To update it, unpack the new version into the same folder and press the round ar
 
 1. Download `omp-app-zen_<version>.xpi`. Its version can be older than the app's: it is signed anew only when the extension changed.
 2. Open `about:addons`, press the gear, then "Install Add-on From File", and choose the file.
-3. Press the extension's button in the toolbar. The sidebar opens and asks for omp app's address.
+3. Press the extension's button in the toolbar, or in the list behind the puzzle piece there. The sidebar opens and asks for omp app's address.
 
 **VS Code** (1.106 or newer):
 

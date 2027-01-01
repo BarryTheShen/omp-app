@@ -148,10 +148,11 @@ Update the server to the newer version in Settings → App, with **Update server
 - **Update server** downloads the new version of the `omp-app` package, checks it against the signed sums, installs it and restarts the server; pages that are open load again by themselves. It needs the app to run as the user service, and `sudo` without a password (many rented servers have it so). Elsewhere the section says why it cannot, and shows the command for you to type. After an update, **Go back** installs the version before it.
 - **Update this app**, in the window on Linux, installs the newer window and asks for your password.
 
-**By hand.** Do [step 1](#the-shortest-way) again: the same block downloads the newest version and installs it over the old one. For the window take [its block](#how-do-i-install-the-window-on-linux). Then restart the server, as the old version runs on until you do:
+**By hand.** Do [step 1](#the-shortest-way) again: the same block downloads the newest version and installs it over the old one. For the window take [its block](#how-do-i-install-the-window-on-linux). Then restart the server, as the old version runs on until you do (the first command reads the service's own file anew):
 
 <!-- guide-check: restarted -->
 ```bash
+systemctl --user daemon-reload
 systemctl --user restart omp-app
 ```
 
@@ -165,6 +166,8 @@ systemctl --user restart omp-app
 A page that was open during the update may say "The app was updated. Reload to use the new version.": press **Reload**.
 
 ## How do I uninstall it?
+
+If you gave the app an address for your other devices, first [stop serving it](devices.md#how-do-i-take-the-address-away) (step 1 there; step 2 is not needed).
 
 To uninstall the app, stop its server (`systemctl --user stop omp-app`), which goes on running otherwise, and remove its package (`sudo apt remove omp-app`):
 
@@ -181,13 +184,13 @@ For the window, close it and remove its package. If the window had started the s
 sudo apt remove omp-app-desktop
 ```
 
-If you typed `sudo loginctl enable-linger "$USER"` for the app alone, `sudo loginctl disable-linger "$USER"` undoes it. If you led an address to the app for your other devices, [take it away](devices.md#how-do-i-take-the-address-away) too.
+If you typed `sudo loginctl enable-linger "$USER"` for the app alone, `sudo loginctl disable-linger "$USER"` undoes it.
 
-Your chats and settings stay in your home folder: install the app again, and everything is there as before. To delete what the app itself kept (the paired devices, unsent texts, the window's settings), remove its folders. Your chats stay, as they belong to omp:
+Your chats and settings stay in your home folder: install the app again, and everything is there as before. To delete what the app itself kept (the paired devices, unsent texts, the window's settings) and what you set for its service, remove its folders. Your chats stay, as they belong to omp:
 
 <!-- guide-check: folders -->
 ```bash
-rm -rf ~/.local/state/omp-app ~/.omp/agent/app ~/.config/omp-app ~/.local/share/omp-app
+rm -rf ~/.local/state/omp-app ~/.omp/agent/app ~/.config/omp-app ~/.local/share/omp-app ~/.config/systemd/user/omp-app.service.d
 ```
 
 What is left then is `~/.omp/agent`: omp's settings, its sign-ins and all your chats. Remove it only if you want to lose those too.

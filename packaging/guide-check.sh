@@ -120,7 +120,7 @@ after_window_removed() {
 }
 after_folders() {
   local each
-  for each in "$state" ~/.omp/agent/app ~/.config/omp-app ~/.local/share/omp-app; do [[ ! -e $each ]] || fail "$each is left"; done
+  for each in "$state" ~/.omp/agent/app ~/.config/omp-app ~/.local/share/omp-app ~/.config/systemd/user/omp-app.service.d; do [[ ! -e $each ]] || fail "$each is left"; done
   [[ -d ~/.omp/agent ]] || fail "the page says that omp's folder with the chats stays, and it is gone"
 }
 
