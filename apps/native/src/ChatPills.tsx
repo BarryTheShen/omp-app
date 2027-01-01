@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -14,13 +14,14 @@ import { pauseClock } from "../../ui/src/chat/pauseClock";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { heldUntil, holdReason } from "../../ui/src/chat/usagePause";
 import { answerWords } from "../../ui/src/panels/workbench/questionTypes";
-import { currentTask, finished } from "../../ui/src/todos/progress";
+import { currentTask, finished, namedTodos } from "../../ui/src/todos/progress";
 import type { NativeChat } from "./chat";
 import { useAsked, useChatAsks } from "./chatAsks";
 import { Glass, Icon } from "./chrome";
 import { useChatPart } from "./inView";
 import { PILL_GAP, pillsForm } from "./pillWords";
 import { colors } from "./theme";
+import { ThreadNamesContext } from "./threadIds";
 
 /** The most the pills' type grows with the reader's own size of type. */
 export const PILL_TYPE_MOST = 1.6;
@@ -46,7 +47,9 @@ export const ChatPills = memo(function ChatPills({
   onTodos: () => void;
   onAgents: () => void;
 }) {
-  const phases = useChatPart(chat.store, ({ todos }) => todos);
+  const threads = useContext(ThreadNamesContext);
+  const written = useChatPart(chat.store, ({ todos }) => todos);
+  const phases = useMemo(() => namedTodos(written, threads), [written, threads]);
   const agents = useChatPart(chat.store, (snapshot) => snapshot.agents);
   const unread = useChatPart(chat.store, (snapshot) => snapshot.agentsUnread) ?? 0;
   const pausedAt = useChatPart(chat.store, (snapshot) => snapshot.pausedAt);

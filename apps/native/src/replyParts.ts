@@ -55,8 +55,7 @@ function cells(line: string): string[] {
  */
 function withCharts(text: string, streaming: boolean, threads: ThreadNames | null): ReplyPart[] {
   // A thread's id stands in the chart as in its table: by its name.
-  const row = (line = ""): string[] =>
-    cells(line).map((cell) => withThreadNames(cell, (id) => threads?.get(id)));
+  const row = (line = ""): string[] => cells(line).map((cell) => withThreadNames(cell, threads));
   const lines = text.split("\n");
   const parts: ReplyPart[] = [];
   let from = 0;

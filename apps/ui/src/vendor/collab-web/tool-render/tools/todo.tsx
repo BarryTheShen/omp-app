@@ -1,5 +1,7 @@
 /** `todo` — phased task-list ops and the resulting board. */
-import type { ReactNode } from "react";
+import { type ThreadNames, withThreadNames } from "@omp-app/contracts";
+import { type ReactNode, use } from "react";
+import { ThreadNamesContext } from "../../components/transcript/threadNames";
 import { Badges, ResultText, Row } from "../parts";
 import type { ToolRenderer, ToolRenderProps } from "../types";
 import { detailsRecord, isRecord, normalizeWs, str, truncate } from "../util";
@@ -54,6 +56,8 @@ function toOps(args: ToolRenderProps["args"]): unknown[] {
 }
 
 function Summary({ args }: ToolRenderProps): ReactNode {
+	// omp-app: a task names a Workbench thread by its id; it shows by its name, here and in the rows below.
+	const threads = use(ThreadNamesContext);
 	const ops = toOps(args);
 	const counts: Record<string, number> = {};
 	const order: string[] = [];
@@ -78,13 +82,13 @@ function Summary({ args }: ToolRenderProps): ReactNode {
 	return (
 		<>
 			<Badges items={labels.length > 0 ? labels : ["update"]} />
-			{firstTask !== null && <span> {truncate(normalizeWs(firstTask), 60)}</span>}
+			{firstTask !== null && <span> {truncate(normalizeWs(withThreadNames(firstTask, threads)), 60)}</span>}
 		</>
 	);
 }
 
 /** One arg op as a labeled row: op name + the task/phase/list it touches. */
-function opRow(entry: unknown, key: number): ReactNode {
+function opRow(entry: unknown, key: number, threads: ThreadNames | null): ReactNode {
 	if (!isRecord(entry)) return null;
 	const parts: string[] = [];
 	const task = str(entry.task);
@@ -103,12 +107,13 @@ function opRow(entry: unknown, key: number): ReactNode {
 	}
 	return (
 		<Row key={key} k={str(entry.op) ?? "update"}>
-			{truncate(normalizeWs(parts.join(" · ")), 160)}
+			{truncate(normalizeWs(withThreadNames(parts.join(" · "), threads)), 160)}
 		</Row>
 	);
 }
 
 function Board({ phases }: { phases: unknown[] }): ReactNode {
+	const threads = use(ThreadNamesContext);
 	const rendered: ReactNode[] = [];
 	for (let i = 0; i < phases.length; i++) {
 		const phase = phases[i];
@@ -128,7 +133,7 @@ function Board({ phases }: { phases: unknown[] }): ReactNode {
 			rendered.push(
 				<div key={`p${i}t${t}`} className={`tv-task tv-task--${status}`}>
 					<span className="tv-task-icon">{TASK_ICONS[status]}</span>
-					<span>{str(task.content) ?? ""}</span>
+					<span>{withThreadNames(str(task.content) ?? "", threads)}</span>
 				</div>,
 			);
 		}
@@ -138,12 +143,13 @@ function Board({ phases }: { phases: unknown[] }): ReactNode {
 }
 
 function Body({ args, result }: ToolRenderProps): ReactNode {
+	const threads = use(ThreadNamesContext);
 	const ops = toOps(args);
 	const rec = detailsRecord(result);
 	const phases = rec && Array.isArray(rec.phases) && !result?.isError ? rec.phases : null;
 	return (
 		<>
-			{ops.length > 0 && <div className="tv-list">{ops.map(opRow)}</div>}
+			{ops.length > 0 && <div className="tv-list">{ops.map((op, key) => opRow(op, key, threads))}</div>}
 			{phases !== null ? <Board phases={phases} /> : <ResultText result={result} maxLines={8} />}
 		</>
 	);

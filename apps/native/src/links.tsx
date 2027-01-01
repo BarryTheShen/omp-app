@@ -11,7 +11,7 @@ import {
   type ThreadId,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
-import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo } from "react";
 import { filesOf, resolveFileLink } from "../../ui/src/links/fileLinks";
 import { openedFiles } from "../../ui/src/panels/files/openedFiles";
 import {
@@ -29,8 +29,31 @@ const LinkContext = createContext<Follow>((href) => {
   else openOutside(href);
 });
 
+/** A Workbench thread's link (`omp-thread:<id>`), as the daily briefing writes its titles. */
+const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
+
+/** What opens the threads and the chats a text names (`ThreadLinks`), wherever its other links lead. */
+interface Openers {
+  readonly thread: (id: string) => void;
+  readonly chat: (chat: ThreadId) => void;
+}
+const OpenersContext = createContext<Openers | null>(null);
+
 /** Follows a tapped link from where the text is. */
-export const useFollowLink = (): Follow => useContext(LinkContext);
+export function useFollowLink(): Follow {
+  const follow = useContext(LinkContext);
+  const openers = useContext(OpenersContext);
+  return useCallback(
+    (href) => {
+      const thread = THREAD_LINK.exec(href.trim())?.[1];
+      const chat = chatOfAddress(href.trim());
+      if (openers !== null && thread !== undefined) openers.thread(thread);
+      else if (openers !== null && chat !== null) openers.chat(chat);
+      else follow(href);
+    },
+    [follow, openers],
+  );
+}
 
 /** A file of the chat's folder that a text names, and the connection it is read over. */
 export interface NamedFile {
@@ -120,12 +143,9 @@ export function LinkPlace({
   );
 }
 
-/** A Workbench thread's link (`omp-thread:<id>`), as the daily briefing writes its titles. */
-const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
-
 /**
  * Inside this, a thread's link opens the thread (`onOpenThread`), and that of a chat a message names (`chatsAsLinks`) the
- * chat (`onOpenChat`); any other link is followed as around it.
+ * chat (`onOpenChat`; left out: as around it); any other link is followed from its place (`LinkPlace`).
  */
 export function ThreadLinks({
   onOpenThread,
@@ -136,18 +156,12 @@ export function ThreadLinks({
   onOpenChat?: (chat: ThreadId) => void;
   children: ReactNode;
 }) {
-  const around = useFollowLink();
+  const around = useContext(OpenersContext);
   const openThread = useLatest(onOpenThread);
-  const openChat = useLatest((chat: ThreadId) => onOpenChat?.(chat));
-  const follow = useMemo<Follow>(
-    () => (href) => {
-      const thread = THREAD_LINK.exec(href.trim());
-      const chat = chatOfAddress(href.trim());
-      if (thread?.[1] !== undefined) openThread(thread[1]);
-      else if (chat !== null) openChat(chat);
-      else around(href);
-    },
-    [around, openThread, openChat],
+  const openChat = useLatest((chat: ThreadId) => (onOpenChat ?? around?.chat)?.(chat));
+  const openers = useMemo<Openers>(
+    () => ({ thread: openThread, chat: openChat }),
+    [openThread, openChat],
   );
-  return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
+  return <OpenersContext.Provider value={openers}>{children}</OpenersContext.Provider>;
 }

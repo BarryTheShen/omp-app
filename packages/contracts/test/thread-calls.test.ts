@@ -44,6 +44,8 @@ test("a call to a thread's tool says the thread's name, then what it says there,
 test("a call without words says what it changes", () => {
   const update = (args: object): string => row("thread_update", { id: BACKUP, ...args });
   expect(update({ progress: { done: 2, total: 5 } })).toBe("The backup | 2 of 5 steps done");
+  // Its numbers still arriving.
+  expect(update({ progress: { done: 2 } })).toBe("The backup | ");
   expect(update({ kind: "bug", title: "The backup stops" })).toBe(
     "The backup | new name: The backup stops",
   );
@@ -87,6 +89,15 @@ test("an id still arriving is not shown: it would turn into the name a moment la
   for (let letters = 0; letters < BACKUP.length; letters += 1)
     expect(row("thread_update", { id: BACKUP.slice(0, letters) })).toBe("- | ");
   expect(row("thread_update", { id: "mother", text: "Done" })).toBe("mother | Done");
+});
+
+test("a text that came cut through an id does not end in a part of it", () => {
+  const words = "word ".repeat(22);
+  const text = `${words}${BACKUP} again`;
+  const says = (given: string) => row("thread_update", { id: DISK, text: given }).split(" | ")[1];
+  expect(says(text.slice(0, 120))).toBe(words.trim());
+  expect(says(text)).toBe(`${words}The backu…`);
+  expect(says(`see ${BACKUP.slice(0, 5)}`)).toBe("see my4pq");
 });
 
 test("long names and words are cut, never through an emoji", () => {

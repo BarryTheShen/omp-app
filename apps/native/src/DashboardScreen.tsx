@@ -143,15 +143,7 @@ export function DashboardScreen({
           {part === "Overview" ? (
             <>
               {asks}
-              <BriefingPart
-                list={list}
-                onOpenThread={(thread) =>
-                  onOpenThread(
-                    thread,
-                    list?.chats?.find((each) => each.threadId === thread.owner)?.folder ?? null,
-                  )
-                }
-              />
+              <BriefingPart list={list} />
               <OverviewPart client={client} running={running} />
             </>
           ) : null}

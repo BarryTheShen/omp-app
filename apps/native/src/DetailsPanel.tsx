@@ -19,6 +19,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -28,7 +29,7 @@ import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid, noAgentsSaid } from "../../ui/src/agents/agentsSaid";
 import { doingNow, helperName, STATE_WORDS } from "../../ui/src/agents/helpers";
 import { parentOf } from "../../ui/src/panels/files/names";
-import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
+import { currentTask, finished, namedTodos, type TodoPhases } from "../../ui/src/todos/progress";
 import { AccessTab } from "./AccessTab";
 import { BrowserTab } from "./BrowserTab";
 import type { NativeChat } from "./chat";
@@ -50,6 +51,7 @@ import { QuestionsTab } from "./QuestionsTab";
 import { PanelScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
 import { colors } from "./theme";
+import { ThreadNamesContext } from "./threadIds";
 import { useToTop } from "./toTop";
 import { UsageTab } from "./UsageTab";
 import { WorkbenchScreen } from "./WorkbenchScreen";
@@ -339,7 +341,9 @@ const TODO: Record<
 };
 
 function Progress({ chat }: { chat: NativeChat }) {
-  const phases = useChatPart(chat.store, ({ todos }) => todos);
+  const threads = useContext(ThreadNamesContext);
+  const written = useChatPart(chat.store, ({ todos }) => todos);
+  const phases = useMemo(() => namedTodos(written, threads), [written, threads]);
   const plan = useChatPart(chat.store, ({ planMode }) => planMode);
   const tasks = phases.flatMap((phase) => phase.tasks);
   const done = tasks.filter(finished).length;

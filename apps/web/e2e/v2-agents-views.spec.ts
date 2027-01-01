@@ -47,7 +47,7 @@ realTest.describe("new UI subagents of a chat shown again", () => {
       // Its tool count goes on rising: the subagent's reports still come.
       await running.click();
       const agent = page.getByRole("region", { name: "StepsProbe", exact: true });
-      const tools = agent.getByText(/^· \d+ tools?$/);
+      const tools = agent.getByText(/^\d+ tools?$/);
       await expect(tools).toBeVisible({ timeout: 30_000 });
       const count = async () => Number(/\d+/.exec((await tools.textContent()) ?? "")?.[0]);
       const first = await count();

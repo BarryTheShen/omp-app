@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { currentTask, finished, type TodoPhases } from "./progress";
 import { TodoList } from "./TodoList";
+import { useNamedTodos } from "./useNamedTodos";
 
 /**
  * Above the message box while omp keeps a todo list: how many tasks are done and the one it works on; it opens the
@@ -10,12 +11,13 @@ import { TodoList } from "./TodoList";
  * where the row (a container) has no room for it beside the other pills, all of them there with `crowded`.
  */
 export function TodoPill({
-  phases,
+  phases: written,
   crowded = false,
 }: {
   readonly phases: TodoPhases;
   readonly crowded?: boolean;
 }): ReactNode {
+  const phases = useNamedTodos(written);
   const tasks = phases.flatMap((phase) => phase.tasks);
   if (tasks.length === 0) return null;
   const done = tasks.filter(finished).length;

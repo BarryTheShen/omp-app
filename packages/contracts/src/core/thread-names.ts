@@ -94,11 +94,16 @@ export function withThreadIds(
   return out + text.slice(from);
 }
 
-/** A line of plain text with the threads it names by their ids named by their names. */
-export const withThreadNames = (
-  text: string,
-  nameOf: (id: string) => string | null | undefined,
-): string => withThreadIds(text, WORDS, nameOf, (words) => words);
+/** A line of plain text with the threads it names by their ids named by their names; null: none is looked for. */
+export const withThreadNames = (text: string, names: Pick<ThreadNames, "get"> | null): string =>
+  names === null
+    ? text
+    : withThreadIds(
+        text,
+        WORDS,
+        (id) => names.get(id),
+        (words) => words,
+      );
 
 /**
  * A text still being written, without what may be the start of a thread's id at its end: letter by letter it stood there
