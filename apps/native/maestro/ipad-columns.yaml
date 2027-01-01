@@ -62,9 +62,8 @@ appId: app.ompapp.native
     visible: "Plan the trip, .*"
     timeout: 10000
 - tapOn: "Model: .*"
-# The menu's own rows are not exposed under its backdrop: the screenshot shows them.
 - extendedWaitUntil:
-    visible: "Close the model menu"
+    visible: "All models…"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-model-menu

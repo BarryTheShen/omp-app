@@ -1,0 +1,20 @@
+# The line is back: the words stay in the box, and go when Send is pressed.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- waitForAnimationToEnd:
+    timeout: 8000
+- assertVisible:
+    id: "message-box"
+    text: "typed while the line was gone"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible:
+      text: "Copy reply"
+      below: "typed while the line was gone"
+    timeout: 120000
+- assertNotVisible:
+    id: "message-box"
+    text: "typed while.*"
+- takeScreenshot: line-typed-sent

@@ -1,0 +1,18 @@
+# A long chat, opened from the list, at its end; sim-check.ts changes the size of the type then.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Start a new chat"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Long chat, .*"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 60000
+- waitForAnimationToEnd

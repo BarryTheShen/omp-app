@@ -28,3 +28,24 @@ appId: app.ompapp.native
     visible: "Copy reply"
     timeout: 30000
 - takeScreenshot: f18-back
+# So does the reply of the chat in front, once another page lies over it.
+- tapOn:
+    id: "message-box"
+- inputText: "stream_steady once more"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "stream_steady banner test: Done. Open the chat"
+    timeout: 180000
+- takeScreenshot: f18-over-dashboard
+- tapOn: "stream_steady banner test: Done. Open the chat"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 30000

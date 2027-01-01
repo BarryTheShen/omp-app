@@ -16,6 +16,12 @@ appId: app.ompapp.native
     element: "Fix the build, .*"
     direction: DOWN
     centerElement: true
+# Not under the list's head, where a tap opens the folders.
+- scrollUntilVisible:
+    element:
+      text: "Fix the build, .*"
+      below: "Search chats"
+    direction: UP
 - tapOn: "Fix the build, .*"
 - scrollUntilVisible:
     element: "Why does the build fail?"

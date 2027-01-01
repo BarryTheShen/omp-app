@@ -1,0 +1,27 @@
+# A reply that says a thread's id ("Opened thread my4pqfsty6onxk …") shows the thread's name there, and the name opens the
+# thread. The chat is one sim-check.ts had open the thread; its own name is the message that asked for it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: ".*The disk is almost full.*"
+    timeout: 20000
+- tapOn: ".*The disk is almost full.*"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 60000
+- waitForAnimationToEnd
+# The name as a link of its own.
+- assertVisible: "The disk is almost full"
+- takeScreenshot: f24-thread-name
+- tapOn: "The disk is almost full"
+- extendedWaitUntil:
+    visible: "Four things to decide"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f24-thread-opened

@@ -1,0 +1,123 @@
+# A chat's helpers (omp's subagents): two that work until a message says "steer_probe:". The list counts them while another
+# chat is on the screen, and its arrow shows them; one opens, shows its brief, takes the message and ends; its chat's name
+# leads to the chat; from the list the other one is opened and stopped. (On a slow runner a chat alone takes 20 s to start.)
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- eraseText: 200
+- inputText: "spawn_two_steerable"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "2 subagents running"
+    timeout: 120000
+# Another chat is on the screen from here on.
+- tapOn: "New chat"
+- extendedWaitUntil:
+    notVisible: "2 subagents running"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "spawn_two_steerable, .*2 subagents, 2 working"
+    timeout: 60000
+- assertNotVisible: "FirstProbe, .*"
+- waitForAnimationToEnd
+- takeScreenshot: f22-helpers-folded
+- tapOn: "2 subagents, 2 working"
+- extendedWaitUntil:
+    visible: "FirstProbe, .*"
+    timeout: 60000
+- assertVisible: "SecondProbe, .*"
+- extendedWaitUntil:
+    visible: "All 2 subagents of spawn_two_steerable"
+    timeout: 30000
+- takeScreenshot: f22-helpers-unfolded
+- tapOn: "FirstProbe, .*"
+- extendedWaitUntil:
+    visible: "Back to spawn_two_steerable"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Working.*"
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: "agent-message"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: f22-helper
+- tapOn: "Its brief"
+- extendedWaitUntil:
+    visible: "(?s).*nested_steer_child: keep taking steps.*"
+    timeout: 30000
+- takeScreenshot: f22-helper-brief
+- tapOn: "Its brief"
+- tapOn:
+    id: "agent-message"
+- inputText: "steer_probe: wrap up"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Finished.*"
+    timeout: 90000
+- assertNotVisible: "Stop"
+- waitForAnimationToEnd
+- takeScreenshot: f22-helper-finished
+# A message wakes a finished one: it answers, and ends again.
+- inputText: "Is that all?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Is that all\\?"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "Finished.*"
+    timeout: 90000
+- waitForAnimationToEnd
+- takeScreenshot: f22-helper-woken
+# Its chat, not the new one that was on the screen before.
+- tapOn: "Back to spawn_two_steerable"
+- extendedWaitUntil:
+    visible: "1 of 2 subagents running"
+    timeout: 60000
+- takeScreenshot: f22-helper-chat
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "SecondProbe, .*"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "FirstProbe, Finished.*"
+    timeout: 30000
+- tapOn: "SecondProbe, .*"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+- tapOn: "Stop"
+- extendedWaitUntil:
+    visible: "Stopped.*"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: f22-helper-stopped
+# A swipe back goes to what was under it; the list then counts none at work.
+- swipe:
+    start: "10%,45%"
+    end: "95%,45%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "2 subagents"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "spawn_two_steerable, .*2 subagents"
+    timeout: 30000
+# "All 2" opens the chat's details at the list of them.
+- tapOn: "All 2 subagents of spawn_two_steerable"
+- extendedWaitUntil:
+    visible: "FirstProbe: .*Finished.*"
+    timeout: 30000
+- assertVisible: "SecondProbe: .*Stopped.*"
+- waitForAnimationToEnd
+- takeScreenshot: f22-helpers-all

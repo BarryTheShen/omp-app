@@ -1,0 +1,48 @@
+# A feature another chat asked for, in the Workbench of the agent that builds it: the thread's bar says that its plan waits
+# for a yes, and once "Build it" is answered, that it was given. THREAD is its title.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "look after the boards, .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- tapOn:
+    text: "look after the boards, .*"
+    below:
+      text: "Agents"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*"
+    timeout: 20000
+- tapOn: "${THREAD}.*"
+- extendedWaitUntil:
+    visible: "${THREAD}: details. The plan waits for your yes"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f23-plan-waits
+- tapOn: "${THREAD}: details.*"
+- extendedWaitUntil:
+    visible: "Share with a chat"
+    timeout: 20000
+- assertVisible: "The plan waits for your yes"
+- waitForAnimationToEnd
+- takeScreenshot: f23-plan-details
+- tapOn: "Done"
+- waitForAnimationToEnd
+# The plan's three choices, two of them added by the app.
+- assertVisible: "Change it.*"
+- assertVisible: "Don't build it"
+- tapOn: "Build it.*"
+- tapOn: "Answer"
+- extendedWaitUntil:
+    visible: "${THREAD}: details. You said yes, .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f23-plan-yes

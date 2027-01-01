@@ -1,0 +1,18 @@
+# Over a bad line (2/3): ended there and opened again with the line dead. Before anything is answered the message is there,
+# and the reply as far as it was written, which does not look finished.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "(?s).*Steady line 1:.*"
+    timeout: 20000
+- assertVisible: "Stop"
+- takeScreenshot: left-opened
+- scrollUntilVisible:
+    element: "stream_steady as it was left"
+    direction: UP
+    timeout: 20000
+- assertVisible:
+    text: "stream_steady as it was left"
+- takeScreenshot: left-message
