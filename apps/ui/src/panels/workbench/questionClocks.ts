@@ -4,9 +4,9 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  isWentAheadNote,
   questionTypeKey,
   WORK_THREAD_QUESTION_CLOCKS_SECTION,
-  WORK_THREAD_WENT_AHEAD,
   type WorkThreadAnswer,
   type WorkThreadQuestionClock,
   WorkThreadQuestionClocks,
@@ -92,4 +92,4 @@ export const clockWords = (clock: WorkThreadQuestionClock, now: number): string 
 
 /** Whether nobody gave an answer: the question went ahead, and its note says how that is taken back. */
 export const wentAhead = (answer: Pick<WorkThreadAnswer, "note"> | undefined): boolean =>
-  answer?.note?.startsWith(WORK_THREAD_WENT_AHEAD) === true;
+  isWentAheadNote(answer?.note);

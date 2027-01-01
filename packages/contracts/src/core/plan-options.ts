@@ -11,7 +11,8 @@ export const PLAN_OPTIONS = [
     stands: "changes",
     begins: /^change it\b/i,
   },
-  { added: { label: "Don't build it" }, stands: "no", begins: /^don['’]t build it\b/i },
+  // Apps that are out know a plan only by these words; for others they would pick "Build it" before the person does.
+  { added: { label: "Don't build it" }, stands: "no", begins: /^(?:do not|don['’]t) build it\b/i },
 ] as const;
 
 export const planOption = (label: string) =>

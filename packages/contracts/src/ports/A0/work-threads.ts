@@ -211,6 +211,11 @@ export const WORK_THREAD_WITHDRAWN = "Withdrawn by the chat:";
  * it is taken back follows.
  */
 export const WORK_THREAD_WENT_AHEAD = "Continued without an answer. To undo this:";
+/** How it started before 2027: saved answers still hold it. */
+const WENT_AHEAD_BEFORE = "Nobody had answered in time, so it went ahead. To take it back:";
+export const isWentAheadNote = (note: string | undefined): boolean =>
+  note !== undefined &&
+  (note.startsWith(WORK_THREAD_WENT_AHEAD) || note.startsWith(WENT_AHEAD_BEFORE));
 
 /** Where a job on the server's computer ticks a thread's step, posts to it or closes it (`omp-app thread`). */
 export const WORK_THREAD_HOOK_PATH = "/threads/hook";

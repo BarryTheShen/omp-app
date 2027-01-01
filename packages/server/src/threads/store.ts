@@ -3,11 +3,11 @@ import { join } from "node:path";
 import {
   attachedSummary,
   firstLetters,
+  isWentAheadNote,
   type OpenWorkThreadArgs,
   plainLine,
   ThreadId,
   WORK_THREAD_IMAGE_BYTES_MAX,
-  WORK_THREAD_WENT_AHEAD,
   WorkBriefing,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
@@ -911,9 +911,9 @@ function checkFirst(
   if (given === undefined) return;
   if (by.kind === "app")
     throw new WorkThreadRefused(`The question "${questionId}" is already answered`);
-  if (given.note?.startsWith(WORK_THREAD_WENT_AHEAD) === true)
+  if (isWentAheadNote(given.note))
     throw new WorkThreadRefused(
-      `No answer arrived in time, so the agent continued with "${given.picked.join(", ")}". Write in the thread what you want instead`,
+      `No answer arrived in time, so the agent went ahead with "${given.picked.join(", ")}". Write in the thread what you want instead`,
     );
 }
 
