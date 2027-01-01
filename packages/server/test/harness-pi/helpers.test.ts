@@ -339,6 +339,26 @@ test("the chat writes to a helper that works, wakes one that is done, and stops 
   );
 });
 
+test("one that is woken goes on counting from what it had come to", async () => {
+  const { chat, show, calls } = await chatOf();
+  await chat.ask("set_subagent_subscription", { level: "progress" });
+  await Promise.all([show("around"), show("left")]);
+  await calls("task", tasks("look around"));
+  await chat.settled();
+  const before = told(chat.events).progress.at(-1);
+  expect(before).toMatchObject({ toolCount: 1 });
+  chat.events.length = 0;
+  await chat.ask("wake_subagent", { subagentId: "LookAround", message: "look left" });
+  await chat.settled();
+  const { progress } = told(chat.events);
+  const [first, last] = [progress[0], progress.at(-1)];
+  expect(first).toMatchObject({ toolCount: 1, tokens: before?.tokens, cost: before?.cost });
+  expect(first?.durationMs).toBeGreaterThanOrEqual(before?.durationMs ?? Number.NaN);
+  expect(last?.toolCount).toBe(2);
+  expect(last?.tokens).toBeGreaterThan(before?.tokens ?? Number.NaN);
+  expect(last?.cost).toBeGreaterThan(before?.cost ?? Number.NaN);
+});
+
 test("a helper is woken under the chat's next program, with all it knew: what its model is asked begins with the same words", async () => {
   const { at, chat, show, calls, of } = await chatOf();
   await show("around");

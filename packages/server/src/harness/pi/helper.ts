@@ -38,12 +38,17 @@ export interface Asks {
   readonly thinkingLevel: ThinkingLevel;
 }
 
+/** What a helper has done and used, as the views show it. */
+export type Counts = Pick<AgentProgress, "toolCount" | "tokens" | "cost" | "durationMs">;
+
 export interface HelperOptions extends OfAHelper {
   readonly id: string;
   /** Its place among the chat's helpers. */
   readonly index: number;
   /** The chat's call that started it; one that is woken has none. */
   readonly call?: string;
+  /** What one that is woken had come to: it goes on counting from there. */
+  readonly before?: Counts;
   readonly chat: OpenChat;
   readonly roster: HelperRoster;
   /** Makes pi's session of its file; `hook`: where it takes part in pi's work. */
@@ -84,6 +89,7 @@ export class Helper {
   #failure: string | undefined;
   #began = Date.now();
   #currentTool: string | undefined;
+  readonly #before: Counts;
   #toolCount = 0;
   #tokens = 0;
   #contextTokens: number | undefined;
@@ -93,6 +99,7 @@ export class Helper {
     this.id = of.id;
     this.file = of.file;
     this.#of = of;
+    this.#before = of.before ?? { toolCount: 0, tokens: 0, cost: 0, durationMs: 0 };
     const { mcpServers, browser, file, secrets } = of.chat;
     const servers = of.kind?.servers;
     this.#mcpTools = new McpTools({
@@ -118,6 +125,17 @@ export class Helper {
 
   get tookMs(): number {
     return Date.now() - this.#began;
+  }
+
+  /** What it came to, in all its runs. */
+  get counts(): Counts {
+    const { toolCount, tokens, cost, durationMs } = this.#before;
+    return {
+      toolCount: toolCount + this.#toolCount,
+      tokens: tokens + this.#tokens,
+      cost: cost + this.#cost,
+      durationMs: durationMs + this.tookMs,
+    };
   }
 
   /** Why it failed. */
@@ -296,12 +314,9 @@ export class Helper {
         description,
         ...(this.#currentTool === undefined ? {} : { currentTool: this.#currentTool }),
         recentTools: [...this.#recentTools],
-        toolCount: this.#toolCount,
-        tokens: this.#tokens,
+        ...this.counts,
         ...(this.#contextTokens === undefined ? {} : { contextTokens: this.#contextTokens }),
         contextWindow,
-        cost: this.#cost,
-        durationMs: this.tookMs,
         resolvedModel: this.#model,
       },
     });

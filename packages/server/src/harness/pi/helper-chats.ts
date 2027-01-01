@@ -15,7 +15,7 @@ import { type HelperEnd, HelperRoster, kindIn } from "../../chat-program/helpers
 import { type Instructions, SOME_HELPER } from "../../chat-program/instructions";
 import { HELPER_DONE } from "../../modules/A1/sessions/parser";
 import { readSubagentPage } from "../../modules/A1/sessions/subagent-read";
-import { type Asks, HELPER, Helper, type HelperOptions } from "./helper";
+import { type Asks, type Counts, HELPER, Helper, type HelperOptions } from "./helper";
 import { levelOf } from "./kinds";
 
 /** How many work at once; the others wait. */
@@ -79,6 +79,8 @@ export class HelperChats {
   readonly #roster: HelperRoster;
   /** Those at work and those that wait for a place, as they were started. */
   readonly #helpers = new Map<string, Helper>();
+  /** What each that ended had come to, for when it is woken. */
+  readonly #counts = new Map<string, Counts>();
   /** Those the chat stops itself: it needs no word of their end. */
   readonly #stoppedByChat = new WeakSet<Helper>();
   #ended: Ended[] = [];
@@ -276,6 +278,7 @@ export class HelperChats {
     this.#together = undefined;
     this.#ended = [];
     this.#jobs = [];
+    this.#counts.clear();
     this.#roster.clear();
     await Promise.all([...this.#helpers.values()].map((helper) => helper.leave()));
   }
@@ -324,6 +327,7 @@ export class HelperChats {
         chat.instructionsFor(one.kind?.name ?? SOME_HELPER, one.file.folder),
       ),
       index: this.#started,
+      before: this.#counts.get(one.id),
       roster: this.#roster,
       chat,
       open,
@@ -333,7 +337,10 @@ export class HelperChats {
     this.#givePlaces();
     helper.work(text).then(
       (status) => {
-        if (!helper.left) this.#hear(helper, status);
+        if (!helper.left) {
+          this.#counts.set(helper.id, helper.counts);
+          this.#hear(helper, status);
+        }
         this.#gone(helper);
       },
       // pi made no session for it: who started it hears that (`opened`).
