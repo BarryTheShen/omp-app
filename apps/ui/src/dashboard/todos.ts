@@ -14,6 +14,7 @@ import {
   type UpdateTodoArgs,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useState } from "react";
+import { atMoment } from "../clock";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
@@ -175,7 +176,7 @@ export function dayWords(day: string, today: Date = new Date()): string {
   if (days === 0) return "today";
   if (days === 1) return "tomorrow";
   if (days === -1) return "yesterday";
-  return at.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  return at.toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" });
 }
 
 /** Whether a day is before today. */
@@ -221,8 +222,6 @@ export function changeWords(change: TodoChange): string {
   }
 }
 
-export const todoTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-
 /** The items as shown, as Markdown to paste elsewhere: each list a heading, each item a task with what stands by it. */
 export function listMarkdown(items: readonly TodoItem[], lists: readonly string[]): string {
   const blocks: string[] = [];
@@ -248,8 +247,8 @@ export function copyWords(mirror: TodoMirror): string {
   const last = mirror.lastWrite;
   if (last === null) return "Set; it is written after the next change.";
   return last.ok
-    ? `Written at ${todoTime.format(last.at)}.`
-    : `The last write failed at ${todoTime.format(last.at)}: ${last.problem ?? "no reason given"}.`;
+    ? `Written ${atMoment(last.at)}.`
+    : `The last write failed ${atMoment(last.at)}: ${last.problem ?? "no reason given"}.`;
 }
 
 /** What an item's editor holds. */

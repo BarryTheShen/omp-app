@@ -1,6 +1,5 @@
 import { USAGE_BUDGET_HOLD_RULE, type UsagePauseHold } from "@omp-app/contracts";
-
-const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+import { atMoment, moment } from "../clock";
 
 /** Whether the hold is the chat's own mark's (#2781 part 3) rather than a usage rule's (#2836). */
 const markHold = (percent: number | null, hold: UsagePauseHold): percent is number =>
@@ -29,13 +28,13 @@ export function holdLimitWords(percent: number | null, hold: UsagePauseHold): st
   }
 }
 
-/** The time a held chat is expected to go on, "14:01"; null with no end known. */
+/** The time a held chat is expected to go on, "2:01 PM"; null with no end known. */
 export const heldUntil = ({ until }: UsagePauseHold): string | null =>
-  until === null ? null : clock.format(new Date(until));
+  until === null ? null : moment(until);
 
 /** When a held chat goes on: at the hold's expected end, or once a reading says so (no end known). */
 export function holdResumeWords(percent: number | null, hold: UsagePauseHold): string {
-  if (hold.until !== null) return `resumes at ${heldUntil(hold)}`;
+  if (hold.until !== null) return `resumes ${atMoment(hold.until)}`;
   if (budgetHold(hold)) return "resumes when the window resets";
   return markHold(percent, hold)
     ? `resumes once its usage is under ${percent}% again`

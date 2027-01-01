@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { ChatTarget } from "../chat/controller";
+import { begun, moment } from "../clock";
 import { AccountsSection } from "../panels/usage/UsagePanel";
 import { AnswerEveryChat } from "../panels/workbench/AnswerQuestions";
 import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
@@ -78,7 +79,6 @@ import {
   useHeldPresses,
   usePace,
   useUsageControl,
-  whenWords,
 } from "./usageControl";
 import { useStages } from "./useStages";
 
@@ -707,7 +707,7 @@ export function ActivitySection({
                 {ACTIVITY_WORDS[entry.action]}
               </span>
               <span className="text-xs text-t3">
-                {whenWords(entry.at, now)} · {by}
+                {begun(moment(entry.at, now))} · {by}
                 {reason}
               </span>
             </li>

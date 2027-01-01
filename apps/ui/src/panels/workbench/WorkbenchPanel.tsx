@@ -74,6 +74,7 @@ import type { ChatController, ChatTarget } from "../../chat/controller";
 import { FileChips } from "../../chat/FileChips";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import type { Outgoing } from "../../chat/useMessageBox";
+import { atMoment, begun, moment } from "../../clock";
 import { useOnScreen } from "../../dashboard/useSeen";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
@@ -181,13 +182,6 @@ import {
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
-
-const WHEN = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 /** Each kind's mark, as a repository's labels: seen at a glance in the list and the thread's head. */
 const KIND_ICONS: Record<WorkThreadKind, LucideIcon> = {
@@ -797,7 +791,7 @@ export function ThreadRow({
             {pinned && <Pin aria-hidden className="size-3 shrink-0 fill-current text-t3" />}
             <time
               dateTime={new Date(thread.updatedAt).toISOString()}
-              title={WHEN.format(thread.updatedAt)}
+              title={begun(moment(thread.updatedAt))}
               className={`shrink-0 text-xs text-t3 tabular-nums ${edits !== undefined ? "group-focus-within/row:invisible group-hover/row:invisible" : ""}`}
             >
               {isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
@@ -1491,7 +1485,7 @@ export function ThreadView({
             </DropdownMenu>
           )}
           <span className="max-sm:hidden">
-            opened {WHEN.format(summary.createdAt)} by {authorName(summary.createdBy, here)}
+            opened {atMoment(summary.createdAt)} by {authorName(summary.createdBy, here)}
           </span>
           {/* Tags sit in the same line: on a phone a row of their own was one more line above the thread. */}
           {summary.kind !== "briefing" && (
@@ -1787,7 +1781,7 @@ const TimelineEntry = memo(function TimelineEntry({
         <span className="min-w-0 break-words">
           <span className="font-medium text-t2">{who}</span> {event.text}
         </span>
-        <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(entry.at)}>
+        <time className="ml-auto shrink-0 tabular-nums" title={begun(moment(entry.at))}>
           {isStandIn(entry.id) ? SENDING : sinceText(entry.at, now)}
         </time>
       </li>
@@ -1798,7 +1792,7 @@ const TimelineEntry = memo(function TimelineEntry({
     <li data-entry={entry.id} className="flex flex-col gap-1">
       <span className="flex items-baseline gap-1.5 text-xs">
         <span className="font-medium text-t2">{who}</span>
-        <time className="text-t3" title={WHEN.format(entry.at)}>
+        <time className="text-t3" title={begun(moment(entry.at))}>
           {isStandIn(entry.id) ? SENDING : sinceText(entry.at, now)}
         </time>
       </span>

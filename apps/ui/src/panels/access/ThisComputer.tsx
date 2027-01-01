@@ -2,9 +2,11 @@ import type { AppClient } from "@omp-app/client";
 import { type AccessState, DevicesPort, type FolderPath, type ThreadId } from "@omp-app/contracts";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { clock } from "../../clock";
 import { type Bridge, desktopBridge, refusalText } from "../../desktop/bridge";
+import { longLength } from "../../lengths";
 import { DirectGrants } from "./DirectGrants";
-import { clock, lengthText, timeLeft } from "./time";
+import { timeLeft } from "./time";
 
 /** What the desktop app says of agent access on its own computer (`access_here` in apps/desktop). */
 interface Here {
@@ -167,7 +169,7 @@ function Lengths({
             onClick={() => onPick(minutes)}
             className="max-sm:h-11"
           >
-            {lengthText(minutes)}
+            {longLength(minutes * 60_000)}
           </Button>
         ))}
       </div>

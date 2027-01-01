@@ -1,15 +1,8 @@
 import type { AppClient } from "@omp-app/client";
 import type { ReactNode } from "react";
+import { atMoment } from "../../clock";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { useWorkThreadList } from "./threads";
-
-const WHEN = new Intl.DateTimeFormat("en", {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
 
 /**
  * The day's briefing on the dashboard, over every chat's threads (the server writes it each morning at 09:00): what
@@ -28,7 +21,7 @@ export function DashboardBriefing({ client }: { readonly client: AppClient }): R
     );
   return (
     <div data-tour="dashboard-briefing" className="flex min-w-0 flex-col gap-1 text-sm">
-      <span className="text-xs text-t3">Written {WHEN.format(briefing.at)}</span>
+      <span className="text-xs text-t3">Written {atMoment(briefing.at)}</span>
       <Markdown text={briefing.text} />
     </div>
   );

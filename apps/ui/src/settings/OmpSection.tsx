@@ -17,19 +17,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { atMoment, day } from "../clock";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { HourDial } from "./HourDial";
 import { Line } from "./Line";
 import {
   CUSTOM,
-  dayOf,
-  ended,
   everyWords,
   hourHere,
   menuChoices,
   NIGHT_PRESETS,
   nightsLabel,
-  timeOf,
   windowWords,
 } from "./ompUpdates";
 import { useHoursAhead } from "./serverClock";
@@ -222,9 +220,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
         <>
           <Line
             title="Automatic updates"
-            words={ended(
-              `${everyWords(schedule.everyNights)} a newer omp is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move`,
-            )}
+            words={`${everyWords(schedule.everyNights)} a newer omp is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move.`}
           >
             <Switch
               aria-label="Automatic omp updates"
@@ -249,9 +245,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
           />
           <Line
             title="Install from"
-            words={ended(
-              `${ended(`A new omp that passed installs ${window}`)} Every chat is paused for the move, a reply under way too, and goes on after it`,
-            )}
+            words={`A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it.`}
           >
             <HourDial
               label="Install from"
@@ -272,9 +266,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
           </Line>
           <Line
             title="Update now"
-            words={ended(
-              `Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off`,
-            )}
+            words={`Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off.`}
           >
             <Button size="sm" variant="outline" disabled={saving || following} onClick={updateNow}>
               Update now
@@ -282,7 +274,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
           </Line>
           {updates.request !== null && job.running === undefined && (
             <p role="status" className="text-xs text-t2">
-              Update now, asked at {timeOf(updates.request.at)}: it starts in a moment.
+              Update now, asked {atMoment(updates.request.at)}: it starts in a moment.
             </p>
           )}
           {job.running !== undefined && (
@@ -291,12 +283,12 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
             </p>
           )}
           <p className="mt-1 text-xs text-t3">
-            Last run, {dayOf(job.lastNight.at)}: {job.lastNight.result}
+            Last run, {day(job.lastNight.at)}: {job.lastNight.result}
           </p>
           {job.pending !== undefined && (
             <p className="mt-1 text-xs text-t2">
               {updates.enabled || job.byRequest === true
-                ? ended(`omp ${job.pending} is ready: the app moves to it ${window}`)
+                ? `omp ${job.pending} is ready: the app moves to it ${window}.`
                 : `omp ${job.pending} is ready, and waits until automatic updates are on.`}
             </p>
           )}

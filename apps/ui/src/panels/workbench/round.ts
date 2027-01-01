@@ -16,6 +16,7 @@ import type {
 } from "@omp-app/contracts";
 import { isPlan, planOption } from "@omp-app/contracts";
 import { isOmpQuestion, type OmpQuestionRequest } from "@omp-app/contracts/chat-host";
+import { atMoment, begun, day, moment, weekday } from "../../clock";
 import type { Draft } from "./keptForms";
 import type { ClockOf } from "./questionClocks";
 import { QUESTION_TYPES, type QuestionCounts, typeName } from "./questionTypes";
@@ -445,47 +446,17 @@ export function endWords(
 function awayWords(untils: readonly number[], now: number): string | null {
   const first = Math.min(...untils);
   if (untils.length === 0) return null;
-  const when = dayAndTime(first, now);
-  const together = untils.every((until) => dayAndTime(until, now) === when);
+  const when = atMoment(first, now);
+  const together = untils.every((until) => atMoment(until, now) === when);
   return `${untils.length} ${untils.length === 1 ? "comes" : "come"} back${together ? "" : ", the first"} ${when}`;
 }
 
 /** The line that offers to take the held one back. */
 export function heldWords({ given }: DoneThread, now: number): string {
-  if (given.kind === "away") return `Back ${dayAndTime(given.until, now)}`;
+  if (given.kind === "away") return `Back ${atMoment(given.until, now)}`;
   if (given.kind === "moved") return `Moved to ${typeName(given.type)}`;
   const { picked, typed, skipped } = given.answer;
   return skipped ? "Skipped" : [...picked, ...(typed === undefined ? [] : [typed])].join(", ");
-}
-
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-
-const clock = (at: Date): string =>
-  `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
-/** How many days after `now`'s day `at`'s is, as the calendar has them. */
-const daysAfter = (at: Date, now: Date): number =>
-  Math.round(
-    (new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() -
-      new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) /
-      86_400_000,
-  );
-const dayName = (at: Date): string => WEEKDAYS[at.getDay()] as string;
-const date = (at: Date): string => `${at.getDate()} ${MONTHS[at.getMonth()]}`;
-
-/** "tonight at 20:00", "tomorrow at 09:00", "on Sunday at 09:00", "on 3 Jan at 09:00". */
-function dayAndTime(until: number, from: number): string {
-  const at = new Date(until);
-  const days = daysAfter(at, new Date(from));
-  const day =
-    days === 0
-      ? at.getHours() >= 18
-        ? "tonight"
-        : "today"
-      : days === 1
-        ? "tomorrow"
-        : `on ${days < 7 ? dayName(at) : date(at)}`;
-  return `${day} at ${clock(at)}`;
 }
 
 /** A time a question can be put away until. */
@@ -510,12 +481,11 @@ const MORNING = 9;
 
 export function reminders(from: number): readonly Reminder[] {
   const now = new Date(from);
-  const reminder = (label: string, at: Date): Reminder => {
-    const days = daysAfter(at, now);
-    const day =
-      days === 0 ? "Today" : days === 1 ? "Tomorrow" : `${dayName(at).slice(0, 3)} ${date(at)}`;
-    return { label, when: `${day} ${clock(at)}`, until: at.getTime() };
-  };
+  const reminder = (label: string, at: Date): Reminder => ({
+    label,
+    when: begun(moment(at, from)),
+    until: at.getTime(),
+  });
   return [
     now.getHours() >= EVENING
       ? reminder("In 3 hours", new Date(from + 3 * 3_600_000))
@@ -532,6 +502,6 @@ export function reminderDays(from: number): readonly Reminder[] {
   const now = new Date(from);
   return Array.from({ length: 14 }, (_, index) => {
     const at = onDay(now, index + 1, MORNING);
-    return { label: dayName(at).slice(0, 3), when: date(at), until: at.getTime() };
+    return { label: weekday(at), when: day(at, from), until: at.getTime() };
   });
 }

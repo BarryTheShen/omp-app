@@ -14,10 +14,9 @@ import {
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Alert, Text } from "react-native";
+import { atMoment, day } from "../../../../ui/src/clock";
 import {
   CUSTOM,
-  dayOf,
-  ended,
   everyWords,
   hourHere,
   hourWords,
@@ -25,7 +24,6 @@ import {
   menuChoices,
   NIGHT_PRESETS,
   nightsLabel,
-  timeOf,
   windowWords,
 } from "../../../../ui/src/settings/ompUpdates";
 import { useHoursAhead } from "../../../../ui/src/settings/serverClock";
@@ -140,9 +138,7 @@ export function OmpPart({ client }: { client: AppClient }) {
         <>
           <Line
             title="Automatic updates"
-            detail={ended(
-              `${everyWords(schedule.everyNights)} a newer omp is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move`,
-            )}
+            detail={`${everyWords(schedule.everyNights)} a newer omp is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move.`}
           >
             <AppSwitch
               accessibilityLabel="Automatic omp updates"
@@ -169,9 +165,7 @@ export function OmpPart({ client }: { client: AppClient }) {
           </Line>
           <Line
             title="Install from"
-            detail={ended(
-              `${ended(`A new omp that passed installs ${window}`)} Every chat is paused for the move, a reply under way too, and goes on after it`,
-            )}
+            detail={`A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it.`}
           >
             <Picker
               label="Install from"
@@ -184,25 +178,23 @@ export function OmpPart({ client }: { client: AppClient }) {
           </Line>
           <Line
             title="Update now"
-            detail={ended(
-              `Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off`,
-            )}
+            detail={`Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off.`}
           >
             <Button label="Update now" disabled={saving || following} onPress={updateNow} />
           </Line>
           {updates.request !== null && job.running === undefined ? (
             <Text style={kit.muted}>
-              Update now, asked at {timeOf(updates.request.at)}: it starts in a moment.
+              Update now, asked {atMoment(updates.request.at)}: it starts in a moment.
             </Text>
           ) : null}
           {job.running === undefined ? null : <Text style={kit.muted}>{job.running}</Text>}
           <Text style={kit.note}>
-            Last run, {dayOf(job.lastNight.at)}: {job.lastNight.result}
+            Last run, {day(job.lastNight.at)}: {job.lastNight.result}
           </Text>
           {job.pending === undefined ? null : (
             <Text style={kit.muted}>
               {updates.enabled || job.byRequest === true
-                ? ended(`omp ${job.pending} is ready: the app moves to it ${window}`)
+                ? `omp ${job.pending} is ready: the app moves to it ${window}.`
                 : `omp ${job.pending} is ready, and waits until automatic updates are on.`}
             </Text>
           )}

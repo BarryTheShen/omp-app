@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { ChatController, ChatUsage } from "../../chat/controller";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../chat/usagePause";
+import { atMoment } from "../../clock";
 import { oldReadingAt, useLimits } from "../../dashboard/limits";
 import { ownLastSeenOf } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
@@ -56,8 +57,6 @@ const FILL: Record<LimitTone, string> = {
   warning: "bg-warn",
   danger: "bg-bad",
 };
-
-const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 function Section({
   title,
@@ -445,7 +444,7 @@ function LimitBar({
   const percent = combined?.percent ?? window.usedPercent;
   const known = Number.isFinite(percent);
   const used = !known ? "usage unknown" : (combined?.used ?? `${Math.round(percent)}% used`);
-  const percentText = old === null ? used : `${used} at ${clock.format(old)}`;
+  const percentText = old === null ? used : `${used} ${atMoment(old)}`;
   const reset = resetsInWords(window.resetsAt, now);
   // A server from before #13 sends the fullest account's share alone.
   const below =
@@ -646,7 +645,7 @@ export function AccountsSection({ client }: { readonly client: AppClient }): Rea
         />
       ))}
       {!Number.isNaN(fetched.getTime()) && (
-        <p className="text-xs text-t3">Updated {clock.format(fetched)}</p>
+        <p className="text-xs text-t3">Updated {atMoment(fetched)}</p>
       )}
       {problem !== null && <p className="text-xs text-bad-ink">{problem}</p>}
     </>

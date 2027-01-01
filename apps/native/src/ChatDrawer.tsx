@@ -45,6 +45,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HELPER_ROWS, helpersSaid } from "../../ui/src/agents/helpers";
 import { dashboardLabel, useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
+import { sinceText } from "../../ui/src/panels/workbench/threads";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { ListHold } from "../../ui/src/sidebar/listHold";
@@ -85,16 +86,6 @@ import { type WakeUpsFor, WakeUpsSheet } from "./wakeUps/WakeUpsSheet";
 
 /** This long after a tap the list's moves are that tap's. */
 const OWN_TOUCH_MS = 500;
-
-/** "now", "5 min", "3 h", "Yesterday", or the date: how long ago a chat last changed. */
-export function ago(iso: string, now = Date.now()): string {
-  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes} min`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
-  if (minutes < 48 * 60) return "Yesterday";
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
 
 const MARK_WORDS: Record<NonNullable<ChatMark>, string> = {
   waiting: "waits for you",
@@ -613,7 +604,11 @@ const ChatDrawer = memo(function ChatDrawer({
                   <ChatLine
                     key={row.id}
                     row={row}
-                    when={row.mark === null && row.updatedAt !== null ? ago(row.updatedAt) : null}
+                    when={
+                      row.mark === null && row.updatedAt !== null
+                        ? sinceText(Date.parse(row.updatedAt))
+                        : null
+                    }
                     current={row.id === currentId}
                     beside={
                       column !== null && column.openIds.size > 1 && column.openIds.has(row.id)

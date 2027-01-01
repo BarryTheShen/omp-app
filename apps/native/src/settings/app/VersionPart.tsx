@@ -8,12 +8,13 @@ import { AppPort } from "@omp-app/contracts";
 import { useIsFocused } from "@react-navigation/native";
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
+import { day, moment } from "../../../../ui/src/clock";
 import { serverUpdate, versionWords } from "../../../../ui/src/settings/appUpdates";
 import { Button, kit } from "../../dashboard/kit";
 import { ServerUpdateLine } from "../../ServerUpdateLine";
 import { serverUpdateOf, useServerUpdate } from "../../serverUpdate";
 import { Section } from "../../UsageTab";
-import { Command, dayOf, failureWords, timeOf } from "./kit";
+import { Command, failureWords } from "./kit";
 import { useKept, useReading } from "./useKept";
 
 export function VersionPart({ client }: { client: AppClient }) {
@@ -101,7 +102,7 @@ export function VersionPart({ client }: { client: AppClient }) {
             <View style={kit.row}>
               <Text style={[kit.text, kit.grow]}>
                 omp-app {newer} is out
-                {updates.latest === null ? "" : ` (${dayOf(updates.latest.at)})`}.
+                {updates.latest === null ? "" : ` (${day(updates.latest.at)})`}.
               </Text>
               {can ? (
                 <Button label="Update server" disabled={busy} onPress={() => confirm(newer)} />
@@ -122,7 +123,7 @@ export function VersionPart({ client }: { client: AppClient }) {
           {newer === null && latest !== null && updates.checkProblem === undefined ? (
             <Text style={kit.muted}>
               This is the newest release
-              {updates.checkedAt === null ? "" : `, as of ${timeOf(updates.checkedAt)}`}.
+              {updates.checkedAt === null ? "" : `, as of ${moment(updates.checkedAt)}`}.
             </Text>
           ) : null}
           {updates.checkProblem === undefined ? null : (
@@ -132,7 +133,7 @@ export function VersionPart({ client }: { client: AppClient }) {
           {last !== null && job === null ? (
             <View style={kit.row}>
               <Text style={[kit.muted, kit.grow]}>
-                Updated from omp-app {last.from} on {dayOf(last.at)}.
+                Updated from omp-app {last.from} on {day(last.at)}.
               </Text>
               {can ? (
                 <Button

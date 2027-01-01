@@ -56,7 +56,7 @@ import {
 } from "../../ui/src/panels/workbench/questionTypes";
 import { standsAt } from "../../ui/src/panels/workbench/quotes";
 import { hereOf } from "../../ui/src/panels/workbench/shares";
-import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
+import { outboxOf, sinceText, useRealThreadId } from "../../ui/src/panels/workbench/threads";
 import { useLeftWords } from "../../ui/src/panels/workbench/useLeftWords";
 import {
   asksIn,
@@ -70,7 +70,6 @@ import {
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
 import { useWaitProbe } from "../../ui/src/perf/waits";
-import { ago } from "./ChatDrawer";
 import { ClockTap } from "./ClockTap";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
@@ -581,8 +580,7 @@ const EntryView = memo(function EntryView({
 }) {
   const head = (
     <Text style={styles.by}>
-      {authorName(entry.by, here)} ·{" "}
-      {isStandIn(entry.id) ? SENDING : ago(new Date(entry.at).toISOString())}
+      {authorName(entry.by, here)} · {isStandIn(entry.id) ? SENDING : sinceText(entry.at)}
     </Text>
   );
   /** An event: who did it and what, in one muted line, as a repository's issue shows a close or a label. */

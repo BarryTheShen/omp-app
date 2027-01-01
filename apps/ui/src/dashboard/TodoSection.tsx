@@ -33,6 +33,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ChatTarget } from "../chat/controller";
 import { writeClipboard } from "../clipboard";
+import { atMoment, begun, moment } from "../clock";
 import { usePhone } from "../phone";
 import { useTyped } from "../standing/typed";
 import { useAddTodo } from "./addTodo";
@@ -51,7 +52,6 @@ import {
   type Show,
   shows,
   type TodoFields,
-  todoTime as time,
   useTodos,
   withEdited,
 } from "./todos";
@@ -607,8 +607,8 @@ export function TodoSection({
         <div className="flex flex-col gap-1 border-t border-l2 pt-2">
           <div className="flex flex-wrap items-center gap-2 text-xs text-t3">
             <span className="min-w-0">
-              {authorWords(newest.author)} {changeWords(newest)} “{newest.title}” at{" "}
-              {time.format(newest.at)}
+              {authorWords(newest.author)} {changeWords(newest)} “{newest.title}”{" "}
+              {atMoment(newest.at)}
             </span>
             <Button
               variant="ghost"
@@ -652,7 +652,7 @@ export function TodoSection({
                   <span className="min-w-0 flex-1">
                     {authorWords(change.author)} {changeWords(change)} “{change.title}”
                   </span>
-                  <span className="shrink-0 text-t3">{time.format(change.at)}</span>
+                  <span className="shrink-0 text-t3">{begun(moment(change.at))}</span>
                   <Button
                     variant="ghost"
                     size="xs"

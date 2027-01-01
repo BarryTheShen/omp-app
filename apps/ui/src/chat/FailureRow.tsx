@@ -2,7 +2,7 @@ import { Clock, Copy, Replace, RotateCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { writeClipboard } from "../clipboard";
-import { continueTime } from "./continueTime";
+import { atMoment } from "../clock";
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -70,7 +70,7 @@ export function FailureRow({
       {latest && continuesAt !== null && (
         <p data-tour="continues-at" className="flex items-center gap-1.5 text-xs text-t2">
           <Clock aria-hidden="true" className="size-3.5 shrink-0" />
-          Continues by itself at {continueTime(continuesAt)}.
+          Continues by itself {atMoment(continuesAt)}.
         </p>
       )}
       <div className="flex flex-wrap gap-2">

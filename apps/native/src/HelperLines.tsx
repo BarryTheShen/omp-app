@@ -3,7 +3,8 @@ import type { AppClient } from "@omp-app/client";
 import { SessionFilePath } from "@omp-app/contracts";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
-import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../../ui/src/agents/helpers";
+import { doingNow, helperName, STATE_WORDS, workedFor } from "../../ui/src/agents/helpers";
+import { shortLength } from "../../ui/src/lengths";
 import type { ListHold } from "../../ui/src/sidebar/listHold";
 import { useHelperRows } from "../../ui/src/sidebar/useHelpers";
 import { Icon } from "./chrome";
@@ -69,7 +70,7 @@ export function HelperLines({
         const name = helperName(agent.id, rows);
         const doing = (works ? doingNow(agent) : undefined) ?? STATE_WORDS[agent.status];
         const ran = workedFor(agent, now);
-        const time = ran === null ? null : howLong(ran);
+        const time = ran === null ? null : shortLength(ran);
         return (
           <Pressable
             key={agent.id}

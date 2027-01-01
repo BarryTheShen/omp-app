@@ -3,6 +3,7 @@ import type { MomentBlame, MomentsSummary, MomentTold } from "@omp-app/contracts
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { begun, moment } from "../clock";
 import { seriesColor } from "./palette";
 import {
   amountWords,
@@ -16,7 +17,6 @@ import {
   speedHeadline,
   stepTime,
   stepWords,
-  timeWords,
   useRecentMoments,
   useSpeed,
   whyWords,
@@ -147,7 +147,7 @@ function Told({ told }: { readonly told: MomentTold }): ReactNode {
           aria-hidden
           className="mt-0.5 size-3 shrink-0 text-t3 group-open/told:rotate-90"
         />
-        <span className="w-28 shrink-0 text-t3 tabular-nums">{timeWords(told.at)}</span>
+        <span className="w-28 shrink-0 text-t3 tabular-nums">{begun(moment(told.at))}</span>
         <span className="w-12 shrink-0 text-t1 tabular-nums">
           {amountWords(told.amount, told.unit)}
         </span>

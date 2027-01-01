@@ -12,9 +12,10 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { clock, moment } from "../../ui/src/clock";
 import { useLastSeen } from "../../ui/src/lastSeen";
 import { keptMachines, useWhatRan } from "../../ui/src/panels/access/machines";
-import { clock, timeLeft } from "../../ui/src/panels/access/time";
+import { timeLeft } from "../../ui/src/panels/access/time";
 import { useGone } from "../../ui/src/useAtPress";
 import { Icon } from "./chrome";
 import { Button, Dot, kit } from "./dashboard/kit";
@@ -34,7 +35,7 @@ function stateText(machine: AccessMachine): string {
   if (machine.reviewPending) return "Off · review required on the computer";
   return machine.lastSeenAt === null
     ? "Off · never connected"
-    : `Off · last connected ${new Date(machine.lastSeenAt).toLocaleString()}`;
+    : `Off · last connected ${moment(machine.lastSeenAt)}`;
 }
 
 export function AccessTab({
@@ -290,7 +291,7 @@ function ActivityRow({
         {record.command}
       </Text>
       <Text style={kit.note}>
-        {alias ?? "Unknown computer"} · {new Date(record.startedAt).toLocaleTimeString()} · {ended}
+        {alias ?? "Unknown computer"} · {moment(record.startedAt)} · {ended}
         {record.sudo ? " · sudo allowed" : ""}
         {threadId === null ? " · not from a chat" : ""}
       </Text>

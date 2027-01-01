@@ -90,15 +90,15 @@ realTest.describe("new UI: queued tasks", () => {
       await later.getByRole("radio", { name: "At a time" }).click();
 
       // A quick time sets the day and the hour; then the clock, the minutes and the day each change their part.
-      await later.getByRole("button", { name: "Tomorrow, 9 a.m." }).click();
+      await later.getByRole("button", { name: "Tomorrow, 9:00 AM" }).click();
       const status = later.getByRole("status");
       await expect(status).toContainText("9:00 AM");
       const hours = later.getByRole("group", { name: "Hour" });
-      await expect(hours.getByRole("button", { name: "9 a.m.", exact: true })).toHaveAttribute(
+      await expect(hours.getByRole("button", { name: "9:00 AM", exact: true })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
-      await hours.getByRole("button", { name: "10 p.m.", exact: true }).click();
+      await hours.getByRole("button", { name: "10:00 PM", exact: true }).click();
       await later
         .getByRole("group", { name: "Minutes" })
         .getByRole("button", { name: ":45" })
@@ -107,12 +107,8 @@ realTest.describe("new UI: queued tasks", () => {
       const day = new Date(Date.now() + 2 * 86_400_000);
       const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
       await later.getByLabel("Day").fill(iso);
-      const words = day.toLocaleDateString("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-      });
-      await expect(status).toHaveText(`Goes ${words}, 10:45 PM`);
+      const words = day.toLocaleDateString("en-US", { weekday: "short" });
+      await expect(status).toHaveText(`Goes ${words} 10:45 PM`);
 
       await later.getByRole("button", { name: "Queue it" }).click();
       await expect(later).toHaveCount(0);
@@ -123,7 +119,7 @@ realTest.describe("new UI: queued tasks", () => {
         .getByRole("listitem");
       await expect(waiting).toHaveCount(1, { timeout: 30_000 });
       await expect(waiting.nth(0)).toContainText("at a time I pick");
-      await expect(waiting.nth(0)).toContainText(/ · At \w+ (22:45|10:45\s?PM)/);
+      await expect(waiting.nth(0)).toContainText(` · ${words} 10:45 PM`);
       expect(realApp.problems).toEqual([]);
     },
   );

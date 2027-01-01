@@ -18,7 +18,7 @@ import {
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { useSignInEnds } from "../../../ui/src/chat/signInSoon";
-import { timeWords } from "../../../ui/src/chat/taskTime";
+import { moment } from "../../../ui/src/clock";
 import { ownLastSeen } from "../../../ui/src/lastSeen";
 import { showSheet } from "../actionSheet";
 import type { NativeChat } from "../chat";
@@ -227,7 +227,7 @@ function AccountsRow({
       </View>
       {endsAt === undefined ? null : (
         <Text style={soon ? styles.soon : kit.muted}>
-          {`Signed in until ${timeWords(endsAt)}.${soon ? " Its chats stop then." : ""}`}
+          {`Signed in until ${moment(endsAt)}.${soon ? " Its chats stop then." : ""}`}
         </Text>
       )}
       {accounts === null ? null : (

@@ -1,8 +1,11 @@
 import type { WorkThreadEntry, WorkThreadQuote } from "@omp-app/contracts";
-import { expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { quoteHead, quoteWords, standsAt } from "./quotes";
 
 const at = new Date(2026, 11, 26, 19, 2).getTime();
+beforeAll(() => vi.useFakeTimers({ now: at + 24 * 3_600_000 }));
+afterAll(() => vi.useRealTimers());
+
 const quote = (more: Partial<WorkThreadQuote>): WorkThreadQuote => ({
   title: "Broadcasts",
   at,
@@ -12,13 +15,13 @@ const quote = (more: Partial<WorkThreadQuote>): WorkThreadQuote => ({
 
 test("a quote says where and when, and what it answered", () => {
   expect(quoteHead(quote({ thread: "t1" as never, entry: "e2" }))).toBe(
-    "You in “Broadcasts” · Dec 26, 07:02 PM",
+    "You in “Broadcasts” · yesterday 7:02 PM",
   );
   expect(quoteHead(quote({ question: "Who may send one?", later: "e9" }))).toBe(
-    "You answered “Who may send one?” in “Broadcasts” · Dec 26, 07:02 PM · you answered anew since",
+    "You answered “Who may send one?” in “Broadcasts” · yesterday 7:02 PM · you answered anew since",
   );
   expect(quoteHead(quote({ chat: "c1" as never, title: null }))).toBe(
-    "You in a chat · Dec 26, 07:02 PM",
+    "You in a chat · yesterday 7:02 PM",
   );
 });
 

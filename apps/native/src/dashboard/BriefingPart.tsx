@@ -5,16 +5,9 @@
  */
 import type { WorkThreadList } from "@omp-app/contracts";
 import { StyleSheet, Text, View } from "react-native";
+import { atMoment } from "../../../ui/src/clock";
 import { Md } from "../Rows";
 import { colors } from "../theme";
-
-const WHEN = new Intl.DateTimeFormat("en", {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
 
 export function BriefingPart({ list }: { list: WorkThreadList | null }) {
   const briefing = list?.briefing ?? null;
@@ -28,7 +21,7 @@ export function BriefingPart({ list }: { list: WorkThreadList | null }) {
         </Text>
       ) : (
         <>
-          <Text style={styles.muted}>Written {WHEN.format(briefing.at)}</Text>
+          <Text style={styles.muted}>Written {atMoment(briefing.at)}</Text>
           <Md text={briefing.text} />
         </>
       )}

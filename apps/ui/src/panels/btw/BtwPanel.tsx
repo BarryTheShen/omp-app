@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { type BtwRecord, type BtwTurn, copyText, latestTurn, turnsOf } from "../../btw/btw";
 import type { ChatController } from "../../chat/controller";
 import { writeClipboard } from "../../clipboard";
+import { begun, moment } from "../../clock";
 import { isImeEnter } from "../../keys/ime";
 import { useTyped } from "../../standing/typed";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
@@ -20,21 +21,6 @@ import { useThreadsNamed } from "../../vendor/collab-web/components/transcript/t
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
-
-/** omp's times in its history (its `#timeFormat` and `#dateFormat`): a topic's time, and its first question's date. */
-const TIME = new Intl.DateTimeFormat("en", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-const DATE = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
 
 const isRunning = (record: BtwRecord): boolean => latestTurn(record).status === "running";
 
@@ -126,7 +112,7 @@ function Turn({ turn, index }: { readonly turn: BtwTurn; readonly index: number 
     <article className="flex flex-col gap-1.5" aria-label={index === 0 ? "Question" : "Follow-up"}>
       <p className="flex items-center gap-1.5 text-xs text-t3">
         <span>
-          {index === 0 ? DATE.format(turn.createdAt) : `Follow-up · ${TIME.format(turn.createdAt)}`}
+          {index === 0 ? begun(moment(turn.createdAt)) : `Follow-up · ${moment(turn.createdAt)}`}
         </span>
         {turn.status !== "complete" && (
           <>
@@ -417,7 +403,7 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
                   <span
                     className={`flex items-center gap-1.5 text-xs ${picked ? "text-t1" : "text-t3"}`}
                   >
-                    <span className="font-mono">{TIME.format(record.createdAt)}</span>
+                    <span className="tabular-nums">{begun(moment(record.createdAt))}</span>
                     {followUps > 0 && (
                       <span>
                         · {followUps} follow-up{followUps === 1 ? "" : "s"}

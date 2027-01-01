@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Boundary } from "../../Boundary";
+import { begun, moment } from "../../clock";
 import { downloads } from "../../downloads/store";
 import { lastSeenOf } from "../../lastSeen";
 import { LinkPlace } from "../../links/LinkEngine";
@@ -732,7 +733,7 @@ export function FileViewer({
             <dt className="text-t3">Size</dt>
             <dd className="text-t1">{sizeText(ready.stat.size)}</dd>
             <dt className="text-t3">Changed</dt>
-            <dd className="text-t1">{new Date(ready.stat.modifiedMs).toLocaleString()}</dd>
+            <dd className="text-t1">{begun(moment(ready.stat.modifiedMs))}</dd>
           </dl>
         )}
       </div>

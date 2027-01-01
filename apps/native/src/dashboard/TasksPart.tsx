@@ -18,13 +18,8 @@ import {
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import {
-  fromLocalInput,
-  inAnHour,
-  localInput,
-  quickTimes,
-  timeWords,
-} from "../../../ui/src/chat/taskTime";
+import { fromLocalInput, inAnHour, localInput, quickTimes } from "../../../ui/src/chat/taskTime";
+import { moment } from "../../../ui/src/clock";
 import { addTask } from "../../../ui/src/dashboard/addTask";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
@@ -33,7 +28,6 @@ import {
   TASKS_LATER,
   targetChoices,
   targetWords,
-  taskClock,
   taskWords,
   useTasks,
   whenWords,
@@ -184,7 +178,7 @@ export function TasksPart({
                     <Text style={task.state === "failed" ? kit.problem : kit.note}>
                       {task.state === "failed"
                         ? `Not sent: ${task.problem ?? "the chat could not take it"}`
-                        : `Sent to ${targetWords(task, running)}${task.sentAt === null ? "" : ` · ${taskClock.format(task.sentAt)}`}`}
+                        : `Sent to ${targetWords(task, running)}${task.sentAt === null ? "" : ` · ${moment(task.sentAt)}`}`}
                     </Text>
                   </View>
                   {task.state === "sent" && task.sentTo !== null ? (
@@ -417,7 +411,7 @@ function TaskForm({
           )}
       {option(
         "at",
-        goes.kind === "at" && goes.at !== null ? `At a time: ${timeWords(goes.at)}` : "At a time",
+        goes.kind === "at" && goes.at !== null ? `At a time: ${moment(goes.at)}` : "At a time",
         pickTime,
       )}
       <Text style={kit.note}>

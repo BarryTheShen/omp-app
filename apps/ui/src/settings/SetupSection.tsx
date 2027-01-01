@@ -2,6 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { setGroupTools } from "../chat/groupTools";
+import { moment } from "../clock";
 import { setSetupOpen } from "../setup/open";
 import { keptRecord, type Setters, undoSetup } from "../setup/record";
 import { setStyle } from "../theme/style";
@@ -33,7 +34,7 @@ export function SetupSection({ client }: { readonly client: AppClient }): ReactN
             A few questions about how you use omp, then the settings that fit, shown before anything
             changes.
             {record !== null &&
-              ` Last run ${new Date(record.at).toLocaleString()}: ${record.changes.length} ${record.changes.length === 1 ? "setting" : "settings"} changed.`}
+              ` Last run ${moment(record.at)}: ${record.changes.length} ${record.changes.length === 1 ? "setting" : "settings"} changed.`}
             {problem !== null && (
               <span role="alert" className="mt-1 block text-bad-ink">
                 {problem}

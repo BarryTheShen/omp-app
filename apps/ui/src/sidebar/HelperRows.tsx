@@ -5,7 +5,8 @@ import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { agentRuns } from "../agents/agentOrder";
-import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../agents/helpers";
+import { doingNow, helperName, STATE_WORDS, workedFor } from "../agents/helpers";
+import { shortLength } from "../lengths";
 import type { ListHold } from "./listHold";
 import { useHelperRows } from "./useHelpers";
 
@@ -86,7 +87,7 @@ export function HelperRows({
           const name = helperName(agent.id, rows);
           const doing = (works ? doingNow(agent) : undefined) ?? STATE_WORDS[agent.status];
           const ran = workedFor(agent, now);
-          const time = ran === null ? null : howLong(ran);
+          const time = ran === null ? null : shortLength(ran);
           return (
             <li key={agent.id} className="rounded-md hover:bg-l1 has-[[aria-current=true]]:bg-l2">
               <button
