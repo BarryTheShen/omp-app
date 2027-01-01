@@ -44,7 +44,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 
 ### Looks, updates and tours
 
-- **Looks and updates.** Themes and styles in Settings → App → Look. Settings → App → omp-app shows the newer releases: **Update server** installs one, checked against the release's signed `SHA256SUMS`, and restarts the server; **Update this app** does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
+- **Looks and updates.** Themes and styles in Settings → App → Look. Settings → App → About and updates shows the newer releases: **Update server** installs one, checked against the release's signed `SHA256SUMS`, and restarts the server; **Update this app** does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
 - **Guided tours and What's new.** Click-through tours of the basics, and a list of every update with the tours it brought.
 
 <table>

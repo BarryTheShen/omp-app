@@ -2,8 +2,8 @@ import type { AppClient } from "@omp-app/client";
 import { asSentence, SharesPort, SharesSettings } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
-import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
-import { Line } from "./Line";
+import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
+import { Line } from "../../settings/Line";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -15,7 +15,7 @@ const kept = lastSeen("sharing", checkedBy(SharesSettings));
  * On unless turned off; services shared already stay shared, and any service can still be shared by hand in the Ports
  * panel. Not shown by a server older than the setting.
  */
-export function SharingSection({ client }: { readonly client: AppClient }): ReactNode {
+export function ShareSwitch({ client }: { readonly client: AppClient }): ReactNode {
   const [settings, setSettings] = useLastSeen(kept);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -50,11 +50,10 @@ export function SharingSection({ client }: { readonly client: AppClient }): Reac
   };
 
   return (
-    <section aria-label="Sharing">
-      <h3 className="mt-6 text-xs font-medium text-t3">Sharing</h3>
+    <section aria-label="Sharing" className="@container px-4 pt-2">
       <Line
         title="Share services that chats start"
-        words="Services that chats start, such as development servers, are shared with your paired devices after 5 seconds. When this is off, you can still share services in the Ports panel. Services that are already shared stay shared."
+        words="Services that chats start, such as development servers, are shared with your paired devices after 5 seconds. When this is off, you can still share each service here. Services that are already shared stay shared."
       >
         <Switch
           aria-label="Share services that chats start"

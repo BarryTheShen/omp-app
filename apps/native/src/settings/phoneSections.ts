@@ -13,14 +13,12 @@ const PHONE_SECTIONS = new Set([
   "voice",
   "quick-prompts",
   "server",
-  "omp",
   "wake-ups",
   "watches",
   "search",
   "devices",
   "your-yes",
   "notifications",
-  "sharing",
   "debug-log",
 ]);
 

@@ -11,7 +11,7 @@ const part = (id: string, title: string): AppPart => ({ id, title });
 
 /** What the app is; how it looks and what one does with it; what it is connected to; what it runs on. */
 export const APP_PARTS: readonly (readonly AppPart[])[] = [
-  [part("version", "Version and updates")],
+  [part("version", "About and updates")],
   [
     part("look", "Appearance"),
     part("voice", "Voice input"),
@@ -22,15 +22,8 @@ export const APP_PARTS: readonly (readonly AppPart[])[] = [
     part("connection", "Connection"),
     part("devices", "Devices"),
     part("your-yes", "Actions that need approval"),
-    part("sharing", "Sharing"),
   ],
-  [
-    part("omp", "omp"),
-    part("wake-ups", "Wake-ups"),
-    part("watches", "Watches"),
-    part("search", "Search by meaning"),
-    part("debug-log", "Debug log"),
-  ],
+  [part("wake-ups", "Wake-ups"), part("watches", "Watches"), part("search", "Search by meaning")],
 ];
 
 /** The sections a search finds (`phoneSections.ts`) that stand on another part's page. */
@@ -38,6 +31,7 @@ const ON_PAGE_OF: Readonly<Record<string, string>> = {
   "group-tools": "look",
   server: "connection",
   stay: "connection",
+  "debug-log": "version",
 };
 
 /** The part a section of the app's is on. */

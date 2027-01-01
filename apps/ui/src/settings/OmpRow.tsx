@@ -1,14 +1,6 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  AppPort,
-  AppServerInfo,
-  asSentence,
-  OMP_UPDATE_HOURS,
-  OMP_UPDATE_NIGHTS,
-  OmpUpdates,
-  type SetOmpUpdatesArgs,
-} from "@omp-app/contracts";
-import { type ReactNode, useEffect, useState } from "react";
+import { OMP_UPDATE_HOURS, OMP_UPDATE_NIGHTS } from "@omp-app/contracts";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -19,7 +11,8 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { atMoment, day } from "../clock";
-import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { AboutRow } from "./AboutRow";
+import { ompState } from "./about";
 import { HourDial } from "./HourDial";
 import { Line } from "./Line";
 import {
@@ -32,9 +25,7 @@ import {
   windowWords,
 } from "./ompUpdates";
 import { useHoursAhead } from "./serverClock";
-
-const words = (failure: unknown): string =>
-  failure instanceof Error ? failure.message : String(failure);
+import type { OmpHere } from "./useOmpUpdates";
 
 /** One of the job's settings: its name and what it does, a menu of usual values, and Custom… for any other. */
 function ScheduleRow(props: {
@@ -124,105 +115,47 @@ function ScheduleRow(props: {
   );
 }
 
-/** While an Update now waits or runs, the section reads the job's word again this often. */
-const FOLLOW_MS = 10_000;
-
-const keptServer = lastSeen("server-info", checkedBy(AppServerInfo));
-const keptUpdates = lastSeen("omp-updates", checkedBy(OmpUpdates));
-
 /**
- * Settings → App → omp: the omp release the app runs; and where a job beside the app updates omp at night (one that
- * writes `<app data>/omp-update.json`), automatic updates on or off, how often it looks for a new omp and from when it
- * installs one, Update now, what its last run came to and what it does now, a new omp ready to move to, and why updates
- * stopped, when they did.
+ * omp's row of About and updates: the omp the chats run on and, where a job beside the app updates it at night (one that
+ * writes `<app data>/omp-update.json`), whether it updates by itself. The row opens on the switch, how often it looks,
+ * from when it installs, Update now and its last run. A problem shows while it is closed too.
  */
-export function OmpSection({ client }: { readonly client: AppClient }): ReactNode {
-  const [info, setInfo] = useLastSeen(keptServer);
-  const version = info === null ? undefined : (info.omp?.version ?? null);
-  const [updates, setUpdates] = useLastSeen(keptUpdates);
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const app = client.port(AppPort);
-    app.serverInfo({}).then(
-      (next) => alive && setInfo(next),
-      () => undefined,
-    );
-    app.ompUpdates({}).then(
-      (next) => alive && setUpdates(next),
-      (failure: unknown) =>
-        alive &&
-        setProblem(
-          `Could not load the result of the last omp update. ${asSentence(words(failure))}`,
-        ),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [client, setInfo, setUpdates]);
+export function OmpRow({
+  client,
+  omp,
+}: {
+  readonly client: AppClient;
+  readonly omp: OmpHere;
+}): ReactNode {
+  const { version, updates, saving, following, problem, save } = omp;
   const job = updates?.job ?? null;
-  // An Update now waiting for the job, or the job at work: its word is read again until it is done.
-  const following = updates !== null && (updates.request !== null || job?.running !== undefined);
-  useEffect(() => {
-    if (!following) return;
-    let alive = true;
-    const timer = setInterval(() => {
-      client
-        .port(AppPort)
-        .ompUpdates({})
-        .then(
-          (next) => alive && setUpdates(next),
-          () => undefined,
-        );
-    }, FOLLOW_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [client, following, setUpdates]);
-
-  const save = (change: SetOmpUpdatesArgs, failed: string): Promise<void> => {
-    setSaving(true);
-    setProblem(null);
-    return client
-      .port(AppPort)
-      .setOmpUpdates(change)
-      .then(
-        (next) => setUpdates(next),
-        (failure: unknown) => setProblem(`${failed}: ${words(failure)}`),
-      )
-      .finally(() => setSaving(false));
-  };
-  const updateNow = (): void => {
-    setSaving(true);
-    setProblem(null);
-    client
-      .port(AppPort)
-      .requestOmpUpdate({})
-      .then(
-        (next) => setUpdates(next),
-        (failure: unknown) =>
-          setProblem(`Could not request the update. ${asSentence(words(failure))}`),
-      )
-      .finally(() => setSaving(false));
-  };
-
+  const [open, setOpen] = useState(false);
+  const inside = useId();
   const schedule = updates?.schedule;
   const ahead = useHoursAhead(client);
   const window = schedule === undefined ? "" : windowWords(schedule.installHour, ahead);
+  const settable = updates !== null && schedule !== undefined && job !== null;
   return (
     <section aria-label="omp" data-tour="omp-updates">
-      <h3 className="mt-6 text-xs font-medium text-t3">omp</h3>
-      <p className="mt-2 text-sm text-t2">
-        {version === undefined
-          ? "\u00a0"
-          : version === null
-            ? "This server has no omp installed."
-            : `Your chats run on omp ${version}.`}
-      </p>
-      {updates !== null && schedule !== undefined && job !== null && (
-        <>
+      <AboutRow
+        name="omp"
+        version={
+          version === undefined
+            ? ""
+            : version === null
+              ? "Not installed on this server"
+              : `omp ${version}`
+        }
+        state={ompState(updates)}
+        fold={settable ? { open, inside, onToggle: () => setOpen((now) => !now) } : undefined}
+      />
+      {job?.blocked !== undefined && (
+        <p role="alert" className="pb-2 text-xs text-bad-ink">
+          Updates are stopped because of a problem: {job.blocked}
+        </p>
+      )}
+      {settable && open && (
+        <div id={inside} className="border-b border-l1 pb-3 pl-4">
           <Line
             title="Automatic updates"
             words={`${everyWords(schedule.everyNights)}, the latest omp version is tested separately. If it passes, it is installed ${window}. All chats are paused during the update.`}
@@ -273,7 +206,12 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
             title="Update now"
             words={`Checks for a new omp version now and tests it, which takes about 45 minutes. If it passes, it is installed ${window}, even when automatic updates are off.`}
           >
-            <Button size="sm" variant="outline" disabled={saving || following} onClick={updateNow}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saving || following}
+              onClick={() => void omp.request()}
+            >
               Update now
             </Button>
           </Line>
@@ -297,12 +235,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
                 : `omp ${job.pending} is ready. It is installed when automatic updates are on.`}
             </p>
           )}
-          {job.blocked !== undefined && (
-            <p role="alert" className="mt-1 text-xs text-bad-ink">
-              Updates are stopped because of a problem: {job.blocked}
-            </p>
-          )}
-        </>
+        </div>
       )}
       {problem !== null && (
         <p role="alert" className="mt-2 text-sm text-bad-ink">

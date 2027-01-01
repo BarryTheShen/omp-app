@@ -1,21 +1,15 @@
 /**
- * App → omp, as the web app's (`apps/ui/src/settings/OmpSection.tsx`): the omp release the chats run on; where a job
- * beside the app updates omp at night, automatic updates on or off, how often it looks, from when it installs, Update
- * now, its last run, what it does now, a new omp ready, and why updates stopped. The words are the web app's
- * (`ompUpdates.ts`).
+ * omp's row of App → About and updates, as the web app's (`apps/ui/src/settings/OmpRow.tsx`): the omp the chats run on;
+ * where a job beside the app updates it at night, the row opens on automatic updates, how often it looks, from when it
+ * installs, Update now and its last run. A problem shows while the row is closed too.
  */
 
 import type { AppClient } from "@omp-app/client";
-import {
-  AppPort,
-  asSentence,
-  OMP_UPDATE_NIGHTS,
-  type OmpUpdates,
-  type SetOmpUpdatesArgs,
-} from "@omp-app/contracts";
-import { useEffect, useState } from "react";
-import { Alert, Text } from "react-native";
+import { OMP_UPDATE_NIGHTS } from "@omp-app/contracts";
+import { useState } from "react";
+import { Alert, Text, View } from "react-native";
 import { atMoment, day } from "../../../../ui/src/clock";
+import { ompState } from "../../../../ui/src/settings/about";
 import {
   CUSTOM,
   everyWords,
@@ -28,81 +22,24 @@ import {
   windowWords,
 } from "../../../../ui/src/settings/ompUpdates";
 import { useHoursAhead } from "../../../../ui/src/settings/serverClock";
+import type { OmpHere } from "../../../../ui/src/settings/useOmpUpdates";
 import { AppSwitch } from "../../AppSwitch";
 import { Button, kit } from "../../dashboard/kit";
-import { Section } from "../../UsageTab";
-import { failureWords, Line, Picker } from "./kit";
-import { useKept, useReading } from "./useKept";
+import { AboutRow } from "./AboutRow";
+import { Line, Picker } from "./kit";
+import { useReading } from "./useKept";
 
-/** While an Update now waits or runs, the part reads the job's word again this often. */
-const FOLLOW_MS = 10_000;
-
-export function OmpPart({ client }: { client: AppClient }) {
-  // (An omp the server does not find is a null version.)
-  const [runs, setRuns] = useKept<{ readonly version: string | null }>("omp");
-  const [updates, setUpdates] = useKept<OmpUpdates>("omp-updates");
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useReading(client, "omp updates", runs === null || (updates === null && problem === null));
-  useEffect(() => {
-    let alive = true;
-    const app = client.port(AppPort);
-    app.serverInfo({}).then(
-      (info) => alive && setRuns({ version: info.omp?.version ?? null }),
-      () => undefined,
-    );
-    app.ompUpdates({}).then(
-      (next) => alive && setUpdates(next),
-      (failure: unknown) =>
-        alive &&
-        setProblem(
-          `Could not load the result of the last omp update. ${asSentence(failureWords(failure))}`,
-        ),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [client, setRuns, setUpdates]);
+export function OmpRow({ client, omp }: { client: AppClient; omp: OmpHere }) {
+  const { version, updates, saving, following, save } = omp;
+  const [open, setOpen] = useState(false);
+  const [wrong, setWrong] = useState<string | null>(null);
+  const problem = wrong ?? omp.problem;
   const job = updates?.job ?? null;
-  const following = updates !== null && (updates.request !== null || job?.running !== undefined);
-  useEffect(() => {
-    if (!following) return;
-    let alive = true;
-    const timer = setInterval(() => {
-      client
-        .port(AppPort)
-        .ompUpdates({})
-        .then(
-          (next) => alive && setUpdates(next),
-          () => undefined,
-        );
-    }, FOLLOW_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [client, following, setUpdates]);
-
-  const save = (change: SetOmpUpdatesArgs, failed: string): Promise<void> => {
-    setSaving(true);
-    setProblem(null);
-    return client
-      .port(AppPort)
-      .setOmpUpdates(change)
-      .then(setUpdates, (failure: unknown) => setProblem(`${failed}: ${failureWords(failure)}`))
-      .finally(() => setSaving(false));
-  };
-  const updateNow = (): void => {
-    setSaving(true);
-    setProblem(null);
-    client
-      .port(AppPort)
-      .requestOmpUpdate({})
-      .then(setUpdates, (failure: unknown) =>
-        setProblem(`Could not request the update. ${asSentence(failureWords(failure))}`),
-      )
-      .finally(() => setSaving(false));
-  };
+  useReading(
+    client,
+    "omp updates",
+    version === undefined || (updates === null && problem === null),
+  );
   const askNights = (now: number): void =>
     Alert.prompt(
       "Interval in nights",
@@ -113,10 +50,11 @@ export function OmpPart({ client }: { client: AppClient }) {
           Number.isInteger(nights) &&
           nights >= OMP_UPDATE_NIGHTS.least &&
           nights <= OMP_UPDATE_NIGHTS.most
-        )
-          save({ everyNights: nights }, "Could not save the interval");
-        else
-          setProblem(
+        ) {
+          setWrong(null);
+          void save({ everyNights: nights }, "Could not save the interval");
+        } else
+          setWrong(
             `Enter a whole number of nights from ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most}.`,
           );
       },
@@ -128,17 +66,26 @@ export function OmpPart({ client }: { client: AppClient }) {
   const schedule = updates?.schedule;
   const ahead = useHoursAhead(client);
   const window = schedule === undefined ? "" : windowWords(schedule.installHour, ahead);
+  const settable = updates !== null && schedule !== undefined && job !== null;
   return (
-    <Section title="omp">
-      <Text style={kit.text}>
-        {runs === null
-          ? "Loading…"
-          : runs.version === null
-            ? "This server has no omp installed."
-            : `Your chats run on omp ${runs.version}.`}
-      </Text>
-      {updates !== null && schedule !== undefined && job !== null ? (
-        <>
+    <>
+      <AboutRow
+        name="omp"
+        version={
+          version === undefined
+            ? "Loading…"
+            : version === null
+              ? "Not installed on this server"
+              : `omp ${version}`
+        }
+        state={ompState(updates)}
+        fold={settable ? { open, onToggle: () => setOpen((now) => !now) } : undefined}
+      />
+      {job?.blocked === undefined ? null : (
+        <Text style={kit.problem}>Updates are stopped because of a problem: {job.blocked}</Text>
+      )}
+      {settable && open ? (
+        <View style={{ gap: 12 }}>
           <Line
             title="Automatic updates"
             detail={`${everyWords(schedule.everyNights)}, the latest omp version is tested separately. If it passes, it is installed ${window}. All chats are paused during the update.`}
@@ -180,7 +127,11 @@ export function OmpPart({ client }: { client: AppClient }) {
             title="Update now"
             detail={`Checks for a new omp version now and tests it, which takes about 45 minutes. If it passes, it is installed ${window}, even when automatic updates are off.`}
           >
-            <Button label="Update now" disabled={saving || following} onPress={updateNow} />
+            <Button
+              label="Update now"
+              disabled={saving || following}
+              onPress={() => void omp.request()}
+            />
           </Line>
           {updates.request !== null && job.running === undefined ? (
             <Text style={kit.muted}>
@@ -198,12 +149,9 @@ export function OmpPart({ client }: { client: AppClient }) {
                 : `omp ${job.pending} is ready. It is installed when automatic updates are on.`}
             </Text>
           )}
-          {job.blocked === undefined ? null : (
-            <Text style={kit.problem}>Updates are stopped because of a problem: {job.blocked}</Text>
-          )}
-        </>
+        </View>
       ) : null}
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
-    </Section>
+    </>
   );
 }

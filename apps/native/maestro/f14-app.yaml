@@ -11,11 +11,16 @@ appId: app.ompapp.native
 - tapOn: "Chats"
 - tapOn: "Settings"
 - tapOn: "App"
-- tapOn: "Version and updates(, .*)?"
+- tapOn: "About and updates(, .*)?"
 - extendedWaitUntil:
-    visible: "This server runs .*"
+    visible: "Check for updates"
     timeout: 20000
+- assertVisible: "omp, .*|omp"
 - takeScreenshot: f14-app
+- scrollUntilVisible:
+    element: "Share debug log"
+    direction: DOWN
+- takeScreenshot: f14-debug
 - tapOn: "App"
 - tapOn: "Quick prompts"
 - tapOn:
@@ -27,11 +32,6 @@ appId: app.ompapp.native
     end: 97%, 32%
     duration: 500
 - tapOn: "Save quick prompts"
-- tapOn: "App"
-- tapOn: "omp"
-- extendedWaitUntil:
-    visible: "Your chats run on omp .*|This server found no omp to run."
-    timeout: 20000
 - tapOn: "App"
 - tapOn: "Watches"
 - extendedWaitUntil:
@@ -110,12 +110,3 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Notifications no longer go to Bark."
     timeout: 20000
-- tapOn: "App"
-- scrollUntilVisible:
-    element: "Debug log"
-    direction: DOWN
-- tapOn: "Debug log"
-- extendedWaitUntil:
-    visible: "Share debug log"
-    timeout: 10000
-- takeScreenshot: f14-debug

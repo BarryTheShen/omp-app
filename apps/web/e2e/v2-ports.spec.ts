@@ -148,22 +148,20 @@ realTest.describe("new UI: ports and pages on your devices", () => {
   );
 
   realTest(
-    "with Share services that chats start turned off in Settings, a chat's service on a picked port is only listed",
+    "with Share services that chats start turned off, a chat's service on a picked port is only listed",
     async ({ realApp }) => {
       const port = await pickedPort();
       const page = await realApp.open({ path: "/" });
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await newChat(page);
+      await page.getByRole("button", { name: "Ports", exact: true }).click();
       const sharing = page.getByRole("region", { name: "Sharing" });
       const toggle = sharing.getByRole("switch", { name: "Share services that chats start" });
       await expect(toggle).toBeChecked({ timeout: 30_000 });
       await toggle.click();
       await expect(toggle).not.toBeChecked();
-      await page.keyboard.press("Escape");
 
-      await newChat(page);
       await box(page).fill(`serve_probe ${port}`);
       await box(page).press("Enter");
-      await page.getByRole("button", { name: "Ports", exact: true }).click();
       const row = ports(page).getByRole("listitem", { name: `Port ${port}` });
       await expect(row).toContainText("Started by a chat", { timeout: 90_000 });
       // Well past the 5 s a picked port waits, it is only listed, and the chat has no line for it.

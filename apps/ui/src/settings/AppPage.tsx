@@ -10,19 +10,17 @@ import { PushSection } from "../push/PushSection";
 import { StylePicker } from "../theme/StylePicker";
 import { ThemeGallery } from "../theme/ThemeGallery";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
+import { AboutSection } from "./AboutSection";
 import { AgentsSection } from "./AgentsSection";
-import { AppVersionSection } from "./AppVersionSection";
 import { appSectionAnchor } from "./appSections";
 import { DebugLog } from "./DebugLog";
 import { Devices } from "./Devices";
 import { Line } from "./Line";
 import { LookScopeSwitch } from "./LookScope";
-import { OmpSection } from "./OmpSection";
 import { QuickPromptsSection } from "./QuickPromptsSection";
 import { SearchSection } from "./SearchSection";
 import type { SettingsPlace } from "./SettingsPage";
 import { SetupSection } from "./SetupSection";
-import { SharingSection } from "./SharingSection";
 import { VoiceSection } from "./VoiceSection";
 import { WakeUpsSection } from "./WakeUpsSection";
 import { WatchesSection } from "./WatchesSection";
@@ -49,13 +47,11 @@ export function AppPage({
     <section aria-label="App settings">
       <h2 className="pt-5 text-lg font-medium text-t1">App</h2>
       <p className="mt-1 text-sm text-t2">
-        Version, appearance, server connection, omp, paired devices,{" "}
-        {phone ? "and debug log" : "debug log and keyboard shortcuts"}.
+        Updates, debug log, appearance, server connection{" "}
+        {phone ? "and paired devices" : ", paired devices and keyboard shortcuts"}.
       </p>
       <Anchor id="version" />
-      <AppVersionSection client={client} />
-      <Anchor id="setup" />
-      <SetupSection client={client} />
+      <AboutSection client={client} />
       {phone && (
         <button
           type="button"
@@ -68,6 +64,10 @@ export function AppPage({
           <ChevronRight aria-hidden="true" className="size-4 text-t3" />
         </button>
       )}
+      <Anchor id="debug-log" />
+      <DebugLog client={client} />
+      <Anchor id="setup" />
+      <SetupSection client={client} />
       <Anchor id="look" />
       <h3 className="mt-6 text-xs font-medium text-t3">Appearance</h3>
       <LookScopeSwitch />
@@ -120,16 +120,10 @@ export function AppPage({
       {phone && <QuickPromptsSection />}
       <Anchor id="server" />
       <ServerSection focusLink={place === "server"} />
-      <Anchor id="omp" />
-      <OmpSection client={client} />
       <Anchor id="search" opensHere={place === "search"} />
       <SearchSection client={client} />
       <Anchor id="devices" />
       <Devices client={client} />
-      <Anchor id="sharing" />
-      <SharingSection client={client} />
-      <Anchor id="debug-log" />
-      <DebugLog client={client} />
       {!phone && (
         <>
           <Anchor id="keys" />

@@ -145,7 +145,7 @@ To give the service environment variables, see [Configuration](configuration.md#
 
 Update the server to the newer version in Settings → App, with **Update server**.
 
-**In the app.** When a newer version is out, a card in the app says so, with **Update** when the app can do it itself, and **Later**. Settings → App → omp-app says the same, and **Check for updates** looks now.
+**In the app.** When a newer version is out, a card in the app says so, with **Update** when the app can do it itself, and **Later**. Settings → App → About and updates says the same, and **Check for updates** looks now.
 
 - **Update server** downloads the new version of the `omp-app` package, checks it against the signed sums, installs it and restarts the server; pages that are open load again by themselves. It needs the app to run as the user service, and `sudo` without a password (many rented servers have it so). Elsewhere the section says why it cannot, and shows the command for you to type. After an update, **Go back** installs the version before it.
 - **Update this app**, in the window on Linux, installs the newer window and asks for your password.

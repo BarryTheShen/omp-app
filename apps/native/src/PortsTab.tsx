@@ -21,6 +21,7 @@ import { Icon } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
 import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
 import { SharedRow } from "./SharedRow";
+import { ShareSwitch } from "./ShareSwitch";
 import { colors } from "./theme";
 
 /** The ports as this phone saw them last: they show at once, and the server's answer replaces them. */
@@ -170,6 +171,7 @@ export function PortsTab({ client }: { client: AppClient }) {
           ))}
         </>
       )}
+      <ShareSwitch client={client} />
     </View>
   );
 }

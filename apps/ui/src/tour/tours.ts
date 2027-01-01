@@ -724,7 +724,7 @@ const ZEN_ONE_CHAT_TOUR: Tour = {
   ],
 };
 
-/** Settings → App → omp: the omp the chats run on, and its automatic updates (2026-11-13). */
+/** About and updates, omp: the omp the chats run on, and its automatic updates (2026-11-13). */
 const OMP_UPDATES_TOUR: Tour = {
   id: "omp-updates-2026-11-13",
   title: "omp in Settings",
@@ -746,7 +746,7 @@ const OMP_UPDATES_TOUR: Tour = {
     {
       target: part("omp-updates"),
       title: "omp",
-      text: "The omp version of your chats. You can turn automatic updates at night on or off here, and see the last result and any available version.",
+      text: "The omp version of your chats. If omp is updated at night, select the row to turn automatic updates on or off and to see the last result.",
       action: next,
     },
     {
@@ -3905,7 +3905,7 @@ const ZEN_NO_ANSWER_TOUR: Tour = {
   ],
 };
 
-/** Settings → App → omp: how often omp is looked for, the install hour and Update now (2026-11-15). */
+/** About and updates, omp: how often omp is looked for, the install hour and Update now (2026-11-15). */
 const OMP_UPDATE_SETTINGS_TOUR: Tour = {
   id: "omp-update-settings-2026-11-15",
   title: "Set the time of omp updates",
@@ -3927,7 +3927,7 @@ const OMP_UPDATE_SETTINGS_TOUR: Tour = {
     {
       target: part("omp-updates"),
       title: "Time of omp updates",
-      text: "<b>Check for omp updates</b> sets how often a new omp version is tested, from every night to every 14 nights. <b>Install time</b> sets the hour when a tested version can be installed. <b>Update now</b> checks and tests immediately, which takes about 45 minutes. The version is then installed at the set hour, even if automatic updates are off.",
+      text: "Select the row to open its settings. <b>Check for omp updates</b> sets how often a new omp version is tested, from every night to every 14 nights. <b>Install time</b> sets the hour when a tested version can be installed. <b>Update now</b> checks and tests immediately, which takes about 45 minutes. The version is then installed at the set hour, even if automatic updates are off.",
       action: next,
     },
     {
@@ -6565,7 +6565,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-15-omp-update-settings",
     when: "2026-11-15T23:20:00-06:00",
     summary:
-      "Settings → App → omp says when omp updates: Check for omp updates sets how often a newer omp is tested (every night up to every 14 nights, every third as before), and Install time the hour one that passed installs, for two hours (3 a.m. as before). Update now looks for one at once and tests it, about 45 minutes, and it installs at that hour, also while automatic updates are off. Each install is now tried first on a throwaway copy of the app, and your app is touched only when the copy moved over cleanly.",
+      "Settings → App → About and updates says when omp updates, in the row omp: Check for omp updates sets how often a newer omp is tested (every night up to every 14 nights, every third as before), and Install time the hour one that passed installs, for two hours (3 a.m. as before). Update now looks for one at once and tests it, about 45 minutes, and it installs at that hour, also while automatic updates are off. Each install is now tried first on a throwaway copy of the app, and your app is touched only when the copy moved over cleanly.",
     tours: [OMP_UPDATE_SETTINGS_TOUR],
   },
   {

@@ -221,9 +221,8 @@ realTest.describe("a press shows before the server has answered", () => {
       await expect(items).toHaveCount(1);
       await expect(items.nth(0)).toHaveAccessibleName("Call the bank");
 
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
-      const settings = page.getByRole("dialog", { name: "Settings" });
-      const share = settings.getByRole("switch", { name: "Share services that chats start" });
+      await page.getByRole("button", { name: "Ports", exact: true }).click();
+      const share = page.getByRole("switch", { name: "Share services that chats start" });
       await expect(share).toBeChecked({ timeout: 30_000 });
       link.stall();
       await share.click();

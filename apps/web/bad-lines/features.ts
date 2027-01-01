@@ -177,7 +177,7 @@ const SETTINGS: readonly Feature[] = [
   opens(
     "Settings",
     (page) => section(page, "App settings"),
-    /This server runs (omp-app|a development build)[\s\S]*Theme/,
+    /Server\s+(omp-app|A development build)[\s\S]*Theme/,
     openSettings,
   ),
   ...[

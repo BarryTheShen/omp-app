@@ -14,8 +14,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ChatController } from "../chat/controller";
 import { useLate } from "../late";
 import { SavedSecrets } from "../secrets/SavedSecrets";
+import { shortVersion, useAppVersions } from "./AboutSection";
 import { AppPage } from "./AppPage";
-import { shortVersion, useAppVersions } from "./AppVersionSection";
 import { type AppSection, appSectionAnchor, appSectionsMatching } from "./appSections";
 import {
   loadSettingsData,

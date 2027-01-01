@@ -13,13 +13,13 @@ appId: app.ompapp.native
     visible: "Appearance(, .*)?"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "Version and updates(, .*)?"
+    visible: "About and updates(, .*)?"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-settings-app
-- tapOn: "Version and updates(, .*)?"
+- tapOn: "About and updates(, .*)?"
 - extendedWaitUntil:
-    visible: "This server runs .*"
+    visible: "Check for updates"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-settings-part
