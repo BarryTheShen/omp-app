@@ -314,7 +314,9 @@ export function useComposerMenu(
             : "Searching the folder…"
           : controller === null
             ? "No chat matches."
-            : "No file matches.",
+            : namesChats
+              ? "No chat or file matches."
+              : "No file matches.",
     reading: trigger.kind === "command" && commands === null,
   };
   /** The box with a row put in, on the text as it is now. */

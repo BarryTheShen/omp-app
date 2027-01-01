@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { Bot, File, Folder, MessageSquare, Puzzle, SquareSlash } from "lucide-react";
 import type { ReactNode } from "react";
 import { Command, CommandEmpty, CommandItem, CommandList } from "@/components/ui/command";
@@ -75,7 +76,13 @@ export function ComposerMenu({
               <span className="shrink-0 font-mono text-[0.8125rem] text-t1">{item.label}</span>
             )}
             {item.detail !== undefined && (
-              <span className="min-w-0 truncate text-xs text-t3 group-data-selected/command-item:text-t2">
+              <span
+                className={cn(
+                  "text-xs text-t3 group-data-selected/command-item:text-t2",
+                  // What a chat is, in a word or two, stays whole beside a long name; a command's words are cut.
+                  item.kind === "chat" ? "shrink-0" : "min-w-0 truncate",
+                )}
+              >
                 {item.detail}
               </span>
             )}
