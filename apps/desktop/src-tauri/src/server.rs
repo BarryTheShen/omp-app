@@ -45,6 +45,8 @@ use crate::address;
 use crate::chat_link::{self, ChatLink};
 use crate::downloads;
 #[cfg(target_os = "linux")]
+use crate::frame_rate;
+#[cfg(target_os = "linux")]
 use crate::gstreamer::RegistryScan;
 #[cfg(target_os = "linux")]
 use crate::keys;
@@ -883,6 +885,8 @@ fn build_window(app: &AppHandle, label: &str, page: WebviewUrl) -> tauri::Result
     // Voice input's microphone (V259): WebKitGTK refuses it unless the window allows it.
     #[cfg(target_os = "linux")]
     media::allow_microphone(&window);
+    #[cfg(target_os = "linux")]
+    frame_rate::follow_screen(&window);
     Ok(window)
 }
 
@@ -922,18 +926,24 @@ fn open_window_on(app: &AppHandle, address: &Url, origin: Option<String>) {
     let mut taken = open_labels(app);
     with_state(app, |state| taken.extend(state.closing.iter().cloned()));
     let label = windows::next_label(&taken);
-    // Known before the page loads, which `on_navigation` checks against it.
-    match origin {
-        Some(origin) => with_state(app, |state| {
-            state.remote_origins.insert(label.clone(), origin);
-        }),
-        None => note_local(app, address),
-    }
-    let page = WebviewUrl::External(window_url(address, &label));
-    match build_window(app, &label, page) {
+    // One of the app's own pages comes first, as in the first window: a page keeps the rate it is drawn at from its start
+    // (see `frame_rate::follow_screen`), and the window takes settings only once it is there.
+    let page = match origin {
+        Some(origin) => {
+            // Known before the page loads, which `on_navigation` checks against it.
+            with_state(app, |state| {
+                state.remote_origins.insert(label.clone(), origin);
+            });
+            connecting_page(address)
+        }
+        None => STARTING_PAGE.to_owned(),
+    };
+    match build_window(app, &label, WebviewUrl::App(page.into())) {
         Ok(window) => {
             focused(app, &label);
             let _ = window.set_focus();
+            let (app, url) = (app.clone(), window_url(address, &label));
+            thread::spawn(move || open_server_page(&app, &label, url));
         }
         Err(error) => {
             eprintln!("omp app: the new window did not open: {error}");

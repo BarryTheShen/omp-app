@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
-import { firstPromptTextOf, MESSAGE_PART_SEPARATOR } from "@omp-app/contracts";
+import { firstLetters, firstPromptTextOf, MESSAGE_PART_SEPARATOR } from "@omp-app/contracts";
 import { withSecretPlaceholders } from "../../../omp-host/user-text";
 import { openChatFile } from "./chat-file";
 import { isJsonObject, normalizeHeader, parseTitleSlotLine } from "./parser";
@@ -43,7 +43,7 @@ const HEADER_SCAN_BYTES = 256 * 1024;
 export function promptLine(content: unknown): string | null {
   const line = firstPromptTextOf(textOfContent(content)).replace(/\s+/g, " ").trim();
   if (line.length === 0) return null;
-  return line.length > FIRST_PROMPT_MAX ? `${line.slice(0, FIRST_PROMPT_MAX - 1)}…` : line;
+  return line.length > FIRST_PROMPT_MAX ? `${firstLetters(line, FIRST_PROMPT_MAX - 1)}…` : line;
 }
 
 /** A message's text. */

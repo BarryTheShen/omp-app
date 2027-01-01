@@ -7,6 +7,7 @@ import type {
   WorkThreadId,
   WorkThreadQuote,
 } from "@omp-app/contracts";
+import { firstLetters } from "@omp-app/contracts";
 import { quoteLines } from "../authority/quotes";
 import { goingOn, linesOf, setIn, titled, unvouched } from "../threads/words";
 import type { WorkCopy } from "./copies";
@@ -26,7 +27,7 @@ export function titleOf(text: string, otherwise: string): string {
     .find((each) => each !== "");
   if (line === undefined) return otherwise;
   if (line.length <= TITLE_MAX) return line;
-  const cut = line.slice(0, TITLE_MAX - 1);
+  const cut = firstLetters(line, TITLE_MAX - 1);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), TITLE_MAX / 2)).trimEnd()}…`;
 }
 
@@ -39,7 +40,7 @@ export function quoted(from: string, text: string, room: number): string {
   const quote = `**${from}:**\n\n${linesOf(text.trim())
     .map((line) => (line === "" ? ">" : `> ${line}`))
     .join("\n")}`;
-  return quote.length <= room ? quote : `${quote.slice(0, room - 20).trimEnd()}… (cut here)`;
+  return quote.length <= room ? quote : `${firstLetters(quote, room - 20).trimEnd()}… (cut here)`;
 }
 
 /** A moment as a person reads it, in their zone: `Sat, Dec 26, 09:00`. */
@@ -76,7 +77,7 @@ const NEWS_MAX = 180;
  */
 export function jobNews(job: AgentJob, questions: readonly string[]): string | null {
   const cut = (text: string): string =>
-    text.length <= NEWS_MAX ? text : `${text.slice(0, NEWS_MAX - 1).trimEnd()}…`;
+    text.length <= NEWS_MAX ? text : `${firstLetters(text, NEWS_MAX - 1).trimEnd()}…`;
   const [first] = questions;
   switch (job.state) {
     case "asks":

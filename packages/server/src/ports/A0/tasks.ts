@@ -1,6 +1,7 @@
 import {
   type AddTaskArgs,
   AppFailure,
+  firstLetters,
   type MoveTaskArgs,
   QueuedTask,
   type StreamKey,
@@ -152,7 +153,7 @@ export class TaskQueue {
       .sort((a, b) => (b.sentAt ?? b.createdAt) - (a.sentAt ?? a.createdAt));
     return [...this.#waiting(), ...done].slice(0, TASKS_KEPT).map((task) => ({
       ...task,
-      text: task.text.slice(0, TASK_TEXT_MAX),
+      text: firstLetters(task.text, TASK_TEXT_MAX),
       problem: this.#newer.get(lineOf(task)) ?? task.problem,
     }));
   }

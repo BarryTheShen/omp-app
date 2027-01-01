@@ -2,6 +2,7 @@ import {
   type Agent,
   type AgentId,
   AgentJob,
+  firstLetters,
   type ThreadId,
   type WorkThreadId,
   type WorkThreadImageUpload,
@@ -710,7 +711,7 @@ export class AgentJobs {
     const job = this.#jobs[at];
     if (job === undefined) return;
     // A program's own words can be of any length; a longer one could be neither shown nor read back.
-    if (change.problem != null) change.problem = change.problem.slice(0, PROBLEM_MAX);
+    if (change.problem != null) change.problem = firstLetters(change.problem, PROBLEM_MAX);
     if (Object.entries(change).every(([key, value]) => job[key as keyof KeptJob] === value)) return;
     const next = { ...job, ...change };
     this.#jobs[at] = next;

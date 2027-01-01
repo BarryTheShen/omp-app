@@ -5,7 +5,7 @@
  * - The rest goes out at the level the apps chose: none, or starts, ends and progress.
  * - Progress goes out paced (`PROGRESS_EVERY_MS`): omp reports each running subagent every 150 ms.
  */
-import { HELPERS_RECENT_MS } from "@omp-app/contracts";
+import { firstLetters, HELPERS_RECENT_MS } from "@omp-app/contracts";
 import type { SubagentLifecyclePayload, SubagentProgressPayload } from "@omp-app/contracts/chat";
 import {
   HELPER_NAME_MAX,
@@ -131,7 +131,7 @@ export class HelperRoster {
         id: payload.id,
         at: Date.now(),
         status: payload.status,
-        ...(name === undefined ? {} : { name: name.slice(0, HELPER_NAME_MAX) }),
+        ...(name === undefined ? {} : { name: firstLetters(name, HELPER_NAME_MAX) }),
       };
       this.#ended.delete(payload.id);
       this.#ended.set(payload.id, end);

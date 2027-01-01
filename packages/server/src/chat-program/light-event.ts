@@ -1,3 +1,4 @@
+import { firstLetters } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
 import { readOfReply, withoutUnreadDetails } from "../modules/A1/sessions/tool-details";
 
@@ -144,7 +145,7 @@ function tails(value: unknown): unknown {
 /** Every text in `value` cut to its start. */
 function heads(value: unknown): unknown {
   if (typeof value === "string")
-    return value.length > ARGUMENT_CHARS ? `${value.slice(0, ARGUMENT_CHARS)}…` : value;
+    return value.length > ARGUMENT_CHARS ? `${firstLetters(value, ARGUMENT_CHARS)}…` : value;
   if (Array.isArray(value)) return value.map(heads);
   if (!isRecord(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, heads(each)]));

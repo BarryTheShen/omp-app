@@ -17,6 +17,7 @@ import {
   FRAMES_DEFLATE,
   FRAMES_PARAM,
   FrameContext,
+  jsonWithoutHalves,
   LAUNCH_TICKET_PATH,
   LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
@@ -915,7 +916,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           // Bun drops what it cannot send (status 0: the connection closed, or its buffer is full). The session ends,
           // and the socket with it: a session closed under an open socket left the client waiting on a link that
           // carried nothing more.
-          const text = JSON.stringify(ServerFrameSchema.parse(frame));
+          const text = jsonWithoutHalves(JSON.stringify(ServerFrameSchema.parse(frame)));
           // A large frame is announced first, so the client takes the link for busy, not silent, while it comes.
           const coming = beat.coming(text.length);
           if (coming !== null) write(coming);

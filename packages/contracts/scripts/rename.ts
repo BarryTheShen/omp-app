@@ -15,7 +15,6 @@ const WRITTEN = join(import.meta.dir, "written.json");
 
 /** Where the short name is the app's: the words around it, `{}` in its place. */
 export const SHORT: Readonly<Record<string, readonly string[]>> = {
-  "apps/desktop/src-tauri/src/access.rs": ['"{} agent is controlling this computer"'],
   "apps/device/system/dev.ompapp.device.policy": [
     "Allow {} agents",
     "Extend {} agents",
