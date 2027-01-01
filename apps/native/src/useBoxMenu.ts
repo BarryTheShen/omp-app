@@ -209,8 +209,6 @@ export function useBoxMenu(
   const loading =
     trigger.kind === "command"
       ? commands === null
-      : chat === null
-        ? !others.answered
-        : files?.query !== fileQuery;
+      : !others.answered || (chat !== null && files?.query !== fileQuery);
   return { trigger, rows, loading, dismiss: () => setDismissed(triggerId) };
 }

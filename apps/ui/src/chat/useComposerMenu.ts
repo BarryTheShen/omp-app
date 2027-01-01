@@ -295,9 +295,8 @@ export function useComposerMenu(
 
   if (!open || nothingMatches)
     return { menu: null, move: () => undefined, pick: () => null, dismiss: () => undefined };
-  const searching =
-    trigger.kind === "file" &&
-    (controller === null ? !others.answered : files?.query !== fileQuery);
+  const inFolder = controller !== null && files?.query !== fileQuery;
+  const searching = trigger.kind === "file" && (inFolder || !others.answered);
   const menu: ComposerMenuState = {
     kind: trigger.kind,
     label: trigger.kind === "command" ? "omp's commands" : mentionsLabel(items),
@@ -309,9 +308,9 @@ export function useComposerMenu(
           ? "Reading omp's commands…"
           : "No command matches."
         : searching
-          ? controller === null
-            ? "Searching the chats…"
-            : "Searching the folder…"
+          ? inFolder
+            ? "Searching the folder…"
+            : "Searching the chats…"
           : trigger.query === "" && namesChats
             ? // Chats are only found by their names, so a bare @ may have none to show.
               "Type a part of a chat's name."
