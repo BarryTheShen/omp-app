@@ -293,6 +293,11 @@ export class ServerBrowser {
     return this.#address ?? (port > 0 ? `http://127.0.0.1:${port}` : null);
   }
 
+  /** The port its DevTools have, or had the last time it ran; 0 where it never did. */
+  get port(): number {
+    return Number(URL.parse(this.#address ?? "")?.port ?? 0);
+  }
+
   tabs(): readonly BrowserTab[] {
     return [...this.#tabs.values()];
   }
@@ -337,8 +342,7 @@ export class ServerBrowser {
    * one it chooses itself. Chrome says nothing of a port that is taken: it listens on the same one of ::1 then.
    */
   #portToAsk(): number {
-    const last = Number(URL.parse(this.#address ?? "")?.port ?? 0);
-    return [this.#options.port, last].find((port) => port > 0 && isFree(port)) ?? 0;
+    return [this.#options.port, this.port].find((port) => port > 0 && isFree(port)) ?? 0;
   }
 
   async #launch(): Promise<void> {

@@ -565,8 +565,10 @@ export async function createCompositionServer(
   let holdsBesidesFile: (threadId: ThreadId) => boolean = () => true;
   // The agents, each with the folder its chats start in: only the server starts chats there.
   const browserPort = Number(env.OMP_APP_BROWSER_PORT ?? SERVER_BROWSER_PORT);
+  // The app's own browser, made below: where another program has its port, it listens on another.
+  let ownBrowser: ServerBrowser | null = null;
   const agentStore = await AgentStore.open(join(appDataDir, "agents"), {
-    appPorts: [EDGE_RELAY_PORT, browserPort, ...(options.port ? [options.port] : [])],
+    appPorts: () => [EDGE_RELAY_PORT, browserPort, ownBrowser?.port ?? 0, options.port ?? 0],
     onUnreadable: (folder, reason) => logger.warn("agents.unreadable", { folder, reason }),
   });
   const agentChats = await ChatBook.open(join(agentStore.folder, "chats.txt"), (problem) =>
@@ -1713,18 +1715,17 @@ export async function createCompositionServer(
     // The person's browser is signed in to the app as them: a chat that drove its page would write as them.
     isOwnPage: (url) => URL.canParse(url) && new URL(url).origin === remote?.origin,
   });
+  if (chrome !== null)
+    ownBrowser = new ServerBrowser({
+      chrome,
+      profileDir: join(appDataDir, "server-browser", "profile"),
+      downloadsDir: browserDownloads(homeDir, env),
+      port: browserPort,
+      noSandbox: env.OMP_APP_BROWSER_NO_SANDBOX === "1",
+      logger,
+    });
   const browserRuntime = createBrowserRuntime({
-    browser:
-      chrome === null
-        ? null
-        : new ServerBrowser({
-            chrome,
-            profileDir: join(appDataDir, "server-browser", "profile"),
-            downloadsDir: browserDownloads(homeDir, env),
-            port: browserPort,
-            noSandbox: env.OMP_APP_BROWSER_NO_SANDBOX === "1",
-            logger,
-          }),
+    browser: ownBrowser,
     // Its extension's connection comes from the browser's computer through a carrier, at `/browser-relay` (below).
     edge: edgeRelay,
     // Whether "Your own browser" was chosen in the panel: kept across restarts in the app's data folder. A file from when

@@ -217,6 +217,8 @@ describe("ServerBrowser: how it is started, over a stand-in for Chrome", () => {
     expect(first.address()).toBe(taken);
     await first.start();
     const address = first.address();
+    // The one no agent may have on its page.
+    expect(`http://127.0.0.1:${first.port}`).toBe(address ?? "");
     expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(address).not.toBe(taken);
     expect(first.tabs()).toHaveLength(1);
