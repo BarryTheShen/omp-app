@@ -42,7 +42,7 @@ sudo loginctl enable-linger "$USER"
 omp-app --no-open
 ```
 
-You should see `omp app <version> is already running.` and a link, `http://127.0.0.1:4317/#token=…`. The link works only on the server itself, so lead it to the computer you sit at: open a second terminal there, type this with the name you log in to your server with, and leave it running (it prints nothing):
+You should see `omp app <version> is already running.` and a link, `http://127.0.0.1:4317/#token=…`. (If it says nothing of "already running" and the terminal does not come back, you were faster than the server: press Ctrl+C, type `systemctl --user start omp-app`, wait ten seconds, and try again.) The link works only on the server itself, so lead it to the computer you sit at: open a second terminal there, type this with the name you log in to your server with, and leave it running (it prints nothing):
 
 <!-- guide-check: skip, it leads from another computer -->
 ```bash
