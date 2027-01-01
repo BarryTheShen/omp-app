@@ -632,6 +632,7 @@ test(
     await until(async () => (await app.listed())[0]?.displayTitle === "The garden", 5_000);
     await marks.set({ chat, persistent: true });
     await marks.takeRequests({ chat, requests: true });
+    await marks.allow({ chat, toAll: true });
     const wakeUps = server.client.port(WakeUpsPort);
     const daily = { days: [1, 5], at: "09:00", zone: "Asia/Shanghai", text: "Look for snails." };
     await wakeUps.set({ id: "snails", chat, on: true, ...daily });
@@ -644,6 +645,7 @@ test(
       wakeUps: 1,
       working: true,
       jobs: 0,
+      toAll: true,
     });
 
     const along = { threads: true, messages: true, wakeUps: true };
@@ -666,9 +668,11 @@ test(
     expect(threads.map(({ owner }) => owner)).toEqual([next]);
     expect((await wakeUps.list({})).wakeUps).toMatchObject([{ chat: next, on: true, ...daily }]);
     const { chats } = await marks.list({});
-    expect(chats.map(({ chat, harness, requests }) => [chat, harness, requests])).toEqual([
-      [chat, "pi", false],
-      [next, "pi", true],
+    expect(
+      chats.map(({ chat, harness, requests, toAll }) => [chat, harness, requests, toAll]),
+    ).toEqual([
+      [chat, "pi", false, true],
+      [next, "pi", true, false],
     ]);
     expect((await app.listed()).map(({ displayTitle }) => displayTitle)).toEqual([
       "The garden",

@@ -105,6 +105,7 @@ function rig(
       comeTo: () => is.requests === true,
       goOver: (from, to) => doing(`requests from ${from} to ${to}`),
     },
+    mayTellAll: () => true,
     counts: (connection) => connection === "their phone",
   });
   const call = (method: string, args: object, connectionId = "their phone") =>
@@ -144,6 +145,7 @@ test("a chat goes on in another program: told what it is about, with its threads
     wakeUps: 2,
     working: true,
     jobs: 2,
+    toAll: true,
   });
   expect(await at.begin()).toEqual({ chat: NEXT });
   expect(at.did).toEqual([

@@ -1735,6 +1735,7 @@ export async function createCompositionServer(
         if (persistentBook.takesRequests() === from) persistentBook.takeRequests(to, true);
       },
     },
+    mayTellAll: (threadId) => persistentBook.mayTellAll(threadId),
     counts: fromUser,
     logger,
   });

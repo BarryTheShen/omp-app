@@ -29,7 +29,7 @@ export function GoOnSheet({
   if (shown === null) return null;
   const { to, title, look, takes, press, problem } = shown;
   const writing = press !== null;
-  const left = look === null ? null : stays(look);
+  const left = look === null ? [] : stays(look);
   const hide = () => on.hide();
   // iOS shows no sheet over another one, and this one, shown for nobody to see, could not be opened again either.
   const failedLater = (why: string) => {
@@ -77,7 +77,13 @@ export function GoOnSheet({
             </View>
           ))
         )}
-        {writing || left === null ? null : <Text style={kit.muted}>{left}</Text>}
+        {writing
+          ? null
+          : left.map((words) => (
+              <Text key={words} style={kit.muted}>
+                {words}
+              </Text>
+            ))}
         {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       </ScrollView>
     </Sheet>

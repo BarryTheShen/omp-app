@@ -14,6 +14,7 @@ const LOOK: GoOnLook = {
   wakeUps: 0,
   working: false,
   jobs: 0,
+  toAll: false,
 };
 
 /** A server that says what could go along, and answers a press when the test lets it. */
@@ -207,10 +208,11 @@ test("each thing that could go along has a switch; the feature requests are name
   expect(labels({ ...wakes, wakeUps: 2 })).toEqual(["Take its 2 wake-ups along"]);
 });
 
-test("what goes on in the chat is said in a sentence", () => {
-  expect(stays(LOOK)).toBeNull();
-  expect(stays({ ...LOOK, working: true })).toBe("What runs there goes on there: its reply.");
-  expect(stays({ ...LOOK, working: true, jobs: 2 })).toBe(
+test("what goes on in the chat, and that it alone may message everyone, is said in a sentence each", () => {
+  expect(stays(LOOK)).toEqual([]);
+  expect(stays({ ...LOOK, working: true })).toEqual(["What runs there goes on there: its reply."]);
+  expect(stays({ ...LOOK, working: true, jobs: 2, toAll: true })).toEqual([
     "What runs there goes on there: its reply and 2 background jobs.",
-  );
+    "Only that chat may message everyone; you can allow the new one in its menu.",
+  ]);
 });

@@ -23,6 +23,7 @@ async function hidden(canToast: boolean) {
         wakeUps: 0,
         working: false,
         jobs: 0,
+        toAll: false,
       }),
       begin: () =>
         new Promise((_done, no) => {

@@ -21,6 +21,8 @@ export const GoOnLook = z.object({
   working: z.boolean(),
   /** Those in the background. */
   jobs: z.int().nonnegative(),
+  /** It may message everyone: only the person gives that leave, and the new chat has it not. */
+  toAll: z.boolean(),
 });
 export type GoOnLook = z.infer<typeof GoOnLook>;
 

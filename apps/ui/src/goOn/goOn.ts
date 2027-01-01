@@ -61,10 +61,15 @@ export function offers({
 
 const jobsIn = count("1 background job", "# background jobs");
 
-/** What is at work in the chat and goes on there, in a sentence; null: nothing. */
-export function stays({ working, jobs }: GoOnLook): string | null {
+/** What goes on in the chat, and what stays its own, in a sentence each. */
+export function stays({ working, jobs, toAll }: GoOnLook): readonly string[] {
   const parts = [...(working ? ["its reply"] : []), ...(jobs === 0 ? [] : [jobsIn(jobs)])];
-  return parts.length === 0 ? null : `What runs there goes on there: ${parts.join(" and ")}.`;
+  return [
+    ...(parts.length === 0 ? [] : [`What runs there goes on there: ${parts.join(" and ")}.`]),
+    ...(toAll
+      ? ["Only that chat may message everyone; you can allow the new one in its menu."]
+      : []),
+  ];
 }
 
 export type Takes = Readonly<Record<"threads" | "messages" | "wakeUps", boolean>>;

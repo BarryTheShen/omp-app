@@ -52,7 +52,7 @@ export function GoOnDialog({
   if (shown === null) return null;
   const { to, title, look, takes, press, problem } = shown;
   const writing = press !== null;
-  const left = look === null ? null : stays(look);
+  const left = look === null ? [] : stays(look);
   // Not in the place of another chat that is asked about by then, under the person's hand.
   const failedLater = (why: string): boolean =>
     on.getSnapshot() !== null && onToast(`${GO_ON.title(to.name)}: ${GO_ON.failed(title, why)}`);
@@ -88,7 +88,11 @@ export function GoOnDialog({
                   {label}
                 </label>
               ))}
-              {left !== null && <p className="mt-1 text-xs text-t3">{left}</p>}
+              {left.map((words) => (
+                <p key={words} className="mt-1 text-xs text-t3">
+                  {words}
+                </p>
+              ))}
             </div>
           )
         )}

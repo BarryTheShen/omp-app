@@ -81,6 +81,8 @@ export interface GoOnContext {
     /** Has them come to the new chat in its place, a persistent agent by then. */
     goOver(from: ThreadId, to: ThreadId): void;
   };
+  /** Whether a chat may send messages to all: that stays with the one the person allowed it. */
+  readonly mayTellAll: (chat: ThreadId) => boolean;
   /** Whether what comes over this connection is the user's own word (`authority/seal.ts`). */
   readonly counts: (connectionId: string) => boolean;
   readonly logger?: Logger;
@@ -253,7 +255,8 @@ export function createGoOn(context: GoOnContext): PortRegistration {
         ).length;
         const requests = hasRequests(chat, connectionId);
         const wakeUps = context.wakeUps.of(chat).length;
-        return { threads: work.openIn(chat).length, requests, messages, wakeUps, ...rest };
+        const toAll = context.mayTellAll(chat);
+        return { threads: work.openIn(chat).length, requests, messages, wakeUps, ...rest, toAll };
       },
       begin: (args: unknown, { connectionId }: PortHandlerContext) =>
         pressed(args as GoOnArgs, connectionId).done,
