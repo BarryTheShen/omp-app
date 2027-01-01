@@ -29,6 +29,11 @@ test("a table still at the end of a streaming reply has no chart yet; one in cod
     "text",
   ]);
   expect(replyParts("| a | b |\n|---|---|\n| x | y |\n| z | w |", false)).toHaveLength(1);
+  // A thread's id in a row's name reads there as the thread's name.
+  const byThread = "| Thread | n |\n|---|---|\n| `mx772rugka1b7v` | 5 |\n| other | 7 |";
+  const threads = new Map([["mx772rugka1b7v", "The disk"]]);
+  const chart = replyParts(byThread, false, threads)[1];
+  expect(chart?.kind === "chart" && chart.chart.labels).toEqual(["The disk", "other"]);
 });
 
 test("from its first word to its last and once saved, a figure, a chart and a picture keep their places", () => {

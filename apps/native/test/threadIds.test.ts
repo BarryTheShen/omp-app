@@ -1,32 +1,49 @@
 import { expect, test } from "bun:test";
-import { WorkThreadId } from "@omp-app/contracts";
-import { linkPieces, linkThreadIds } from "../src/threadIds";
+import { type ThreadNames, WorkThreadId } from "@omp-app/contracts";
+import { linkPieces, nameThreadIds } from "../src/threadIds";
 
-const known = new Set(["mx7y5amsdbdvu2", "mx772rugka1b7v"]);
+const known: ThreadNames = new Map([
+  ["mx7y5amsdbdvu2", "Backups & [old] `restores`"],
+  ["mx772rugka1b7v", "The disk is almost full"],
+  ["mx1111aaaa2222", null],
+]);
 
-test("a known thread's id, bare or in code, becomes a link to it", () => {
-  expect(linkThreadIds("Fixed (thread mx7y5amsdbdvu2).", known)).toBe(
-    "Fixed (thread [mx7y5amsdbdvu2](omp-thread:mx7y5amsdbdvu2)).",
+test("a known thread's id, bare or in code, becomes its name, a link to it", () => {
+  expect(nameThreadIds("Fixed (thread mx772rugka1b7v).", known)).toBe(
+    "Fixed (thread [The disk is almost full](omp-thread:mx772rugka1b7v)).",
   );
-  expect(linkThreadIds("See `mx772rugka1b7v`.", known)).toBe(
-    "See [`mx772rugka1b7v`](omp-thread:mx772rugka1b7v).",
+  // A name is words, whatever signs are in it; in a table's row too.
+  expect(nameThreadIds("| See `mx7y5amsdbdvu2` | yes |", known)).toBe(
+    "| See [Backups \\& \\[old\\] \\`restores\\`](omp-thread:mx7y5amsdbdvu2) | yes |",
+  );
+  // A line that says the name already does not say it twice.
+  expect(
+    nameThreadIds('Two are left.\n- **"The disk is almost full"** (`mx772rugka1b7v`)', known),
+  ).toBe('Two are left.\n- **"The disk is almost full"** ([thread](omp-thread:mx772rugka1b7v))');
+  expect(nameThreadIds('Closed `mx772rugka1b7v` ("The disk is almost full").', known)).toBe(
+    "Closed [The disk is almost full](omp-thread:mx772rugka1b7v).",
+  );
+  // Only its id is known: the id, as it was written.
+  expect(nameThreadIds("See `mx1111aaaa2222`.", known)).toBe(
+    "See [`mx1111aaaa2222`](omp-thread:mx1111aaaa2222).",
   );
 });
 
-test("unknown ids, parts of words, code with more in it, links and code blocks stay as written", () => {
+test("unknown ids, parts of words, paths, code with more in it, links and code blocks stay as written", () => {
   for (const text of [
     "an unknown id mx0000000000aa",
     "xmx7y5amsdbdvu2 and mx7y5amsdbdvu2z",
+    "threads/mx7y5amsdbdvu2.files/e1-1.jpg",
     "`mx772rugka1b7v and more`",
     "[about mx7y5amsdbdvu2](https://example.com/)",
     "```\nthread mx7y5amsdbdvu2\n```",
   ]) {
-    expect(linkThreadIds(text, known)).toBe(text);
+    expect(nameThreadIds(text, known)).toBe(text);
   }
-  expect(linkThreadIds("thread mx7y5amsdbdvu2", null)).toBe("thread mx7y5amsdbdvu2");
-  // After a code block, ids link again.
-  expect(linkThreadIds("```\nx\n```\nthen mx7y5amsdbdvu2", known)).toBe(
-    "```\nx\n```\nthen [mx7y5amsdbdvu2](omp-thread:mx7y5amsdbdvu2)",
+  expect(nameThreadIds("thread mx7y5amsdbdvu2", null)).toBe("thread mx7y5amsdbdvu2");
+  // After a code block, ids are named again.
+  expect(nameThreadIds("```\nx\n```\nthen mx772rugka1b7v", known)).toBe(
+    "```\nx\n```\nthen [The disk is almost full](omp-thread:mx772rugka1b7v)",
   );
 });
 

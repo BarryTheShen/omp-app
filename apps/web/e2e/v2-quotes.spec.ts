@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { threadNamedIn } from "./chat-tools";
 import { codeToType, expect, realTest, screenshots, startNewChat } from "./real-omp";
 
 /**
@@ -36,15 +37,15 @@ realTest.describe("your own words, quoted", () => {
         await box(page).fill(text);
         await box(page).press("Enter");
       };
-      const call = async (tool: string, args: unknown, answer: RegExp): Promise<string> => {
+      const call = async (tool: string, args: unknown, answer: RegExp): Promise<Locator> => {
         await say(`call_tool ${tool} ${JSON.stringify(args)}`);
         const said = transcript(page).getByText(answer).last();
         await expect(said).toBeVisible({ timeout: 90_000 });
-        return (await said.textContent()) ?? "";
+        return said;
       };
       const first = { title: "The landlord", kind: "task", text: "Write to the landlord." };
-      const answer = /tool said: Opened thread ([a-z0-9]+)/;
-      const landlord = answer.exec(await call("thread_open", first, answer))?.[1] ?? "";
+      const opened = /tool said: Opened thread The landlord/;
+      const landlord = await threadNamedIn(await call("thread_open", first, opened));
 
       const openWorkbench = () =>
         rail(page)
@@ -71,8 +72,8 @@ realTest.describe("your own words, quoted", () => {
         text: "To do on Friday.",
         quotes: [{ thread: landlord, entry: "e2" }],
       };
-      const sent = /tool said: Opened thread [a-z0-9]+ "Send the letter"/;
-      const id = answer.exec(await call("thread_open", second, sent))?.[1] ?? "";
+      const sent = /tool said: Opened thread Send the letter/;
+      const id = await threadNamedIn(await call("thread_open", second, sent));
       await there.getByRole("button", { name: "Threads" }).click();
       await panel.getByRole("button", { name: /^Send the letter, Open/ }).click();
       const thread = panel.getByRole("region", { name: "Thread: Send the letter" });

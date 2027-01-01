@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { threadNamedIn } from "./chat-tools";
 import { chatList, transcript } from "./middle";
 import { expectInNotices } from "./notices";
 import { expect, realTest, screenshots, waitForFiniteAnimations } from "./real-omp";
@@ -14,7 +15,7 @@ const mark = (page: Page) => page.getByRole("menuitemcheckbox", { name: "Takes f
 const row = (page: Page, title: string) =>
   chatList(page).getByRole("button", { name: new RegExp(`^${title}(,|$)`) });
 const TITLE = "Sort the threads by age";
-const OPENED = /tool said: Opened thread ([a-z0-9]+)/;
+const OPENED = /tool said: Opened thread/;
 
 /** Opens a chat and waits until it takes a message and works on nothing. */
 async function openChat(page: Page, title: string): Promise<void> {
@@ -30,13 +31,13 @@ const atRest = (page: Page) =>
   });
 
 /** Has the open chat call a tool, and gives back what the tool said. */
-async function call(page: Page, tool: string, args: unknown, answer: RegExp): Promise<string> {
+async function call(page: Page, tool: string, args: unknown, answer: RegExp): Promise<Locator> {
   await box(page).fill(`call_tool ${tool} ${JSON.stringify(args)}`);
   await box(page).press("Enter");
   const said = transcript(page).getByText(answer).last();
   await expect(said).toBeVisible({ timeout: 90_000 });
   await atRest(page);
-  return (await said.textContent()) ?? "";
+  return said;
 }
 
 realTest.describe("feature requests", () => {
@@ -80,7 +81,7 @@ realTest.describe("feature requests", () => {
         request: true,
         quotes: [{ chat: "this", words }],
       };
-      const id = OPENED.exec(await call(page, "thread_open", request, OPENED))?.[1] ?? "";
+      const id = await threadNamedIn(await call(page, "thread_open", request, OPENED));
 
       await openChat(page, "Seeded chat 1");
       await expectInNotices(transcript(page), words);

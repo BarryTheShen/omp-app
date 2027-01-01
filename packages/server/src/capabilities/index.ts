@@ -97,6 +97,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.your-yes",
   /** `A0.threads.list` with `since` brings only the threads that changed since the list a page kept. */
   "host.threads-since",
+  /** `A0.threads.list` with `names` brings the titles of the threads it names only by id too. */
+  "host.thread-names",
   /** `A0.threads.read` and `readOpen` send only the entries after those a page holds (`have`), in pieces of its size. */
   "host.thread-tails",
   /** `A0.devices.versions`: which omp-app each paired device runs, and whether a newer one is there for it. */

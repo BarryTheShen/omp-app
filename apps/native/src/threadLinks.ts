@@ -1,11 +1,11 @@
 import type { AppClient } from "@omp-app/client";
-import { WorkThreadId, type WorkThreadSummary } from "@omp-app/contracts";
+import { type ThreadNames, WorkThreadId, type WorkThreadSummary } from "@omp-app/contracts";
 import { useCallback, useState } from "react";
 import { sharedListOf } from "../../ui/src/panels/workbench/threads";
 import { useThreads } from "./inView";
 import { useLatest } from "./latest";
 import type { Sight } from "./sight";
-import { knownIds } from "./threadIds";
+import { threadNames } from "./threadIds";
 
 /** A thread to open: its page reads the rest, its title too when it is not known here. */
 export type ThreadToOpen = Pick<WorkThreadSummary, "id" | "title"> & {
@@ -14,18 +14,18 @@ export type ThreadToOpen = Pick<WorkThreadSummary, "id" | "title"> & {
 };
 
 /**
- * Thread ids in a reply or a thread's entries: the ids the list knows (`known`), those of threads closed long ago too,
- * which the app's start list names by id alone; `open` opens the page of any of them at once. One named by id alone
- * waited for every thread to be read first, seconds on a thin link with nothing to see. The list is new with each thing
- * an agent writes: who draws the ids is drawn again only for a new one.
+ * Threads named by their ids in a reply or a thread's entries: each one the list knows with its name (`names`), those
+ * closed long ago too, which the app's start list has by id; `open` opens the page of any of them at once. One known by
+ * id alone waited for every thread to be read first, seconds on a thin link with nothing to see. The list is new with
+ * each thing an agent writes: who draws the names is drawn again only for a new one.
  */
 export function useThreadLinks(
   client: AppClient,
   onOpenThread: (thread: ThreadToOpen) => void,
   sight?: Sight,
-): { readonly known: ReadonlySet<string>; readonly open: (id: string, at?: string) => void } {
-  const [idsOf] = useState(knownIds);
-  const known = useThreads(client, ({ list }) => idsOf(list), sight);
+): { readonly names: ThreadNames; readonly open: (id: string, at?: string) => void } {
+  const [namesOf] = useState(threadNames);
+  const names = useThreads(client, ({ list }) => namesOf(list), sight);
   const openThread = useLatest(onOpenThread);
   const open = useCallback(
     (written: string, at?: string) => {
@@ -36,5 +36,5 @@ export function useThreadLinks(
     },
     [client, openThread],
   );
-  return { known, open };
+  return { names, open };
 }

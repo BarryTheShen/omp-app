@@ -324,6 +324,35 @@ describe("a page's start list (closed: recent)", () => {
     expect(recent.threads.map((one) => one.title)).toEqual(["Going"]);
     expect(recent.left).toEqual([{ owner: CHAT, ids: [done.id] }]);
   });
+
+  test("an app that asks for them gets the names of the threads it has only by id", async () => {
+    const { store, call } = await setup({ now: () => Date.now() + 10 * DAY });
+    const person = { kind: "person" } as const;
+    const done = await store.open({ title: "Done", kind: "task", text: "x", owner: CHAT }, person);
+    await store.post(done.id, { type: "state", state: "closed" }, person);
+    const list = (more: object) =>
+      call<WorkThreadList>("list", { closed: "recent", ...more }).then(({ names }) => names);
+    expect(await list({})).toBeUndefined();
+    expect(await list({ names: true })).toEqual({ [done.id]: "Done" });
+    expect(await list({ names: true, since: "" })).toEqual({ [done.id]: "Done" });
+    // What changed since is all it gets with a stamp: it has the names.
+    const { stamp } = await call<WorkThreadList>("list", { closed: "recent", since: "" });
+    expect(await list({ names: true, since: stamp })).toBeUndefined();
+  });
+
+  test("a thread's last words name another thread by its name as it is now", async () => {
+    const { store, call } = await setup();
+    const by = { kind: "person" } as const;
+    const disk = await store.open({ title: "Disk", kind: "bug", text: "x", owner: CHAT }, by);
+    const other = await store.open({ title: "Other", kind: "task", text: "y", owner: CHAT }, by);
+    await store.post(other.id, { type: "update", text: `The steps are in \`${disk.id}\`.` }, by);
+    const last = async () =>
+      (await call<WorkThreadList>("list", {})).threads.find(({ id }) => id === other.id)?.last
+        ?.text;
+    expect(await last()).toBe("The steps are in Disk.");
+    await store.post(disk.id, { type: "title", title: "The disk is almost full" }, by);
+    expect(await last()).toBe("The steps are in The disk is almost full.");
+  });
 });
 
 describe("a list a page keeps (since)", () => {

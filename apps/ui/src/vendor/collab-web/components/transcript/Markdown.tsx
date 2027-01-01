@@ -1,4 +1,15 @@
-import { chatOfAddress, chatsAsLinks, type ThreadId } from "@omp-app/contracts";
+import {
+	chatOfAddress,
+	chatsAsLinks,
+	goesOnFrom,
+	THREAD_ID_WORD,
+	type ThreadId,
+	type ThreadNames,
+	threadIdAt,
+	threadWords,
+	withoutOpenThreadId,
+	withThreadNames,
+} from "@omp-app/contracts";
 import type { MarkedExtension, RendererObject, Token, Tokens } from "@oh-my-pi/pi-utils/marked";
 import { Marked, Renderer } from "@oh-my-pi/pi-utils/marked";
 import {
@@ -83,17 +94,17 @@ export const FigureContext = createContext<FigureDrawing | null>(null);
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
 
 /**
- * omp-app: the Workbench threads the page knows, by id: a word, or a code span, that is one of their ids is a link to
- * that thread (`omp-thread:<id>`), so a reply's "thread mx7y5amsdbdvu2" opens it. Only known ids: any other word of
- * letters and digits stays text. Null: no thread ids are linked.
+ * omp-app: the Workbench threads the page knows, by id: a word, or a code span, that is one of their ids stands there as
+ * that thread's name, a link to it (`omp-thread:<id>`), so a reply's "in thread mx7y5amsdbdvu2" says what it is about.
+ * Any other word of letters and digits stays text. Null: no thread's id is looked for.
  */
-export const ThreadIdsContext = createContext<ReadonlySet<string> | null>(null);
+export const ThreadNamesContext = createContext<ThreadNames | null>(null);
 
-/** The ids `ThreadIdsContext` gave the render under way (marked's extensions see no context). */
-let knownThreads: ReadonlySet<string> | null = null;
+/** The threads `ThreadNamesContext` gave the render under way (marked's extensions see no context). */
+let knownThreads: ThreadNames | null = null;
 
-/** Renders with `known` as the threads whose ids link (`ThreadIdsContext`); exported for the tests. */
-export function withThreads<T>(known: ReadonlySet<string> | null, render: () => T): T {
+/** Renders with `known` as the threads whose ids are named (`ThreadNamesContext`); exported for the tests. */
+export function withThreads<T>(known: ThreadNames | null, render: () => T): T {
 	const before = knownThreads;
 	knownThreads = known;
 	try {
@@ -106,12 +117,14 @@ export function withThreads<T>(known: ReadonlySet<string> | null, render: () => 
 /** A link's own words are rendered: a thread's id in them stays text, never a link inside a link. */
 let insideLink = 0;
 
-/** A word that could be a thread's id: 6 to 32 lower-case letters and digits, not inside a longer word. */
-const THREAD_WORD = /(?<![\p{L}\p{N}_])[a-z0-9]{6,32}(?![\p{L}\p{N}_])/gu;
+const THREAD_WORD = new RegExp(THREAD_ID_WORD, "gu");
 
-function threadAnchor(id: string, inner: string): string {
-	if (insideLink > 0) return inner;
-	return `<a href="#" class="tr-thread" data-thread="${escapeHtml(id)}" title="Open the thread">${inner}</a>`;
+interface ThreadToken {
+	readonly type: "threadId";
+	readonly raw: string;
+	readonly id: string;
+	/** What stands there for the id. */
+	readonly words: string;
 }
 
 const threadIdExtension: MarkedExtension = {
@@ -127,12 +140,25 @@ const threadIdExtension: MarkedExtension = {
 				}
 				return undefined;
 			},
-			tokenizer(source) {
-				const word = /^[a-z0-9]{6,32}(?![\p{L}\p{N}_])/u.exec(source)?.[0];
-				if (word === undefined || knownThreads?.has(word) !== true) return undefined;
-				return { type: "threadId", raw: word };
+			tokenizer(source, tokens): ThreadToken | undefined {
+				if (knownThreads === null || knownThreads.size === 0) return undefined;
+				const found = threadIdAt(source);
+				if (found === null || !knownThreads.has(found.id)) return undefined;
+				const before = tokens.map(({ raw }) => raw).join("");
+				if (!found.inCode && goesOnFrom(before)) return undefined;
+				const { id, raw } = found;
+				const { words, also } = threadWords(id, knownThreads.get(id) ?? null, before, source.slice(raw.length));
+				return { type: "threadId", raw: source.slice(0, raw.length + also), id, words };
 			},
-			renderer: (token) => threadAnchor((token as Tokens.Generic).raw, escapeHtml((token as Tokens.Generic).raw)),
+			renderer(token) {
+				const { id, words, raw } = token as unknown as ThreadToken;
+				const written = escapeHtml(raw).replace(/^(`+) ?([a-z0-9]+) ?\1/, "<code>$2</code>");
+				if (insideLink > 0) return written;
+				const name = knownThreads?.get(id) ?? null;
+				const inner = words === id ? written : escapeHtml(words);
+				const title = name === null ? "Open the thread" : `Open the thread: ${name}`;
+				return `<a href="#" class="tr-thread" data-thread="${id}" title="${escapeHtml(title)}">${inner}</a>`;
+			},
 		},
 	],
 };
@@ -251,9 +277,11 @@ const openTables = new WeakSet<object>();
 /** omp-app: the chart under a table with numbers, or its held room while the table streams; "" for any other table. */
 function tableChartHtml(token: Tokens.Table): string {
 	if (token.raw.length > 64_000) return "";
+	// A thread's id stands in the chart as in its table: by its name.
+	const words = (cell: Tokens.TableCell): string => withThreadNames(cell.text, (id) => knownThreads?.get(id));
 	const chart = tableChart(
-		token.header.map((cell) => cell.text),
-		token.rows.map((row) => row.map((cell) => cell.text)),
+		token.header.map(words),
+		token.rows.map((row) => row.map(words)),
 	);
 	if (chart === null) return "";
 	if (openTables.has(token)) {
@@ -334,11 +362,6 @@ const md = new Marked({
 			if (url === null) return label;
 			const titleAttr = ` title="${escapeHtml(title || url)}"`;
 			return `<a href="${escapeHtml(url)}"${titleAttr} target="_blank" rel="noopener noreferrer">${label}</a>`;
-		},
-		// omp-app: inline code that is a known thread's id (`ThreadIdsContext`) links to it, as the word would.
-		codespan({ text }) {
-			const code = `<code>${escapeHtml(text)}</code>`;
-			return knownThreads?.has(text) === true ? threadAnchor(text, code) : code;
 		},
 		// A code block, with a Copy button that `clickIn` handles; in code's colours where its language is known (#2801).
 		// The setup's proposal (omp-app: `omp-app-setup`, `setup/proposal.ts`) also gets Review these settings.
@@ -571,7 +594,7 @@ function Parts({
  */
 const MarkdownBlock = memo(function MarkdownBlock({ text: given, streaming }: { text: string; streaming: boolean }): ReactNode {
 	const text = chatsAsLinks(given);
-	const known = use(ThreadIdsContext);
+	const known = use(ThreadNamesContext);
 	const prefixRef = useRef(NO_PREFIX);
 	const knownRef = useRef(known);
 	const html = useMemo(() => {
@@ -581,7 +604,8 @@ const MarkdownBlock = memo(function MarkdownBlock({ text: given, streaming }: { 
 			knownRef.current = known;
 			prefixRef.current = NO_PREFIX;
 		}
-		const rendered = withThreads(known, () => renderStreamingMarkdown(withoutOpenFormula(text), prefixRef.current));
+		const shown = withoutOpenThreadId(withoutOpenFormula(text), known);
+		const rendered = withThreads(known, () => renderStreamingMarkdown(shown, prefixRef.current));
 		prefixRef.current = rendered.prefix;
 		return rendered.html;
 	}, [text, known, streaming]);

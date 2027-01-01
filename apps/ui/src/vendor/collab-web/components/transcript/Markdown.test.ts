@@ -1,3 +1,4 @@
+import type { ThreadNames } from "@omp-app/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
@@ -94,20 +95,58 @@ describe("links to a Workbench thread", () => {
     }
   });
 
-  test("a known thread's id in the text is a link to it; unknown ids, parts of words and link words stay text", () => {
-    const known = new Set(["mx7y5amsdbdvu2", "mx772rugka1b7v"]);
-    const linked = (text: string): string => withThreads(known, () => render(text));
-    const thread = (id: string) => `class="tr-thread" data-thread="${id}"`;
-    expect(linked("Fixed (thread mx7y5amsdbdvu2).")).toContain(`${thread("mx7y5amsdbdvu2")} title="Open the thread">mx7y5amsdbdvu2</a>).`);
-    // In code, as replies often write ids.
-    expect(linked("See `mx772rugka1b7v`.")).toContain(`${thread("mx772rugka1b7v")} title="Open the thread"><code>mx772rugka1b7v</code></a>`);
-    expect(linked("`mx772rugka1b7v and more`")).not.toContain("data-thread");
-    expect(linked("an unknown id mx0000000000aa")).not.toContain("data-thread");
-    expect(linked("xmx7y5amsdbdvu2 and mx7y5amsdbdvu2z")).not.toContain("data-thread");
+  const known: ThreadNames = new Map([
+    ["mx7y5amsdbdvu2", "Backups & restores"],
+    ["mx772rugka1b7v", "The disk is almost full"],
+    ["mx1111aaaa2222", null],
+  ]);
+  const named = (text: string): string => withThreads(known, () => render(text));
+  const words = (text: string): string => named(text).replace(/<[^>]*>/g, "").trim();
+
+  test("a known thread's id stands in the text as its name, a link to it", () => {
+    expect(named("Fixed (thread mx7y5amsdbdvu2).")).toBe(
+      '<p>Fixed (thread <a href="#" class="tr-thread" data-thread="mx7y5amsdbdvu2" title="Open the thread: Backups &amp; restores">Backups &amp; restores</a>).</p>\n',
+    );
+    // In code, as replies often write ids, and within bold words.
+    expect(words("See `mx772rugka1b7v`, **or `mx7y5amsdbdvu2`:**")).toBe(
+      "See The disk is almost full, or Backups &amp; restores:",
+    );
+    expect(named("See `mx772rugka1b7v`.")).not.toContain("<code>");
+    // A line that says the name already does not say it twice.
+    expect(words('**"The disk is almost full"** (`mx772rugka1b7v`)')).toBe(
+      "&quot;The disk is almost full&quot; (thread)",
+    );
+    // Nor one whose name follows, as the app's notices write it.
+    expect(words('Thread mx772rugka1b7v "The disk is almost full": the person wrote:')).toBe(
+      "Thread The disk is almost full: the person wrote:",
+    );
+    // In the chart under a table as in the table.
+    const table = named("| Thread | n |\n|---|---|\n| `mx772rugka1b7v` | 5 |\n| other | 7 |");
+    expect(table.match(/The disk is almost full/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(table.replace(/data-thread="[^"]*"/g, "")).not.toContain("mx772rugka1b7v");
+    // Only its id is known: the id, in code where it was.
+    expect(named("See `mx1111aaaa2222`.")).toContain(
+      'data-thread="mx1111aaaa2222" title="Open the thread"><code>mx1111aaaa2222</code></a>',
+    );
+  });
+
+  test("unknown ids, parts of words, paths and addresses, code with more in it and link words stay text", () => {
+    for (const text of [
+      "`mx772rugka1b7v and more`",
+      "an unknown id mx0000000000aa",
+      "xmx7y5amsdbdvu2 and mx7y5amsdbdvu2z",
+      "threads/mx7y5amsdbdvu2.files/e1-1.jpg and id=mx7y5amsdbdvu2",
+      "https://example.com/threads/mx7y5amsdbdvu2",
+      "a\\_mx7y5amsdbdvu2",
+    ])
+      expect(named(text)).not.toContain("data-thread");
     // Inside a link's words: the link alone, never a link in a link.
-    const inLink = linked("[about mx7y5amsdbdvu2](https://example.com/)");
+    const inLink = named("[about mx7y5amsdbdvu2](https://example.com/)");
     expect(inLink).not.toContain("data-thread");
-    expect(inLink).toContain('href="https://example.com/"');
+    expect(inLink).toContain(">about mx7y5amsdbdvu2</a>");
+    expect(named('[`mx772rugka1b7v` "The disk is almost full"](https://example.com/)')).toContain(
+      "><code>mx772rugka1b7v</code> &quot;The disk is almost full&quot;</a>",
+    );
     // No known threads: the text as before.
     expect(render("thread mx7y5amsdbdvu2")).not.toContain("data-thread");
   });

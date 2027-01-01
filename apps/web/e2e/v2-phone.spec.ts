@@ -1,4 +1,5 @@
 import type { BrowserContext, Locator, Page } from "@playwright/test";
+import { threadNamedIn } from "./chat-tools";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -1499,11 +1500,7 @@ realTest.describe("new UI on a phone", () => {
         'call_tool thread_open {"title":"Long thread","kind":"task","text":"Start","tags":["phone"]}',
         /tool said: Opened thread/,
       );
-      const opened = await page
-        .getByText(/tool said: Opened thread [a-z0-9]+/)
-        .last()
-        .textContent();
-      const id = /Opened thread ([a-z0-9]+)/.exec(opened ?? "")?.[1] ?? "";
+      const id = await threadNamedIn(page.getByText(/tool said: Opened thread/).last());
       for (let n = 1; n <= 6; n++)
         await run(
           `call_tool thread_update ${JSON.stringify({ id, text: `Update ${n}: ${"a sentence long enough to wrap on a phone. ".repeat(4)}`, progress: { done: n % 5, total: 5 } })}`,

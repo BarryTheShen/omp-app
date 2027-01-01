@@ -130,8 +130,8 @@ const ours: Readonly<Record<string, object>> = {
   sideSwipeScroll: { PanelSwipeContext: context(), TranscriptScroll: ScrollView },
   ToastLine: { ToastLine: nothing },
   theme: { colors: {} },
-  threadIds: { KnownThreadsContext: context() },
-  threadLinks: { useThreadLinks: () => ({ known: null }) },
+  threadIds: { ThreadNamesContext: context() },
+  threadLinks: { useThreadLinks: () => ({ names: null }) },
   "tours/targets": { TourTarget: through, tourName: () => "", useTourAction: () => {} },
   "wakeUps/WakeUpsSheet": { WakeUpsSheet: nothing },
 };

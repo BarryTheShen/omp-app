@@ -1,7 +1,11 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, startNewChat } from "./real-omp";
 
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
+
+/** The id of the thread a reply names first: the reader sees the thread's name there. */
+export const threadNamedIn = async (reply: Locator): Promise<string> =>
+  (await reply.locator("a[data-thread]").first().getAttribute("data-thread")) ?? "";
 
 /** Has the page's chat call the tools it is told to. */
 export async function toolsIn(page: Page) {
@@ -23,9 +27,8 @@ export async function toolsIn(page: Page) {
   };
   /** Opens a Workbench thread, and gives back its id. */
   const opened = async (title: string): Promise<string> => {
-    const answer = /Opened thread ([a-z0-9]+)/;
-    const words = await call("thread_open", { title, kind: "task", text: "To do" }, answer);
-    return answer.exec(words)?.[1] ?? "";
+    await call("thread_open", { title, kind: "task", text: "To do" }, /Opened thread/);
+    return threadNamedIn(answers.last());
   };
   return { call, opened };
 }

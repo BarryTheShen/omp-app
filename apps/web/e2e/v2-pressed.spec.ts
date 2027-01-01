@@ -138,7 +138,7 @@ realTest.describe("a press shows before the server has answered", () => {
       const page = await realApp.open({ path: "/", beforeLoad: link.attach });
       await startNewChat(page);
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       for (const [at, title] of ["First work", "Second work"].entries()) {
         await box(page).fill(
           `call_tool thread_open {"title":"${title}","kind":"task","text":"To do."}`,

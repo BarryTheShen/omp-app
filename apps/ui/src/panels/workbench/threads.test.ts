@@ -285,12 +285,12 @@ describe("the list this device keeps", () => {
     return shared.getSnapshot().list;
   }
   /** A page on a server that sends what changed since a stamp; `far`: a link whose first answers are waited for. */
-  function page(far: boolean) {
+  function page(far: boolean, can: readonly string[] = ["host.threads-since"]) {
     const asked: unknown[] = [];
     const answers: ((list: unknown) => void)[] = [];
     let outage: () => void = () => undefined;
     const client = {
-      hasCapability: (key: string) => key === "host.threads-since",
+      hasCapability: (key: string) => can.includes(key),
       welcomeMs: far ? 1_200 : 40,
       quietMs: () => 5_000,
       callsWaiting: 0,
@@ -382,6 +382,38 @@ describe("the list this device keeps", () => {
       const stopNear = sharedListOf(near.client).subscribe(() => undefined);
       expect(near.asked).toEqual([{ closed: "recent", since: "run1:1" }]);
       stopNear();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("is there before anything follows it, and is read whole once for the names it lacks", async () => {
+    vi.useFakeTimers();
+    try {
+      const old = { threads: [], mainChat: null, left: [{ owner: null, ids: ["old"] }] };
+      const before = page(false);
+      const stopBefore = sharedListOf(before.client).subscribe(() => undefined);
+      before.answers[0]?.({ ...old, stamp: "run1:1" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      stopBefore();
+
+      const can = ["host.threads-since", "host.thread-names"];
+      const next = page(false, can);
+      const shared = sharedListOf(next.client);
+      expect(shared.getSnapshot().list?.left).toEqual(old.left as never);
+      const stop = shared.subscribe(() => undefined);
+      expect(next.asked).toEqual([{ closed: "recent", names: true, since: "" }]);
+      next.answers[0]?.({ ...old, names: { old: "An old one" }, stamp: "run1:1" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      next.linkBack();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(next.asked[1]).toEqual({ closed: "recent", names: true, since: "run1:1" });
+      next.answers[1]?.({ threads: [], mainChat: null, stamp: "run1:1", since: "found" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      stop();
+      expect(sharedListOf(page(true).client).getSnapshot().list?.names).toEqual({
+        old: "An old one",
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -515,7 +547,7 @@ describe("the list this device keeps", () => {
     }
   });
 
-  test("of every thread, a start's list names the old closed ones by id, but one beside an open one whole", () => {
+  test("of every thread, a start's list names the old closed ones by id and title, but one beside an open one whole", () => {
     const closed = Array.from({ length: 62 }, (_, place) =>
       summary({
         id: `closed-${place}`,
@@ -543,6 +575,7 @@ describe("the list this device keeps", () => {
       { owner: null, ids: ["closed-60"] },
       { owner: "chat-a", ids: ["closed-61"] },
     ]);
+    expect(Object.keys(start.names ?? {})).toEqual(["closed-60", "closed-61"]);
     // One that is a start's list already stays as it is.
     expect(startList(start)).toBe(start);
   });

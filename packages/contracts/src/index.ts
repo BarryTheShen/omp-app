@@ -17,6 +17,7 @@ export * from "./core/omp";
 export * from "./core/pasted-block";
 export * from "./core/provenance";
 export * from "./core/secret-placeholder";
+export * from "./core/thread-names";
 export * from "./ports/A0";
 export * from "./ports/A1";
 export { askedAgain, CALLS_BY_TRIES, goneIsDone, isPastWithLink } from "./ports/again";

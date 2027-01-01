@@ -460,6 +460,11 @@ export class WorkThreadStore {
     });
   }
 
+  /** A thread's name, by what may be its id; undefined when it is none's. */
+  titleOf(id: string): string | undefined {
+    return this.#threads.get(id as WorkThreadId)?.summary.title;
+  }
+
   /** The latest briefing; null before the first. */
   briefing(): WorkBriefing | null {
     return this.#briefing;

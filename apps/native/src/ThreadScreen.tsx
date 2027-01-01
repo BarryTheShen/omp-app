@@ -94,7 +94,7 @@ import { useSharedWith } from "./ThreadChats";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { TypeMark } from "./TypeMark";
 import { colors } from "./theme";
-import { KnownThreadsContext, linkPieces } from "./threadIds";
+import { linkPieces, ThreadNamesContext } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { useToTop } from "./toTop";
 import { WayToTop } from "./wayToTop";
@@ -178,8 +178,8 @@ export function ThreadScreen({
         ),
       });
   }, [navigation, title, titleRoom]);
-  // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
-  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(client, onOpenThread);
+  // A thread's id in an entry stands there as its name, which opens it (`nameThreadIds`, `ThreadLinks`).
+  const { names: threadNames, open: openLinkedThread } = useThreadLinks(client, onOpenThread);
   const insets = useSafeAreaInsets();
   const atTop = useToTop();
   // The screen gives the keyboard its room frame by frame; the box keeps what is under it itself (`MessageBox`).
@@ -409,7 +409,7 @@ export function ThreadScreen({
       onOpenFile={onOpenFile}
     >
       <ThreadLinks onOpenThread={openLinkedThread} onOpenChat={openChat}>
-        <KnownThreadsContext.Provider value={knownThreads}>
+        <ThreadNamesContext.Provider value={threadNames}>
           <ClockTap on={atTop} onTap={clockTapped} />
           <Animated.View style={[styles.screen, room.screenStyle]}>
             {summary === null ? null : (
@@ -536,7 +536,7 @@ export function ThreadScreen({
               />
             </ThreadHeadSheet>
           )}
-        </KnownThreadsContext.Provider>
+        </ThreadNamesContext.Provider>
       </ThreadLinks>
     </LinkPlace>
   );

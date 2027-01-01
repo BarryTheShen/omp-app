@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { threadNamedIn } from "./chat-tools";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -80,9 +81,9 @@ realTest.describe("questions that wait for you", () => {
         'call_tool thread_open {"title":"Notes store","kind":"question","text":"Which database"}',
       );
       await box(page).press("Enter");
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      const id = await threadNamedIn(opened);
       const one = {
         id,
         questions: [

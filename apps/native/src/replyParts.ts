@@ -4,6 +4,7 @@
  * a line of their own (`PictureView`). Figures and charts are drawn by the web app's own code in a web view
  * (`FigureDom`), so they look and behave as in the web app; the Markdown around them stays native.
  */
+import { type ThreadNames, withThreadNames } from "@omp-app/contracts";
 import {
   figureKey,
   splitFigures,
@@ -52,7 +53,10 @@ function cells(line: string): string[] {
  * A run of Markdown cut after each table with numbers, its chart between. A table still at the very end of a
  * streaming reply may be getting rows: its chart waits. Tables inside code blocks are code.
  */
-function withCharts(text: string, streaming: boolean): ReplyPart[] {
+function withCharts(text: string, streaming: boolean, threads: ThreadNames | null): ReplyPart[] {
+  // A thread's id stands in the chart as in its table: by its name.
+  const row = (line = ""): string[] =>
+    cells(line).map((cell) => withThreadNames(cell, (id) => threads?.get(id)));
   const lines = text.split("\n");
   const parts: ReplyPart[] = [];
   let from = 0;
@@ -70,7 +74,7 @@ function withCharts(text: string, streaming: boolean): ReplyPart[] {
     while (end < lines.length && isTableLine(lines[end] ?? "")) end++;
     at = end;
     if (streaming && lines.slice(end).every((rest) => rest.trim() === "")) continue;
-    const chart = tableChart(cells(lines[header] ?? ""), lines.slice(header + 2, end).map(cells));
+    const chart = tableChart(row(lines[header]), lines.slice(header + 2, end).map(row));
     if (chart === null) continue;
     parts.push({ kind: "text", text: lines.slice(from, end).join("\n") });
     parts.push({
@@ -85,8 +89,15 @@ function withCharts(text: string, streaming: boolean): ReplyPart[] {
   return parts;
 }
 
-/** A reply's parts, in order; each run of Markdown with the addresses of the reply's links by reference. */
-export function replyParts(text: string, streaming: boolean): ReplyPart[] {
+/**
+ * A reply's parts, in order; each run of Markdown with the addresses of the reply's links by reference. `threads`: those
+ * the charts name.
+ */
+export function replyParts(
+  text: string,
+  streaming: boolean,
+  threads: ThreadNames | null = null,
+): ReplyPart[] {
   const segments = splitFigures(text, streaming);
   const parts = segments.flatMap((segment, nth): ReplyPart[] => {
     if (segment.kind === "figure") return [segment];
@@ -95,7 +106,9 @@ export function replyParts(text: string, streaming: boolean): ReplyPart[] {
     const last = streaming && nth === segments.length - 1;
     const cut = cutPictures(segment.text);
     return cut.flatMap((part, at) =>
-      part.kind === "picture" ? [part] : withCharts(part.text, last && at === cut.length - 1),
+      part.kind === "picture"
+        ? [part]
+        : withCharts(part.text, last && at === cut.length - 1, threads),
     );
   });
   const addresses = parts.length === 1 ? "" : addressesOf(text);

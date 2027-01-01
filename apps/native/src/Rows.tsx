@@ -10,6 +10,7 @@ import {
   splitAttached,
   splitHostContext,
   withChatLinks,
+  withoutOpenThreadId,
 } from "@omp-app/contracts";
 import { signedOutOf } from "@omp-app/contracts/chat-host";
 import { useRecyclingState } from "@shopify/flash-list";
@@ -79,7 +80,7 @@ import { SentFiles } from "./SentFiles";
 import { styleLook, webLookOf } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
-import { KnownThreadsContext, linkThreadIds } from "./threadIds";
+import { nameThreadIds, ThreadNamesContext } from "./threadIds";
 
 /**
  * A tap on a message puts the keyboard away, as one beside the messages does. A message takes the touch for its menu, so
@@ -284,8 +285,8 @@ function showTex(tex: string): void {
 
 /**
  * Markdown as the transcript draws it (also a side question's answer, and a person's message, as the web draws theirs),
- * in the look's style; a tapped link follows `LinkPlace`'s rules, and a known thread's id is a link to it
- * (`linkThreadIds`), as is the name of a chat a message names (`chatsAsLinks`).
+ * in the look's style; a tapped link follows `LinkPlace`'s rules, and a known thread's id is its name, a link to it
+ * (`nameThreadIds`), as is the name of a chat a message names (`chatsAsLinks`).
  */
 export const Md = memo(function Md({
   text: written,
@@ -301,13 +302,13 @@ export const Md = memo(function Md({
   const text = chatsAsLinks(written);
   const follow = useFollowLink();
   const { style } = useLookPrefs();
-  const known = useContext(KnownThreadsContext);
+  const threads = useContext(ThreadNamesContext);
   const view = useViewOf(text);
   // A reply's figures and the charts under its tables are drawn by the web app's code (`FigureView`); a person's own
   // message is drawn as they wrote it.
   const parts = useMemo(
-    () => (bubble ? [{ kind: "text" as const, text }] : replyParts(text, streaming)),
-    [text, streaming, bubble],
+    () => (bubble ? [{ kind: "text" as const, text }] : replyParts(text, streaming, threads)),
+    [text, streaming, bubble, threads],
   );
   // The files it links to; its pictures load themselves.
   useLinkedFiles(
@@ -315,14 +316,14 @@ export const Md = memo(function Md({
       ? ""
       : parts.map((part) => (part.kind === "text" ? part.text : "")).join("\n"),
   );
+  /** What is being written, without what only reads once it is whole. */
+  const soFar = (markdown: string) => withoutOpenThreadId(withoutOpenFormula(markdown), threads);
   const words = (markdown: string, last: boolean, part = 0) => (
     <EnrichedMarkdownText
       key={`${view}:${part}`}
-      markdown={linkThreadIds(
-        linkMath(
-          bracketMath(picturesAsLinks(streaming && last ? withoutOpenFormula(markdown) : markdown)),
-        ),
-        known,
+      markdown={nameThreadIds(
+        linkMath(bracketMath(picturesAsLinks(streaming && last ? soFar(markdown) : markdown))),
+        threads,
       )}
       resolveImageSource={neverLoaded}
       flavor="github"

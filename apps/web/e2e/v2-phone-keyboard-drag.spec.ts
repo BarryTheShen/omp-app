@@ -1,4 +1,5 @@
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Locator, Page } from "@playwright/test";
+import { threadNamedIn } from "./chat-tools";
 import { expect, realTest } from "./real-omp";
 
 /**
@@ -182,18 +183,18 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
         timeout: 120_000,
       });
       const said = page.getByRole("region", { name: "Transcript" });
-      const run = async (text: string, answer: RegExp): Promise<string> => {
+      const run = async (text: string, answer: RegExp): Promise<Locator> => {
         const before = await said.getByText(answer).count();
         await box.fill(text);
         await page.getByRole("button", { name: "Send" }).tap();
         await expect(said.getByText(answer)).toHaveCount(before + 1, { timeout: 90_000 });
-        return (await said.getByText(answer).last().textContent()) ?? "";
+        return said.getByText(answer).last();
       };
       const opened = await run(
         'call_tool thread_open {"title":"Keyboard check","kind":"question","text":"Which limit?"}',
-        /tool said: Opened thread [a-z0-9]+/,
+        /tool said: Opened thread/,
       );
-      const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+      const id = await threadNamedIn(opened);
       for (let n = 1; n <= 3; n++)
         await run(
           `call_tool thread_update ${JSON.stringify({ id, text: `Update ${n}: ${"a sentence long enough to wrap on a phone. ".repeat(4)}` })}`,

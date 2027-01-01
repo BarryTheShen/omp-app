@@ -311,7 +311,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_link",
     label: "Link to a Workbench thread",
     description:
-      "Links what a thread's work made or touched: a commit (sha), a GitHub issue or any page (url), a release (version), another chat (chat: its id), or another Workbench thread (thread: its id; it opens in that thread's Workbench). A thread's id written in a reply or a thread's text opens it too.",
+      "Links what a thread's work made or touched: a commit (sha), a GitHub issue or any page (url), a release (version), another chat (chat: its id), or another Workbench thread (thread: its id; it opens in that thread's Workbench). A thread's id written in a reply or a thread's text shows there as the thread's name and opens it too.",
     parameters: {
       type: "object",
       properties: {

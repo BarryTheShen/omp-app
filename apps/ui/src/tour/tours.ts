@@ -5612,7 +5612,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-named-chats",
     when: "2026-12-30T22:50:00Z",
     summary:
-      "Name another chat in a message: type @ and a part of its name, your agents first. The chat you write to is told which one you mean, can read it, and hands it what you want from it. Also in Workbench's threads, and on the iPhone.",
+      "Name another chat in a message: type @ and a part of its name, your agents first. The chat you write to is told which one you mean, can read it, and hands it what you want from it. Also in Workbench's threads, and on the iPhone. And where an agent writes a thread's id, you see the thread's name.",
     tours: [NAMED_CHATS_TOUR],
   },
   {

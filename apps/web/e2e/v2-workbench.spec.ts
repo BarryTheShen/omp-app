@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Page } from "@playwright/test";
+import { threadNamedIn } from "./chat-tools";
 import { expectInNotices } from "./notices";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
 import { LateAnswers } from "./slow-link";
@@ -40,9 +41,9 @@ realTest.describe("Workbench", () => {
         page,
         'call_tool thread_open {"title":"Slow new chat","kind":"bug","text":"It takes **30 s** to list"}',
       );
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      const id = await threadNamedIn(opened);
       expect(id).not.toBe("");
       await send(
         page,
@@ -154,9 +155,9 @@ realTest.describe("Workbench", () => {
       await startNewChat(page);
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, 'call_tool thread_open {"title":"Two questions","kind":"task","text":"-"}');
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      const id = await threadNamedIn(opened);
       await send(
         page,
         `call_tool thread_ask ${JSON.stringify({
@@ -237,9 +238,9 @@ realTest.describe("Workbench", () => {
         page,
         `call_tool thread_open ${JSON.stringify({ title: "Long one", kind: "task", text: long })}`,
       );
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1];
+      const id = await threadNamedIn(opened);
       await send(page, `call_tool thread_update ${JSON.stringify({ id, text: long })}`);
       const button = (name: string) => rail(page).getByRole("button", { name });
       await button("Workbench").click();
@@ -375,9 +376,9 @@ realTest.describe("Workbench", () => {
         first,
         'call_tool thread_open {"title":"Release day","kind":"task","text":"Numbers and notes"}',
       );
-      const opened = transcript(first).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(first).getByText(/tool said: Opened thread/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1];
+      const id = await threadNamedIn(opened);
       const second = await begin("Measure the speed");
       await rail(second)
         .getByRole("button", { name: /^Workbench/ })
@@ -612,9 +613,9 @@ realTest.describe("Workbench", () => {
         page,
         'call_tool thread_open {"title":"New config","kind":"task","text":"Load it"}',
       );
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      const id = await threadNamedIn(opened);
       const posted = transcript(page).getByText(/tool said: Posted e\d+ to thread/);
       const post = async (first: string, times: number) => {
         const long = Array.from({ length: 40 }, (_, at) => `Step ${at + 1} of what to know.`);
@@ -779,9 +780,9 @@ realTest.describe("Workbench", () => {
         page,
         'call_tool thread_open {"title":"Recall limit","kind":"question","text":"Which limit?"}',
       );
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      const id = await threadNamedIn(opened);
       await send(
         page,
         `call_tool thread_ask ${JSON.stringify({ id, questions: [{ id: "limit", type: "decide", header: "Limit", question: "30 s or 10 s?" }] })}`,
@@ -829,11 +830,8 @@ realTest.describe("Workbench", () => {
       const panel = workbench(page);
       await panel.getByRole("textbox", { name: "Message the Workbench" }).fill("Release status?");
       await panel.getByRole("textbox", { name: "Message the Workbench" }).press("Enter");
-      await expectInNotices(transcript(page), '"Release status?"');
-      const id = /Thread ([a-z0-9]+) "Release status\?"/.exec(
-        (await transcript(page).textContent()) ?? "",
-      )?.[1];
-      expect(id).toBeTruthy();
+      await expectInNotices(transcript(page), "Thread Release status?");
+      const id = await threadNamedIn(transcript(page));
       await panel
         .getByRole("region", { name: "Thread: Release status?" })
         .getByRole("button", { name: "Threads" })
@@ -1038,11 +1036,9 @@ realTest.describe("Workbench", () => {
         page,
         'call_tool thread_open {"title":"Bundle","kind":"task","text":"Two things in one."}',
       );
-      await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
-        timeout: 90_000,
-      });
-      const id = /Opened thread (\w+)/.exec(await transcript(page).innerText())?.[1];
-      expect(id).toBeDefined();
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
+      await expect(opened).toBeVisible({ timeout: 90_000 });
+      const id = await threadNamedIn(opened);
       await send(
         page,
         `call_tool thread_split ${JSON.stringify({
@@ -1132,9 +1128,9 @@ realTest.describe("Workbench", () => {
         timeout: 90_000,
       });
       await send(page, 'call_tool thread_open {"title":"Release notes","kind":"task","text":"y"}');
-      const second = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+ "Release/);
+      const second = transcript(page).getByText(/tool said: Opened thread Release/);
       await expect(second).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await second.textContent()) ?? "")?.[1] ?? "";
+      const id = await threadNamedIn(second);
       await send(page, `call_tool thread_update {"id":"${id}","text":"The zebra build passed"}`);
       // One at a time: sent together, both go into one turn, of which the fake model answers the last message only.
       await expect(transcript(page).getByText(/tool said: Posted e2/)).toBeVisible({
@@ -1195,7 +1191,7 @@ realTest.describe("Workbench", () => {
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await send(page, "hello");
       await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       await send(page, 'call_tool thread_open {"title":"First work","kind":"task","text":"One."}');
       await expect(opened).toHaveCount(1, { timeout: 90_000 });
       await send(page, 'call_tool thread_open {"title":"Second work","kind":"task","text":"Two."}');

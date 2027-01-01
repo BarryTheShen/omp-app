@@ -478,6 +478,11 @@ export const WorkThreadList = z.strictObject({
   left: z
     .array(z.strictObject({ owner: ThreadId.nullable(), ids: z.array(WorkThreadId) }))
     .optional(),
+  /**
+   * The titles of the threads in `left`, by id, when asked for (`names`): a thread's id in a reply stands there as its
+   * name (`threadWords`).
+   */
+  names: z.record(z.string(), z.string().max(WORK_THREAD_TITLE_MAX)).optional(),
   /** What a page that keeps the list asks with next time (`since`); only in an answer to one that asked with it. */
   stamp: z.string().optional(),
   /**
@@ -646,6 +651,8 @@ export const WorkThreadsPort = definePort({
          * of open ones; the other closed ones only by id in `left`. Absent: every thread.
          */
         closed: z.literal("recent").optional(),
+        /** With `closed: "recent"`, not with `owner` (`host.thread-names`): also the titles of the threads in `left`. */
+        names: z.literal(true).optional(),
         /**
          * The `stamp` of the list the page kept (`host.threads-since`): only what changed since is sent, while this run
          * of the server knows the stamp, else the whole list. Empty: none is kept yet, and the answer brings one. The

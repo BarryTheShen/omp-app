@@ -30,6 +30,7 @@ import {
   WorkThreadsPort,
   type WorkThreadTarget,
   withAppNotice,
+  withThreadNames,
 } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { Quotes } from "../../authority/quotes";
@@ -462,11 +463,15 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   /**
    * A thread as the apps get it: one whose questions are set aside has none that waits, and a question the person put
    * away does not wait before its time. Its count says it, as a field of its own would make every app from before refuse
-   * the whole list.
+   * the whole list. Its last words name other threads by their names, as their texts do in the apps.
    */
   const shown = (summary: WorkThreadSummary): WorkThreadSummary => {
     const waiting = aside.has(summary.id) ? 0 : (away?.waitingIn(summary) ?? summary.unanswered);
-    return waiting === summary.unanswered ? summary : { ...summary, unanswered: waiting };
+    const { last } = summary;
+    const text = last === null ? "" : withThreadNames(last.text, (id) => store.titleOf(id));
+    return waiting === summary.unanswered && text === (last?.text ?? "")
+      ? summary
+      : { ...summary, unanswered: waiting, last: last === null ? null : { ...last, text } };
   };
   const toDo =
     (id: WorkThreadId) =>
@@ -819,13 +824,24 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     };
   };
   let listingRecent: Listing | null = null;
+  /** The list with the titles of the threads it names only by id. */
+  const withNames = (list: WorkThreadList): WorkThreadList => {
+    const names = (list.left ?? []).flatMap(({ ids }) =>
+      ids.map((id) => [id, store.titleOf(id) ?? ""] as const),
+    );
+    return { ...list, names: Object.fromEntries(names) };
+  };
   /** The list for a page that keeps it: whole with a stamp, or only what changed since the stamp it asked with. */
-  const listSince = async (since: string, recent: boolean): Promise<WorkThreadList> => {
+  const listSince = async (
+    since: string,
+    recent: boolean,
+    names: boolean,
+  ): Promise<WorkThreadList> => {
     // Taken before the list is made: what changes meanwhile is sent once more next time, never missed.
     const stamp = `${run}:${changes}`;
     const [of, count] = since.split(":");
     const whole = await handlers.list(recent ? { closed: "recent" } : {});
-    if (of !== run) return { ...whole, stamp };
+    if (of !== run) return { ...(names ? withNames(whole) : whole), stamp };
     const at = Number(count);
     const { threads, mainChat, chats, briefing } = whole;
     return {
@@ -870,14 +886,16 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   const handlers = {
     list: (args: unknown, call?: Pick<PortHandlerContext, "client">): Promise<WorkThreadList> => {
       if (call?.client === GLANCE_CLIENT) return handlers.list({ closed: "recent" }).then(glanced);
-      const { owner, closed, since } = (args ?? {}) as {
+      const { owner, closed, names, since } = (args ?? {}) as {
         owner?: ThreadId;
         closed?: "recent";
+        names?: true;
         since?: string;
       };
       const recent = closed === "recent";
       if (owner !== undefined) return makeList(owner, recent);
-      if (since !== undefined) return listSince(since, recent);
+      if (since !== undefined) return listSince(since, recent, names === true);
+      if (names === true) return handlers.list({ closed }).then(withNames);
       // Pages that ask at once share one read of the list, and one of the recent list; not one begun before the latest
       // change, which it lacks: with the stamp of now, that change was never sent to the page (a new chat's name is
       // long to read, and its thread did not show).

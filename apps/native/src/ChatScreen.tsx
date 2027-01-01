@@ -145,7 +145,7 @@ import { Sight } from "./sight";
 import { useSwingWatch } from "./swing";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
-import { KnownThreadsContext } from "./threadIds";
+import { ThreadNamesContext } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import {
   type CountedRows,
@@ -1356,12 +1356,12 @@ export const ChatScreen = memo(function ChatScreen({
     () => (canFile ? opensSent(chatFolder(client, here), host.openFile) : undefined),
     [client, here, canFile, host.openFile],
   );
-  // A thread's id in a reply opens that thread (`linkThreadIds`, `ThreadLinks`).
+  // A thread's id in a reply stands there as its name, which opens it (`nameThreadIds`, `ThreadLinks`).
   const openThread = useCallback(
     (thread: ThreadToOpen) => host.openThread(paneKey, thread),
     [host, paneKey],
   );
-  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(client, openThread, sight);
+  const { names: threadNames, open: openLinkedThread } = useThreadLinks(client, openThread, sight);
   const detailsBadge = useMemo(
     () =>
       workLit === "waits"
@@ -1727,7 +1727,7 @@ export const ChatScreen = memo(function ChatScreen({
             older={snapshot.hasOlder && olderLoad !== "failed"}
           />
           <ThreadLinks onOpenThread={openLinkedThread} onOpenChat={host.openChat}>
-            <KnownThreadsContext.Provider value={knownThreads}>
+            <ThreadNamesContext.Provider value={threadNames}>
               <EditContext.Provider value={canEdit ? edit : null}>
                 <FailureContext.Provider value={failureActions}>
                   <ShellStopContext.Provider value={stopShell}>
@@ -1985,7 +1985,7 @@ export const ChatScreen = memo(function ChatScreen({
                   </Text>
                 </ScrollView>
               </Sheet>
-            </KnownThreadsContext.Provider>
+            </ThreadNamesContext.Provider>
           </ThreadLinks>
         </SentPlace.Provider>
       </LinkPlace>

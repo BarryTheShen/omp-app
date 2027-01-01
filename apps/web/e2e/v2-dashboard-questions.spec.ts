@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { threadNamedIn } from "./chat-tools";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
 import { LateAnswers } from "./slow-link";
 
@@ -30,9 +31,9 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
         'call_tool thread_open {"title":"Service setup","kind":"task","text":"Set up the service"}',
       );
       await box(page).press("Enter");
-      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      const opened = transcript(page).getByText(/tool said: Opened thread/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
-      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      const id = await threadNamedIn(opened);
       const ask = {
         id,
         questions: [
@@ -113,10 +114,9 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
           `call_tool thread_open ${JSON.stringify({ title, kind: "task", text: "To do" })}`,
         );
         await box(page).press("Enter");
-        const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+        const opened = transcript(page).getByText(/tool said: Opened thread/);
         await expect(opened).toHaveCount(ids.length + 1, { timeout: 90_000 });
-        const said = (await opened.last().textContent()) ?? "";
-        ids.push(/Opened thread ([a-z0-9]+)/.exec(said)?.[1] ?? "");
+        ids.push(await threadNamedIn(opened.last()));
       }
 
       const other = await realApp.open({ path: "/" });

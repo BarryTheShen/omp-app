@@ -302,7 +302,7 @@ const START_CLOSED = 60;
 
 /**
  * The list as a page's start holds it (`closed: "recent"`): of one that names every thread whole, several times the
- * size, the older closed ones by their id alone.
+ * size, the older closed ones by their id and title alone.
  */
 export function startList(list: WorkThreadList): WorkThreadList {
   if (list.left !== undefined) return list;
@@ -316,16 +316,22 @@ export function startList(list: WorkThreadList): WorkThreadList {
   let closed = 0;
   const whole: WorkThreadSummary[] = [];
   const left = new Map<ThreadId | null, WorkThreadId[]>();
+  const names: Record<string, string> = {};
   for (const thread of list.threads) {
     const near = open.has(thread.id) || (thread.parent != null && open.has(thread.parent));
     if (!near) closed += 1;
-    if (near || closed <= START_CLOSED) whole.push(thread);
-    else left.set(thread.owner, [...(left.get(thread.owner) ?? []), thread.id]);
+    if (near || closed <= START_CLOSED) {
+      whole.push(thread);
+      continue;
+    }
+    left.set(thread.owner, [...(left.get(thread.owner) ?? []), thread.id]);
+    names[thread.id] = thread.title;
   }
   return {
     ...list,
     threads: whole,
     left: [...left].map(([owner, ids]) => ({ owner, ids })),
+    names,
   };
 }
 
@@ -357,13 +363,13 @@ interface News {
  * KB, compressed, over a second on cross-border links (Dec 22).
  */
 class SharedList {
-  #state: Omit<ListState, "shares"> = { list: null, missing: false };
+  #state: Omit<ListState, "shares">;
   #shares: WorkThreadShares = keptShares.get() ?? NO_SHARES;
   /**
    * `#state` with what is still on its way to the server in it (new threads, `outbox.ts`; what was changed of one,
    * `threadEdits.ts`), and who shares which.
    */
-  #shown: ListState = { ...this.#state, shares: this.#shares };
+  #shown: ListState;
   readonly #listeners = new Set<() => void>();
   #reading = false;
   #again = false;
@@ -391,6 +397,9 @@ class SharedList {
   constructor(client: AppClient, owner: ThreadId | null = null) {
     this.client = client;
     this.owner = owner;
+    // From the first drawing on: a thread's id in a chat's text stands there as its name, which may be a line longer.
+    this.#state = { list: (owner === null ? keptList.get() : undefined) ?? null, missing: false };
+    this.#shown = { ...this.#state, shares: this.#shares };
     outboxOf(client).subscribe(this.#show);
     editsOnTheWay(client).subscribe(this.#show);
   }
@@ -429,8 +438,6 @@ class SharedList {
         this.#stopWait = undefined;
         stopGoing();
       };
-      const kept = this.owner === null && this.#state.list === null ? keptList.get() : undefined;
-      if (kept !== undefined) this.#set({ list: kept, missing: false });
       this.#readSoon();
     }
     return () => {
@@ -526,18 +533,22 @@ class SharedList {
     }
     this.#reading = true;
     const held = this.#state.list;
-    // Only what changed since the list held, unless every thread is wanted and it names some only by id.
+    const names =
+      !this.#all && this.owner === null && this.client.hasCapability("host.thread-names");
+    // Only what changed since the list held, unless every thread is wanted, or every name, and it has some only by id.
+    const lacks = held?.left !== undefined && (this.#all || (names && held.names === undefined));
     const since =
       this.owner !== null || !this.client.hasCapability("host.threads-since")
         ? undefined
-        : held === null || (this.#all && held.left !== undefined)
+        : lacks
           ? ""
-          : (held.stamp ?? "");
+          : (held?.stamp ?? "");
     this.client
       .port(WorkThreadsPort)
       .list({
         ...(this.owner === null ? {} : { owner: this.owner }),
         ...(this.#all ? {} : { closed: "recent" as const }),
+        ...(names ? { names: true as const } : {}),
         ...(since === undefined ? {} : { since }),
       })
       .then(

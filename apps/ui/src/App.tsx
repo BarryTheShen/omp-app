@@ -129,8 +129,8 @@ import { setTourReveal } from "./tour/runner";
 import { WhatsNewList } from "./tour/WhatsNewList";
 import {
   ChatLinkContext,
-  ThreadIdsContext,
   ThreadLinkContext,
+  ThreadNamesContext,
 } from "./vendor/collab-web/components/transcript/Markdown";
 import { GoToVoiceContext } from "./voice/place";
 
@@ -869,7 +869,7 @@ function Shell({
       <LinkEngine client={client} over={places.over}>
         <ThreadLinkContext value={threads.show}>
           <ChatLinkContext value={openById}>
-            <ThreadIdsContext value={threads.known}>
+            <ThreadNamesContext value={threads.names}>
               <GoToVoiceContext value={threads.goToVoice}>
                 <ConnectionBanner client={client} onChangeServer={showServers} />
                 <UpdatePopup client={client} />
@@ -1145,7 +1145,7 @@ function Shell({
                   </Boundary>
                 )}
               </GoToVoiceContext>
-            </ThreadIdsContext>
+            </ThreadNamesContext>
           </ChatLinkContext>
         </ThreadLinkContext>
       </LinkEngine>
