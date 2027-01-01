@@ -931,6 +931,7 @@ export async function createCompositionServer(
             plans: threadPlans,
             quotes,
             takesRequests: () => persistentBook.takesRequests(),
+            mayWake: (other) => !persistentBook.has(chat.threadId) || persistentBook.has(other),
             agents: {
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),

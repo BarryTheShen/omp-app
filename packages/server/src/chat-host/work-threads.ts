@@ -109,12 +109,12 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
         chat: {
           type: "string",
           description:
-            "Another chat's id, to open the thread for that chat's agent (thread_read lists the chats): it owns the thread and is told at once; it stands in both chats' Workbench, and its updates, questions and close reach this chat as notices. Leave out for this chat's own work",
+            "Another chat's id, to open the thread for that chat's agent (thread_read lists the chats): it owns the thread and is told at once; it stands in both chats' Workbench, and its updates, questions and close reach this chat as notices. Leave out for this chat's own work. A persistent agent names another persistent agent here, never a normal chat: that would wake one the user may have left long ago",
         },
         share_with: {
           type: "string",
           description:
-            "Another chat's id, for work you do together: the thread is this chat's and stands in that chat's Workbench too; that chat is told at once, both of you post, ask and tick steps in it, and each hears what the other and the user write there",
+            "Another chat's id, for work you do together: the thread is this chat's and stands in that chat's Workbench too; that chat is told at once, both of you post, ask and tick steps in it, and each hears what the other and the user write there. A persistent agent shares with other persistent agents only",
         },
         agent: {
           type: "string",

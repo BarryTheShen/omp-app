@@ -136,6 +136,37 @@ describe("persistent agents, on real omp", () => {
   );
 
   realTest(
+    "one of them brings no normal chat into a thread; a normal chat brings it into one",
+    async () => {
+      const { start, folder, requests } = await setup("60000");
+      const running = await start();
+      const { persistent, begins, says } = of(running, folder);
+      const threads = running.client.port(WorkThreadsPort);
+      const [agent, normal] = [await begins(), await begins()];
+      await says(agent, "count_reply agent-1");
+      await says(normal, "count_reply normal-1");
+      await persistent.set({ chat: agent, persistent: true });
+      const opens = (more: object) =>
+        tool("thread_open", { title: "The router", kind: "task", text: "Mend it", ...more });
+      for (const way of [{ share_with: normal }, { chat: normal }]) {
+        await says(agent, opens(way));
+        // The last of what the model reads is what the call came back with.
+        expect((await asked(requests, "Mend it")).at(-1)).toContain(
+          "opens threads for other persistent agents only",
+        );
+      }
+      expect((await threads.list({})).threads).toEqual([]);
+
+      await says(normal, opens({ share_with: agent }));
+      expect((await threads.list({})).threads).toMatchObject([{ owner: normal }]);
+      expect((await asked(requests, "is shared with this chat by")).join("\n")).toContain(
+        "agent-1",
+      );
+    },
+    180_000,
+  );
+
+  realTest(
     "one that the person allows it messages everyone with a tool every chat can look up; any other is refused",
     async () => {
       const { start, folder, requests } = await setup("60000");

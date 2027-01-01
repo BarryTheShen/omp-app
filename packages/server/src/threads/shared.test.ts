@@ -36,7 +36,14 @@ const ALL = [ONE, TWO, THREE, chat("chat-four", "Four"), chat("chat-five", "Five
 const T1 = WorkThreadId.parse("thread1");
 
 /** A server's threads with both sides of them: the agents' tools and the person's port, on one folder. */
-async function setup(options: { root?: string; quiet?: ReadonlySet<string> } = {}) {
+async function setup(
+  options: {
+    root?: string;
+    quiet?: ReadonlySet<string>;
+    /** The chats that are persistent agents. */
+    agents?: readonly (typeof ONE)[];
+  } = {},
+) {
   await Bun.write(join(DATA, ".keep"), "");
   const root = options.root ?? (await mkdtemp(join(DATA, "threads-shared-")));
   roots.push(root);
@@ -79,12 +86,20 @@ async function setup(options: { root?: string; quiet?: ReadonlySet<string> } = {
   const handlers = runtime.registration.handlers as Record<string, (args: unknown) => unknown>;
   const port = async <T = WorkThreadSummary>(method: string, args: unknown): Promise<T> =>
     (await handlers[method]?.(args)) as T;
+  const isAgent = (id: ThreadId): boolean =>
+    options.agents?.some(({ threadId }) => threadId === id) === true;
   const agent = async (from: typeof ONE, tool: string, params: unknown, call?: string) => {
     const answer = await answerThreadCall(
       store,
       from,
       { tool, agent: "main", params },
-      { relay, shared, chatFile, ...(call === undefined ? {} : { call }) },
+      {
+        relay,
+        shared,
+        chatFile,
+        mayWake: (other) => !isAgent(from.threadId) || isAgent(other),
+        ...(call === undefined ? {} : { call }),
+      },
     );
     return answer.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
   };
@@ -446,5 +461,40 @@ describe("a thread two chats share", () => {
     expect(await share(TWO, TWO.threadId)).toContain("already");
     expect(await share(ONE, "chat-five")).toContain("the most there can be");
     expect(shared.with(T1)).toHaveLength(3);
+  });
+
+  test("a persistent agent brings no normal chat into a thread, and is brought into one by any", async () => {
+    const made = await setup({ agents: [ONE, TWO] });
+    const { agent, store, shared, heard } = made;
+    const open = (from: typeof ONE, more: object) =>
+      agent(from, "thread_open", { title: "T", kind: "task", text: "x", ...more });
+    const NO = "This chat is a persistent agent and that one is a normal chat";
+    expect(await open(ONE, { chat: THREE.threadId })).toContain(NO);
+    expect(await open(ONE, { share_with: THREE.threadId })).toContain(NO);
+    expect(store.list()).toEqual([]);
+    expect(heard()).toEqual({});
+
+    await open(ONE, { share_with: TWO.threadId });
+    expect(
+      await agent(TWO, "thread_update", { id: T1, text: "Look", share_with: THREE.threadId }),
+    ).toContain(NO);
+    expect(shared.with(T1)).toEqual([TWO.threadId]);
+    expect(Object.keys(heard())).toEqual(["chat-two"]);
+  });
+
+  test("a normal chat's thread with a persistent agent goes both ways", async () => {
+    const { agent, heard } = await setup({ agents: [TWO] });
+    await agent(THREE, "thread_open", {
+      title: "T",
+      kind: "task",
+      text: "x",
+      share_with: TWO.threadId,
+    });
+    expect(Object.keys(heard())).toEqual(["chat-two"]);
+    await agent(TWO, "thread_update", { id: T1, text: "Done", share_with: THREE.threadId });
+    expect(heard()["chat-three"]?.[0]).toContain("Done");
+    // The list names no chat to it that it may not open a thread for.
+    expect(await agent(TWO, "thread_read", {})).not.toContain("Other chats");
+    expect(await agent(ONE, "thread_read", {})).toContain('- chat "Three" (chat-three)');
   });
 });
