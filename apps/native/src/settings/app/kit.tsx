@@ -1,6 +1,14 @@
 /** What the App page's parts share: a setting's line (its name, what it does, its control) and a field. */
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
+import { type ComponentRef, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextInputProps,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { type Choice, useChoices } from "../../choices";
 import { Icon } from "../../chrome";
 import { colors } from "../../theme";
@@ -73,7 +81,10 @@ export function Picker<T>({
   );
 }
 
-/** One of a few choices, side by side; the chosen one stands out. */
+/** The widest a letter of a choice is on average, in points, before the phone's own size of text. */
+const LETTER = 9;
+
+/** One of a few choices, side by side, or under each other where a name would break; the chosen one stands out. */
 export function Segments<T>({
   label,
   choices,
@@ -88,8 +99,21 @@ export function Segments<T>({
   disabled?: boolean;
   onPick: (value: T) => void;
 }) {
+  const { fontScale } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const view = useRef<ComponentRef<typeof View>>(null);
+  // Known before it is first drawn, or the choices went from beside to under each other on the screen.
+  useLayoutEffect(() => setWidth(view.current?.getBoundingClientRect().width ?? 0), []);
+  const longest = Math.max(...choices.map((each) => each.label.length));
+  const under = width > 0 && longest * LETTER * fontScale > width / choices.length - 12;
   return (
-    <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel={label}>
+    <View
+      ref={view}
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      style={[styles.segments, under && styles.segmentsUnder]}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+    >
       {choices.map((each) => {
         const on = each.value === chosen;
         return (
@@ -99,7 +123,7 @@ export function Segments<T>({
             accessibilityState={{ selected: on, disabled }}
             disabled={disabled}
             onPress={() => onPick(each.value)}
-            style={[styles.segment, on && styles.segmentOn]}
+            style={[styles.segment, under && styles.segmentUnder, on && styles.segmentOn]}
           >
             <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{each.label}</Text>
           </Pressable>
@@ -203,6 +227,7 @@ const styles = StyleSheet.create({
     padding: 3,
     gap: 3,
   },
+  segmentsUnder: { flexDirection: "column" },
   segment: {
     flex: 1,
     minHeight: 36,
@@ -210,6 +235,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 8,
   },
+  // (A share of the height would be none: the row of choices has the height of what is in it.)
+  segmentUnder: { flex: 0, flexBasis: "auto", paddingVertical: 4 },
   segmentOn: { backgroundColor: colors.background },
   segmentText: { color: colors.muted, fontSize: 14 },
   segmentTextOn: { color: colors.text, fontWeight: "600" },
