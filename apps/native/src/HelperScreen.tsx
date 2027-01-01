@@ -202,6 +202,9 @@ export function HelperScreen({
                   }}
                   onStartReachedThreshold={2}
                   ListFooterComponent={<KeyboardKeyRoom />}
+                  ListEmptyComponent={
+                    running ? null : <Text style={styles.nothing}>It wrote nothing.</Text>
+                  }
                   ListHeaderComponent={
                     !hasOlder ? null : olderLoad === "loading" ? (
                       <ActivityIndicator style={styles.wait} color={colors.muted} />
@@ -436,6 +439,7 @@ const styles = StyleSheet.create({
   wait: { paddingVertical: 12 },
   earlier: { color: colors.accent, fontSize: 14, paddingVertical: 10, textAlign: "center" },
   muted: { color: colors.muted, fontSize: 14, paddingVertical: 8 },
+  nothing: { color: colors.muted, fontSize: 14, paddingVertical: 24, textAlign: "center" },
   problem: { color: colors.danger, fontSize: 13 },
   again: { color: colors.accent },
 });

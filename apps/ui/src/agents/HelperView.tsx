@@ -167,6 +167,8 @@ export function HelperView({
       <div className="flex min-h-0 flex-1 flex-col">
         {from === undefined ? (
           <Empty gone={gone} started={agent !== undefined} />
+        ) : log.loaded && !running && !snapshot.entries.some(({ type }) => type === "message") ? (
+          <Empty gone={false} started over />
         ) : (
           <WholeStepContext value={log.wholeStep}>
             <WholeEntryContext value={log.wholeEntry}>
@@ -198,20 +200,25 @@ export function HelperView({
 function Empty({
   gone,
   started,
+  over = false,
 }: {
   readonly gone: boolean;
   readonly started: boolean;
+  /** It works no more: nothing else will come. */
+  readonly over?: boolean;
 }): ReactNode {
   const late = useLate();
   return (
     <p className="grid flex-1 place-items-center px-6 text-center text-[0.8125rem] text-t3">
       {gone
         ? "This subagent is not there any more."
-        : started
-          ? "It has written nothing yet."
-          : late
-            ? "Reading what it did…"
-            : null}
+        : over
+          ? "It wrote nothing."
+          : started
+            ? "It has written nothing yet."
+            : late
+              ? "Reading what it did…"
+              : null}
     </p>
   );
 }
