@@ -275,7 +275,7 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
 
       const soon = page.getByRole("region", { name: "stand-in's sign-in" });
       await expect(soon).toContainText(
-        "stand-in's sign-in ends in 2 days. Chats that use it then stop.",
+        "stand-in's sign-in expires in 2 days. Chats that use it then stop.",
         {
           timeout: 30_000,
         },

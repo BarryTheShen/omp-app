@@ -108,7 +108,7 @@ realTest.describe("new UI: queued tasks", () => {
       const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
       await later.getByLabel("Day").fill(iso);
       const words = day.toLocaleDateString("en-US", { weekday: "short" });
-      await expect(status).toHaveText(`Goes ${words} 10:45 PM`);
+      await expect(status).toHaveText(`Sends ${words} 10:45 PM`);
 
       await later.getByRole("button", { name: "Queue message" }).click();
       await expect(later).toHaveCount(0);

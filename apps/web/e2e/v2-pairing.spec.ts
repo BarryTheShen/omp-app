@@ -17,7 +17,7 @@ async function openDevices(page: Page): Promise<void> {
 }
 
 async function ask(phone: Page): Promise<string> {
-  await phone.getByRole("button", { name: /^Ask (to pair|again)$/ }).click();
+  await phone.getByRole("button", { name: /^Request (pairing|again)$/ }).click();
   const waiting = phone.getByRole("region", { name: "Waiting for approval" });
   const digits = waiting.getByText(/^\d{3} \d{3}$/);
   await expect(digits).toBeVisible();
@@ -77,7 +77,7 @@ realTest.describe("new UI device pairing", () => {
       const itself = devices(phone).getByRole("listitem", { name: "Test phone" });
       await expect(itself).toContainText("This device");
       // It said which app it runs as it connected: the one this server serves.
-      await expect(itself).toContainText("omp-app dev, the newest");
+      await expect(itself).toContainText("omp-app dev, the latest version");
 
       // Removed: its page is refused at once, and a reload shows the pairing screen. What that page asks just then meets a
       // link that is closing.

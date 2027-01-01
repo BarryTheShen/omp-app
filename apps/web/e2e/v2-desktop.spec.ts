@@ -211,7 +211,7 @@ realTest.describe("new UI in the desktop window", () => {
       const version = appSettings(page).getByRole("region", { name: "omp-app" });
       // The test server runs from source; the desktop app answers its release.
       await expect(version).toContainText("This server runs a development build of omp-app.");
-      await expect(version).toContainText("This desktop app is omp-app 0.3.1675.");
+      await expect(version).toContainText("This desktop app is version omp-app 0.3.1675.");
       expect(await windowCalls(page)).toContainEqual(["plugin:app|version", null]);
       // Under the list of tabs, all three at a glance.
       await expect(page.getByText(/^omp \S+ · omp-app dev · desktop 0\.3\.1675$/)).toBeVisible();

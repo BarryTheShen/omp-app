@@ -37,7 +37,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
     async ({ realApp }, testInfo) => {
       const page = await realApp.open({ path: "/" });
       await openWebSearch(page);
-      await expect(row(page, "tinyfish")).toHaveAccessibleName(/^TinyFish: Needs a key/);
+      await expect(row(page, "tinyfish")).toHaveAccessibleName(/^TinyFish: Key required/);
       // Keenable without a key searches only when picked: never shown as Keenable with a key.
       await expect(row(page, "keenable")).toHaveAccessibleName(
         /^Keenable: No key, searches only when selected/,
@@ -81,7 +81,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
       await engine(page, "tinyfish").getByRole("button", { name: "Remove key" }).click();
       await engine(page, "tinyfish").getByRole("button", { name: "Remove", exact: true }).click();
       await expect(engine(page, "tinyfish").getByRole("status")).toHaveText("Key removed.");
-      await expect(row(page, "tinyfish")).toHaveAccessibleName(/^TinyFish: Needs a key/);
+      await expect(row(page, "tinyfish")).toHaveAccessibleName(/^TinyFish: Key required/);
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -113,7 +113,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
       // Earlier swaps it with the one before it.
       const items = order(page).getByRole("listitem");
       const before = await items.count();
-      await order(page).getByRole("button", { name: "Keenable earlier" }).click();
+      await order(page).getByRole("button", { name: "Move Keenable up" }).click();
       await expect(items.nth(before - 2)).toContainText("Keenable", { timeout: 30_000 });
 
       await back.click();

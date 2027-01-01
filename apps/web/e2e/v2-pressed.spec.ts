@@ -199,16 +199,16 @@ realTest.describe("a press shows before the server has answered", () => {
       const todos = page
         .locator('[data-tour="dashboard"]')
         .getByRole("region", { name: "To-do list" });
-      const items = todos.getByRole("list", { name: "To do: its items" }).getByRole("listitem");
+      const items = todos.getByRole("list", { name: "Items in To do" }).getByRole("listitem");
       for (const title of ["Water the plants", "Send the report", "Call the bank"]) {
         await todos.getByLabel("New to-do").fill(title);
         await todos.getByLabel("New to-do").press("Enter");
         await expect(todos.getByRole("listitem", { name: title })).toBeVisible();
       }
       link.stall();
-      await todos.getByRole("button", { name: "Move up: Call the bank" }).click();
+      await todos.getByRole("button", { name: "Move Call the bank up" }).click();
       await expect(items.nth(1)).toHaveAccessibleName("Call the bank", AT_ONCE);
-      await todos.getByRole("button", { name: "Move up: Call the bank" }).click();
+      await todos.getByRole("button", { name: "Move Call the bank up" }).click();
       await expect(items.nth(0)).toHaveAccessibleName("Call the bank", AT_ONCE);
       await todos.getByRole("checkbox", { name: "Done: Water the plants" }).click();
       await expect(items).toHaveCount(2, AT_ONCE);
