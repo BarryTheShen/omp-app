@@ -18,7 +18,7 @@ use tauri::{AppHandle, WebviewWindow};
 use crate::{remote, server};
 
 // The freedesktop notification service, on Linux. The other systems' notifications go through Tauri's notification
-// plugin (`notify`); the lasting and request kinds belong to agent access, which is Linux's alone (platforms PLAN, P4).
+// plugin (`notify`); the request kind belongs to agent access, which is Linux's alone (platforms PLAN, P4).
 
 /// The app's launcher, which the notification names: clicking the notification starts it, and a second launch only
 /// brings the open window forward.
@@ -159,18 +159,6 @@ pub fn notify(app: AppHandle, summary: String, body: String) {
     }
 }
 
-/// A notification that stays until the person dismisses it (urgency critical), as for an agent session on this
-/// computer (`access.rs`). Never from a page: no command reaches it.
-#[cfg(target_os = "linux")]
-pub fn notify_lasting(summary: &str, body: &str) {
-    let (summary, body) = (summary.to_owned(), body.to_owned());
-    thread::spawn(move || {
-        if let Err(error) = send_notification(&summary, &body, Style::Lasting) {
-            eprintln!("omp app: a notification could not be shown: {error}");
-        }
-    });
-}
-
 /// An agent's request (a chat or a folder asks to reach this computer): a notification that stays
 /// until it is clicked or dismissed, with the desktop's question sound, and no buttons. A click (the `default` action,
 /// see `on_notification_click`) opens the app's Agent access panel, where Allow asks the person's password; nothing
@@ -243,8 +231,6 @@ pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
 enum Style {
     /// Shown and gone, as the desktop decides.
     Plain,
-    /// Stays until dismissed: an agent session at work.
-    Lasting,
     /// Stays until clicked or dismissed, with a sound; a click is its `default` action.
     Request,
 }
@@ -255,21 +241,16 @@ fn send_notification(summary: &str, body: &str, style: Style) -> Result<u32, gtk
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
     let mut hints: HashMap<String, Variant> = HashMap::new();
     hints.insert("desktop-entry".to_owned(), DESKTOP_ENTRY.to_variant());
-    if style != Style::Plain {
+    let mut actions = Vec::new();
+    if style == Style::Request {
         // Critical urgency: the desktop keeps it until it is dismissed (the notification specification's `urgency` 2).
         hints.insert("urgency".to_owned(), 2_u8.to_variant());
         hints.insert("resident".to_owned(), true.to_variant());
-    }
-    if style == Style::Request {
         // The specification's sound theme name for a question to the person.
         hints.insert("sound-name".to_owned(), "dialog-question".to_variant());
+        // A `default` action is what a click on the notification itself invokes; it shows no button.
+        actions.extend(["default".to_owned(), "Open Agent access".to_owned()]);
     }
-    // A `default` action is what a click on the notification itself invokes; it shows no button.
-    let actions = if style == Style::Request {
-        vec!["default".to_owned(), "Open Agent access".to_owned()]
-    } else {
-        Vec::new()
-    };
     // app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout (-1: the service decides).
     let message = (
         APP_NAME.to_owned(),
