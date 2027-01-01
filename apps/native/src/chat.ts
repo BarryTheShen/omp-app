@@ -691,7 +691,7 @@ export class NativeChat {
   #hasBegun(): void {
     if (this.#isBegun || this.target.kind !== "new") return;
     this.#isBegun = true;
-    this.draft.leaveNewChatKey();
+    this.draft.leaveNewChatKey(this.#isLeft);
     // (Left meanwhile, what is under the new chat's name is the next one's.)
     if (!this.#disposed && this.#threadId !== null) this.#keepBoxUnder(this.#threadId);
     for (const listener of [...this.#begun]) listener();
@@ -1767,6 +1767,8 @@ export class NativeChat {
         );
     } else {
       if (this.#stopAsked !== null) {
+        // The next new chat has New chat's box meanwhile.
+        this.#isLeft = true;
         this.draft.dispose();
         await Promise.race([
           this.#whenStopped(),
