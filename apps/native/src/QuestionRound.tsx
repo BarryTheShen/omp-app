@@ -370,7 +370,7 @@ function RoundScreen({
           }}
         />
       )}
-      {round !== null && ended && endWords(round).cheer ? <Confetti key={round.endedAt} /> : null}
+      {round !== null && ended && endWords(round).paper ? <Confetti key={round.endedAt} /> : null}
     </View>
   );
 }
