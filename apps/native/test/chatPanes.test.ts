@@ -131,6 +131,15 @@ describe("new chats side by side", () => {
     expect(freeHome(two, "new-1")).toBe("phone");
     expect(freeHome(two, null)).toBe("phone-3");
   });
+
+  test("a new chat beside one that was begun has the first name, which New chat finds again", () => {
+    const begun = after(
+      { type: "open", chat: fresh("new-1", "phone") },
+      { type: "begun", key: "new-1" },
+      beside("b"),
+    );
+    expect(freeHome(begun, "b")).toBe("phone");
+  });
 });
 
 describe("the next start", () => {
