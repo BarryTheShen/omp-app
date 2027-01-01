@@ -54,15 +54,36 @@ realTest.describe("a chat gone on with in another program", () => {
         timeout: 60_000,
       });
 
+      // An agent: it takes the feature requests, may message everyone and has a wake-up.
       const row = chatList(page).getByRole("listitem").filter({ hasText: "count_reply roof" });
-      await row.hover();
-      await row.getByRole("button", { name: "More" }).click();
-      await page.getByRole("menuitem", { name: "Go on in pi…" }).click();
+      const pick = async (name: string, role: "menuitem" | "menuitemcheckbox" = "menuitem") => {
+        await row.hover();
+        await row.getByRole("button", { name: "More" }).click();
+        await page.getByRole(role, { name }).click();
+      };
+      await pick("Move to Agents");
+      await pick("May message everyone", "menuitemcheckbox");
+      await page.keyboard.press("Escape");
+      await pick("Takes feature requests", "menuitemcheckbox");
+      await page.keyboard.press("Escape");
+      await pick("Wake-ups…");
+      const wakeUps = page.getByRole("dialog", { name: "Wake-ups" });
+      await wakeUps.getByRole("button", { name: "Add a wake-up" }).click();
+      await wakeUps.getByRole("textbox", { name: "What it does then" }).fill("Look at the gutter.");
+      await wakeUps.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(wakeUps).toContainText("Look at the gutter.");
+      await page.keyboard.press("Escape");
+
+      await pick("Go on in pi…");
       await expect(dialog(page)).toContainText("a summary of “count_reply roof”");
       const along = dialog(page).getByRole("checkbox");
-      await expect(along).toHaveCount(1);
-      await expect(along).toBeChecked();
-      await expect(dialog(page)).toContainText("Take its open thread along");
+      await expect(along).toHaveCount(2);
+      for (const name of [
+        "Take its open thread and the feature requests along",
+        "Take its wake-up along",
+      ])
+        await expect(dialog(page).getByRole("checkbox", { name })).toBeChecked();
+      await expect(dialog(page)).toContainText("Only that chat may message everyone");
       await page.screenshot({ path: join(screenshots, "go-on-asked.png") });
       await dialog(page).getByRole("button", { name: "Go on" }).click();
       await expect(dialog(page)).toHaveCount(0, { timeout: 60_000 });
@@ -74,6 +95,17 @@ realTest.describe("a chat gone on with in another program", () => {
       await from.getByRole("button").click();
       await expect(from).toContainText("Go on with the fake chat.");
       await expect(from).not.toContainText("Its last messages");
+      const current = chatList(page)
+        .getByRole("listitem")
+        .filter({ has: page.locator('[aria-current="true"]') });
+      await current.hover();
+      await current.getByRole("button", { name: "More" }).click();
+      const mark = (name: string) => page.getByRole("menuitemcheckbox", { name });
+      await expect(mark("Takes feature requests")).toBeChecked();
+      await expect(mark("May message everyone")).not.toBeChecked();
+      await page.getByRole("menuitem", { name: "Wake-ups…" }).click();
+      await expect(wakeUps).toContainText("Look at the gutter.");
+      await page.keyboard.press("Escape");
       await page.screenshot({ path: join(screenshots, "go-on-begun.png") });
       await expect(thread).toBeVisible();
 
