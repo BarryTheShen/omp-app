@@ -92,6 +92,24 @@ test("named in a thread of the agent's it counts too, in an entry of the user's 
   expect(await mayWake(AGENT, TRIP)).toBe(true);
 });
 
+test("gone on with in another chat, whom the user named to the first counts there, for the rest of its days; its words are not that chat's", async () => {
+  const { clock, words, mayWake } = await setup();
+  words.sent(AGENT, withChatsNamed(named), "phone");
+  await words.settled();
+  const line = { at: clock.now, words: named, chats: [TAXES], seal: "" };
+  await appendFile(join(root, "said", `${AGENT}.jsonl`), `${JSON.stringify(line)}\n`);
+  clock.now += 6 * DAY;
+  await words.goneOnWith(AGENT, AGENT_2);
+  expect(await mayWake(AGENT_2, TRIP)).toBe(true);
+  expect(await mayWake(AGENT_2, TAXES)).toBe(false);
+  expect((await words.inChat(AGENT_2)).newest(({ words }) => words.includes("when we leave"))).toBe(
+    undefined,
+  );
+  expect(await mayWake(AGENT, TRIP)).toBe(true);
+  clock.now += DAY + 1;
+  expect(await mayWake(AGENT_2, TRIP)).toBe(false);
+});
+
 test("no program makes it up: a line without the seal counts for nothing, nor one from no device", async () => {
   const { clock, words, mayWake } = await setup();
   words.sent(AGENT, withChatsNamed(named), null);

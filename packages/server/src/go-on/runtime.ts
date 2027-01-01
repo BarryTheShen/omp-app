@@ -68,6 +68,8 @@ export interface GoOnContext {
     openIn(chat: ThreadId): readonly WorkThreadSummary[];
     goOver(thread: WorkThreadId, from: ThreadId, to: ThreadId): Promise<void>;
   };
+  /** Has the chats the person named to this one with @ count as named to the new one. */
+  readonly keepNamed: (from: ThreadId, to: ThreadId) => Promise<void>;
   /** Makes the new chat a persistent agent where this one is. */
   readonly keepPersistent: (from: ThreadId, to: ThreadId) => void;
   readonly logger?: Logger;
@@ -183,6 +185,7 @@ export function createGoOn(context: GoOnContext): PortRegistration {
       problem,
     });
     if (title !== null) await attempt("name", () => chats.name(next, title));
+    await attempt("named", () => context.keepNamed(chat, next));
     await attempt("persistent", () => context.keepPersistent(chat, next));
     for (const { id } of led) await attempt(`thread ${id}`, () => work.goOver(id, chat, next));
     await attempt("messages", async () => {

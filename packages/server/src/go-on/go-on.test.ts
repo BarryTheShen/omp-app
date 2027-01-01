@@ -86,6 +86,7 @@ function rig(
       openIn: () => [thread("nails1", "Buy nails"), thread("tiles2", 'The "old" tiles')],
       goOver: async (id, from, to) => doing(`${id} from ${from} to ${to}`),
     },
+    keepNamed: async (from, to) => doing(`named to ${from}: ${to}`),
     keepPersistent: (from, to) => doing(`persistent as ${from}: ${to}`),
   });
   const call = (method: string, args: object) =>
@@ -113,6 +114,7 @@ test("a chat goes on in another program: told what it is about, with its threads
   expect(at.did).toEqual([
     "starts in /house on pi",
     "names chat-next The roof",
+    "named to chat-roof: chat-next",
     "persistent as chat-roof: chat-next",
     "nails1 from chat-roof to chat-next",
     "tiles2 from chat-roof to chat-next",
@@ -143,6 +145,7 @@ test("without its threads and messages both stay; what does not come about keeps
   expect(at.did).toEqual([
     "starts in /house on undefined",
     "names chat-next The roof",
+    "named to chat-roof: chat-next",
     "persistent as chat-roof: chat-next",
     "later from chat-roof to chat-next: ",
     "leaves later-chat in chat-roof",

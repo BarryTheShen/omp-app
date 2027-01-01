@@ -1724,6 +1724,7 @@ export async function createCompositionServer(
     },
     queue: taskQueue,
     threads: workThreads,
+    keepNamed: (from, to) => usersWords.goneOnWith(from, to),
     keepPersistent: (from, to) => {
       if (persistentBook.has(from)) persistentBook.set(to, true, null);
     },

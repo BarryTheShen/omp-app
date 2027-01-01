@@ -172,6 +172,21 @@ export class UsersWords {
     );
   }
 
+  /**
+   * The user goes on with a chat in a new one: whom they named in the first counts as named in that too, as long as it
+   * did. Without their words: those were said in the first.
+   */
+  async goneOnWith(from: ThreadId, to: ThreadId): Promise<void> {
+    await this.#writing;
+    const said = await linesOf(this.#saidPath(from), SaidLine);
+    const named = said.flatMap((line) =>
+      line.chats !== undefined && this.#holdsIn(from, line)
+        ? [{ at: line.at, words: "", chats: line.chats }]
+        : [],
+    );
+    if (named.length > 0) this.#keepOnceOpen(to, named);
+  }
+
   /** A chat got its lasting id. */
   async moved(from: ThreadId, to: ThreadId): Promise<void> {
     await this.#writing;
