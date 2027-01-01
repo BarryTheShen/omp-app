@@ -34,7 +34,7 @@ test("a call to a thread's tool says the thread's name, then what it says there,
     "The disk is almost full | the old one",
   );
   expect(row("thread_resolve", { id: DISK, text: "it is gone", withdraw: true })).toBe(
-    "The disk is almost full | taken back: it is gone",
+    "The disk is almost full | withdrawn: it is gone",
   );
   expect(row("thread_open", { title: "A new disk", kind: "task", text: "For [BACKUP]" })).toBe(
     "A new disk | For [BACKUP]",
@@ -43,7 +43,7 @@ test("a call to a thread's tool says the thread's name, then what it says there,
 
 test("a call without words says what it changes", () => {
   const update = (args: object): string => row("thread_update", { id: BACKUP, ...args });
-  expect(update({ progress: { done: 2, total: 5 } })).toBe("The backup | 2 of 5 steps done");
+  expect(update({ progress: { done: 2, total: 5 } })).toBe("The backup | 2 of 5 steps completed");
   // Its numbers still arriving.
   expect(update({ progress: { done: 2 } })).toBe("The backup | ");
   expect(update({ kind: "bug", title: "The backup stops" })).toBe(

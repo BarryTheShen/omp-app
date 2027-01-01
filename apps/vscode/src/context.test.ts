@@ -112,10 +112,10 @@ describe("what goes with each message from the panel", () => {
       return describeHostContext(context);
     });
     expect(said).toEqual([
-      "Line 10 of app.ts",
-      "Cell 2 of x.ipynb",
-      "Lines 1–2 of cell 2, x.ipynb",
-      "Line 1 of a.ts",
+      "Line 10 in app.ts",
+      "Cell 2 in x.ipynb",
+      "Lines 1–2 in cell 2, x.ipynb",
+      "Line 1 in a.ts",
     ]);
     expect(hostContextPlace(views[2]?.uri ?? "")).toEqual({
       path: "nb/x.ipynb",

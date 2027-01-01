@@ -134,7 +134,7 @@ describe("the drawer's sections", () => {
     expect(shape("", running, [scout, quiet])).toEqual([
       "# Agents",
       "@ Scout",
-      "  Read the plan, asks you",
+      "  Read the plan, waiting for you",
       "  Count the tests, running",
       "  Sort the notes, running",
       "@ Night watch",
@@ -239,7 +239,7 @@ describe("the drawer's sections", () => {
     expect(shape("", known, [scout], undefined, undefined, unfolded)).toEqual([
       "# Agents",
       "@ Scout",
-      "  Read the plan, asks you",
+      "  Read the plan, waiting for you",
       "  Count the tests, running",
       "  3 rows of Count the tests in /agents/scout",
       "  Sort the notes, running",

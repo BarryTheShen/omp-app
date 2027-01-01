@@ -544,7 +544,7 @@ describe("a chat opened again", () => {
         expect(shown(store)).toEqual(["hello", "Hi."]);
         expect(back).toEqual(["And now?"]);
         expect(store.getSnapshot().notices.map(({ text: said }) => said)).toEqual([
-          "Not sent: The provider refused it.",
+          "Could not send the message. The provider refused it.",
         ]);
         expect(over).toHaveBeenCalledTimes(1);
         expect(store.left).toBeNull();

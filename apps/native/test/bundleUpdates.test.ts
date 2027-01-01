@@ -92,7 +92,7 @@ test("a server still not reached after the quiet retries is reported once", asyn
   }
   await settle();
   expect(checkCalls).toBe(7);
-  expect(reported).toEqual([`Could not download an update. ${DNS}.`]);
+  expect(reported).toEqual([`Could not download an update. ${DNS}`]);
   vi.useRealTimers();
 });
 
@@ -104,7 +104,7 @@ test("any other failure is reported at once and not retried", async () => {
   await settle();
   expect(checkCalls).toBe(1);
   expect(reported).toEqual([
-    "Could not download an update. Failed to check for update. The manifest signature is wrong.",
+    "Could not download an update. Failed to check for update: the manifest signature is wrong.",
   ]);
   vi.useRealTimers();
 });

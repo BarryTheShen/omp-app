@@ -509,7 +509,9 @@ describe("NativeChat", () => {
         omp: { command: "wake_subagent", error, code: "unknown_method" },
       });
     };
-    await expect(chat.wakeSubagent("Reader", "go on")).rejects.toThrow("renewed once the chat");
+    await expect(chat.wakeSubagent("Reader", "go on")).rejects.toThrow(
+      "The chat updates when it is idle",
+    );
     await chat.dispose();
   });
 
@@ -1250,7 +1252,7 @@ describe("NativeChat", () => {
       waiting.ids = ["q-2"];
       await chat.answer("q-1", { kind: "answered" } as never);
       expect(shown(chat)).toEqual(["q-2"]);
-      expect(chat.store.getSnapshot().toast?.text).toContain("no longer waits");
+      expect(chat.store.getSnapshot().toast?.text).toContain("no longer needs an answer");
       await chat.dispose();
     });
   });

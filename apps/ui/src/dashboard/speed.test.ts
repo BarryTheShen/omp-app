@@ -95,7 +95,7 @@ describe("slow moments in a minute of use", () => {
     ]);
     expect(speedHeadline(summary, now)).toEqual({
       rate: "0.4",
-      words: "slow moments a minute today, in 20 min of use; 2.0 in the days before.",
+      words: "slow moments a minute today, in 20 min of use, 2.0 on the days before.",
     });
     expect(speedHeadline({ ...summary, days: summary.days.slice(0, 1) }, now).words).toBe(
       "slow moments a minute on Dec 20, in 1 h of use.",
@@ -111,7 +111,7 @@ describe("slow moments in a minute of use", () => {
         kb: 9.4,
         ms: 40,
       }),
-    ).toBe("Got the chat's messages after 2.9 s (9 KB), busy for 40 ms");
+    ).toBe("Received the chat's messages after 2.9 s (9 KB), busy for 40 ms");
     expect(stepWords({ at: 0, what: "ping", took: 1_900 })).toBe(
       "A test signal to the server took 1.9 s",
     );
@@ -127,32 +127,32 @@ describe("slow moments in a minute of use", () => {
   });
 
   it("why one came reads in plain words, whatever the server names", () => {
-    expect(whyWords("as drew chat, drew chat, drew chat")).toBe("While drawing the chat");
+    expect(whyWords("as drew chat, drew chat, drew chat")).toBe("While displaying the chat");
     expect(
       whyWords("as newest messages landed (48), older messages landed (585), screen Chat + chats"),
     ).toBe(
       "While loading the newest messages, loading older messages, opening the Chat + chats screen",
     );
     expect(whyWords("waited on A0.app.appUpdates while a ping beside it took 291 ms")).toBe(
-      "Waited on the app's own state while a test signal took 291 ms",
+      "Waited on the app's state while a test signal took 291 ms",
     );
     expect(
       whyWords(
         "the link was down 4.0 s; a ping beside it took 1.9 s, 2 of 3 pings lost; waited on A1.sessionFileStore.readEntryWindow (31 KB) (relay tok)",
       ),
     ).toBe(
-      "The connection was gone for 4.0 s; a test signal took 1.9 s, 2 of 3 test signals were lost; waited on the chat's messages (31 KB) (relay tok)",
+      "The connection was lost for 4.0 s; a test signal took 1.9 s, 2 of 3 test signals were lost; waited on the chat's messages (31 KB) (relay tok)",
     );
     expect(whyWords("only drew chat list 22 ms, drew transcript 13 ms recorded")).toBe(
       "Only displaying the chat list 22 ms, displaying the messages 13 ms recorded",
     );
     expect(whyWords("only news A0.chatSession.event:message_update 2 ms recorded")).toBe(
-      "Only news of the events in the chat 2 ms recorded",
+      "Only updates of the events in the chat 2 ms recorded",
     );
     expect(whyWords("the server worked 1.1 s on subscribe A0.todos.changed")).toBe(
       "The server worked 1.1 s on the to-do list",
     );
-    expect(whyWords("nothing was recorded at that time")).toBe("Nothing recorded near it");
+    expect(whyWords("nothing was recorded at that time")).toBe("Nothing was recorded at that time");
   });
 
   it("every call of the app has a name its person knows", () => {

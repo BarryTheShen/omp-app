@@ -274,7 +274,7 @@ describe("addresses", () => {
       "moz-extension://x/panel.html",
     ])
       expect(() => webAddress(refused)).toThrow("Only http and https");
-    expect(() => webAddress("not an address")).toThrow("is not an address");
+    expect(() => webAddress("not an address")).toThrow("is not a valid address");
   });
 
   test("omp app's address: https, or a loopback address with its port; only its origin is kept", () => {

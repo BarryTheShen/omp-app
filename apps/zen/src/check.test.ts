@@ -50,7 +50,7 @@ describe("why omp app's page did not open in the sidebar", () => {
     expect(why?.kind).toBe("unreachable");
     expect(why?.text).toMatch(
       new RegExp(
-        `^omp app can't be reached at ${address} \\(.+\\)\\. Check that omp app is running`,
+        `^Could not reach omp app at ${address} \\(.+\\)\\. Check that omp app is running`,
       ),
     );
   });
@@ -58,7 +58,7 @@ describe("why omp app's page did not open in the sidebar", () => {
   test("an address that answers with an error is not omp app's page", async () => {
     const why = await whyNotShown(await app(404), EXTENSION);
     expect(why?.kind).toBe("not-the-app");
-    expect(why?.text).toContain("answered 404");
+    expect(why?.text).toContain("returned 404");
   });
 
   test("an app whose frame rule leaves the sidebar out is older than the extension", async () => {

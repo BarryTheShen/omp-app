@@ -41,7 +41,7 @@ describe("why a chat could not open", () => {
       retryable: false,
     });
     expect(openFailureText(missing)).toBe(
-      "Could not open this chat. The app's server no longer has it.",
+      "Could not open this chat. It is no longer available on the server.",
     );
     expect(openFailureAction(missing)).toBe("new-chat");
     expect(openFailureAction(failed("no_model"))).toBe("new-chat");

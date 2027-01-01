@@ -169,7 +169,7 @@ describe("a command that outlives the link it was sent over", () => {
         runs += 1;
         throw drop();
       }),
-    ).rejects.toThrow("replaced");
+    ).rejects.toThrow("The server restarted before it answered");
     expect(runs).toBe(1);
   });
 });

@@ -617,7 +617,7 @@ describe("ChatStore", () => {
     expect(store.giveBack({ text: "hi", images: [] }, "the chat is gone")).toBe(true);
     expect(back).toEqual([{ text: "hi", images: [] }]);
     expect(store.getSnapshot().notices.map(({ text }) => text)).toEqual([
-      "Not sent: the chat is gone",
+      "Could not send the message. The chat is gone.",
     ]);
   });
 
@@ -656,7 +656,7 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().working).toBe(false);
     expect(back).toEqual([{ text: "hi", images: [] }]);
     expect(store.getSnapshot().notices.map(({ text, level }) => `${level}: ${text}`)).toEqual([
-      "error: Not sent: No model is set up yet.",
+      "error: Could not send the message. No model is set up yet.",
     ]);
   });
 

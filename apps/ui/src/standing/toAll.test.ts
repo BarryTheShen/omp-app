@@ -81,11 +81,11 @@ describe("one that was sent", () => {
         NOW,
       ),
     ).toBe("Scout to all chats · 11:00 AM");
-    expect(countsLine(sent, NOW)).toBe("Counts until Thu 11:00 AM");
+    expect(countsLine(sent, NOW)).toBe("Valid until Thu 11:00 AM");
     expect(countsLine({ ...sent, until: null }, NOW)).toBe("Valid until you withdraw it");
-    expect(countsLine({ ...sent, until: NOW }, NOW)).toBe("Over since 12:00 PM");
+    expect(countsLine({ ...sent, until: NOW }, NOW)).toBe("Expired 12:00 PM");
     // Taken back before its time was over.
-    expect(countsLine({ ...sent, takenBackAt: NOW - 60_000 }, NOW)).toBe("Taken back 11:59 AM");
+    expect(countsLine({ ...sent, takenBackAt: NOW - 60_000 }, NOW)).toBe("Withdrawn 11:59 AM");
   });
 
   test("names who read it: three agents, and the others by their number", () => {

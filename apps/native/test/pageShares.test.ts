@@ -108,6 +108,6 @@ test("omp's statistics: a server from before them is told apart from one where t
     "This server cannot show omp's statistics yet. Update the server.",
   );
   expect(await starting(refused("conflict", "omp stats ended."))).toBe(
-    "Could not start omp's statistics: omp stats ended.",
+    "Could not start omp's statistics. omp stats ended.",
   );
 });

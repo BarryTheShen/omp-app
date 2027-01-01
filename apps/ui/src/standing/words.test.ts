@@ -35,7 +35,7 @@ describe("the agents' words", () => {
     const line = (jobs: AgentJob[], on = true) => rowLine({ on, jobs, next }, NOW);
     expect(line([])).toBe("Next: 9:00 AM");
     expect(line([job("asks"), job("working"), job("working"), job("waiting")])).toBe(
-      "Asks you · 2 at work · 1 job waits",
+      "Waiting for you · 2 working · 1 job queued",
     );
     // Its jobs go on while nothing wakes it any more.
     expect(line([job("working")], false)).toBe("Working");
@@ -79,7 +79,7 @@ describe("the agents' words", () => {
       "Claude is at 63 %",
     );
     expect(stateWords(job("failed", { problem: "Its chat ended." }), NOW)).toBe(
-      "Failed: Its chat ended.",
+      "Failed. Its chat ended.",
     );
   });
 
@@ -97,9 +97,9 @@ describe("the agents' words", () => {
     const jobs = [job("done"), job("stopped", { thread, title: "Look at the boards" })];
     const note = { at: NOW - 86_400_000, thread };
     expect(noteWords(note, jobOf(note, jobs), NOW)).toMatch(
-      /^Noted yesterday 8:00.AM · Look at the boards$/,
+      /^Written yesterday 8:00.AM · Look at the boards$/,
     );
     expect(jobOf({ thread: null }, jobs)).toBeUndefined();
-    expect(noteWords(note, undefined, NOW)).toMatch(/^Noted yesterday 8:00.AM$/);
+    expect(noteWords(note, undefined, NOW)).toMatch(/^Written yesterday 8:00.AM$/);
   });
 });

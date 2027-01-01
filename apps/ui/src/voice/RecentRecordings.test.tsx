@@ -36,5 +36,5 @@ it("no recordings are said to be none before they are read, and one that was not
   expect(says()).not.toContain("Hello there");
   await now(() => refuse(new Error("The disk is full.")));
   expect(says()).toContain("Hello there");
-  expect(says()).toContain("Not deleted: The disk is full.");
+  expect(says()).toContain("Could not delete the recording. The disk is full.");
 });

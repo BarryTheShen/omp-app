@@ -140,7 +140,7 @@ test("a server that comes back on the release before says that the update did no
   expect(update.getSnapshot().step).toEqual({
     kind: "failed",
     version: "1.1.0",
-    detail: "the server runs omp-app 1.0.0.",
+    detail: "The server runs omp-app 1.0.0.",
   });
 });
 
@@ -219,7 +219,7 @@ test("two taps are one update; one that another device began is refused in words
     throw failure("conflict", "omp-app 1.1.0 is already being installed.");
   };
   const second = new ServerUpdate(other.client, PACE);
-  expect(second.install("1.1.0")).rejects.toThrow("is being installed already");
+  expect(second.install("1.1.0")).rejects.toThrow("is already being installed");
   await soon();
   expect(second.getSnapshot().step.kind).toBe("installing");
   state.job = null;

@@ -110,5 +110,5 @@ test("every section a search finds is on the page of a part that App lists", () 
   const listed = APP_PARTS.flat();
   for (const { id } of SECTIONS) expect(listed).toContain(partOf(id));
   expect(partOf("stay").title).toBe("Connection");
-  expect(partOf("group-tools").title).toBe("Look");
+  expect(partOf("group-tools").title).toBe("Appearance");
 });

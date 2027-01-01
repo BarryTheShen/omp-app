@@ -77,6 +77,6 @@ describe("walking to a folder", () => {
     expect(open("app")).toBe("/home/me/code/app");
     expect(open("~/other/")).toBe("/home/me/other");
     expect(open("a")).toBe("Enter the full path to the folder, for example /home/you/project.");
-    expect(open("code/app")).toMatch(/^Type the full path/);
+    expect(open("code/app")).toMatch(/^Enter the full path/);
   });
 });

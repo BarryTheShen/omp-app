@@ -715,7 +715,7 @@ describe("ChatController", () => {
       });
     answers.wake_subagent = refused("unknown_method");
     await expect(controller.wakeSubagent("Reader", "go on")).rejects.toThrow(
-      "renewed once the chat rests",
+      "updates when it is idle",
     );
     answers.wake_subagent = {};
     await controller.wakeSubagent("Reader", "go on");
@@ -759,7 +759,7 @@ describe("ChatController", () => {
     waiting.ids = ["q-2"];
     await controller.answer("q-1", { confirmed: true });
     expect(shown()).toEqual(["q-2"]);
-    expect(controller.store.getSnapshot().toast?.text).toContain("no longer waits");
+    expect(controller.store.getSnapshot().toast?.text).toContain("no longer needs an answer");
     await controller.dispose();
   });
 

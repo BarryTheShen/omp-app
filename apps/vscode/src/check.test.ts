@@ -50,11 +50,11 @@ describe("whyNotShown", () => {
     const missing = await app(404);
     const notFound = await whyNotShown(missing);
     expect(notFound?.kind).toBe("not-the-app");
-    expect(notFound?.text).toMatch(new RegExp(`^${missing} answered 404`));
+    expect(notFound?.text).toMatch(new RegExp(`^${missing} returned 404`));
     const moved = await app(302, { location: "https://login.example.com/" });
     const redirected = await whyNotShown(moved);
     expect(redirected?.kind).toBe("not-the-app");
-    expect(redirected?.text).toMatch(new RegExp(`^${moved} answered 302`));
+    expect(redirected?.text).toMatch(new RegExp(`^${moved} returned 302`));
   });
 
   test("nothing listening at the address: it can't be reached", async () => {
@@ -64,6 +64,6 @@ describe("whyNotShown", () => {
     );
     const unreachable = await whyNotShown(gone);
     expect(unreachable?.kind).toBe("unreachable");
-    expect(unreachable?.text).toMatch(new RegExp(`^omp app can't be reached at ${gone} \\(`));
+    expect(unreachable?.text).toMatch(new RegExp(`^Could not reach omp app at ${gone} \\(`));
   });
 });

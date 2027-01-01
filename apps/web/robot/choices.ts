@@ -30,7 +30,7 @@ export function pick<T>(
  * and every reply from then on was a refusal.
  */
 export const LEFT_ALONE =
-  /forget|sign out|unpair|^remove .*(phone|ipad|device|browser)|camera|photo|scan|record|dictat|voice|safari|share|update (now|to|the)|restart|shut|^(claude|gpt|gemini|grok)\b/i;
+  /forget|sign out|unpair|^remove .*(phone|ipad|device|browser|server)|camera|photo|scan|record|dictat|voice|safari|share|update (now|to|the)|restart|shut|^(claude|gpt|gemini|grok)\b/i;
 
 /** A name without what counts up or tells the time in it: "3 min, 2 tool calls" and "4 min, 3 tool calls" are one. */
 export const plain = (name: string): string =>

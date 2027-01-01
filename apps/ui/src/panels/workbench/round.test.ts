@@ -356,8 +356,8 @@ describe("the times to put a question away until", () => {
       const { held } = give(beginRound(items("a"), NOW), { kind: "away", until }, NOW);
       return held === null ? "" : heldWords(held, NOW);
     };
-    expect(away(new Date(2026, 11, 27, 9).getTime())).toBe("Back Sun 9:00 AM");
-    expect(away(new Date(2027, 0, 3, 9).getTime())).toBe("Back Jan 3, 9:00 AM");
+    expect(away(new Date(2026, 11, 27, 9).getTime())).toBe("Asked again Sun 9:00 AM");
+    expect(away(new Date(2027, 0, 3, 9).getTime())).toBe("Asked again Jan 3, 9:00 AM");
   });
 });
 
