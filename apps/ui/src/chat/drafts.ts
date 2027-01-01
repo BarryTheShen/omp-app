@@ -366,6 +366,13 @@ export class ChatDraft {
       this.#unsentHere = true;
       this.#queue(kept);
     }
+    // The chat had its id before this was read, and nothing yet to keep under it (`keepFor`): begun then by a quick
+    // prompt, its box was empty the next time it was shown.
+    if (loadScope === null && this.#scope !== null && kept !== "" && isNewest) {
+      this.#unsentHere = true;
+      this.#keepHere(kept, true);
+      this.#queue(kept);
+    }
     // A message sent while this waited for the app's copy is not in the box again.
     return changes === this.#changes ? this.#shown(kept) : this.shown;
   }
