@@ -14,9 +14,9 @@ command line, are in [apps/device/README.md](../apps/device/README.md).
 - **A separate account.** Agents work as the `omp-agent` account, which cannot read your files. A folder of yours is
   reachable only once you share it.
 - **Nothing listens on a port.** Each session is started for that session only, over the app's connection.
-- **You can see it.** While access is on, the computer shows a red tray icon and a notification; each command is
-  written to your open terminals and shown live in the panel. Every request, session, notification and password
-  dialog names the chat it comes from, and the server it is on.
+- **You can see it.** While access is on, the computer shows a red tray icon; each command is written to your open
+  terminals and shown live in the panel. Every request, session and password dialog names the chat it comes from, and
+  the server it is on.
 - **Sudo only when you allow it,** for at most 30 minutes, with your password again.
 
 ## How do I set it up?
