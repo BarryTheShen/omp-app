@@ -72,7 +72,7 @@ realTest.describe("new UI transcript", () => {
       const page = await newChat(realApp);
       const box = page.getByRole("textbox", { name: "Message" });
       const transcript = page.getByRole("region", { name: "Transcript" });
-      const stopped = transcript.getByText("Interrupted by user");
+      const stopped = transcript.getByText("Stopped", { exact: true });
       await box.fill("slow_tool 8");
       await box.press("Enter");
       const call = transcript.getByText("sleep 8; echo slow-tool-done").first();

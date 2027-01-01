@@ -1,8 +1,8 @@
 import type { AssistantMessage, ImageContent, SessionEntry, TextContent, ToolResultMessage } from "@oh-my-pi/pi-wire";
-import { AtSign, Check, ChevronRight, Eye, X } from "lucide-react";
+import { AtSign, Check, ChevronRight, CircleStop, Eye, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { silentAbort } from "../../lib/abort";
+import { silentAbort, stopReason } from "../../lib/abort";
 import { thinkingKey, useFold } from "../../lib/fold";
 import type { ActiveTool, ConnectionPhase } from "../../lib/types";
 import {
@@ -235,9 +235,15 @@ function JobNotice({
 			<button type="button" className="tr-job-head" aria-expanded={open} onClick={toggle}>
 				<ChevronRight size={11} className={`tr-chev${open ? " tr-chev--open" : ""}`} />
 				<span className="tr-job-rows">
-					{jobRows(details).map(row => (
+					{jobRows(details, content).map(row => (
 						<span key={row.jobId} className={`tr-job-row tr-job-row--${row.tone}`}>
-							{row.tone === "err" ? <X size={12} aria-hidden /> : <Check size={12} aria-hidden />}
+							{row.tone === "err" ? (
+								<X size={12} aria-hidden />
+							) : row.tone === "ok" ? (
+								<Check size={12} aria-hidden />
+							) : (
+								<CircleStop size={12} aria-hidden />
+							)}
 							<JobWords text={row.text} type={row.type} name={row.jobId} notes={[row.duration]} />
 						</span>
 					))}
@@ -406,15 +412,16 @@ export function AssistantBody({
 	});
 	const stop = message.stopReason;
 	const failed = !pending && (stop === "error" || stop === "aborted") && !silentAbort(message);
+	const why = stop === "aborted" ? stopReason(message) : message.errorMessage;
 	return (
 		<>
 			{blocks}
 			{failed && (
 				<div className="tr-stop">
-					<span className={`tr-chip ${stop === "error" ? "tr-chip--err" : "tr-chip--warn"}`}>{stop}</span>
-					{message.errorMessage !== undefined && message.errorMessage.length > 0 && (
-						<span className="tr-stop-msg">{message.errorMessage}</span>
-					)}
+					<span className={`tr-chip ${stop === "error" ? "tr-chip--err" : "tr-chip--warn"}`}>
+						{stop === "error" ? stop : "Stopped"}
+					</span>
+					{why !== undefined && why !== "" && <span className="tr-stop-msg">{why}</span>}
 				</div>
 			)}
 		</>

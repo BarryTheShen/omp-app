@@ -763,7 +763,7 @@ function NoticeRowLine({ row, lead }: { row: NoticeRowView; lead?: string }) {
         <Text style={[styles.noticeWords, styles.noticeLead]}>{lead}</Text>
       )}
       <Text style={[styles.noticeWords, styles.noticeMark, { color: tone }]}>
-        {row.tone === "err" ? "✕" : "✓"}
+        {row.tone === "err" ? "✕" : row.tone === "ok" ? "✓" : "■"}
       </Text>
       <View style={styles.noticeParts}>
         <Text style={[styles.noticeWords, row.tone === "err" && { color: tone }]}>
@@ -814,7 +814,7 @@ function Notice({
     ? { known: true, rows: [], body: deliveredText(content) }
     : describeNotice(customType, details, contentText(content));
   const rows: NoticeRowView[] = job
-    ? jobRows(details).map((row) => ({
+    ? jobRows(details, content).map((row) => ({
         tone: row.tone,
         text: row.text,
         tag: `[${row.type}]`,
