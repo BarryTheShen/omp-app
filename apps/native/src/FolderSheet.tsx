@@ -128,6 +128,7 @@ export function FolderSheet({
           keyExtractor={({ folder }) => folder}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
           contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
           ListHeaderComponent={
             <>

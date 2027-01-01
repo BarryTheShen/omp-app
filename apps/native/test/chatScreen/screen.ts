@@ -96,7 +96,7 @@ const ours: Readonly<Record<string, object>> = {
   FailureStrip: { FailureContext: context() },
   FigureView: { GrewContext: context() },
   focusedChat: { setFocusedChat: () => {} },
-  KeyboardKey: { KeyboardKey: nothing, useKeyboardKeyRoom: () => 0 },
+  KeyboardKey: { KeyboardKey: nothing, KeyOverRow: nothing, useKeyboardKeyRoom: () => 0 },
   keyboard: { useKeyboardRoom: () => ({ height: value(0), screenStyle: {} }) },
   keyboardPull: { BoxEdgeContext: context() },
   links: { LinkPlace: through, ThreadLinks: through },

@@ -28,6 +28,28 @@ export function useKeyboardKeyRoom(): number {
   return IPAD || !up ? 0 : SIZE + OVER_FOOT;
 }
 
+/**
+ * That room, at the end of a list that is scrolled with the keyboard up. Most put it away as they are scrolled, and the
+ * key with it.
+ */
+export function KeyboardKeyRoom(): ReactNode {
+  const height = useKeyboardKeyRoom();
+  return height === 0 ? null : <View style={{ height }} />;
+}
+
+/**
+ * The same under a row of a chat that reaches the box with something to press at its right (an error's card): `onRoom`
+ * hears how much, and 0 once the row is not the last.
+ */
+export function KeyOverRow({ onRoom }: { readonly onRoom: (px: number) => void }): ReactNode {
+  const height = useKeyboardKeyRoom();
+  useLayoutEffect(() => {
+    onRoom(height);
+    return () => onRoom(0);
+  }, [height, onRoom]);
+  return null;
+}
+
 /** In a view whose foot goes up with the keyboard. `bottom`: how much of that foot is taken by what the key stands on. */
 export function KeyboardKey({ bottom }: { readonly bottom: DimensionValue }): ReactNode {
   const up = useKeyboardUp();

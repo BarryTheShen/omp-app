@@ -137,6 +137,7 @@ export const DetailsPanel = memo(function DetailsPanel({
       }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
+      automaticallyAdjustKeyboardInsets
       contentContainerStyle={styles.body}
     >
       {content}

@@ -491,6 +491,7 @@ export function FilesScreen({
           keyExtractor={(entry) => entry.name}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

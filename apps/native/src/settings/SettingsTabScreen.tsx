@@ -10,7 +10,6 @@ import type { SettingDef, SettingsTab } from "../../../ui/src/settings/data";
 import { changedHere, forTerminal, sections, TERMINAL_FOLD } from "../../../ui/src/settings/model";
 import { Button } from "../dashboard/kit";
 import { Fold } from "../Fold";
-import { usePanePlace } from "../panePlace";
 import { ScopeSwitch } from "../SettingsScreen";
 import { colors } from "../theme";
 import { useToTop } from "../toTop";
@@ -37,7 +36,6 @@ export function SettingsTabScreen({
 }) {
   const settings = useSettings(client, folder);
   const atTop = useToTop();
-  const place = usePanePlace();
   const tab = settings.data?.tabs.find((each) => each.id === tabId);
   const { here, terminal } = forTerminal(settings.visible.filter((def) => def.tab === tabId));
   const changed = terminal.filter((def) =>
@@ -51,8 +49,7 @@ export function SettingsTabScreen({
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      // In a wide window the keyboard covers half of it, with the field typed in.
-      automaticallyAdjustKeyboardInsets={place !== null}
+      automaticallyAdjustKeyboardInsets
     >
       {tab === undefined ? (
         <Text style={styles.muted}>{settings.problem ?? "Reading omp's settings…"}</Text>
