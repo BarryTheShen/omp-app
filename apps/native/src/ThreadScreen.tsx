@@ -32,6 +32,7 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { firstChoice } from "../../ui/src/panels/btw/firstChoice";
 import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
 import { useKeptValue } from "../../ui/src/panels/workbench/kept";
 import {
@@ -843,17 +844,15 @@ function QuestionView({
   /** What it needs of the person; null where nobody sorts them, and for one put away. */
   type: WorkThreadQuestionType | null;
   answered: WorkThreadAnswer | null;
-  /** What was picked and written so far; null while nothing was, and the recommended choice stands. */
+  /** What was picked and written so far; null while nothing was, and the first choice stands (`firstChoice`). */
   draft: Draft | null;
   onDraft: (draft: Draft) => void;
   /** The answer goes to the server; what it gives back is called once that answered, and whether it is there. */
   onSends: () => (isThere: boolean) => void;
 }) {
   const choices = question.options.length > 0;
-  const recommended =
-    question.recommended === undefined ? undefined : question.options[question.recommended];
   const now: Draft = draft ?? {
-    picked: recommended === undefined ? [] : [recommended.label],
+    picked: firstChoice(question),
     typed: undefined,
     note: undefined,
     skipped: false,

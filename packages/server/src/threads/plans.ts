@@ -1,6 +1,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  PLAN_OPTIONS,
+  planOption,
   type ThreadId,
   type WorkThreadAnswer,
   WorkThreadId,
@@ -26,20 +28,8 @@ type Plan = z.infer<typeof Plan>;
 /** Since when threads wait for a yes: those from before the first start with this go on as they are. */
 const Since = z.object({ since: z.number() });
 
-/** The options of a plan, by how their words begin: those that let the chat build, and the two that do not. */
-const OPTIONS = [
-  { added: { label: "Build it" }, stands: "yes", begins: /^build it\b/i },
-  {
-    // The pick alone tells the chat nothing it could change.
-    added: { label: "Change it", description: "Say what, in a note or a reply" },
-    stands: "changes",
-    begins: /^change it\b/i,
-  },
-  { added: { label: "Don't build it" }, stands: "no", begins: /^don['’]t build it\b/i },
-] as const;
 /** The entries after which a plan may stand otherwise. */
 const MOVES: ReadonlySet<string> = new Set(["answer", "kind", "owner", "state"]);
-const optionOf = (label: string) => OPTIONS.find(({ begins }) => begins.test(label.trim()));
 
 /**
  * A plan's options as they are asked: those the chat gave, then the ones of the three it left out. One that is none of
@@ -50,12 +40,14 @@ export function planOptions(given: readonly unknown[]): readonly unknown[] {
     const label = (option as { label?: unknown } | null)?.label;
     return typeof label === "string" ? label : "";
   });
-  const other = labels.find((label) => optionOf(label) === undefined);
+  const other = labels.find((label) => planOption(label) === undefined);
   if (other !== undefined)
     throw new WorkThreadRefused(
       `plan: each option begins with "Build it" (you may build then), "Change it" or "Don't build it"; "${other}" does not`,
     );
-  const left = OPTIONS.filter(({ begins }) => !labels.some((label) => begins.test(label.trim())));
+  const left = PLAN_OPTIONS.filter(
+    ({ begins }) => !labels.some((label) => begins.test(label.trim())),
+  );
   return [...given, ...left.map(({ added }) => added)];
 }
 
@@ -63,7 +55,7 @@ export function planOptions(given: readonly unknown[]): readonly unknown[] {
 function standsBy(answer: WorkThreadAnswer): WorkThreadPlan["stands"] | null {
   if (answer.skipped) return null;
   const [pick] = answer.picked;
-  return pick === undefined ? "answered" : (optionOf(pick)?.stands ?? "changes");
+  return pick === undefined ? "answered" : (planOption(pick)?.stands ?? "changes");
 }
 
 /** What the chat that builds may do now that the person answered the plan, for the notice with the answer. */

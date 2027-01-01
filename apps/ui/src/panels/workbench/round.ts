@@ -14,6 +14,7 @@ import type {
   WorkThreadQuestionClock,
   WorkThreadQuestionType,
 } from "@omp-app/contracts";
+import { isPlan, planOption } from "@omp-app/contracts";
 import { isOmpQuestion, type OmpQuestionRequest } from "@omp-app/contracts/chat-host";
 import type { Draft } from "./keptForms";
 import type { ClockOf } from "./questionClocks";
@@ -406,12 +407,13 @@ export function chatOffer(counts: QuestionCounts, sorted: boolean): Offer | null
   };
 }
 
-/** What the end says. `cheer`: at least one was answered; `oneChat`: the round was one chat's, which goes without saying. */
+/** What the end says. `cheer`: at least one was answered; `paper`: and no plan was refused; `oneChat`: the round was one chat's, which goes without saying. */
 export function endWords(
   round: Round,
   oneChat = false,
 ): {
   readonly cheer: boolean;
+  readonly paper: boolean;
   readonly title: string;
   readonly line: string | null;
   readonly away: string | null;
@@ -423,9 +425,17 @@ export function endWords(
   const took =
     ended - round.startedAt < 60_000 ? "in under a minute" : `in ${count(minutes, "minute")}`;
   const cheer = answered.length > 0;
+  const refused = round.done.some(
+    ({ item, given }) =>
+      given?.kind === "answer" &&
+      item.kind !== "omp" &&
+      isPlan(item.asked.question.options) &&
+      given.answer.picked.some((label) => planOption(label)?.stands === "no"),
+  );
   const from = oneChat ? "" : ` ${chatsOf(answered.map(({ item }) => item))}`;
   return {
     cheer,
+    paper: cheer && !refused,
     title: cheer ? "All done" : "Nothing left for now",
     line: cheer ? `${count(answered.length, "question")}${from}, ${took}` : null,
     away: awayWords(untils, ended),

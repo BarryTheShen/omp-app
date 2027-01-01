@@ -8,6 +8,7 @@ import { OptionText } from "../../chat/QuestionsDialog";
 import { Clamped } from "../../questions/Clamped";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { type Draft, isOtherLabel, withChoice, withOther } from "../workbench/keptForms";
+import { firstChoice } from "./firstChoice";
 
 /** The radio value of Other…: no choice can have it, as the host refuses empty labels. */
 const OTHER = "\u0000other";
@@ -18,7 +19,7 @@ const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
 /** A question's name: its header, else its text. */
 const nameOf = (record: QuestionRecord): string => record.header ?? record.question;
 
-/** Where a question's answer starts: its waiting answer, else the recommended choice already picked. */
+/** Where a question's answer starts: its waiting answer, else the recommended choice already picked (`firstChoice`). */
 export function draftOf(record: QuestionRecord, held: QuestionAnswer | null): Draft {
   const written = record.options.length === 0 ? "" : undefined;
   if (held !== null)
@@ -28,10 +29,8 @@ export function draftOf(record: QuestionRecord, held: QuestionAnswer | null): Dr
       note: held.note,
       skipped: held.skipped,
     };
-  const recommended =
-    record.recommended === undefined ? undefined : record.options[record.recommended]?.label;
   return {
-    picked: recommended === undefined ? [] : [recommended],
+    picked: firstChoice(record),
     typed: written,
     note: undefined,
     skipped: false,
