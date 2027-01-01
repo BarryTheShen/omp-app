@@ -51,3 +51,8 @@ appId: app.ompapp.native
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: f24-steps
+# (What the next step asks for from the app's root does not come over this sheet.)
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Backups at night: details.*"
+    timeout: 10000
