@@ -8,6 +8,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
+  type PictureSize,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
   type WorkspaceStatResult,
@@ -26,12 +27,6 @@ const READY = 40;
 const MOST_BYTES = 16 * 1024 * 1024;
 /** One that comes back into view within this time is not asked about again. */
 const ASK_AGAIN_MS = 60_000;
-
-/** A picture's size in its own pixels. */
-export interface PictureSize {
-  readonly width: number;
-  readonly height: number;
-}
 
 interface Kept extends PictureSize {
   /** The file as it was then: another version of it is another picture. */
