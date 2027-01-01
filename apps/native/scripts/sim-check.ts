@@ -3233,6 +3233,24 @@ await step(
   },
 );
 
+await step("Line: a new chat that begins with three photos stays where it stands", () =>
+  recorded("line-photos", async () => {
+    const before = momentsOf("jump").length;
+    // Far away, but wide: three photos of this size are four megabytes, two minutes over the worst line.
+    await line?.become("good");
+    const hung = flow("line-photos");
+    await line?.become(lineName);
+    const moved = await wentBy(
+      before,
+      "the text at a chat's end",
+      "the text being read",
+      "the place held",
+    );
+    if (moved !== null) throw new Error(`${hung}the text moved by itself: ${moved}`);
+    return hung;
+  }),
+);
+
 await step(
   "Line: gone without a word, the app starts and reads what it kept; what is written then goes once it is back",
   async () => {
