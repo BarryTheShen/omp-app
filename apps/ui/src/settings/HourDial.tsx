@@ -140,7 +140,7 @@ export function HourFace(props: {
           From {clockAt(focus)} to {clockAt((focus + (props.length ?? 0)) % 24)}
         </p>
       )}
-      <p className="text-center text-[11px] text-t3">a.m. on the outer ring, p.m. on the inner</p>
+      <p className="text-center text-[11px] text-t3">AM on the outer ring, PM on the inner</p>
     </>
   );
 }
