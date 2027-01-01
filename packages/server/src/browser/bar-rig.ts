@@ -19,7 +19,7 @@ interface Point {
 }
 
 export async function until(what: string, is: () => boolean | Promise<boolean>): Promise<void> {
-  for (let tries = 0; tries < 60; tries += 1) {
+  for (let tries = 0; tries < 100; tries += 1) {
     if (await is()) return;
     await Bun.sleep(50);
   }

@@ -1,14 +1,14 @@
 /**
  * The bars in the tabs of the person's own browser that chats work in: whose tab it is, what the chat does there, Take
- * over and Stop (`bar-page.js` draws it). The app has a connection of its own to the browser for them, beside the chats',
- * so nothing of a chat's goes through here; a page that refuses scripts and styles of others shows the bar too.
+ * over and Stop (`bar-page.js` draws it). They are drawn through the app's own connection to the browser (`app-line.ts`);
+ * a page that refuses scripts and styles of others shows the bar too.
  */
 import type { ThreadId } from "@omp-app/contracts";
 import type { Logger } from "../logging";
+import type { AppLine } from "./app-line";
 import BAR from "./bar-page.js" with { type: "text" };
-import { CdpConnection, type CdpEvent } from "./cdp";
+import type { CdpEvent } from "./cdp";
 import type { CdpCall } from "./chat-line";
-import type { RelaySide } from "./relay-side";
 
 /** The world of the bar's script in a page, and how it calls the app from there. */
 const WORLD = "omp-app";
@@ -26,13 +26,16 @@ const READING = "Reading the page";
 export type Press = "take" | "give" | "stop";
 
 export interface TabBarsOptions {
-  /** The relay of the browser that is linked now. */
-  readonly side: () => RelaySide | null;
+  readonly line: AppLine;
   readonly pressed: (chat: ThreadId, press: Press) => void;
   /** The person did something in a tab that a chat works in. */
   readonly used: (tab: string) => void;
+  /** Another page is in such a tab. */
+  readonly navigated: (tab: string) => void;
   /** What a call waited for (`lets`) is there. */
   readonly changed: () => void;
+  /** A bar says something else (`says`). */
+  readonly said: () => void;
   readonly logger?: Logger;
 }
 
@@ -53,6 +56,8 @@ interface Bar {
   of: BarOf;
   doing: string;
   typing: boolean;
+  /** What stands in the bar, as the page words it. */
+  says: string;
   /** The app's session in the tab; null while it is made, and while the browser is away. */
   session: string | null;
   /** The bar's world in the page that is there now. */
@@ -111,12 +116,19 @@ const PRESSES: ReadonlySet<unknown> = new Set(["mousePressed", "touchStart", und
 export class TabBars {
   readonly #options: TabBarsOptions;
   readonly #bars = new Map<string, Bar>();
-  #line: CdpConnection | null = null;
-  #side: RelaySide | null = null;
   #again: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: TabBarsOptions) {
     this.#options = options;
+    options.line.on((event) => this.#heard(event));
+    options.line.onLost(() => {
+      for (const bar of this.#bars.values()) this.#lost(bar);
+    });
+  }
+
+  /** What the bar in a tab says the chat does there; null while the tab has none. */
+  says(tab: string): string | null {
+    return this.#bars.get(tab)?.says ?? null;
   }
 
   /**
@@ -169,6 +181,7 @@ export class TabBars {
       of,
       doing: WORKING,
       typing: false,
+      says: WORKING,
       session: null,
       world: null,
       box: null,
@@ -202,29 +215,10 @@ export class TabBars {
   close(): void {
     clearInterval(this.#again);
     for (const [tab, bar] of this.#bars) this.#end(tab, bar);
-    this.#line?.close();
-  }
-
-  /** The app's own connection to the browser that is linked now. */
-  #connection(): CdpConnection | null {
-    const side = this.#options.side();
-    if (side === null) return null;
-    if (this.#line !== null && !this.#line.closed && side === this.#side) return this.#line;
-    this.#line?.close();
-    const line = CdpConnection.over((ear) => side.open("", ear));
-    line.on((event) => this.#heard(event));
-    line.onClose(() => {
-      if (this.#line !== line) return;
-      for (const bar of this.#bars.values()) this.#lost(bar);
-    });
-    for (const bar of this.#bars.values()) this.#lost(bar);
-    this.#line = line;
-    this.#side = side;
-    return line;
   }
 
   async #put(tab: string, bar: Bar): Promise<void> {
-    const line = this.#connection();
+    const line = this.#options.line.now();
     if (line === null) return;
     try {
       const { sessionId } = await line.send<{ sessionId: string }>("Target.attachToTarget", {
@@ -252,7 +246,7 @@ export class TabBars {
    * given the way to call the app: Chrome does both without `Runtime.enable`, which omp avoids because sites notice it.
    */
   async #draw(bar: Bar, frameId: string): Promise<void> {
-    const line = this.#line;
+    const line = this.#options.line.now();
     const session = bar.session ?? undefined;
     if (line === null || session === undefined) return;
     bar.world = null;
@@ -284,19 +278,25 @@ export class TabBars {
     }
     if (method === "Page.frameNavigated") {
       const { id, parentId } = params.frame as { id: string; parentId?: string };
-      // Another page is in the tab; a frame within it changes nothing.
-      if (parentId === undefined) void this.#draw(bar, id).catch(() => undefined);
+      // A frame within the page changes nothing.
+      if (parentId !== undefined) return;
+      this.#options.navigated(tab);
+      void this.#draw(bar, id).catch(() => undefined);
       return;
     }
     if (method !== "Runtime.bindingCalled" || params.name !== BINDING) return;
     const said = JSON.parse(String(params.payload)) as {
-      t: "place" | "used" | Press;
+      t: "place" | "used" | "says" | Press;
       box?: number[];
       moved?: unknown;
+      words?: string;
     };
     if (said.t === "place") {
       bar.box = said.box ?? null;
       bar.moved = said.moved ?? null;
+    } else if (said.t === "says") {
+      bar.says = said.words ?? "";
+      this.#options.said();
     } else if (said.t === "used") {
       if (Date.now() - bar.inputAt > CHATS_INPUT_MS) this.#options.used(tab);
     } else this.#options.pressed(bar.of.chat, said.t);
@@ -343,7 +343,8 @@ export class TabBars {
   async #tell(bar: Bar, does: string): Promise<void> {
     if (bar.session === null || bar.world === null) return;
     const call = { contextId: bar.world, expression: `ompAppBarView?.${does}`, silent: true };
-    await this.#line?.send("Runtime.evaluate", call, bar.session).catch(() => undefined);
+    const line = this.#options.line.now();
+    await line?.send("Runtime.evaluate", call, bar.session).catch(() => undefined);
   }
 
   /** The app's session in the tab is over: another is made with the chat's next call, or soon. */
@@ -357,7 +358,8 @@ export class TabBars {
     this.#bars.delete(tab);
     void this.#tell(bar, "remove()");
     if (bar.session !== null)
-      void this.#line
+      void this.#options.line
+        .now()
         ?.send("Target.detachFromTarget", { sessionId: bar.session })
         .catch(() => undefined);
     if (this.#bars.size > 0) return;

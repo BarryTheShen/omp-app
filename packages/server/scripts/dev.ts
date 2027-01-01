@@ -61,16 +61,18 @@ import { YourYesList } from "../src/authority/your-yes";
 import { BroadcastBook } from "../src/broadcasts/book";
 import { answerAgentSends } from "../src/broadcasts/by-agent";
 import { createBroadcasts } from "../src/broadcasts/runtime";
+import { AppLine } from "../src/browser/app-line";
 import { TabBars } from "../src/browser/bars";
 import { BrowserDoor } from "../src/browser/door";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
+import { OwnTabs } from "../src/browser/own-tabs";
 import {
   browserDownloads,
   findChrome,
   SERVER_BROWSER_PORT,
   ServerBrowser,
 } from "../src/browser/server-browser";
-import { BrowserUses } from "../src/browser/uses";
+import { ChatsInBrowser } from "../src/browser/uses";
 import { UsesBook } from "../src/browser/uses-book";
 import {
   type CapabilityProbeResult,
@@ -594,7 +596,7 @@ export async function createCompositionServer(
     await Bun.write(doorFile, JSON.stringify({ port: browserDoor.port }));
   Bun.env[BROWSER_DOOR_ENV] = browserDoor.address;
   // Who may use it; made below, once there are chats to ask in.
-  let browserUses: BrowserUses | null = null;
+  let browserUses: ChatsInBrowser | null = null;
   const agentStore = await AgentStore.open(join(appDataDir, "agents"), {
     appPorts: () => [
       EDGE_RELAY_PORT,
@@ -1762,16 +1764,21 @@ export async function createCompositionServer(
   // profile, shown in the Browser panel; none when no Chrome is found) or the user's Edge through omp's relay, run here
   // while chosen. Chosen in the panel: omp's `browser.cdpUrl` or `browser.relay`, every folder.
   const chrome = findChrome(env);
+  const appLine = new AppLine(() => edgeRelay.side());
+  const ownTabs = new OwnTabs(appLine);
   const bars = new TabBars({
-    side: () => edgeRelay.side(),
+    line: appLine,
     pressed: (chat, press) => uses[press](chat),
-    used: () => undefined,
+    used: (tab) => uses.usedByPerson(tab),
+    navigated: (tab) => uses.navigated(tab),
+    said: () => uses.listed(),
     changed: () => browserDoor.changed(),
     logger,
   });
-  const uses: BrowserUses = new BrowserUses({
+  const uses: ChatsInBrowser = new ChatsInBrowser({
     book: await UsesBook.open(appDataDir, logger),
     bars,
+    tabs: ownTabs,
     where: () => {
       const browser = edgeRelay.who();
       const computer = devices.store.list().find(({ id }) => id === browser?.device)?.name;
@@ -1803,6 +1810,8 @@ export async function createCompositionServer(
     browser: ownBrowser,
     // Its extension's connection comes from the browser's computer through a carrier, at `/browser-relay` (below).
     edge: edgeRelay,
+    chats: uses,
+    ownTabs,
     // Whether "Your own browser" was chosen in the panel: kept across restarts in the app's data folder. A file from when
     // the choice had an end (`until`) is a choice still on.
     edgeChoice: {
@@ -2155,6 +2164,7 @@ export async function createCompositionServer(
           questions.stop();
           uses.close();
           bars.close();
+          appLine.close();
           await browserRuntime.stop();
           browserDoor.stop();
           await writesDone(WRITES_WITHIN_MS);

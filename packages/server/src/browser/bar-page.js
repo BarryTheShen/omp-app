@@ -118,7 +118,10 @@
   const draw = () => {
     if (state === null) return;
     title.textContent = `“${state.title}”`;
-    doing.textContent = words();
+    const now = words();
+    // The app shows the same words elsewhere, and only the page knows the name of a field.
+    if (now !== doing.textContent) tell({ t: "says", words: now });
+    doing.textContent = now;
     over.textContent = state.paused ? "Continue" : "Take over";
     over.classList.toggle("go", state.paused);
     if (moved !== null) bar.style.translate = `${moved.x}px ${moved.y}px`;

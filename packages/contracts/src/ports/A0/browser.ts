@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
 import { definePort } from "../../core/envelope";
+import { ThreadId } from "../../core/ids";
 
 const EmptyArgs = z.object({}).strict();
 const TabId = z.string().min(1).max(200);
@@ -117,11 +118,51 @@ export const BrowserFrame = z
   .strict();
 export type BrowserFrame = z.infer<typeof BrowserFrame>;
 
+/** A chat's use of the person's own browser, which they allowed it or are asked for now. */
+export const BrowserUse = z
+  .object({
+    chat: ThreadId,
+    title: z.string(),
+    /**
+     * `asked`: the person has not answered yet. `works`: the chat is at work. `paused`: the person has taken the browser
+     * over, and what the chat does there waits. `rests`: its turn is over. `finished`: it has rested for a while, and the
+     * tabs it opened are closed but those in `tabs`, which were kept for the person.
+     */
+    state: z.enum(["asked", "works", "paused", "rests", "finished"]),
+    /** Allowed until the person takes it back; otherwise for the chat's task. */
+    always: z.boolean(),
+    /** The tab it is in, and what it does there ("Typing in “Rule name”"). */
+    at: TabId.nullable(),
+    doing: z.string().nullable(),
+    tabs: z.array(BrowserTab),
+    /** When it finished, and how many tabs were closed then. */
+    finished: z.object({ at: z.number(), closed: z.number().int() }).strict().nullable(),
+  })
+  .strict();
+export type BrowserUse = z.infer<typeof BrowserUse>;
+
+export const BrowserUses = z
+  .object({
+    /** The person's browser as they know it ("Edge on laptop"); null while none is connected. */
+    where: z.string().nullable(),
+    uses: z.array(BrowserUse),
+  })
+  .strict();
+export type BrowserUses = z.infer<typeof BrowserUses>;
+
+/** What the person does about a chat in their browser: take it over and give it back, end the chat's use, and close the tabs that were kept for them. */
+export const BrowserUseDoes = z.enum(["take", "give", "stop", "close"]);
+export type BrowserUseDoes = z.infer<typeof BrowserUseDoes>;
+
+/** The scope of `frame` for a small live picture of the tab a chat is in, in the person's own browser. */
+export const pictureOfChat = (chat: ThreadId): string => `chat:${chat}`;
+
 const IdArgs = z.object({ id: TabId }).strict();
 
 /**
  * The app's own browser (Browser and relay control, B2): its state and tabs, opening and showing pages, the viewer's
- * input, and the live picture of a tab, sent to `frame` subscribers scoped by the tab's id while anyone watches.
+ * input, and the live picture of a tab, sent to `frame` subscribers scoped by the tab's id while anyone watches. And the
+ * chats in the person's own browser: what each does there, and how the person stops it.
  */
 export const BrowserPort = definePort({
   name: "A0.browser",
@@ -154,12 +195,22 @@ export const BrowserPort = definePort({
         .strict(),
       result: z.null(),
     },
+    /** The chats that use the person's own browser. */
+    uses: { args: EmptyArgs, result: BrowserUses },
+    use: {
+      args: z.object({ chat: ThreadId, does: BrowserUseDoes }).strict(),
+      result: z.null(),
+    },
+    /** Brings a tab of the person's own browser to the front there. */
+    showOwn: { args: IdArgs, result: z.null() },
   },
   events: {
     /** The browser started or stopped, or its tabs changed. */
     changed: { payload: z.object({ at: z.number() }).strict() },
-    /** A picture of the watched tab; subscribed with the tab's id as the scope. */
+    /** A picture of the watched tab; subscribed with the tab's id as the scope, or `pictureOfChat`. */
     frame: { payload: BrowserFrame },
+    /** What `uses` says, as it changes. */
+    uses: { payload: BrowserUses },
   },
 });
 export type BrowserPort = typeof BrowserPort;

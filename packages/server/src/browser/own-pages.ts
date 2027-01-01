@@ -111,6 +111,11 @@ export class OwnPages {
     return tab;
   }
 
+  /** Whether a session of the chat is in a frame of another site within its tab. */
+  inFrame(sessionId: string): boolean {
+    return this.#sessions.get(sessionId)?.type === "iframe";
+  }
+
   fromRelay(data: Data): void {
     const [, id, sessionId = "", method = ""] =
       (typeof data === "string" ? HEAD.exec(data) : null) ?? [];

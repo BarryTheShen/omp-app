@@ -14,6 +14,8 @@ export interface Asked {
   readonly call: CdpCall;
   /** The tab it is for (`tabOf`); null for the browser as a whole. */
   readonly tab: string | null;
+  /** It is for a frame of another site in the tab, which the app itself cannot look into. */
+  readonly framed: boolean;
   /** omp makes it by itself on every connection: it says nothing of what the chat wants. */
   readonly connects: boolean;
   /** It was held here before now. */
@@ -171,7 +173,8 @@ export class ChatLine {
   #asked(call: CdpCall, waited: boolean): Asked {
     const { method, params, sessionId } = call;
     const target = sessionId === undefined ? params?.targetId : this.#pages?.tabOf(sessionId);
-    return { call, tab: tabOf(target), connects: CONNECTING.has(method), waited };
+    const framed = sessionId !== undefined && this.#pages?.inFrame(sessionId) === true;
+    return { call, tab: tabOf(target), framed, connects: CONNECTING.has(method), waited };
   }
 
   #pass(data: Data, asked: Asked): void {

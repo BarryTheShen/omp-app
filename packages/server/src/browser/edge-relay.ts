@@ -12,7 +12,7 @@ import { type Answered, type Asked, tabOf, type Verdict, type Wait } from "./cha
 import type { BrowserDoor, DoorKeeper } from "./door";
 import { addressSide, bridgeSide, type ListedTab, type RelaySide } from "./relay-side";
 import { RemoteRelay } from "./remote-relay";
-import type { BrowserUses } from "./uses";
+import type { ChatsInBrowser } from "./uses";
 
 /** The port omp's relay extension connects to unless its options say another, and where omp's chats look for it. */
 export const EDGE_RELAY_PORT = 9224;
@@ -118,7 +118,7 @@ const OMP_DISCOVERY: RelayDiscovery = {
 export class EdgeRelay implements RelayHost, DoorKeeper {
   readonly #port: number;
   readonly #door: BrowserDoor;
-  readonly #uses: BrowserUses | null;
+  readonly #uses: ChatsInBrowser | null;
   readonly #logger: Logger | undefined;
   #own: { readonly server: RelayServer; readonly side: RelaySide } | null = null;
   /** The relay of a browser on this computer, or another program's on the app's port, while a browser is linked to it. */
@@ -146,7 +146,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     readonly port: number;
     readonly door: BrowserDoor;
     /** Who may use it; absent, every program that comes to the door may (tests). */
-    readonly uses?: BrowserUses;
+    readonly uses?: ChatsInBrowser;
     readonly logger?: Logger;
     /** omp's own unless given (tests). */
     readonly discovery?: RelayDiscovery;
@@ -325,7 +325,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
       // Read as the look ends: a carrier that left meanwhile is gone in the state too.
       carried: this.#isCarried(),
     };
-    this.#uses?.linked(this.side() !== null);
+    this.#uses?.seen(this.side() === null ? null : this.#state.tabs);
     return this.#state;
   }
 

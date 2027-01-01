@@ -6,7 +6,8 @@ import { ThreadId } from "@omp-app/contracts";
 import type { ApproveAnswer } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import type { Asked, Verdict } from "./chat-line";
-import { ASKED, BrowserUses } from "./uses";
+import type { EdgeTab } from "./edge-relay";
+import { ASKED, ChatsInBrowser } from "./uses";
 import { UsesBook } from "./uses-book";
 
 const cleanup: (() => unknown)[] = [];
@@ -29,7 +30,10 @@ async function rules(folder?: string) {
   const withdrawn: ThreadId[] = [];
   const book = await UsesBook.open(dir);
   const bars: string[] = [];
-  const uses = new BrowserUses({
+  /** The tabs that are open in the browser, and those whose form holds something. */
+  const open = new Map<string, EdgeTab>();
+  const filled = new Set<string>();
+  const uses = new ChatsInBrowser({
     book,
     bars: {
       at: (tab, { chat }, { method }) => void bars.push(`${chat} ${method} in ${tab}`),
@@ -38,6 +42,11 @@ async function rules(folder?: string) {
         void bars.push(`${chat} ${paused ? "waits" : "works"} in ${tab}`) as never,
       pause: (chat, paused) => void bars.push(`${chat} ${paused ? "waits" : "goes on"}`),
       end: (chat, tab) => void bars.push(`${chat} leaves ${tab ?? "all"}`),
+      says: () => "Typing in “Rule name”",
+    },
+    tabs: {
+      close: async (tab) => void open.delete(tab),
+      filled: async (tab) => filled.has(tab),
     },
     where: () => at.where,
     busy: (chat) => busy.has(chat),
@@ -61,13 +70,37 @@ async function rules(folder?: string) {
     return verdict;
   };
   const call = (chat: string | null, tab: string | null = null, method = "Page.navigate") =>
-    asks(chat, { call: { method }, tab, connects: false, waited: false });
+    asks(chat, { call: { method }, tab, framed: false, connects: false, waited: false });
+  /** The chat opens tabs, and the browser shows them. */
+  const opens = (chat: ThreadId, ...tabs: string[]) => {
+    for (const tab of tabs) {
+      uses.opened(chat, tab);
+      open.set(tab, { id: `PAGE${tab}`, url: `https://${tab}/`, title: tab, active: false });
+    }
+    uses.seen([...open.values()]);
+  };
   /** The person answers the newest question. */
   const says = async (said: ApproveAnswer | null) => {
     asked.at(-1)?.answer(said);
     await Bun.sleep(0);
   };
-  return { dir, at, busy, bars, notices, asked, withdrawn, book, uses, asks, call, says };
+  return {
+    dir,
+    at,
+    busy,
+    bars,
+    open,
+    filled,
+    notices,
+    asked,
+    withdrawn,
+    book,
+    uses,
+    asks,
+    call,
+    opens,
+    says,
+  };
 }
 
 const no = (verdict: Verdict): string =>
@@ -142,8 +175,8 @@ test("what omp calls by itself as it connects takes no tab", async () => {
     call(chat);
     await says("session");
   }
-  const connecting = { call: { method: "Target.setAutoAttach" }, tab: "one.1", connects: true };
-  expect(asks("mail", { ...connecting, waited: false })).toBe("go");
+  const connecting = { call: { method: "Target.setAutoAttach" }, tab: "one.1", framed: false };
+  expect(asks("mail", { ...connecting, connects: true, waited: false })).toBe("go");
   expect(call("forms", "one.1")).toBe("go");
 });
 
@@ -157,22 +190,22 @@ test("a task's permission ends two hours after its last use or eight hours after
   expect(call("mail", "one.1")).toBe("go");
   at.now += 100 * MINUTE;
   busy.clear();
-  uses.look();
+  await uses.look();
   expect(call("mail", "one.1")).toBe("go");
   at.now += 121 * MINUTE;
   busy.add(MAIL);
-  uses.look();
+  await uses.look();
   expect(call("mail", "one.1")).toBe("go");
   at.now += 121 * MINUTE;
   busy.clear();
-  uses.look();
+  await uses.look();
   call("mail");
   expect(asked).toHaveLength(3);
   await says("once");
   for (let hour = 0; hour < 9; hour += 1) {
     at.now += 60 * MINUTE;
     if (hour < 8) expect(call("mail", "one.1")).toBe("go");
-    uses.look();
+    await uses.look();
   }
   call("mail");
   expect(asked).toHaveLength(4);
@@ -193,8 +226,8 @@ test("what the person said, whose tab is whose and an open question outlive the 
   next.at.now = first.at.now;
   expect(next.call("mail", "one.1")).toBe("go");
   expect(next.book.get(MAIL)?.tabs.map(({ id, opened }) => [id, opened])).toEqual([
-    ["one.1", false],
     ["one.2", true],
+    ["one.1", false],
   ]);
   // Put to the person again, with the same reason.
   expect(next.asked.map(({ chat }) => chat)).toEqual([FORMS]);
@@ -210,8 +243,8 @@ test("a chat that gave up on a browser that was away hears once it is back, afte
     uses.gaveUp(chat, { wait: "away", for: "browser" });
   }
   // omp's own look at the page after the call that gave up waited too: the chat knows nothing of it.
-  const omps = { call: { method: "Runtime.evaluate" }, tab: "one.2", connects: false };
-  expect(asks("forms", { ...omps, waited: true })).toBe("go");
+  const omps = { call: { method: "Runtime.evaluate" }, tab: "one.2", framed: false };
+  expect(asks("forms", { ...omps, connects: false, waited: true })).toBe("go");
   busy.delete(FORMS);
   uses.linked(true);
   expect(notices.map(([chat]) => chat)).toEqual([FORMS]);
@@ -265,6 +298,86 @@ test("a tab shows its chat's bar while the chat works in it, and no longer than 
   busy.delete(MAIL);
   call("mail", "one.2");
   expect(bars).toEqual(["mail Page.navigate in one.1", "mail leaves one.1", "mail leaves all"]);
+});
+
+test("once a chat has rested for ten minutes its tabs close, but those that hold something for the person", async () => {
+  const { at, asks, call, uses, says, opens, open, filled, busy } = await rules();
+  call("mail");
+  await says("session");
+  opens(MAIL, "read", "filled", "sent", "framed", "pressed", "looked-at", "shown");
+  open.set("theirs", { id: "PAGEtheirs", url: "https://theirs/", title: "theirs", active: false });
+  const fills = (tab: string, framed = false) =>
+    asks("mail", {
+      call: {
+        method: "Runtime.callFunctionOn",
+        params: { functionDeclaration: "e.dispatchEvent(x)" },
+      },
+      tab,
+      framed,
+      connects: false,
+      waited: false,
+    });
+  call("mail", "theirs");
+  for (const tab of ["filled", "sent"]) fills(tab);
+  fills("framed", true);
+  for (const tab of ["filled", "sent"]) filled.add(tab);
+  uses.navigated("sent");
+  uses.usedByPerson("pressed");
+  call("mail", "shown", "Page.bringToFront");
+  expect(uses.list().uses).toMatchObject([
+    {
+      chat: MAIL,
+      title: "The mail",
+      state: "works",
+      always: true,
+      at: "PAGEshown",
+      finished: null,
+    },
+  ]);
+
+  busy.delete(MAIL);
+  uses.rested(MAIL);
+  const active = open.get("looked-at");
+  if (active !== undefined)
+    uses.seen([...open.values()].map((tab) => ({ ...tab, active: tab.id === active.id })));
+  uses.seen([...open.values()]);
+  at.now += 9 * MINUTE;
+  await uses.look();
+  expect(uses.list().uses[0]?.state).toBe("rests");
+  at.now += 2 * MINUTE;
+  await uses.look();
+  expect([...open.keys()]).toEqual(["filled", "framed", "pressed", "looked-at", "shown", "theirs"]);
+  const [finished] = uses.list().uses;
+  expect(finished).toMatchObject({ state: "finished", finished: { at: at.now, closed: 2 } });
+  expect(finished?.tabs.map(({ title }) => title)).toEqual([
+    "pressed",
+    "looked-at",
+    "filled",
+    "framed",
+    "shown",
+  ]);
+  // The person has seen them.
+  uses.does(MAIL, "close");
+  await Bun.sleep(0);
+  expect([...open.keys()]).toEqual(["theirs"]);
+  expect(uses.list().uses).toMatchObject([{ state: "rests", tabs: [], finished: null }]);
+});
+
+test("Stop closes what the chat opened once the chat knows, and it is in the person's list no more", async () => {
+  const { call, uses, says, opens, open } = await rules();
+  expect(uses.list()).toEqual({ where: "Edge on laptop", uses: [] });
+  call("mail");
+  expect(uses.list().uses).toMatchObject([{ state: "asked", tabs: [], doing: null }]);
+  await says("once");
+  opens(MAIL, "one", "two");
+  uses.usedByPerson("two");
+  uses.does(MAIL, "stop");
+  expect(uses.list().uses).toEqual([]);
+  await Bun.sleep(0);
+  expect([...open.keys()]).toEqual(["one", "two"]);
+  expect(no(call("mail", "one"))).toContain("stopped");
+  await Bun.sleep(0);
+  expect([...open.keys()]).toEqual(["two"]);
 });
 
 test("a question goes with the turn that was stopped, with its chat, and follows a chat to its new id", async () => {

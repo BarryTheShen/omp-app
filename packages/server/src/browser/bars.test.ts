@@ -3,12 +3,14 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ThreadId } from "@omp-app/contracts";
+import { type BrowserFrame, ThreadId } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
+import { AppLine } from "./app-line";
 import { type PersonsPage, personsPage, until } from "./bar-rig";
 import { type BarOf, TabBars } from "./bars";
 import { CdpConnection } from "./cdp";
 import type { CdpCall } from "./chat-line";
+import { OwnTabs } from "./own-tabs";
 import type { RelaySide } from "./relay-side";
 import { findChrome, ServerBrowser } from "./server-browser";
 
@@ -23,6 +25,7 @@ let address: string;
 let person: CdpConnection;
 /** What the app heard from the bars. */
 const heard: string[] = [];
+let line: AppLine;
 let bars: TabBars;
 
 /** A page that lets no script or style of others in, with a button and another site's frame under the bar. */
@@ -84,16 +87,20 @@ beforeAll(async () => {
       };
     },
   };
+  line = new AppLine(() => side);
   bars = new TabBars({
-    side: () => side,
+    line,
     pressed: (chat, press) => void heard.push(`${chat} ${press}`),
     used: (tab) => void heard.push(`used ${tab}`),
+    navigated: (tab) => void heard.push(`next page in ${tab}`),
     changed: () => void heard.push("changed"),
+    said: () => undefined,
   });
 }, 60_000);
 
 afterAll(async () => {
   bars?.close();
+  line?.close();
   person?.close();
   await browser?.stop();
   await site.stop(true);
@@ -126,6 +133,7 @@ inChrome(
     await evaluate("document.querySelector('#name').focus()");
     bars.at(tab, MAIL, { method: "Input.insertText", params: { text: "a" } });
     await shows("Typing in “Rule name”");
+    await until("the app has the words", () => bars.says(tab) === "Typing in “Rule name”");
 
     await press(await shows("Take over"));
     await hears("mail take");
@@ -212,7 +220,7 @@ inChrome(
     expect([Math.round(moved.x - name.x), Math.round(moved.y - name.y)]).toEqual([40, -200]);
 
     await send("Page.navigate", { url: `${site.url.origin}/second` });
-    await until("the next page", async () => (await bar()).size > 0);
+    await hears(`next page in ${tab}`);
     expect(await shows("“Mail rules”")).toEqual(moved);
     // The person types in the page; what the chat types there is not theirs.
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "a" });
@@ -220,4 +228,45 @@ inChrome(
     bars.end(MAIL.chat);
     await until("no bar", async () => (await bar()).size === 0);
   },
+);
+
+inChrome(
+  "the app sees what a tab holds, also one behind another, and closes it",
+  async () => {
+    const tabs = new OwnTabs(line);
+    const { tab, evaluate } = await page("/form");
+    await page("/in-front");
+    expect(await tabs.filled(tab)).toBe(false);
+    await evaluate("document.querySelector('#name').value = 'Ada'");
+    expect(await tabs.filled(tab)).toBe(true);
+
+    const pictures: BrowserFrame[] = [];
+    const stop = tabs.watch(tab, (picture) => pictures.push(picture));
+    await until("a picture", () => pictures.length > 0);
+    const [picture] = pictures;
+    expect(picture?.width).toBeGreaterThan(300);
+    expect(
+      Buffer.from(picture?.data ?? "", "base64")
+        .subarray(0, 2)
+        .toString("hex"),
+    ).toBe("ffd8");
+    // The next one comes once the page has changed.
+    await evaluate("document.body.style.background = 'red'");
+    await until("the page as it is now", () => pictures.length > 1);
+    stop();
+    expect(new Set(pictures.map(({ data }) => data)).size).toBe(pictures.length);
+
+    await tabs.show(tab);
+    await until("in front", () => evaluate("document.visibilityState === 'visible'"));
+    await tabs.close(tab);
+    await until("closed", async () => {
+      const { targetInfos } = await person.send<{ targetInfos: { targetId: string }[] }>(
+        "Target.getTargets",
+      );
+      return !targetInfos.some(({ targetId }) => targetId === tab);
+    });
+    // A tab that is gone holds more than nothing: none is closed for it.
+    expect(await tabs.filled(tab)).toBe(true);
+  },
+  20_000,
 );

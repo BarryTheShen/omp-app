@@ -10,13 +10,15 @@ import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/rela
 import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import { ThreadId } from "@omp-app/contracts";
 import type { ApproveAnswer } from "@omp-app/contracts/chat-host";
+import { AppLine } from "../../src/browser/app-line";
 import { personsPage, until } from "../../src/browser/bar-rig";
 import { TabBars } from "../../src/browser/bars";
 import { CdpConnection } from "../../src/browser/cdp";
 import { BrowserDoor } from "../../src/browser/door";
 import { type CarriedLink, EdgeRelay } from "../../src/browser/edge-relay";
+import { OwnTabs } from "../../src/browser/own-tabs";
 import { findChrome, ServerBrowser } from "../../src/browser/server-browser";
-import { BrowserUses } from "../../src/browser/uses";
+import { ChatsInBrowser } from "../../src/browser/uses";
 import { UsesBook } from "../../src/browser/uses-book";
 import { BROWSER_DOOR_ENV } from "../../src/chat-host/own-browser";
 import { type Chat, chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
@@ -35,8 +37,9 @@ const notices: string[] = [];
 let folder: string;
 let browser: ServerBrowser;
 let door: BrowserDoor;
-let uses: BrowserUses;
+let uses: ChatsInBrowser;
 let relay: EdgeRelay;
+let line: AppLine;
 let bars: TabBars;
 /** The person at their browser. */
 let person: CdpConnection;
@@ -106,15 +109,19 @@ beforeAll(async () => {
   const port = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
   const relayPort = port.port as number;
   await port.stop(true);
+  line = new AppLine(() => relay.side());
   bars = new TabBars({
-    side: () => relay.side(),
+    line,
     pressed: (chat, press) => uses[press](chat),
-    used: () => undefined,
+    used: (tab) => uses.usedByPerson(tab),
+    navigated: (tab) => uses.navigated(tab),
+    said: () => uses.listed(),
     changed: () => door.changed(),
   });
-  uses = new BrowserUses({
+  uses = new ChatsInBrowser({
     book: await UsesBook.open(folder),
     bars,
+    tabs: new OwnTabs(line),
     where: () => relay.who()?.name ?? null,
     busy: () => working,
     doing: () => null,
@@ -190,6 +197,7 @@ afterAll(async () => {
   await browser?.stop();
   uses?.close();
   bars?.close();
+  line?.close();
   relay?.stop();
   door?.stop();
   await carrier.stop(true);
@@ -300,8 +308,17 @@ for (const { name, command } of PROGRAMS) {
       expect(await mail.runs("print(await first.title())")).toContain("/one");
       expect(asked).toHaveLength(2);
 
+      const pages = async () => {
+        const all = await person.send<{ targetInfos: { url: string }[] }>("Target.getTargets");
+        return all.targetInfos.map((target) => target.url);
+      };
+      expect(await pages()).toContain(url("/one"));
+      // Stopped at work: it reads why, and then its tab closes.
+      working = true;
       uses.stop(mail.id);
       expect(await mail.runs("print(await first.title())")).toContain("The user stopped");
+      await until("its tab closed", async () => !(await pages()).includes(url("/one")));
+      expect(await pages()).toContain(url("/two"));
     },
     180_000,
   );

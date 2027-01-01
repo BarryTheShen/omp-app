@@ -15,6 +15,10 @@ const KeptTab = z.object({
   opened: z.boolean(),
   /** When the chat last did something in it. */
   at: z.number(),
+  /** It stays when the chat is finished: the person used it, or the chat brought it to the front for them. */
+  kept: z.boolean(),
+  /** The chat entered something into the page that is there now, or into a frame of another site in it. */
+  entered: z.enum(["page", "frame"]).nullable(),
 });
 export type KeptTab = z.infer<typeof KeptTab>;
 
@@ -32,7 +36,10 @@ const KeptUse = z.object({
   waits: z.enum(["answer", "browser", "tab"]).nullable(),
   /** What the chat was doing when it asked, in its own words. */
   reason: z.string().nullable(),
+  /** The one the chat did something in last comes last. */
   tabs: z.array(KeptTab),
+  /** When the chat was finished there, and how many of its tabs were closed then; those in `tabs` stayed. */
+  finished: z.object({ at: z.number(), closed: z.number() }).nullable(),
 });
 export type KeptUse = z.infer<typeof KeptUse>;
 
