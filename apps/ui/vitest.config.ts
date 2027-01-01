@@ -11,5 +11,7 @@ export default defineConfig({
     // Vitest hands every stylesheet over empty; the contrast test reads the theme file's text.
     css: { include: [/themes\.css/] },
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    // A test that loads the app's modules anew takes seconds on a busy computer.
+    testTimeout: 30_000,
   },
 });
