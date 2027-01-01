@@ -43,6 +43,15 @@ const { PlaceStore } = (await import("../../../ui/src/place/placeStore")) as {
 };
 const { deliverUnsentChats } = await import("../../../ui/src/chat/deliverUnsentChats");
 
+/** How long it takes to read a picture. */
+let readsFor = 0;
+Object.assign(globalThis, {
+  createImageBitmap: async () => {
+    await new Promise((there) => setTimeout(there, readsFor));
+    return { width: 10, height: 10, close: () => undefined };
+  },
+});
+
 /** What the middle answers its window (`MiddleHandle`). */
 interface MiddleHandle {
   focused(): { readonly controller: ChatController } | null;
@@ -425,9 +434,10 @@ export class Browser extends Page {
     this.as(() => (props.onPick as (at: number) => void)(0));
     return true;
   }
-  async adds({ kind, name }: Added): Promise<void> {
+  async adds({ kind, name, afterMs }: Added): Promise<void> {
     const now = this.#now;
     if (now === null) return;
+    readsFor = afterMs;
     const type = kind === "picture" ? "image/png" : "text/plain";
     this.as(() => now.box.files.add([new File([name], name, { type })]));
   }
