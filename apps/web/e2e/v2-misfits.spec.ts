@@ -126,6 +126,10 @@ const FINE: readonly (readonly [name: string, html: string])[] = [
     `<button style="${BOX}left:20px;top:20px">Chats</button><div role="menu" style="${BOX}left:10px;top:10px;background:Canvas"><button role="menuitem">Rename</button></div><input style="${BOX}left:20px;top:120px;width:160px" value="words"><button aria-label="Clear" style="${BOX}left:150px;top:121px;width:20px;height:16px">×</button>`,
   ],
   [
+    "a link that goes on in the next line, and another after its end",
+    `<p style="${BOX}left:20px;top:20px;width:200px;margin:0">It waits for <a href="#a">${LONG.slice(0, 36)}</a>, then for <a href="#b">the backup</a>.</p>`,
+  ],
+  [
     "what a closed fold holds",
     `<details style="${BOX}left:20px;top:20px;width:200px;height:24px;overflow:hidden"><summary>Sent</summary><p style="width:30px">12 of 368</p><button>Open chat</button></details>`,
   ],

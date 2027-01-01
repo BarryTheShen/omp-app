@@ -273,7 +273,23 @@ function overlap(one: Control, other: Control): number | null {
   if (one.element.closest(SURFACE) !== other.element.closest(SURFACE)) return null;
   if (within(one, other)) return other.element.matches(FIELD) ? null : overWords(one, other);
   if (within(other, one)) return one.element.matches(FIELD) ? null : overWords(other, one);
-  return roundAndApart(one, other) ? null : Math.min(across, down);
+  return roundAndApart(one, other) || apartInLines(one.element, other.element)
+    ? null
+    : Math.min(across, down);
+}
+
+/** Whether a link that goes on in the next line only has the other beside it: its box is round both lines, its words are not. */
+function apartInLines(one: Element, other: Element): boolean {
+  const parts = [...one.getClientRects()];
+  const others = [...other.getClientRects()];
+  if (parts.length < 2 && others.length < 2) return false;
+  return !parts.some((part) =>
+    others.some(
+      (each) =>
+        Math.min(part.right, each.right) - Math.max(part.left, each.left) > SHARED_PX &&
+        Math.min(part.bottom, each.bottom) - Math.max(part.top, each.top) > SHARED_PX,
+    ),
+  );
 }
 
 /** Whether both are round and do no more than touch, as the hours on a clock's face: their boxes share corners that neither fills. */
