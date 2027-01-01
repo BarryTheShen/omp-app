@@ -47,6 +47,7 @@ async function setUp(knowsJobs = true) {
   const files = new SshFiles(join(folder, "run"), ["/usr/bin/omp-app", "device-ssh"]);
   const heard: AccessActivity[] = [];
   const notices: [string, string][] = [];
+  const news: [string, string][] = [];
   const asks: AccessAsks = await AccessAsks.open({
     folder: join(folder, "data"),
     machines: () => store.list(),
@@ -54,11 +55,13 @@ async function setUp(knowsJobs = true) {
     chatName: async () => "Fix the build",
     endJob: (machineId, threadId) => hub.endJob(machineId, threadId),
     notify: (threadId, text) => notices.push([threadId, text]),
+    news: (threadId, text) => news.push([threadId, text]),
     changed: () => undefined,
   });
   const hub: AccessHub = await AccessHub.open({
     asks,
     notify: (threadId, text) => notices.push([threadId, text]),
+    news: (threadId, text) => news.push([threadId, text]),
     store,
     activity: await ActivityLog.open(join(folder, "data", "activity"), [made.machine.id]),
     files,
@@ -120,6 +123,7 @@ async function setUp(knowsJobs = true) {
     hub,
     asks,
     notices,
+    news,
     machineId: made.machine.id,
     store,
     files,
@@ -244,6 +248,23 @@ describe("an agent's ssh through the app to a machine (#20)", () => {
     h.reply(state({ jobs: [] }));
     expect((await deviceSsh("laptop", h.socketPath, "x")).err).toContain("omp-app access ask");
     expect(h.notices).toHaveLength(1);
+    h.asks.stop();
+    h.stopProxy();
+  });
+
+  test("a chat allowed until it is removed is told so once, also while its request for more waits; that it was removed begins no turn", async () => {
+    const h = await setUp();
+    h.reply(state({ jobs: [] }));
+    await h.asks.command(ask({ folders: [], sudoMinutes: null }));
+    h.reply(state({ jobs: [], grants: ["thread-1"] }));
+    expect(h.notices).toHaveLength(1);
+    expect(h.asks.work().asks).toEqual([]);
+    h.reply(state({ jobs: [] }));
+    expect(h.news).toEqual([["thread-1", expect.stringContaining("took this chat's access")]]);
+    await h.asks.command(ask());
+    h.reply(state({ jobs: [], grants: ["thread-1"] }));
+    expect(h.notices).toHaveLength(2);
+    expect(h.asks.waits(h.machineId, "thread-1")).toBe(true);
     h.asks.stop();
     h.stopProxy();
   });

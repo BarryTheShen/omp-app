@@ -1317,6 +1317,13 @@ export async function createCompositionServer(
           onWorkChanged: (work) => deviceAccessPublishers(publish).workChanged(work),
           questions: accessQuestions(workThreadStore, sharedThreads, questionTypes),
           notify: (threadId, text) => accessNotice(threadId, text),
+          // A chat at work hears it at its next step, any other with its next turn: an end is no reason to begin one.
+          news: (threadId, text) => {
+            const chat = ThreadId.safeParse(threadId).data;
+            if (chat === undefined) return;
+            persistentBook.keepNews(chat, { source: "agent-access", text });
+            a0Runtime.tellAtWork();
+          },
           logger,
         }).catch((error: unknown) => {
           // Another server of this account runs agent access in the same runtime folder: it keeps it, and this one

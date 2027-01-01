@@ -62,6 +62,8 @@ export async function openDeviceAccess(options: {
   readonly questions?: AccessQuestions;
   /** Puts a notice into a chat (agent access given, taken away or denied; a folder request answered). */
   readonly notify?: (threadId: string, text: string) => void;
+  /** The same for what is over (a job's end, a request nobody answered), which begins no turn of its own. */
+  readonly news?: (threadId: string, text: string) => void;
   readonly logger?: Logger;
   /** The host names the server account's ssh already knows (`hostsInSshConfig`), replaced in tests. */
   readonly knownHosts?: () => Promise<ReadonlySet<string>>;
@@ -90,6 +92,7 @@ export async function openDeviceAccess(options: {
     chatName: options.chatName ?? (async () => null),
     endJob: (machineId, threadId) => hub.endJob(machineId, threadId),
     notify: (threadId, text) => options.notify?.(threadId, text),
+    news: (threadId, text) => options.news?.(threadId, text),
     changed: (work) => options.onWorkChanged?.(work),
     ...(options.questions === undefined ? {} : { questions: options.questions }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
@@ -105,6 +108,7 @@ export async function openDeviceAccess(options: {
     onMachinesChanged: options.onMachinesChanged,
     onActivity: options.onActivity,
     ...(options.notify === undefined ? {} : { notify: options.notify }),
+    ...(options.news === undefined ? {} : { news: options.news }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
   const stopProxy = await listenAccessProxy(accessProxySocket(runtime), hub, options.logger);

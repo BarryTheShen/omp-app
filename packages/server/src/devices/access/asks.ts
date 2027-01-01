@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { join, posix } from "node:path";
 import {
   AccessAsk,
-  type AccessAskFolder,
+  AccessAskFolder,
   type AccessCommand,
   type AccessCommandAnswer,
   AccessJob,
@@ -83,7 +83,10 @@ export interface AccessAsksDeps {
   readonly chatName: (threadId: string) => Promise<string | null>;
   /** Ends a chat's job on a computer; false without a link to it. */
   readonly endJob: (machineId: string, threadId: string) => boolean;
+  /** Tells a chat the person's answer: it goes on with it at once. */
   readonly notify: (threadId: string, text: string) => void;
+  /** Tells a chat what is over: a chat that rests hears it with its next turn, as it is no reason to begin one. */
+  readonly news: (threadId: string, text: string) => void;
   readonly changed: (work: AccessWork) => void;
   readonly questions?: AccessQuestions;
   readonly now?: () => number;
@@ -181,6 +184,17 @@ function grew(before: AccessJob | undefined, job: AccessJob): boolean {
   );
 }
 
+/** A folder as the computer will read it. Throws `AccessRefused` for one that leads elsewhere than it says. */
+function asFolder({ path, write }: AccessAskFolder): AccessAskFolder {
+  if (path.split("/").includes(".."))
+    throw new AccessRefused(`a folder cannot have ".." in it: ${oneLine(path)}.`);
+  const clean = { path: posix.normalize(path).replace(/\/$/, ""), write };
+  if (AccessAskFolder.safeParse(clean).success) return clean;
+  throw new AccessRefused(
+    `${oneLine(path)} is no folder that can be allowed: name one inside the owner's home ('~/<folder>'), or a full path.`,
+  );
+}
+
 /** The command that asks for a whole job, as a refused chat is told it. */
 export const askCommand = (alias: string): string =>
   `omp-app access ask ${alias} --for 1h --why '<one line>' (and, each only when it is needed, --folder '~/<folder>', with --write after it to change files there, and --sudo 30m)`;
@@ -249,6 +263,17 @@ export class AccessAsks {
     return this.#asks.has(keyOf(machineId, threadId));
   }
 
+  /**
+   * Whether a computer that lets this chat in until it is removed has answered its request with that: all it asked for
+   * is to run commands, or the computer's version knows no jobs (`#allowedStepwise`).
+   */
+  answeredByGrant(machineId: string, threadId: string, knowsJobs: boolean): boolean {
+    const ask = this.#asks.get(keyOf(machineId, threadId));
+    return (
+      ask !== undefined && (!knowsJobs || (ask.folders.length === 0 && ask.sudoMinutes === null))
+    );
+  }
+
   /** What `omp-app access` asks for its chat. Throws `AccessRefused` with the reason. */
   async command(asked: AccessCommand): Promise<AccessCommandAnswer> {
     const threadId = asked.scope === null ? null : this.#deps.threadOfScope(asked.scope);
@@ -293,10 +318,7 @@ export class AccessAsks {
     const machine = this.#named(asked.computer);
     const wish = {
       minutes: asked.minutes,
-      folders: asked.folders.map(({ path, write }) => ({
-        path: posix.normalize(path).replace(/\/$/, ""),
-        write,
-      })),
+      folders: asked.folders.map(asFolder),
       sudoMinutes: asked.sudoMinutes,
       why: oneLine(asked.why),
     };
@@ -473,7 +495,7 @@ export class AccessAsks {
     for (const ask of [...this.#asks.values()]) {
       if (ask.machineId !== machineId) continue;
       await this.#close(ask, { skipped: `${alias} was removed from the app.` });
-      this.#deps.notify(
+      this.#deps.news(
         ask.threadId,
         `${alias} was removed from the app, so nobody can allow your request for it.`,
       );
@@ -494,6 +516,8 @@ export class AccessAsks {
       return;
     }
     for (const job of state.jobs) this.#runs(machineId, job);
+    if (state.on && state.until !== null)
+      this.#allowedLasting(machineId, state.until, state.grants);
     for (const each of [...this.#jobs.values()])
       if (
         each.machineId === machineId &&
@@ -547,6 +571,20 @@ export class AccessAsks {
       });
   }
 
+  /** The chats that are let in until they are removed: a request to run commands only is answered with that. */
+  #allowedLasting(machineId: string, until: string, grants: readonly string[] | null): void {
+    const alias = this.#aliasOf(machineId);
+    for (const ask of [...this.#asks.values()]) {
+      if (ask.machineId !== machineId || grants?.includes(ask.threadId) !== true) continue;
+      if (!this.answeredByGrant(machineId, ask.threadId, true)) continue;
+      this.#deps.notify(
+        ask.threadId,
+        `${alias}'s owner allowed this chat to run commands on that computer whenever agent access is on, now until ${timeWords(until, this.#now())}.`,
+      );
+      void this.#close(ask, { answer: `Allowed on ${alias}.` });
+    }
+  }
+
   /** A computer whose version knows no jobs is on: the requests of the chats it lets in are answered. */
   #allowedStepwise(machineId: string, state: HeardAccess): void {
     const machine = this.#deps.machines().find((each) => each.id === machineId);
@@ -567,7 +605,7 @@ export class AccessAsks {
     if (each.ending) return;
     const alias = this.#aliasOf(each.machineId);
     const reason = this.#now() >= Date.parse(each.job.until) - 2_000 ? "its time is over" : why;
-    this.#deps.notify(
+    this.#deps.news(
       each.job.threadId,
       `This chat's access to ${alias} has ended: ${reason}. Its sessions, folders and sudo there ended with it. Ask again only when the work still needs it: ${askCommand(alias)}.`,
     );
@@ -595,7 +633,7 @@ export class AccessAsks {
       if (Date.parse(ask.askedAt) + ASK_LASTS_MS > now) continue;
       const alias = this.#aliasOf(ask.machineId);
       void this.#close(ask, { skipped: "Nobody answered within 24 hours." });
-      this.#deps.notify(
+      this.#deps.news(
         ask.threadId,
         `Nobody answered your request for ${alias} within 24 hours, so it has ended.`,
       );

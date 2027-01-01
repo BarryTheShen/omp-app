@@ -27,6 +27,8 @@ export interface AccessHubDeps {
   readonly onActivity: (activity: AccessActivity) => void;
   /** Puts a notice into a chat (agent access given, taken away or denied; a folder request answered). */
   readonly notify?: (threadId: string, text: string) => void;
+  /** The same for what is over, which begins no turn of its own. */
+  readonly news?: (threadId: string, text: string) => void;
   readonly logger?: Logger;
 }
 
@@ -121,11 +123,17 @@ export class AccessHub {
         const machine = link.machine;
         if (machine !== null && kind === "denied")
           void this.#deps.asks.denied(machine.id, threadId);
-        // A chat whose request waits is told once, with the answer to all it asked for.
-        if (machine !== null && kind === "allowed" && this.#deps.asks.waits(machine.id, threadId))
+        // A chat whose request this answers is told once, with the answer to all it asked for.
+        if (
+          machine !== null &&
+          kind === "allowed" &&
+          link.state.on &&
+          this.#deps.asks.answeredByGrant(machine.id, threadId, link.jobs !== null)
+        )
           return;
         this.#deps.logger?.info("device_access.notice", { thread: threadId });
-        this.#deps.notify?.(threadId, text);
+        if (kind === "removed") this.#deps.news?.(threadId, text);
+        else this.#deps.notify?.(threadId, text);
       },
     });
     link.start();

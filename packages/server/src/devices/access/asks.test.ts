@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AccessCommand, AccessJob } from "@omp-app/contracts";
+import { type AccessCommand, type AccessJob, AccessWork } from "@omp-app/contracts";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { AccessAsks, type AccessAsksDeps, type HeardAccess } from "./asks";
 
@@ -20,6 +20,8 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
   stops.push(() => removeTree(folder));
   let now = Date.parse("2027-01-06T12:00:00.000Z");
   const notices: [string, string][] = [];
+  /** What begins no turn. */
+  const news: [string, string][] = [];
   const ended: string[] = [];
   const told: unknown[] = [];
   const settled: object[] = [];
@@ -44,6 +46,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
       return world.linked;
     },
     notify: (threadId, text) => notices.push([threadId, text]),
+    news: (threadId, text) => news.push([threadId, text]),
     changed: (work) => told.push(work),
     questions: {
       ask: async (question) => {
@@ -93,6 +96,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
     job,
     on,
     notices,
+    news,
     ended,
     told,
     settled,
@@ -192,6 +196,32 @@ describe("what chats ask for on other computers", () => {
     expect((await h.asks.command(h.ask())).exit).toBe(3);
   });
 
+  test("allowed until it is removed: a request to run commands is answered with that, one with a folder or sudo waits on", async () => {
+    const h = await setUp();
+    await h.asks.command(h.ask({ thread: "mx1" }));
+    await h.asks.command(h.ask({ scope: "t-2", sudoMinutes: 5 }));
+    await h.asks.command(h.ask({ scope: "t-3", folders: [{ path: "~/a", write: false }] }));
+    h.asks.heard(LAPTOP, h.on([], ["t-1", "t-2", "t-3"]));
+    expect(h.notices).toEqual([["t-1", expect.stringContaining("allowed this chat to run")]]);
+    expect(h.settled).toEqual([{ thread: "mx1", ask: "e1", answer: "Allowed on laptop." }]);
+    expect(h.asks.work().asks.map((each) => each.threadId)).toEqual(["t-2", "t-3"]);
+  });
+
+  test("a folder that is none once its path is read is refused, and never kept", async () => {
+    const h = await setUp();
+    for (const path of ["~/../x", "~/a/../../b", "/..", "/home/../etc"])
+      await expect(h.asks.command(h.ask({ folders: [{ path, write: false }] }))).rejects.toThrow(
+        'cannot have ".."',
+      );
+    for (const path of ["~/.", "~/./", "/."])
+      await expect(h.asks.command(h.ask({ folders: [{ path, write: false }] }))).rejects.toThrow(
+        "is no folder",
+      );
+    expect(h.asks.work().asks).toEqual([]);
+    await h.asks.command(h.ask({ folders: [{ path: "~/./a//b/", write: false }] }));
+    expect(AccessWork.parse(h.asks.work()).asks[0]?.folders[0]?.path).toBe("~/a/b");
+  });
+
   test("denied: the request is gone, its chat and its thread hear it; a second press changes nothing", async () => {
     const h = await setUp();
     await h.asks.command(h.ask({ thread: "mx1" }));
@@ -205,7 +235,7 @@ describe("what chats ask for on other computers", () => {
 
   test("over: the chat hears why, but not of an end it asked for itself", async () => {
     const h = await setUp();
-    const over = () => h.notices.at(-1)?.[1] ?? "";
+    const over = () => h.news.at(-1)?.[1] ?? "";
     h.asks.heard(LAPTOP, h.on([h.job()]));
     h.asks.heard(LAPTOP, h.on([]));
     expect(over()).toContain("its owner ended it");
@@ -216,13 +246,13 @@ describe("what chats ask for on other computers", () => {
     h.pass(HOUR);
     h.asks.heard(LAPTOP, h.on([]));
     expect(over()).toContain("its time is over");
-    expect(h.notices).toHaveLength(6);
+    expect([h.notices.length, h.news.length]).toEqual([3, 3]);
     h.asks.heard(LAPTOP, h.on([h.job()]));
     const done = await h.asks.command({ action: "done", scope: "t-1" });
     expect(done.said).toContain("ends now");
     expect(h.ended).toEqual(["t-1"]);
     h.asks.heard(LAPTOP, h.on([]));
-    expect(h.notices).toHaveLength(7);
+    expect([h.notices.length, h.news.length]).toEqual([4, 3]);
   });
 
   test("a job that ran out while the computer or the server was away is told, once", async () => {
@@ -234,11 +264,12 @@ describe("what chats ask for on other computers", () => {
     h.asks.stop();
     h.pass(2 * HOUR);
     const after = await h.open();
-    expect(h.notices).toHaveLength(1);
+    expect(h.news).toEqual([]);
     after.start();
-    expect(h.notices.slice(1)).toEqual([["t-1", expect.stringContaining("its time is over")]]);
+    expect(h.news).toEqual([["t-1", expect.stringContaining("its time is over")]]);
     after.heard(LAPTOP, h.on([]));
-    expect(h.notices).toHaveLength(2);
+    expect(h.news).toHaveLength(1);
+    expect(h.notices).toHaveLength(1);
   });
 
   test("a job its chat ended while the computer was away ends when it is back, unless it was allowed anew", async () => {
@@ -268,7 +299,8 @@ describe("what chats ask for on other computers", () => {
     const after = await h.open();
     after.start();
     expect(after.work().asks).toEqual([]);
-    expect(h.notices.map(([thread]) => thread)).toEqual(["t-1", "t-2"]);
+    expect(h.news.map(([thread]) => thread)).toEqual(["t-1", "t-2"]);
+    expect(h.notices).toEqual([]);
   });
 
   test("with the chat its request and its jobs end; with the computer, its requests", async () => {
@@ -281,7 +313,7 @@ describe("what chats ask for on other computers", () => {
     expect(h.asks.work().asks.map((each) => each.threadId)).toEqual(["t-2"]);
     await h.asks.machineGone(LAPTOP, "laptop");
     expect(h.asks.work()).toEqual({ asks: [], jobs: [] });
-    expect(h.notices.at(-1)).toEqual(["t-2", expect.stringContaining("was removed")]);
+    expect(h.news.at(-1)).toEqual(["t-2", expect.stringContaining("was removed")]);
   });
 
   test("what a computer says stays on its own line of a notice", async () => {

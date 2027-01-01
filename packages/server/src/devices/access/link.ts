@@ -382,7 +382,8 @@ export class AccessLink {
         if (verified && finishing) this.#running.delete(record.seq);
         this.#deps.onActivity(this, {
           record,
-          threadId: this.#streams.get(record.stream)?.threadId ?? null,
+          // Also once the stream closed: a run's end may come after it, and is still that chat's.
+          threadId: this.#streamChats.get(record.stream) ?? null,
           verified: verified && inOrder,
         });
         return undefined;
