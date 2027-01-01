@@ -8,6 +8,7 @@ For **Ubuntu 24.04 or newer, or Debian 13,** on a 64-bit Intel or AMD computer (
 
 **Step 1. Download, check and install it.** Copy the whole block into a terminal on the computer the app shall run on (on a server: in your `ssh` session):
 
+<!-- guide-check: installed -->
 ```bash
 site=https://github.com/BarryTheShen/omp-app/releases/latest/download
 wget -O SHA256SUMS $site/SHA256SUMS
@@ -16,10 +17,11 @@ wget -O $file $site/$file
 sha256sum -c --ignore-missing SHA256SUMS && sudo apt install ./$file
 ```
 
-You should see the file's name with `OK`, and at the end `Setting up omp-app`. A last line that begins with `N: Download is performed unsandboxed` does no harm.
+When `apt` asks whether to continue, press Enter. You should see the file's name with `OK`, and at the end `Setting up omp-app`. A last line that begins with `N: Download is performed unsandboxed` does no harm.
 
 **Step 2. Start it.**
 
+<!-- guide-check: started -->
 ```bash
 systemctl --user start omp-app
 systemctl --user is-active omp-app
@@ -27,27 +29,30 @@ systemctl --user is-active omp-app
 
 You should see `active`. From now on the app starts by itself each time you log in, and runs without a window. On a server it shall also start when nobody logs in, so type there once:
 
+<!-- guide-check: linger -->
 ```bash
 sudo loginctl enable-linger "$USER"
 ```
 
 **Step 3. Open it.** On the computer you sit at, type `omp-app`: your browser opens with the app. On a server, which has no browser, let it print the link instead:
 
+<!-- guide-check: link -->
 ```bash
 omp-app --no-open
 ```
 
 You should see `omp app <version> is already running.` and a link, `http://127.0.0.1:4317/#token=…`. The link works only on the server itself, so lead it to the computer you sit at: open a second terminal there, type this with the name you log in to your server with, and leave it running (it prints nothing):
 
+<!-- guide-check: skip, it leads from another computer -->
 ```bash
 ssh -N -L 4317:127.0.0.1:4317 you@your-server
 ```
 
 Then open the whole link in the browser of the computer you sit at.
 
-**Step 4. Sign in to a model.** The app opens on a new chat. Press **Settings** at the foot of the chat list, then **Providers**. Under "Sign-in" choose your provider in the list "Sign in to a provider" and press **Sign in**. What the provider needs shows below it: **Open the sign-in page** leads to its page, and the key or the code from there goes into the field. Press **Finish sign-in**. Your provider now stands in the list with your account. (If you use omp on this computer already, its sign-ins are there, and you can skip this step.)
+**Step 4. Sign in to a model.** The app opens on a new chat. Press **Settings** at the foot of the chat list, then **Providers**. Under "Sign-in" choose your provider in the list "Sign in to a provider" and press **Sign in**. What the provider needs shows below it: **Open the sign-in page** leads to its page, and the key or the code from there goes into the field. Press **Finish sign-in** and wait a few seconds, until your provider stands in the list with your account. (If you use omp on this computer already, its sign-ins are there, and you can skip this step.)
 
-**Step 5. Say hello.** Press Escape to close the settings. Press **Choose a model** under the message box and pick one. Type `Hello` into the message box and press Enter. After a few seconds the model's answer stands under your message: the app is set up.
+**Step 5. Say hello.** Press Escape to close the settings. Press **Choose a model** under the message box and pick one; any will do. Type `Hello` into the message box and press Enter. After a few seconds the model's answer stands under your message: the app is set up. The chat list now has this chat, under a name that the app gives it by itself.
 
 **Next:** [open it on your phone](devices.md#the-shortest-way-your-phone-with-tailscale). Notifications, other computers and everything else the app does are in [Using the app](using.md). When a step shows something else, look in [Troubleshooting](troubleshooting.md).
 
@@ -62,9 +67,9 @@ The [releases page](https://github.com/BarryTheShen/omp-app/releases) has all fi
 | The window on a Mac with Apple silicon | `omp-app-desktop_<version>_aarch64.dmg` |
 | The window on Windows (x64) | `omp-app-desktop_<version>_x64-setup.exe` |
 | The iPhone and iPad app ([its guide](ios.md)) | `omp-app_<version>.ipa`, or `omp-app-watch_<version>.ipa` with the Apple Watch app |
-| The chat in the side bar of Firefox or Zen | `omp-app-zen_<version>.xpi` ([its guide](integrations.md#hosts-in-this-repository)) |
-| The chat in the side panel of Chrome or Edge | `omp-app-chrome_<version>.zip` ([its guide](integrations.md#hosts-in-this-repository)) |
-| The chat in VS Code | `omp-app-vscode_<version>.vsix` ([its guide](integrations.md#hosts-in-this-repository)) |
+| The chat in the side bar of Firefox or Zen | `omp-app-zen_<version>.xpi` ([its guide](integrations.md#how-do-i-get-the-chat-into-my-browser-or-vs-code)) |
+| The chat in the side panel of Chrome or Edge | `omp-app-chrome_<version>.zip` ([its guide](integrations.md#how-do-i-get-the-chat-into-my-browser-or-vs-code)) |
+| The chat in VS Code | `omp-app-vscode_<version>.vsix` ([its guide](integrations.md#how-do-i-get-the-chat-into-my-browser-or-vs-code)) |
 | The sums that show whether a download is whole, and their signature | `SHA256SUMS`, `SHA256SUMS.sig` |
 
 The two Linux packages share no file, so you can have both. The window then opens the app that runs already, and your chats are the same in both.
@@ -77,6 +82,7 @@ Two things need something more, and neither is needed to chat: the Browser panel
 
 It needs Ubuntu 24.04 or newer, or Debian 13, with a desktop. Copy the whole block into a terminal:
 
+<!-- guide-check: window -->
 ```bash
 site=https://github.com/BarryTheShen/omp-app/releases/latest/download
 wget -O SHA256SUMS $site/SHA256SUMS
@@ -119,6 +125,7 @@ The app starts at login by itself, as a user service.
 
 The service is called `omp-app.service`. The `omp-app` package brings it, and it runs the app's server in the background on your home folder, with no window or browser open. It is turned on for every user of the computer, and starts again after a failure. Three commands more are good to know; type them as your own user, without `sudo` but for the last:
 
+<!-- guide-check: service -->
 ```bash
 systemctl --user status omp-app       # is it running, and since when?
 systemctl --user restart omp-app      # stop it and start it again
@@ -143,6 +150,7 @@ Update the server to the newer version in Settings → App, with **Update server
 
 **By hand.** Do [step 1](#the-shortest-way) again: the same block downloads the newest version and installs it over the old one. For the window take [its block](#how-do-i-install-the-window-on-linux). Then restart the server, as the old version runs on until you do:
 
+<!-- guide-check: restarted -->
 ```bash
 systemctl --user restart omp-app
 ```
@@ -160,22 +168,24 @@ A page that was open during the update may say "The app was updated. Reload to u
 
 To uninstall the app, stop its server (`systemctl --user stop omp-app`), which goes on running otherwise, and remove its package (`sudo apt remove omp-app`):
 
+<!-- guide-check: removed -->
 ```bash
 systemctl --user stop omp-app
 sudo apt remove omp-app
 ```
 
-For the window, close it and remove its package. If the window had started the server, end that one too:
+For the window, close it and remove its package. If the window had started the server, end that one too, with `pkill -u "$USER" -f omp-app-desktop-server`.
 
+<!-- guide-check: window_removed -->
 ```bash
 sudo apt remove omp-app-desktop
-pkill -u "$USER" -f omp-app-desktop-server
 ```
 
 If you typed `sudo loginctl enable-linger "$USER"` for the app alone, `sudo loginctl disable-linger "$USER"` undoes it. If you led an address to the app for your other devices, [take it away](devices.md#how-do-i-take-the-address-away) too.
 
 Your chats and settings stay in your home folder: install the app again, and everything is there as before. To delete what the app itself kept (the paired devices, unsent texts, the window's settings), remove its folders. Your chats stay, as they belong to omp:
 
+<!-- guide-check: folders -->
 ```bash
 rm -rf ~/.local/state/omp-app ~/.omp/agent/app ~/.config/omp-app ~/.local/share/omp-app
 ```
@@ -186,6 +196,7 @@ What is left then is `~/.omp/agent`: omp's settings, its sign-ins and all your c
 
 `sha256sum` says whether a file is whole. Who made it says the signature: `SHA256SUMS.sig` is made with a key that only the project's releases have. The app checks it by itself when it updates; by hand, in the folder with `SHA256SUMS`:
 
+<!-- guide-check: skip, only a published release has a signature -->
 ```bash
 wget -O SHA256SUMS.sig https://github.com/BarryTheShen/omp-app/releases/latest/download/SHA256SUMS.sig
 printf '%s\n' '-----BEGIN PUBLIC KEY-----' \

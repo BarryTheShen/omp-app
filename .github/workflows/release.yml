@@ -316,6 +316,34 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The install guide, followed to the letter with these packages (guide.yml does it with the last release's). It does not
+  # hold the release back: a red mark here says that docs/install.md and the packages no longer fit each other.
+  guide:
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the released commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+
+      - name: Take the server's package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: omp-app-deb
+          path: packages
+
+      - name: Take the window's
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: packages
+
+      - name: Follow the install guide
+        run: bash packaging/guide-check.sh packages
+
   release:
     needs: build
     if: needs.build.outputs.changed == 'true'

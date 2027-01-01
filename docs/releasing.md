@@ -51,6 +51,8 @@ It only ever builds `main` and never starts from a pull request. Only one run go
 
 Nothing is published until every step before it has passed: when a smoke test fails, the run fails and the release does not exist. `release` creates the GitHub release `v<version>`, titled `omp app <version>`, with the files above attached, tagged on the commit that was built.
 
+**The install guide.** `guide` follows `docs/install.md` with the new packages on a clean Ubuntu (`packaging/guide-check.sh`, [what it does](testing.md#what-ci-runs)). It does not hold the release back: when it fails, the page and the packages no longer fit each other.
+
 **macOS, Windows and the iPhone.** Once the release is published, `desktop-other` builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`) and checks that each window starts its server (`packaging/smoke-desktop.ts`), and `iphone-app` builds the iPhone app's `.ipa` files. When all are done, `add` puts them on the release, each with its `.sha256` file. One that fails is missing there, and the others still come. Between releases, `native.yml` keeps the newest build of the iPhone app from `main` on the pre-release "iPhone app (latest)".
 
 ### The key that signs a release

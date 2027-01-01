@@ -48,7 +48,7 @@ It prints nothing when all is well. Chats that work at this moment are stopped b
 omp-app pair
 ```
 
-It prints a pairing code of 8 letters and digits, like `ABCD-2345`. On the phone press **Enter a code instead**, type the code and press **Pair**. The app opens, and **Chats** at its top shows the same chats as on your computer. The phone stays paired until you remove it.
+It prints a pairing code of 8 letters and digits, like `ABCD-2345`. On the phone press **Enter a code instead**, type the code and press **Pair**. The app opens on a new chat. Press **Chats** at the top: the same chats stand there as on your computer, under the names the app gave them. The phone stays paired until you remove it.
 
 **Next:** on an iPhone or iPad, [put it on the Home Screen](#how-do-i-put-the-app-on-an-iphone-or-ipad-home-screen), or install [the iPhone app](ios.md).
 

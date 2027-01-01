@@ -1,0 +1,46 @@
+# The install guide, followed to the letter: packaging/guide-check.sh takes the commands out of docs/install.md and runs
+# them in order on a clean Ubuntu, with the newest release's packages. Runs where the page, the check or the service file
+# change, each Monday (the release may have changed under the page), and by hand. release.yml runs the same check on
+# the packages it has just built.
+name: guide
+
+on:
+  pull_request:
+    paths:
+      - docs/install.md
+      - packaging/guide-check.sh
+      - packaging/omp-app.service
+      - .github/workflows/guide.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/install.md
+      - packaging/guide-check.sh
+      - packaging/omp-app.service
+      - .github/workflows/guide.yml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guide-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Take the newest release's packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern 'omp-app_*_amd64.deb' --pattern 'omp-app-desktop_*_amd64.deb' --dir packages
+
+      - name: Follow the install guide
+        run: bash packaging/guide-check.sh packages

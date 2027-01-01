@@ -67,6 +67,8 @@ export function pageOf(markdown: string): Page {
   };
   // (A build made on Windows has the pages with that system's line ends.)
   for (const line of markdown.split(/\r?\n/)) {
+    // A comment stands for a check of the page, and nobody reads it.
+    if (!code && /^<!--.*-->$/.test(line)) continue;
     if (/^\s*(```|~~~)/.test(line)) code = !code;
     const heading = code ? null : /^(#{1,6}) (.+)$/.exec(line);
     if (heading !== null) {
