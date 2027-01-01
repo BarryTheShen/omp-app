@@ -10,6 +10,7 @@ export * from "./core/frame-context";
 export * from "./core/host-context";
 export * from "./core/ids";
 export * from "./core/image-markers";
+export * from "./core/letters";
 export * from "./core/light-entries";
 export * from "./core/mentions";
 export * from "./core/message-host";
