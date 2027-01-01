@@ -19,10 +19,10 @@ appId: app.ompapp.native
 - takeScreenshot: f1-sheet
 - tapOn: "Model, .*"
 - extendedWaitUntil:
-    visible: "Find a model"
+    visible: "Search models"
     timeout: 20000
 - takeScreenshot: f1-models
-- tapOn: "Find a model"
+- tapOn: "Search models"
 - inputText: "fake"
 - takeScreenshot: f1-models-search
 - tapOn: "‹ This chat"

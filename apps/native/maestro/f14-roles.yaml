@@ -18,9 +18,9 @@ appId: app.ompapp.native
 - takeScreenshot: f14-roles
 - tapOn: "Default.*"
 - extendedWaitUntil:
-    visible: "Find a model"
+    visible: "Search models"
     timeout: 20000
-- tapOn: "Find a model"
+- tapOn: "Search models"
 - inputText: "fake"
 - tapOn: "Fake Model.*"
 - extendedWaitUntil:

@@ -36,7 +36,7 @@ appId: app.ompapp.native
 # Open its chat is in the thread's details sheet (ThreadHead).
 - tapOn: "Phone made thread: details"
 - extendedWaitUntil:
-    visible: "Open its chat"
+    visible: "Open chat"
     timeout: 20000
 - tapOn: "Done"
 - swipe:
@@ -76,10 +76,10 @@ appId: app.ompapp.native
 - tapOn: "In an hour"
 # The keyboard covers the form's lower half: the page scrolls up to Queue it.
 - scrollUntilVisible:
-    element: "Queue it"
+    element: "Queue message"
     direction: DOWN
     centerElement: true
-- tapOn: "Queue it"
+- tapOn: "Queue message"
 - extendedWaitUntil:
     visible: "Task: Phone task for later"
     timeout: 20000

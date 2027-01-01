@@ -53,7 +53,7 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Model, .*"
 - extendedWaitUntil:
-    visible: "Find a model"
+    visible: "Search models"
     timeout: 60000
 - takeScreenshot: line-models-${ROUND}
 - pressKey: home

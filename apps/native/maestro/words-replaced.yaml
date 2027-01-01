@@ -5,7 +5,7 @@ appId: app.ompapp.native
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "(?s)What tells your own words from others' was replaced.*"
+    visible: "(?s)The key that verifies your messages was replaced.*"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: words-replaced
