@@ -876,6 +876,27 @@ describe("NativeChat", () => {
     expect(await new NativeChat(link.client, target).draft.load()).toBe("hello");
   });
 
+  test("a first message stopped before its turn is in the new chat's box again, though the chat was left before the answer", async () => {
+    keepInMemory();
+    const target = { kind: "new", folder: "/work" as never } as const;
+    const stop = Promise.withResolvers<unknown>();
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      answers: { abort_and_restore_queue: () => stop.promise },
+    });
+    const chat = new NativeChat(link.client, target);
+    await chat.open();
+    await chat.send("hello");
+    void chat.stop();
+    const leaving = chat.leaves();
+    await settle();
+    link.event({ type: "prompt_result", agentInvoked: false, status: "aborted" });
+    stop.resolve({ steering: [], followUp: [] });
+    await leaving;
+    await settle();
+    expect(await new NativeChat(link.client, target).draft.load()).toBe("hello");
+  });
+
   test("a new chat left while its message is on its way keeps the words in its box, which the next one has not", async () => {
     keepInMemory();
     const target = { kind: "new", folder: "/work" as never } as const;
