@@ -91,7 +91,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await mark("Name").click();
       const menu = page.getByRole("menu");
       await expect(menu).toContainText(
-        "You have to do something first. These questions are not asked one at a time.",
+        "Something you have to do before you can answer. Not asked one by one.",
       );
       await page.screenshot({ path: join(screenshots, "question-types-card.png") });
       await menu.getByRole("menuitemradio", { name: /^Action/ }).click();
