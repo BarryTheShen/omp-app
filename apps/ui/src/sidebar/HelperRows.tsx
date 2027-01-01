@@ -31,7 +31,7 @@ export interface HelpersHost {
   readonly onAll: (chat: ThreadId) => void;
 }
 
-/** The arrow at the end of a chat's row, which unfolds its helpers. `said`: "3 helpers, 2 working". */
+/** The arrow at the end of a chat's row, which unfolds its helpers. `said`: "3 subagents, 2 working". */
 export function HelpersArrow({
   said,
   open,
@@ -80,7 +80,7 @@ export function HelperRows({
   const { rows, total, coming, now } = useHelperRows(host.client, chat, host.hold);
   return (
     <li>
-      <ul aria-label={`Helpers of ${title}`}>
+      <ul aria-label={`Subagents of ${title}`}>
         {rows.map((agent) => {
           const works = agentRuns(agent);
           const name = helperName(agent.id, rows);

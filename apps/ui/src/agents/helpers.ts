@@ -10,9 +10,9 @@ import type { KnownAgent } from "./endedAgent";
 /** The rows an unfolded chat shows at most; the rest are in its Subagents panel. */
 export const HELPER_ROWS = 8;
 
-/** "3 helpers, 2 working". */
+/** "3 subagents, 2 working". */
 export const helpersSaid = (working: number, recent: number): string =>
-  `${recent} ${recent === 1 ? "helper" : "helpers"}${working === 0 ? "" : `, ${working} working`}`;
+  `${recent} ${recent === 1 ? "subagent" : "subagents"}${working === 0 ? "" : `, ${working} working`}`;
 
 /** What a helper came to, or that it works. */
 export const STATE_WORDS = {

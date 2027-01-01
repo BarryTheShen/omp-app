@@ -201,7 +201,7 @@ function Empty({
   return (
     <p className="grid flex-1 place-items-center px-6 text-center text-[0.8125rem] text-t3">
       {gone
-        ? "This helper is not there any more."
+        ? "This subagent is not there any more."
         : started
           ? "It has written nothing yet."
           : late

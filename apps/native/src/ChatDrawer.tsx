@@ -753,7 +753,7 @@ const ChatLine = memo(function ChatLine({
   current: boolean;
   /** It is one of several open now. */
   beside: boolean;
-  /** "3 helpers, 2 working"; null: it had none lately. */
+  /** "3 subagents, 2 working"; null: it had none lately. */
   helpers: string | null;
   /** They show under it. */
   unfolded: boolean;

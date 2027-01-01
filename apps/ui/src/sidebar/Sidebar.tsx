@@ -1151,7 +1151,7 @@ const ChatRow = memo(function ChatRow({
   readonly canWake?: boolean;
   /** Stop running in its menu, for a chat that runs on the server now (D1). */
   readonly canStop?: boolean;
-  /** "3 helpers, 2 working", for a chat that had some in the last day; its arrow shows them (`unfolded`). */
+  /** "3 subagents, 2 working", for a chat that had some in the last day; its arrow shows them (`unfolded`). */
   readonly helpers?: string;
   readonly unfolded?: boolean;
   readonly does: RowDeeds;

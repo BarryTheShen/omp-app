@@ -63,7 +63,7 @@ test("a helper goes by what it is for, and a helper's own helper has its name be
 });
 
 test("how many and how long are said in words", () => {
-  expect([helpersSaid(0, 1), helpersSaid(2, 3)]).toEqual(["1 helper", "3 helpers, 2 working"]);
+  expect([helpersSaid(0, 1), helpersSaid(2, 3)]).toEqual(["1 subagent", "3 subagents, 2 working"]);
   expect([30_000, 12 * MINUTE, 60 * MINUTE, 65 * MINUTE].map(howLong)).toEqual([
     "<1 min",
     "12 min",

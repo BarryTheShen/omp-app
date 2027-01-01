@@ -245,7 +245,7 @@ export const TOOL_GROUPS: readonly {
     tools: ["bash", "wait"],
   },
   { label: "Search the web", hint: "A page it opens needs its site below", tools: ["web_search"] },
-  { label: "Start helpers of its own", hint: "They may use what it may", tools: ["task"] },
+  { label: "Start subagents of its own", hint: "They may use what it may", tools: ["task"] },
   {
     label: "Your to-do list",
     hint: "Reads it, adds to it and ticks things off",
