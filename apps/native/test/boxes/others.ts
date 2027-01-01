@@ -96,6 +96,8 @@ class Person extends Life<World> {
   #part: Part<Drawn> | null = null;
   /** The next send of a box is refused. */
   isRefused = false;
+  /** How many are being refused. */
+  refuses = 0;
   /** What an agent and a helper were given. */
   readonly given: { readonly key: string; readonly text: string; readonly pictures: string[] }[] =
     [];
@@ -148,7 +150,9 @@ class Person extends Life<World> {
   ): Promise<unknown> {
     if (this.isRefused) {
       this.isRefused = false;
+      this.refuses += 1;
       await new Promise((there) => setTimeout(there, 300));
+      this.refuses -= 1;
       throw new Error("refused");
     }
     const box = key as WorkDraftKey;
@@ -644,7 +648,7 @@ class Course {
   #waits: unknown = null;
   async #startsAnew(at: Place | null): Promise<void> {
     // (Nothing keeps a message on its way that is refused here.)
-    await this.clock.passes(300);
+    while (this.#person.refuses > 0) await this.clock.passes(50);
     this.#tells("is started anew");
     this.#person.ends();
     await this.clock.passes(500);
