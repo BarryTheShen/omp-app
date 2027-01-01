@@ -1567,7 +1567,7 @@ const FILES_TOUR: Tour = {
     {
       target: FILES_PANEL,
       title: "View, edit and share files",
-      text: "Select a file to display it below the list. Text files have <b>Edit</b> and <b>Save</b>, and the app asks before it overwrites a changed file. Drop files here to upload them. The menu of a row creates, renames, downloads and deletes files (with Undo). It can also insert a file's name in your chat.",
+      text: "Select a file to display it below the list. <b>Search files</b> finds a file in any folder of the chat. Text files have <b>Edit</b> and <b>Save</b>, and the app asks before it overwrites a changed file. Drop files here to upload them. The menu of a row creates, renames, downloads and deletes files (with Undo). It can also insert a file's name in your chat.",
       action: next,
     },
   ],

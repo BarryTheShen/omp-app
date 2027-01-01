@@ -22,8 +22,8 @@ function contrast(first: string, second: string): number {
 
 /**
  * The Files panel (#2782) on the real server: a folder's files listed, opened, edited and saved; a change made outside
- * reloads an unedited file; a save over a changed file stops and asks, and Overwrite and Save as copy each leave what
- * they say on disk; files dropped in are uploaded; a delete comes back with Undo; and an HTML preview runs in a sandbox
+ * reloads an unedited file; a save over a changed file shows both texts, and each way out leaves what it says on disk
+ * and can be undone; one search finds a file in any folder; files dropped in are uploaded; a delete comes back with Undo; and an HTML preview runs in a sandbox
  * that reaches none of the app's page, cookies, storage or socket.
  */
 realTest.describe("new UI: the Files panel", () => {
@@ -279,7 +279,7 @@ realTest.describe("new UI: the Files panel", () => {
   );
 
   realTest(
-    "a save over a file changed on disk stops and asks; Overwrite and Save as copy each leave what they say",
+    "a save over a file changed on disk shows both texts; each way out leaves what it says, and Undo brings back what it dropped",
     async ({ realApp }) => {
       const plan = join(realApp.folder, "notes", "plan.md");
       await mkdir(join(realApp.folder, "notes"), { recursive: true });
@@ -295,9 +295,29 @@ realTest.describe("new UI: the Files panel", () => {
       });
       await page.getByRole("button", { name: "Save" }).click();
       const dialog = page.getByRole("dialog", { name: "This file changed since you opened it" });
-      await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: "Overwrite" }).click();
+      const both = dialog.getByTestId("merge-compare");
+      await expect(both).toContainText("theirs");
+      await expect(both).toContainText("mine");
+      const undo = page.getByRole("button", { name: "Undo" });
+      // What was typed goes, and comes back.
+      await dialog.getByRole("button", { name: "Take theirs" }).click();
       await expect(dialog).toHaveCount(0);
+      await expect(editor(page)).toContainText("theirs");
+      await undo.click();
+      await expect(editor(page)).toHaveText("mine");
+      expect(await readFile(plan, "utf8")).toBe("first\ntheirs\n");
+
+      // Theirs goes, and comes back with mine still in the editor.
+      await appendFile(plan, "more of theirs\n");
+      await page.getByRole("button", { name: "Compare" }).click({ timeout: 10_000 });
+      await dialog.getByRole("button", { name: "Keep mine" }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(await readFile(plan, "utf8")).toBe("mine\n");
+      await undo.click();
+      await expect.poll(() => readFile(plan, "utf8")).toBe("first\ntheirs\nmore of theirs\n");
+      await expect(editor(page)).toHaveText("mine");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
       expect(await readFile(plan, "utf8")).toBe("mine\n");
 
       await type(page, "mine again\n");
@@ -306,7 +326,7 @@ realTest.describe("new UI: the Files panel", () => {
         timeout: 10_000,
       });
       await page.getByRole("button", { name: "Save" }).click();
-      await dialog.getByRole("button", { name: "Save as copy" }).click();
+      await dialog.getByRole("button", { name: "Save mine as copy" }).click();
       await expect(dialog).toHaveCount(0);
       expect(await readFile(plan, "utf8")).toBe("mine\ntheirs again\n");
       await expect(row(page, "plan.md")).toBeVisible();
@@ -535,6 +555,42 @@ try {
         panelBox.y + panelBox.height + 1,
       );
       await expect(row(page, "long.md")).toBeInViewport();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "one search finds a file four folders down and opens it from the keyboard; a folder found opens in the tree",
+    async ({ realApp }) => {
+      const deep = join(realApp.folder, "docs", "release", "notes", "old");
+      await mkdir(deep, { recursive: true });
+      await writeFile(join(deep, "release-plan.txt"), "the old plan\n");
+      await writeFile(join(realApp.folder, "plan.txt"), "the plan\n");
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      const search = panel(page).getByRole("combobox", { name: "Search files" });
+      await search.fill("plan");
+      const found = panel(page).getByRole("listbox", { name: "Files found" });
+      await expect(found.getByRole("option", { selected: true })).toHaveCount(1);
+      await expect(found.getByRole("option")).toHaveCount(2);
+      await expect(tree(page)).toBeHidden();
+      // Down to the one in the folders below, whichever the search put first.
+      const other = found.getByRole("option", { name: "docs/release/notes/old/release-plan.txt" });
+      if ((await other.getAttribute("aria-selected")) !== "true") await search.press("ArrowDown");
+      await expect(other).toHaveAttribute("aria-selected", "true");
+      await search.press("Enter");
+      await expect(editor(page)).toContainText("the old plan");
+
+      await search.fill("notes");
+      await found.getByRole("option", { name: "docs/release/notes", exact: true }).click();
+      await expect(search).toHaveValue("");
+      await expect(row(page, "notes")).toHaveAttribute("aria-expanded", "true");
+      await expect(row(page, "old")).toBeVisible();
+
+      await search.fill("no-such-name");
+      await expect(panel(page)).toContainText("No file or folder name contains “no-such-name”.");
+      await search.press("Escape");
+      await expect(tree(page)).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

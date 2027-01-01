@@ -27,6 +27,7 @@ import { pictureFile } from "../../links/textPictures";
 import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
 import type { FileOver } from "../../place/places";
+import { offerUndo } from "../../undoOffer";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { ArchiveView } from "./ArchiveView";
 import { HtmlPreview } from "./HtmlPreview";
@@ -38,10 +39,10 @@ import { baseName } from "./names";
 import { bytesOf, openedFiles } from "./openedFiles";
 import { PagesView, PdfView } from "./PagesView";
 import type { PdfSource } from "./PdfView";
-import { type ConflictChoice, resolveConflict, saveText } from "./save";
+import { type OnDisk, onDisk, saveCopy, saveText } from "./save";
 import { TableView } from "./TableView";
 import { readFileBytes, readFileRange, sizeText, toBase64 } from "./transfer";
-import { forgetEdits, keepEdits, keptEdits, unsavedKey } from "./unsaved";
+import { forgetEdits, keepEdits, keepText, keptEdits, unsavedKey } from "./unsaved";
 import {
   choosePanelViewer,
   decodeTable,
@@ -118,7 +119,7 @@ export interface FileViewerProps extends FileOver {
 
 /**
  * The Files panel's viewer (#2782): a file shown by its type, text edited and saved against the hash it was opened
- * with. A conflict stops and asks; a change on disk reloads an unedited file in place and puts a banner over an
+ * with. A save over a file changed on disk shows both texts beside each other instead; a change on disk reloads an unedited file in place and puts a banner over an
  * edited one; unsaved edits are kept and come back.
  */
 export function FileViewer({
@@ -149,11 +150,8 @@ export function FileViewer({
   const [fit, setFit] = useState(true);
   const [banner, setBanner] = useState<"changed" | "deleted" | "restored" | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<
-    | null
-    | { readonly stage: "ask" }
-    | { readonly stage: "compare"; readonly diskText: string; readonly diskHash: FileHash | null }
-  >(null);
+  /** Both texts of a file that changed since it was opened, side by side. */
+  const [conflict, setConflict] = useState<(OnDisk & { readonly mine: string }) | null>(null);
   const [merged, setMerged] = useState("");
   const [confirmRecreate, setConfirmRecreate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -163,6 +161,13 @@ export function FileViewer({
   const known = shown.state === "ready" && shown.complete && shown.choice.editable;
   /** A long text loaded whole: a change of its file does not take the reader back to the start of it. */
   const isAllOfLong = shown.state === "ready" && shown.choice.partial && shown.complete;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const keep = useRef({ known, dirty, mine, baseHash, isAllOfLong });
   keep.current = { known, dirty, mine, baseHash, isAllOfLong };
 
@@ -393,7 +398,8 @@ export function FileViewer({
         banner === "deleted" ? null : baseHash,
       );
       if (result.kind === "conflict") {
-        setConflict({ stage: "ask" });
+        // With what was typed since the press.
+        await compare(keep.current.mine);
         return;
       }
       nowOnDisk(mine, result.hash);
@@ -407,31 +413,11 @@ export function FileViewer({
     }
   };
 
-  const choose = async (choice: ConflictChoice): Promise<void> => {
+  /** One step of settling a changed file; what goes wrong is said in the file's line. */
+  const settle = async (step: () => Promise<void>): Promise<void> => {
     setBusy(true);
     try {
-      const outcome = await resolveConflict(choice, files, folder, path, mine);
-      if (outcome.kind === "compare") {
-        setMerged(mine);
-        setConflict({ stage: "compare", diskText: outcome.diskText, diskHash: outcome.diskHash });
-        return;
-      }
-      setConflict(null);
-      setBanner(null);
-      forget();
-      if (outcome.kind === "overwritten") {
-        nowOnDisk(mine, outcome.hash);
-        setStatus("Saved over the version on disk");
-        return;
-      }
-      setMine(outcome.diskText);
-      nowOnDisk(outcome.diskText, outcome.diskHash);
-      if (outcome.kind === "copied") {
-        setStatus(`Your version was saved as ${baseName(outcome.copy)}`);
-        onCopySaved?.(outcome.copy);
-      } else {
-        setStatus("Your edits were discarded");
-      }
+      await step();
     } catch (error) {
       setStatus(`Could not complete the action. ${asSentence(errorText(error))}`);
     } finally {
@@ -439,25 +425,60 @@ export function FileViewer({
     }
   };
 
-  const saveMerged = async (diskHash: FileHash | null): Promise<void> => {
-    setBusy(true);
-    try {
-      const result = await saveText(files, folder, path, merged, diskHash);
-      if (result.kind === "conflict") {
-        setConflict({ stage: "ask" });
-        return;
-      }
-      setMine(merged);
-      nowOnDisk(merged, result.hash);
-      setConflict(null);
-      setBanner(null);
-      setStatus("Saved");
-      forget();
-    } catch (error) {
-      setStatus(`Could not save the file. ${asSentence(errorText(error))}`);
-    } finally {
-      setBusy(false);
+  /** Shows the disk's text beside `text`. */
+  const compare = async (text: string): Promise<void> => {
+    const there = await onDisk(files, folder, path);
+    setMerged(text);
+    setConflict({ ...there, mine: text });
+  };
+
+  const settled = (said: string | null): void => {
+    setConflict(null);
+    setBanner(null);
+    setStatus(said);
+    forget();
+  };
+
+  /** Puts `text` back as unsaved edits over what is on disk, in the editor or, once closed, for its next opening. */
+  const bringBack = async (text: string, over: OnDisk): Promise<void> => {
+    await keepText(keptKey, { text, hash: over.diskHash });
+    if (!mounted.current) return;
+    nowOnDisk(over.diskText, over.diskHash);
+    setMine(text);
+    setEditing(true);
+    setStatus(null);
+  };
+
+  /** Saves the right side over the disk's text, which Undo writes back. */
+  const keepMine = async (there: OnDisk): Promise<void> => {
+    const result = await saveText(files, folder, path, merged, there.diskHash);
+    if (result.kind === "conflict") {
+      await compare(merged);
+      return;
     }
+    setMine(merged);
+    nowOnDisk(merged, result.hash);
+    settled("Saved");
+    // A file deleted meanwhile had no text to put back.
+    if (there.diskHash === null) return;
+    offerUndo(`Saved over the version of ${name} on disk`, async () => {
+      const back = await saveText(files, folder, path, there.diskText, result.hash);
+      if (back.kind === "conflict") throw new Error("The file has changed again");
+      await bringBack(merged, { diskText: there.diskText, diskHash: back.hash });
+    });
+  };
+
+  /** The editor shows the disk's text. */
+  const takeTheirs = (there: OnDisk, said: string | null): void => {
+    setMine(there.diskText);
+    nowOnDisk(there.diskText, there.diskHash);
+    settled(said);
+  };
+
+  const copyMine = async (there: OnDisk): Promise<void> => {
+    const copy = await saveCopy(files, folder, path, merged);
+    takeTheirs(there, `Your version was saved as ${baseName(copy)}`);
+    onCopySaved?.(copy);
   };
 
   /** Saves the file as it is shown, without what is typed and not saved; one shown in part comes from its folder. */
@@ -568,17 +589,14 @@ export function FileViewer({
               ? "Changed on disk since it was loaded."
               : "Changed on disk while you were editing."}
           </span>
-          {!isAllOfLong && (
-            <Button variant="ghost" size="sm" onClick={() => void choose("compare")}>
-              Compare
-            </Button>
-          )}
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => void (isAllOfLong ? load(true) : choose("discard"))}
+            onClick={() =>
+              void (isAllOfLong ? load(true) : settle(() => compare(keep.current.mine)))
+            }
           >
-            Reload
+            {isAllOfLong ? "Reload" : "Compare"}
           </Button>
         </div>
       )}
@@ -600,6 +618,9 @@ export function FileViewer({
               setMine(baseText);
               setBanner(null);
               forget();
+              offerUndo("Your edits were discarded", () =>
+                bringBack(mine, { diskText: baseText, diskHash: baseHash }),
+              );
             }}
           >
             Discard edits
@@ -755,45 +776,47 @@ export function FileViewer({
           <DialogHeader>
             <DialogTitle>This file changed since you opened it</DialogTitle>
             <DialogDescription>
-              {conflict?.stage === "compare"
-                ? "Merge on the right, then save."
-                : `${name} was changed on disk by an agent or another program. Nothing is overwritten unless you choose Overwrite.`}
+              An agent or another program changed {name}. Your version is on the right, where you
+              can edit it before you save.
             </DialogDescription>
           </DialogHeader>
-          {conflict?.stage === "compare" && (
+          {conflict !== null && (
             <Boundary>
               <Suspense fallback={<p className="text-sm text-t3">Loading the comparison…</p>}>
                 <MergeCompare
+                  key={conflict.diskHash}
                   disk={conflict.diskText}
-                  mine={mine}
+                  mine={conflict.mine}
                   path={path}
                   onChange={setMerged}
                 />
               </Suspense>
             </Boundary>
           )}
-          <DialogFooter className="flex-wrap gap-2">
-            {conflict?.stage === "compare" ? (
-              <Button disabled={busy} onClick={() => void saveMerged(conflict.diskHash)}>
-                Save merged
+          {conflict !== null && (
+            <DialogFooter className="flex-wrap gap-2">
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  takeTheirs(conflict, null);
+                  offerUndo("Your edits were discarded", () => bringBack(merged, conflict));
+                }}
+              >
+                Take theirs
               </Button>
-            ) : (
-              <>
-                <Button variant="ghost" disabled={busy} onClick={() => void choose("discard")}>
-                  Discard my edits
-                </Button>
-                <Button variant="ghost" disabled={busy} onClick={() => void choose("copy")}>
-                  Save as copy
-                </Button>
-                <Button variant="ghost" disabled={busy} onClick={() => void choose("overwrite")}>
-                  Overwrite
-                </Button>
-                <Button disabled={busy} onClick={() => void choose("compare")}>
-                  Compare
-                </Button>
-              </>
-            )}
-          </DialogFooter>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void settle(() => copyMine(conflict))}
+              >
+                Save mine as copy
+              </Button>
+              <Button disabled={busy} onClick={() => void settle(() => keepMine(conflict))}>
+                {merged === conflict.mine ? "Keep mine" : "Save merged"}
+              </Button>
+            </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
       <Dialog open={confirmRecreate} onOpenChange={setConfirmRecreate}>

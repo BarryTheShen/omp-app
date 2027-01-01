@@ -62,7 +62,7 @@ appId: app.ompapp.native
 - takeScreenshot: f9-questions
 - tapOn: "Files"
 - extendedWaitUntil:
-    visible: "New file"
+    visible: "Folder actions"
     timeout: 15000
 - takeScreenshot: f9-files
 - tapOn: "More modules"

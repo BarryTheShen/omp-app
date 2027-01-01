@@ -41,8 +41,8 @@ import { isWhole, openedFiles } from "../../ui/src/panels/files/openedFiles";
 import { chooseViewer, isTabbed, TEXT_EDIT_BYTES } from "../../ui/src/panels/files/viewer";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { offerUndo } from "../../ui/src/undoOffer";
 import { ArchivePane } from "./ArchivePane";
-import { showSheet } from "./actionSheet";
 import { sizeText } from "./attachments";
 import { CodeView } from "./CodeView";
 import { serverOrigin } from "./connection";
@@ -126,6 +126,16 @@ export function askToClose(name: string, close: () => void): void {
   ]);
 }
 
+/** Both texts of a file that changed since it was read. */
+interface Merging {
+  readonly disk: string;
+  /** The version on disk, which a save goes over; null when the file is gone. */
+  readonly hash: string | null;
+  readonly mine: string;
+  /** The right side, as it is edited. */
+  readonly merged: string;
+}
+
 /** A file on a screen of its own, its name in the bar over it. */
 export function FileScreen(file: FileProps) {
   const navigation = useNavigation();
@@ -180,13 +190,14 @@ export function FileContent({
   const download = useDownloadToShare(client, folder);
   const preview = usePreview(client, folder, path, shown.kind === "open" ? shown.preview : null);
   const read = shown.kind === "open" ? shown.choice.kind : "other";
-  // Compare: the disk's text and the hash a merge is saved against (null: the file is gone), and the merge so far.
-  const [merging, setMerging] = useState<{
-    readonly disk: string;
-    readonly hash: string | null;
-    readonly mine: string;
-    readonly merged: string;
-  } | null>(null);
+  const [merging, setMerging] = useState<Merging | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const text = shown.kind === "open" ? shown.text : null;
   const lines = useMemo(
     () => (read === "json" && text !== null ? jsonOf(path, text) : null),
@@ -408,19 +419,19 @@ export function FileContent({
     };
   }, [client, folder, path]);
 
-  /** Saves the text: over the version read, as a file again when it was deleted, or over whatever is there. */
+  /** Saves the text over the version read, or as a file again when it was deleted; says its new version. */
   async function write(
     mine: string,
-    expected: string | null | undefined,
+    expected: string | null,
     done: string,
-  ): Promise<void> {
+  ): Promise<string | null> {
     setBusy(true);
     try {
       const written = await writeBytes(client, folder, path, encodeUtf8(mine), expected);
       if (written.kind === "conflict") {
         // With what was typed since the press.
-        conflict(typed.current?.text ?? mine);
-        return;
+        await compare(typed.current?.text ?? mine);
+        return null;
       }
       openedFiles(client).drop(folder, path);
       setBase(written.hash);
@@ -428,8 +439,11 @@ export function FileContent({
       setChangedOnDisk(false);
       setShown((was) => (was.kind === "open" ? { ...was, text: mine } : was));
       setStatus(done);
+      return written.hash;
     } catch (failure) {
+      setMerging(null);
       setStatus(`Could not save the file. ${asSentence(failureText(failure))}`);
+      return null;
     } finally {
       setBusy(false);
     }
@@ -452,7 +466,7 @@ export function FileContent({
     void write(mine, base, "Saved");
   }
 
-  /** Compare: the disk's version beside the person's, to merge and save against what is on disk now. */
+  /** The file changed since it was read: both texts beside each other, and nothing is overwritten unless chosen. */
   async function compare(mine: string): Promise<void> {
     setBusy(true);
     try {
@@ -473,39 +487,62 @@ export function FileContent({
     }
   }
 
-  /** The file changed since it was read: nothing is overwritten unless chosen. */
-  function conflict(mine: string): void {
-    const options = ["Compare", "Discard my edits", "Save as copy", "Overwrite", "Cancel"];
-    showSheet(
-      {
-        title: "This file changed since you opened it",
-        message: `${name} was changed on disk by an agent or another program. Nothing is overwritten unless you choose Overwrite.`,
-        options,
-        cancelButtonIndex: 4,
-        destructiveButtonIndex: 3,
-      },
-      (index) => {
-        if (index === 0) void compare(mine);
-        else if (index === 1) {
-          void discard();
-          setStatus("Your edits were discarded");
-        } else if (index === 2) {
-          const copy = conflictCopyName(name, new Date());
-          const copyPath = WorkspaceRelativePath.parse(childPath(parentOf(path), copy));
-          void writeBytes(client, folder, copyPath, encodeUtf8(mine), null)
-            .then((written) => {
-              if (written.kind === "conflict") setStatus(`${copy} already exists.`);
-              else {
-                void discard();
-                setStatus(`Your version was saved as ${copy}`);
-              }
-            })
-            .catch((failure: unknown) =>
-              setStatus(`Could not save the file. ${asSentence(failureText(failure))}`),
-            );
-        } else if (index === 3) void write(mine, undefined, "Saved over the version on disk");
-      },
-    );
+  const settled = (): void => {
+    setMerging(null);
+    setDeleted(false);
+    setChangedOnDisk(false);
+  };
+
+  /** Puts `text` back as unsaved edits of the version `hash`, in the box or, once closed, for its next opening. */
+  async function bringBack(text: string, hash: string | null): Promise<void> {
+    await keepEdit(folder, path, { text, base: hash });
+    if (!mounted.current) return;
+    await now.current.load();
+    setDraft(text);
+    setBase(hash);
+    setStatus(null);
+  }
+
+  /** Saves the right side over the disk's text, which Undo writes back. */
+  async function keepMine({ disk, hash, merged }: Merging): Promise<void> {
+    const saved = await write(merged, hash, "Saved");
+    if (saved === null) return;
+    setDraft(merged);
+    settled();
+    // A file deleted meanwhile had no text to put back.
+    if (hash === null) return;
+    offerUndo(`Saved over the version of ${name} on disk`, async () => {
+      const back = await writeBytes(client, folder, path, encodeUtf8(disk), saved);
+      if (back.kind === "conflict") throw new Error("The file has changed again");
+      openedFiles(client).drop(folder, path);
+      await bringBack(merged, back.hash);
+    });
+  }
+
+  /** The disk's text shows; what was typed comes back with Undo. */
+  async function takeTheirs({ hash, merged }: Merging): Promise<void> {
+    settled();
+    await discard();
+    setStatus(null);
+    offerUndo("Your edits were discarded", () => bringBack(merged, hash));
+  }
+
+  async function copyMine({ merged }: Merging): Promise<void> {
+    const copy = conflictCopyName(name, new Date());
+    const copyPath = WorkspaceRelativePath.parse(childPath(parentOf(path), copy));
+    setBusy(true);
+    try {
+      const written = await writeBytes(client, folder, copyPath, encodeUtf8(merged), null);
+      if (written.kind === "conflict") throw new Error(`${copy} already exists`);
+      settled();
+      await discard();
+      setStatus(`Your version was saved as ${copy}`);
+    } catch (failure) {
+      setMerging(null);
+      setStatus(`Could not save the file. ${asSentence(failureText(failure))}`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   function share(): void {
@@ -615,7 +652,11 @@ export function FileContent({
               ? "Changed on disk since it was loaded."
               : "Changed on disk while you were editing."}
           </Text>
-          <Button label="Reload" onPress={() => void (isAllOfLong ? load(true) : discard())} />
+          <Button
+            tall
+            label={isAllOfLong ? "Reload" : "Compare"}
+            onPress={() => void (isAllOfLong ? load(true) : compare(draft ?? text ?? ""))}
+          />
         </View>
       ) : null}
       {shown.partial ? (
@@ -705,20 +746,34 @@ export function FileContent({
         {merging === null ? null : (
           <>
             <SheetHead
-              title="Merge"
+              title="File changed"
               left={{ label: "Cancel", onPress: () => setMerging(null) }}
               right={{
-                label: "Save merged",
+                label: merging.merged === merging.mine ? "Keep mine" : "Save merged",
                 disabled: busy,
-                onPress: () => {
-                  const { merged, hash } = merging;
-                  setMerging(null);
-                  setDraft(merged);
-                  void write(merged, hash, "Saved the merged file");
-                },
+                onPress: () => void keepMine(merging),
               }}
             />
+            <Text style={styles.status}>
+              An agent or another program changed {name}. Your version is on the right, where you
+              can edit it before you save.
+            </Text>
+            <View style={styles.choices}>
+              <Button
+                tall
+                label="Take theirs"
+                disabled={busy}
+                onPress={() => void takeTheirs(merging)}
+              />
+              <Button
+                tall
+                label="Save mine as copy"
+                disabled={busy}
+                onPress={() => void copyMine(merging)}
+              />
+            </View>
             <MergeDom
+              key={merging.hash}
               disk={merging.disk}
               mine={merging.mine}
               path={path}
@@ -779,12 +834,15 @@ function Button({
   on,
   primary = false,
   disabled = false,
+  tall = false,
 }: {
   label: string;
   onPress: () => void;
   on?: boolean;
   primary?: boolean;
   disabled?: boolean;
+  /** As high as a finger needs, where it stands by itself. */
+  tall?: boolean;
 }) {
   return (
     <Pressable
@@ -796,6 +854,7 @@ function Button({
         styles.button,
         primary && styles.primary,
         on === true && styles.on,
+        tall && styles.tall,
         (pressed || disabled) && styles.dim,
       ]}
     >
@@ -827,6 +886,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  tall: { minHeight: 44 },
   on: { backgroundColor: colors.surface },
   primary: { backgroundColor: colors.accent, borderColor: colors.accent },
   dim: { opacity: 0.5 },
@@ -838,6 +898,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
+  },
+  choices: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 8,
   },
   bannerRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: 12 },
   status: { color: colors.muted, fontSize: 13, paddingHorizontal: 12, paddingVertical: 4 },
