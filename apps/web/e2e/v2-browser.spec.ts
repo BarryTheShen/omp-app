@@ -32,11 +32,11 @@ realTest.describe("new UI: the app's own browser", () => {
       const name = `browser-server-${testInfo.title.slice(0, 30)}-${testInfo.repeatEachIndex}`;
       const log = realApp.log();
       writeFileSync(join(screenshots, `${name}.log`), log);
-      const devtools = /browser\.started port=(\d+)/.exec(log)?.[1];
+      const devtools = /browser\.started address=(\S+)/.exec(log)?.[1];
       const chrome = async (path: string) =>
         devtools === undefined
           ? "no browser.started line"
-          : await fetch(`http://127.0.0.1:${devtools}${path}`)
+          : await fetch(`http://${devtools}${path}`)
               .then((response) => response.text())
               .catch((error: unknown) => String(error));
       writeFileSync(
