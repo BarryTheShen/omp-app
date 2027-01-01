@@ -55,7 +55,9 @@ export function FileDialog({
           <ChevronLeft /> {back}
         </Button>
         <div className="min-h-0 flex-1">
+          {/* A link in the file opens the next one here: what is still on its way for this one must not show in its place. */}
           <FileViewer
+            key={`${folder}\n${path}`}
             client={client}
             folder={folder}
             path={path}
