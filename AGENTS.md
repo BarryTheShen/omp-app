@@ -28,7 +28,7 @@ sudo loginctl enable-linger "$USER"                       # on a server: also wh
 omp-app --no-open                                         # prints the link: http://127.0.0.1:4317/#token=…
 ```
 
-Run `omp-app --no-open` only once the service answers: with no server running it becomes one itself and holds the terminal.
+`omp-app --no-open` waits for a service that is just starting. With no service running it becomes the server itself and holds the terminal.
 Check it worked: `systemctl --user is-active omp-app` prints `active`, and the link opens the app. Details, files and
 removal: [docs/install.md](docs/install.md).
 

@@ -55,6 +55,7 @@ import { runMaintenance } from "../src/launcher/maintenance-cli";
 import { startRelayCarrier } from "../src/launcher/relay-carrier";
 import { readSecretValue, runSecretCommand } from "../src/launcher/secrets-cli";
 import { holdServerLock } from "../src/launcher/server-lock";
+import { serviceRunsOn } from "../src/launcher/service";
 import {
   TUI_SETTINGS,
   tuiCommands,
@@ -504,11 +505,15 @@ async function attachToRunning(running: RunningInstance): Promise<never> {
   process.exit(0);
 }
 
-/** How long a start waits for the answer of a server that has the data folder: it starts too, or stands still. */
+/** How long a start waits for the answer of the app's service, or of a server that has the data folder: it starts too, or stands still. */
 const OTHER_SERVER_MS = 30_000;
 const running = await readRunning();
 if (running) await attachToRunning(running);
-for (const until = Date.now() + OTHER_SERVER_MS; !holdServerLock(appDataFolder(Bun.env, home)); ) {
+const dataFolder = appDataFolder(Bun.env, home);
+for (
+  const until = Date.now() + OTHER_SERVER_MS;
+  (await serviceRunsOn(dataFolder)) || !holdServerLock(dataFolder);
+) {
   const other = await readRunning();
   if (other) await attachToRunning(other);
   if (Date.now() > until)

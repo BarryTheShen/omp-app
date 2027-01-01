@@ -6,7 +6,7 @@ omp app is a server with your AI chats on a Linux computer, and a page (or a win
 
 For **Ubuntu 24.04 or newer, or Debian 13,** on a 64-bit Intel or AMD computer (`uname -m` prints `x86_64`): the computer you sit at, or a server you reach with `ssh`. Type the commands as your own user, not as root. You also need an account or an API key at a provider of AI models, such as Anthropic, OpenAI, Google, OpenRouter or DeepSeek.
 
-**Step 1. Download, check and install it.** Copy the whole block into a terminal on the computer the app shall run on (on a server: in your `ssh` session):
+**Step 1. Download, check and install it.** Copy the whole block into a terminal on the computer the app is to run on (on a server: in your `ssh` session):
 
 <!-- guide-check: installed -->
 ```bash
@@ -28,7 +28,7 @@ systemctl --user start omp-app
 systemctl --user is-active omp-app
 ```
 
-You should see `active`. From now on the app starts by itself each time you log in, and runs without a window. On a server it shall also start when nobody logs in, so type there once:
+You should see `active`. From now on the app starts by itself each time you log in, and runs without a window. On a server it should also start when nobody logs in, so type there once:
 
 <!-- guide-check: linger -->
 ```bash
@@ -42,7 +42,7 @@ sudo loginctl enable-linger "$USER"
 omp-app --no-open
 ```
 
-You should see `omp app <version> is already running.` and a link, `http://127.0.0.1:4317/#token=…`. (If it says nothing of "already running" and the terminal does not come back, you were faster than the server: press Ctrl+C, type `systemctl --user start omp-app`, wait ten seconds, and try again.) The link works only on the server itself, so lead it to the computer you sit at: open a second terminal there, type this with the name you log in to your server with, and leave it running (it prints nothing):
+You should see `omp app <version> is already running.` and a link, `http://127.0.0.1:4317/#token=…`. The link works only on the server itself, so lead it to the computer you sit at: open a second terminal there, type this with the name you log in to your server with, and leave it running (it prints nothing):
 
 <!-- guide-check: skip, it leads from another computer -->
 ```bash
@@ -188,7 +188,7 @@ sudo apt remove omp-app-desktop
 
 If you typed `sudo loginctl enable-linger "$USER"` for the app alone, `sudo loginctl disable-linger "$USER"` undoes it.
 
-Your chats and settings stay in your home folder: install the app again, and everything is there as before. To delete what the app itself kept (the paired devices, unsent texts, the window's settings) and what you set for its service, remove its folders. Your chats stay, as they belong to omp:
+Your chats and settings stay in your home folder: install the app again, and everything is there as before. To delete what the app itself kept (Workbench's threads, the to-do list, wake-ups, the paired devices, unsent texts, the window's settings) and what you set for its service, remove its folders. Nothing brings these back. Your chats stay, as they belong to omp:
 
 <!-- guide-check: folders -->
 ```bash
@@ -217,7 +217,7 @@ You should see `Signature Verified Successfully`.
 |---|---|
 | `/usr/bin`, `/usr/lib/omp-app`, `/usr/lib/omp-app-desktop`, `/usr/share/omp-app`, `/usr/lib/systemd/user` | What the packages install: the commands, the chat host, the web app and the service file. `apt remove` takes them away. |
 | `~/.local/state/omp-app` | The app's log, the launch token and the record of the running server. |
-| `~/.omp/agent/app` | The app's own data: drafts, the paired devices, model preferences and more. |
+| `~/.omp/agent/app` | The app's own data: Workbench's threads, the to-do list, drafts, the paired devices and more. |
 | `~/.config/omp-app` | The server addresses the window keeps. |
 | `~/.local/share/omp-app/desktop-window` | The window's own web data, such as its pairing key and its page settings. |
 | `~/.omp/agent` | Not the app's: omp's own folder, with its settings file (`config.yml`) and every chat. The app's chats run omp on it, so omp's terminal uses the same files. |

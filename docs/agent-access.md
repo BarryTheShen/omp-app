@@ -21,7 +21,7 @@ command line, are in [apps/device/README.md](../apps/device/README.md).
 
 ## How do I set it up?
 
-It needs Linux on the computer the agents shall reach, with [the desktop window](install.md#how-do-i-install-the-window-on-linux) installed there. On macOS and Windows the panel says that agent access is Linux's for now.
+It needs Linux on the computer the agents are to reach, with [the desktop window](install.md#how-do-i-install-the-window-on-linux) installed there. On macOS and Windows the panel says that agent access is Linux's for now.
 
 1. **On the computer where the app's server runs,** [give the app its HTTPS address](devices.md#how-do-i-tell-the-app-its-address), if it has none yet. Then turn agent access on there, in a terminal:
 
@@ -33,7 +33,7 @@ It needs Linux on the computer the agents shall reach, with [the desktop window]
    ```
 
    To undo it, delete `agent-access.conf` and type the last two lines again.
-2. **On the computer the agents shall reach,** open the window on that server, then the **Agent access** panel in the right side bar.
+2. **On the computer the agents are to reach,** open the window on that server, then the **Agent access** panel in the right side bar.
 3. Press **Set up agent access** and give an administrator's password. The computer is linked to the server the window shows.
 
 A computer without the desktop window, and the `ssh` setting on the app's server, are in
