@@ -1,7 +1,7 @@
 /**
  * Going on with a chat in another program (`A0.goOn`): a new chat there begins with what this one's model writes for it
- * and with its last messages, has its name, and takes its open threads and waiting messages along if the person wants
- * that. This one stays as it is. Once the new chat is there nothing undoes it: what of the rest does not come about is
+ * and with its last messages, has its name, and takes its open threads (with the feature requests, where those come to it)
+ * and waiting messages along if the person wants that. This one stays as it is. Once the new chat is there nothing undoes it: what of the rest does not come about is
  * logged, and stays with this one.
  */
 import {
@@ -27,7 +27,7 @@ import type {
 import type { Logger } from "../logging";
 import type { TaskDelivery } from "../ports/A0/tasks";
 import { THREAD_NOTICE_SOURCE } from "../ports/A0/work-threads";
-import type { PortRegistration } from "../registry/ports";
+import type { PortHandlerContext, PortRegistration } from "../registry/ports";
 import { CHAT_THREAD_NOTICE_SOURCE } from "../threads/agent";
 import { EARLIER_CHAT, earlierWords, laterWords } from "./words";
 
@@ -74,6 +74,14 @@ export interface GoOnContext {
   readonly keepNamed: (from: ThreadId, to: ThreadId) => Promise<void>;
   /** Makes the new chat a persistent agent where this one is. */
   readonly keepPersistent: (from: ThreadId, to: ThreadId) => void;
+  readonly requests: {
+    /** Whether the feature requests for the app come to this chat. */
+    comeTo(chat: ThreadId): boolean;
+    /** Has them come to the new chat in its place, a persistent agent by then. */
+    goOver(from: ThreadId, to: ThreadId): void;
+  };
+  /** Whether what comes over this connection is the user's own word (`authority/seal.ts`). */
+  readonly counts: (connectionId: string) => boolean;
   readonly logger?: Logger;
 }
 
@@ -144,7 +152,15 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     }
   };
 
-  const begin = async (args: GoOnArgs, press: Press): Promise<{ readonly chat: ThreadId }> => {
+  /** Only the person says whose the requests are. */
+  const hasRequests = (chat: ThreadId, connectionId: string): boolean =>
+    context.requests.comeTo(chat) && context.counts(connectionId);
+
+  const begin = async (
+    args: GoOnArgs,
+    connectionId: string,
+    press: Press,
+  ): Promise<{ readonly chat: ThreadId }> => {
     const { chat, harness } = args;
     const { displayTitle, title: given, firstPrompt, cwd, sessionFile } = await saved(chat);
     // As the chat lists name it.
@@ -160,11 +176,13 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     const { waiting, working, jobs, wakeUps } = await at(chat);
     const goes = goesAlong(args);
     const led = args.threads ? work.openIn(chat) : [];
+    const requests = args.threads && hasRequests(chat, connectionId);
     const words = earlierWords({
       chat: { id: chat, title, on: context.nameOf(context.harnessOf(sessionFile)) },
       file: sessionFile,
       written,
       threads: led,
+      requests,
       more: waiting.some(goes),
       stays: [
         ...(working ? ["a reply"] : []),
@@ -191,24 +209,26 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     if (title !== null) await attempt("name", () => chats.name(next, title));
     await attempt("named", () => context.keepNamed(chat, next));
     await attempt("persistent", () => context.keepPersistent(chat, next));
+    if (requests) await attempt("requests", () => context.requests.goOver(chat, next));
     for (const { id } of led) await attempt(`thread ${id}`, () => work.goOver(id, chat, next));
     await attempt("messages", async () => {
       for (const { text, images = [] } of await chats.takeWaiting(chat, goes))
         await chats.tell(next, text, images);
     });
     await attempt("queue", () => queue.goOver(chat, next, goes));
-    chats.leave(chat, laterWords({ id: next, title, on: context.nameOf(harness) }, led));
+    const later = { id: next, title, on: context.nameOf(harness) };
+    chats.leave(chat, laterWords(later, { threads: led, requests }));
     return { chat: next };
   };
 
-  const pressed = (args: GoOnArgs): Press => {
+  const pressed = (args: GoOnArgs, connectionId: string): Press => {
     const before = presses.get(args.id);
     if (before !== undefined) return before;
     const { promise, resolve, reject } = Promise.withResolvers<{ readonly chat: ThreadId }>();
     const press: Press = { done: promise, begun: false, cancelled: false };
     presses.set(args.id, press);
     for (const id of [...presses.keys()].slice(0, -PRESSES_KEPT)) presses.delete(id);
-    begin(args, press).then(resolve, reject);
+    begin(args, connectionId, press).then(resolve, reject);
     return press;
   };
 
@@ -216,14 +236,16 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     port: GoOnPort,
     context,
     handlers: {
-      look: async (args: unknown): Promise<GoOnLook> => {
+      look: async (args: unknown, { connectionId }: PortHandlerContext): Promise<GoOnLook> => {
         const { chat } = args as { readonly chat: ThreadId };
         await saved(chat);
         const { waiting, ...rest } = await at(chat);
         const messages = waiting.filter(goesAlong({ threads: false, messages: true })).length;
-        return { threads: work.openIn(chat).length, messages, ...rest };
+        const requests = hasRequests(chat, connectionId);
+        return { threads: work.openIn(chat).length, requests, messages, ...rest };
       },
-      begin: (args: unknown) => pressed(args as GoOnArgs).done,
+      begin: (args: unknown, { connectionId }: PortHandlerContext) =>
+        pressed(args as GoOnArgs, connectionId).done,
       cancel: async (args: unknown): Promise<{ readonly cancelled: boolean }> => {
         const press = presses.get((args as { readonly id: string }).id);
         if (press === undefined || press.begun) return { cancelled: false };

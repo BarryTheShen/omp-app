@@ -18,8 +18,6 @@ export const GO_ON = {
   title: (program: string) => `Go on in ${program}`,
   what: (program: string, title: string) =>
     `A new chat on ${program} begins with a summary of “${title}” and its last messages. That one stays as it is.`,
-  threads: count("Take its open thread along", "Take its # open threads along"),
-  messages: count("Take the waiting message along", "Take the # waiting messages along"),
   go: "Go on",
   writing: "Writing the summary…",
   long: "This can take a few minutes. Hidden, it goes on, and the new chat stands in the list.",
@@ -28,6 +26,35 @@ export const GO_ON = {
   /** Of the chat `title`, said by itself. */
   failed: (title: string, why: string) => `“${title}”: ${why}`,
 } as const;
+
+const along = (one: string, more: string) => {
+  const label = count(one, more);
+  return (n: number): string | null => (n === 0 ? null : label(n));
+};
+const threadsAlong = along("Take its open thread along", "Take its # open threads along");
+const threadsAndRequests = along(
+  "Take its open thread and the feature requests along",
+  "Take its # open threads and the feature requests along",
+);
+const messagesAlong = along("Take the waiting message along", "Take the # waiting messages along");
+
+/** What could go along, each under a switch of its own; the feature requests go with the threads they come in. */
+export function offers({
+  threads,
+  requests,
+  messages,
+}: GoOnLook): readonly { readonly what: keyof Takes; readonly label: string }[] {
+  const labels = [
+    [
+      "threads",
+      requests
+        ? (threadsAndRequests(threads) ?? "Take the feature requests along")
+        : threadsAlong(threads),
+    ],
+    ["messages", messagesAlong(messages)],
+  ] as const;
+  return labels.flatMap(([what, label]) => (label === null ? [] : [{ what, label }]));
+}
 
 const jobsIn = count("1 background job", "# background jobs");
 

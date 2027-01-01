@@ -33,6 +33,8 @@ function rig(
     readonly later?: readonly string[];
     readonly working?: boolean;
     readonly fails?: string;
+    /** The feature requests come to it. */
+    readonly requests?: boolean;
   } = {},
 ) {
   const did: string[] = [];
@@ -89,11 +91,22 @@ function rig(
     wakeUpsOf: () => (working ? 1 : 0),
     keepNamed: async (from, to) => doing(`named to ${from}: ${to}`),
     keepPersistent: (from, to) => doing(`persistent as ${from}: ${to}`),
+    requests: {
+      comeTo: () => is.requests === true,
+      goOver: (from, to) => doing(`requests from ${from} to ${to}`),
+    },
+    counts: (connection) => connection === "their phone",
   });
-  const call = (method: string, args: object) =>
-    (handlers[method] as (args: unknown) => Promise<unknown>)(args);
-  const begin = (args: Partial<GoOnArgs> = {}) =>
-    call("begin", { id: "p1", chat: ROOF, harness: PI, threads: true, messages: true, ...args });
+  const call = (method: string, args: object, connectionId = "their phone") =>
+    (handlers[method] as (args: unknown, call: unknown) => Promise<unknown>)(args, {
+      connectionId,
+    });
+  const begin = (args: Partial<GoOnArgs> = {}, connection?: string) =>
+    call(
+      "begin",
+      { id: "p1", chat: ROOF, harness: PI, threads: true, messages: true, ...args },
+      connection,
+    );
   return { did, begin, call, first: () => first, left: () => left };
 }
 
@@ -107,6 +120,7 @@ test("a chat goes on in another program: told what it is about, with its threads
   });
   expect(await at.call("look", { chat: ROOF })).toEqual({
     threads: 2,
+    requests: false,
     messages: 2,
     working: true,
     jobs: 2,
@@ -160,6 +174,30 @@ test("without its threads and messages both stay; what does not come about keeps
   expect(await failing.begin()).toEqual({ chat: NEXT });
   expect(failing.did).toContain("tiles2 from chat-roof to chat-next");
   expect(failing.did).toContain("tells chat-next: Copper ones (0)");
+});
+
+test("the feature requests go along with its threads, by the person's word alone; both chats are told", async () => {
+  const at = rig({ requests: true });
+  expect(await at.call("look", { chat: ROOF })).toMatchObject({ requests: true });
+  await at.begin();
+  const over = "requests from chat-roof to chat-next";
+  // To an agent only: the new chat is one by then.
+  expect(at.did.slice(3, 5)).toEqual(["persistent as chat-roof: chat-next", over]);
+  expect(at.first()).toContain("# Feature requests");
+  expect(at.left()).toContain("The feature requests for the app come to that chat");
+
+  const without = rig({ requests: true });
+  await without.begin({ threads: false });
+  const program = rig({ requests: true });
+  expect(await program.call("look", { chat: ROOF }, "a program")).toMatchObject({
+    requests: false,
+  });
+  await program.begin({}, "a program");
+  for (const { did, first, left } of [without, program]) {
+    expect(did).not.toContain(over);
+    expect(first()).not.toContain("# Feature requests");
+    expect(left()).not.toContain("feature requests");
+  }
 });
 
 test("no summary: the new chat hears why, and what there is", async () => {

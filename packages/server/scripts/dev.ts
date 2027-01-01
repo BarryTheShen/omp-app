@@ -1729,6 +1729,13 @@ export async function createCompositionServer(
     keepPersistent: (from, to) => {
       if (persistentBook.has(from)) persistentBook.set(to, true, null);
     },
+    requests: {
+      comeTo: (threadId) => persistentBook.takesRequests() === threadId,
+      goOver: (from, to) => {
+        if (persistentBook.takesRequests() === from) persistentBook.takeRequests(to, true);
+      },
+    },
+    counts: fromUser,
     logger,
   });
   // Ends an agent's chat when nobody looks at it: one it finished with, or (`stopped`) one with work left running in it.

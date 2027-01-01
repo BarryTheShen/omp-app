@@ -6,7 +6,7 @@ import type { AppClient } from "@omp-app/client";
 import type { ThreadId } from "@omp-app/contracts";
 import { useRef } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
-import { GO_ON, goOn, stays, useGoingOn } from "../../ui/src/goOn/goOn";
+import { GO_ON, goOn, offers, stays, useGoingOn } from "../../ui/src/goOn/goOn";
 import { AppSwitch } from "./AppSwitch";
 import { kit } from "./dashboard/kit";
 import { Sheet, SheetHead } from "./Sheet";
@@ -66,18 +66,16 @@ export function GoOnSheet({
             <Text style={kit.muted}>{GO_ON.long}</Text>
           </View>
         ) : look === null ? null : (
-          (["threads", "messages"] as const).map((what) =>
-            look[what] === 0 ? null : (
-              <View key={what} style={[kit.row, styles.choice]}>
-                <Text style={[kit.text, kit.grow]}>{GO_ON[what](look[what])}</Text>
-                <AppSwitch
-                  accessibilityLabel={GO_ON[what](look[what])}
-                  value={takes[what]}
-                  onValueChange={(along) => on.take(what, along)}
-                />
-              </View>
-            ),
-          )
+          offers(look).map(({ what, label }) => (
+            <View key={what} style={[kit.row, styles.choice]}>
+              <Text style={[kit.text, kit.grow]}>{label}</Text>
+              <AppSwitch
+                accessibilityLabel={label}
+                value={takes[what]}
+                onValueChange={(along) => on.take(what, along)}
+              />
+            </View>
+          ))
         )}
         {writing || left === null ? null : <Text style={kit.muted}>{left}</Text>}
         {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}

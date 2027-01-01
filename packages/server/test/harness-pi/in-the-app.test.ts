@@ -631,10 +631,12 @@ test(
     await app.say(chat, "open one");
     await until(async () => (await app.listed())[0]?.displayTitle === "The garden", 5_000);
     await marks.set({ chat, persistent: true });
+    await marks.takeRequests({ chat, requests: true });
     await app.request(chat, "prompt", { text: "dig" });
     await app.request(chat, "prompt", { text: "and water it", streamingBehavior: "followUp" });
     expect(await goOn.look({ chat })).toEqual({
       threads: 1,
+      requests: true,
       messages: 1,
       working: true,
       jobs: 0,
@@ -659,9 +661,9 @@ test(
     const { threads } = await server.client.port(WorkThreadsPort).list({});
     expect(threads.map(({ owner }) => owner)).toEqual([next]);
     const { chats } = await marks.list({});
-    expect(chats.map(({ chat, harness }) => [chat, harness])).toEqual([
-      [chat, "pi"],
-      [next, "pi"],
+    expect(chats.map(({ chat, harness, requests }) => [chat, harness, requests])).toEqual([
+      [chat, "pi", false],
+      [next, "pi", true],
     ]);
     expect((await app.listed()).map(({ displayTitle }) => displayTitle)).toEqual([
       "The garden",

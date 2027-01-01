@@ -2,12 +2,19 @@ import type { AppClient } from "@omp-app/client";
 import type { GoOnArgs, GoOnLook, HarnessInfo, ThreadId } from "@omp-app/contracts";
 import { expect, test } from "vitest";
 import { harnessOf, noteHarnesses } from "../chat/harness";
-import { GoOn, stays } from "./goOn";
+import { GoOn, offers, stays } from "./goOn";
 
 const chat = (id: string) => id as ThreadId;
 const program = (id: string): HarnessInfo => ({ id, name: id, version: null });
 const [OMP, PI] = [program("omp"), program("pi")];
-const LOOK: GoOnLook = { threads: 3, messages: 1, working: false, jobs: 0, wakeUps: 0 };
+const LOOK: GoOnLook = {
+  threads: 3,
+  requests: false,
+  messages: 1,
+  working: false,
+  jobs: 0,
+  wakeUps: 0,
+};
 
 /** A server that says what could go along, and answers a press when the test lets it. */
 function rig({ look = async () => LOOK, can = true } = {}) {
@@ -179,6 +186,19 @@ test("what the server cannot say is said, and an answer for one that is no longe
     chat: "shed",
     problem: "Wait for this chat's first answer.",
   });
+});
+
+test("each thing that could go along has a switch; the feature requests are named with the threads, or alone", () => {
+  const labels = (look: Partial<GoOnLook>) =>
+    offers({ ...LOOK, ...look }).map(({ label }) => label);
+  expect(labels({})).toEqual(["Take its 3 open threads along", "Take the waiting message along"]);
+  expect(labels({ threads: 0, messages: 0 })).toEqual([]);
+  expect(labels({ requests: true, messages: 0 })).toEqual([
+    "Take its 3 open threads and the feature requests along",
+  ]);
+  expect(offers({ ...LOOK, threads: 0, requests: true, messages: 0 })).toEqual([
+    { what: "threads", label: "Take the feature requests along" },
+  ]);
 });
 
 test("what goes on in the chat is said in a sentence", () => {

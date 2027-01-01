@@ -18,11 +18,17 @@ export interface NamedChat {
   readonly on: string;
 }
 
-export interface Earlier {
+/** What is the new chat's from now on. */
+export interface GoesOver {
+  readonly threads: readonly Pick<WorkThreadSummary, "id" | "title" | "kind">[];
+  /** The feature requests for the app. */
+  readonly requests: boolean;
+}
+
+export interface Earlier extends GoesOver {
   readonly chat: NamedChat;
   readonly file: string;
   readonly written: SummedUpForAnother;
-  readonly threads: readonly Pick<WorkThreadSummary, "id" | "title" | "kind">[];
   /** What waited there and that chat had not taken up comes after this. */
   readonly more: boolean;
   /** What goes on in the other chat. */
@@ -32,12 +38,12 @@ export interface Earlier {
 const named = ({ title, id, on }: NamedChat): string =>
   `${titled(title ?? "Untitled chat")} (${id}), which runs on ${on}`;
 
-const threadsNamed = (threads: Earlier["threads"]): string =>
+const threadsNamed = (threads: GoesOver["threads"]): string =>
   threads.map(({ id, title, kind }) => `- ${id}: ${titled(title)} (${kind})`).join("\n");
 
 /** The first message of the chat that goes on. Only the app's own lines begin at the margin. */
 export function earlierWords(earlier: Earlier): string {
-  const { chat, file, written, threads, more, stays } = earlier;
+  const { chat, file, written, threads, requests, more, stays } = earlier;
   const { summary, problem, last } = written;
   const parts = [
     `The user goes on here with the work of the chat ${named(chat)}. You know nothing of it but what stands here.`,
@@ -59,6 +65,11 @@ export function earlierWords(earlier: Earlier): string {
       "# Workbench threads",
       `These are this chat's from now on, in place of that one's (thread_read before you take one up):\n${threadsNamed(threads)}`,
     );
+  if (requests)
+    parts.push(
+      "# Feature requests",
+      "What the other chats ask of the app itself comes to this chat from now on, in place of that one: each in a Workbench thread.",
+    );
   if (stays.length > 0)
     parts.push("# Still at work in that chat, and reporting there", `${stays.join(", ")}.`);
   parts.push(
@@ -73,13 +84,14 @@ export function earlierWords(earlier: Earlier): string {
 /** What the chat it goes on from is told, for its next turn. */
 export function laterWords(
   chat: NamedChat,
-  threads: Earlier["threads"],
+  { threads, requests }: GoesOver,
 ): Pick<LeaveNoticeParams, "source" | "text"> {
   const text = [
     `The user went on with this chat's work in a new one, ${named(chat)}. It has a summary of this chat and its last messages. Leave the work to it; what the user asks here is still for this chat.`,
     ...(threads.length === 0
       ? []
       : [`These Workbench threads are that chat's from now on:\n${threadsNamed(threads)}`]),
+    ...(requests ? ["The feature requests for the app come to that chat from now on."] : []),
   ].join("\n\n");
   return { source: LATER_CHAT, text };
 }

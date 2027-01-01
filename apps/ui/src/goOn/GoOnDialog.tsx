@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { GO_ON, goOn, stays, useGoingOn } from "./goOn";
+import { GO_ON, goOn, offers, stays, useGoingOn } from "./goOn";
 
 /** "Go on in …" in a chat's menu, for each program it can be gone on with in. */
 export function GoOnItems({
@@ -74,23 +74,20 @@ export function GoOnDialog({
         ) : (
           look !== null && (
             <div className="flex flex-col">
-              {(["threads", "messages"] as const).map(
-                (what) =>
-                  look[what] > 0 && (
-                    // biome-ignore lint/a11y/noLabelWithoutControl: the box inside is the control
-                    <label
-                      key={what}
-                      className="flex min-h-8 items-center gap-2.5 text-[0.8125rem] text-t1 max-sm:min-h-11 tablet:min-h-11"
-                    >
-                      <Checkbox
-                        checked={takes[what]}
-                        aria-label={GO_ON[what](look[what])}
-                        onCheckedChange={(along) => on.take(what, along === true)}
-                      />
-                      {GO_ON[what](look[what])}
-                    </label>
-                  ),
-              )}
+              {offers(look).map(({ what, label }) => (
+                // biome-ignore lint/a11y/noLabelWithoutControl: the box inside is the control
+                <label
+                  key={what}
+                  className="flex min-h-8 items-center gap-2.5 text-[0.8125rem] text-t1 max-sm:min-h-11 tablet:min-h-11"
+                >
+                  <Checkbox
+                    checked={takes[what]}
+                    aria-label={label}
+                    onCheckedChange={(along) => on.take(what, along === true)}
+                  />
+                  {label}
+                </label>
+              ))}
               {left !== null && <p className="mt-1 text-xs text-t3">{left}</p>}
             </div>
           )

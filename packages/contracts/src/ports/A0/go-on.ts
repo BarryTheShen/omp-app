@@ -12,6 +12,8 @@ import { ThreadId } from "../../core/ids";
 export const GoOnLook = z.object({
   /** The open Workbench threads that are this chat's. */
   threads: z.int().nonnegative(),
+  /** The other chats' feature requests come to this one: that goes along with its threads. */
+  requests: z.boolean(),
   /** The messages that wait here and have not gone yet. */
   messages: z.int().nonnegative(),
   working: z.boolean(),
