@@ -1454,7 +1454,7 @@ const AGENTS_PROGRESS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Four panels",
-      text: "<b>Usage</b>; <b>Subagents</b>: those of the chat (a click shows one in the chat's place); <b>Progress</b>: its goal, omp's todo list and plan mode; and <b>Questions</b>: its side questions, and what omp asks you. They follow the chat you are in.",
+      text: "<b>Usage</b> shows limits and costs. <b>Subagents</b> lists the subagents of the chat, and you can open each one. <b>Progress</b> shows the goal, the to-do list and plan mode. <b>Questions</b> contains side questions and omp's questions. All panels show the current chat.",
       action: next,
     },
     {
@@ -1543,7 +1543,7 @@ const JOBS_TOUR: Tour = {
     {
       target: JOBS_PANEL,
       title: "What runs in the background",
-      text: "The commands and subagents omp sends to the background, while they run and for a few minutes after. Click a command for its output; <b>Cancel job</b> there stops one of this chat's own. A subagent opens in the chat's place.",
+      text: "Commands and subagents that omp runs in the background, and those that ended a few minutes ago. Select a command to see its output. <b>Cancel job</b> stops a job of this chat. You can also open a subagent.",
       action: next,
     },
   ],
@@ -4250,7 +4250,7 @@ const AGENTS_FOLLOWED_TOUR: Tour = {
     {
       target: null,
       title: "Their numbers keep moving",
-      text: "A chat you come back to from another chat asks for its subagents' reports again: their numbers keep moving, and a subagent that ended no longer shows as running. The chat list's scroll bar is its own thin one now, beside each row's ⋯.",
+      text: "When you return to a chat, the status of its subagents is now loaded again. Finished subagents no longer appear as running. The chat list also has its own thin scroll bar.",
       action: next,
     },
   ],
@@ -5499,28 +5499,28 @@ const HELPERS_TOUR: Tour = {
   steps: [
     {
       target: CHAT_LIST,
-      title: "Subagents stand under their chat",
-      text: "A chat that had subagents at work in the last day says how many: “3 subagents, 2 working”. The arrow at the end of its row shows them, each with what it does and for how long.",
+      title: "Subagents are listed below their chat",
+      text: "A chat shows how many subagents worked for it in the last day, for example “3 subagents, 2 working”. Use the arrow at the end of the row to show each subagent with its action and running time.",
       action: next,
     },
     {
       target: MIDDLE,
       centred: true,
-      title: "Open one like a chat",
-      text: "A click shows what it was told and what it does as it does it, with <b>Stop</b> while it works. Its chat's name at the top leads back.",
+      title: "Open a subagent like a chat",
+      text: "Select a subagent to see its instructions and its current work, with <b>Stop</b> while it is working. The chat's name at the top returns to the chat.",
       action: next,
     },
     {
       target: MIDDLE,
       centred: true,
-      title: "Write to it",
-      text: "The box at the bottom goes to that subagent alone. One that has finished wakes up with your message and goes on.",
+      title: "Message a subagent",
+      text: "The message box at the bottom sends only to this subagent. A finished subagent resumes when it receives your message.",
       action: next,
     },
     {
       target: CHAT_LIST,
-      title: "Names that last",
-      text: "A new chat is named after what it is about, not after its first task. One you still use a day later gets a name for all you use it for, once, and keeps it. <b>Rename</b> in its menu gives it your own.",
+      title: "Permanent chat names",
+      text: "A new chat is named after its topic, not after its first task. If you still use it a day later, the name is updated once to cover everything and then stays. <b>Rename</b> in the chat's menu sets your own name.",
       action: next,
     },
   ],
@@ -5529,26 +5529,26 @@ const HELPERS_TOUR: Tour = {
 /** What the app cannot do yet is asked for by the chats, and built after the person's yes (2027-01-02). */
 const REQUESTS_TOUR: Tour = {
   id: "feature-requests",
-  title: "Ask for a missing feature",
+  title: "Request a missing feature",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "Ask any chat for it",
-      text: "A chat looks in the app's guide. What the app cannot do yet it asks of the agent that builds the app, in a thread, with what you want in your own words.",
+      title: "Ask any chat",
+      text: "The chat checks the app's guide. If the feature is missing, the chat sends your request in a thread to the agent that builds the app.",
       action: next,
     },
     {
       target: null,
-      title: "Nothing is built before your yes",
-      text: "The plan comes in that thread as a question: <b>Build it</b>, <b>Change it</b> or <b>Don't build it</b>. Until you said yes the thread takes no steps and no commits, and under its title it says how the plan stands. Once it is built, the chat you asked goes on with what you wanted.",
+      title: "Nothing is built without your approval",
+      text: "The plan appears in the thread as a question with <b>Build it</b>, <b>Change it</b> and <b>Don't build it</b>. No work starts until you approve, and the status of the plan is shown below the title. When the feature is available, the chat you asked continues with your request.",
       action: next,
     },
     {
       target: CHAT_LIST,
-      title: "Which agent takes them",
-      text: "<b>Takes feature requests</b> in the menu of a persistent agent makes it that one. One agent takes them; without it, a chat only tells you that the app cannot do it.",
+      title: "The agent that receives the requests",
+      text: "<b>Takes feature requests</b> in the menu of a persistent agent selects that agent. Only one agent can receive them. Without one, a chat only tells you that the app does not have the feature.",
       action: next,
     },
   ],
@@ -5557,26 +5557,26 @@ const REQUESTS_TOUR: Tour = {
 /** The iPhone shows tables, notebooks, JSON, archives, web pages and SVG as what they are; the browser folds (2027-01-02). */
 const IPHONE_FILES_TOUR: Tour = {
   id: "iphone-files",
-  title: "More files on the iPhone",
+  title: "More file types on the iPhone",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "More files on the iPhone",
-      text: "In the iPhone and iPad app, a file under <b>Details</b> → <b>Files</b> opens as what it is: a CSV file as a table (tap a column's name to sort by it, a row to see all of it), a notebook with its results, a ZIP or TAR with what is inside, a web page and an SVG as you would see them, and JSON as lines that fold with a tap. <b>Source</b> shows the text.",
+      title: "More file types on the iPhone",
+      text: "In the iPhone and iPad app, files under <b>Details</b> → <b>Files</b> are displayed by type. CSV files are tables (select a column to sort, or a row to see it in full). Notebooks show their results, and ZIP and TAR files their contents. Web pages and SVG are rendered, and JSON can be collapsed. <b>Source</b> shows the text.",
       action: next,
     },
     {
       target: null,
-      title: "The files of a message",
-      text: "A file that you sent with a message opens with a tap on its name under the message.",
+      title: "Files in a message",
+      text: "Select the name of a file below a message to open it.",
       action: next,
     },
     {
       target: null,
       title: "In the browser",
-      text: "There the <b>Files</b> panel folds JSON, web pages and code too, with the arrows beside the line numbers, and shows a photo as an iPhone takes it (HEIC).",
+      text: "In the browser, the <b>Files</b> panel can also collapse JSON, web pages and code. Use the arrows next to the line numbers. It also displays iPhone photos (HEIC).",
       action: next,
     },
   ],
@@ -5584,20 +5584,20 @@ const IPHONE_FILES_TOUR: Tour = {
 
 const NAMED_CHATS_TOUR: Tour = {
   id: "named-chats-2027-01-02",
-  title: "Name another chat with @",
+  title: "Mention another chat with @",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "Name a chat",
-      text: "Type <b>@</b> and a part of another chat's name. Your agents stand first, then the chats it fits, then the folder's files.",
+      title: "Mention a chat",
+      text: "Type <b>@</b> and part of another chat's name. Your agents are listed first, then matching chats, then files in the folder.",
       action: { kind: "appears", selector: MENU },
     },
     {
       target: MESSAGE_BOX,
-      title: "What it is for",
-      text: "The chat you write to is told which one you mean. It can read that chat, and hands it what your words want from it, in a thread whose answer comes back. In your message, a click on the name opens the chat.",
+      title: "Purpose",
+      text: "The chat you write to can read the mentioned chat and sends it your request in a thread. The answer comes back in the same thread. Select the name in your message to open the mentioned chat.",
       action: next,
     },
   ],
@@ -5612,28 +5612,28 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-named-chats",
     when: "2026-12-30T22:50:00Z",
     summary:
-      "Name another chat in a message: type @ and a part of its name, your agents first. The chat you write to is told which one you mean, can read it, and hands it what you want from it. Also in Workbench's threads, and on the iPhone. And where an agent writes a thread's id, you see the thread's name.",
+      "Mention another chat in a message. Type @ and part of its name. Your agents are listed first. The chat you write to can read the mentioned chat and send it your request. This also works in Workbench threads and on the iPhone. Thread IDs in an agent's text are shown as thread names.",
     tours: [NAMED_CHATS_TOUR],
   },
   {
     id: "2027-01-02-feature-requests",
     when: "2026-12-30T22:45:00Z",
     summary:
-      "Ask any chat for something the app cannot do yet: it asks the agent that builds the app, in a thread, and goes on with what you wanted once it is there. Nothing is built before your yes: the plan comes as a question, and the thread says under its title how it stands. The agent they go to is the one with Takes feature requests in its menu switched on. And an agent starts threads with other persistent agents, and with any other chat only after you named that one to it with @: it wakes none you left long ago.",
+      "Ask any chat for a feature that the app does not have yet. The chat sends your request to the agent that builds the app, and continues when the feature is available. Nothing is built before you approve the plan. Requests go to the agent with Takes feature requests turned on in its menu. Agents can start threads with other persistent agents, and with other chats only after you mention them with @.",
     tours: [REQUESTS_TOUR],
   },
   {
     id: "2027-01-02-iphone-files",
     when: "2026-12-30T22:25:00Z",
     summary:
-      "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too, and photos as an iPhone takes them (HEIC) show.",
+      "The iPhone app displays more file types. CSV files are sortable tables, notebooks show their results, and ZIP and TAR files show their contents. Web pages, SVG, OpenDocument and collapsible JSON are also displayed. In the browser, JSON and code can also be collapsed, and HEIC photos are displayed.",
     tours: [IPHONE_FILES_TOUR],
   },
   {
     id: "2027-01-02-helpers-in-the-list",
     when: "2026-12-30T22:20:00Z",
     summary:
-      "A chat's subagents stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. Open one like a chat: read along, write to it, stop it, or wake a finished one with a message. And a chat is named after what it is about, and keeps its name while the work in it changes.",
+      "The chat list shows a chat's subagents below the chat, with their number and current action. Open a subagent like a chat to follow its work, send a message, or stop it. A message also resumes a finished subagent. Chats are named after their topic and keep that name.",
     tours: [HELPERS_TOUR],
   },
   {
