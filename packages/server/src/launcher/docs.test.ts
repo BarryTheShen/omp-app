@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { Glob } from "bun";
 import { parseLauncherArgs } from "./launcher";
 
@@ -124,17 +125,24 @@ const QUOTED_FROM_PARTS: ReadonlySet<string> = new Set([
 const TOPIC =
   /^(?:After|An?|Back|Chrome|Deleting|Every|Firefox|Formulas|From|In|Look at|Menus|On|Settings and|The|To)\b/;
 
-/** Every whole text in the sources of the web and the iPhone app: what stands between quotes, and between tags. */
+/** The programs a chat can run on, as the apps name them. */
+const PROGRAMS = ["omp", "pi"];
+
+/**
+ * Every whole text in the sources of the web and the iPhone app: what stands between quotes, and between tags. The app's
+ * name and omp's, which the texts take from one place each, stand in them as a person reads them, and a text that names a
+ * chat's program is there once for each program.
+ */
 function textsOnScreen(): ReadonlySet<string> {
-  const texts = new Set<string>();
+  const texts = new Set<string>(PROGRAMS);
   const add = (text: string): void => {
-    texts.add(
-      text
-        .replace(/\{" "\}/g, " ")
-        .replaceAll("&apos;", "'")
-        .replace(/\s+/g, " ")
-        .trim(),
-    );
+    const words = text
+      .replace(/\{" "\}/g, " ")
+      .replaceAll("&apos;", "'")
+      .replace(/\s+/g, " ")
+      .trim();
+    texts.add(words);
+    for (const program of PROGRAMS) texts.add(words.replace(/\$\{(?:program|name)\}/g, program));
   };
   for (const file of filesOf(
     "apps/ui/src/**/*.{ts,tsx}",
@@ -143,7 +151,10 @@ function textsOnScreen(): ReadonlySet<string> {
   )) {
     // The web's What's new tells of every update since the first: names of then stand in it.
     if (file === "apps/ui/src/tour/tours.ts") continue;
-    const source = readFileSync(join(ROOT, file), "utf8").replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
+    const source = readFileSync(join(ROOT, file), "utf8")
+      .replace(/^\s*(?:\/\/|\/?\*).*$/gm, "")
+      .replace(/\$?\{brand\.name\}/g, brand.name)
+      .replace(/\$?\{OMP\}/g, "omp");
     for (const [, quoted, template] of source.matchAll(
       /"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g,
     ))
@@ -253,13 +264,16 @@ describe("the guide", () => {
         const inCode = code
           ? [text]
           : [...text.matchAll(/`([^`]+)`/g)].map(([, span = ""]) => span);
-        for (const span of inCode)
+        for (const span of inCode) {
+          // A folder among the downloads.
+          if (span === "omp-app browser") continue;
           for (const [, command = ""] of span.matchAll(/(?<![\w./-])omp-app ([a-z][a-z-]*)/g)) {
             // A word that is no command is a folder to open.
             const parsed = parseLauncherArgs([command]);
             if (parsed.ok && parsed.args.command === "run")
               wrong.push(`${at} has “omp-app ${command}”, and there is no such command.`);
           }
+        }
       }
     nothingWrong(wrong);
   });
