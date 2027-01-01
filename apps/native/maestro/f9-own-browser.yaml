@@ -1,0 +1,39 @@
+# A chat that wants the person's own browser (sim-check.ts made it, and has it ask): the request stands in the chat, and
+# on its card in the details' Browser; Deny on the card takes it away in both.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "look at my mail rules, .*"
+    timeout: 20000
+- tapOn: "look at my mail rules, .*"
+- extendedWaitUntil:
+    visible: "This chat requests access to your browser"
+    timeout: 30000
+- assertVisible: "Always allow this chat"
+- waitForAnimationToEnd
+- takeScreenshot: f9-own-browser-asks
+- tapOn: "Details"
+- extendedWaitUntil:
+    visible: "Progress"
+    timeout: 10000
+- tapOn: "More modules"
+- tapOn: "Browser"
+- extendedWaitUntil:
+    visible: ".*look at my mail rules.* requests access to your browser"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f9-own-browser-card
+- tapOn: "Deny: .*"
+- extendedWaitUntil:
+    notVisible: ".*look at my mail rules.* requests access to your browser"
+    timeout: 20000
+- tapOn: "Close the details"
+- extendedWaitUntil:
+    notVisible: "This chat requests access to your browser"
+    timeout: 20000

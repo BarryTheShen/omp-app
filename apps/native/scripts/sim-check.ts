@@ -1635,6 +1635,32 @@ await step(
 );
 
 await step(
+  "F9: a chat requests the person's own browser, in the chat and on its card in the details; Deny takes both away",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    await port("BrowserPort").setTarget?.({ target: "edge" });
+    try {
+      const chat = (await port("ChatSessionPort").open?.({
+        folderPath: info.launchFolder,
+        start: "new",
+      })) as { threadId: string };
+      const say = (text: string) =>
+        port("ChatSessionPort").request?.({
+          threadId: chat.threadId,
+          method: "prompt",
+          params: { text, streamingBehavior: "followUp" },
+        });
+      await say("look at my mail rules");
+      const code = `await browser.open({ name: "mail", url: "https://mail.test/rules" });`;
+      await say(`call_tool eval ${JSON.stringify({ language: "js", code, timeout: 120 })}`);
+      return flow("f9-own-browser");
+    } finally {
+      await port("BrowserPort").setTarget?.({ target: "off" });
+    }
+  },
+);
+
+await step(
   "M11: the details slide in from the right (a swipe left, the button) and out (a swipe right, ✕); a swipe right still opens the chats",
   // On video: with the keyboard gone and the panel in, the chat's text was told to go back and forth (Dec 24).
   () => recorded("details", async () => flow("m11-right-panel")),
