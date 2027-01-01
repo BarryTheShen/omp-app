@@ -74,6 +74,7 @@ import { ClockTap } from "./ClockTap";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
 import { EntryQuotes } from "./EntryQuotes";
+import { RowKeyContext } from "./FigureView";
 import { useFocusedChat } from "./focusedChat";
 import { GoesAhead } from "./GoesAhead";
 import { useMinutes, useThreads } from "./inView";
@@ -368,7 +369,7 @@ export function ThreadScreen({
     ({ item }: { item: WorkThreadEntry }) => {
       const quoted = quotes?.[item.id];
       return (
-        <>
+        <RowKeyContext.Provider value={item.id}>
           <EntryView
             client={client}
             threadId={id}
@@ -384,7 +385,7 @@ export function ThreadScreen({
           {quoted === undefined ? null : (
             <EntryQuotes quotes={quoted} onOpenThread={openQuoted} onOpenChat={openChat} />
           )}
-        </>
+        </RowKeyContext.Provider>
       );
     },
     [
