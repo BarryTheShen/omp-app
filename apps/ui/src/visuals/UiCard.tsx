@@ -162,7 +162,11 @@ export function UiCard({
   useLayoutEffect(() => {
     if (state.kind === "starting" || glided.current || !box.current) return;
     glided.current = true;
+    // At the height it holds now, a shorter card would measure as tall as the room it was given.
+    const held = box.current.style.height;
+    box.current.style.height = "auto";
     const height = box.current.scrollHeight;
+    box.current.style.height = held;
     rememberHeight(figureKey, height);
     if (elapsed === null) {
       setGlide(null);
