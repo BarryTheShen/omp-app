@@ -7,6 +7,9 @@ import { useEffect, useState } from "react";
 const PAUSE_MS = 150;
 const MOST = 30;
 
+/** Said in the list when the server could not answer: the chats found for the words before would look found for these. */
+export const SEARCH_FAILED = "Could not search other folders.";
+
 /** A chat of another folder, with what its row shows and what opens it. */
 export interface ChatElsewhere extends Omit<FoundByName, "at"> {
   readonly at: NonNullable<FoundByName["at"]>;
@@ -24,17 +27,23 @@ export const ofOtherFolders = (
 /**
  * The chats of other folders whose names fit `query`, asked once typing pauses. `asking` until the server has said what
  * it finds for what is typed now; until then the chats found for the words before stay, so that the list does not blink.
+ * `failed` when it could not say.
  */
 export function useOtherFolders(
   client: AppClient,
   query: string,
   folder: FolderPath | null,
-): { readonly chats: readonly ChatElsewhere[]; readonly asking: boolean } {
+): {
+  readonly chats: readonly ChatElsewhere[];
+  readonly asking: boolean;
+  readonly failed: boolean;
+} {
   const words = query.trim().slice(0, 200);
   const [answer, setAnswer] = useState<{
     readonly words: string;
     readonly chats: readonly FoundByName[];
-  }>({ words: "", chats: [] });
+    readonly failed: boolean;
+  }>({ words: "", chats: [], failed: false });
   const asks = words !== "" && client.hasCapability("host.sessions-by-name");
   useEffect(() => {
     if (!asks) return;
@@ -44,8 +53,8 @@ export function useOtherFolders(
         .port(SessionFileStore)
         .named({ typed: words, limit: MOST })
         .then(
-          ({ chats }) => alive && setAnswer({ words, chats }),
-          () => alive && setAnswer((before) => ({ words, chats: before.chats })),
+          ({ chats }) => alive && setAnswer({ words, chats, failed: false }),
+          () => alive && setAnswer({ words, chats: [], failed: true }),
         );
     }, PAUSE_MS);
     return () => {
@@ -54,6 +63,10 @@ export function useOtherFolders(
     };
   }, [client, asks, words]);
   return asks
-    ? { chats: ofOtherFolders(answer.chats, folder), asking: answer.words !== words }
-    : { chats: [], asking: false };
+    ? {
+        chats: ofOtherFolders(answer.chats, folder),
+        asking: answer.words !== words,
+        failed: answer.failed,
+      }
+    : { chats: [], asking: false, failed: false };
 }

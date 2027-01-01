@@ -53,7 +53,7 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useHeldOrder, useOpenHold } from "../../ui/src/sidebar/heldOrder";
 import { ListHold } from "../../ui/src/sidebar/listHold";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
-import { useOtherFolders } from "../../ui/src/sidebar/otherFolders";
+import { SEARCH_FAILED, useOtherFolders } from "../../ui/src/sidebar/otherFolders";
 import { useHelperCounts } from "../../ui/src/sidebar/useHelpers";
 import { TO_ALL } from "../../ui/src/standing/toAll";
 import { useAgents } from "../../ui/src/standing/useAgents";
@@ -524,16 +524,23 @@ const ChatDrawer = memo(function ChatDrawer({
               />
             }
             ListEmptyComponent={
-              <Text style={styles.empty}>{noChats(query, list.readingOlder || others.asking)}</Text>
+              others.failed ? null : (
+                <Text style={styles.empty}>
+                  {noChats(query, list.readingOlder || others.asking)}
+                </Text>
+              )
             }
             ListFooterComponent={
-              <ByMeaning
-                search={meaning}
-                query={query}
-                shownByTitle={shownByTitle}
-                onOpen={onOpenChatId}
-                onSettings={() => onGo({ to: "SettingsPart", part: partOf("search") })}
-              />
+              <>
+                {others.failed ? <Text style={styles.empty}>{SEARCH_FAILED}</Text> : null}
+                <ByMeaning
+                  search={meaning}
+                  query={query}
+                  shownByTitle={shownByTitle}
+                  onOpen={onOpenChatId}
+                  onSettings={() => onGo({ to: "SettingsPart", part: partOf("search") })}
+                />
+              </>
             }
             onScrollBeginDrag={() => {
               scrolling.current = true;

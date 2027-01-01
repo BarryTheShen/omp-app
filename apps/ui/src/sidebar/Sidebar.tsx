@@ -107,7 +107,7 @@ import { type HelperOfChat, HelperRows, HelpersArrow, type HelpersHost } from ".
 import { useHeldOrder, useOpenHold } from "./heldOrder";
 import { ListHold } from "./listHold";
 import { snippet, useMeaningSearch } from "./meaning";
-import { useOtherFolders } from "./otherFolders";
+import { SEARCH_FAILED, useOtherFolders } from "./otherFolders";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
 import { useHelperCounts } from "./useHelpers";
@@ -735,13 +735,16 @@ export function Sidebar({
           </Section>
         )}
         {needle !== "" &&
-          [shown, starting, elsewhere, foundElsewhere, lasting, agentsShown].every(
-            (each) => each.length === 0,
-          ) && (
+          (others.failed ||
+            [shown, starting, elsewhere, foundElsewhere, lasting, agentsShown].every(
+              (each) => each.length === 0,
+            )) && (
             <p className="px-2 py-1 text-xs text-t3">
-              {list.readingOlder || others.asking
-                ? "Searching all folders…"
-                : `No chat title contains "${query.trim()}".`}
+              {others.failed
+                ? SEARCH_FAILED
+                : list.readingOlder || others.asking
+                  ? "Searching all folders…"
+                  : `No chat title contains "${query.trim()}".`}
             </p>
           )}
         <ByMeaning
