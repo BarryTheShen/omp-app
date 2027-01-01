@@ -9,22 +9,40 @@ export interface CdpCall {
   readonly sessionId?: string;
 }
 
-/**
- * Whether a chat's call goes on now. `wait`: later, as soon as it may; `no`: not at all. Both say why, in words for the
- * chat, which reads them as the error of its call.
- */
-export type Verdict = "go" | { readonly wait: string } | { readonly no: string };
+/** A call as it is judged. */
+export interface Asked {
+  readonly call: CdpCall;
+  /** The tab it is for (`tabOf`); null for the browser as a whole. */
+  readonly tab: string | null;
+  /** omp makes it by itself on every connection: it says nothing of what the chat wants. */
+  readonly connects: boolean;
+  /** It was held here before now. */
+  readonly waited: boolean;
+}
+
+/** A call may not go on yet: why, in words for the chat, and what it waits for. */
+export interface Wait {
+  readonly wait: string;
+  readonly for: "answer" | "browser" | "tab";
+}
+
+/** Whether a chat's call goes on now, later or not at all; the chat reads why as the error of its call. */
+export type Verdict = "go" | Wait | { readonly no: string };
 
 export interface ChatLineOptions {
   /** As the chat asked for the connection (`?claim=<tab>`). */
   readonly query: string;
   /** The relay its calls go to now; null while no browser is linked. */
   readonly side: () => RelaySide | null;
-  readonly judge: (call: CdpCall) => Verdict;
+  readonly judge: (asked: Asked) => Verdict;
   readonly isOwnPage: (url: string) => boolean;
   readonly toChat: (data: Data) => void;
   /** Ends the chat's connection: omp makes a new one at its next call, and finds its tab there again. */
   readonly end: () => void;
+  /** A call waited long and was refused: the chat knows by now what for. */
+  readonly gaveUp?: (wait: Wait) => void;
+  /** The chat opened this tab. */
+  readonly opened?: (tab: string) => void;
   /** A call was refused, for the log. */
   readonly refused?: (call: CdpCall, why: string) => void;
   readonly holdMs?: number;
@@ -42,6 +60,20 @@ interface Held {
  */
 export const HOLD_MS = 20_000;
 const LOOK_AGAIN_MS = 250;
+/** What omp calls on each connection, before the chat does anything there. */
+const CONNECTING: ReadonlySet<string> = new Set([
+  "Target.getBrowserContexts",
+  "Target.setDiscoverTargets",
+  "Target.setAutoAttach",
+  "Runtime.runIfWaitingForDebugger",
+  "OMP.armDownloads",
+]);
+/** An answer of the relay, by its number. */
+const ANSWER = /^\{"id":(\d+)/;
+
+/** A tab's own part of the relay's names for it: the tab and its page are two targets of one tab. */
+export const tabOf = (target: unknown): string | null =>
+  typeof target === "string" ? (/^(?:TAB|PAGE)(.+)$/.exec(target)?.[1] ?? null) : null;
 
 function callOf(data: Data): CdpCall | null {
   try {
@@ -63,6 +95,8 @@ export class ChatLine {
   #relay: RelayLine | null = null;
   #pages: OwnPages | null = null;
   #held: Held[] = [];
+  /** The calls under way that open a tab. */
+  readonly #opening = new Set<number>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
@@ -78,9 +112,9 @@ export class ChatLine {
       return;
     }
     if (!this.#held.some((held) => held.call.sessionId === call.sessionId)) {
-      const verdict = this.#options.judge(call);
+      const verdict = this.#judge(call, false);
       if (verdict === "go") {
-        this.#pass(data);
+        this.#pass(data, call);
         return;
       }
       if ("no" in verdict) {
@@ -103,11 +137,13 @@ export class ChatLine {
         this.#held.push(each);
         continue;
       }
-      const verdict = this.#options.judge(call);
-      if (verdict === "go") this.#pass(data);
+      const verdict = this.#judge(call, true);
+      if (verdict === "go") this.#pass(data, call);
       else if ("no" in verdict) this.#refuse(call, verdict.no);
-      else if (Date.now() >= until) this.#refuse(call, verdict.wait);
-      else this.#held.push(each);
+      else if (Date.now() >= until) {
+        this.#refuse(call, verdict.wait);
+        this.#options.gaveUp?.(verdict);
+      } else this.#held.push(each);
     }
     this.#lookSoon();
   }
@@ -125,7 +161,14 @@ export class ChatLine {
       this.#timer = setTimeout(() => this.look(), LOOK_AGAIN_MS);
   }
 
-  #pass(data: Data): void {
+  #judge(call: CdpCall, waited: boolean): Verdict {
+    const { method, params, sessionId } = call;
+    const target = sessionId === undefined ? params?.targetId : this.#pages?.tabOf(sessionId);
+    const connects = CONNECTING.has(method);
+    return this.#options.judge({ call, tab: tabOf(target), connects, waited });
+  }
+
+  #pass(data: Data, call: CdpCall): void {
     const side = this.#options.side();
     if (side !== null && side !== this.#side) {
       // Another browser than the one its tabs are in.
@@ -136,7 +179,9 @@ export class ChatLine {
       this.#side = side;
       const relay = side.open(this.#options.query, {
         receive: (answer) => {
-          if (!this.#closed) this.#pages?.fromRelay(answer);
+          if (this.#closed) return;
+          if (this.#opening.size > 0) this.#answered(answer);
+          this.#pages?.fromRelay(answer);
         },
         ended: () => {
           if (!this.#closed) this.#options.end();
@@ -146,10 +191,19 @@ export class ChatLine {
       this.#pages = new OwnPages({
         isOwn: this.#options.isOwnPage,
         toChat: this.#options.toChat,
-        toRelay: (call) => relay.send(call),
+        toRelay: (message) => relay.send(message),
       });
     }
+    if (call.method === "Target.createTarget" && call.id !== undefined) this.#opening.add(call.id);
     this.#pages?.fromChat(data);
+  }
+
+  #answered(data: Data): void {
+    const id = Number(ANSWER.exec(textOf(data))?.[1]);
+    if (!this.#opening.delete(id)) return;
+    const { result } = JSON.parse(textOf(data)) as { result?: { targetId?: unknown } };
+    const tab = tabOf(result?.targetId);
+    if (tab !== null) this.#options.opened?.(tab);
   }
 
   #refuse(call: CdpCall, why: string): void {

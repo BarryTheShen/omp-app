@@ -13,7 +13,7 @@ import { DISCARDED_TABS_PROTOCOL_VERSION } from "@oh-my-pi/pi-coding-agent/tools
 import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import type { Logger } from "../logging";
 import { accountAt } from "../ports/A0/shares/listening";
-import { type CdpCall, ChatLine, type Verdict } from "./chat-line";
+import { type Asked, ChatLine, type Verdict, type Wait } from "./chat-line";
 import type { ListedTab, RelaySide } from "./relay-side";
 
 /** As omp's relay: what goes through carries pictures. */
@@ -25,7 +25,13 @@ export interface DoorKeeper {
   /** The relay the calls go to now; null while no browser is linked. */
   side(): RelaySide | null;
   /** Whether a call of this chat goes on; `chat` is null for a program without a chat's address. */
-  judge(chat: string | null, call: CdpCall): Verdict;
+  judge(chat: string | null, asked: Asked): Verdict;
+  /** The tabs this chat is told of, or why it is told of none. */
+  tabs(chat: string | null): Promise<readonly ListedTab[] | string>;
+  /** A call of the chat waited long and was refused. */
+  gaveUp(chat: string | null, wait: Wait): void;
+  /** The chat opened this tab. */
+  opened(chat: string | null, tab: string): void;
 }
 
 interface DoorSocket {
@@ -132,7 +138,7 @@ export class BrowserDoor {
       }
       case "/json":
       case "/json/list":
-        return Response.json(await this.#tabs());
+        return Response.json(await this.#tabs(chat));
       default:
         return new Response("Not found", { status: 404 });
     }
@@ -157,8 +163,11 @@ export class BrowserDoor {
     );
   }
 
-  async #tabs(): Promise<readonly ListedTab[]> {
-    const tabs = (await this.#keeper?.side()?.tabs()) ?? [];
+  async #tabs(chat: string | null): Promise<readonly ListedTab[]> {
+    const tabs = (await this.#keeper?.tabs(chat)) ?? [];
+    // omp shows a chat nothing of an error here: why there is no list stands in it, as its only page.
+    if (typeof tabs === "string")
+      return [{ id: "none", type: "page", url: "about:blank", title: tabs }];
     return tabs.filter(({ url }) => !this.isOwnPage(url));
   }
 
@@ -168,8 +177,13 @@ export class BrowserDoor {
     socket.data.line = new ChatLine({
       query,
       side: () => this.#keeper?.side() ?? null,
-      judge: (call) =>
-        this.#keeper?.judge(chat, call) ?? { wait: "The omp app is still starting. Try again." },
+      judge: (asked) =>
+        this.#keeper?.judge(chat, asked) ?? {
+          wait: "The omp app is still starting. Try again in a minute.",
+          for: "browser",
+        },
+      gaveUp: (wait) => this.#keeper?.gaveUp(chat, wait),
+      opened: (tab) => this.#keeper?.opened(chat, tab),
       isOwnPage: this.isOwnPage,
       toChat: (data) => void socket.send(data),
       end: () => socket.close(1001, "the browser left"),

@@ -843,8 +843,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         }
         if (socket.data.relayCarrier !== undefined && options.browserRelay !== undefined) {
           const kind = socket.data.relayCarrier;
-          const link: CarryLink =
-            kind.kind === "extension" ? kind : { ...kind, device: socket.data.deviceId };
+          const link: CarryLink = { ...kind, device: socket.data.deviceId };
           const carried = options.browserRelay.carry(
             {
               send: (data) => {

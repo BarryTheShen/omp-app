@@ -1,0 +1,248 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ThreadId } from "@omp-app/contracts";
+import type { ApproveAnswer } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../modules/A1/fs/remove-tree";
+import type { Asked, Verdict } from "./chat-line";
+import { ASKED, BrowserUses } from "./uses";
+import { UsesBook } from "./uses-book";
+
+const cleanup: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const each of cleanup.splice(0).reverse()) await each();
+});
+
+const [MAIL, FORMS] = ["mail", "forms"].map((id) => ThreadId.parse(id)) as [ThreadId, ThreadId];
+const MINUTE = 60_000;
+
+/** The rules over a book in a folder of their own, with the clock, the chats and the person in hand. */
+async function rules(folder?: string) {
+  const dir = folder ?? (await mkdtemp(join(tmpdir(), "omp-app-uses-")));
+  if (folder === undefined) cleanup.push(() => removeTree(dir));
+  const at = { now: 1_000_000, where: "Edge on laptop" as string | null, older: false };
+  const busy = new Set<ThreadId>([MAIL, FORMS]);
+  const notices: [ThreadId, string][] = [];
+  const asked: { chat: ThreadId; text: string; answer: (said: ApproveAnswer | null) => void }[] =
+    [];
+  const withdrawn: ThreadId[] = [];
+  const book = await UsesBook.open(dir);
+  const uses = new BrowserUses({
+    book,
+    where: () => at.where,
+    busy: (chat) => busy.has(chat),
+    doing: () => "Filling the form",
+    titleOf: async (chat) => `The ${chat}`,
+    ask: (chat, { prompt }) => {
+      const { promise, resolve } = Promise.withResolvers<ApproveAnswer | null>();
+      asked.push({ chat, text: prompt.compact, answer: resolve });
+      return { answer: promise, withdraw: () => void withdrawn.push(chat) };
+    },
+    tell: (chat, text) => void notices.push([chat, text]),
+    changed: () => undefined,
+    olderChats: () => at.older,
+    now: () => at.now,
+  });
+  uses.start();
+  cleanup.push(() => uses.close());
+  const asks = (chat: string | null, asked: Asked): Verdict => {
+    const verdict = uses.judge(chat, asked);
+    if (verdict === "go") uses.used(chat, asked);
+    return verdict;
+  };
+  const call = (chat: string | null, tab: string | null = null, method = "Page.navigate") =>
+    asks(chat, { call: { method }, tab, connects: false, waited: false });
+  /** The person answers the newest question. */
+  const says = async (said: ApproveAnswer | null) => {
+    asked.at(-1)?.answer(said);
+    await Bun.sleep(0);
+  };
+  return { dir, at, busy, notices, asked, withdrawn, book, uses, asks, call, says };
+}
+
+const no = (verdict: Verdict): string =>
+  verdict !== "go" && "no" in verdict ? verdict.no : `not refused: ${JSON.stringify(verdict)}`;
+
+test("a chat's first call asks the person once, and the call goes on with their yes; the other chat is asked about by itself", async () => {
+  const { call, asked, says, notices } = await rules();
+  expect(call("mail")).toEqual({ wait: ASKED, for: "answer" });
+  expect(call("mail", "one.1")).toEqual({ wait: ASKED, for: "answer" });
+  expect(asked.map(({ chat }) => chat)).toEqual([MAIL]);
+  expect(asked[0]?.text).toContain("Edge on laptop. Reason: Filling the form.");
+  await says("once");
+  expect(call("mail", "one.1")).toBe("go");
+  // The call that waited goes on by itself: no notice beside it.
+  expect(notices).toEqual([]);
+  expect(call("forms")).toEqual({ wait: ASKED, for: "answer" });
+  expect(asked.map(({ chat }) => chat)).toEqual([MAIL, FORMS]);
+});
+
+test("a chat that was told to wait for the answer gets it as a notice", async () => {
+  const { call, uses, says, notices } = await rules();
+  const verdict = call("mail");
+  if (verdict === "go" || !("wait" in verdict)) throw new Error("it was not asked");
+  uses.gaveUp("mail", verdict);
+  await says("session");
+  expect(notices.map(([chat]) => chat)).toEqual([MAIL]);
+  expect(notices[0]?.[1]).toContain("from now on");
+});
+
+test("after a no, or a Stop, the chat is refused and does not ask again until the person writes in it", async () => {
+  const { call, uses, says, asked, at } = await rules();
+  call("mail");
+  await says("deny");
+  expect(no(call("mail"))).toContain("did not let this chat use their browser");
+  expect(asked).toHaveLength(1);
+  uses.heard(MAIL);
+  call("mail");
+  expect(asked).toHaveLength(2);
+  await says("session");
+  expect(call("mail")).toBe("go");
+  uses.stop(MAIL);
+  at.now += 600 * MINUTE;
+  expect(no(call("mail"))).toContain("stopped this chat's use of their browser");
+  expect(asked).toHaveLength(2);
+});
+
+test("a tab is one chat's at a time: another is told whose it is, and may take it once it was left for half an hour", async () => {
+  const { call, uses, says, at, busy } = await rules();
+  await Bun.sleep(0);
+  for (const chat of ["mail", "forms"]) {
+    call(chat);
+    await says("session");
+  }
+  expect(call("mail", "one.1")).toBe("go");
+  expect(no(call("forms", "one.1"))).toContain("“The mail”");
+  expect([uses.isOthers("one.1", "forms"), uses.isOthers("one.1", "mail")]).toEqual([true, false]);
+  expect(call("forms", "one.2")).toBe("go");
+  // Left, but its chat is still at work.
+  at.now += 31 * MINUTE;
+  expect(no(call("forms", "one.1"))).toContain("“The mail”");
+  busy.delete(MAIL);
+  expect(call("forms", "one.1")).toBe("go");
+  expect(no(call("mail", "one.1"))).toContain("“The forms”");
+  // One that its chat closes is nobody's.
+  expect(call("forms", "one.1", "Target.closeTarget")).toBe("go");
+  expect(call("mail", "one.1")).toBe("go");
+});
+
+test("what omp calls by itself as it connects takes no tab", async () => {
+  const { asks, call, says } = await rules();
+  for (const chat of ["mail", "forms"]) {
+    call(chat);
+    await says("session");
+  }
+  const connecting = { call: { method: "Target.setAutoAttach" }, tab: "one.1", connects: true };
+  expect(asks("mail", { ...connecting, waited: false })).toBe("go");
+  expect(call("forms", "one.1")).toBe("go");
+});
+
+test("a task's permission ends two hours after its last use or eight hours after it began, once the chat rests; an always stays", async () => {
+  const { call, uses, says, at, busy, asked } = await rules();
+  call("mail");
+  await says("once");
+  call("forms");
+  await says("session");
+  at.now += 100 * MINUTE;
+  expect(call("mail", "one.1")).toBe("go");
+  at.now += 100 * MINUTE;
+  busy.clear();
+  uses.look();
+  expect(call("mail", "one.1")).toBe("go");
+  at.now += 121 * MINUTE;
+  busy.add(MAIL);
+  uses.look();
+  expect(call("mail", "one.1")).toBe("go");
+  at.now += 121 * MINUTE;
+  busy.clear();
+  uses.look();
+  call("mail");
+  expect(asked).toHaveLength(3);
+  await says("once");
+  for (let hour = 0; hour < 9; hour += 1) {
+    at.now += 60 * MINUTE;
+    if (hour < 8) expect(call("mail", "one.1")).toBe("go");
+    uses.look();
+  }
+  call("mail");
+  expect(asked).toHaveLength(4);
+  expect(call("forms", "one.2")).toBe("go");
+});
+
+test("what the person said, whose tab is whose and an open question outlive the server", async () => {
+  const first = await rules();
+  first.call("mail");
+  await first.says("once");
+  first.call("mail", "one.1");
+  first.uses.opened("mail", "one.2");
+  first.call("forms");
+  await first.book.settled();
+  first.uses.close();
+
+  const next = await rules(first.dir);
+  next.at.now = first.at.now;
+  expect(next.call("mail", "one.1")).toBe("go");
+  expect(next.book.get(MAIL)?.tabs.map(({ id, opened }) => [id, opened])).toEqual([
+    ["one.1", false],
+    ["one.2", true],
+  ]);
+  // Put to the person again, with the same reason.
+  expect(next.asked.map(({ chat }) => chat)).toEqual([FORMS]);
+  await next.says("once");
+  expect(next.call("forms", "one.3")).toBe("go");
+});
+
+test("a chat that gave up on a browser that was away hears once it is back, after its turn, and not when it used it meanwhile", async () => {
+  const { asks, call, uses, says, notices, busy } = await rules();
+  for (const chat of ["mail", "forms"]) {
+    call(chat);
+    await says("session");
+    uses.gaveUp(chat, { wait: "away", for: "browser" });
+  }
+  // omp's own look at the page after the call that gave up waited too: the chat knows nothing of it.
+  const omps = { call: { method: "Runtime.evaluate" }, tab: "one.2", connects: false };
+  expect(asks("forms", { ...omps, waited: true })).toBe("go");
+  busy.delete(FORMS);
+  uses.linked(true);
+  expect(notices.map(([chat]) => chat)).toEqual([FORMS]);
+  call("mail", "one.1");
+  uses.rested(MAIL);
+  expect(notices).toHaveLength(1);
+  // Gone and back between two looks.
+  uses.gaveUp("mail", { wait: "away", for: "browser" });
+  uses.linked(true);
+  expect(notices).toHaveLength(1);
+  uses.rested(MAIL);
+  expect(notices.map(([chat]) => chat)).toEqual([FORMS, MAIL]);
+});
+
+test("a question goes with the turn that was stopped, with its chat, and follows a chat to its new id", async () => {
+  const { call, uses, asked, withdrawn, says } = await rules();
+  call("mail");
+  uses.rested(MAIL);
+  expect(withdrawn).toEqual([MAIL]);
+  call("mail");
+  uses.forgotten(MAIL);
+  expect(withdrawn).toEqual([MAIL, MAIL]);
+  call("mail");
+  const other = ThreadId.parse("mail-later");
+  uses.moved(MAIL, other);
+  expect(asked.at(-1)?.chat).toBe(other);
+  await says("session");
+  expect(call("mail-later")).toBe("go");
+});
+
+test("a program without a chat's address gets to the browser only while a chat of the version before runs", async () => {
+  const { call, at } = await rules();
+  expect(no(call(null))).toContain("for the chats of the omp app only");
+  at.older = true;
+  expect(call(null)).toBe("go");
+});
+
+test("while the browser is away the question says so", async () => {
+  const { call, asked, at } = await rules();
+  at.where = null;
+  call("mail");
+  expect(asked[0]?.text).toContain("Your browser is not connected now.");
+});

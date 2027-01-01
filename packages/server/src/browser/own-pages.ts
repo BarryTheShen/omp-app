@@ -103,6 +103,14 @@ export class OwnPages {
     this.#options.toRelay(data);
   }
 
+  /** The tab a session of the chat is in: its own, or the one its page, or its page's frame, stands in. */
+  tabOf(sessionId: string): string | null {
+    let tab: string | null = null;
+    for (let at = this.#sessions.get(sessionId); at; at = this.#sessions.get(at.parent))
+      tab = at.targetId;
+    return tab;
+  }
+
   fromRelay(data: Data): void {
     const [, id, sessionId = "", method = ""] =
       (typeof data === "string" ? HEAD.exec(data) : null) ?? [];

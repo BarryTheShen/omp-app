@@ -8,10 +8,11 @@ import {
 } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
 import { closeCode } from "../connection-rules";
 import type { Logger } from "../logging";
-import type { CdpCall, Verdict } from "./chat-line";
+import { type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
 import type { BrowserDoor, DoorKeeper } from "./door";
-import { addressSide, bridgeSide, type RelaySide } from "./relay-side";
+import { addressSide, bridgeSide, type ListedTab, type RelaySide } from "./relay-side";
 import { RemoteRelay } from "./remote-relay";
+import type { BrowserUses } from "./uses";
 
 /** The port omp's relay extension connects to unless its options say another, and where omp's chats look for it. */
 export const EDGE_RELAY_PORT = 9224;
@@ -57,7 +58,7 @@ export interface CarriedLink {
  * the paired device the socket signed in as.
  */
 export type CarryLink =
-  | { readonly kind: "extension" }
+  | { readonly kind: "extension"; readonly device: string | null }
   | { readonly kind: "relay"; readonly device: string | null }
   | { readonly kind: "channel"; readonly id: string; readonly device: string | null };
 
@@ -89,7 +90,7 @@ const IDLE: EdgeRelayState = {
 const NOT_CHOSEN =
   "The user has not chosen “Your own browser” in the Browser panel of the omp app, so no chat can use their browser. Work without it, or ask them to choose it there.";
 const AWAY =
-  "The user's browser is not connected to the omp app now: it is closed, or its computer is asleep or offline. Go on with what does not need it, or ask them to open it.";
+  "The user's browser is not connected to the omp app now: it is closed, or its computer is asleep or offline. A notice comes into this chat once it is back. Go on with what does not need it until then, or end your turn and ask them to open it.";
 
 /** Where omp's chats find local relays (`relay/discovery.ts`, files under `~/.omp/browser-relay/endpoints`). */
 export interface RelayDiscovery {
@@ -117,6 +118,7 @@ const OMP_DISCOVERY: RelayDiscovery = {
 export class EdgeRelay implements RelayHost, DoorKeeper {
   readonly #port: number;
   readonly #door: BrowserDoor;
+  readonly #uses: BrowserUses | null;
   readonly #logger: Logger | undefined;
   #own: { readonly server: RelayServer; readonly side: RelaySide } | null = null;
   /** The relay of a browser on this computer, or another program's on the app's port, while a browser is linked to it. */
@@ -133,18 +135,25 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   /** "Your own browser" is chosen: `ensure` ran and `stop` has not. */
   #wanted = false;
   #carriers = 0;
+  /** The computer whose extension was brought last, by the device its carrier signed in as. */
+  #carrier: string | null = null;
+  /** What the person calls the browser. */
+  #name = "Chrome";
   #problem: string | null = null;
   #state: EdgeRelayState = IDLE;
 
   constructor(options: {
     readonly port: number;
     readonly door: BrowserDoor;
+    /** Who may use it; absent, every program that comes to the door may (tests). */
+    readonly uses?: BrowserUses;
     readonly logger?: Logger;
     /** omp's own unless given (tests). */
     readonly discovery?: RelayDiscovery;
   }) {
     this.#port = options.port;
     this.#door = options.door;
+    this.#uses = options.uses ?? null;
     this.#logger = options.logger;
     this.#discovery = options.discovery ?? OMP_DISCOVERY;
     options.door.keep(this);
@@ -162,9 +171,45 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     return this.#carriers > 0 ? null : (this.#near?.side ?? null);
   }
 
-  judge(_chat: string | null, _call: CdpCall): Verdict {
+  judge(chat: string | null, asked: Asked): Verdict {
     if (!this.#wanted) return { no: NOT_CHOSEN };
-    return this.side() === null ? { wait: AWAY } : "go";
+    const verdict = this.#uses?.judge(chat, asked) ?? "go";
+    if (verdict !== "go") return verdict;
+    if (this.side() === null) return { wait: AWAY, for: "browser" };
+    this.#uses?.linked(true);
+    this.#uses?.used(chat, asked);
+    return "go";
+  }
+
+  async tabs(chat: string | null): Promise<readonly ListedTab[] | string> {
+    if (!this.#wanted) return NOT_CHOSEN;
+    const no = this.#uses?.mayLook(chat) ?? null;
+    if (no !== null) return no;
+    const side = this.side();
+    if (side === null) {
+      this.gaveUp(chat, { wait: AWAY, for: "browser" });
+      return AWAY;
+    }
+    return (await side.tabs()).filter(
+      ({ id }) => !(this.#uses?.isOthers(tabOf(id) ?? "", chat) ?? false),
+    );
+  }
+
+  gaveUp(chat: string | null, wait: Wait): void {
+    this.#uses?.gaveUp(chat, wait);
+  }
+
+  opened(chat: string | null, tab: string): void {
+    this.#uses?.opened(chat, tab);
+  }
+
+  /** The browser linked now: what it is called, and the device that brings it (null for one on this computer). */
+  who(): { readonly name: string; readonly device: string | null } | null {
+    if (this.side() === null) return null;
+    return {
+      name: this.#name,
+      device: this.#remote?.device ?? (this.#carriers > 0 ? this.#carrier : null),
+    };
   }
 
   /** A relay answers on the app's port when this returns: its own, started now or before, or another program's. */
@@ -211,6 +256,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     const waiting: (string | Uint8Array)[] = [];
     let ended = false;
     this.#carriers += 1;
+    this.#carrier = link.device;
     this.#joined();
     const finish = (code: number, reason: string): void => {
       if (ended) return;
@@ -269,6 +315,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
         ? { address: near, side: nearSide }
         : null;
     const tabs = side === null || info === null ? [] : await side.tabs();
+    if (info !== null) this.#name = browserName(String(info["User-Agent"] ?? ""));
     this.#state = {
       running,
       connected: info !== null,
@@ -280,6 +327,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
       // Read as the look ends: a carrier that left meanwhile is gone in the state too.
       carried: this.#isCarried(),
     };
+    this.#uses?.linked(this.side() !== null);
     return this.#state;
   }
 
@@ -375,6 +423,12 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#left();
     remote.control.close(4409, reason.slice(0, 120));
   }
+}
+
+/** A browser's name by its user agent: Chromium's others all name Chrome, and themselves after it. */
+function browserName(userAgent: string): string {
+  const others = { "Edg/": "Edge", "OPR/": "Opera", "Vivaldi/": "Vivaldi", "YaBrowser/": "Yandex" };
+  return Object.entries(others).find(([mark]) => userAgent.includes(mark))?.[1] ?? "Chrome";
 }
 
 /** A log line's data as the app's logger takes it: plain values only. */

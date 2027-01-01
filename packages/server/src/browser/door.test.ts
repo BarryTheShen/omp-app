@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { CdpCall, Verdict } from "./chat-line";
+import type { Asked, CdpCall, Verdict, Wait } from "./chat-line";
 import { BrowserDoor } from "./door";
 import type { RelayEar, RelaySide } from "./relay-side";
 
@@ -29,7 +29,8 @@ function relay(urls: readonly string[] = []) {
           const call = JSON.parse(data as string) as CdpCall;
           if ((call.id ?? 0) < 0) return;
           line.calls.push(call);
-          ear.receive(JSON.stringify({ id: call.id, result: { of: call.method } }));
+          const opened = call.method === "Target.createTarget" && { targetId: "PAGEone.8" };
+          ear.receive(JSON.stringify({ id: call.id, result: opened || { of: call.method } }));
         },
         close: () => {
           line.open = false;
@@ -48,14 +49,23 @@ interface Reply {
 
 function door(options: {
   side: () => RelaySide | null;
-  judge?: (chat: string | null, call: CdpCall) => Verdict;
+  judge?: (chat: string | null, asked: Asked) => Verdict;
+  /** What the door tells: each tab a chat opened, and what a call waited for in vain. */
+  told?: (string | Wait)[];
+  tabs?: string;
   holdMs?: number;
 }) {
   const made = new BrowserDoor({
     isOwnPage: (url) => url.startsWith("https://app.example/"),
     ...(options.holdMs === undefined ? {} : { holdMs: options.holdMs }),
   });
-  made.keep({ side: options.side, judge: options.judge ?? (() => "go") });
+  made.keep({
+    side: options.side,
+    judge: options.judge ?? (() => "go"),
+    tabs: async () => options.tabs ?? (await options.side()?.tabs()) ?? [],
+    gaveUp: (_chat, wait) => void options.told?.push(wait),
+    opened: (_chat, tab) => void options.told?.push(tab),
+  });
   cleanup.push(() => made.stop());
   return made;
 }
@@ -131,7 +141,8 @@ test("a call waits while the browser is away and goes on by itself, what came af
   let away = true;
   const made = door({
     side: () => side,
-    judge: (_chat, { method }) => (away && method === "Page.navigate" ? { wait: "away" } : "go"),
+    judge: (_chat, { call }) =>
+      away && call.method === "Page.navigate" ? { wait: "away", for: "browser" } : "go",
   });
   const chat = await connect(made.address, "/chat/one/cdp");
   chat.call(1, "Page.navigate", "a");
@@ -146,9 +157,13 @@ test("a call waits while the browser is away and goes on by itself, what came af
 });
 
 test("a call that waited long is refused with the reason, as is one that may not go on at all; omp's own look finds a relay it can use meanwhile", async () => {
+  const told: (string | Wait)[] = [];
+  const away = { wait: "away", for: "browser" } as const;
   const made = door({
     side: () => null,
-    judge: (_chat, { method }) => (method === "Page.navigate" ? { no: "never" } : { wait: "away" }),
+    judge: (_chat, { call }) => (call.method === "Page.navigate" ? { no: "never" } : away),
+    told,
+    tabs: "not yet",
     holdMs: 60,
   });
   const chat = await connect(made.address, "/chat/one/cdp");
@@ -159,11 +174,46 @@ test("a call that waited long is refused with the reason, as is one that may not
     [2, "never"],
     [1, "away"],
   ]);
-  const about = (await (await fetch(`${made.address}/chat/one/json/version`)).json()) as Record<
-    string,
-    string
-  >;
+  expect(told).toEqual([away]);
+  const read = async (path: string) => (await fetch(`${made.address}/chat/one${path}`)).json();
+  const about = (await read("/json/version")) as Record<string, string>;
   expect(about.ompRelayDiscardedTabsProtocol).toBe(about.ompExtensionDiscardedTabsProtocol);
+  // The list of tabs says why there is none.
+  expect(await read("/json")).toMatchObject([{ type: "page", title: "not yet" }]);
+});
+
+test("a call is known by the tab its page, or a frame in it, is in, and a tab the chat opens is told", async () => {
+  const { side, lines } = relay();
+  const tabs: (string | null)[] = [];
+  const told: (string | Wait)[] = [];
+  const made = door({
+    side: () => side,
+    judge: (_chat, { tab }) => {
+      tabs.push(tab);
+      return "go";
+    },
+    told,
+  });
+  const chat = await connect(made.address, "/chat/one/cdp");
+  chat.call(1, "Target.setAutoAttach");
+  await until("the line", () => chat.answers.length === 1);
+  const tells = (message: object) => lines[0]?.ear.receive(JSON.stringify(message));
+  const attached = (sessionId: string, targetId: string, type: string, parent?: string) =>
+    tells({
+      ...(parent && { sessionId: parent }),
+      method: "Target.attachedToTarget",
+      params: { sessionId, targetInfo: { targetId, type, url: "https://news.example/" } },
+    });
+  attached("s1", "TABone.7", "tab");
+  attached("s2", "PAGEone.7", "page", "s1");
+  attached("s3", "a-frame", "iframe", "s2");
+  for (const session of ["s1", "s2", "s3"]) chat.call(2, "Runtime.evaluate", session);
+  await until("the calls", () => tabs.length === 4);
+  expect(tabs).toEqual([null, "one.7", "one.7", "one.7"]);
+
+  chat.call(9, "Target.createTarget");
+  await until("its answer", () => chat.answers.some(({ id }) => id === 9));
+  expect(told).toEqual(["one.8"]);
 });
 
 test("the chat's connection ends with the relay's, and when another browser came in its place", async () => {

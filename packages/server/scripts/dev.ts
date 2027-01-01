@@ -69,6 +69,8 @@ import {
   SERVER_BROWSER_PORT,
   ServerBrowser,
 } from "../src/browser/server-browser";
+import { BrowserUses } from "../src/browser/uses";
+import { UsesBook } from "../src/browser/uses-book";
 import {
   type CapabilityProbeResult,
   capabilityProbeResultFromRaw,
@@ -590,6 +592,8 @@ export async function createCompositionServer(
   if (browserDoor.port !== doorPort)
     await Bun.write(doorFile, JSON.stringify({ port: browserDoor.port }));
   Bun.env[BROWSER_DOOR_ENV] = browserDoor.address;
+  // Who may use it; made below, once there are chats to ask in.
+  let browserUses: BrowserUses | null = null;
   const agentStore = await AgentStore.open(join(appDataDir, "agents"), {
     appPorts: () => [
       EDGE_RELAY_PORT,
@@ -938,8 +942,14 @@ export async function createCompositionServer(
       },
     },
     said: {
-      sent: (threadId, text, connection) => usersWords.sent(threadId, text, deviceOf(connection)),
-      moved: (from, to) => void usersWords.moved(from, to),
+      sent: (threadId, text, connection) => {
+        browserUses?.heard(threadId);
+        usersWords.sent(threadId, text, deviceOf(connection));
+      },
+      moved: (from, to) => {
+        browserUses?.moved(from, to);
+        void usersWords.moved(from, to);
+      },
     },
     todos: {
       agentCall: async (chat, call, name) => {
@@ -1098,6 +1108,7 @@ export async function createCompositionServer(
     deleted: (id) => {
       const threadId = ThreadId.parse(id);
       a0Runtime.forgetWaiting(threadId);
+      browserUses?.forgotten(threadId);
       return usersWords.forgotten(threadId);
     },
   });
@@ -1530,19 +1541,20 @@ export async function createCompositionServer(
   // What rang before the server stopped waits in the queue: it is known before anything rings again.
   const queueRead = taskQueue.restore();
   void queueRead.then(wakeUps.look);
-  accessNotice = (threadId, text) => {
-    const parsed = ThreadId.safeParse(threadId);
-    if (!parsed.success) return;
-    taskQueue
+  const chatNotice = (source: string, label: string, threadId: ThreadId, text: string) =>
+    void taskQueue
       .add({
-        text: withAppNotice("agent-access", text),
-        target: { kind: "chat", threadId: parsed.data },
-        label: "Agent access",
+        text: withAppNotice(source, text),
+        target: { kind: "chat", threadId },
+        label,
         when: { kind: "free" },
       })
       .catch((error: unknown) =>
-        logger.warn("device_access.notice_failed", { error: String(error) }),
+        logger.warn("chat_notice.failed", { source, error: String(error) }),
       );
+  accessNotice = (threadId, text) => {
+    const parsed = ThreadId.safeParse(threadId);
+    if (parsed.success) chatNotice("agent-access", "Agent access", parsed.data, text);
   };
   // A chat with no session file yet still holds what a person put beside it: stopping its omp early would lose it.
   holdsBesidesFile = (threadId) =>
@@ -1749,7 +1761,26 @@ export async function createCompositionServer(
   // profile, shown in the Browser panel; none when no Chrome is found) or the user's Edge through omp's relay, run here
   // while chosen. Chosen in the panel: omp's `browser.cdpUrl` or `browser.relay`, every folder.
   const chrome = findChrome(env);
-  const edgeRelay = new EdgeRelay({ port: EDGE_RELAY_PORT, door: browserDoor, logger });
+  const uses = new BrowserUses({
+    book: await UsesBook.open(appDataDir, logger),
+    where: () => {
+      const browser = edgeRelay.who();
+      const computer = devices.store.list().find(({ id }) => id === browser?.device)?.name;
+      return browser && (computer === undefined ? browser.name : `${browser.name} on ${computer}`);
+    },
+    busy: (chat) => processRegistry.busyOf(chat) === true,
+    doing: a0Runtime.own.doing,
+    titleOf: async (chat) => (await chatTitle(chat)) ?? "New chat",
+    ask: a0Runtime.own.ask,
+    tell: (chat, text) => chatNotice("browser", "Your browser", chat, text),
+    changed: () => browserDoor.changed(),
+    olderChats: a0Runtime.own.olderPrograms,
+    logger,
+  });
+  browserUses = uses;
+  a0Runtime.tasks.onTurnEnd((threadId) => uses.rested(threadId));
+  const edgeRelay = new EdgeRelay({ port: EDGE_RELAY_PORT, door: browserDoor, uses, logger });
+  uses.start();
   if (chrome !== null)
     ownBrowser = new ServerBrowser({
       chrome,
@@ -2113,6 +2144,7 @@ export async function createCompositionServer(
           chatIndex.stop();
           speechRecordings.stop();
           questions.stop();
+          uses.close();
           await browserRuntime.stop();
           browserDoor.stop();
           await writesDone(WRITES_WITHIN_MS);

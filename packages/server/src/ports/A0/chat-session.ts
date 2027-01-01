@@ -73,6 +73,8 @@ import {
   withAppNotice,
 } from "@omp-app/contracts";
 import {
+  type ApproveAnswer,
+  type ApproveDialog,
   type ChatEvent,
   type ChatHostHello,
   type ChatHostHostMethod,
@@ -255,6 +257,8 @@ interface ChatEntry {
   givenFrom?: number | undefined;
   /** A reply is under way (from omp's `agent_start` until it settles). */
   working?: boolean;
+  /** The tool call that began last, in the agent's own words: what it is for. */
+  doing?: string | null;
   /** Stop was asked of that reply, which has not come to rest yet: nothing goes on with it by itself. */
   stopping?: boolean;
   /** The process ended by itself in the middle of a reply, for this reason: the next one is told (`#takeUp`). */
@@ -1379,6 +1383,53 @@ export class ChatSessionPortRuntime {
         this.#waitingListeners.delete(listener);
       };
     },
+  };
+
+  /** Questions of the app's own about a chat, for the person in that chat. */
+  readonly own = {
+    /**
+     * Asks the person in the chat, as the chat's own approvals are asked and answered: on every device, in the list of
+     * waiting chats and in notifications. Undefined for a chat that runs nowhere here. Its answer is null once the question
+     * is gone unanswered: taken back, or the chat's process ended.
+     */
+    ask: (
+      threadId: ThreadId,
+      dialog: ApproveDialog,
+    ): { readonly answer: Promise<ApproveAnswer | null>; withdraw(): void } | undefined => {
+      const entry = this.#entryOrUndefined(threadId);
+      if (entry === undefined) return undefined;
+      const request = {
+        id: `app-${crypto.randomUUID()}`,
+        method: "ui.approve",
+        params: dialog,
+      } as const;
+      const answer = new Promise<ApproveAnswer | null>((resolve) => {
+        entry.openRequests.set(request.id, {
+          request,
+          at: Date.now(),
+          resolve: (given) => resolve(given as ApproveAnswer),
+          reject: () => resolve(null),
+        });
+        this.#waitingChanged();
+        this.#receive(entry, { kind: "host_request", request });
+      });
+      const withdraw = () => {
+        if (entry.openRequests.has(request.id))
+          this.#receive(entry, {
+            kind: "event",
+            event: { type: "ui_cancel", requestId: request.id },
+          });
+      };
+      return { answer, withdraw };
+    },
+    /** Whether a chat still runs in the program of a version before: it is started anew once its turn is over. */
+    olderPrograms: (): boolean =>
+      [...this.#entries.values()].some(
+        ({ restartWhenSettled, takeover }) =>
+          restartWhenSettled === true || takeover?.restartWhenSettled === true,
+      ),
+    /** What the chat's agent does now, in its own words. */
+    doing: (threadId: ThreadId): string | null => this.#entryOrUndefined(threadId)?.doing ?? null,
   };
 
   #waitingChanged(): void {
@@ -3312,6 +3363,11 @@ export class ChatSessionPortRuntime {
         threadId,
         paused: event.pausedAt !== null,
       });
+    } else if (event.type === "tool_execution_start") {
+      const entry = this.#entryOrUndefined(threadId);
+      const title = (event.args as { title?: unknown } | null)?.title;
+      if (entry !== undefined)
+        entry.doing = event.intent ?? (typeof title === "string" ? title : null);
     } else if (event.type === "session_info_update") {
       // omp named the chat (#2798): the list reads its title again.
       this.#context.processRegistry.noteTitleChanged(threadId);
