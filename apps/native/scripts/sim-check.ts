@@ -877,6 +877,9 @@ function calmDown(): void {
 
 /** What Maestro keeps of each run: a folder by its time, with the simulator's log of each flow. */
 const MAESTRO_RUNS = join(homedir(), ".maestro/tests");
+/** A file of flow `name` in the last run: Maestro keeps each run's in a folder of its own. */
+const keptOf = (name: string, file: string): string =>
+  join(MAESTRO_RUNS, readdirSync(MAESTRO_RUNS).sort().at(-1) ?? "", name, file);
 /**
  * Whether the simulator itself lost the lift of a finger as the flow ran last: it calls that touch off, and the app hears
  * of no press. Three times in two whole checks (2026-12-29), each the first touch of a flow that does not start the app;
@@ -884,8 +887,7 @@ const MAESTRO_RUNS = join(homedir(), ".maestro/tests");
  */
 const LOST_PRESSES = 3;
 function pressLost(name: string): boolean {
-  const last = readdirSync(MAESTRO_RUNS).sort().at(-1) ?? "";
-  const kept = join(MAESTRO_RUNS, last, name, "logs/device-simulator.log");
+  const kept = keptOf(name, "logs/device-simulator.log");
   return existsSync(kept) && readFileSync(kept).includes("canceling paths contacts: [pathIndex");
 }
 
@@ -3281,7 +3283,9 @@ await step("Line: the text under a thread's pictures stays where it is as they c
     const hung = flow("line-pictures");
     await line?.become(lineName);
     const [coming, here] = await Promise.all(
-      ["coming", "here"].map((when) => pictureOf(join(OUT, `line-pictures-${when}.png`))),
+      ["coming", "here"].map((when) =>
+        pictureOf(keptOf("line-pictures", `takeScreenshot/line-pictures-${when}.png`)),
+      ),
     );
     if (coming === undefined || here === undefined) throw new Error("no pictures of the thread");
     const changed = changedIn(coming, here, 0.55, 0.3);
