@@ -693,6 +693,27 @@ describe("this device's copy of a draft", () => {
     expect(await ChatDraft.forNewChat(copy.client, "phone").load()).toBe("");
   });
 
+  test.each([
+    { when: "before the app's copy was read", reads: false },
+    { when: "after that", reads: true },
+  ])(
+    "what was typed in a new chat opened again goes along as its first message shows, $when",
+    async ({ reads }) => {
+      const copy = appCopy("");
+      const before = ChatDraft.forNewChat(copy.client, "phone");
+      before.keepFor(threadId);
+      before.change("the first message");
+      before.change("");
+      const again = ChatDraft.forNewChat(copy.client, "phone", threadId);
+      await again.rewriteHere(() => "typed since");
+      if (reads) await again.load();
+      again.leaveNewChatKey();
+      again.dispose();
+      expect(await new ChatDraft(copy.client, threadId).load()).toBe("typed since");
+      expect(await ChatDraft.forNewChat(copy.client, "phone").load()).toBe("");
+    },
+  );
+
   test("a new chat's words are kept again once its tab is shown, after another tab sent what stood in the same box", async () => {
     const copy = appCopy("");
     const here = ChatDraft.forNewChat(copy.client, "new");

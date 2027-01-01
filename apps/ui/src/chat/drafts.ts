@@ -555,12 +555,15 @@ export class ChatDraft {
     this.#isNew = false;
     const id = this.#keys[0];
     // Not read yet, after a relaunch: what stands there goes along, or it was in the next new chat's box as well.
-    if (this.#text === null && !this.#unsentHere && id !== undefined)
+    if (this.#text === null && id !== undefined)
       this.#moved = this.#moves(left, id).catch(() => undefined);
-    else
+    else {
+      // Read from under that name, it may stand there alone: under the id is what the first message left of the box.
+      if (this.#text !== null) this.#keepHere(this.#text, this.#unsentHere);
       void deviceKeeper()
         .del(left)
         .catch(() => undefined);
+    }
   }
   /** This device's copy on its way to the id, from the pane's key it was never read under. */
   #moved: Promise<void> | null = null;
@@ -568,7 +571,8 @@ export class ChatDraft {
     const keeper = deviceKeeper();
     const raw = await keeper.get(from);
     if (raw === undefined) return;
-    await keeper.update(id, (has) => has ?? raw);
+    // Empty there, it is what the first message left: words typed since, with the line gone, went with that.
+    await keeper.update(id, (has) => ((decodeKept(has)?.text ?? "") === "" ? raw : has));
     await keeper.del(from);
   }
 
