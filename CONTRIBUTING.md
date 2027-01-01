@@ -19,7 +19,7 @@ Run these from the repository root before you push:
 ```bash
 bun run typecheck     # every workspace's types
 bun run lint          # Biome: lint, formatting and import order
-bun run test          # unit tests: Bun in the packages, Vitest in apps/ui
+bun run test          # every workspace's unit tests
 ```
 
 Then run the end-to-end specs that cover what you changed. They run the real server and omp on a fake model, so build the UI first:
@@ -32,7 +32,7 @@ OMP_APP_REAL_OMP=1 bunx playwright test e2e/<spec>.spec.ts
 
 A change to the chat host or the server can have a real-omp test in `packages/server/test/e2e`; a change to `apps/desktop` also needs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `apps/desktop/src-tauri`. [docs/testing.md](docs/testing.md) says how each kind of test is run and what it needs.
 
-The workflows in `.github/workflows` run the server's and contracts' tests on macOS and Windows (on pushes to `main`), the desktop checks (on pull requests that touch the desktop) and the release; none runs the lint, the UI's unit tests or the end-to-end specs ([docs/testing.md](docs/testing.md#what-ci-runs)). Run those yourself.
+No workflow runs the lint, and nothing runs the UI's unit tests or the end-to-end specs on a push to `main`. Push the change to a branch `browser/<name>` first: GitHub then runs the types, every package's unit tests and the end-to-end specs on it. [docs/testing.md](docs/testing.md#what-ci-runs) says what each workflow runs and when.
 
 ## Keep the docs current
 
@@ -51,7 +51,7 @@ Releases build on GitHub's hosted runner; versions go on as 0.3.<commits>
 
 A commit whose first line starts `What's new:` adds an entry to the in-app "What's new" list in `apps/ui/src/tour/tours.ts`; it follows the commit that made the change.
 
-The body, after a blank line, is plain paragraphs: what the app did before, what it does now, and why, naming the files or settings a reader would want to find. A change with tests ends with a `Tests:` paragraph that says what the new tests show, including which ones fail without the change.
+The body, after a blank line, is plain paragraphs: what the app did before, what it does now, and why, naming the files or settings a reader would want to find. It ends with a `Docs:` line: the page and section the change is told in, or `Docs: none,` and why no page needs it. The first line of a commit that changes tests alone starts with `Tests:`.
 
 The first lines of these commits become the release notes: the release workflow lists the subject of every commit that touches `apps/`, `packages/` or `packaging/` ([docs/releasing.md](docs/releasing.md#the-release-notes)). Keep the first line to one line a user can read.
 

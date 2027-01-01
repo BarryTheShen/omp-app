@@ -12,6 +12,7 @@ A release holds:
 | `omp-app-chrome_<version>.zip` | The Chrome and Edge side panel, to load unpacked |
 | `omp-app-zen_<version>_unsigned.zip`, `omp-app-zen_<version>.xpi` | The Firefox and Zen sidebar; the `.xpi` only when Mozilla signed it ([apps/zen](../apps/zen/README.md)) |
 | `omp-app-vscode_<version>.vsix` | The VS Code panel |
+| `omp-app_<version>.ipa`, `omp-app-watch_<version>.ipa` | The iPhone and iPad app, and the same with the Apple Watch app, unsigned ([the iPhone app](ios.md)), each with a `.sha256` file; added after the release is published |
 | `SHA256SUMS` | The SHA-256 of the Linux packages and the extensions, in the format `sha256sum -c` reads |
 | `SHA256SUMS.sig` | Its signature ([below](#the-key-that-signs-a-release)) |
 
@@ -50,7 +51,7 @@ It only ever builds `main` and never starts from a pull request. Only one run go
 
 Nothing is published until every step before it has passed: when a smoke test fails, the run fails and the release does not exist. `release` creates the GitHub release `v<version>`, titled `omp app <version>`, with the files above attached, tagged on the commit that was built.
 
-**macOS, Windows and the iPhone.** Once the release is published, `desktop-other` builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`) and checks that each window starts its server (`packaging/smoke-desktop.ts`), and `iphone-app` builds the iPhone app's `.ipa` files. When all are done, `add` puts them on the release, each with its `.sha256` file. One that fails is missing there, and the others still come.
+**macOS, Windows and the iPhone.** Once the release is published, `desktop-other` builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`) and checks that each window starts its server (`packaging/smoke-desktop.ts`), and `iphone-app` builds the iPhone app's `.ipa` files. When all are done, `add` puts them on the release, each with its `.sha256` file. One that fails is missing there, and the others still come. Between releases, `native.yml` keeps the newest build of the iPhone app from `main` on the pre-release "iPhone app (latest)".
 
 ### The key that signs a release
 
@@ -101,6 +102,8 @@ CHAT_HOST_BUN=/path/to/bun-1.5.0/bun bash packaging/build-desktop-deb.sh 0.3.1
 ```
 
 It needs Rust and the Linux libraries listed in [apps/desktop/README.md](../apps/desktop/README.md). It builds the UI, puts the UI, the compiled server (`omp-app-desktop-server`), the chat host and omp's native addon files into `apps/desktop/src-tauri/resources/` (git-ignored), and has Tauri build the package (`bun run tauri build --bundles deb`), which it recompresses with xz. It then checks the package's name, version and contents, that it shares no file with the terminal command's package (so both can be installed), and that its menu entry is named "omp app" with a New Window action. The result is `dist/desktop/omp-app-desktop_<version>_amd64.deb` and `dist/desktop/SHA256SUMS`. If you set `CARGO_TARGET_DIR`, it must be an absolute path.
+
+**Agent access alone,** for a server without the window (the window's package carries the same files): `bash packaging/build-device-deb.sh 0.3.1` makes `dist/device/omp-app-device_<version>_amd64.deb` ([apps/device](../apps/device/README.md)).
 
 ## Checking a package
 

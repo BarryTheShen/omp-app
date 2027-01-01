@@ -4,7 +4,7 @@ How to set up a checkout, run the app from source, and work on each part. For ho
 
 ## Prerequisites
 
-- **[Bun](https://bun.sh) 1.3.14.** The repository is a Bun workspace; the release workflow and the platforms workflow use exactly 1.3.14 (install it with `curl -fsSL https://bun.sh/install | bash -s bun-v1.3.14`). Newer Bun runs the app and passes the typecheck, but `packages/server/src/modules/A1/sessions/summary-cache-memory.test.ts` measures the server's memory and fails on Bun 1.4 (about 220–240 MiB against its 150 MiB limit). Bun is the only package manager, runtime and test runner for the packages.
+- **[Bun](https://bun.sh) 1.3.14.** The repository is a Bun workspace; the release workflow and the platforms workflow use exactly 1.3.14 (install it with `curl -fsSL https://bun.sh/install | bash -s bun-v1.3.14`). Newer Bun runs the app too; what passes on 1.3.14 is what counts. Bun is the only package manager, runtime and test runner for the packages.
 - **Bun 1.5.0 to build the chat host, and to run omp from source.** The chat host is compiled with the Bun release that omp's own release is built with, and `packages/server/scripts/build-chat-host.ts` refuses any other (`CHAT_HOST_BUN_VERSION` in `packages/server/scripts/chat-host-bun.ts`). You need it to build a package, and the end-to-end tests fetch it for you (see [testing.md](testing.md#the-variables-used-only-by-tests-and-the-build)). omp itself needs Bun 1.4.4 or newer (since omp 19.4: on Bun 1.3.14 its credential store opens without its tables and stops), so a source run names a compiled chat host (below, **Which omp**).
 - **Rust (stable), only for the desktop window** in `apps/desktop`, with `rustfmt` and `clippy`, and the Linux libraries Tauri 2 needs. The exact packages and commands are in [apps/desktop/README.md](../apps/desktop/README.md).
 - **Google Chrome, and Playwright's WebKit,** only for the end-to-end tests. The specs run in the system's Chrome; the specs whose names end in `-webkit` run in Playwright's WebKit, which you install once with `bunx playwright install webkit` in `apps/web`.
@@ -32,7 +32,7 @@ These are the scripts in the root `package.json`:
 | `bun run build` | Builds the UI (`tsc -b && vite build` in `apps/ui`) into `apps/ui/dist`, which the server serves |
 | `bun run dev` | Runs `build`, then starts the server from source (see below) |
 | `bun run typecheck` | Runs the `typecheck` script of every workspace that has one |
-| `bun run test` | Runs the `test` script of every workspace that has one: Bun's test runner in the packages, Vitest in `apps/ui` |
+| `bun run test` | Runs the `test` script of every workspace that has one: Bun's test runner in the packages, `apps/native` and `apps/device`, Vitest in `apps/ui`, `apps/zen` and `apps/vscode` |
 | `bun run lint` | `biome check .`: lint, formatting and import order, without changing files |
 | `bun run format` | `biome format --write .`: rewrites files to the formatting rules |
 
@@ -83,10 +83,12 @@ Run a workspace's script from the root with `bun run --cwd <folder> <script>`, o
 | `apps/ui` | `@omp-app/ui` | `dev` (`vite`), `typecheck` (`tsc -b`), `test` (`vitest run`), `themes` (`bun scripts/write-themes.ts`), `build` (`tsc -b && vite build`) |
 | `apps/web` | `@omp-app/web` | `typecheck` (`tsc -p tsconfig.json`), `e2e` (`playwright test`) |
 | `apps/desktop` | `@omp-app/desktop` | `tauri` (the Tauri command line); the Rust code is checked with `cargo` in `apps/desktop/src-tauri` |
+| `apps/native` | `@omp-app/native` | `start` and `ios` (Expo's dev server), `typecheck`, `test` (`bun test test`); building it is in [its README](../apps/native/README.md) |
 | `apps/device` | `@omp-app/device` | `typecheck` (`tsc -p tsconfig.json`), `test` (`bun test`; the real-sshd tests need the folders in [its README](../apps/device/README.md#tests)) |
 | `apps/zen` | `@omp-app/zen` | `build` (`bun scripts/build.ts [version] [--chrome]`), `typecheck`, `test` (`vitest run`) |
 | `apps/vscode` | `omp-app-vscode` | `build`, `typecheck`, `test` (`vitest run`), `test:vscode` (in a real VS Code) |
 | `packages/embed` | `@omp-app/embed` | `build` (one ES module, `dist/omp-embed.js`), `typecheck`, `test` (`bun test`) |
+| `packages/visuals` | `@omp-app/visuals` | `typecheck` (`src`, then the tests), `test` (`bun test`) |
 
 Other scripts you may need:
 
@@ -102,8 +104,9 @@ A bare `bun test` at the root runs only the packages' tests: `bunfig.toml` sets 
 
 - the formatter uses two-space indentation, a line width of 100, double quotes and semicolons;
 - the linter uses Biome's recommended rules, and the assist that organizes imports is on, so `biome check` also reports imports out of order;
-- it reads `.gitignore`, and skips `apps/ui/src/vendor`, which is copied code;
-- two files have an accessibility rule switched off (`apps/ui/public/favicon.svg` and `apps/ui/src/components/ui/input-group.tsx`).
+- it reads `.gitignore`, and skips `apps/ui/src/vendor` (copied code) and `apps/ui/src/visuals/libs` (written by `apps/ui/scripts/widget-libs.ts`);
+- a few files have a rule switched off, each named in `biome.json`;
+- in `apps/native`, `Switch` and `ActionSheetIOS` come from the app's own `AppSwitch.tsx` and `actionSheet.ts`, not from `react-native`.
 
 Run `bun run lint` before you push; it fails on anything `bun run format` would change. The desktop window's Rust follows `cargo fmt`, and `cargo clippy --all-targets -- -D warnings` must pass.
 
