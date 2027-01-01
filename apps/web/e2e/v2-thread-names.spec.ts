@@ -94,8 +94,10 @@ realTest.describe("new UI: a thread's id in a text", () => {
 
   realTest(
     "is its name in the small view too, where it opens the thread in the full app",
-    async ({ realApp }) => {
-      const page = await realApp.open({ path: "/lite" });
+    async ({ realApp, browser }) => {
+      const context = await browser.newContext();
+      const app = await realApp.open({ path: "/", context });
+      const page = await realApp.open({ path: "/lite", context });
       const { call, opened } = await toolsIn(page);
       const disk = await opened("The disk is almost full");
       await call("thread_update", { id: disk, text: "Twice as big now." }, /Posted e\d+ to thread/);
@@ -105,15 +107,21 @@ realTest.describe("new UI: a thread's id in a text", () => {
         "The disk is almost full · Twice as big now.",
       );
       await page.screenshot({ path: "test-results/zz-thread-names-small.png" });
-      const full = page.context().waitForEvent("page");
+
+      const opens = context.waitForEvent("page");
       await reply.getByRole("link", { name: "The disk is almost full" }).first().click();
-      const thread = workbench(await full).getByRole("region", {
+      // The harness pairs a page, not its browser: the address goes into the page that is paired.
+      const address = new URL((await opens).url());
+      address.search = "?linked=1";
+      await app.goto(address.href);
+      const thread = workbench(app).getByRole("region", {
         name: "Thread: The disk is almost full",
       });
       await expect(thread).toContainText("Twice as big now.", { timeout: 60_000 });
       // A reload of it shows what it shows by then.
-      await expect.poll(async () => new URL((await full).url()).hash).toBe("");
+      await expect.poll(() => new URL(app.url()).hash).toBe("");
       expect(realApp.problems).toEqual([]);
+      await context.close();
     },
   );
 });
