@@ -51,7 +51,7 @@ appId: app.ompapp.native
     visible: "Messages from this device are not verified as yours yet, because .*"
     timeout: 20000
 - takeScreenshot: f14-not-counted
-- tapOn: "It is mine"
+- tapOn: "Confirm as mine"
 - extendedWaitUntil:
     notVisible: "Messages from this device are not verified .*"
     timeout: 20000
@@ -70,7 +70,7 @@ appId: app.ompapp.native
     timeout: 20000
 - takeScreenshot: f14-devices
 - tapOn: "App"
-- tapOn: "What needs your yes"
+- tapOn: "Actions that need approval"
 - extendedWaitUntil:
     visible:
       id: "your-yes"

@@ -51,7 +51,7 @@ appId: app.ompapp.native
     visible: "Which of them\\?"
     timeout: 10000
 - assertVisible: "2 of 4"
-- tapOn: "At the end"
+- tapOn: "Ask at the end"
 - extendedWaitUntil:
     visible: "Ship it today\\?"
     timeout: 10000
@@ -73,7 +73,7 @@ appId: app.ompapp.native
     visible: "Which of them\\?"
     timeout: 10000
 - assertVisible: "4 of 4"
-- assertNotVisible: "At the end"
+- assertNotVisible: "Ask at the end"
 - tapOn: "One"
 - tapOn: "Three"
 - assertVisible: "Send"
