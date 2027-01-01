@@ -25,7 +25,7 @@ import { useAgentLog } from "../../ui/src/agents/agentLog";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import type { KnownAgent } from "../../ui/src/agents/endedAgent";
 import { modelOf, useBrief, useHelperNumbers, useModelName } from "../../ui/src/agents/helperFacts";
-import { helperName, STATE_WORDS } from "../../ui/src/agents/helpers";
+import { helperName, STATE_WORDS, wakeWords } from "../../ui/src/agents/helpers";
 import { agentBoxes, useAgentBox } from "../../ui/src/agents/useAgentBox";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
@@ -245,7 +245,7 @@ export function HelperScreen({
           menuOf={null}
           place={null}
           label={`Message ${name}`}
-          placeholder={running ? `Message ${name}…` : "It has finished. A message wakes it up."}
+          placeholder={running ? `Message ${name}…` : wakeWords(agent.status)}
           testID="agent-message"
           onSend={({ typed }) => {
             agentBoxes.change(boxKey, { draft: typed });
