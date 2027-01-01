@@ -13,6 +13,7 @@ import {
 } from "../../ui/src/panels/workbench/questionClocks";
 import { useMinutes } from "./inView";
 import { colors } from "./theme";
+import { useThreadsNamed } from "./threadIds";
 
 export function GoesAhead({
   client,
@@ -26,6 +27,7 @@ export function GoesAhead({
   question: string;
 }) {
   useMinutes();
+  const named = useThreadsNamed();
   const [problem, setProblem] = useState<string | null>(null);
   const place = { thread, ask, question };
   const clock = useQuestionClocks(client)(place);
@@ -33,8 +35,8 @@ export function GoesAhead({
   return (
     <View style={styles.box}>
       <Text style={styles.words}>
-        {clockWords(clock, Date.now())}{" "}
-        <Text style={styles.undo}>To take it back: {clock.undo}</Text>
+        {named(clockWords(clock, Date.now()))}{" "}
+        <Text style={styles.undo}>To take it back: {named(clock.undo)}</Text>
       </Text>
       {problem === null ? null : <Text style={styles.problem}>Not changed: {problem}</Text>}
       <Pressable

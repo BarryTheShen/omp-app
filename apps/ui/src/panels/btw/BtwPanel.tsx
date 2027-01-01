@@ -16,6 +16,7 @@ import { writeClipboard } from "../../clipboard";
 import { isImeEnter } from "../../keys/ime";
 import { useTyped } from "../../standing/typed";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
+import { useThreadsNamed } from "../../vendor/collab-web/components/transcript/threadNames";
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -60,10 +61,11 @@ function Status({ status }: { readonly status: BtwTurn["status"] }): ReactNode {
 
 /** A question as a row's label: its `code` in the monospace face, without the backticks, as omp shows it. */
 function QuestionLabel({ text }: { readonly text: string }): ReactNode {
+  const named = useThreadsNamed();
   return text.split(/`([^`]+)`/).map((part, index) => {
     if (part === "") return null;
     // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in their order
-    if (index % 2 === 0) return <span key={index}>{part}</span>;
+    if (index % 2 === 0) return <span key={index}>{named(part)}</span>;
     return (
       // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in their order
       <code key={index} className="font-mono text-[0.95em]">

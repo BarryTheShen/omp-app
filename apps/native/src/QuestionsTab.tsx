@@ -15,6 +15,7 @@ import { useInSight } from "./inView";
 import { Md } from "./Rows";
 import { useOpenQuestion } from "./sideQuestions";
 import { colors } from "./theme";
+import { useThreadsNamed } from "./threadIds";
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -46,6 +47,7 @@ function statusWord(status: BtwTurn["status"]): string | null {
 
 export function QuestionsTab({ chat }: { chat: NativeChat }) {
   const { records, open, setOpen } = useOpenQuestion(chat.btw, useInSight());
+  const named = useThreadsNamed();
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     chat.loadBtw().catch((failure: unknown) => setProblem(say(failure)));
@@ -90,7 +92,7 @@ export function QuestionsTab({ chat }: { chat: NativeChat }) {
             style={({ pressed }) => [styles.topic, pressed && styles.pressed]}
           >
             <Text style={styles.text} numberOfLines={2}>
-              {topic.question}
+              {named(topic.question)}
             </Text>
             <View style={styles.row}>
               {latest.status === "running" ? <View style={styles.dot} /> : null}
@@ -127,6 +129,7 @@ function Topic({
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const answer = copyText(record);
+  const named = useThreadsNamed();
   const follow = () => {
     // Pressed again on a slow line: it would be asked twice.
     if (sending) return;
@@ -174,7 +177,7 @@ function Topic({
               {word === null ? "" : ` · ${word}`}
             </Text>
             <View style={styles.question} accessibilityLabel="Your question">
-              <Text style={styles.text}>{turn.question}</Text>
+              <Text style={styles.text}>{named(turn.question)}</Text>
             </View>
             <View accessibilityLabel="Answer">
               {turn.answer === "" ? (
