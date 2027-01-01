@@ -31,7 +31,9 @@ describe.skipIf(process.platform === "win32")(
       const note = await readAccessNote({ [ACCESS_SSH_CONFIG_ENV]: path });
       expect(note).toContain("Linked to this omp-app server: laptop, lab-2.");
       expect(note).toContain(`\`ssh -F ${path} <name> '<command>'\``);
-      expect(note).toContain("omp-app-device ask-folder '~/<folder>' --why '<one line>'");
+      expect(note).toContain(
+        "omp-app access ask <name> --for 1h --folder '~/<folder>' --write --sudo 30m --why '<one line>'",
+      );
     });
 
     test("nothing without agent access on (no file named), without the file, or without computers", async () => {

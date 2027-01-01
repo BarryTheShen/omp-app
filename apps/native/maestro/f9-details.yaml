@@ -81,7 +81,7 @@ appId: app.ompapp.native
 - tapOn: "More panels"
 - tapOn: "Agent access"
 - extendedWaitUntil:
-    visible: "(Recent activity|Agent access is not enabled on this server.)"
+    visible: "(Access is allowed only at the computer itself.*|Agent access is not enabled on this server.)"
     timeout: 15000
 - takeScreenshot: f9-access
 - tapOn: "Close the details"

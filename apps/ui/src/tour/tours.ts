@@ -5619,11 +5619,48 @@ const OMP_19_9_1_TOUR: Tour = {
   ],
 };
 
+/** A chat asks once for a whole job on a computer, and one password allows it (2027-01-06). */
+const ACCESS_JOBS_TOUR: Tour = {
+  id: "access-jobs",
+  title: "One request for a chat's work on your computer",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Agent access",
+      text: "Select <b>Agent access</b> here.",
+      action: { kind: "appears", selector: ACCESS_PANEL },
+      notOnPhone: true,
+    },
+    {
+      target: ACCESS_PANEL,
+      title: "One request, one password",
+      text: "A chat asks once for everything its work needs on your computer: the time, folders, and administrator rights (sudo). The computer shows a notification with <b>Review</b> and <b>Deny</b>. In the panel you can leave out a part or make it smaller. <b>Allow…</b> asks for your password once.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: null,
+      title: "See it and end it from any device",
+      text: "Each chat with access has a card. It shows what the chat can do, how much time is left, and which commands it runs. <b>End access</b> takes everything away, and so does the end of the time. <b>Allow access…</b> at the computer allows a chat before it asks.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-06-access-jobs",
+    when: "2027-01-01T20:30:00Z",
+    summary:
+      "A chat that needs one of your computers asks once for everything its work needs: the time, folders, and administrator rights (sudo). You allow it at the computer with one password, and can leave out a part or make it smaller. The Agent access panel shows what each chat can do, how much time is left and which commands it runs. You can end its access from any device, and everything is taken away when the time is over. To use it, install the new version of the desktop app on that computer.",
+    tours: [ACCESS_JOBS_TOUR],
+  },
   {
     id: "2027-01-05-omp-19-9-1",
     when: "2026-12-31T20:45:00Z",
