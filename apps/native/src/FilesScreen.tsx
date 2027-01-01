@@ -32,6 +32,7 @@ import {
 import { baseName, childPath, keepBothName, parentOf } from "../../ui/src/panels/files/names";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { offerUndo } from "../../ui/src/undoOffer";
 import { AppSwitch } from "./AppSwitch";
 import { showSheet } from "./actionSheet";
 import { type PickedFile, pickFiles, sizeText } from "./attachments";
@@ -133,7 +134,6 @@ export function FilesScreen({
     () => lastMarks.get(folder) ?? new Map(),
   );
   const [status, setStatus] = useState<string | null>(null);
-  const [undo, setUndo] = useState<{ name: string; trashId: string } | null>(null);
   const uploads = uploadsOf(client, folder);
   const { files: uploading, failure: uploadFailure } = useUploads(uploads);
   const [refreshing, setRefreshing] = useState(false);
@@ -197,13 +197,6 @@ export function FilesScreen({
       stop();
     };
   }, [client, folder, dir]);
-
-  // Undo stays offered for a while after a delete.
-  useEffect(() => {
-    if (undo === null) return;
-    const timer = setTimeout(() => setUndo(null), 8000);
-    return () => clearTimeout(timer);
-  }, [undo]);
 
   /** Asks a name (New file, New folder, Rename), then does it. */
   function named(
@@ -391,7 +384,13 @@ export function FilesScreen({
             async () => !(await has(dir, entry.name)),
           )
             .then((gone) => {
-              if (gone !== null) setUndo({ name: entry.name, trashId: gone.trashId });
+              if (gone !== null)
+                offerUndo(`Deleted ${entry.name}`, () =>
+                  change(
+                    () => client.port(WorkspaceFilesPort).restore({ trashId: gone.trashId }),
+                    () => has(dir, entry.name),
+                  ).then(() => read()),
+                );
               else
                 setStatus(
                   `Deleted ${entry.name}. Undo is not available because the connection was lost.`,
@@ -557,30 +556,6 @@ export function FilesScreen({
           }}
         />
       )}
-      {undo === null ? null : (
-        <View style={styles.undo}>
-          <Text style={styles.undoText} numberOfLines={1}>
-            Deleted {undo.name}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              const { name, trashId } = undo;
-              setUndo(null);
-              void change(
-                () => client.port(WorkspaceFilesPort).restore({ trashId }),
-                () => has(dir, name),
-              )
-                .then(() => read())
-                .catch((failure: unknown) =>
-                  setStatus(`Could not restore the file. ${asSentence(failureText(failure))}`),
-                );
-            }}
-          >
-            <Text style={styles.undoButton}>Undo</Text>
-          </Pressable>
-        </View>
-      )}
     </View>
   );
 }
@@ -644,16 +619,4 @@ const styles = StyleSheet.create({
   muted: { color: colors.muted, fontSize: 14 },
   empty: { color: colors.muted, fontSize: 15, padding: 16 },
   note: { color: colors.muted, fontSize: 13, padding: 16 },
-  undo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    margin: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-  },
-  undoText: { flex: 1, color: colors.text, fontSize: 15 },
-  undoButton: { color: colors.accent, fontSize: 15, fontWeight: "600" },
 });

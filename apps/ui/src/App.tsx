@@ -130,6 +130,7 @@ import { MessageToAll } from "./standing/MessageToAll";
 import { isAgentFolder } from "./standing/useAgents";
 import { setTourReveal } from "./tour/runner";
 import { WhatsNewList } from "./tour/WhatsNewList";
+import { UndoLine } from "./UndoLine";
 import {
   ChatLinkContext,
   ThreadLinkContext,
@@ -1098,6 +1099,7 @@ function Shell({
                   />
                 )}
                 <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
+                <UndoLine />
                 <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} places={places} />
                 <SetupHost
                   client={client}

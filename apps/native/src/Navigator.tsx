@@ -138,6 +138,7 @@ import { phoneThreadKeep } from "./threadKeep";
 import { toTop } from "./toTop";
 import { TourProvider } from "./tours/TourOverlay";
 import { TourTarget, useTourAction } from "./tours/targets";
+import { UndoLine } from "./UndoLine";
 import { UpdateBanner } from "./UpdateBanner";
 import { type ChatList, useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
@@ -1104,6 +1105,7 @@ export function Navigator({
                   showChat(news.chat.threadId);
                 }}
               />
+              <UndoLine />
               {rowMenu === null ? null : (
                 <PopMenu
                   open

@@ -60,6 +60,7 @@ import { uploads } from "../../downloads/uploads";
 import { checkedBy, FOLDERS_KEPT, lastSeenOf } from "../../lastSeen";
 import { ownEvent } from "../../ownEvent";
 import { usePhone } from "../../phone";
+import { offerUndo } from "../../undoOffer";
 import { codeEditor, type DiskChange, FileViewer } from "./FileViewer";
 import { baseName, childPath, parentOf } from "./names";
 import { PageShare } from "./PageShare";
@@ -177,10 +178,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
   const [openDirty, setOpenDirty] = useState(false);
   const [askClose, setAskClose] = useState<WorkspaceRelativePath | null | false>(false);
   const [change, setChange] = useState<DiskChange | null>(null);
-  const [status, setStatus] = useState<{
-    readonly text: string;
-    readonly undo?: () => void;
-  } | null>(null);
+  const [status, setStatus] = useState<{ readonly text: string } | null>(null);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [nameText, setNameText] = useState("");
   const [git, setGit] = useState<ReadonlyMap<string, string>>(new Map());
@@ -384,20 +382,10 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
       const { trashId } = await files.trash({ folder, path });
       if (open === path) setOpen(null);
       void list(parentOf(path));
-      setStatus({
-        text: `Deleted ${baseName(path)}`,
-        undo: () => {
-          void files
-            .restore({ trashId })
-            .then(() => {
-              void list(parentOf(path));
-              setStatus({ text: `Restored ${baseName(path)}` });
-            })
-            .catch((error: unknown) =>
-              setStatus({ text: `Could not restore the file. ${asSentence(errorText(error))}` }),
-            );
-        },
-      });
+      setStatus(null);
+      offerUndo(`Deleted ${baseName(path)}`, () =>
+        files.restore({ trashId }).then(() => list(parentOf(path))),
+      );
     } catch (error) {
       setStatus({ text: `Could not delete ${baseName(path)}. ${asSentence(errorText(error))}` });
     }
@@ -842,18 +830,6 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
           className="flex shrink-0 items-center gap-2 border-t border-l2 px-2 py-1 text-xs text-t2"
         >
           <span className="min-w-0 flex-1">{status.text}</span>
-          {status.undo !== undefined && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                status.undo?.();
-                setStatus(null);
-              }}
-            >
-              Undo
-            </Button>
-          )}
           <Button variant="ghost" size="sm" aria-label="Dismiss" onClick={() => setStatus(null)}>
             OK
           </Button>
