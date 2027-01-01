@@ -62,30 +62,19 @@ The screenshots show a made-up project and chat.
 
 ## Install
 
-Each app has its own list of releases:
+**Start here: [the install guide](docs/install.md#the-shortest-way).** Five steps bring you from nothing to a first answer in a chat, on your own Linux computer or on a server you reach with `ssh`. Then [open it on your phone](docs/devices.md#the-shortest-way-your-phone-with-tailscale).
 
-| App | Releases |
-| --- | --- |
-| The server with its web app, the window for Linux, macOS and Windows, and the extensions | [omp-app](https://github.com/BarryTheShen/omp-app/releases) |
-| The iPhone and iPad app | [omp-app-iphone](https://github.com/BarryTheShen/omp-app-iphone/releases) |
-| The new desktop app for Linux (Qt), still being tested | [omp-app-desktop](https://github.com/BarryTheShen/omp-app-desktop/releases) |
+What there is, and where:
 
-On Linux (amd64), the first list holds two Debian packages of the same version, with one `SHA256SUMS` file:
+| You want | It is in the list of releases | Its guide |
+| --- | --- | --- |
+| The app on Linux (Ubuntu 24.04 or newer, Debian 13; 64-bit Intel or AMD), opened in a browser on any of your devices | [omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Install](docs/install.md#the-shortest-way) |
+| The app in a window of its own, on Linux, macOS (Apple silicon) or Windows (x64) | [omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Linux](docs/install.md#how-do-i-install-the-window-on-linux), [macOS and Windows](docs/install.md#can-i-use-it-on-macos-or-windows) |
+| The chat in the side bar of Firefox, Zen, Chrome, Edge or VS Code | [omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Integrations](docs/integrations.md#hosts-in-this-repository) |
+| The iPhone and iPad app, with or without the Apple Watch app | [omp-app-iphone](https://github.com/BarryTheShen/omp-app-iphone/releases), and the same files in [omp-app](https://github.com/BarryTheShen/omp-app/releases) | [The iPhone app](docs/ios.md) |
+| The new desktop app for Linux (Qt), still being tested | [omp-app-desktop](https://github.com/BarryTheShen/omp-app-desktop/releases) | the page of its list |
 
-```bash
-gh release download --repo BarryTheShen/omp-app --pattern '*.deb' --pattern SHA256SUMS   # both packages and their checksums
-sha256sum -c --ignore-missing SHA256SUMS                                                   # each file must say OK
-sudo apt install ./omp-app-desktop_*_amd64.deb   # the window: then open "omp app" from the applications menu
-sudo apt install ./omp-app_*_amd64.deb           # the terminal command: then run omp-app
-```
-
-Both packages hold the omp release the app is built for, so omp needs no separate install. [docs/install.md](docs/install.md) covers requirements, the user service, updating and removing.
-
-On macOS (Apple silicon) and Windows (x64), the same release has the window: `omp-app-desktop_*_aarch64.dmg` and `omp-app-desktop_*_x64-setup.exe` ([docs/install.md](docs/install.md#can-i-use-it-on-macos-or-windows)).
-
-Each release also carries the extensions that show the app's chat in other apps ([docs/integrations.md](docs/integrations.md)): `omp-app-zen_*` for Firefox and Zen ([apps/zen](apps/zen/README.md)), `omp-app-chrome_*.zip` for Chrome and Edge, and `omp-app-vscode_*.vsix` for VS Code ([apps/vscode](apps/vscode/README.md)).
-
-Each release also carries `omp-app_*.ipa`, the native iPhone app, unsigned: it is signed when you install it with a free Apple ID from Linux or Windows ([docs/ios.md](docs/ios.md)). `omp-app-watch_*.ipa` is the same app with the Apple Watch app in it.
+[Which file is for whom](docs/install.md#which-file-is-for-whom) names each file. omp comes inside the app and needs no installing of its own.
 
 ## Documentation
 

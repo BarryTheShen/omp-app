@@ -28,7 +28,7 @@ In a chat that cannot open, the page says "Could not open this chat:" and one of
 
 1. Open Settings → Providers → Sign-in and sign in to a provider (or set an API key there), choose a model in the message box, then start a new chat. `omp-app tui` in a terminal works too: `/login` and `/model`.
 2. If the reason is anything else, run `omp-app debug-report`; it records omp's start and checks.
-3. If `omp-app` says "the app's chat host is missing", with a path, the package's own file is gone: reinstall the package ([Installing](install.md#how-do-i-install-it)). The same goes for "the app's web files were not found. Reinstall the package, or run `bun run build` in a source checkout."
+3. If `omp-app` says "the app's chat host is missing", with a path, the package's own file is gone: reinstall the package ([Installing](install.md#the-shortest-way)). The same goes for "the app's web files were not found. Reinstall the package, or run `bun run build` in a source checkout."
 
 ## The app does not start and names a variable
 

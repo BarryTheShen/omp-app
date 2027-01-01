@@ -1,59 +1,71 @@
 # Other devices
 
-This page covers opening the app from your phone, tablet or another computer: how to serve it to them, how a device pairs, how to manage and remove devices, how to put it on an iPhone or iPad Home Screen, how the desktop window opens another computer's server, and how to share a port. Each section that changes something ends with how to undo it.
+This page says how to open the app on your phone, your tablet or another computer. The first part is the shortest way. The rest says how else to do it, how devices pair and how you remove one, how the app gets onto the Home Screen of an iPhone or iPad, how the desktop window opens another computer's server, and how to share a port.
 
-## Why does the server listen on this computer only?
+In this page "the app's computer" is the one that `omp-app` runs on: the computer you installed it on, be it on your desk or a rented server.
 
-omp runs commands and changes files as your account. Whoever can use the app can do what your account can do on the computer it runs on, so the app is built to be reachable by you alone. The server listens on 127.0.0.1 (port 4317 by default) and on nothing else. Another computer cannot connect to it directly; it reaches the app only through what you set up to serve it (next section).
+## The shortest way: your phone, with Tailscale
 
-Two things let you in:
+[Tailscale](https://tailscale.com) joins your own devices to a private network, your tailnet. It is free for one person, and nobody but you reaches the app through it. You need the app running as in [Install](install.md#the-shortest-way), and a Tailscale account (signing in the first time makes one). The same steps serve a tablet or another computer.
 
-- **On this computer,** the link `omp-app` prints, with its secret after `#token=`. It counts only for a page of this computer: a request that came through a proxy, or for the address other devices use, cannot use it.
-- **From another device,** pairing. The device opens the app's HTTPS address, served by something on this computer (Tailscale Serve, a reverse proxy, a tunnel), and pairs once.
+**Step 1. Put the app's computer into your tailnet.** In a terminal there (on a server: in your `ssh` session). The first line is for Ubuntu and Debian, which may lack `curl`:
 
-[SECURITY.md](../SECURITY.md) lists what the app guards and what it assumes.
+```bash
+sudo apt update && sudo apt install curl
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+```
+
+It prints a link that begins with `https://login.tailscale.com/`. Open it in any browser, sign in and confirm. The terminal then goes on by itself. (When Tailscale runs there already, skip this step.)
+
+**Step 2. Give the app an address in your tailnet.** In the same terminal:
+
+```bash
+sudo tailscale serve --bg 4317
+```
+
+The first time it may print a link and wait: open the link, turn on HTTPS, and it goes on. You should see "Available within your tailnet:" and an address like `https://my-computer.tail1234.ts.net/`. That is the app's address on all your devices. It stays the same, also after a restart.
+
+**Step 3. Tell the app this address.** Put your own address from step 2 into the first line, without the `/` at its end, and copy the block into the same terminal:
+
+```bash
+address=https://my-computer.tail1234.ts.net
+mkdir -p ~/.config/systemd/user/omp-app.service.d
+printf '[Service]\nEnvironment=OMP_APP_REMOTE_ORIGIN=%s\n' "$address" > ~/.config/systemd/user/omp-app.service.d/address.conf
+systemctl --user daemon-reload
+systemctl --user restart omp-app
+```
+
+It prints nothing when all is well. Chats that work at this moment are stopped by the restart.
+
+**Step 4. Open it on the phone.** Install the Tailscale app from the App Store or Google Play, open it and sign in with the same account. Then open the address from step 2 in the phone's browser. You should see "Pair this device".
+
+**Step 5. Pair the phone.** On the app's computer type:
+
+```bash
+omp-app pair
+```
+
+It prints a pairing code of 8 letters and digits, like `ABCD-2345`. On the phone press **Enter a code instead**, type the code and press **Pair**. The app opens, and **Chats** at its top shows the same chats as on your computer. The phone stays paired until you remove it.
+
+**Next:** on an iPhone or iPad, [put it on the Home Screen](#how-do-i-put-the-app-on-an-iphone-or-ipad-home-screen), or install [the iPhone app](ios.md).
 
 ## How do I open the app from other devices?
 
-Other devices reach the app at an HTTPS address that something on this computer serves and passes to the app's port: Tailscale Serve, a reverse proxy such as Caddy or nginx, or a tunnel. Tell the app that address, so that it lets its pages in:
+Your other devices reach the app at an HTTPS address. Something on the app's computer serves that address and passes it on to the app's port, 4317 unless `omp-app` prints another. It takes three things: an address, telling the app about it, and pairing each device once. With Tailscale all three are in [the shortest way](#the-shortest-way-your-phone-with-tailscale) above. The other ways differ only in the first.
+
+**With a name of your own and Caddy.** For a name that leads to this computer (here `omp.example.com`), when the internet reaches the computer at ports 80 and 443. [Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy) gets the certificate for the name by itself. Put your own name into the first line:
 
 ```bash
-export OMP_APP_REMOTE_ORIGIN=https://omp.example.com   # the address other devices open; then start omp-app
+name=omp.example.com
+sudo apt update && sudo apt install caddy
+printf '%s {\n\treverse_proxy 127.0.0.1:4317\n}\n' "$name" | sudo tee /etc/caddy/Caddyfile
+sudo systemctl reload caddy
 ```
 
-`omp-app` then prints the address to open on another device, and the port to serve:
+This puts a new `/etc/caddy/Caddyfile` in the place of the one Caddy came with. If you use Caddy for something else already, add the three lines it prints to your own file instead, and reload it. The address is then `https://` and the name. Go on with [telling the app](#how-do-i-tell-the-app-its-address).
 
-```text
-From another device, open https://omp.example.com and pair it: allow it on a device that is already paired, or enter the one-time code omp-app pair prints here.
-
-Serve that address over HTTPS and pass it to http://127.0.0.1:4317 (with Tailscale: tailscale serve --bg localhost:4317).
-```
-
-The port in that last line is the one the app really uses. If the app took another port (because 4317 was busy), serve that port instead.
-
-Whatever serves the address must:
-
-- use HTTPS: the pairing key and your chats cross the network, so the app takes no plain `http://` address but this computer's own;
-- pass WebSocket connections on: the app's pages keep one open;
-- pass the browser's `Host` on, or add `X-Forwarded-For`. The app counts a request for that address, or one a proxy marked, as one from another computer, where only a paired device gets in.
-
-Three ways to serve it, as each project's documentation describes them:
-
-**Tailscale Serve.** Only your own devices on your tailnet reach it. The address is this computer's Tailscale name, `https://<computer>.<tailnet>.ts.net`:
-
-```bash
-tailscale serve --bg localhost:4317
-```
-
-**Caddy.** It passes the browser's `Host` on and adds `X-Forwarded-For` by itself, and gets a certificate for the name when the name points at this computer and the internet reaches it on ports 80 and 443. In its `Caddyfile`:
-
-```caddyfile
-omp.example.com {
-	reverse_proxy 127.0.0.1:4317
-}
-```
-
-**nginx,** with a certificate you set up for the name. In the `server` block for the name:
+**With nginx,** and a certificate that you set up for the name. In the `server` block for the name:
 
 ```nginx
 location / {
@@ -66,30 +78,53 @@ location / {
 }
 ```
 
-Anyone who reaches an address on the open internet can ask to pair. Pairing still needs a one-time code from this computer or a paired device's approval, but keep such an address behind something that lets only you in when you can, such as your tailnet or a sign-in in front of it.
+**With something else,** a tunnel for example. Whatever serves the address must:
 
-The app takes any `https://` address, with a port when it has one, and nothing after it (no path, query or fragment). It refuses to start with anything else, naming the problem. The server still listens on 127.0.0.1 only.
+- use HTTPS, as the pairing key and your chats cross the network: the app takes no plain `http://` address but its own computer's;
+- pass WebSocket connections on, as the app's pages keep one open;
+- pass the browser's `Host` on, or add `X-Forwarded-For`. By these the app knows a request from another computer, where only a paired device gets in.
 
-**When the user service runs the app,** set the variable for the service instead, and restart it so the server reads it:
+Anyone who reaches an address on the open internet can ask to pair. They get in only with a one-time code from you, or when you allow them on a paired device. Where you can, keep the address behind something that lets only you in, such as your tailnet.
 
-```bash
-systemctl --user edit omp-app
-```
+### How do I tell the app its address?
 
-```ini
-[Service]
-Environment=OMP_APP_REMOTE_ORIGIN=https://omp.example.com
-```
+Put your address into the first line, `https://` included and with nothing after the name (a port is allowed), and copy the block into a terminal on the app's computer:
 
 ```bash
+address=https://omp.example.com
+mkdir -p ~/.config/systemd/user/omp-app.service.d
+printf '[Service]\nEnvironment=OMP_APP_REMOTE_ORIGIN=%s\n' "$address" > ~/.config/systemd/user/omp-app.service.d/address.conf
+systemctl --user daemon-reload
 systemctl --user restart omp-app
 ```
 
-A variable exported in your own shell does not reach the service, and `omp-app` run in a shell only attaches to a server that is already running, so it changes nothing there. [Configuration](configuration.md#how-do-i-set-variables-for-the-user-service) has the details, including quoting.
+Then open the address on the other device: it shows "Pair this device", and [pairs](#how-do-i-pair-a-device), best with a code that `omp-app pair` prints.
 
-To check it, open the address on another device. A device that is not paired yet shows "Pair this device".
+This is for the app running as the user service, as in [Install](install.md#the-shortest-way). When you start the server in a terminal instead, set the variable there first: `OMP_APP_REMOTE_ORIGIN=https://omp.example.com omp-app`. It counts only for a server that this command starts, not for one that runs already. With only the window's package, install the `omp-app` package too. An address the app cannot take stops it from starting: `systemctl --user status omp-app` then says what is wrong.
 
-**Undo:** stop serving the address (with Tailscale, `tailscale serve --https=443 off`; with Caddy or nginx, remove the site and reload it). Then remove the variable (delete the `Environment` line with `systemctl --user edit omp-app`, or run `systemctl --user revert omp-app`, or unset it in your shell) and restart the app. Devices you already paired stay in the list until you remove them (see [How do I manage the paired devices?](#how-do-i-manage-the-paired-devices)), but nothing can reach the app from outside this computer.
+### How do I take the address away?
+
+Stop serving it: with Tailscale by the first line below, with Caddy or nginx by removing the block for the name and reloading. Then the app forgets the address:
+
+```bash
+sudo tailscale serve --https=443 off
+rm ~/.config/systemd/user/omp-app.service.d/address.conf
+systemctl --user daemon-reload
+systemctl --user restart omp-app
+```
+
+Devices you paired stay in the list until you [remove them](#how-do-i-manage-the-paired-devices), but nothing outside this computer reaches the app any more.
+
+## Why does the server listen on this computer only?
+
+omp runs commands and changes files as your account. Whoever can use the app can do what your account can do on the computer it runs on, so the app is built to be reachable by you alone. The server listens on 127.0.0.1 (port 4317 by default) and on nothing else. Another computer cannot connect to it directly; it reaches the app only through what you set up to serve it (above).
+
+Two things let you in:
+
+- **On this computer,** the link `omp-app` prints, with its secret after `#token=`. It counts only for a page of this computer: a request that came through a proxy, or for the address other devices use, cannot use it.
+- **From another device,** pairing. The device opens the app's HTTPS address, served by something on this computer (Tailscale Serve, a reverse proxy, a tunnel), and pairs once.
+
+[SECURITY.md](../SECURITY.md) lists what the app guards and what it assumes.
 
 ## How do I pair a device?
 
