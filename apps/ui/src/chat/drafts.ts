@@ -585,11 +585,15 @@ export class ChatDraft {
   #moved: Promise<void> | null = null;
   async #moves(from: string, id: string): Promise<void> {
     const keeper = deviceKeeper();
-    const raw = await keeper.get(from);
+    let raw: string | undefined;
+    // Read and taken away at once: the next new chat's box is read by now, and had the same words in it.
+    await keeper.update(from, (has) => {
+      raw = has;
+      return undefined;
+    });
     if (raw === undefined) return;
     // Empty there, it is what the first message left: words typed since, with the line gone, went with that.
     await keeper.update(id, (has) => ((decodeKept(has)?.text ?? "") === "" ? raw : has));
-    await keeper.del(from);
   }
 
   /**
