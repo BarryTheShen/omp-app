@@ -423,7 +423,7 @@ pub async fn access_end_job(
 
 /// The requests for jobs on this computer that wait, as the page of the server they were made on knows them: each
 /// shows a notification until it is answered. Only from a window on the server this computer is linked to, and nothing
-/// is allowed by it: Review opens the panel, where Allow asks the person's password.
+/// is allowed by it: Review opens the panel, where Allow asks the person's password, and Deny denies.
 #[tauri::command]
 pub async fn access_requests(
     app: AppHandle,
@@ -762,14 +762,17 @@ pub fn watch(app: AppHandle) {
     let _ = started().set(Instant::now());
     let clicks = app.clone();
     let _ = app.run_on_main_thread(move || {
-        commands::on_notification_click(move |id| {
-            let ours = requests()
+        commands::on_notification_action(move |id, deny| {
+            let request = requests()
                 .lock()
                 .expect("the requests lock")
-                .values()
-                .any(|each| *each == id);
-            if ours {
-                open_access_panel(&clicks);
+                .iter()
+                .find(|(_, shown)| **shown == id)
+                .map(|(key, _)| key.clone());
+            match request {
+                Some(key) if deny => deny_request(&clicks, &key),
+                Some(_) => open_access_panel(&clicks),
+                None => {}
             }
         });
     });
@@ -1028,6 +1031,37 @@ fn keep_request_notifications(prefix: &str, waiting: Vec<RequestNotice>) {
     }
 }
 
+/// Deny on a request's notification: it only takes away, so it needs no password. The computer's agent holds a chat's
+/// and a folder's request; one for a job is the server's, which the page tells (`omp-app:deny-access`,
+/// `apps/ui/src/panels/access/requestNotifications.ts`). The notification goes once the request is gone.
+fn deny_request(app: &AppHandle, key: &str) {
+    if let Some(request) = denial(key) {
+        thread::spawn(move || {
+            if let Err(error) = ask(request) {
+                eprintln!("omp app: a request could not be denied: {error}");
+            }
+        });
+    } else if let Some(thread) = key.strip_prefix("job:") {
+        let told = format!(
+            "window.dispatchEvent(new CustomEvent(\"omp-app:deny-access\", {{ detail: {} }}))",
+            json!(thread)
+        );
+        // The page of the server it was made on knows it; any other leaves it alone.
+        for window in app.webview_windows().values() {
+            let _ = window.eval(&told);
+        }
+    }
+}
+
+/// What the agent is asked to deny a request it holds itself; None for a job's.
+fn denial(key: &str) -> Option<Value> {
+    if let Some(thread) = key.strip_prefix("chat:") {
+        return Some(json!({ "op": "deny-chat", "threadId": thread }));
+    }
+    key.strip_prefix("folder:")
+        .map(|id| json!({ "op": "deny-folder", "id": id }))
+}
+
 /// When the app started (`watch`).
 fn started() -> &'static OnceLock<Instant> {
     static STARTED: OnceLock<Instant> = OnceLock::new();
@@ -1189,8 +1223,8 @@ fn refresh_tray(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{
-        chat_requests, folder_requests, job_request, job_requests, may_ring, notification_text,
-        refused_for, QUIET_AFTER_A_REQUEST,
+        chat_requests, denial, folder_requests, job_request, job_requests, may_ring,
+        notification_text, refused_for, QUIET_AFTER_A_REQUEST,
     };
     use serde_json::{json, Value};
     use std::collections::HashMap;
@@ -1234,6 +1268,20 @@ mod tests {
             )
         );
         assert_eq!(listed[1].2, "1 minute. Reason: x");
+    }
+
+    #[test]
+    fn deny_on_a_notification_goes_to_who_holds_the_request() {
+        assert_eq!(
+            denial("chat:t1"),
+            Some(json!({ "op": "deny-chat", "threadId": "t1" }))
+        );
+        assert_eq!(
+            denial("folder:a1"),
+            Some(json!({ "op": "deny-folder", "id": "a1" }))
+        );
+        // The server's: its page is told.
+        assert_eq!(denial("job:t1"), None);
     }
 
     #[test]

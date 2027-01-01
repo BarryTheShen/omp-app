@@ -44,7 +44,8 @@ A computer without the desktop window, and the `ssh` setting on the app's server
 
 A chat asks once for all its work needs: the time, folders of yours, and sudo. The computer shows a notification.
 
-1. **On the computer,** select the notification or its "Review" button, or open the **Agent access** panel.
+1. **On the computer,** select "Review" in the notification, or open the **Agent access** panel. "Deny" in the
+   notification turns the request down.
 2. The chat's card says why it asks. Clear what you do not want to allow, shorten a time, or change a folder from
    "Change" to "Read".
 3. Select **Allow…** and give your password. The password dialog lists everything that is allowed, and until when.
@@ -79,8 +80,8 @@ Below it is what stays until you remove it. It works whenever agent access is on
 | Turn access on for them | **Turn on for** 30 min, 1 h, 2 h, 4 h or 8 h |
 | Take it back | **Remove** beside the chat or the folder |
 
-A computer whose agent access is of an earlier version shows the request of a chat, but each part is allowed by
-itself: turn it on, then allow the chat, a folder and sudo.
+A computer with an earlier version of the desktop app shows the request of a chat, but each part is allowed by itself:
+turn access on, then allow the chat, a folder and sudo. Install the new version there to allow all of it at once.
 
 ## What does a chat do?
 

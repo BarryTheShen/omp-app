@@ -160,8 +160,8 @@ pub fn notify(app: AppHandle, summary: String, body: String) {
 }
 
 /// An agent's request (a chat or a folder asks to reach this computer): a notification that stays
-/// until it is clicked or dismissed, with the desktop's question sound. A click or its one button, Review (see
-/// `on_notification_click`), opens the app's Agent access panel, where Allow asks the person's password; nothing
+/// until it is clicked or dismissed, with the desktop's question sound and two
+/// buttons, Deny and Review (see `on_notification_action`). Review, or a click, opens the app's Agent access panel, where Allow asks the person's password; nothing
 /// here ever opens a password dialog. Returns the notification's id, to withdraw it once the request is answered. Asks
 /// the service on the calling thread: call it off the main thread. Never from a page.
 #[cfg(target_os = "linux")]
@@ -199,11 +199,11 @@ pub fn close_notification(id: u32) {
     });
 }
 
-/// Calls `clicked` with a notification's id whenever the person clicks a notification (its `default` action) or its
-/// Review button. Call it
+/// Calls `chosen` with a notification's id whenever the person clicks a notification or its Review button (false), or
+/// its Deny button (true). Call it
 /// on the main thread: the bus delivers the signal through the main loop that runs there.
 #[cfg(target_os = "linux")]
-pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
+pub fn on_notification_action(chosen: impl Fn(u32, bool) + 'static) {
     match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
         Ok(bus) => {
             // The subscription lives as long as the app: its id is never needed to end it.
@@ -216,8 +216,10 @@ pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
                 gio::DBusSignalFlags::NONE,
                 move |_, _, _, _, _, parameters| {
                     if let Some((id, action)) = parameters.get::<(u32, String)>() {
-                        if action == "default" || action == REVIEW {
-                            clicked(id);
+                        match action.as_str() {
+                            "default" | REVIEW => chosen(id, false),
+                            DENY => chosen(id, true),
+                            _ => {}
                         }
                     }
                 },
@@ -236,9 +238,11 @@ enum Style {
     Request,
 }
 
-/// The action of a request's Review button.
+/// The actions of a request's two buttons.
 #[cfg(target_os = "linux")]
 const REVIEW: &str = "review";
+#[cfg(target_os = "linux")]
+const DENY: &str = "deny";
 
 /// The freedesktop notification service's `Notify`, on the session bus; returns the notification's id.
 #[cfg(target_os = "linux")]
@@ -254,7 +258,17 @@ fn send_notification(summary: &str, body: &str, style: Style) -> Result<u32, gtk
         // The specification's sound theme name for a question to the person.
         hints.insert("sound-name".to_owned(), "dialog-question".to_variant());
         // A `default` action is what a click on the notification itself invokes; it shows no button.
-        actions.extend(["default", "Open Agent access", REVIEW, "Review"].map(str::to_owned));
+        actions.extend(
+            [
+                "default",
+                "Open Agent access",
+                DENY,
+                "Deny",
+                REVIEW,
+                "Review",
+            ]
+            .map(str::to_owned),
+        );
     }
     // app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout (-1: the service decides).
     let message = (

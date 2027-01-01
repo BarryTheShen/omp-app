@@ -206,7 +206,7 @@ it("a computer whose version knows no jobs shows the request to read, and its st
   const { page } = await shown(client);
   const card = labelled(page, "Request from Scrolling in the old app");
   expect([...card.querySelectorAll("button")].map((each) => each.textContent)).toEqual(["Deny"]);
-  expect(card.textContent).toContain("Allow each part separately below");
+  expect(card.textContent).toContain("allow each part separately below");
   labelled(page, "Turn on for");
   expect(() => button(page, "Allow access…")).toThrow();
 });
@@ -382,7 +382,7 @@ it("a folder inside the home is named with ~/, another by its whole path", () =>
 });
 
 it("the window is handed the requests for its own computer, and told once they are answered", async () => {
-  const { client, tell } = server([machine(LAPTOP, "laptop"), machine(SERVER, "server")], {
+  const { client, calls, tell } = server([machine(LAPTOP, "laptop"), machine(SERVER, "server")], {
     asks: [ask(LAPTOP), ask(SERVER)],
     jobs: [],
   });
@@ -411,6 +411,13 @@ it("the window is handed the requests for its own computer, and told once they a
       },
     ],
   ]);
+  // Deny on a notification: of this computer's request alone.
+  const deny = (detail: string) =>
+    page.now(() => void window.dispatchEvent(new CustomEvent("omp-app:deny-access", { detail })));
+  await deny("t-other");
+  expect(calls.filter(([method]) => method === "deny")).toEqual([]);
+  await deny("t-1");
+  expect(calls.filter(([method]) => method === "deny")).toEqual([["deny", { id: "ask-1" }]]);
   await page.now(() => tell("workChanged", { asks: [], jobs: [] }));
   await page.now(() => undefined);
   expect(handed().at(-1)).toEqual(["access_requests", { requests: [] }]);

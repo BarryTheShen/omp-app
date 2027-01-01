@@ -1,5 +1,6 @@
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type AccessJob,
   type AccessRecord,
@@ -41,6 +42,8 @@ interface Computer {
   /** Says on, with these jobs, or off without one: a computer whose version knows jobs (`knowsJobs`). */
   sendJobs(jobs: readonly AccessJob[]): void;
   sendRecord(record: Omit<AccessRecord, "machineId" | "signature">, forged?: boolean): void;
+  /** Opens its link again, to a server that was started again. */
+  relink(): Promise<void>;
   close(): void;
 }
 
@@ -69,9 +72,11 @@ async function enrollComputer(page: Page, alias: string, knowsJobs = false): Pro
     sign(null, Buffer.from(text), identity.privateKey).toString("base64url");
 
   const heard: string[] = [];
-  const link = new WebSocket(
-    `${origin.replace(/^http/, "ws")}${DEVICE_ACCESS_PATHS.link}${knowsJobs ? "?knows=jobs" : ""}`,
-  );
+  let link: WebSocket;
+  const openLink = () =>
+    new WebSocket(
+      `${origin.replace(/^http/, "ws")}${DEVICE_ACCESS_PATHS.link}${knowsJobs ? "?knows=jobs" : ""}`,
+    );
   const send = (frame: object) => link.send(JSON.stringify(frame));
   let on = false;
   let grants: readonly string[] | undefined = knowsJobs ? [] : undefined;
@@ -91,39 +96,41 @@ async function enrollComputer(page: Page, alias: string, knowsJobs = false): Pro
     ...(on ? { reach: ["the internet (via eth0)", "192.168.1.0/24, 3 machines (via eth0)"] } : {}),
     ...(grants === undefined ? {} : { grants }),
   });
-  const authed = new Promise<void>((done, failed) => {
-    link.addEventListener("error", () => failed(new Error("the access link failed")));
-    link.addEventListener("message", (event) => {
-      const frame = JSON.parse(String(event.data)) as {
-        type: string;
-        nonce?: string;
-        n?: number;
-        threadId?: string;
-      };
-      heard.push(frame.type);
-      if (frame.type === "challenge") {
-        send({
-          type: "auth",
-          machineId,
-          signature: signed(
-            accessChallengeSigningText(machineId, frame.nonce ?? "", SERVER_ADDRESS),
-          ),
-        });
-        send(stateFrame());
-        done();
-      } else if (frame.type === "ping") send({ type: "pong", n: frame.n ?? 0 });
-      // The computer obeys an off from any page.
-      else if (frame.type === "off") {
-        on = false;
-        send(stateFrame());
-      } else if (frame.type === "end-job") {
-        jobs = jobs.filter((each) => each.threadId !== frame.threadId);
-        on = jobs.length > 0;
-        send(stateFrame());
-      }
+  const relink = () =>
+    new Promise<void>((done, failed) => {
+      link = openLink();
+      link.addEventListener("error", () => failed(new Error("the access link failed")));
+      link.addEventListener("message", (event) => {
+        const frame = JSON.parse(String(event.data)) as {
+          type: string;
+          nonce?: string;
+          n?: number;
+          threadId?: string;
+        };
+        heard.push(frame.type);
+        if (frame.type === "challenge") {
+          send({
+            type: "auth",
+            machineId,
+            signature: signed(
+              accessChallengeSigningText(machineId, frame.nonce ?? "", SERVER_ADDRESS),
+            ),
+          });
+          send(stateFrame());
+          done();
+        } else if (frame.type === "ping") send({ type: "pong", n: frame.n ?? 0 });
+        // The computer obeys an off from any page.
+        else if (frame.type === "off") {
+          on = false;
+          send(stateFrame());
+        } else if (frame.type === "end-job") {
+          jobs = jobs.filter((each) => each.threadId !== frame.threadId);
+          on = jobs.length > 0;
+          send(stateFrame());
+        }
+      });
     });
-  });
-  await authed;
+  await relink();
   return {
     machineId,
     heard,
@@ -149,6 +156,7 @@ async function enrollComputer(page: Page, alias: string, knowsJobs = false): Pro
         record: { ...record, signature: signed(forged ? `${text} changed` : text) },
       });
     },
+    relink,
     close: () => link.close(),
   };
 }
@@ -303,91 +311,230 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
     realTest.use({ seedLongTurn: 2 });
     const CHAT = "01a11111-0000-7000-8000-000000000001";
 
-    realTest(
-      "allowed with one step for its time, a folder and sudo, it is told to the chat; ended from another page, all of it goes",
-      async ({ realApp }) => {
-        const asked: [string, Record<string, unknown>][] = [];
-        let computer: Computer | undefined;
-        let jobs: (AccessJob & { chat: string })[] = [];
-        const ends = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
-        /** The window's commands, as its own computer's agent and guard answer them; the password is given. */
-        const invoke = (command: string, args: Record<string, unknown>) => {
-          if (command === "access_here")
-            return {
-              installed: true,
-              setUp: true,
-              linked: { server: SERVER_ADDRESS, alias: "laptop" },
-              here: true,
-              name: "laptop",
-            };
-          if (command === "access_events") return [];
-          if (command === "access_job") {
-            asked.push([command, args]);
-            const folders = args.folders as { path: string; write: boolean }[];
-            jobs = [
-              {
-                threadId: String(args.threadId),
-                chat: String(args.chat),
-                until: ends(Number(args.minutes)),
-                sudoUntil: args.sudoMinutes === null ? null : ends(Number(args.sudoMinutes)),
-                folders: folders.map(({ path, write }) => ({
-                  path: path.replace("~", "/home/person"),
-                  at: path.replace("~", "/home/omp-agent"),
-                  write,
-                })),
-              },
-            ];
-            computer?.sendJobs(jobs.map(({ chat: _, ...job }) => job));
-          } else if (command !== "access_status") return null;
-          const [job] = jobs;
+    /** The window on that computer: its commands answered as its agent and guard do, the password given each time. */
+    function ownWindow() {
+      /** What the window asked its computer for: each is one password. */
+      const asked: [string, Record<string, unknown>][] = [];
+      let computer: Computer | undefined;
+      let jobs: (AccessJob & { chat: string })[] = [];
+      const ends = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+      const invoke = (command: string, args: Record<string, unknown>) => {
+        if (command === "access_here")
           return {
-            state:
-              job === undefined
-                ? { on: false }
-                : { on: true, until: job.until, sessions: 0, sudoUntil: job.sudoUntil },
-            review: { pending: false, changed: [] },
-            folders: { asks: [], shared: [] },
-            chats: { requests: [], granted: [] },
-            jobs,
-            home: "/home/person",
+            installed: true,
+            setUp: true,
+            linked: { server: SERVER_ADDRESS, alias: "laptop" },
+            here: true,
+            name: "laptop",
           };
+        if (command === "access_events") return [];
+        if (command === "access_job") {
+          asked.push([command, args]);
+          const folders = args.folders as { path: string; write: boolean }[];
+          jobs = [
+            {
+              threadId: String(args.threadId),
+              chat: String(args.chat),
+              until: ends(Number(args.minutes)),
+              sudoUntil: args.sudoMinutes === null ? null : ends(Number(args.sudoMinutes)),
+              folders: folders.map(({ path, write }) => ({
+                path: path.replace("~", "/home/person"),
+                at: path.replace("~", "/home/omp-agent"),
+                write,
+              })),
+            },
+          ];
+          computer?.sendJobs(jobs.map(({ chat: _, ...job }) => job));
+        } else if (command === "access_requests") {
+          notified.push((args.requests as { threadId: string }[]).map(({ threadId }) => threadId));
+          return null;
+        } else if (command !== "access_status") return null;
+        const [job] = jobs;
+        return {
+          state:
+            job === undefined
+              ? { on: false }
+              : { on: true, until: job.until, sessions: 0, sudoUntil: job.sudoUntil },
+          review: { pending: false, changed: [] },
+          folders: { asks: [], shared: [] },
+          chats: { requests: [], granted: [] },
+          jobs,
+          home: "/home/person",
         };
-        const page = await realApp.open({
-          path: "/",
-          beforeLoad: async (target) => {
-            await target.exposeFunction("windowCommand", invoke);
-            await target.addInitScript(() => {
-              const own = window as unknown as {
-                windowCommand: (command: string, args: unknown) => Promise<unknown>;
-              };
-              Object.assign(window, {
-                __TAURI_INTERNALS__: {
-                  invoke: (command: string, args?: unknown) =>
-                    own.windowCommand(command, args ?? {}),
-                },
-              });
+      };
+      /** The requests handed over for a notification, each time. */
+      const notified: string[][] = [];
+      return {
+        asked,
+        notified,
+        playedBy(next: Computer) {
+          computer = next;
+        },
+        /** The computer ended the jobs. */
+        ended() {
+          jobs = [];
+        },
+        beforeLoad: async (target: Page) => {
+          await target.exposeFunction("windowCommand", invoke);
+          await target.addInitScript(() => {
+            const own = window as unknown as {
+              windowCommand: (command: string, args: unknown) => Promise<unknown>;
+            };
+            Object.assign(window, {
+              __TAURI_INTERNALS__: {
+                invoke: (command: string, args?: unknown) => own.windowCommand(command, args ?? {}),
+              },
             });
-          },
-        });
-        computer = await enrollComputer(page, "laptop", true);
-        try {
-          await page
-            .getByRole("navigation", { name: "Chats" })
-            .getByRole("button", { name: /^Run the long job/ })
-            .click();
-          const transcript = page.getByRole("region", { name: "Transcript" });
-          await expect(transcript.getByText("All 2 steps are done.")).toBeVisible({
-            timeout: 60_000,
           });
+        },
+      };
+    }
+
+    const openChat = async (page: Page): Promise<Locator> => {
+      await page
+        .getByRole("navigation", { name: "Chats" })
+        .getByRole("button", { name: /^Run the long job/ })
+        .click();
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      await expect(transcript.getByText("All 2 steps are done.")).toBeVisible({ timeout: 60_000 });
+      return transcript;
+    };
+    const panelOf = (page: Page): Locator =>
+      page
+        .getByRole("complementary", { name: "Side panel" })
+        .getByRole("tabpanel", { name: "Agent access" });
+
+    realTest(
+      "one request with a folder and sudo is one card and one password; the chat is told, and its end from a phone takes all of it away",
+      async ({ realApp, browser }) => {
+        const desktop = ownWindow();
+        const first = await realApp.open({ path: "/" });
+        const computer = await enrollComputer(first, "laptop", true);
+        desktop.playedBy(computer);
+        try {
+          // The chat's request, as `omp-app access ask` left it: a test's server has no systemd to tell a chat's command
+          // by. The server is started again, and keeps it.
+          await first.close();
+          writeFileSync(
+            join(realApp.appDataDir, "device-access", "asks.json"),
+            JSON.stringify({
+              version: 1,
+              asks: [
+                {
+                  id: "ask-1",
+                  machineId: computer.machineId,
+                  threadId: CHAT,
+                  chat: "Run the long job",
+                  minutes: 60,
+                  folders: [{ path: "~/projects/app", write: true }],
+                  sudoMinutes: 30,
+                  why: "Find out why scrolling stops for a moment.",
+                  askedAt: new Date().toISOString(),
+                  question: null,
+                },
+              ],
+              jobs: [],
+            }),
+          );
+          await realApp.restartServer();
+          await computer.relink();
+
+          const page = await realApp.open({ path: "/", beforeLoad: desktop.beforeLoad });
+          const transcript = await openChat(page);
+          // The window is handed the request for its notification, with the panel closed.
+          await expect.poll(() => desktop.notified.at(-1)).toEqual([CHAT]);
           await page.getByRole("button", { name: "Agent access", exact: true }).click();
-          const own = page
-            .getByRole("complementary", { name: "Side panel" })
+          const own = panelOf(page).getByRole("region", { name: "This computer" });
+          const request = own.getByRole("listitem", { name: "Request from Run the long job" });
+          await expect(request).toContainText("Find out why scrolling stops for a moment.");
+          for (const point of [
+            "Run commands as the agent account",
+            "Read and change ~/projects/app",
+            "Administrator rights (sudo)",
+          ])
+            await expect(request.getByRole("checkbox", { name: point })).toBeChecked();
+          await page.screenshot({ path: realTest.info().outputPath("job-request.png") });
+          // A phone's page: the request to read and to deny, never to allow.
+          const context = await browser.newContext({
+            viewport: { width: 390, height: 844 },
+            hasTouch: true,
+          });
+          const phone = await realApp.open({ path: "/", context });
+          await phone.getByRole("button", { name: "Details" }).click({ timeout: 120_000 });
+          await phone.getByRole("tab", { name: "Agent access" }).click();
+          const laptop = phone
             .getByRole("tabpanel", { name: "Agent access" })
-            .getByRole("region", { name: "This computer" });
+            .getByRole("list", { name: "Computers" })
+            .getByRole("listitem", { name: "laptop" });
+          const asks = laptop.getByRole("listitem", { name: "Request from Run the long job" });
+          await expect(asks).toContainText("To allow this request, open the app on laptop.");
+          await expect(asks.getByRole("button")).toHaveText(["Deny"]);
+          await phone.screenshot({ path: realTest.info().outputPath("job-request-phone.png") });
+
+          await request.getByRole("button", { name: "Allow…" }).click();
+
+          const card = own.getByRole("listitem", { name: "Access of Run the long job" });
+          await expect(card).toContainText(
+            "Commands, 1 h left · ~/projects/app · sudo, 30 min left",
+          );
+          await expect(request).toHaveCount(0);
+          await expectInNotices(
+            transcript,
+            "laptop's owner allowed this chat to use that computer until",
+            90_000,
+          );
+          // One step for all of it: the window asked its computer once.
+          expect(desktop.asked).toEqual([
+            [
+              "access_job",
+              {
+                threadId: CHAT,
+                chat: "Run the long job",
+                minutes: 60,
+                folders: [{ path: "~/projects/app", write: true }],
+                sudoMinutes: 30,
+              },
+            ],
+          ]);
+          await expect.poll(() => desktop.notified.at(-1)).toEqual([]);
+          await page.screenshot({ path: realTest.info().outputPath("job-runs.png") });
+
+          const running = laptop.getByRole("listitem", { name: "Access of Run the long job" });
+          await expect(running).toContainText("~/projects/app");
+          await expect(asks).toHaveCount(0);
+          await expect(laptop.getByRole("button", { name: /allow|extend/i })).toHaveCount(0);
+          await phone.screenshot({ path: realTest.info().outputPath("job-runs-phone.png") });
+          desktop.ended();
+          await running.getByRole("button", { name: "End access" }).click();
+          await expect.poll(() => computer.heard.includes("end-job")).toBe(true);
+          await expect(running).toHaveCount(0);
+          await expect(laptop.getByText("Off", { exact: true })).toBeVisible();
+          await context.close();
+        } catch (failure) {
+          writeFileSync(realTest.info().outputPath("server.log"), realApp.log());
+          throw failure;
+        } finally {
+          computer.close();
+        }
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    realTest(
+      "a chat is allowed before it asks: its time, a folder and sudo in one step",
+      async ({ realApp }) => {
+        const desktop = ownWindow();
+        const page = await realApp.open({ path: "/", beforeLoad: desktop.beforeLoad });
+        const computer = await enrollComputer(page, "laptop", true);
+        desktop.playedBy(computer);
+        try {
+          await openChat(page);
+          await page.getByRole("button", { name: "Agent access", exact: true }).click();
+          const own = panelOf(page).getByRole("region", { name: "This computer" });
           await own.getByRole("button", { name: "Allow access…" }).click();
           const form = own.getByRole("region", { name: "Allow a chat" });
           await expect(form.getByRole("combobox", { name: "Chat to allow" })).toHaveText(
-            /^This chat: /,
+            "This chat: Run the long job",
           );
           await form.getByRole("form", { name: "Add a folder" }).getByRole("textbox").fill("~/app");
           await form.getByRole("button", { name: "Add folder" }).click();
@@ -396,49 +543,21 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
           await page.getByRole("option", { name: "2 h", exact: true }).click();
           await page.screenshot({ path: realTest.info().outputPath("allow-a-chat.png") });
           await form.getByRole("button", { name: "Allow…" }).click();
-
-          const card = own.getByRole("listitem", { name: /^Access of / });
-          await expect(card).toContainText(
-            /Commands, 2 h left · ~\/app \(read only\) · sudo, 15 min/,
-          );
-          await expectInNotices(
-            transcript,
-            "laptop's owner allowed this chat to use that computer until",
-            90_000,
-          );
-          // One step for all of it: the window asked its computer once.
-          expect(asked).toEqual([
+          await expect(
+            own.getByRole("listitem", { name: "Access of Run the long job" }),
+          ).toContainText("Commands, 2 h left · ~/app (read only) · sudo, 15 min left");
+          expect(desktop.asked).toEqual([
             [
               "access_job",
               {
                 threadId: CHAT,
-                chat: expect.any(String),
+                chat: "Run the long job",
                 minutes: 120,
                 folders: [{ path: "~/app", write: false }],
                 sudoMinutes: 15,
               },
             ],
           ]);
-          await page.screenshot({ path: realTest.info().outputPath("job-runs.png") });
-
-          // Another page, in a browser: it can end the job, and allow nothing.
-          const other = await realApp.open({ path: "/" });
-          await other.getByRole("button", { name: "Agent access", exact: true }).click();
-          const laptop = other
-            .getByRole("list", { name: "Computers" })
-            .getByRole("listitem", { name: "laptop" });
-          const running = laptop.getByRole("listitem", { name: /^Access of / });
-          await expect(running).toContainText("~/app (read only)", { timeout: 30_000 });
-          await expect(laptop.getByRole("button", { name: /allow|extend/i })).toHaveCount(0);
-          await other.screenshot({ path: realTest.info().outputPath("job-elsewhere.png") });
-          jobs = [];
-          await running.getByRole("button", { name: "End access" }).click();
-          await expect.poll(() => computer?.heard.includes("end-job")).toBe(true);
-          await expect(running).toHaveCount(0);
-          await expect(laptop.getByText("Off", { exact: true })).toBeVisible();
-        } catch (failure) {
-          writeFileSync(realTest.info().outputPath("server.log"), realApp.log());
-          throw failure;
         } finally {
           computer.close();
         }

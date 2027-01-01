@@ -89,7 +89,7 @@ export function whatRan(
         aria-expanded={open}
         aria-label={`History of ${machine.alias}`}
         onClick={onToggle}
-        className="ml-auto text-t3 max-sm:h-11"
+        className="-mr-2 ml-auto text-t3 max-sm:h-11"
       >
         History
         <Chevron aria-hidden />

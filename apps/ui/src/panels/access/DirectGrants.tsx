@@ -42,7 +42,7 @@ export function DirectGrants({
           It can run commands here whenever agent access is on, until you remove it.
         </p>
         {chosen === undefined ? (
-          <p className="mt-1 text-xs text-t3">Every recent chat here already has access.</p>
+          <p className="mt-1 text-xs text-t3">No other recent chats are in this folder.</p>
         ) : (
           <div className="mt-1 flex flex-wrap items-center gap-2">
             {choice("Chat to always allow", disabled)}

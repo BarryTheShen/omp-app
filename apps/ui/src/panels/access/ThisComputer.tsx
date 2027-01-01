@@ -161,7 +161,7 @@ export function ThisComputer({
               <RequestSummary
                 key={ask.id}
                 ask={ask}
-                hint="Allow each part separately below. The agent access installed on this computer is an earlier version, which cannot allow a whole request at once."
+                hint="Install the new version of the desktop app to allow a whole request at once. Until then, allow each part separately below."
                 onDeny={() => deny(ask.id)}
               />
             ) : (
