@@ -1,0 +1,21 @@
+# A question stands alone on the phone's screen; sim-check.ts then has a device ask to pair.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: ".*A colour for the door.*"
+    timeout: 20000
+- tapOn: ".*A colour for the door.*"
+- extendedWaitUntil:
+    visible: "1 question for you"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: "1 question for you"
+- extendedWaitUntil:
+    visible: "Which colour first?"
+    timeout: 20000
