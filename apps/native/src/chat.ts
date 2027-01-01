@@ -154,6 +154,8 @@ interface OpenLive {
   dropped: boolean;
 }
 
+/** How long after a Stop was answered the chat may still tell what became of the message. */
+const TOLD_WITHIN_MS = 5_000;
 /** How long an open's times wait, once live, for the chat's rows to be on screen before they are sent without them. */
 const DRAWN_WAIT_MS = 3_000;
 /** By then the list has drawn a window of older messages that landed, on a busy phone too. */
@@ -838,13 +840,41 @@ export class NativeChat {
     this.#sender.stopped();
     // Nothing of a chat without an id has gone to the server: a Stop that waited for one ended what was sent after it.
     if (this.#threadId === null) return [];
-    const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
+    const asked = stopReply(this.client, this.store, this.#threadId, (messages) => {
       const own = this.#sender.afterStop(messages);
       if (own.length === 0) return;
       void backToBox(this.client, this, own);
       this.store.toast("What Stop had taken out of the queue is in the message box again.", "info");
     });
-    return this.#sender.afterStop(taken);
+    const over = asked
+      .catch(() => undefined)
+      .then(() => {
+        if (this.#stopAsked === over) this.#stopAsked = null;
+      });
+    this.#stopAsked = over;
+    return this.#sender.afterStop(await asked);
+  }
+  /** The last Stop, until it is answered. */
+  #stopAsked: Promise<unknown> | null = null;
+
+  /**
+   * A Stop is on its way, and the message it takes back before its turn began: the server tells only who has the chat
+   * open. Left at once on a slow line, the chat had those words nowhere.
+   */
+  async #whenStopped(): Promise<void> {
+    await this.#stopAsked;
+    if (!this.store.pendingDraw.sending) return;
+    await new Promise<void>((over) => {
+      const ends = (): void => {
+        clearTimeout(timer);
+        stop();
+        over();
+      };
+      const timer = setTimeout(ends, TOLD_WITHIN_MS);
+      const stop = this.store.subscribe(() => {
+        if (!this.store.pendingDraw.sending) ends();
+      });
+    });
   }
 
   /**
@@ -1725,7 +1755,13 @@ export class NativeChat {
           () => this.whenSent(),
           () => undefined,
         );
-    } else if (this.store.showsMessage) this.#hasBegun();
+    } else {
+      if (this.#stopAsked !== null) {
+        this.draft.dispose();
+        await this.#whenStopped();
+      }
+      if (this.store.showsMessage) this.#hasBegun();
+    }
     await this.dispose();
   }
 
