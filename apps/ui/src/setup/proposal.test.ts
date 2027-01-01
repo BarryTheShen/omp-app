@@ -61,4 +61,10 @@ describe("a chat's proposed settings", () => {
     expect(prompt).not.toContain("compaction.idleEnabled");
     expect(prompt).not.toContain("task.agentModelOverrides");
   });
+
+  test("names no tool to ask with: which one a chat has is a matter of its settings", () => {
+    const [request = ""] = interviewPrompt(DEFS).split("\n\n");
+    expect(request).toContain("with the tool you ask me with, if you have one");
+    expect(request.match(/\b[a-z]+_[a-z_]+\b/g)).toBeNull();
+  });
 });
