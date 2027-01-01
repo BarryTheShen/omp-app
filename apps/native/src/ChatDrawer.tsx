@@ -71,6 +71,7 @@ import { type HelpersOf, helperRooms } from "./helperRooms";
 import { InboxSheet } from "./InboxSheet";
 import { SightContext, useInSight, useMinutes, usePart } from "./inView";
 import { useLatest } from "./latest";
+import type { HeldAt, RowMenu } from "./PopMenu";
 import { SwipeRow } from "./SwipeRow";
 import { PanelScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
@@ -118,6 +119,8 @@ export interface ColumnCalls {
   readonly onHide: () => void;
   /** Opens a chat in a window of its own beside those there (its menu's Open beside). */
   readonly onBeside: (row: ChatRow) => void;
+  /** Shows a row's menu at the row, over the whole window. */
+  readonly onMenu: (menu: RowMenu) => void;
 }
 
 interface ChatDrawerProps {
@@ -347,15 +350,34 @@ const ChatDrawer = memo(function ChatDrawer({
   /** Delete, after asking: the menu's last item, and a row's swipe action. */
   const askDelete = useLatest((row: ChatRow) => confirmDelete(row, list, run));
 
-  /** A chat's menu, as the omp app's touch-and-hold on a phone. In a wide window it points at the row (`anchor`). */
-  const openMenu = useLatest((row: ChatRow, anchor: number | null) => {
+  /** A chat's menu, as the omp app's touch-and-hold on a phone. In a wide window it stands at the row. */
+  const openMenu = useLatest((row: ChatRow, at: HeldAt) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const options = [
       ...(column === null || column.openIds.has(row.id)
         ? []
-        : [{ label: "Open beside", destructive: false, act: () => column.onBeside(row) }]),
+        : [
+            {
+              label: "Open beside",
+              icon: "rectangle.split.2x1" as const,
+              act: () => column.onBeside(row),
+            },
+          ]),
       ...chatActions(row, list, run, hasWakeUps(client) ? () => setWaking(row) : null),
     ];
+    if (column !== null) {
+      column.onMenu({
+        title: row.title,
+        at,
+        items: options.map(({ label, icon, destructive = false, act }) => ({
+          label,
+          icon,
+          destructive,
+          onPress: act,
+        })),
+      });
+      return;
+    }
     const labels = [...options.map((option) => option.label), "Cancel"];
     const destructive = options.findIndex((option) => option.destructive === true);
     showSheet(
@@ -364,7 +386,6 @@ const ChatDrawer = memo(function ChatDrawer({
         options: labels,
         cancelButtonIndex: options.length,
         ...(destructive === -1 ? {} : { destructiveButtonIndex: destructive }),
-        ...(column === null || anchor === null ? {} : { anchor }),
       },
       (index) => options[index]?.act(),
     );
@@ -755,7 +776,7 @@ const ChatLine = memo(function ChatLine({
   unfolded: boolean;
   onOpen: (row: ChatRow) => void;
   onHelpers: (chat: ThreadId) => void;
-  onMenu: (row: ChatRow, anchor: number | null) => void;
+  onMenu: (row: ChatRow, at: HeldAt) => void;
   onPin: (row: ChatRow) => void;
   onDelete: (row: ChatRow) => void;
 }) {
@@ -777,7 +798,9 @@ const ChatLine = memo(function ChatLine({
             .join(", ")}
           accessibilityHint={`Swipe right for ${row.persistent ? "Delete" : "Pin and Delete"}; touch and hold for the chat's menu`}
           onPress={() => onOpen(row)}
-          onLongPress={({ nativeEvent }) => onMenu(row, Number(nativeEvent.target) || null)}
+          onLongPress={({ nativeEvent }) =>
+            onMenu(row, { x: nativeEvent.pageX, y: nativeEvent.pageY })
+          }
           delayLongPress={350}
           style={({ pressed }) => [styles.row, styles.grow, pressed && styles.pressed]}
         >
