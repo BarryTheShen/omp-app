@@ -32,9 +32,10 @@ mock.module("expo-updates", () => ({
     return (reloadAnswers.shift() ?? (() => new Promise<void>(() => undefined)))();
   },
 }));
+// The rest of it stays as it is: a test file that runs after this one in the same process reads that.
+const diagnostics = { ...(await import("../src/diagnostics")) };
 mock.module("../src/diagnostics", () => ({
-  // Not used here; a test file that runs after this one in the same process may read it.
-  forgetReports: () => undefined,
+  ...diagnostics,
   reportProblem: (message: string) => reported.push(message),
   restarting: () => undefined,
 }));
