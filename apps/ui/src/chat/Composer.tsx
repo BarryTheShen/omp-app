@@ -58,9 +58,9 @@ import { PausedRow } from "./PausedRow";
 import { afterPause } from "./pauseText";
 import { PHONE_BOX_KEY } from "./phoneBoxKey";
 import { QueuedMessages } from "./QueuedMessages";
-import { QueueLater } from "./QueueLater";
 import { RoleTrack } from "./RoleTrack";
 import { afterSend, withRestored } from "./restored";
+import { SendLater } from "./SendLater";
 import { type Browsing, stepThroughSent } from "./sentBefore";
 import type {
   ChatActivity,
@@ -449,7 +449,7 @@ export const Composer = memo(function Composer({
       })
       .finally(() => countSends(-1));
   };
-  /** Queue for later (#14): the typed message becomes a task for this chat; only what was queued leaves the box. */
+  /** Send later (#14): the typed message becomes a task for this chat; only what was queued leaves the box. */
   const queueLater = async (when: TaskWhen): Promise<void> => {
     const sent = words.now();
     const value = expandMentions(sent.trim(), links);
@@ -640,7 +640,7 @@ export const Composer = memo(function Composer({
           thinkingLevel !== null && thinkingLevel !== "off" ? ` · ${thinkingLevel}` : ""
         }`
       : "Message omp");
-  /** Queue for later (#14) takes typed words alone, for a chat that is open. */
+  /** A message waits as a task (#14) only as words alone, in a chat that is open. */
   const canQueue =
     text.trim().length > 0 &&
     files.pictures.length === 0 &&
@@ -796,14 +796,20 @@ export const Composer = memo(function Composer({
             )
           }
           sendKey={sendOrStop}
-          queueLater={
-            canQueue ? (
-              <QueueLater
+          sendLater={
+            // On a phone its row of ＋ always stands in its place, and waits for words.
+            phone || canQueue || (working && box.typed) ? (
+              <SendLater
+                client={controller.client}
+                provider={model?.provider ?? null}
                 phone={phone}
-                disabled={closed}
-                onQueue={async (when) => {
-                  await queueLater(when);
-                  // The message left the box: the ＋ sheet it was queued from closes with its own.
+                disabled={closed || !(canQueue || (working && box.typed))}
+                working={working}
+                tasks={canQueue}
+                onSend={async (when) => {
+                  if (when === "reply") box.send("followUp");
+                  else await queueLater(when);
+                  // The message left the box: the ＋ sheet it was sent from closes with its own.
                   setPlusOpen(false);
                 }}
               />

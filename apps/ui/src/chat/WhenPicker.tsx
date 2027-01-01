@@ -17,10 +17,13 @@ export function WhenPicker({
   value,
   onChange,
   phone,
+  quick = true,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly phone: boolean;
+  /** The quick times above it; not where the menu it stands in has them already. */
+  readonly quick?: boolean;
 }): ReactNode {
   const [day = "", time = "00:00"] = value.split("T");
   const hour = Number(time.slice(0, 2)) || 0;
@@ -30,20 +33,25 @@ export function WhenPicker({
   const at = new Date(value).getTime();
   return (
     <div className="flex flex-col gap-2">
-      <fieldset aria-label="Quick times" className="m-0 flex min-w-0 flex-wrap gap-1 border-0 p-0">
-        {quickTimes(Date.now()).map((quick) => (
-          <Button
-            key={quick.label}
-            type="button"
-            size="sm"
-            variant="outline"
-            className={`dark:bg-transparent ${phone ? "h-11" : ""}`}
-            onClick={() => onChange(localInput(quick.at))}
-          >
-            {quick.label}
-          </Button>
-        ))}
-      </fieldset>
+      {quick && (
+        <fieldset
+          aria-label="Quick times"
+          className="m-0 flex min-w-0 flex-wrap gap-1 border-0 p-0"
+        >
+          {quickTimes(Date.now()).map((each) => (
+            <Button
+              key={each.label}
+              type="button"
+              size="sm"
+              variant="outline"
+              className={`dark:bg-transparent ${phone ? "h-11" : ""}`}
+              onClick={() => onChange(localInput(each.at))}
+            >
+              {each.label}
+            </Button>
+          ))}
+        </fieldset>
+      )}
       <Input
         aria-label="Day"
         type="date"

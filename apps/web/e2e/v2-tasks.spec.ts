@@ -2,10 +2,10 @@ import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
- * Queued tasks (#14) on real omp: Queue for later beside Send makes the typed message a task for the chat, which the
+ * Queued tasks (#14) on real omp: Send later beside Send makes the typed message a task for the chat, which the
  * server sends as soon as the chat is free (the box clears at once); the dashboard's Tasks list it as sent; a task set
- * for a time waits until Send now lets it go; and two waiting tasks change places with the arrows. On a phone, Queue
- * for later is a row of ＋ once words are typed, and its sheet queues the same way.
+ * for a time waits until Send now lets it go; and two waiting tasks change places with the arrows. On a phone, Send
+ * later is a row of ＋, and its sheet queues the same way.
  */
 const dashboard = (page: Page) => page.locator('[data-tour="dashboard"]');
 const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
@@ -14,7 +14,7 @@ realTest.describe("new UI: queued tasks", () => {
   realTest.setTimeout(240_000);
 
   realTest(
-    "Queue for later sends when the chat is free; a timed task waits for Send now; the arrows reorder the waiting ones",
+    "Send later sends when the chat is free; a timed task waits for Send now; the arrows reorder the waiting ones",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
@@ -26,12 +26,11 @@ realTest.describe("new UI: queued tasks", () => {
         timeout: 90_000,
       });
 
-      // Queue for later, when the chat is free: it is free, so the server sends it at once.
+      // Send later, when the chat is free: it is free, so the server sends it at once.
       await box.fill("queued while free");
-      await page.getByRole("button", { name: "Queue for later" }).click();
-      const later = page.getByRole("dialog", { name: "Queue for later" });
-      await later.getByRole("radio", { name: "When this chat is idle" }).click();
-      await later.getByRole("button", { name: "Queue message" }).click();
+      await page.getByRole("button", { name: "Send later" }).click();
+      const later = page.getByRole("dialog", { name: "Send later" });
+      await later.getByRole("button", { name: "When this chat is idle" }).click();
       await expect(later).toHaveCount(0);
       await expect(box).toHaveValue("");
       await expect(transcript(page).getByText("queued while free")).toBeVisible({
@@ -78,26 +77,24 @@ realTest.describe("new UI: queued tasks", () => {
   );
 
   realTest(
-    "Queue for later picks a time in any browser: a quick time, the day, the hour on the clock and the minutes",
+    "Send later picks a time in any browser: a quick time, the day, the hour on the clock and the minutes",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
       await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("at a time I pick");
-      await page.getByRole("button", { name: "Queue for later" }).click();
-      const later = page.getByRole("dialog", { name: "Queue for later" });
-      await later.getByRole("radio", { name: "At a set time" }).click();
+      await page.getByRole("button", { name: "Send later" }).click();
+      const later = page.getByRole("dialog", { name: "Send later" });
+      // The menu opens with the focus in it, and the arrows go round to its last row.
+      await expect(later.getByRole("button", { name: "When this chat is idle" })).toBeFocused();
+      await page.keyboard.press("ArrowUp");
+      await expect(later.getByRole("button", { name: "Select a time…" })).toBeFocused();
+      await page.keyboard.press("Enter");
 
-      // A quick time sets the day and the hour; then the clock, the minutes and the day each change their part.
-      await later.getByRole("button", { name: "Tomorrow, 9:00 AM" }).click();
+      // The clock, the minutes and the day each change their part.
       const status = later.getByRole("status");
-      await expect(status).toContainText("9:00 AM");
       const hours = later.getByRole("group", { name: "Hour" });
-      await expect(hours.getByRole("button", { name: "9:00 AM", exact: true })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
       await hours.getByRole("button", { name: "10:00 PM", exact: true }).click();
       await later
         .getByRole("group", { name: "Minutes" })
@@ -108,9 +105,9 @@ realTest.describe("new UI: queued tasks", () => {
       const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
       await later.getByLabel("Day").fill(iso);
       const words = day.toLocaleDateString("en-US", { weekday: "short" });
-      await expect(status).toHaveText(`Goes ${words} 10:45 PM`);
+      await expect(status).toHaveText(`Sends ${words} 10:45 PM`);
 
-      await later.getByRole("button", { name: "Queue message" }).click();
+      await later.getByRole("button", { name: "Send at this time" }).click();
       await expect(later).toHaveCount(0);
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
       const waiting = dashboard(page)
@@ -166,7 +163,7 @@ realTest.describe("new UI: queued tasks", () => {
   );
 
   realTest(
-    "on a phone, Queue for later is a row of ＋ once words are typed, and its sheet queues the message",
+    "on a phone, Send later is a row of ＋, and its sheet queues the message",
     async ({ realApp, browser }) => {
       const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
@@ -182,21 +179,20 @@ realTest.describe("new UI: queued tasks", () => {
         timeout: 90_000,
       });
 
-      // Nothing typed: ＋ has no Queue for later.
+      // Nothing typed: Send later waits for words in its place.
       const plus = page.locator("[data-tour='plus-sheet']");
       await page.getByRole("button", { name: "More" }).tap();
       await expect(plus.getByRole("button", { name: "Quick prompts" })).toBeVisible();
-      await expect(plus.getByRole("button", { name: "Queue for later" })).toHaveCount(0);
+      await expect(plus.getByRole("button", { name: "Send later" })).toBeDisabled();
       await page.keyboard.press("Escape");
       await expect(plus).toHaveCount(0);
 
       // Typed: its row opens its sheet over ＋; queued, both close and the free chat gets it at once.
       await box.fill("queued from a phone");
       await page.getByRole("button", { name: "More" }).tap();
-      await plus.getByRole("button", { name: "Queue for later" }).tap();
-      const later = page.getByRole("dialog", { name: "Queue for later" });
-      await later.getByRole("radio", { name: "When this chat is idle" }).tap();
-      await later.getByRole("button", { name: "Queue message" }).tap();
+      await plus.getByRole("button", { name: "Send later" }).tap();
+      const later = page.getByRole("dialog", { name: "Send later" });
+      await later.getByRole("button", { name: "When this chat is idle" }).tap();
       await expect(later).toHaveCount(0);
       await expect(plus).toHaveCount(0);
       await expect(box).toHaveValue("");

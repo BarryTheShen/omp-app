@@ -1024,6 +1024,17 @@ export function MessageBox({
                     },
                   }
                 : {})}
+              {...(hold === undefined
+                ? {}
+                : {
+                    later: {
+                      ready: typed,
+                      onPress: () => {
+                        leavePanel();
+                        hold.run();
+                      },
+                    },
+                  })}
               {...(plan === undefined ? {} : { plan })}
             />
           )}

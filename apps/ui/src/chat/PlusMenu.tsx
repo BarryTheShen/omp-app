@@ -11,8 +11,8 @@ export const SHEET_ROW = "h-11 w-full justify-start gap-3 px-3 text-base text-t1
  * The phone's ＋ beside the message box (#2837): one sheet for what the box does besides typing, so nothing comes up
  * between the box and the keyboard. Pause or Resume while omp works or the chat is paused, Photo or file (the
  * device's picker: the photo library, the camera, Files), a secret (omp's Hide Secrets: its placeholder goes in the
- * message), the quick prompts, Queue for later once words are typed (#14), then the box's settings (model, thinking,
- * plan mode, goal); Queue for later's sheet and the settings' menus
+ * message), the quick prompts, Send later (#14), then the box's settings (model, thinking,
+ * plan mode, goal); Send later's sheet and the settings' menus
  * open over it. Its open state is the box's: the model menu opened from elsewhere opens the sheet, where the model's
  * chip is.
  */
@@ -25,7 +25,7 @@ export function PlusMenu({
   onAddSecret,
   onQuickPrompts,
   pause,
-  queueLater,
+  sendLater,
   voice,
   tour,
 }: {
@@ -43,8 +43,8 @@ export function PlusMenu({
   readonly onQuickPrompts: () => void;
   /** Pause or Resume: shown while omp works or the chat is paused. */
   readonly pause?: { readonly paused: boolean; readonly onPress: () => void };
-  /** Queue for later's row (#14), whose own sheet opens over this one; once words are typed. */
-  readonly queueLater?: ReactNode;
+  /** Send later's row (#14), whose own sheet opens over this one. */
+  readonly sendLater?: ReactNode;
   /** Voice input's rows, when it is on: start a recording, or open the recent ones. */
   readonly voice?: { readonly onStart: () => void; readonly onRecent: () => void };
   /** The rows carry their names for a tour's steps: the chat's box alone, as a page has one of each. */
@@ -109,7 +109,7 @@ export function PlusMenu({
             <Row label="Recent recordings" icon={<History />} onPress={act(voice.onRecent)} />
           </>
         )}
-        {queueLater}
+        {sendLater}
         {settings !== undefined && (
           <fieldset
             aria-label="This chat"

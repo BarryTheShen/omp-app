@@ -1152,7 +1152,7 @@ export class NativeChat {
       .action({ threadId, operationId: `mcp-${callId()}`, operation: "reload" });
   }
 
-  /** Queue for later (#14): the message becomes a task for this chat, sent when `when` comes. */
+  /** Send later (#14): the message becomes a task for this chat, sent when `when` comes. */
   async queueTask(text: string, when: TaskWhen): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a message before you queue more for later.");

@@ -111,6 +111,7 @@ const ours: Readonly<Record<string, object>> = {
   keyboardPull: { useKeysPull: () => ({}) },
   ModelChip: { ModelChip: nothing },
   ModelSheet: { ModelSheet: nothing },
+  SendLaterSheet: { SendLaterSheet: nothing },
   QueueRows: { RowsAbove: nothing },
   QuickPanel: { QuickPanel: nothing },
   Sheet: { Sheet: nothing, SheetHead: nothing },

@@ -2434,7 +2434,7 @@ const USAGE_THIS_CHAT_TOUR: Tour = {
   ],
 };
 
-/** #14: the dashboard's Tasks, and Queue for later beside Send (on a phone, in ＋). */
+/** #14: the dashboard's Tasks, and Send later beside Send (on a phone, in ＋). */
 const TASKS_TOUR: Tour = {
   id: "tasks-2026-11-11",
   title: "Queued tasks",
@@ -2450,7 +2450,7 @@ const TASKS_TOUR: Tour = {
     {
       target: `${DASHBOARD} [aria-label="Tasks"]`,
       title: "Tasks",
-      text: "A task is a message for a chat, or for a new chat in a folder. The server sends it when the chat is idle, after the 5-hour window resets, or at a set time. It is never sent while the chat is working or paused. The tasks of a chat are sent in this order, which you can change with the arrows. <b>Send now</b> sends one immediately. <b>Queue for later</b> next to Send (on a phone, in <b>＋</b>) turns your message into a task.",
+      text: "A task is a message for a chat, or for a new chat in a folder. The server sends it when the chat is idle, after the 5-hour window resets, or at a set time. It is never sent while the chat is working or paused. The tasks of a chat are sent in this order, which you can change with the arrows. <b>Send now</b> sends one immediately. <b>Send later</b> next to Send (on a phone, in <b>＋</b>) turns your message into a task.",
       action: next,
     },
   ],

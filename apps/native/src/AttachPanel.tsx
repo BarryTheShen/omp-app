@@ -62,6 +62,7 @@ export function AttachPanel({
   files,
   onSecret,
   onRecent,
+  later,
   plan,
 }: {
   /** The keys of what is in the box now: a photo taken off there is no longer chosen here. */
@@ -76,6 +77,8 @@ export function AttachPanel({
   onSecret: () => void;
   /** Recent recordings; absent while voice input is off. */
   onRecent?: () => void;
+  /** Send later, once something is in the box; absent in a box that cannot. */
+  later?: { readonly ready: boolean; readonly onPress: () => void };
   /** Plan mode's switch; absent in a box that is not a chat's, and where omp has no plan mode. */
   plan?: PlanSwitch;
 }) {
@@ -246,23 +249,21 @@ export function AttachPanel({
       />
       {wrong === null ? null : <Text style={styles.problem}>{wrong}</Text>}
       <ScrollView style={styles.rows} contentContainerStyle={styles.rowsInner}>
-        <Row icon="photo" title="Photos" detail="Choose from your library" onPress={onLibrary} />
+        <Row icon="photo" title="Photos" onPress={onLibrary} />
         {files === undefined ? null : (
-          <Row icon="paperclip" title="Files" detail={files.detail} onPress={files.onPick} />
+          <Row icon="paperclip" title="Files" hint={files.detail} onPress={files.onPick} />
         )}
         <Row
           icon="key"
           title="Secret"
-          detail="Your message receives its placeholder"
+          hint="Your message receives its placeholder"
           onPress={onSecret}
         />
         {onRecent === undefined ? null : (
-          <Row
-            icon="clock.arrow.circlepath"
-            title="Recent recordings"
-            detail="Your recordings with their audio"
-            onPress={onRecent}
-          />
+          <Row icon="clock.arrow.circlepath" title="Recent recordings" onPress={onRecent} />
+        )}
+        {later === undefined ? null : (
+          <Row icon="clock" title="Send later" disabled={!later.ready} onPress={later.onPress} />
         )}
         {plan === undefined ? null : (
           <View style={styles.row}>
@@ -272,9 +273,6 @@ export function AttachPanel({
             {/* The switch says it: two things named alike, one of which does nothing, are one too many. */}
             <View style={styles.rowWords} accessible={false}>
               <Text style={styles.rowTitle}>Plan mode</Text>
-              <Text style={styles.rowDetail} numberOfLines={1}>
-                The agent plans before it changes anything
-              </Text>
             </View>
             <AppSwitch accessibilityLabel="Plan mode" value={plan.on} onValueChange={plan.set} />
           </View>
@@ -287,30 +285,32 @@ export function AttachPanel({
 function Row({
   icon,
   title,
-  detail,
+  hint,
+  disabled = false,
   onPress,
 }: {
   icon: IconName;
   title: string;
-  detail: string;
+  /** What VoiceOver adds to the title. */
+  hint?: string;
+  disabled?: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityHint={detail}
+      accessibilityHint={hint}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, (pressed || disabled) && styles.pressed]}
     >
       <View style={styles.rowIcon}>
         <Icon name={icon} size={20} color={colors.text} />
       </View>
       <View style={styles.rowWords}>
         <Text style={styles.rowTitle}>{title}</Text>
-        <Text style={styles.rowDetail} numberOfLines={1}>
-          {detail}
-        </Text>
       </View>
     </Pressable>
   );
@@ -371,12 +371,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 14,
     paddingHorizontal: 20,
-    paddingVertical: 9,
-    minHeight: 58,
+    paddingVertical: 6,
+    minHeight: 50,
   },
   rowIcon: { width: 28, alignItems: "center" },
   rowWords: { flex: 1, minWidth: 0, gap: 2 },
   rowTitle: { color: colors.text, fontSize: 17 },
-  rowDetail: { color: colors.muted, fontSize: 15 },
   pressed: { opacity: 0.6 },
 });
