@@ -67,6 +67,7 @@ import { useThreads } from "./inView";
 import { KeyboardArea } from "./KeyboardArea";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { LinkPlace } from "./links";
+import { NamedThreads } from "./NamedThreads";
 import { QuestionCard } from "./Questions";
 import { ReminderSheet } from "./ReminderSheet";
 import { Confetti, RoundEnd } from "./RoundEnd";
@@ -129,6 +130,7 @@ export function QuestionRound({
               onClose={onClose}
               onToDo={onToDo}
               onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+              onOpenChat={onOpenChat}
               onOpenThread={(thread) => {
                 run.lookAway();
                 navigation.push("Thread", thread);
@@ -189,6 +191,7 @@ function RoundScreen({
   onToDo,
   onOpenThread,
   onOpenFile,
+  onOpenChat,
 }: {
   client: AppClient;
   run: RoundRun;
@@ -198,6 +201,7 @@ function RoundScreen({
   onToDo: () => void;
   onOpenThread: (thread: Pages["Thread"]) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  onOpenChat: (threadId: ThreadId) => void;
 }) {
   const insets = useSafeAreaInsets();
   const waiting = useWaitingOf(client, chat);
@@ -268,41 +272,52 @@ function RoundScreen({
               style={styles.body}
             >
               <LinkPlace client={client} folder={folderOf(item.chat)} onOpenFile={onOpenFile}>
-                {item.kind === "omp" ? (
-                  <OmpQuestion
-                    client={client}
-                    item={item}
-                    run={run}
-                    onLayout={() => setDrawn(true)}
-                  />
-                ) : (
-                  <RoundQuestion
-                    client={client}
-                    run={run}
-                    round={round}
-                    item={item}
-                    opensField={opensField}
-                    below={room.below}
-                    onLayout={() => setDrawn(true)}
-                    onType={(type) =>
-                      run
-                        .move(type, toDo === undefined ? type !== "do" || toDoAsked : type === "do")
-                        .catch((failure: unknown) =>
-                          Alert.alert(
-                            "Not changed",
-                            failure instanceof Error ? failure.message : String(failure),
-                          ),
-                        )
-                    }
-                    onOpenThread={() =>
-                      onOpenThread({
-                        id: item.asked.thread,
-                        title: item.asked.title,
-                        folder: folderOf(item.chat),
-                      })
-                    }
-                  />
-                )}
+                <NamedThreads
+                  client={client}
+                  onOpenThread={({ id, title }) =>
+                    onOpenThread({ id, title, folder: folderOf(item.chat) })
+                  }
+                  onOpenChat={onOpenChat}
+                >
+                  {item.kind === "omp" ? (
+                    <OmpQuestion
+                      client={client}
+                      item={item}
+                      run={run}
+                      onLayout={() => setDrawn(true)}
+                    />
+                  ) : (
+                    <RoundQuestion
+                      client={client}
+                      run={run}
+                      round={round}
+                      item={item}
+                      opensField={opensField}
+                      below={room.below}
+                      onLayout={() => setDrawn(true)}
+                      onType={(type) =>
+                        run
+                          .move(
+                            type,
+                            toDo === undefined ? type !== "do" || toDoAsked : type === "do",
+                          )
+                          .catch((failure: unknown) =>
+                            Alert.alert(
+                              "Not changed",
+                              failure instanceof Error ? failure.message : String(failure),
+                            ),
+                          )
+                      }
+                      onOpenThread={() =>
+                        onOpenThread({
+                          id: item.asked.thread,
+                          title: item.asked.title,
+                          folder: folderOf(item.chat),
+                        })
+                      }
+                    />
+                  )}
+                </NamedThreads>
               </LinkPlace>
             </Animated.View>
           )}

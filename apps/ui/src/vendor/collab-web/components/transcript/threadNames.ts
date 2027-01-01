@@ -1,5 +1,5 @@
-import type { ThreadNames } from "@omp-app/contracts";
-import { createContext } from "react";
+import { type ThreadNames, withThreadNames } from "@omp-app/contracts";
+import { createContext, use } from "react";
 
 /**
  * omp-app: the Workbench threads the page knows, by id: a word, or a code span, that is one of their ids stands in a text
@@ -8,3 +8,9 @@ import { createContext } from "react";
  * is looked for.
  */
 export const ThreadNamesContext = createContext<ThreadNames | null>(null);
+
+/** The same for a line of plain text (a step, an answer to choose, a notice's first words), where nothing is a link. */
+export function useThreadsNamed(): (text: string) => string {
+	const names = use(ThreadNamesContext);
+	return (text) => withThreadNames(text, names);
+}

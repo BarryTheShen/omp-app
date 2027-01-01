@@ -9,6 +9,9 @@ import { expect, realTest, startNewChat } from "./real-omp";
  */
 realTest.describe("new UI subagents of a chat shown again", () => {
   realTest.setTimeout(300_000);
+  /** The button over the message box; the chat list has one of the same words, which unfolds them. */
+  const overBox = (page: Page) =>
+    page.getByRole("main").getByRole("button", { name: "1 subagent", exact: true });
   const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 
   realTest(
@@ -57,7 +60,7 @@ realTest.describe("new UI subagents of a chat shown again", () => {
       await expect(agent.getByText("Finished", { exact: true })).toBeVisible({ timeout: 180_000 });
       await expect(agent.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible();
+      await expect(overBox(page)).toBeVisible();
     },
   );
 });

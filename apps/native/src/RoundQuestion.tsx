@@ -30,6 +30,7 @@ import { OverBoxScroll } from "./sideSwipeScroll";
 import { spokenAt } from "./spoken";
 import { TypeMark } from "./TypeMark";
 import { colors, translucent } from "./theme";
+import { useThreadsNamed } from "./threadIds";
 
 /** The mentions' links of a box that has none. */
 const NO_LINKS = new Map<string, string>();
@@ -129,6 +130,7 @@ export function RoundQuestion({
         : `The question had its answer before the recording was written out. It said: ${said}`,
     );
   };
+  const named = useThreadsNamed();
   const reason = question.context?.trim() || words?.trim() || null;
 
   return (
@@ -161,7 +163,7 @@ export function RoundQuestion({
           </Text>
         )}
         <Text style={styles.question} accessibilityRole="header">
-          {question.question}
+          {named(question.question)}
         </Text>
         <GoesAhead
           client={client}
@@ -288,11 +290,14 @@ function Card({
   quiet?: boolean;
   onPress: () => void;
 }) {
+  const named = useThreadsNamed();
+  const words = named(label);
+  const more = description === undefined ? undefined : named(description);
   return (
     <Pressable
       accessibilityRole={multi ? "checkbox" : "radio"}
-      accessibilityLabel={recommended ? `${label}, recommended` : label}
-      accessibilityHint={description}
+      accessibilityLabel={recommended ? `${words}, recommended` : words}
+      accessibilityHint={more}
       accessibilityState={{ checked: on }}
       onPress={onPress}
       style={({ pressed }) => [
@@ -302,10 +307,10 @@ function Card({
       ]}
     >
       <View style={styles.cardWords}>
-        <Text style={[styles.label, quiet && styles.labelQuiet]}>{label}</Text>
+        <Text style={[styles.label, quiet && styles.labelQuiet]}>{words}</Text>
         {recommended ? <Text style={styles.recommended}>Recommended</Text> : null}
-        {description === undefined || description.trim() === "" ? null : (
-          <Text style={styles.description}>{description}</Text>
+        {more === undefined || more.trim() === "" ? null : (
+          <Text style={styles.description}>{more}</Text>
         )}
       </View>
       {/* What is marked has its tick; an empty ring says that several can be. */}

@@ -22,6 +22,9 @@ const FOREGROUND_AGENT = [
 
 realTest.describe("new UI subagents of a chat", () => {
   realTest.setTimeout(240_000);
+  /** The button over the message box; the chat list has one of the same words, which unfolds them. */
+  const overBox = (page: Page) =>
+    page.getByRole("main").getByRole("button", { name: "1 subagent", exact: true });
   const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
   const viewOf = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
@@ -62,7 +65,7 @@ realTest.describe("new UI subagents of a chat", () => {
       await page.keyboard.press("Escape");
       await expect(agent).toHaveCount(0);
       await expect(box(page)).toBeFocused();
-      await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible();
+      await expect(overBox(page)).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -77,7 +80,7 @@ realTest.describe("new UI subagents of a chat", () => {
       await newChat(page);
       await box(page).fill("spawn_subagent");
       await box(page).press("Enter");
-      await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
+      await expect(overBox(page)).toBeVisible({
         timeout: 90_000,
       });
       // The subagent ran as a background job: omp's row says when it is done (its text folds inside the row).
@@ -92,9 +95,7 @@ realTest.describe("new UI subagents of a chat", () => {
       const again = await realApp.open({ path: "/", context });
       await expect(box(again)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // omp's roster starts empty after the restart; the subagent's transcript beside the chat brings it back.
-      await again
-        .getByRole("button", { name: "1 subagent", exact: true })
-        .click({ timeout: 60_000 });
+      await overBox(again).click({ timeout: 60_000 });
       await expect(again.getByRole("region", { name: "NestedProbe's log" })).toContainText(
         "nested_probe_child",
         { timeout: 30_000 },
@@ -171,7 +172,7 @@ realTest.describe("new UI subagents of a chat", () => {
         away = false;
 
         // Back on the link, the page reads the chat's subagents again: this one ended.
-        await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
+        await expect(overBox(page)).toBeVisible({
           timeout: 60_000,
         });
         await expect(page.getByRole("button", { name: "1 subagent running" })).toHaveCount(0);
@@ -226,7 +227,7 @@ realTest.describe("new UI subagents of a chat", () => {
     await box(page).fill("spawn_foreground_intent 8");
     await box(page).press("Enter");
     // The blocking task returns once its agent is done.
-    await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
+    await expect(overBox(page)).toBeVisible({
       timeout: 90_000,
     });
 
