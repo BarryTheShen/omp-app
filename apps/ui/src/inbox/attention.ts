@@ -1,4 +1,6 @@
 import type { ChatSessionEvent } from "@omp-app/contracts";
+import { usedUpFor } from "@omp-app/contracts/chat-host";
+import { atMoment } from "../clock";
 
 /**
  * What a chat did that may need you, as omp's run status says it (its OSC 7501 record, omp 18.12.6
@@ -25,7 +27,8 @@ interface TurnMessage {
  */
 function outcomeOf(messages: readonly TurnMessage[]): Attention | null {
   const last = messages.findLast((message) => message.role === "assistant");
-  if (last?.stopReason === "error") return { kind: "error", reason: last.errorMessage ?? "" };
+  if (last?.stopReason === "error")
+    return { kind: "error", reason: usedUpFor(last.errorMessage ?? "", Date.now(), atMoment) };
   if (last === undefined || last.stopReason === "aborted") return null;
   return { kind: "done" };
 }

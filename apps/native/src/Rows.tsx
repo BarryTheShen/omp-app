@@ -31,6 +31,7 @@ import {
   View,
 } from "react-native";
 import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
+import { failureWords } from "../../ui/src/chat/failureWords";
 import {
   countsByTool,
   type GroupItem,
@@ -609,7 +610,7 @@ function Reply({
       })}
       {message.stopReason === "error" || message.stopReason === "aborted" ? (
         <Text style={[styles.muted, styles.failed]}>
-          {message.stopReason === "aborted" ? "Stopped" : (message.errorMessage ?? "Failed")}
+          {message.stopReason === "aborted" ? "Stopped" : failureWords(message) || "Failed"}
         </Text>
       ) : null}
       {/* Under a reply that ended its turn, as in the ChatGPT app: Copy and Share. */}

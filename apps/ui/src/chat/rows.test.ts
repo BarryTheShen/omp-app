@@ -1,6 +1,7 @@
 import type { AssistantMessage, SessionEntry } from "@omp-app/contracts/chat";
-import { noModelWords, signedOutWords } from "@omp-app/contracts/chat-host";
+import { noModelWords, signedOutWords, usedUpWords } from "@omp-app/contracts/chat-host";
 import { describe, expect, test } from "vitest";
+import { atMoment } from "../clock";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import { buildRows, groupToolRuns, leadTitle, type TranscriptRow, workingInGroup } from "./rows";
 
@@ -279,6 +280,26 @@ describe("buildRows", () => {
     expect(rows.map((row) => (row.kind === "failure" ? `failure ${row.error}` : row.kind))).toEqual(
       ["entry", "failure The request failed."],
     );
+  });
+
+  test("when a used-up limit opens again is said as the app says times, not as the server wrote it", () => {
+    const at = new Date(2026, 0, 2, 13, 0).getTime();
+    const wait = 64 * 60_000;
+    const rows = buildRows({
+      ...idle,
+      entries: [
+        message("a", {
+          role: "assistant",
+          content: [],
+          stopReason: "error",
+          errorMessage: usedUpWords("Claude", wait, at),
+          timestamp: at,
+        }),
+      ],
+    });
+    expect(rows[0]).toMatchObject({
+      error: `The limit of your Claude account is used up. It opens again ${atMoment(at + wait)}.`,
+    });
   });
 
   test("a request that fails again and again as it is retried is one row that counts its tries", () => {

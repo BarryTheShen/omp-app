@@ -32,6 +32,7 @@ import {
 	splitHostContext,
 	withChatLinks,
 } from "@omp-app/contracts";
+import { withoutWait } from "@omp-app/contracts/chat-host";
 import { contentText, deliveredText, describeNotice, jobRows, noticeFolds, noticeStart } from "../../lib/notices";
 import { ResultImages, type ToolRenderHost } from "../../tool-render";
 import { Markdown } from "./Markdown";
@@ -421,7 +422,7 @@ export function AssistantBody({
 	});
 	const stop = message.stopReason;
 	const failed = !pending && (stop === "error" || stop === "aborted") && !silentAbort(message);
-	const why = stop === "aborted" ? stopReason(message) : message.errorMessage;
+	const why = stop === "aborted" ? stopReason(message) : withoutWait(message.errorMessage ?? "");
 	return (
 		<>
 			{blocks}

@@ -4,11 +4,12 @@ import type {
   SessionEntry,
   ToolResultMessage,
 } from "@omp-app/contracts/chat";
-import { noModelOf, signedOutOf, withoutWait } from "@omp-app/contracts/chat-host";
+import { noModelOf, signedOutOf } from "@omp-app/contracts/chat-host";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
 import { thinkingKey } from "../vendor/collab-web/lib/fold";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import { partOf, type ThinkingFrom, thinkingFrom } from "../vendor/collab-web/lib/whole";
+import { failureWords } from "./failureWords";
 import type { ChatNotice, ChatSnapshot } from "./store";
 
 /** A `!` (bash) or `$` (Python) run: the command, what it printed and how it ended; `running` while omp runs it. */
@@ -159,7 +160,7 @@ function failure(entry: SessionEntry): { readonly error: string; readonly empty:
   const message = entry.message as AssistantMessage;
   if (message.stopReason !== "error") return null;
   return {
-    error: withoutWait(message.errorMessage ?? "") || "The request failed.",
+    error: failureWords(message) || "The request failed.",
     empty: saidNothing(message),
   };
 }
