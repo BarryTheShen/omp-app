@@ -301,6 +301,12 @@ export async function robotUses(
     for (let tries = 0; tries < 12; tries += 1) {
       const things = await driver.shown();
       if (box(things) !== undefined && named(things, OUT) === undefined) return;
+      // A link it pressed opened the browser over the app.
+      if (named(things, /^Safari$/) !== undefined) {
+        launch();
+        await Bun.sleep(2_000);
+        continue;
+      }
       const app = appOf(things);
       const { width, height } = app ?? { width: 390, height: 844 };
       const out = named(things, OUT);
