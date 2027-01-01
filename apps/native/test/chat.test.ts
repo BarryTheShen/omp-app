@@ -897,6 +897,27 @@ describe("NativeChat", () => {
     expect(await new NativeChat(link.client, target).draft.load()).toBe("hello");
   });
 
+  test("a chat left before its Stop was answered lets go of it once it is open again: a message came back twice", async () => {
+    keepInMemory();
+    const target = { kind: "existing", threadId: "t-1" as never, folder: null } as const;
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      answers: { abort_and_restore_queue: () => new Promise(() => {}) },
+    });
+    const chat = new NativeChat(link.client, target);
+    await chat.open();
+    await chat.send("hello");
+    void chat.stop();
+    let isLeft = false;
+    const leaving = chat.leaves().then(() => (isLeft = true));
+    await settle();
+    expect(isLeft).toBe(false);
+    const again = new NativeChat(link.client, target);
+    await again.open();
+    await leaving;
+    await again.dispose();
+  });
+
   test("a new chat left while its message is on its way keeps the words in its box, which the next one has not", async () => {
     keepInMemory();
     const target = { kind: "new", folder: "/work" as never } as const;
