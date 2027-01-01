@@ -119,9 +119,21 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
     if (browser === null) throw unavailable(problem ?? "The app's browser is not available.");
     return browser;
   };
+  /** The address omp's settings name while chats use the app's browser. */
+  let named = browser?.address() ?? null;
+  /** Another program had its port, and it has another one now: chats that use it follow. */
+  const follow = async (address: string | null): Promise<void> => {
+    const before = named;
+    named = address;
+    if (before === null || before === address) return;
+    if ((await settings.read("browser.cdpUrl")) === before)
+      await settings.write("browser.cdpUrl", address);
+  };
+  let following: Promise<void> = Promise.resolve();
   const start = async (running: ServerBrowser): Promise<void> => {
     try {
       await running.start();
+      await following;
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
       announce();
@@ -218,8 +230,15 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
   const stopTabs = browser?.onTabs(() => announce()) ?? (() => undefined);
   const stopRunning =
     browser?.onRunning((running) => {
-      if (running) problem = null;
-      else {
+      if (running) {
+        problem = null;
+        following = follow(browser.address());
+        following.then(announce, (error: unknown) =>
+          context.logger?.warn("browser.follow_failed", {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      } else {
         watching.clear();
         newest.clear();
       }

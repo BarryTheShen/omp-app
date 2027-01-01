@@ -144,36 +144,36 @@ export const HELPERS_TOUR: PhoneTour = {
     {
       target: null,
       before: "open-chats",
-      title: "Subagents stand under their chat",
-      text: "A chat that had subagents at work in the last day says how many: “3 subagents, 2 working”. The arrow at the end of its row shows them, each with what it does and for how long.",
+      title: "Subagents are listed below their chat",
+      text: "A chat shows how many subagents worked for it in the last day, for example “3 subagents, 2 working”. Use the arrow at the end of the row to show each subagent with its action and running time.",
     },
     {
       target: null,
-      title: "Open one like a chat",
-      text: "Tap one for what it was told and what it does as it does it, with Stop while it works. The box at the bottom goes to that subagent alone, and wakes one that has finished. Its chat's name at the top leads to the chat.",
+      title: "Open a subagent like a chat",
+      text: "Tap a subagent to see its instructions and its current work, with Stop while it is working. The message box at the bottom sends only to this subagent and resumes a finished one. The chat's name at the top opens the chat.",
     },
   ],
 };
 
 export const REQUESTS_TOUR: PhoneTour = {
   id: "phone-feature-requests",
-  title: "Ask for a missing feature",
+  title: "Request a missing feature",
   steps: [
     {
       target: null,
-      title: "Ask any chat for it",
-      text: "A chat looks in the app's guide. What the app cannot do yet it asks of the agent that builds the app, in a thread, with what you want in your own words.",
+      title: "Ask any chat",
+      text: "The chat checks the app's guide. If the feature is missing, the chat sends your request in a thread to the agent that builds the app.",
     },
     {
       target: null,
-      title: "Nothing is built before your yes",
-      text: "The plan comes in that thread as a question: Build it, Change it or Don't build it. Until you said yes the thread takes no steps and no commits, and the bar at its top says how the plan stands. Once it is built, the chat you asked goes on with what you wanted.",
+      title: "Nothing is built without your approval",
+      text: "The plan appears in the thread as a question with Build it, Change it and Don't build it. No work starts until you approve, and the bar at the top shows the status of the plan. When the feature is available, the chat you asked continues with your request.",
     },
     {
       target: "agents",
       before: "open-chats",
-      title: "Which agent takes them",
-      text: "Touch and hold a persistent agent here and choose Takes feature requests. One agent takes them; without it, a chat only tells you that the app cannot do it.",
+      title: "The agent that receives the requests",
+      text: "Touch and hold a persistent agent here and select Takes feature requests. Only one agent can receive them. Without one, a chat only tells you that the app does not have the feature.",
     },
   ],
 };

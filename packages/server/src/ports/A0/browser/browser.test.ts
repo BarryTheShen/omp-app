@@ -77,13 +77,37 @@ afterEach(async () => {
   for (const runtime of runtimes.splice(0)) await runtime.stop();
 });
 
+/** The app's browser, as far as its start goes: the port it had is another program's now, and it gets this address. */
+function browserMovingTo(next: string, before: string): ServerBrowser {
+  const listeners = new Set<(running: boolean) => void>();
+  const browser = {
+    running: false,
+    address: () => (browser.running ? next : before),
+    start: async () => {
+      if (browser.running) return;
+      browser.running = true;
+      for (const listener of listeners) listener(true);
+    },
+    stop: async () => undefined,
+    tabs: () => [],
+    front: () => null,
+    onTabs: () => () => undefined,
+    onRunning: (listener: (running: boolean) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return browser as unknown as ServerBrowser;
+}
+
 function runtimeOver(
   settings: ReturnType<typeof settingsOf>,
   edge: RelayHost,
   edgeChoice: EdgeChoiceStore,
+  browser: ServerBrowser | null = null,
 ) {
   const runtime = createBrowserRuntime({
-    browser: null,
+    browser,
     edge,
     edgeChoice,
     settings,
@@ -170,6 +194,31 @@ describe("a page's pictures", () => {
     expect(begun()).toBe(1);
     look(true);
     expect(begun()).toBe(2);
+  });
+});
+
+describe("which browser chats use: omp's browser.cdpUrl", () => {
+  const before = "http://127.0.0.1:9333";
+  const now = "http://127.0.0.1:41234";
+
+  test("chats that use the app's browser follow it to another port, where another program had its own", async () => {
+    const settings = settingsOf({ "browser.cdpUrl": before });
+    const browser = browserMovingTo(now, before);
+    const { runtime, status } = runtimeOver(settings, relay().host, choiceStore(false), browser);
+    await runtime.ready;
+    expect(settings.map.get("browser.cdpUrl")).toBe(now);
+    expect((await status()).target).toBe("app");
+  });
+
+  test("another browser set in omp's settings by hand stays as it is", async () => {
+    const other = "http://127.0.0.1:9222";
+    const settings = settingsOf({ "browser.cdpUrl": other });
+    const browser = browserMovingTo(now, before);
+    const { runtime } = runtimeOver(settings, relay().host, choiceStore(false), browser);
+    await runtime.ready;
+    await browser.start();
+    await (runtime.registration.handlers as { start: () => Promise<BrowserStatus> }).start();
+    expect(settings.map.get("browser.cdpUrl")).toBe(other);
   });
 });
 

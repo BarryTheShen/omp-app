@@ -1109,6 +1109,24 @@ async function recorded(name: string, run: () => Promise<string>): Promise<strin
 }
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** The share of a part of the screen (from `top` on, `high` of it) that is not the same in two pictures of it. */
+function changedIn(
+  first: (x: number, y: number) => Rgb,
+  page: (x: number, y: number) => Rgb,
+  top: number,
+  high: number,
+): number {
+  const [across, down] = [120, 240];
+  let changed = 0;
+  for (let i = 0; i < across * down; i++) {
+    const x = ((i % across) + 0.5) / across;
+    const y = top + (high * (Math.floor(i / across) + 0.5)) / down;
+    const [was, now] = [first(x, y), page(x, y)];
+    if (was.some((value, channel) => Math.abs(value - (now[channel] ?? 0)) > 24)) changed++;
+  }
+  return changed / (across * down);
+}
+
 /**
  * How much of a page nobody touches changes by itself: the largest share of it that is not as in the first of eight
  * pictures (`<name>-<n>.png`), taken one right after another; iOS's clock and the home bar aside.
@@ -1122,18 +1140,7 @@ async function movesAtRest(name: string): Promise<number> {
   }
   const [first, ...later] = pages;
   if (first === undefined) return 0;
-  const [across, down] = [120, 240];
-  const shares = later.map((page) => {
-    let changed = 0;
-    for (let i = 0; i < across * down; i++) {
-      const x = ((i % across) + 0.5) / across;
-      const y = 0.08 + (0.88 * (Math.floor(i / across) + 0.5)) / down;
-      const [was, now] = [first(x, y), page(x, y)];
-      if (was.some((value, channel) => Math.abs(value - (now[channel] ?? 0)) > 24)) changed++;
-    }
-    return changed / (across * down);
-  });
-  return Math.max(...shares);
+  return Math.max(...later.map((page) => changedIn(first, page, 0.08, 0.88)));
 }
 
 /** Pairs, each try with a code of its own: a code works once, and a swamped app can use it and not get to its chats. */
@@ -3338,6 +3345,39 @@ await step("Line: a new chat that begins with three photos stays where it stands
       "the place held",
     );
     if (moved !== null) throw new Error(`${hung}the text moved by itself: ${moved}`);
+    return hung;
+  }),
+);
+
+await step("Line: the text under a thread's pictures stays where it is as they come", () =>
+  recorded("line-pictures", async () => {
+    const looks = [1, 2, 3, 4];
+    await mkdir(join(dirs.workspace, "looks"), { recursive: true });
+    for (const look of looks)
+      await writeFile(
+        join(dirs.workspace, `looks/look-${look}.png`),
+        plainPng(450, 900, [40, 90, 200], false),
+      );
+    const words = Array.from({ length: 9 }, (_, at) => `Line ${at + 1} of what follows.`);
+    await line?.become("good");
+    await threadThatAsks("Pictures on their way", [], {
+      text: [
+        ...looks.map((look) => `![Look ${look}](looks/look-${look}.png)`),
+        "Under the pictures.",
+        ...words,
+      ].join("\n\n"),
+    });
+    // Each takes some seconds, one after the other: the one right over the text comes last.
+    await line?.become("weak");
+    const hung = flow("line-pictures");
+    await line?.become(lineName);
+    const [coming, here] = await Promise.all(
+      ["coming", "here"].map((when) => pictureOf(join(OUT, `line-pictures-${when}.png`))),
+    );
+    if (coming === undefined || here === undefined) throw new Error("no pictures of the thread");
+    const changed = changedIn(coming, here, 0.55, 0.3);
+    if (changed > 0.01)
+      throw new Error(`${hung}${Math.round(changed * 100)} % of the text under them changed`);
     return hung;
   }),
 );

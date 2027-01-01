@@ -255,6 +255,28 @@ export const WorkspaceArchiveResult = z.discriminatedUnion("state", [
 ]);
 export type WorkspaceArchiveResult = z.infer<typeof WorkspaceArchiveResult>;
 
+/** The pictures whose size one call asks about. */
+export const MAX_SIZED_PICTURES = 100;
+
+export const WorkspacePictureSizesArgs = z.strictObject({
+  folder: FolderPath,
+  paths: z.array(WorkspaceRelativePath).min(1).max(MAX_SIZED_PICTURES),
+});
+export type WorkspacePictureSizesArgs = z.infer<typeof WorkspacePictureSizesArgs>;
+
+/** A picture's size in its own pixels, as it is shown: a photo on its side stands up. */
+export const PictureSize = z.strictObject({
+  width: z.int().positive(),
+  height: z.int().positive(),
+});
+export type PictureSize = z.infer<typeof PictureSize>;
+
+export const WorkspacePictureSizesResult = z.strictObject({
+  /** In the order asked; null for a file that is not there, or whose kind does not tell. */
+  sizes: z.array(PictureSize.nullable()).max(MAX_SIZED_PICTURES),
+});
+export type WorkspacePictureSizesResult = z.infer<typeof WorkspacePictureSizesResult>;
+
 export const WorkspacePagesReadArgs = z.strictObject({
   pages: WorkspacePagesId,
   offset: z.int().nonnegative(),
@@ -280,6 +302,15 @@ export const WorkspaceFilesPort = definePort({
     pages: { args: PathArgs, result: WorkspacePagesResult, capability: CAPABILITY },
     /** The names inside a ZIP, TAR or TAR.GZ (`host.file-archives`). */
     archive: { args: PathArgs, result: WorkspaceArchiveResult, capability: CAPABILITY },
+    /**
+     * How large pictures are (`host.picture-sizes`), for the text that shows them: each has its height before it comes,
+     * and the text around it stays where it is.
+     */
+    pictureSizes: {
+      args: WorkspacePictureSizesArgs,
+      result: WorkspacePictureSizesResult,
+      capability: CAPABILITY,
+    },
     readPages: {
       args: WorkspacePagesReadArgs,
       result: z.strictObject({ bytes: FileChunkBytes }),
