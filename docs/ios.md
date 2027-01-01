@@ -1,39 +1,55 @@
 # The iPhone app
 
-omp app for the iPhone and the iPad (#112): a native app ([apps/native](../apps/native/README.md)), connected to your
-server. It keeps its pairing in the iPhone's Keychain and your chats on the phone, so they show at once, as you left them
-(also what you sent last and a reply that was still being written, when iOS ended the app meanwhile), and it is
-installed and kept signed from a Linux or Windows computer with a free Apple ID: no Mac and no paid Apple account. The
-Home Screen web app stays as it is, as a fallback.
+omp app for the iPhone and the iPad shows your server's chats in an app of its own. It keeps them on the phone, so they show at once as you left them, also what you sent last and a reply that was still being written. You install it with a free Apple ID from a Linux or Windows computer: no Mac and no paid Apple account.
 
-You need: an iPhone with iOS 16.4 or later, a computer (Linux or Windows), a USB cable, and an Apple ID (a separate one
-just for this is best: apps signed by a free Apple ID belong to it, and a free ID signs at most 3 apps on a phone,
-SideStore included).
+It is not in the App Store. Apple lets you put an app like this on your own phone with your own Apple ID, and that lasts 7 days at a time; SideStore, a small app on the phone, [renews it](#how-do-i-renew-its-signature-every-7-days) with one tap. If that is too much for you, [put the web app on the Home Screen](devices.md#how-do-i-put-the-app-on-an-iphone-or-ipad-home-screen) instead: that needs nothing of what follows.
 
-The app is built by GitHub (`.github/workflows/release.yml`) as an unsigned `.ipa`, attached to each release as
-`omp-app_<version>.ipa` with its `.sha256`; your computer or your phone signs
-it when it installs it. A free signature lasts 7 days, and SideStore on the phone renews it. The app carries a Home and
-Lock Screen widget; `omp-app-watch_<version>.ipa`, the same app with an Apple Watch app in it, is for the watch.
+## What do I need?
+
+- omp app running on your computer or server, and an HTTPS address for it that the phone reaches ([Other devices](devices.md#the-shortest-way-your-phone-with-tailscale), steps 1 to 3).
+- An iPhone or iPad with iOS 16.4 or newer and a passcode, on Wi-Fi.
+- A computer with Linux or Windows (64-bit), and a USB cable. Only the first time.
+- An Apple ID. One of its own, made for this alone, is best: a free one signs at most 3 apps on a phone, SideStore included.
 
 ## How do I install it the first time?
 
-Once, on the computer and the phone:
+Take half an hour. Steps 1 to 3 are on the computer, the rest on the phone.
 
-1. **Computer (Linux):** install `usbmuxd` (`sudo apt install usbmuxd`), download the iloader AppImage for your computer
-   from [iloader's releases](https://github.com/nab138/iloader/releases/latest), make it runnable (`chmod +x`) and start
-   it. On Windows, iloader's installer from the same page. ([SideStore prerequisites](https://docs.sidestore.io/docs/installation/prerequisites))
-2. **iPhone:** set a passcode if it has none. Connect it to the computer by USB and tap **Trust** (then the passcode).
-3. In iloader: sign in with the Apple ID, then **Install SideStore**. ([iloader](https://github.com/nab138/iloader))
-4. **iPhone:** Settings → Privacy & Security → **Developer Mode** (at the bottom, under Security) → on; the phone
-   restarts; tap **Turn On** and enter the passcode. The switch shows only once the phone was paired with a computer or
-   has a developer-signed app, so after steps 2 and 3, not before; if it is still missing, unplug and replug the cable,
-   or open SideStore once. ([Apple: Enabling Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device))
-5. **iPhone:** install **LocalDevVPN** from the App Store, open it and connect it (allow its VPN configuration). Then
-   Settings → General → VPN & Device Management → your Apple ID → **Trust**.
-6. Open SideStore, sign in with the same Apple ID, and refresh SideStore once before anything else.
-   ([SideStore FAQ](https://docs.sidestore.io/docs/faq))
-7. Download `omp-app_<version>.ipa` from the newest release (use the same version as your server's, shown in Settings →
-   App), and in iloader **Import any IPA** and pick it. The app appears on the phone as **omp app**.
+**Step 1. Get iloader onto the computer.** It is the program that puts SideStore on the phone. On Ubuntu or Debian:
+
+```bash
+wget -O iloader.deb https://github.com/nab138/iloader/releases/latest/download/iloader-linux-amd64.deb
+sudo apt install usbmuxd ./iloader.deb
+```
+
+On Windows, install [iTunes from Apple](https://www.apple.com/itunes/download/win64) first, then [iloader's installer](https://github.com/nab138/iloader/releases/latest/download/iloader-windows-x64.msi). For other systems see [SideStore's page](https://docs.sidestore.io/docs/installation/prerequisites).
+
+**Step 2. Connect the phone.** Use the cable, and unlock the phone. Tap **Trust** when it asks, and enter the passcode.
+
+**Step 3. Install SideStore.** Open iloader. Sign in with your Apple ID; Apple sends a code to your other devices or as a message. Choose your phone under "iDevice", then press **SideStore (Stable)** under "Installers". Wait for "SideStore Installed!". From here on you can take the cable off.
+
+**Step 4. Trust your Apple ID on the phone.** Settings → General → VPN & Device Management → your Apple ID → Trust. From iOS 18 on the button says "Allow & Restart", and the phone restarts.
+
+**Step 5. Turn on Developer Mode.** Settings → Privacy & Security → **Developer Mode**, at the very bottom. The phone restarts; then tap **Turn On** and enter the passcode. The switch is there only after step 3. ([Apple's page about it](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device))
+
+**Step 6. Set up WireGuard.** SideStore needs a VPN that leads from the phone back to itself; nothing goes out through it.
+
+1. Install [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) from the App Store.
+2. Open [this file](https://github.com/SideStore/SideStore/releases/download/0.3.1/SideStore.conf) in Safari on the phone and tap Download.
+3. In WireGuard tap +, then "Create from file or archive", and choose `SideStore.conf` in Downloads. Allow the VPN configuration.
+4. Turn the switch beside SideStore on.
+
+(LocalDevVPN, which older guides name, is no longer in the App Store. If you have it still, turn it on instead, and skip this step and the next.)
+
+**Step 7. Let SideStore use it.** Open SideStore, and allow it the local network when it asks. In its Settings → User Customizations turn on "EMProxy (WireGuard) Server", tap "Restart Now", and open SideStore again.
+
+**Step 8. Sign in to SideStore.** That is in its Settings, with the same Apple ID as in step 3. Then open My Apps and tap "7 DAYS" beside SideStore. If it asks about a certificate, tap "Yes" or "Refresh Now". The phone goes to the Home Screen by itself: that means it worked. Do this before you install anything else.
+
+**Step 9. Install omp app.** In Safari on the phone open the [newest version](https://github.com/BarryTheShen/omp-app-iphone/releases/latest), tap `omp-app_<version>.ipa` and then Download. In SideStore open My Apps, tap + and choose the file in Downloads. After a minute **omp app** is on the Home Screen.
+
+**When you use Tailscale on the phone:** iOS runs one VPN at a time. Turn WireGuard off and Tailscale on again now, and go on with pairing.
+
+When a step fails, see [what to do](#what-if-a-step-fails-or-the-app-expired).
 
 ## How do I pair it with my server?
 
@@ -46,7 +62,7 @@ Once, on the computer and the phone:
 **Without the camera:** on the iPhone, type your server's address (as you open it in a browser, for example
 `https://your-computer.your-tailnet.ts.net`). Then tap **Enter a code instead** and type the code that **Type a code
 instead** shows on the other screen. Or tap **Ask a paired device** and allow the iPhone on a device already paired that
-shows the same 6 digits. An app installed from a file older than December 27, 2026 has only these two ways.
+shows the same 6 digits.
 
 The app keeps the address and its key in the iPhone's Keychain: it reopens without pairing again, also after a
 refresh or an update. Once you remove it in Settings → App → Devices on the server, it has to pair again.
@@ -67,7 +83,7 @@ Devices too; the app says so.
   opens as a screen of its own, with its log, **Stop** and a box to write to it ([Using it](using.md#subagents)).
 - **A row opens on its actions with a swipe:** a chat's on Pin and Delete (to the right), a Workbench thread's on Pin and
   Close (to the left).
-- **On an iPad, or in any window at least 700 pt wide,** the chat list, one to three chats and the details of the chat in
+- **On an iPad, or in any window that is wide enough,** the chat list, one to three chats and the details of the chat in
   front stand side by side. **Open beside**, in the menu of a touch-and-hold on a chat, puts it next to the others; the
   lines between them are dragged. What does not fit after turning the iPad is hidden, not closed. Settings has its sections
   at the left and the chosen one at the right; where that needs more room, it covers the details, then the chat list, until
@@ -101,8 +117,7 @@ A tap opens omp app at that thread, in its chat's Workbench. The widget is as ne
 the app looks whenever it opens and whenever Workbench changes while it is open; iOS redraws the widget about every 15
 to 60 minutes on its own. The line at the bottom says when ("as of 5 min ago"), orange once it is more than 6 hours old.
 "Open omp app once" means it has nothing yet: open the app, paired, and it fills in. If it stays like that after the
-app was open (the app and its widget could not share their folder after a renewal), install the `.ipa` again with
-iloader (unverified: seen only in the simulator so far).
+app was open, install the newest `.ipa` again (step 9 above).
 
 ## The Apple Watch app
 
@@ -115,15 +130,14 @@ The watch has no key of its own: it asks the iPhone app, which does it on your s
 the iPhone must be near (Bluetooth or the same Wi-Fi), with omp app installed and paired; it need not be open, iOS wakes
 it. Without the iPhone the watch shows what it last had and says "iPhone not reachable".
 
-SideStore cannot install watch apps. Install it with **WatchBridge**, a version of iloader that can
-([WatchBridge](https://github.com/AdminZachary/WatchBridge), unverified on a real watch):
+SideStore cannot install watch apps. [WatchBridge](https://github.com/AdminZachary/WatchBridge), a version of iloader, can. We have not tried it on a real watch:
 
 1. Watch: Settings → Privacy & Security → **Developer Mode** → on (it shows once the iPhone was connected to a
    computer for development, as in the install steps above); the watch restarts; confirm.
 2. Computer: install WatchBridge from its releases (a `.deb` on Linux), connect the iPhone by USB, sign in with the
    same Apple ID.
-3. Install `omp-app-watch_<version>.ipa` (the newest release, as your server's version). It replaces omp app on the
-   iPhone, with its pairing kept, and puts omp on the watch.
+3. Install `omp-app-watch_<version>.ipa` from the [newest version](https://github.com/BarryTheShen/omp-app-iphone/releases/latest).
+   It replaces omp app on the iPhone, with its pairing kept, and puts omp on the watch.
 
 Renew it from the computer with WatchBridge every 7 days, as SideStore cannot. The watch app, the iPhone app and the
 widget use 3 of the 10 App IDs a free Apple ID may make in 7 days.
@@ -150,26 +164,23 @@ from the server the phone is paired with, once one is published there.
 
 ## How do I update it to a new build?
 
-Install the new `omp-app_<version>.ipa` with the **same Apple ID** (iloader's **Import any IPA**, or in SideStore **+** and the
-file): it replaces the app and keeps its pairing and drafts. With another Apple ID it would be another app, with its own
-empty data. A new build starts as it was built, then takes the newest update your server has for it, as above.
+Do step 9 of [the install](#how-do-i-install-it-the-first-time) again with the newest `.ipa`, with WireGuard on and the same Apple ID: it replaces the app and keeps its pairing and unsent texts. With another Apple ID it would be another app, with nothing in it. A new build then takes the newest update that your server has for it, as above.
 
 ## How do I renew its signature every 7 days?
 
-On the iPhone, on Wi-Fi with LocalDevVPN connected: SideStore → My Apps → **Refresh All**. Do it before the 7 days run
-out (the date shows in SideStore). SideStore can also refresh in the background, but do not rely on it alone
-(unverified).
+On the phone, on Wi-Fi: turn WireGuard on, open SideStore → My Apps → **Refresh All**, wait until each app shows 7 days again, then turn WireGuard off. If you use Tailscale, turn it on again. Do it before the 7 days are over, best on the same day every week; SideStore shows how many are left. SideStore can also do it in the background, but do not rely on that.
 
-## What if it expired?
+It renews the apps that were installed with SideStore (step 9). One that iloader installed is renewed with iloader, by installing the same file again.
 
-- **The app will not open, SideStore does:** refresh it in SideStore as above.
-- **SideStore will not open either:** connect the phone to the computer, open iloader, sign in with the same Apple ID
-  and install SideStore again over itself, then refresh; the app's data stays when it is renewed with the same Apple ID.
-  ([SideStore issue 1790 guide](https://github.com/SideStore/SideStore/issues/1790))
-- **SideStore reports error 1414:** check Wi-Fi and LocalDevVPN, then replace its pairing file in iloader.
-  ([SideStore error codes](https://docs.sidestore.io/docs/troubleshooting/error-codes))
-- **Apple sign-in fails in iloader or SideStore:** try again later or pick another anisette server in SideStore's
-  settings; this happens on Apple's side now and then (unverified community steps).
+## What if a step fails, or the app expired?
+
+- **The app does not open any more, but SideStore does:** the 7 days are over. Renew as above.
+- **SideStore does not open either:** connect the phone to the computer and do step 3 again, with the same Apple ID and without deleting anything first. Then renew. The apps keep their data.
+- **iloader does not see the phone:** unlock it, take the cable off and on, and tap **Trust**. On Linux, `sudo systemctl restart usbmuxd` may help.
+- **Developer Mode is not in the settings:** take the cable off and on, or open SideStore once, and look again.
+- **SideStore says error 1414, or that it cannot reach the device:** is Wi-Fi on, WireGuard on, and "EMProxy (WireGuard) Server" on (step 7)? If all are, connect the phone to the computer, and in iloader press "Manage Pairing File", then "Place" beside SideStore. ([SideStore's error codes](https://docs.sidestore.io/docs/troubleshooting/error-codes), [replacing the pairing file](https://docs.sidestore.io/docs/advanced/pairing-file))
+- **Signing in to Apple fails:** it goes through a helper server, and those are down now and then. In iloader or SideStore choose another "Anisette" server in the settings and try once more, or wait an hour. Many tries in a row make it worse. ([A longer guide for SideStore](https://github.com/SideStore/SideStore/issues/1790))
+- **"omp app" cannot be installed, as there are 3 apps already:** a free Apple ID signs 3. Delete one in SideStore.
 
 ## How do I remove it?
 

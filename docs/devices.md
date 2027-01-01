@@ -64,10 +64,10 @@ Something on the app's computer serves that address and passes it on to the app'
 name=omp.example.com
 sudo apt update && sudo apt install caddy
 printf '%s {\n\treverse_proxy 127.0.0.1:4317\n}\n' "$name" | sudo tee /etc/caddy/Caddyfile
-sudo systemctl reload caddy
+sudo systemctl restart caddy
 ```
 
-This puts a new `/etc/caddy/Caddyfile` in the place of the one Caddy came with. If you use Caddy for something else already, add the three lines it prints to your own file instead, and reload it. The address is then `https://` and the name. Go on with [telling the app](#how-do-i-tell-the-app-its-address).
+This puts a new `/etc/caddy/Caddyfile` in the place of the one Caddy came with. If you use Caddy for something else already, add the three lines it prints to your own file instead, and restart Caddy. The address is then `https://` and the name. Go on with [telling the app](#how-do-i-tell-the-app-its-address).
 
 **With nginx,** and a certificate that you set up for the name. In the `server` block for the name:
 
