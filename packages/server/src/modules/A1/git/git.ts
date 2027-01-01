@@ -177,7 +177,7 @@ export async function readWorkspaceState(
     throw new AppFailure(
       {
         code: "internal",
-        message: "Unable to read Git workspace state.",
+        message: "Could not read the Git repository.",
         retryable: false,
       },
       { cause: error },
@@ -512,7 +512,7 @@ function notRepository(path: string, operation: string): WorkspaceState {
     git: null,
     error: {
       code: "not-repository",
-      message: "The folder is not a Git repository.",
+      message: "This folder is not a Git repository.",
       operation,
     },
   };
@@ -526,19 +526,19 @@ function failedState(path: string, operation: string, result: CommandResult): Wo
       git: null,
       error: {
         code: "git-unavailable",
-        message: "The git executable is not available on PATH.",
+        message: "Could not find Git on the server.",
         operation,
       },
     };
   }
   if (result.kind === "timeout") {
     throw new AppFailure(
-      { code: "timeout", message: "The git operation timed out.", retryable: true },
+      { code: "timeout", message: "Git took too long.", retryable: true },
       { cause: commandCause(operation, result) },
     );
   }
   throw new AppFailure(
-    { code: "internal", message: "Unable to read Git workspace state.", retryable: false },
+    { code: "internal", message: "Could not read the Git repository.", retryable: false },
     { cause: commandCause(operation, result) },
   );
 }

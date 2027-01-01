@@ -29,60 +29,65 @@ export const USAGE = `Usage: omp-app [folder] [options]
        omp-app debug-report
        omp-app maintenance status | hold <minutes> <reason> | release | pause | resume <chat id>... | open <chat id>...
 
-Starts the omp app and opens it in your browser. The app runs the omp release it is built for,
-which its package holds.
+Starts omp app and opens it in your browser. The package includes the omp version that the app
+uses.
 
-  folder         the folder to work in (default: the current folder)
-  --port <n>     port to listen on (default: ${DEFAULT_PORT}, or a free port if that one is taken)
+  folder         the working folder (default: the current folder)
+  --port <n>     the port of the server (default: ${DEFAULT_PORT}, or a free port if it is in use)
   --no-open      do not open the browser
   -v, --version  print the version
   -h, --help     print this help
 
-omp in the terminal, on the same chats:
-  tui            opens omp's own terminal app in the folder, in a tmux session that keeps running
-                 when you leave it (Ctrl+B, then D) or lose the connection; run it again to go back.
-                 omp's own options go after --, for example: omp-app tui -- --resume <chat id>
+Use omp in the terminal with the same chats:
+  tui            open omp's own terminal app in the folder, in a tmux session. The session continues
+                 when you leave it (Ctrl+B, then D) or lose the connection. Run the command again
+                 to return. Enter omp's own options after --.
+                 Example: omp-app tui -- --resume <chat id>
 
-Each device that opens the app pairs once, and stays paired until it is removed:
-  pair           print a one-time code for a new device: open the app's address on it and enter
-                 the code (it works once, for 10 minutes). A device already paired can also allow
-                 a new one, or make a code in Settings → App → Devices.
-  devices        list the paired devices; devices remove <device> removes one, by its id (or the
-                 start of it) or its name: its key stops working and its open windows close
+Manage paired devices. Each device is paired once and stays paired until you remove it:
+  pair           print a one-time code for a new device. Open the app's address on that device and
+                 enter the code. The code works once and expires after 10 minutes. You can also
+                 allow a device or create a code in Settings → App → Devices.
+  devices        list the paired devices
+  devices remove <device>
+                 remove a device by its name, its ID or the start of its ID. Its key no longer
+                 works, and its open windows close.
 
-What the app can do, looked up in its own guide:
-  guide <words>  the places of the guide that have them; without words, what it covers;
-                 for example: omp-app guide queue a message
+Search the app's guide:
+  guide <words>  print the parts of the guide that contain the words. Without words, print the
+                 topics. Example: omp-app guide queue a message
 
-A job's word to a Workbench thread when it ends, so the thread follows the work by itself:
+Update a Workbench thread when a job ends:
   thread <thread id> [--step <name or number>] [--text <words>] [--kind <kind>] [--title <name>]
          [--eta <time>] [--close]
-                 tick the step the job finished, post its words, sort the thread (bug, feature,
-                 task or question), name it, say when its work is there (+90m, +2h, +3d, an ISO
-                 time with its zone, none), close it (one or more);
-                 for example: bash release.sh && omp-app thread <thread id> --step Release --close
+                 complete a step, post a text, set the kind (bug, feature, task or question), rename
+                 the thread, set the expected time (+90m, +2h, +3d, an ISO time with its zone, or
+                 none), or close the thread. Use at least one option.
+                 Example: bash release.sh && omp-app thread <thread id> --step Release --close
 
-A program's word to an agent, which wakes it and gives it a job (a watcher that found something):
+Start a job of an agent from a program:
   agent wake <agent> --from <name> <text>
-                 the agent by its name or id; --from is the program's name, which the agent's page
-                 must list under "Wakes it"; - for the text reads it from what comes in. The same
-                 words from the same program within an hour are one job;
-                 for example: df -h | omp-app agent wake keeper --from disk -
+                 enter the agent's name or ID. --from is the name of the program, which must be
+                 listed under Triggers on the agent's page. Use - as the text to read it from a
+                 pipe. The same text from the same program within one hour starts only one job.
+                 Example: df -h | omp-app agent wake keeper --from disk -
 
-A program that looks after something for hours or days, kept by the app: it runs on beside the chat
-that starts it, and again after the computer or the app was restarted (Settings → App → Watches):
+Keep a program running for hours or days. It continues after the chat's turn and after a restart of
+the computer or the app (Settings → App → Watches):
   watch add <name> --for "<what for>" [--thread <thread id>] [--until <time>] [--every <time>]
             [--keep] [--replace] -- <command> [<argument> ...]
-                 runs the command in this folder; its end, with its last lines, is posted to the
-                 thread and told to that thread's chat. --until stops it then ("+3d", or a time
-                 with its zone). --every runs it again and again (30s, 10m, 6h) until it ends well:
-                 that is how it says that it found something. --keep starts it again however it ends.
-                 Of this shell it keeps the folder and PATH, nothing else;
-                 for example: omp-app watch add nc-cert --for "the new certificate" --every 10m
+                 run the command in this folder. When it ends, its last lines are posted to the
+                 thread and sent to the thread's chat.
+                 --until stops it at a time ("+3d", or a time with its zone).
+                 --every repeats it (30s, 10m, 6h) until it ends without an error, which means that
+                 it found something.
+                 --keep restarts it each time it ends.
+                 The command receives only the folder and PATH of this shell.
+                 Example: omp-app watch add nc-cert --for "the new certificate" --every 10m
                  --thread <thread id> -- bash -c 'curl -sf https://example.com >/dev/null'
-  watch list     the watches, each with what it does now
+  watch list     list the watches with their status
   watch stop <name>
-                 stop one and take it off the list
+                 stop a watch and remove it from the list
 
 Your own browser for the app's chats, from the computer it runs on (Browser panel → Your own
 browser, with omp's relay extension in that browser):
@@ -93,42 +98,42 @@ browser, with omp's relay extension in that browser):
                  pairs as a device with a one-time code (--code, or it asks); the desktop app runs
                  it by itself.
 
-The app's link (the address with #token=) opens it on this computer only, and stays the same when
-the app restarts. Every other device pairs.
+The app's link (the address with #token=) works only on this computer. It stays the same when the app
+restarts. All other devices must be paired.
 
-Secrets for omp's Hide Secrets, which a chat's AI sees only as placeholders (also in the app:
-Settings → Providers → Secrets):
-  secret         list the saved secrets: each name and the placeholder a chat's AI sees
+Manage secrets for omp's Hide Secrets. Agents see them only as placeholders. You can also manage them
+in the app, in Settings → Providers → Secrets:
+  secret         list the names of the saved secrets and their placeholders
   secret add <name>
-                 save what comes in (a pipe, or typed into the terminal: it is not shown) as a
-                 secret, and turn Hide Secrets on. A command a chat runs with its placeholder gets
-                 the value. For example: openssl rand -hex 32 | omp-app secret add API_KEY
+                 save a value from a pipe or the terminal (it is not displayed) as a secret, and turn
+                 on Hide Secrets. Commands with the placeholder receive the value.
+                 Example: openssl rand -hex 32 | omp-app secret add API_KEY
   secret add <name> --replace
-                 the same, for a secret already saved: its new value takes the old one's place
+                 replace the value of a saved secret
   secret remove <name>
                  remove a saved secret
 
-Problems? The app keeps a log of what it does (never your prompts, files or keys):
-  logs           print where the log is and its last lines (--lines sets how many, default 100)
-  debug-report   write omp-app-debug-<time>.log in this folder, ready to attach to a GitHub issue
-                 (to work in a folder that is really named logs, write ./logs)
+Find the cause of a problem. The app's log never contains your prompts, files or keys:
+  logs           print the location of the log and its last lines (--lines sets the number,
+                 default 100). To use a folder that is named logs, enter ./logs.
+  debug-report   create omp-app-debug-<time>.log in this folder. Attach it to a GitHub issue.
 
-For an omp update (the app's automatic update uses these; each prints JSON):
+Prepare an omp update. The automatic update uses these commands, and each prints JSON:
   maintenance status
-                 the server, its omp and health, the update hold, and each running chat: the
-                 omp it runs, whether it has settled and whether it is paused
+                 show the server, its omp version and health, the update hold, and each running chat
+                 with its omp version and status
   maintenance hold <minutes> <reason>
-                 hold queued tasks and the app's continues after a usage limit, for 1 to 240
-                 minutes; it ends by itself, and holding again makes it last longer
+                 stop queued tasks and automatic continues after a usage limit for 1 to 240
+                 minutes. The hold ends automatically. Run the command again to extend it.
   maintenance release
                  end the hold
   maintenance pause
-                 pause every running chat
+                 pause all running chats
   maintenance resume <chat id> [<chat id> ...]
-                 resume the chats named
+                 resume these chats
   maintenance open <chat id> [<chat id> ...]
-                 open the chats named from their files and leave them running (a chat an
-                 update found stopped); prints which opened, and why one did not
+                 open these chats from their files and keep them running. Prints which chats opened,
+                 and the reason for each that did not.
 `;
 
 export type LauncherArgs = {
@@ -209,7 +214,7 @@ export function parseWatch(
   if (action !== "add") return WATCH_USE;
   const end = rest.indexOf("--");
   const command = end === -1 ? [] : rest.slice(end + 1);
-  if (command.length === 0) return `Say what to run, after --. ${WATCH_USE}`;
+  if (command.length === 0) return `Enter the command after --. ${WATCH_USE}`;
   const said = new Map<string, string>();
   let keep = false;
   let replace = false;
@@ -220,12 +225,12 @@ export function parseWatch(
     else if (["--for", "--thread", "--until", "--every"].includes(flag)) {
       at += 1;
       const value = at < end ? (rest[at] ?? "") : "";
-      if (value === "") return `${flag} needs a value.`;
+      if (value === "") return `${flag} requires a value.`;
       said.set(flag.slice(2), value);
-    } else return `${flag} is no option of omp-app watch add. ${WATCH_USE}`;
+    } else return `omp-app watch add has no option ${flag}. ${WATCH_USE}`;
   }
   const about = said.get("for");
-  if (about === undefined) return `Say what it is for: --for "<what for>".`;
+  if (about === undefined) return `Enter a purpose with --for "<what for>".`;
   const given = (["thread", "until", "every"] as const).flatMap((key) => {
     const value = said.get(key);
     return value === undefined ? [] : [[key, value] as const];
@@ -250,7 +255,7 @@ export interface AgentWakeCommand {
 }
 
 const AGENT_WAKE_USE =
-  "Use omp-app agent wake <agent> --from <name> <text>, or - for the text to pipe it in.";
+  "Use omp-app agent wake <agent> --from <name> <text>. Use - as the text to read it from a pipe.";
 
 /** `agent`'s words after the command; a message when they do not say who wakes which agent with what. */
 export function parseAgentWake(argv: readonly string[]): AgentWakeCommand | string {
@@ -284,7 +289,7 @@ export interface ThreadHookCommand {
 export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | string {
   const id = argv[0] ?? "";
   if (id === "" || id.startsWith("-"))
-    return "Name the thread: omp-app thread <thread id> --step <step> | --text <words> | --kind <kind> | --title <name> | --eta <time> | --close.";
+    return "Enter the thread, as in omp-app thread <thread id> with --step <step>, --text <words>, --kind <kind>, --title <name>, --eta <time> or --close.";
   let step: string | number | undefined;
   let text: string | undefined;
   let kind: string | undefined;
@@ -296,7 +301,7 @@ export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | st
     if (flag === "--close") close = true;
     else if (["--step", "--text", "--kind", "--title", "--eta"].includes(flag)) {
       const value = argv[at + 1];
-      if (value === undefined || value === "") return `${flag} needs a value.`;
+      if (value === undefined || value === "") return `${flag} requires a value.`;
       at += 1;
       if (flag === "--text") text = value;
       else if (flag === "--kind") kind = value;
@@ -304,7 +309,7 @@ export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | st
       else if (flag === "--eta") eta = value;
       else step = /^[0-9]+$/.test(value) ? Number(value) : value;
     } else
-      return `omp-app thread takes --step, --text, --kind, --title, --eta and --close, not ${flag}.`;
+      return `omp-app thread accepts --step, --text, --kind, --title, --eta and --close, not ${flag}.`;
   }
   if (
     step === undefined &&
@@ -314,7 +319,7 @@ export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | st
     eta === undefined &&
     !close
   )
-    return "Say what happened: --step <step>, --text <words>, --kind <kind>, --title <name>, --eta <time> or --close.";
+    return "Enter at least one of --step <step>, --text <words>, --kind <kind>, --title <name>, --eta <time> or --close.";
   return {
     id,
     close,
@@ -376,7 +381,7 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
   if (argv[0] === "pair") {
     return argv.length === 1
       ? { ok: true, args: { ...NO_ARGS, command: "pair" } }
-      : { ok: false, message: "The pair command takes no folder or options." };
+      : { ok: false, message: "The pair command accepts no folder and no options." };
   }
   if (argv[0] === "devices") {
     if (argv.length === 1) return { ok: true, args: { ...NO_ARGS, command: "devices" } };
@@ -408,7 +413,7 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
       if (!SecretName.safeParse(name).success) {
         return {
           ok: false,
-          message: `"${name}" cannot name a secret: use letters, digits, '_', '.' and '-', starting with a letter or digit.`,
+          message: `"${name}" is not a valid name. Use letters, digits, '_', '.' and '-', and start with a letter or digit.`,
         };
       }
       const secret: SecretCommand =
@@ -433,7 +438,7 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
     const arg = argv[index] ?? "";
     if (arg === "--") {
       if (command !== "tui") {
-        return { ok: false, message: "Only the tui command takes omp's options after --." };
+        return { ok: false, message: "Only the tui command accepts omp's options after --." };
       }
       ompArgs = argv.slice(index + 1);
       break;
@@ -449,7 +454,7 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
       }
       lines = /^[0-9]{1,6}$/.test(text) && Number(text) > 0 ? Number(text) : undefined;
       if (lines === undefined) {
-        return { ok: false, message: `--lines needs a number above 0, not "${text}".` };
+        return { ok: false, message: `--lines requires a number above 0, not "${text}".` };
       }
     } else if (arg === "--port" || arg.startsWith("--port=")) {
       let text = arg.slice("--port=".length);
@@ -459,19 +464,19 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
       }
       port = parsePort(text);
       if (port === undefined) {
-        return { ok: false, message: `--port needs a number from 0 to 65535, not "${text}".` };
+        return { ok: false, message: `--port requires a number from 0 to 65535, not "${text}".` };
       }
     } else if (arg.startsWith("-")) {
       return { ok: false, message: `Unknown option ${arg}.` };
     } else if (index === 0 && (arg === "tui" || arg === "logs" || arg === "debug-report")) {
       command = arg;
     } else if (folder === undefined) folder = arg;
-    else return { ok: false, message: "Only one folder can be given." };
+    else return { ok: false, message: "Enter only one folder." };
   }
   if (command === "tui" && (port !== undefined || !open || lines !== undefined)) {
     return {
       ok: false,
-      message: "The tui command takes a folder, then omp's own options after --.",
+      message: "The tui command accepts a folder, then omp's own options after --.",
     };
   }
   return {
@@ -505,12 +510,15 @@ function parseRelay(argv: readonly string[]): ParsedArgs {
       index += 1;
       if (arg === "--code") {
         if (!/^[A-Za-z0-9-]{1,20}$/.test(value))
-          return { ok: false, message: `--code needs the one-time code, not "${value}".` };
+          return { ok: false, message: `--code requires the one-time code, not "${value}".` };
         code = value;
       } else {
         const parsed = parsePort(value);
         if (parsed === undefined || parsed === 0)
-          return { ok: false, message: `--port needs a number from 1 to 65535, not "${value}".` };
+          return {
+            ok: false,
+            message: `--port requires a number from 1 to 65535, not "${value}".`,
+          };
         port = parsed;
       }
     } else if (server === undefined && !arg.startsWith("-")) server = arg;
@@ -700,7 +708,7 @@ export function isPortTaken(error: unknown): boolean {
 /** The server's start failed on a taken port and no instance of the app appeared in time: nothing to attach to. */
 export class PortTakenError extends Error {
   constructor(readonly port: number) {
-    super(`port ${port} was taken while omp app was starting. Start it again.`);
+    super(`another program took port ${port} while omp app was starting. Start omp app again.`);
     this.name = "PortTakenError";
   }
 }
@@ -763,7 +771,7 @@ export async function startOrAttach<S>(options: {
 export function installUnhandledRejectionLogger(log: (message: string) => void): () => void {
   const handler = (reason: unknown) => {
     const detail = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
-    log(`omp-app: an unexpected error was caught and the app keeps running.\n${detail}`);
+    log(`omp-app: an unexpected error occurred, but the app continues to run.\n${detail}`);
   };
   process.on("unhandledRejection", handler);
   return () => {

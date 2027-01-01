@@ -78,7 +78,7 @@ function Many<T>({
   return (
     <Sheet onClose={onClose}>
       <SheetHead title={title} left={{ label: "Cancel", onPress: onClose }} />
-      <SearchField words="Search the choices" style={styles.search} onQuery={setQuery} />
+      <SearchField words="Search choices" style={styles.search} onQuery={setQuery} />
       <FlatList
         data={found}
         // (Two models can have one name.)
@@ -90,7 +90,7 @@ function Many<T>({
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
-        ListEmptyComponent={<Text style={styles.none}>No choice matches.</Text>}
+        ListEmptyComponent={<Text style={styles.none}>No matching choices.</Text>}
         renderItem={({ item }) => {
           const on = item.value === chosen;
           return (

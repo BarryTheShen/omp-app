@@ -143,7 +143,7 @@ export class ServerUpdate {
               detail:
                 job?.version === version
                   ? (job.detail ?? null)
-                  : `the server runs ${versionWords(installed)}.`,
+                  : `The server runs ${versionWords(installed)}.`,
             };
       this.#version = null;
       this.#progress = null;
@@ -238,7 +238,7 @@ export function serverUpdateNote(step: ServerUpdateStep): string | null {
     case "back":
       return "Updated";
     case "failed":
-      return "Not installed";
+      return "Could not install";
   }
 }
 
@@ -249,14 +249,14 @@ export function serverUpdateWords(step: Exclude<ServerUpdateStep, { kind: "none"
     case "downloading":
       return `Downloading omp-app ${version}${
         step.fraction === null ? "…" : ` (${Math.round(step.fraction * 100)} %)`
-      }${step.away ? ". The connection is lost: this is how far it was." : ""}`;
+      }${step.away ? ". The connection was lost at this point." : ""}`;
     case "installing":
-      return `Installing omp-app ${version}: the server restarts, and the app reconnects when it is back.`;
+      return `Installing omp-app ${version}. The server restarts, and the app reconnects afterwards.`;
     case "restarting":
-      return `The server restarts with omp-app ${version}. The app reconnects when it is back.`;
+      return `The server is restarting with omp-app ${version}. The app reconnects afterwards.`;
     case "back":
-      return `The server is back, on omp-app ${version}.`;
+      return `The server is running again with omp-app ${version}.`;
     case "failed":
-      return `omp-app ${version} did not install${step.detail === null ? "." : `: ${step.detail}`}`;
+      return `Could not install omp-app ${version}${step.detail === null ? "." : `: ${step.detail}`}`;
   }
 }

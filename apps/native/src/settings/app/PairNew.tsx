@@ -23,7 +23,7 @@ export function PairNew({ client }: { client: AppClient }) {
       {canScan ? (
         <View style={kit.row}>
           <Button
-            label={typed ? "Scan a code instead" : "Type a code instead"}
+            label={typed ? "Scan a code instead" : "Enter a code instead"}
             onPress={() => setTyped(!typed)}
           />
         </View>
@@ -59,8 +59,8 @@ function CodeToType({ client }: { client: AppClient }) {
             {formatPairingCode(code.code)}
           </Text>
           <Text selectable style={kit.muted}>
-            On the new device, open {code.address} and enter this code. Whoever enters it is paired
-            at once. It works once, for 10 minutes.
+            On the new device, open {code.address} and enter this code. Any device with this code is
+            paired immediately. The code works once and expires after 10 minutes.
           </Text>
         </>
       )}
@@ -85,7 +85,7 @@ function CodeToScan({ client }: { client: AppClient }) {
   );
   switch (code.state) {
     case "making":
-      return <Text style={kit.muted}>Making a code…</Text>;
+      return <Text style={kit.muted}>Creating a code…</Text>;
     case "failed":
       return said(code.message, "New code");
     case "shown": {
@@ -103,12 +103,12 @@ function CodeToScan({ client }: { client: AppClient }) {
             </Svg>
           </View>
           <Text style={kit.muted}>
-            In the omp app on the new device, press Scan a code and point it at this one. For its
-            browser, use the device's camera.
+            In the omp app on the new device, select Scan a code and point the camera at this code.
+            In a browser, use the device's camera.
           </Text>
           <Text style={kit.note}>
-            You allow the device here once it scanned the code. It changes every two minutes and
-            works for one device.
+            After the scan, allow the device here. The code changes every two minutes and works for
+            one device.
           </Text>
         </>
       );
@@ -119,10 +119,10 @@ function CodeToScan({ client }: { client: AppClient }) {
           <Text style={kit.text}>
             {code.name} ({DEVICE_KIND_WORDS[code.kind]})
             {code.machine === null || code.name.includes(code.machine) ? "" : ` on ${code.machine}`}{" "}
-            scanned the code and asks to pair. Once paired, it can use the app as you: your chats,
-            files and settings.
+            scanned the code and asks to pair. A paired device can use the app as you, including
+            your chats, files and settings.
           </Text>
-          <Text style={kit.muted}>It should show the same digits:</Text>
+          <Text style={kit.muted}>The device should show the same digits:</Text>
           <Text style={[kit.text, styles.number]}>
             {code.number.slice(0, 3)} {code.number.slice(3)}
           </Text>
@@ -135,14 +135,14 @@ function CodeToScan({ client }: { client: AppClient }) {
     case "allowed":
       return said(`${code.name} is paired.`, "Pair another device");
     case "denied":
-      return said(`${code.name} was turned down.`, "New code");
+      return said(`${code.name} was denied.`, "New code");
     case "twice":
       return said(
-        "Two devices scanned this code, so neither was let in. If only one of them was yours, somebody else saw the code.",
+        "Two devices scanned this code, so neither was paired. If only one of them was yours, someone else saw the code.",
         "New code",
       );
     case "over":
-      return said("The code has run out.", "New code");
+      return said("The code has expired.", "New code");
   }
 }
 

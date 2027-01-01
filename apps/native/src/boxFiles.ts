@@ -49,7 +49,7 @@ export async function sendAttached(
   boxAttachments.uploaded(key, { failed: null, sent: 0 });
   try {
     if (!new File(uri).exists)
-      throw new Error("The picked file is gone from the phone: add it again.");
+      throw new Error("The selected file is no longer on the phone. Add it again.");
     const folder = await chat.localFolder();
     boxAttachments.uploaded(key, { folder });
     const taken = new Set([
@@ -70,7 +70,7 @@ export async function sendAttached(
       boxAttachments.uploaded(key, { sent: bytes }),
     );
     if (sent.kind === "conflict")
-      throw new Error(`${there} appeared there meanwhile: not uploaded.`);
+      throw new Error(`${there} was not uploaded because a file with this name already exists.`);
     boxAttachments.uploaded(key, { done: true });
   } catch (failure) {
     boxAttachments.uploaded(key, { failed: failureText(failure) });

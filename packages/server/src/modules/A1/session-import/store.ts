@@ -47,7 +47,7 @@ function validateArgs(args: SessionImportArgsValue): SessionImportArgsValue {
 function unsupportedImport(): AppFailure {
   return failure(
     "unavailable",
-    "The running omp does not expose a non-interactive session import operation.",
+    "This omp version does not support importing chats from the app.",
     false,
     IMPORT_CAPABILITY,
   );
@@ -65,7 +65,7 @@ export class SessionImportStoreService {
     args: SessionImportArgsValue,
     signal?: AbortSignalLike,
   ): Promise<SessionImportResultValue> {
-    if (signal?.aborted === true) throw failure("cancelled", "The session import was cancelled.");
+    if (signal?.aborted === true) throw failure("cancelled", "The import was canceled.");
     validateArgs(args);
     throw unsupportedImport();
   }

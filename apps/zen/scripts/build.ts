@@ -59,7 +59,7 @@ if (chrome) {
   manifest.permissions = [...(manifest.permissions as string[]), "sidePanel"];
   manifest.icons = { "128": "icon-192.png" };
   manifest.action = {
-    default_title: "omp app: open the side panel",
+    default_title: "Open omp app in the side panel",
     default_icon: { "128": "icon-192.png" },
   };
   await copyFile(resolve(here, "../ui/public/icon-192.png"), join(out, "icon-192.png"));

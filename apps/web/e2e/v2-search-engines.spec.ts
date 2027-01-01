@@ -40,7 +40,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
       await expect(row(page, "tinyfish")).toHaveAccessibleName(/^TinyFish: Needs a key/);
       // Keenable without a key searches only when picked: never shown as Keenable with a key.
       await expect(row(page, "keenable")).toHaveAccessibleName(
-        /^Keenable: No key: searches only when picked/,
+        /^Keenable: No key, searches only when selected/,
       );
       await page.screenshot({ path: testInfo.outputPath("1-engines.png") });
 
@@ -91,22 +91,20 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await openWebSearch(page);
-      const back = order(page).getByRole("button", { name: "Back to omp's default fallbacks" });
+      const back = order(page).getByRole("button", { name: "Restore omp's default fallbacks" });
       // No fallbacks of the role's own: omp's defaults follow the first, and nothing to go back from.
       await expect(order(page)).toContainText("(omp's default fallbacks)");
       await expect(back).toHaveCount(0);
 
       await row(page, "tinyfish").click();
-      await engine(page, "tinyfish")
-        .getByRole("button", { name: "Search with this first" })
-        .click();
+      await engine(page, "tinyfish").getByRole("button", { name: "Use first" }).click();
       await expect(order(page).getByRole("listitem").first()).toContainText("TinyFish", {
         timeout: 30_000,
       });
       await expect(row(page, "tinyfish")).toHaveAccessibleName(/, searches first$/);
 
       await row(page, "keenable").click();
-      await engine(page, "keenable").getByRole("button", { name: "Add as a fallback" }).click();
+      await engine(page, "keenable").getByRole("button", { name: "Add as fallback" }).click();
       await expect(order(page).getByRole("listitem").last()).toContainText("Keenable", {
         timeout: 30_000,
       });

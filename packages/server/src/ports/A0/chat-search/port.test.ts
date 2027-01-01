@@ -66,7 +66,7 @@ describe("the embedding service", () => {
   test("a refusal says what the service said; nothing listening says it could not be reached", async () => {
     const { address } = service({ status: 401, body: JSON.stringify({ error: "Unauthorized" }) });
     await expect(embed({ address, model: "m", key: null }, ["a"])).rejects.toThrow(
-      "the embedding service answered 401: Unauthorized",
+      "The embedding service returned 401: Unauthorized",
     );
     await expect(
       embed({ address: "http://127.0.0.1:1/v1", model: "m", key: null }, ["a"]),
@@ -124,7 +124,7 @@ describe("Search by meaning's settings", () => {
     });
     await expect(call("setSettings", { enabled: true })).rejects.toMatchObject({
       appError: {
-        message: "Set the service's address and model before turning search by meaning on.",
+        message: "Enter the service's address and model before turning on search by meaning.",
       },
     });
   });
@@ -135,7 +135,7 @@ describe("Search by meaning's settings", () => {
     expect(await call("test")).toEqual({
       ok: false,
       ms: 0,
-      message: "Set the service's address and model first.",
+      message: "Enter the service's address and model first.",
     });
     const { address } = service();
     await call("setSettings", { address, model: "m" });
@@ -144,7 +144,7 @@ describe("Search by meaning's settings", () => {
     await call("setSettings", { address: refusing.address });
     expect(await call("test")).toMatchObject({
       ok: false,
-      message: "the embedding service answered 401: no key",
+      message: "The embedding service returned 401: no key",
     });
   });
 

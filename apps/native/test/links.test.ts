@@ -79,5 +79,5 @@ test("with nothing around it, an address of the app's own opens nothing outside 
   const follow = followed((text) => text);
   follow("omp-thread:mx7y5amsdbdvu2");
   expect([opened, outside]).toEqual([[], []]);
-  expect(alerts).toEqual(["omp-thread:mx7y5amsdbdvu2 is not a web page or a mail address."]);
+  expect(alerts).toEqual(["omp-thread:mx7y5amsdbdvu2 is not a web page or an email address."]);
 });

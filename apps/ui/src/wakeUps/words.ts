@@ -8,14 +8,14 @@ export const WAKE_UPS = {
   /** In a chat's menu. */
   menu: "Wake-ups…",
   /** Over one chat's own. */
-  aboutChat: "At these times this chat gets to work by itself, also while no app is open.",
+  aboutChat: "At these times, this chat starts working automatically, even when no app is open.",
   /** In Settings, over those of all chats. */
   aboutAll:
-    "Times at which a chat gets to work by itself, also while no app is open. Tell a chat when (“wake up every day at 9:00 and …”), or set it in the chat's menu.",
-  none: "None yet.",
-  add: "Add a wake-up",
-  change: "Change the wake-up",
-  text: "What it does then",
+    "Times when a chat starts working automatically, even when no app is open. Tell a chat when (“wake up every day at 9:00 and …”), or set a time in the chat's menu.",
+  none: "No wake-ups yet.",
+  add: "Add wake-up",
+  change: "Edit wake-up",
+  text: "Instructions",
   /** Beside the zone of one that goes by another clock than the reader's. */
   zoneHere: "Use this device's time zone",
   /** The name of a chat that has none yet. */
@@ -31,7 +31,7 @@ export function wakeUpLine({ on, next, last, waits, by }: WakeUp, now: number): 
   const stands = !on
     ? "Off"
     : waits
-      ? "Waits until the chat is free"
+      ? "Waiting until the chat is idle"
       : // Just set: the server has yet to say when.
         next === null
         ? "On"
@@ -65,8 +65,8 @@ export const wakeUpTyped = (wakeUp?: WakeUp): WakeUpTyped => ({
 /** What the form asks for; or, in words, what is missing. One that was off is on again once it is changed. */
 export function wakeUpOf(typed: WakeUpTyped, chat: ThreadId): SetWakeUpArgs | string {
   const text = typed.text.trim();
-  if (typed.days.length === 0) return "Pick at least one day.";
-  if (text === "") return "Write what it does then.";
+  if (typed.days.length === 0) return "Select at least one day.";
+  if (text === "") return "Enter the instructions.";
   return { ...typed, days: [...typed.days], chat, text, on: true };
 }
 

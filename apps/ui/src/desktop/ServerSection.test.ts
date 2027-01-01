@@ -23,7 +23,7 @@ describe("another server's address, in a browser", () => {
 
   test("text that is not an address says so", () => {
     expect(otherServer("omp.example.com")).toEqual({
-      problem: '"omp.example.com" is not an address: it starts with https://.',
+      problem: '"omp.example.com" is not a valid address. An address starts with https://.',
     });
   });
 });

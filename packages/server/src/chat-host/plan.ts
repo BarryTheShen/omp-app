@@ -19,6 +19,7 @@ import { isMCPToolName } from "@oh-my-pi/pi-coding-agent/tools/builtin-names";
 import { PROPOSE_COMMAND_NAME } from "@oh-my-pi/pi-coding-agent/tools/details/resolve";
 import { proposeDispatchDetails } from "@oh-my-pi/pi-coding-agent/tools/resolve";
 import { prompt } from "@oh-my-pi/pi-utils";
+import { asSentence } from "@omp-app/contracts";
 import type { ApprovePlanResult, PlanFile, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import approvedPlanPrompt from "../../node_modules/@oh-my-pi/pi-coding-agent/src/prompts/system/plan-mode-approved.md" with {
   type: "text",
@@ -85,7 +86,7 @@ export class PlanMode {
       if (this.#goalHolds()) {
         throw new HostMethodError(
           "goal_active",
-          "This chat has a goal. Stop the goal before turning plan mode on.",
+          "This chat has a goal. Stop the goal before you turn on plan mode.",
         );
       }
     }
@@ -115,7 +116,7 @@ export class PlanMode {
     if (!this.#session.getPlanModeState()?.enabled) return;
     void this.#stopSilently().catch((error: unknown) =>
       this.#warn(
-        `Could not stop the turn for the plan's review: ${error instanceof Error ? error.message : String(error)}`,
+        `Could not stop the turn to review the plan. ${asSentence(error instanceof Error ? error.message : String(error))}`,
       ),
     );
   }
@@ -128,7 +129,7 @@ export class PlanMode {
       (this.#session.getPlanReferencePath() || DEFAULT_PLAN_FILE);
     const content = await readPlanFile(planFilePath, this.#pathOptions());
     if (content === null)
-      throw new HostMethodError("plan_missing", `There is no plan at ${planFilePath} yet.`);
+      throw new HostMethodError("plan_missing", `The plan ${planFilePath} does not exist yet.`);
     return { planFilePath, content };
   }
 
@@ -147,7 +148,7 @@ export class PlanMode {
     }
     const planContent = await readPlanFile(planFilePath, this.#pathOptions());
     if (planContent === null)
-      throw new HostMethodError("plan_missing", `There is no plan at ${planFilePath}.`);
+      throw new HostMethodError("plan_missing", `The plan ${planFilePath} does not exist.`);
     if (session.isBusyForSnapshot) await this.#stopSilently();
     await this.#leave({ persist: true, forceRead: true });
     session.setPlanReferencePath(planFilePath);
@@ -165,7 +166,7 @@ export class PlanMode {
       const detail = (error instanceof Error ? error.message : String(error))
         .replace(/[\r\n]+/g, " ")
         .trim();
-      this.#warn(`Failed to autosave plan: ${detail}`);
+      this.#warn(`Could not save the plan automatically. ${asSentence(detail)}`);
     }
     const name = humanizePlanTitle(title);
     if (name && !session.sessionManager.getSessionName())

@@ -36,7 +36,7 @@ realTest.describe("new UI chats running in other folders", () => {
     const item = elsewhere(page).getByRole("listitem").filter({ hasText: title });
     await item.hover();
     await item.getByRole("button", { name: "More" }).click();
-    await page.getByRole("menuitem", { name: "Stop running" }).click();
+    await page.getByRole("menuitem", { name: "Stop chat" }).click();
   }
 
   realTest(
@@ -118,9 +118,9 @@ realTest.describe("new UI chats running in other folders", () => {
       await chooseStop(page, "Seeded chat 1");
       const ask = page.getByRole("alertdialog", { name: "Stop this chat?" });
       await expect(ask).toContainText("“Seeded chat 1” is in the middle of a turn");
-      await ask.getByRole("button", { name: "Stop running" }).click();
+      await ask.getByRole("button", { name: "Stop chat" }).click();
       await expect(chats(page).getByRole("alert")).toHaveText(
-        "Could not stop it: Another tab or window has this chat open. Close it there, then stop it again.",
+        "Could not stop the subagent. This chat is open in another tab or window. Close it there, then stop it again.",
         { timeout: 30_000 },
       );
       await expect(row).toHaveAccessibleName(`Seeded chat 1, in ${home}, running`);
@@ -129,7 +129,7 @@ realTest.describe("new UI chats running in other folders", () => {
       await startNewChat(other);
       await expect(welcome(other)).toBeVisible();
       await chooseStop(page, "Seeded chat 1");
-      await ask.getByRole("button", { name: "Stop running" }).click();
+      await ask.getByRole("button", { name: "Stop chat" }).click();
       await expect(row).toHaveCount(0, { timeout: 30_000 });
       await expect(chats(page).getByRole("alert")).toHaveCount(0);
 
@@ -156,7 +156,7 @@ realTest.describe("new UI chats running in other folders", () => {
       await openMenu();
       const entries = page.getByRole("menuitem");
       const before = await entries.allInnerTexts();
-      expect(before).not.toContain("Stop running");
+      expect(before).not.toContain("Stop chat");
 
       // It starts to run: another tab opens it.
       const other = await realApp.open({ path: "/" });
@@ -171,7 +171,7 @@ realTest.describe("new UI chats running in other folders", () => {
       await page.keyboard.press("Escape");
       await expect(entries).toHaveCount(0);
       await openMenu();
-      await expect(page.getByRole("menuitem", { name: "Stop running" })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: "Stop chat" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

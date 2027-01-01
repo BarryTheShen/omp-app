@@ -2487,7 +2487,7 @@ describe("ChatStore", () => {
       event({ type: "notice", level: "info", message: `mounted ${tools}`, source: "mcp" }),
     );
     store.apply(event({ type: "notice", level: "warning", message: "first line\nsecond line" }));
-    store.toast(`New window: ${"refused ".repeat(30)}`, "error");
+    store.toast(`Could not open a new window. ${"refused ".repeat(30)}.`, "error");
     expect(store.getSnapshot().toast).toBeNull();
     expect(store.getSnapshot().notices.map((notice) => notice.level)).toEqual([
       "status",

@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import type {
   AssignModelRoleParams,
   ModelHub as Hub,
@@ -109,8 +110,8 @@ function Fallbacks({
     >
       <p className="text-xs text-t3">
         {chain.length === 0
-          ? `No fallbacks: when ${label}'s model fails, omp retries it alone.`
-          : `When ${label}'s model fails, omp tries these, in order:`}
+          ? `No fallbacks. If ${label}'s model fails, omp retries the same model.`
+          : `If ${label}'s model fails, omp tries these models in order:`}
       </p>
       {chain.length > 0 && (
         <ol className="flex flex-col sm:max-h-48 sm:overflow-y-auto">
@@ -133,7 +134,7 @@ function Fallbacks({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`${name} earlier`}
+                  aria-label={`Move ${name} up`}
                   disabled={disabled || index === 0}
                   onClick={() => move(index, -1)}
                 >
@@ -143,7 +144,7 @@ function Fallbacks({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`${name} later`}
+                  aria-label={`Move ${name} down`}
                   disabled={disabled || index === chain.length - 1}
                   onClick={() => move(index, 1)}
                 >
@@ -166,7 +167,7 @@ function Fallbacks({
       )}
       {candidates.length > 0 && (
         <select
-          aria-label="Add a fallback"
+          aria-label="Add fallback"
           value=""
           disabled={disabled}
           onChange={(event) => {
@@ -174,7 +175,7 @@ function Fallbacks({
           }}
           className="h-8 rounded-md bg-transparent px-2 text-[0.8125rem] text-t2 outline-none ring-1 ring-l2 ring-inset focus-visible:ring-ring"
         >
-          <option value="">Add a fallback…</option>
+          <option value="">Add fallback…</option>
           {candidates.map((model) => (
             <option key={keyOf(model)} value={keyOf(model)}>
               {model.name} ({keyOf(model)})
@@ -250,7 +251,11 @@ function PresetRow({
         className="h-8 min-w-0 max-w-48 rounded-md bg-transparent px-2 text-[0.8125rem] text-t1 outline-none ring-1 ring-l2 ring-inset focus-visible:ring-ring"
       >
         <option value="">
-          {presets.names.length === 0 ? "No presets yet" : byName ? "No preset" : "None matches"}
+          {presets.names.length === 0
+            ? "No presets yet"
+            : byName
+              ? "No preset"
+              : "No matching preset"}
         </option>
         {presets.names.map((name) => (
           <option key={name} value={name}>
@@ -323,14 +328,14 @@ function PresetRow({
       )}
       {naming !== null && !valid && naming !== "" && (
         <span className="w-full text-xs text-bad-ink">
-          A preset's name is a letter, then letters, digits, - or _.
+          Start with a letter, then use letters, digits, - or _.
         </span>
       )}
       {byName && on !== null && on !== undefined && (
         <span className="w-full text-xs text-t3">
           {presets.edited === true
-            ? `This chat changed ${on}'s roles: they stay in this chat until you save them as ${on}.`
-            : `Role changes stay in this chat until you save them as ${on}.`}
+            ? `This chat changed ${on}'s roles. The changes apply only to this chat until you save them as ${on}.`
+            : `Role changes apply only to this chat until you save them as ${on}.`}
         </span>
       )}
     </div>
@@ -387,8 +392,8 @@ function NewRole({
       {name !== "" && !valid && (
         <span className="text-xs text-bad-ink">
           {taken
-            ? "That role is there already."
-            : "A role's name is a letter, then letters, digits, - or _."}
+            ? "This role already exists."
+            : "Start with a letter, then use letters, digits, - or _."}
         </span>
       )}
     </form>
@@ -408,11 +413,11 @@ function compactionWords(model: HubModel, point: HubCompactionPoint): string {
     point.tokens !== null
       ? `Compacts at ${tokenText(point.tokens)}${point.basis === null ? "" : ` · ${point.basis}`}`
       : model.contextWindow === null
-        ? "Its window is unknown, so omp does not compact it by itself"
+        ? "The context window is unknown, so omp does not compact automatically"
         : "Auto-compaction is off";
   const by =
     point.source === keyOf(model)
-      ? "its own limit"
+      ? "this model's own limit"
       : point.source === "global"
         ? "omp's compaction setting"
         : point.source === "default"
@@ -535,7 +540,7 @@ function CompactionLimit({
             >
               Compaction limit…
             </TooltipTrigger>
-            <TooltipContent>When this model's chats compact (K)</TooltipContent>
+            <TooltipContent>Compaction limit for this model's chats (K)</TooltipContent>
           </Tooltip>
         )}
       </div>
@@ -641,7 +646,7 @@ function ModelBrowser({
         if (!cancelled) onSignedIn();
       })
       .catch((failure: unknown) =>
-        setSignInProblem(`Could not sign in to ${id}: ${failureText(failure)}`),
+        setSignInProblem(`Could not sign in to ${id}. ${asSentence(failureText(failure))}`),
       )
       .finally(() => setSigningIn(null));
   };
@@ -777,8 +782,8 @@ function ModelBrowser({
               {models.length === 0 && (
                 <p className="px-2.5 py-2 text-[0.8125rem] text-t3">
                   {list.kind === "recent" && query === "" && shownKind === "all"
-                    ? "No model used yet."
-                    : "No model matches."}
+                    ? "No models used yet."
+                    : "No matching models."}
                 </p>
               )}
               {models.map((model, index) => {
@@ -1102,7 +1107,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
         >
           <DialogTitle className="text-sm font-semibold text-t1">Models</DialogTitle>
           <DialogDescription className="min-w-0 flex-1 text-xs text-t3 max-sm:sr-only">
-            Which model each of omp's roles uses; giving Default a model also switches this chat.
+            The model that each omp role uses. A change to Default also switches this chat.
           </DialogDescription>
           {/* A host before the Models view (#2838) sends no providers: the roles alone. */}
           {hub?.providers !== undefined && (
@@ -1138,7 +1143,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
           />
         )}
         {hub === null ? (
-          <p className="flex-1 p-6 text-t3">{problem ?? "Reading the models…"}</p>
+          <p className="flex-1 p-6 text-t3">{problem ?? "Loading the models…"}</p>
         ) : view === "models" && hub.providers !== undefined ? (
           <ModelBrowser
             hub={hub}
@@ -1285,7 +1290,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
                         >
                           Clear role
                         </TooltipTrigger>
-                        <TooltipContent>Back to omp's auto-selection (X)</TooltipContent>
+                        <TooltipContent>Return to omp's automatic selection (X)</TooltipContent>
                       </Tooltip>
                     )}
                   </div>
@@ -1341,7 +1346,9 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
                         >
                           {models.length === 0 && (
                             <p className="px-2.5 py-2 text-[0.8125rem] text-t3">
-                              {query === "" ? "No model can take this role." : "No model matches."}
+                              {query === ""
+                                ? "No model supports this role."
+                                : "No matching models."}
                             </p>
                           )}
                           {models.map((model) => {

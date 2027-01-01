@@ -299,26 +299,26 @@ export function useComposerMenu(
   const searching = trigger.kind === "file" && (inFolder || !others.answered);
   const menu: ComposerMenuState = {
     kind: trigger.kind,
-    label: trigger.kind === "command" ? "omp's commands" : mentionsLabel(items),
+    label: trigger.kind === "command" ? "omp commands" : mentionsLabel(items),
     items,
     active,
     empty:
       trigger.kind === "command"
         ? commands === null
-          ? "Reading omp's commands…"
-          : "No command matches."
+          ? "Loading the commands…"
+          : "No matching commands."
         : searching
           ? inFolder
             ? "Searching the folder…"
             : "Searching the chats…"
           : trigger.query === "" && namesChats
             ? // Chats are only found by their names, so a bare @ may have none to show.
-              "Type a part of a chat's name."
+              "Enter part of a chat name."
             : controller === null
-              ? "No chat matches."
+              ? "No matching chats."
               : namesChats
-                ? "No chat or file matches."
-                : "No file matches.",
+                ? "No matching chats or files."
+                : "No matching files.",
     reading: trigger.kind === "command" && commands === null,
   };
   /** The box with a row put in, on the text as it is now. */

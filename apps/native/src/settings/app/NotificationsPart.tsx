@@ -5,7 +5,7 @@
  * (`backgroundCheck.ts`), when iOS lets it run.
  */
 import type { AppClient } from "@omp-app/client";
-import { BarkSetArgs, type BarkSettings, PushPort } from "@omp-app/contracts";
+import { asSentence, BarkSetArgs, type BarkSettings, PushPort } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { BARK_INTRO, barkSetWords, barkTestWords } from "../../../../ui/src/push/barkWords";
@@ -39,7 +39,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
           if (!alive) return;
           // A server older than Bark: only the background check.
           if (isUnknownPort(failure)) setKept((now) => now ?? { older: true });
-          else setProblem(`Bark could not be read: ${failureWords(failure)}`);
+          else setProblem(`Could not load the Bark settings. ${asSentence(failureWords(failure))}`);
         },
       );
     return () => {
@@ -62,7 +62,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
       ...(encryptionKey === "" ? {} : { encryptionKey }),
     });
     if (!args.success) {
-      setProblem(args.error.issues[0]?.message ?? "This is not a Bark server the app can use.");
+      setProblem(args.error.issues[0]?.message ?? "The app cannot use this Bark server.");
       return;
     }
     act(async () => {
@@ -76,11 +76,11 @@ export function NotificationsPart({ client }: { client: AppClient }) {
   return (
     <Section title="Notifications">
       <Text style={kit.muted}>
-        A free Apple ID gives this app no push notifications. They come through Bark when it is set
-        below; without it, this app checks the server now and then in the background (iOS decides
-        when, often hours apart).
+        With a free Apple ID, this app receives no push notifications. You can receive them through
+        Bark, which you set up below. Without Bark, the app checks the server in the background from
+        time to time. iOS decides when, often hours apart.
       </Text>
-      {kept === null && problem === null ? <Text style={kit.muted}>Reading…</Text> : null}
+      {kept === null && problem === null ? <Text style={kit.muted}>Loading…</Text> : null}
       {settings === undefined ? null : (
         <View style={{ gap: 10 }}>
           <Text style={kit.text}>Bark</Text>
@@ -90,7 +90,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
               <Text style={kit.muted}>{barkSetWords(settings)}</Text>
               <View style={[kit.row, { flexWrap: "wrap" }]}>
                 <Button
-                  label="Send a test"
+                  label="Send test"
                   disabled={busy}
                   onPress={() =>
                     act(async () => barkTestWords(await client.port(PushPort).test({})))
@@ -103,7 +103,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
                   onPress={() =>
                     act(async () => {
                       setKept({ bark: await client.port(PushPort).removeBark({}) });
-                      return "Notifications no longer go to Bark.";
+                      return "Notifications are no longer sent to Bark.";
                     })
                   }
                 />
@@ -125,7 +125,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
                 onChangeText={setDeviceKey}
               />
               <Field
-                label="Encryption key (if set in the Bark app: 16, 24 or 32 characters)"
+                label="Encryption key (if set in the Bark app, with 16, 24 or 32 characters)"
                 testID="bark-encryption-key"
                 secureTextEntry
                 value={encryptionKey}

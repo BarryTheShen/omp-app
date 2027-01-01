@@ -3,6 +3,7 @@ import {
   AppPort,
   type AppUpdateProgress,
   type AppUpdates,
+  asSentence,
   isNewerRelease,
 } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
@@ -79,7 +80,8 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
           setUpdates(next);
           setProgress(null);
         },
-        (failure: unknown) => setProblem(`omp-app ${version} was not installed: ${words(failure)}`),
+        (failure: unknown) =>
+          setProblem(`Could not install omp-app ${version}. ${asSentence(words(failure))}`),
       )
       .finally(() => setBusy(false));
   };
@@ -103,7 +105,7 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
       (failure: unknown) => {
         setDesktopStep("offer");
         setProblem(
-          `The desktop app was not updated: ${words(failure)}. Settings → App says how by hand.`,
+          `Could not update the desktop app. ${asSentence(words(failure))} Settings → App explains how to update manually.`,
         );
       },
     );
@@ -118,15 +120,15 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
     >
       {state.kind === "offer" && (
         <>
-          <p className="font-medium">omp-app {state.version} is out.</p>
+          <p className="font-medium">omp-app {state.version} is available.</p>
           {state.reason === null ? (
             <p className="mt-1 text-xs text-t3">
-              Update installs it on the server, which restarts with it: every chat reconnects, and
-              this page offers to reload.
+              Update installs this version on the server and restarts the server. Every chat
+              reconnects, and this page offers to reload.
             </p>
           ) : (
             <p className="mt-1 text-xs text-t3">
-              {state.reason} Settings → App → omp-app says what to run.
+              {state.reason} Settings → App → omp-app shows the command to run.
             </p>
           )}
           <div className="mt-2 flex justify-end gap-2">
@@ -166,14 +168,14 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
       )}
       {state.kind === "installing" && (
         <p role="status">
-          Installing omp-app {state.version}: the server restarts, and this page offers to reload
-          when it is back.
+          Installing omp-app {state.version}. The server restarts, and this page offers to reload
+          afterwards.
         </p>
       )}
       {state.kind === "failed" && (
         <>
           <p role="alert" className="text-bad-ink">
-            omp-app {state.version} did not install
+            omp-app {state.version} could not be installed
             {state.detail === null ? "." : `: ${state.detail}`}
           </p>
           <div className="mt-2 flex justify-end">
@@ -188,7 +190,8 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
           <p>This desktop app can update to omp-app {desktopNewer}.</p>
           {desktopStep === "installing" ? (
             <p role="status" className="mt-1 text-xs text-t3">
-              Downloading it; Ubuntu asks your password to install it, then the app restarts.
+              Downloading the update. Ubuntu asks for your password to install it, then the app
+              restarts.
             </p>
           ) : (
             <div className="mt-2 flex justify-end gap-2">

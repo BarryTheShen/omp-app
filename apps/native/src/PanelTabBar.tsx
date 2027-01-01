@@ -93,7 +93,7 @@ export function PanelTabBar({
         ))}
         <Pressable
           accessibilityRole="tab"
-          accessibilityLabel="More modules"
+          accessibilityLabel="More panels"
           accessibilityState={{ selected: inMore }}
           onPress={() => {
             void Haptics.selectionAsync();
@@ -158,7 +158,7 @@ function BarTab({
         accessible
         accessibilityRole="tab"
         accessibilityLabel={tab.title}
-        accessibilityHint="Hold to change the bar"
+        accessibilityHint="Touch and hold to edit the bar"
         accessibilityState={{ selected: on }}
         style={styles.tab}
       >
@@ -211,11 +211,11 @@ function MoreSheet({
           <View style={[styles.sheet, place && { marginLeft: place.left, width: place.width }]}>
             <View style={styles.head}>
               <Text style={styles.sheetTitle} accessibilityRole="header">
-                {editing ? "Edit the bar" : "More"}
+                {editing ? "Edit bar" : "More"}
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={editing ? "Done" : "Edit the bar"}
+                accessibilityLabel={editing ? "Done" : "Edit bar"}
                 onPress={() => {
                   void Haptics.selectionAsync();
                   onState(editing ? "more" : "edit");
@@ -368,7 +368,7 @@ function EditRow({
       shadowOpacity: dragging.value ? 0.35 : 0,
     };
   });
-  const where = index < BAR_SLOTS ? `in the bar, place ${index + 1}` : "in More";
+  const where = index < BAR_SLOTS ? `in the bar, position ${index + 1}` : "in More";
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View

@@ -48,8 +48,8 @@ export function AppPage({
     <section aria-label="App settings">
       <h2 className="pt-5 text-lg font-medium text-t1">App</h2>
       <p className="mt-1 text-sm text-t2">
-        Its version, how it looks, the server it is connected to, the omp it runs, the devices
-        paired with it, {phone ? "and its debug log" : "its debug log, and its keys"}.
+        Version, appearance, server connection, omp, paired devices,{" "}
+        {phone ? "and debug log" : "debug log and keyboard shortcuts"}.
       </p>
       <Anchor id="version" />
       <AppVersionSection client={client} />
@@ -68,18 +68,18 @@ export function AppPage({
         </button>
       )}
       <Anchor id="look" />
-      <h3 className="mt-6 text-xs font-medium text-t3">Look</h3>
+      <h3 className="mt-6 text-xs font-medium text-t3">Appearance</h3>
       <LookScopeSwitch />
       <Line
         title="Theme"
-        words="Match the system, or always light or dark. Light and Dark are the themes you pick below."
+        words="Match the system, or always use light or dark. Select the light and dark themes below."
       >
         <ThemeSwitch />
       </Line>
       <div className="pt-1">
         <p className="text-sm text-t1">Style</p>
         <p className="mt-0.5 text-xs text-t3">
-          How the app is drawn: its type, shapes and spacing. Any style goes with any theme.
+          The fonts, shapes and spacing of the app. Every style works with every theme.
         </p>
         <StylePicker />
       </div>
@@ -92,9 +92,9 @@ export function AppPage({
         ruled
         words={
           <>
-            Two or more tool calls in a row show as one line, with omp's short lines between them
-            (&ldquo;Checking the queue:&rdquo;): what it is doing, and how many calls. Click it to
-            see each call.
+            Two or more tool calls in a row are shown as one line, including omp's short lines
+            between them (&ldquo;Checking the queue:&rdquo;). The line shows the current action and
+            the number of calls. Select the line to see each call.
           </>
         }
       >
@@ -132,7 +132,7 @@ export function AppPage({
       {!phone && (
         <>
           <Anchor id="keys" />
-          <h3 className="mt-6 mb-3 text-xs font-medium text-t3">Keys</h3>
+          <h3 className="mt-6 mb-3 text-xs font-medium text-t3">Keyboard shortcuts</h3>
           <KeyList />
         </>
       )}

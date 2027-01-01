@@ -20,8 +20,8 @@ export function ModelRoles({
       <div className="mt-2 flex flex-col items-start gap-2 @lg:flex-row @lg:items-center @lg:gap-3">
         <p className="min-w-0 flex-1 text-sm text-t2">
           {controller === null
-            ? "Open a chat to set omp's roles: its model panel reads them in the chat's folder."
-            : "Which model each of omp's roles uses (default, slow, smol, …) and at which thinking level, for this project or everywhere."}
+            ? "Open a chat to set omp's roles. The roles are loaded in the chat's folder."
+            : "The model and thinking level of each omp role (default, slow, smol, …), for this project or for all projects."}
         </p>
         <Button
           variant="outline"

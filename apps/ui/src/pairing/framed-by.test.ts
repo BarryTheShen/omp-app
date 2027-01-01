@@ -30,7 +30,7 @@ describe("which app a panel is inside", () => {
   });
 
   test("a frame that did not say whose it is still shows as a panel; a page of its own shows none", () => {
-    expect(panelInside({ framed: true })).toBe("another app that did not say which");
+    expect(panelInside({ framed: true })).toBe("another app that did not identify itself");
     expect(panelInside({})).toBeNull();
     expect(panelInside({ framed: false })).toBeNull();
   });
@@ -39,22 +39,22 @@ describe("which app a panel is inside", () => {
 describe("what the person allowing a request is told", () => {
   test("a panel inside a known app holds the device's key, and the app's earlier device is named or none is", () => {
     expect(panelWarning({ framed: true, framedBy: ZEN, framedBefore: null })).toBe(
-      "In a panel inside a Firefox or Zen extension (moz-extension://1a2b3c4d…). It will hold this device's key. This app has not paired before.",
+      "In a panel inside a Firefox or Zen extension (moz-extension://1a2b3c4d…). That app receives this device's key. This app has not paired before.",
     );
     expect(
       panelWarning({ framed: true, framedBy: ZEN, framedBefore: "Zen sidebar on my-laptop" }),
     ).toBe(
-      "In a panel inside a Firefox or Zen extension (moz-extension://1a2b3c4d…). It will hold this device's key. The same app paired before as Zen sidebar on my-laptop.",
+      "In a panel inside a Firefox or Zen extension (moz-extension://1a2b3c4d…). That app receives this device's key. The same app was paired before as Zen sidebar on my-laptop.",
     );
   });
 
   test("a panel inside an app that did not say which holds the key too, and has no paired-before line", () => {
     expect(panelWarning({ framed: true })).toBe(
-      "In a panel inside another app that did not say which. It will hold this device's key.",
+      "In a panel inside another app that did not identify itself. That app receives this device's key.",
     );
     // Nothing was matched against an origin that is not known, whatever the record carries.
     expect(panelWarning({ framed: true, framedBefore: null })).toBe(
-      "In a panel inside another app that did not say which. It will hold this device's key.",
+      "In a panel inside another app that did not identify itself. That app receives this device's key.",
     );
   });
 

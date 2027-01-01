@@ -25,7 +25,7 @@ realTest.describe("new UI watches", () => {
       await startNewChat(page);
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await settings(page).click();
-      await expect(watches(page)).toContainText("Nothing is watched.");
+      await expect(watches(page)).toContainText("No active watches.");
       await page.keyboard.press("Escape");
       await box(page).fill(
         'call_tool thread_open {"title":"The certificate","kind":"task","text":"Wait for it."}',
@@ -73,7 +73,7 @@ realTest.describe("new UI watches", () => {
       });
       await watches(page).screenshot({ path: join(screenshots, "watches.png") });
       await row("The new certificate")
-        .getByRole("button", { name: /^Open the thread/ })
+        .getByRole("button", { name: /^Open thread/ })
         .click();
       await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
       const workbench = page.getByRole("tabpanel", { name: "Workbench" });
@@ -99,7 +99,7 @@ realTest.describe("new UI watches", () => {
       await row("The new certificate")
         .getByRole("button", { name: /^Remove/ })
         .click();
-      await expect(watches(page)).toContainText("Nothing is watched.");
+      await expect(watches(page)).toContainText("No active watches.");
     },
   );
 });

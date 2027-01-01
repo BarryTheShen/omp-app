@@ -135,7 +135,7 @@ export function Overview({
         <Tile
           name="Spent in 24 hours"
           value={today === null ? "…" : costWords(today.totals.cost)}
-          note={today === null ? "Reading omp's statistics" : requestWords(today.totals.requests)}
+          note={today === null ? "Loading omp's statistics" : requestWords(today.totals.requests)}
           tone="accent"
         />
         <Tile
@@ -170,13 +170,13 @@ export function Overview({
           <span className="text-xs text-t3">Chats running</span>
           <span className="text-xl font-medium text-t1 tabular-nums">{running.length}</span>
           <ul
-            aria-label="Chats by what they do"
+            aria-label="Chats by state"
             className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-t2"
           >
             {(
               [
                 ["working", "working"],
-                ["waiting", "wait for you"],
+                ["waiting", "waiting for you"],
                 ["paused", "paused"],
                 ["idle", "idle"],
               ] as const

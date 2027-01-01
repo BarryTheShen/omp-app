@@ -101,7 +101,7 @@ export class PicturesAhead {
         throw new AppFailure({
           code: "not_found",
           notFoundReason: "picture_gone",
-          message: "A picture of this message is no longer on the server.",
+          message: "An image of this message is no longer on the server.",
           retryable: true,
         });
       kept.usedAt = this.#now();

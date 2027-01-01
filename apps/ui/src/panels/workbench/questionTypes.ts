@@ -157,4 +157,4 @@ export function useToAnswer(client: AppClient): ToAnswer {
 export const answerWords = (count: number): string | null =>
   count === 0 ? null : `${count} question${count === 1 ? "" : "s"}`;
 export const toDoWords = (count: number): string | null =>
-  count === 0 ? null : `${count} to do yourself`;
+  count === 0 ? null : `${count} for you to do`;

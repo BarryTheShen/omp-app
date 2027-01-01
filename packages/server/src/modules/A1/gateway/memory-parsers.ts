@@ -22,7 +22,7 @@ const BACKENDS = new Set<MemoryBackendId>(["off", "local", "hindsight", "mnemopi
 function unrecognized(command: string): AppFailure {
   return new AppFailure({
     code: "internal",
-    message: `The app could not read omp's reply to ${command}.`,
+    message: `Could not read omp's answer to ${command}.`,
     retryable: false,
   });
 }
@@ -61,7 +61,7 @@ function oneOutput(context: CommandParserContext): string {
   if (context.agentInvoked) {
     throw new AppFailure({
       code: "internal",
-      message: `omp sent ${context.command} to the model instead of running it.`,
+      message: `omp sent ${context.command} to the model as a message instead of running the command.`,
       retryable: false,
     });
   }
@@ -101,7 +101,7 @@ export function parseMemoryReply(context: CommandParserContext): MemoryCommandRe
   if (text.length > MAX_TEXT_LENGTH) {
     throw new AppFailure({
       code: "internal",
-      message: "The app rejected omp's /memory result because it was too large to display safely.",
+      message: "omp's answer to /memory is too large to display.",
       retryable: false,
     });
   }

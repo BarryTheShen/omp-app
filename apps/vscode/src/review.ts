@@ -55,7 +55,7 @@ export class Reviews implements vscode.TextDocumentContentProvider {
         "vscode.diff",
         left,
         right,
-        `${path}: omp app's change (✓ accepts, ✗ rejects)`,
+        `Change to ${path} (✓ accepts, ✗ rejects)`,
         { preview: false },
       );
       void vscode.window

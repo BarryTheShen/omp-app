@@ -1,6 +1,7 @@
 import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import { noteStep } from "@omp-app/client";
 import {
+  asSentence,
   type ChatSessionEvent,
   type ProcessStatus,
   splitAppNotice,
@@ -2099,7 +2100,7 @@ export class ChatStore {
     if ((status === "aborted" || status === "error") && !this.handBack(pending.sent))
       this.onNoBox?.(pending.sent);
     if (status === "error" && error !== undefined)
-      this.#notify(`Not sent: ${error.message}`, "error");
+      this.#notify(`Could not send the message. ${asSentence(error.message)}`, "error");
   }
 
   /** A result, or that omp is at rest, was told before the server's answer to the message shown since Send, or the news
@@ -2418,7 +2419,7 @@ export class ChatStore {
   /** A message that did not go is given to the box, with why; false when no box is there to take it. */
   giveBack(sent: SentMessage, why: string): boolean {
     if (!this.handBack(sent)) return false;
-    this.#notify(`Not sent: ${why}`, "error");
+    this.#notify(`Could not send the message. ${asSentence(why)}`, "error");
     this.#publish();
     return true;
   }

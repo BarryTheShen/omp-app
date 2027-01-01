@@ -156,7 +156,7 @@ export class PacedLink {
 
   /** Sends `frame` as soon as its turn comes; with `after`, not before what that stream has waiting. */
   send(frame: ServerFrame, after?: StreamKey): void {
-    if (this.#closed) throw new Error("The connection has closed.");
+    if (this.#closed) throw new Error("The connection was closed.");
     const stream = after ?? (frame.type === "event" ? frame.stream : undefined);
     const waiting = { frame, at: this.#now() };
     if (stream?.startsWith(CHAT_STREAMS)) this.#queueForChat(stream, waiting);

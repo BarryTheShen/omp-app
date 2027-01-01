@@ -57,7 +57,7 @@ export function sendLeftToAll(
     if (going.has(typed.call)) continue;
     if (Date.now() - at > UNSENT_FOR_MS) {
       left.set(others(typed.call));
-      back(typed, "the app was closed before it went out, more than a day ago.");
+      back(typed, "The app was closed before the message was sent, more than a day ago.");
       continue;
     }
     sendToAll(client, typed, at).catch((failure: unknown) =>

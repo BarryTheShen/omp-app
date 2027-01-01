@@ -60,7 +60,7 @@ export function useAddTodo(client: AppClient): {
       say(null);
       addTodo(client, todo.title, todo.list).then(
         () => setAdding((now) => now.filter(({ key }) => key !== todo.key)),
-        (failure: unknown) => say(problemWords(failure, TODOS_LATER, "add it")),
+        (failure: unknown) => say(problemWords(failure, TODOS_LATER, "add the item")),
       );
     },
     [client],

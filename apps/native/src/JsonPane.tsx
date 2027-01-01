@@ -26,7 +26,7 @@ export function JsonPane({ lines, name }: { lines: readonly JsonLine[]; name: st
     setFolded(next);
   };
   return (
-    <View style={styles.fill} accessibilityLabel={`${name}, folds`}>
+    <View style={styles.fill} accessibilityLabel={`${name}, collapsible`}>
       <FlashList
         data={rows}
         extraData={folded}
@@ -91,7 +91,7 @@ function Line({
       <Text style={{ color: runColor(roleOf(value)) }}>{value.slice(0, VALUE_LETTERS)}</Text>
       {long ? (
         <Text style={styles.more}>
-          … {(value.length - VALUE_LETTERS).toLocaleString()} more letters
+          … {(value.length - VALUE_LETTERS).toLocaleString()} more characters
         </Text>
       ) : null}
       {end === null ? null : (

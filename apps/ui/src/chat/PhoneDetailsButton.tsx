@@ -55,7 +55,7 @@ export function PhoneDetailsButton({
       </span>
     ) : null;
   const waits =
-    waiting > 0 ? `${waiting} waiting for you. ` : fresh > 0 ? `${fresh} with news. ` : "";
+    waiting > 0 ? `${waiting} waiting for you. ` : fresh > 0 ? `${fresh} with updates. ` : "";
   const workbench = waiting > 0 || fresh > 0;
   if (tasks.length === 0 && agents.length === 0)
     return (

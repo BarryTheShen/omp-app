@@ -4,5 +4,5 @@ import { AppFailure } from "@omp-app/contracts";
 export function debugLogFailureText(failure: unknown): string {
   return failure instanceof AppFailure
     ? failure.appError.message
-    : "The debug log could not be saved. Try again.";
+    : "Could not save the debug log. Try again.";
 }

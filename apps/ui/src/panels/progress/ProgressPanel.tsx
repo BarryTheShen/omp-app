@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../../chat/controller";
@@ -86,7 +87,7 @@ function ChatProgress({
         }
       >
         {tasks.length === 0 ? (
-          <p className="text-[0.8125rem] text-t3">omp keeps no todo list in this chat.</p>
+          <p className="text-[0.8125rem] text-t3">The agent has no to-do list in this chat.</p>
         ) : (
           <>
             {now !== null && (
@@ -103,8 +104,8 @@ function ChatProgress({
           <div className="flex items-center gap-3">
             <p className="min-w-0 flex-1 text-[0.8125rem] text-t2">
               {plan.enabled
-                ? "On: omp plans and changes nothing until you approve."
-                : "Off: omp works on the chat directly."}
+                ? "On. The agent plans and changes nothing until you approve."
+                : "Off. The agent works on the chat directly."}
             </p>
             <Button
               type="button"
@@ -118,7 +119,7 @@ function ChatProgress({
                   .setPlanMode(!plan.enabled)
                   .catch((failure: unknown) =>
                     chat.store.toast(
-                      `Plan mode: ${failure instanceof Error ? failure.message : String(failure)}`,
+                      `Could not change plan mode. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
                       "error",
                     ),
                   );

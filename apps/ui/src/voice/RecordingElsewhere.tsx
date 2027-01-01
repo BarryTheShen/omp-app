@@ -24,11 +24,13 @@ export function RecordingElsewhere({
   return (
     <div
       role="status"
-      aria-label="Recording elsewhere"
+      aria-label="Recording in another place"
       className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-l2 bg-l1 px-2.5 py-1.5 text-xs text-t2"
     >
       <span className="min-w-0 flex-[1_1_12rem]">
-        {phase === "recording" || phase === "starting" ? "You are recording" : "A recording waits"}{" "}
+        {phase === "recording" || phase === "starting"
+          ? "You are recording"
+          : "A recording is paused"}{" "}
         in {PLACE_WORDS[place.kind]}.
       </span>
       {canGo && (
@@ -42,7 +44,7 @@ export function RecordingElsewhere({
             goTo(place);
           }}
         >
-          Go there
+          Open
         </Button>
       )}
       <Button
@@ -50,13 +52,13 @@ export function RecordingElsewhere({
         size="xs"
         variant="ghost"
         className="max-sm:h-11 tablet:h-11"
-        title="It stays in Recent recordings"
+        title="The recording stays in Recent recordings"
         onClick={() => {
           onClose();
           void session.cancel();
         }}
       >
-        Stop it
+        Stop recording
       </Button>
       <Button
         type="button"

@@ -30,8 +30,8 @@ realTest.describe("new UI: queued tasks", () => {
       await box.fill("queued while free");
       await page.getByRole("button", { name: "Queue for later" }).click();
       const later = page.getByRole("dialog", { name: "Queue for later" });
-      await later.getByRole("radio", { name: "When this chat is free" }).click();
-      await later.getByRole("button", { name: "Queue it" }).click();
+      await later.getByRole("radio", { name: "When this chat is idle" }).click();
+      await later.getByRole("button", { name: "Queue message" }).click();
       await expect(later).toHaveCount(0);
       await expect(box).toHaveValue("");
       await expect(transcript(page).getByText("queued while free")).toBeVisible({
@@ -55,11 +55,11 @@ realTest.describe("new UI: queued tasks", () => {
         await tasks.getByRole("button", { name: "New task" }).click();
         const form = tasks.getByRole("form", { name: "New task" });
         await form.getByLabel("Message").fill(text);
-        await form.getByRole("radio", { name: "At a time" }).click();
-        await form.getByRole("button", { name: "Queue it" }).click();
+        await form.getByRole("radio", { name: "At a set time" }).click();
+        await form.getByRole("button", { name: "Queue message" }).click();
         await expect(form).toHaveCount(0);
       }
-      const waiting = tasks.getByRole("list", { name: "Waiting tasks" }).getByRole("listitem");
+      const waiting = tasks.getByRole("list", { name: "Queued tasks" }).getByRole("listitem");
       await expect(waiting).toHaveCount(2, { timeout: 30_000 });
       await expect(waiting.nth(0)).toContainText("first in an hour");
       await expect(waiting.nth(0)).toContainText(/ · At /);
@@ -87,7 +87,7 @@ realTest.describe("new UI: queued tasks", () => {
       await box.fill("at a time I pick");
       await page.getByRole("button", { name: "Queue for later" }).click();
       const later = page.getByRole("dialog", { name: "Queue for later" });
-      await later.getByRole("radio", { name: "At a time" }).click();
+      await later.getByRole("radio", { name: "At a set time" }).click();
 
       // A quick time sets the day and the hour; then the clock, the minutes and the day each change their part.
       await later.getByRole("button", { name: "Tomorrow, 9:00 AM" }).click();
@@ -110,12 +110,12 @@ realTest.describe("new UI: queued tasks", () => {
       const words = day.toLocaleDateString("en-US", { weekday: "short" });
       await expect(status).toHaveText(`Goes ${words} 10:45 PM`);
 
-      await later.getByRole("button", { name: "Queue it" }).click();
+      await later.getByRole("button", { name: "Queue message" }).click();
       await expect(later).toHaveCount(0);
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
       const waiting = dashboard(page)
         .getByRole("region", { name: "Tasks" })
-        .getByRole("list", { name: "Waiting tasks" })
+        .getByRole("list", { name: "Queued tasks" })
         .getByRole("listitem");
       await expect(waiting).toHaveCount(1, { timeout: 30_000 });
       await expect(waiting.nth(0)).toContainText("at a time I pick");
@@ -142,9 +142,9 @@ realTest.describe("new UI: queued tasks", () => {
       await form
         .getByLabel("Message")
         .fill('<app-notice source="wake">\nMemory merge check\n</app-notice>');
-      await form.getByRole("radio", { name: "At a time" }).click();
-      await form.getByRole("button", { name: "Queue it" }).click();
-      const card = tasks.getByRole("list", { name: "Waiting tasks" }).getByRole("listitem");
+      await form.getByRole("radio", { name: "At a set time" }).click();
+      await form.getByRole("button", { name: "Queue message" }).click();
+      const card = tasks.getByRole("list", { name: "Queued tasks" }).getByRole("listitem");
       await expect(card).toHaveCount(1, { timeout: 30_000 });
       await expect(card).toContainText("Scheduled wake-up");
       await expect(card).toContainText("Memory merge check");
@@ -195,8 +195,8 @@ realTest.describe("new UI: queued tasks", () => {
       await page.getByRole("button", { name: "More" }).tap();
       await plus.getByRole("button", { name: "Queue for later" }).tap();
       const later = page.getByRole("dialog", { name: "Queue for later" });
-      await later.getByRole("radio", { name: "When this chat is free" }).tap();
-      await later.getByRole("button", { name: "Queue it" }).tap();
+      await later.getByRole("radio", { name: "When this chat is idle" }).tap();
+      await later.getByRole("button", { name: "Queue message" }).tap();
       await expect(later).toHaveCount(0);
       await expect(plus).toHaveCount(0);
       await expect(box).toHaveValue("");

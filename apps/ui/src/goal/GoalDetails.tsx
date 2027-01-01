@@ -34,7 +34,7 @@ export function GoalDetails({
     <section aria-label="Goal" className="flex flex-col gap-3">
       <p className="text-sm text-t1">{goal.objective}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-t3">State</dt>
+        <dt className="text-t3">Status</dt>
         <dd className="text-t2">{GOAL_SAID[goal.status]}</dd>
         <dt className="text-t3">Tokens</dt>
         <dd className="text-t2 tabular-nums">
@@ -66,7 +66,7 @@ export function GoalDetails({
           </Button>
         )}
         <Button type="button" size="sm" variant="destructive" onClick={() => run("drop")}>
-          Drop
+          Cancel goal
         </Button>
       </div>
     </section>

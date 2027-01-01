@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { Clock, Copy, Replace, RotateCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -64,13 +65,13 @@ export function FailureRow({
           className="self-start px-0"
           onClick={() => setWhole(!whole)}
         >
-          {whole ? "Show less" : "Show all of it"}
+          {whole ? "Show less" : "Show all"}
         </Button>
       )}
       {latest && continuesAt !== null && (
         <p data-tour="continues-at" className="flex items-center gap-1.5 text-xs text-t2">
           <Clock aria-hidden="true" className="size-3.5 shrink-0" />
-          Continues by itself {atMoment(continuesAt)}.
+          Continues automatically {atMoment(continuesAt)}.
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -97,7 +98,7 @@ export function FailureRow({
               onDontContinue().catch((failure: unknown) => setCancelError(say(failure)));
             }}
           >
-            Don't continue
+            Do not continue
           </Button>
         )}
         <Button size="sm" variant="ghost" className="text-t2" onClick={copy}>
@@ -111,9 +112,13 @@ export function FailureRow({
           </Button>
         )}
       </div>
-      {retryError !== null && <p className="text-xs text-bad-ink">Could not retry: {retryError}</p>}
+      {retryError !== null && (
+        <p className="text-xs text-bad-ink">Could not retry. {asSentence(retryError)}</p>
+      )}
       {cancelError !== null && (
-        <p className="text-xs text-bad-ink">It will still continue: {cancelError}</p>
+        <p className="text-xs text-bad-ink">
+          The chat will still continue. {asSentence(cancelError)}
+        </p>
       )}
     </div>
   );

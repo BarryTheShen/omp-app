@@ -114,9 +114,9 @@ realTest.describe("new UI lite view", () => {
       await expect(page.getByText("tool said: fixture-tool")).toHaveCount(0);
       await page.getByRole("heading", { name: "New chat" }).getByRole("button").click();
       await expect(page.getByRole("option", { name: "run_bash" })).toBeVisible();
-      const find = page.getByRole("combobox", { name: "Find a chat" });
+      const find = page.getByRole("combobox", { name: "Search chats" });
       await find.fill("no such chat");
-      await expect(page.getByText('No chat\'s title has "no such chat".')).toBeVisible();
+      await expect(page.getByText('No chat title contains "no such chat".')).toBeVisible();
       await expect(page.getByRole("option")).toHaveCount(0);
       await find.fill("RUN_b");
       await page.getByRole("option", { name: "run_bash" }).click();
@@ -340,7 +340,7 @@ realTest.describe("new UI lite view", () => {
       // What the box sends reaches a chat: the reply comes, and nothing says it was not sent.
       await send(page, "hello");
       await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByText(/^Not sent/)).toHaveCount(0);
+      await expect(page.getByText(/^Could not send/)).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
     },
   );
@@ -446,7 +446,7 @@ realTest.describe("new UI lite view", () => {
       // not sent or that the chat could not open.
       await send(page, "hello");
       await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByText(/^Not sent/)).toHaveCount(0);
+      await expect(page.getByText(/^Could not send/)).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
       expect(new URL(page.url()).searchParams.get("chat")).not.toBe(asked);
     },

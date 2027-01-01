@@ -14,17 +14,17 @@ export const budgetHold = (hold: UsagePauseHold): boolean => hold.rule === USAGE
  * hours" (#2836).
  */
 export function holdLimitWords(percent: number | null, hold: UsagePauseHold): string {
-  if (budgetHold(hold)) return `at its own part of ${hold.providerId}'s 5-hour window`;
+  if (budgetHold(hold)) return `at its budget for ${hold.providerId}'s 5-hour window`;
   if (markHold(percent, hold)) return `at ${percent}% of ${hold.providerId}'s 5-hour limit`;
   switch (hold.reason ?? "five_hour") {
     case "five_hour":
-      return `by a usage rule: ${hold.providerId}'s 5-hour window`;
+      return `by a usage rule for ${hold.providerId}'s 5-hour window`;
     case "weekly":
-      return `by a usage rule: ${hold.providerId}'s weekly window`;
+      return `by a usage rule for ${hold.providerId}'s weekly window`;
     case "pace":
-      return `by a usage rule: the pace of ${hold.providerId}'s 5-hour window`;
+      return `by a usage rule for the pace of ${hold.providerId}'s 5-hour window`;
     case "hours":
-      return "by a usage rule's hours";
+      return "by the schedule of a usage rule";
   }
 }
 
@@ -37,8 +37,8 @@ export function holdResumeWords(percent: number | null, hold: UsagePauseHold): s
   if (hold.until !== null) return `resumes ${atMoment(hold.until)}`;
   if (budgetHold(hold)) return "resumes when the window resets";
   return markHold(percent, hold)
-    ? `resumes once its usage is under ${percent}% again`
-    : "resumes once the rule's condition ends";
+    ? `resumes when usage is below ${percent}%`
+    : "resumes when the rule's condition ends";
 }
 
 /** The paused row's reason for a held chat: "At 95% of anthropic's 5-hour limit · resumes at 14:01". */

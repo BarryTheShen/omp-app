@@ -41,7 +41,7 @@ export function AppScreen({
   // far its install is.
   const { updates, step } = useServerUpdate(client);
   const newer = serverUpdate(updates);
-  const version = serverUpdateNote(step) ?? (newer === null ? undefined : `${newer} is out`);
+  const version = serverUpdateNote(step) ?? (newer === null ? undefined : `${newer} is available`);
   useEffect(() => {
     serverUpdateOf(client)
       .read()

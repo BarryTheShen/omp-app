@@ -51,7 +51,7 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
     void act(async () => {
       const { value } = await client.port(SecretStore).reveal({ name });
       setShown((open) => ({ ...open, [name]: value }));
-      return `${name} is shown here, and nowhere else.`;
+      return `${name} is shown only here.`;
     });
 
   const hide = (name: string): void => setShown(({ [name]: _gone, ...rest }) => rest);
@@ -68,22 +68,22 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
           onClick={() => setAdding(true)}
         >
           <Plus />
-          Add a secret
+          Add secret
         </Button>
       </div>
       <p className="mt-1 text-xs text-pretty text-t3">
-        Keys and passwords the AI is shown only as placeholders: omp puts the value in a command
-        that uses it. Also in a chat's message box (the key button) and with omp-app secret in a
-        terminal.
+        Keys and passwords that the agent sees only as placeholders. omp inserts the value in
+        commands that use it. You can also add secrets in the message box, or with omp-app secret in
+        a terminal.
       </p>
       {list !== null && !list.hidden && (
         <p className="mt-2 text-xs text-pretty text-warn-ink">
-          Hide Secrets (under Privacy, below) is not on, so chats see your saved secrets as they
-          are. Adding a secret turns it on.
+          Hide Secrets (under Privacy, below) is off, so chats see the values of your saved secrets.
+          Adding a secret turns it on.
         </p>
       )}
       {list === null ? (
-        <p className="mt-2 text-sm text-t3">{readProblem ?? "Reading omp's secrets…"}</p>
+        <p className="mt-2 text-sm text-t3">{readProblem ?? "Loading the secrets…"}</p>
       ) : list.secrets.length === 0 ? (
         <p className="mt-2 text-sm text-pretty text-t3">No secrets saved yet.</p>
       ) : (
@@ -149,7 +149,7 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
                     onClick={() =>
                       void act(async () => {
                         await writeClipboard(secret.placeholder ?? "");
-                        return `${secret.name}'s placeholder copied: paste it into a message.`;
+                        return `${secret.name}'s placeholder copied. Paste it into a message.`;
                       })
                     }
                   >
@@ -180,8 +180,8 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
       {list !== null && list.others > 0 && (
         <p className="mt-2 text-xs text-pretty text-t3">
           {list.others === 1 ? "1 more entry" : `${list.others} more entries`} of {list.path}{" "}
-          {list.others === 1 ? "is" : "are"} not listed: patterns, or secrets written there without
-          a name.
+          {list.others === 1 ? "is" : "are"} not listed, because they are patterns or secrets
+          without a name.
         </p>
       )}
       {done !== null && (
@@ -198,10 +198,10 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
         client={client}
         open={adding}
         onOpenChange={setAdding}
-        intro="Its placeholder is listed here."
+        intro="The placeholder is listed here."
         onSaved={(saved) => {
           setProblem(null);
-          setDone(`${saved.name} saved. A chat's AI sees it as ${saved.placeholder}.`);
+          setDone(`${saved.name} saved. Agents see it as ${saved.placeholder}.`);
         }}
       />
       <AddSecretDialog
@@ -211,10 +211,10 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
           if (!open) setReplacing(null);
         }}
         replacing={replacing ?? undefined}
-        intro="Its new placeholder is listed here."
+        intro="The new placeholder is listed here."
         onSaved={(saved) => {
           setProblem(null);
-          setDone(`${saved.name} replaced. A chat's AI sees it as ${saved.placeholder} now.`);
+          setDone(`${saved.name} replaced. Agents now see it as ${saved.placeholder}.`);
         }}
       />
       <AlertDialog
@@ -227,8 +227,8 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {removing?.name ?? ""}?</AlertDialogTitle>
             <AlertDialogDescription className="text-pretty">
-              omp drops it from its secrets file: chats see the value as it is again wherever it
-              shows, and its placeholder stops working. To have it back, add it again.
+              The secret is removed from omp's secrets file. Chats see the value wherever it
+              appears, and its placeholder stops working. You can add the secret again.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

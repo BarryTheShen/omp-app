@@ -14,7 +14,7 @@ export interface SubagentPage {
   readonly entries: Record<string, unknown>[];
 }
 
-const NOT_FOUND = "No subagent transcript is at that path.";
+const NOT_FOUND = "There is no subagent transcript at this path.";
 const NOT_BELOW_CHAT = "A subagent transcript sits below a chat session.";
 /** Most bytes one page returns. A longer transcript comes in pages: each page's `nextByte` is where the next one starts. */
 export const SUBAGENT_PAGE_BYTES = 4 * 1024 * 1024;
@@ -23,7 +23,7 @@ export const SUBAGENT_PAGE_BYTES = 4 * 1024 * 1024;
  * comes back alone. An entry larger than this is refused, since no page could hold it.
  */
 export const SUBAGENT_ENTRY_MAX_BYTES = 16 * 1024 * 1024;
-const ENTRY_TOO_LARGE = "A transcript entry is larger than 16 MiB, so it cannot be read.";
+const ENTRY_TOO_LARGE = "One transcript entry is larger than 16 MiB and cannot be displayed.";
 const READ_CHUNK_BYTES = 1024 * 1024;
 
 function refuse(code: "invalid_args" | "not_found" | "internal", message: string): AppFailure {

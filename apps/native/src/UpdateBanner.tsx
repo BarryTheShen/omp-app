@@ -45,7 +45,7 @@ function WordsBanner({ client, overChat }: { client: AppClient; overChat: boolea
   const [away, setAway] = useState(false);
   if (other === null || away || !overChat) return null;
   return (
-    <View style={[styles.banner, styles.tall]} accessibilityLabel="Your words">
+    <View style={[styles.banner, styles.tall]} accessibilityLabel="Your messages">
       <Text style={styles.warning} accessibilityRole="alert" maxFontSizeMultiplier={LARGEST}>
         {WORDS_MARK_CHANGED}
       </Text>
@@ -61,7 +61,7 @@ function WordsBanner({ client, overChat }: { client: AppClient; overChat: boolea
           style={({ pressed }) => [styles.known, pressed && styles.pressed]}
         >
           <Text style={styles.knownWords} maxFontSizeMultiplier={LARGEST}>
-            I set it up anew
+            Confirm new setup
           </Text>
         </Pressable>
       </View>
@@ -143,8 +143,8 @@ function BundleUpdateBanner({ overChat }: { overChat: boolean }) {
             </Text>
             <Text style={styles.said} maxFontSizeMultiplier={LARGEST}>
               {state.kind === "available"
-                ? "Download it now, or it is offered again at the next start."
-                : "Restart runs it now; it runs at the next start anyway."}
+                ? "Download it now, or wait for the offer at the next start."
+                : "Restart to install the update now. Otherwise it is installed at the next start."}
             </Text>
           </View>
           <Pressable

@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { SecretStore, type SecretsChanged } from "@omp-app/contracts";
+import { asSentence, SecretStore, type SecretsChanged } from "@omp-app/contracts";
 import { KeyRound, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,7 @@ export function SecretNotice({ client }: { readonly client: AppClient }): ReactN
       <span className="min-w-0 truncate">
         {said ??
           (names.length === 1
-            ? `Saved a secret: ${only}. The AI only sees its placeholder.`
+            ? `Saved the secret ${only}. The agent sees only its placeholder.`
             : `Saved ${names.length} secrets: ${names.join(", ")}.`)}
       </span>
       {names.length === 1 && only !== undefined && (
@@ -55,7 +55,8 @@ export function SecretNotice({ client }: { readonly client: AppClient }): ReactN
           onClick={() =>
             void copySecret(client, only).then(
               () => setSaid(`${only} copied.`),
-              (failure: unknown) => setSaid(`Could not copy ${only}: ${words(failure)}`),
+              (failure: unknown) =>
+                setSaid(`Could not copy ${only}. ${asSentence(words(failure))}`),
             )
           }
         >

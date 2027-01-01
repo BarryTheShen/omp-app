@@ -48,7 +48,7 @@ describe("goal mode on the chat host", () => {
         await expect(
           chat.client.request("goal", { op: "create", objective: "Another one" }),
         ).rejects.toMatchObject({
-          message: "A goal is already active. Drop it before creating another.",
+          message: "A goal is already active. Cancel it before you create another.",
         });
 
         expect(await chat.client.request("goal", { op: "pause" })).toMatchObject({

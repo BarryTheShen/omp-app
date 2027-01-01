@@ -9,7 +9,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
 
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const chip = (page: Page) => page.getByRole("button", { name: /^Model: / });
-const search = (page: Page) => page.getByPlaceholder("Find a model");
+const search = (page: Page) => page.getByPlaceholder("Search models");
 const group = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 const names = async (page: Page, name: string): Promise<string[]> =>
   (await group(page, name).getByRole("option").allTextContents()).map((text) => text.trim());

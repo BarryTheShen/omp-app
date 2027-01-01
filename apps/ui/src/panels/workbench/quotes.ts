@@ -8,12 +8,12 @@ export function quoteHead({ chat, title, at, question, later }: WorkThreadQuote)
   return [
     `${said} in ${title === null ? place : `“${title}”`}`,
     ...(at === null ? [] : [moment(at)]),
-    ...(later === undefined ? [] : ["you answered anew since"]),
+    ...(later === undefined ? [] : ["you answered again later"]),
   ].join(" · ");
 }
 
 export const quoteWords = ({ words }: WorkThreadQuote): string =>
-  words ?? "What you wrote there is not kept any more.";
+  words ?? "This message is no longer available.";
 
 /** The entry of the timeline that shows this one: an answer stands in its question's card. */
 export function standsAt(entries: readonly WorkThreadEntry[], id: string): string {

@@ -72,7 +72,7 @@ export function AddSecretDialog({
       ...(saved === undefined ? {} : { replace: true }),
     });
     if (!args.success) {
-      setProblem(args.error.issues[0]?.message ?? "This is not a secret omp can save.");
+      setProblem(args.error.issues[0]?.message ?? "omp cannot save this secret.");
       return;
     }
     setSaving(true);
@@ -102,11 +102,11 @@ export function AddSecretDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {replacing === undefined ? "Add a secret" : `Replace ${replacing}`}
+            {replacing === undefined ? "Add secret" : `Replace ${replacing}`}
           </DialogTitle>
           <DialogDescription className="text-pretty">
-            The AI is shown its placeholder, not the value, and omp puts the value in a command that
-            uses it. {intro}
+            The agent sees only a placeholder. omp inserts the value in commands that use it.{" "}
+            {intro}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -132,8 +132,8 @@ export function AddSecretDialog({
             />
             {saved !== undefined && (
               <p className="text-xs text-pretty text-warn-ink">
-                {saved.name} is already saved: Replace saves this value in its place, and its
-                placeholder changes with it.
+                {saved.name} is already saved. Replace overwrites its value and changes its
+                placeholder.
               </p>
             )}
           </div>
@@ -145,14 +145,14 @@ export function AddSecretDialog({
               id={valueId}
               type="password"
               value={value}
-              placeholder="Paste it here"
+              placeholder="Paste the value here"
               autoComplete="new-password"
               spellCheck={false}
               onChange={(event) => setValue(event.target.value)}
             />
             <p className="text-xs text-pretty text-t3">
-              Kept in omp's secrets file on this server, readable by you only. One line: save a
-              file's contents with omp-app secret add NAME &lt; file.
+              Saved in omp's secrets file on this server, readable only by you. Enter one line. To
+              save a file's contents, use omp-app secret add NAME &lt; file.
             </p>
           </div>
           {problem !== null && (

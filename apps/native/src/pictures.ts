@@ -152,7 +152,7 @@ async function load(
   const file = await openedFiles(client).look(at, path);
   if (file.stat.size > MOST_BYTES)
     throw new NotShown(
-      `This picture is ${Math.round(file.stat.size / 1024 / 1024)} MB. Tap to open it.`,
+      `This image is ${Math.round(file.stat.size / 1024 / 1024)} MB. Tap to open it.`,
     );
   const name = nameOf(file.stat);
   const on = new File(folder, name);
@@ -172,7 +172,7 @@ async function load(
     }
   }
   const { width, height } = await Image.getSize(on.uri).catch(() => {
-    throw new NotShown("This file cannot be shown as a picture. Tap to open it.");
+    throw new NotShown("This file cannot be displayed as an image. Tap to open it.");
   });
   remember(key, { stat: file.stat, name, width, height });
   return { uri: on.uri, width, height };

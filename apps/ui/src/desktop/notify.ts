@@ -56,9 +56,9 @@ export function settledNotices(
     seen.add(key);
     if (focused) continue;
     const summary = entry.title === "" ? "omp" : entry.title;
-    if (entry.state === "done" && settings.completion) notices.push({ summary, body: "Complete" });
+    if (entry.state === "done" && settings.completion) notices.push({ summary, body: "Completed" });
     if (entry.state === "error" && settings.error)
-      notices.push({ summary, body: "Stopped with error" });
+      notices.push({ summary, body: "Stopped with an error" });
   }
   return notices;
 }

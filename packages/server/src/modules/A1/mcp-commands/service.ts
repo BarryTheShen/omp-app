@@ -145,14 +145,14 @@ export class McpCommandsService {
         if (error.appError.omp === undefined) throw error;
         throw new AppFailure({
           code: error.appError.code,
-          message: `The MCP ${operation} command could not be completed.`,
+          message: `Could not complete the MCP command ${operation}.`,
           retryable: error.appError.retryable,
           ...(error.appError.capability === undefined
             ? {}
             : { capability: error.appError.capability }),
         });
       }
-      throw failure("internal", `The MCP ${operation} command could not be completed.`, false);
+      throw failure("internal", `Could not complete the MCP command ${operation}.`, false);
     }
     const output = parseOutput(result, parsedCommand, operation, mutating);
     if (isCommandFailure(output)) throw classifyFailure(output, undefined);
@@ -179,13 +179,13 @@ function addCommand(args: Extract<McpCommandActionArgs, { operation: "add" }>): 
   const hasUrl = args.url !== undefined;
   const hasCommand = args.command !== undefined;
   if (hasUrl === hasCommand)
-    throw failure("invalid_args", "Choose either a remote URL or a local command.", false);
+    throw failure("invalid_args", "Select either a remote URL or a local command.", false);
   if (args.args !== undefined && !hasCommand) {
-    throw failure("invalid_args", "Local command arguments require a local command.", false);
+    throw failure("invalid_args", "Arguments require a local command.", false);
   }
   if (args.args !== undefined) {
     if (args.args.length > 128)
-      throw failure("invalid_args", "Too many local command arguments.", false);
+      throw failure("invalid_args", "The local command has too many arguments.", false);
     if (
       args.args.some((arg) =>
         /(?:^|[-_])(token|secret|password|api[-_]?key|authorization)(?:$|[-_=])/i.test(arg),
@@ -193,7 +193,7 @@ function addCommand(args: Extract<McpCommandActionArgs, { operation: "add" }>): 
     ) {
       throw failure(
         "invalid_args",
-        "Local command arguments must not include options for passing secrets.",
+        "The arguments must not contain options that pass secrets.",
         false,
       );
     }
@@ -206,7 +206,7 @@ function addCommand(args: Extract<McpCommandActionArgs, { operation: "add" }>): 
     if (transport !== "http" && transport !== "sse") {
       throw failure(
         "invalid_args",
-        "Choose HTTP or server-sent events for a remote server.",
+        "Select HTTP or server-sent events for a remote server.",
         false,
       );
     }
@@ -214,10 +214,9 @@ function addCommand(args: Extract<McpCommandActionArgs, { operation: "add" }>): 
   } else {
     const transport = args.transport ?? "stdio";
     if (transport !== "stdio") {
-      throw failure("invalid_args", "Choose the local command option for a local server.", false);
+      throw failure("invalid_args", "Select the local command option for a local server.", false);
     }
-    if (args.command === undefined)
-      throw failure("invalid_args", "A local command is required.", false);
+    if (args.command === undefined) throw failure("invalid_args", "Enter a local command.", false);
     words.push("--", shellWord(args.command, "MCP command"));
     for (const argument of args.args ?? []) words.push(shellWord(argument, "MCP command argument"));
   }
@@ -465,7 +464,7 @@ function parseActionOutput(
           operationId: args.operationId,
           status: "configured",
           server: summaryForAdd(args),
-          message: "The MCP server was added.",
+          message: "MCP server added.",
         });
       }
       break;
@@ -477,7 +476,7 @@ function parseActionOutput(
           operationId: args.operationId,
           status: "disabled",
           server: null,
-          message: "The MCP server was removed.",
+          message: "MCP server removed.",
         });
       }
       break;
@@ -492,7 +491,7 @@ function parseActionOutput(
         if (actualScope !== args.scope) {
           throw failure(
             "conflict",
-            "omp changed a different MCP configuration scope. Refresh the server list before trying again.",
+            "omp changed a different MCP configuration. Refresh the server list before you try again.",
             false,
           );
         }
@@ -500,10 +499,7 @@ function parseActionOutput(
           operationId: args.operationId,
           status: args.operation === "enable" ? "configured" : "disabled",
           server: null,
-          message:
-            args.operation === "enable"
-              ? "The MCP server was enabled."
-              : "The MCP server was disabled.",
+          message: args.operation === "enable" ? "MCP server turned on." : "MCP server turned off.",
         });
       }
       break;
@@ -516,7 +512,7 @@ function parseActionOutput(
           operationId: args.operationId,
           status: "ready",
           server: null,
-          message: `Connected to the MCP server. Found ${match[2]} ${match[2] === "1" ? "tool" : "tools"}.`,
+          message: `Connected to the MCP server. ${match[2]} ${match[2] === "1" ? "tool" : "tools"} found.`,
         });
       }
       break;
@@ -529,8 +525,7 @@ function parseActionOutput(
           operationId: args.operationId,
           status: "configured",
           server: null,
-          message:
-            "The command list was refreshed. MCP servers were not reconnected: that needs omp's terminal.",
+          message: "The command list was refreshed. To reconnect MCP servers, use omp's terminal.",
         });
       }
       if (/^MCP reload complete\n/.test(output)) {
@@ -582,28 +577,16 @@ function isCommandFailure(output: string): boolean {
 
 function classifyFailure(output: string, name: string | undefined): AppFailure {
   if (TUI_ONLY_MESSAGE.test(output)) {
-    return failure(
-      "unavailable",
-      "Complete this MCP sign-in or reconnect in the omp terminal.",
-      false,
-    );
+    return failure("unavailable", "Finish this MCP sign-in or reconnect in omp's terminal.", false);
   }
   if (/^Failed to add server:\s*Server ".+" already exists(?: in .+)?$/i.test(output)) {
-    return failure(
-      "conflict",
-      "A server with that name already exists in this configuration.",
-      false,
-    );
+    return failure("conflict", "A server with this name already exists.", false);
   }
   if (
     /^Server ".+" not found(?: in user or project config)?\.$/i.test(output) ||
     /^Server ".+" not found\. Run \/mcp list to see configured servers\.$/i.test(output)
   ) {
-    return failure(
-      "not_found",
-      "No MCP server with that name exists or is enabled in the selected configuration.",
-      false,
-    );
+    return failure("not_found", "There is no active MCP server with this name.", false);
   }
   if (
     /^Usage:|^Unknown \/mcp subcommand|^Invalid --|^Missing value|^Server name required|^Provide --|^Use either /i.test(
@@ -620,13 +603,13 @@ function classifyFailure(output: string, name: string | undefined): AppFailure {
     );
   }
   if (/^Failed to (?:add|remove|enable|disable|list) (?:MCP )?servers?/i.test(output)) {
-    return failure("omp_error", "The MCP server command could not be completed.", false);
+    return failure("omp_error", "Could not complete the MCP command.", false);
   }
   return failure(
     "internal",
     name === undefined
-      ? "omp returned an unrecognized MCP command response."
-      : "omp returned an unrecognized response for this MCP server.",
+      ? "omp returned an unexpected answer to the MCP command."
+      : "omp returned an unexpected answer about this MCP server.",
     false,
   );
 }
@@ -636,7 +619,7 @@ function validatedRemoteUrl(value: string): string {
   if (!parsed.success) {
     throw failure(
       "invalid_args",
-      "Enter an HTTP(S) server address without credentials, query strings or fragments.",
+      "Enter an HTTP(S) address without credentials, query strings or fragments.",
       false,
     );
   }
@@ -660,7 +643,7 @@ function serverNameWord(value: string): string {
   if (!McpCommandServerName.safeParse(value).success) {
     throw failure(
       "invalid_args",
-      "Use letters, digits, '.', ':', '-' or '_' in an MCP server name; spaces are not allowed.",
+      "Use letters, digits, '.', ':', '-' or '_' in the name, without spaces.",
       false,
     );
   }
@@ -683,13 +666,13 @@ function parseOutput(
   mutating: boolean,
 ): string {
   if (result.command !== command)
-    throw failure("internal", `The MCP ${operation} result did not match.`, false);
+    throw failure("internal", `omp's answer does not match the MCP command ${operation}.`, false);
   if (result.status === "aborted") {
     if (mutating) throw mutationCancelled();
-    throw failure("cancelled", `The MCP ${operation} request was cancelled.`, false);
+    throw failure("cancelled", `The MCP command ${operation} was canceled.`, false);
   }
   if (result.outputs.length > MAX_OUTPUTS) {
-    throw failure("internal", `The MCP ${operation} response exceeded its supported size.`, false);
+    throw failure("internal", `omp's answer to the MCP command ${operation} is too long.`, false);
   }
   return result.outputs
     .map((item) => item.text)
@@ -713,15 +696,18 @@ function sanitizeOutput(value: string): string {
 }
 
 function outputFailure(operation: string): AppFailure {
-  return failure("internal", `omp returned an unrecognized MCP ${operation} response.`, false);
+  return failure(
+    "internal",
+    `omp returned an unexpected answer to the MCP command ${operation}.`,
+    false,
+  );
 }
 
 function mutationCancelled(cause?: AppFailure): AppFailure {
   return new AppFailure(
     {
       code: "cancelled",
-      message:
-        "This change may already have been applied. Refresh the server list before trying again.",
+      message: "This change may already be saved. Refresh the server list before you try again.",
       retryable: false,
       capability: MCP_CAPABILITY,
     },

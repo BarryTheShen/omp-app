@@ -86,11 +86,13 @@ export const askWithGh =
     if (status === 200 && !run.truncated)
       return { mark: /^etag: *(\S.*?)\s*$/im.exec(head)?.[1] ?? null, body: rest.join("\n\n") };
     if (status === 404)
-      throw new NotOnGithub("GitHub has none of that name that its account here can see.");
+      throw new NotOnGithub(
+        "GitHub has no repository with this name, or your account cannot access it.",
+      );
     const said = run.stderr.trim().split("\n")[0]?.replace(/^gh: /, "") ?? "";
     if (/auth login|not logged in|GH_TOKEN|HTTP 401/i.test(run.stderr))
-      throw new Error("gh, GitHub's command, is not signed in on the server's computer.");
-    throw new Error(said === "" ? "GitHub did not answer." : said.slice(0, 200));
+      throw new Error("The GitHub command gh is not signed in on the server.");
+    throw new Error(said === "" ? "GitHub did not respond." : said.slice(0, 200));
   };
 
 export interface IssuesDeps {

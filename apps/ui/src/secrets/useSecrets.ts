@@ -1,6 +1,6 @@
 /** omp's saved secrets as a page reads them, shared by the web and iPhone apps: no DOM. */
 import type { AppClient } from "@omp-app/client";
-import { SecretStore, type SecretsChanged, SecretsList } from "@omp-app/contracts";
+import { asSentence, SecretStore, type SecretsChanged, SecretsList } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { afterOutage, follow } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
@@ -38,7 +38,7 @@ export function useSecrets(client: AppClient): {
       setList(await client.port(SecretStore).list({}));
       setProblem(null);
     } catch (failure) {
-      setProblem(`omp's secrets could not be read: ${words(failure)}`);
+      setProblem(`Could not load omp's secrets. ${asSentence(words(failure))}`);
     }
   }, [client, setList]);
   useEffect(() => {

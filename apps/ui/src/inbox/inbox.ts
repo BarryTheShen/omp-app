@@ -24,7 +24,7 @@ export interface InboxEntry extends InboxChat {
 export const INBOX_SAID: Record<InboxEntry["state"], string> = {
   waiting: "Waiting for you",
   done: "Done",
-  error: "Stopped with error",
+  error: "Stopped with an error",
   crashed: "omp quit unexpectedly",
   unstarted: "omp could not start",
 };

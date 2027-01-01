@@ -19,14 +19,14 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "setup", title: "Set up omp-app", words: "questions settings that fit setup wizard" },
   {
     id: "look",
-    title: "Look",
+    title: "Appearance",
     words: "theme style light dark system every device this device appearance",
   },
   { id: "group-tools", title: "Group tool calls", words: "tool calls in a row one line" },
   { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
   {
     id: "your-yes",
-    title: "What needs your yes",
+    title: "Actions that need approval",
     words: "permission approve allow ask first authority money delete list chats agents",
   },
   {
@@ -52,7 +52,12 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
   { id: "sharing", title: "Sharing", words: "share link folder" },
   { id: "debug-log", title: "Debug log", words: "log logs report problem" },
-  { id: "keys", title: "Keys", words: "keyboard shortcuts hotkeys keys", notOnPhone: true },
+  {
+    id: "keys",
+    title: "Keyboard shortcuts",
+    words: "keyboard shortcuts hotkeys keys",
+    notOnPhone: true,
+  },
 ];
 
 /**

@@ -51,7 +51,7 @@ export function sizeText(bytes: number): string {
 /** The camera may not be used: iOS asks only once, after that only Settings can allow it. */
 export class CameraRefused extends Error {
   constructor() {
-    super("omp may not use the camera. Allow it in Settings → omp → Camera.");
+    super("omp cannot use the camera. Allow it in Settings → omp → Camera.");
   }
 }
 

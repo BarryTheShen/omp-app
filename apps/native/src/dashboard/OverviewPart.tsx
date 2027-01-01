@@ -5,7 +5,7 @@
  * day as columns, and the models by cost, with omp's own page of them opened through a share.
  */
 import type { AppClient } from "@omp-app/client";
-import type { RunningChat, StatsRange } from "@omp-app/contracts";
+import { asSentence, type RunningChat, type StatsRange } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useLimits } from "../../../ui/src/dashboard/limits";
@@ -48,7 +48,7 @@ export function OverviewPart({
         <Tile
           name="Spent in 24 hours"
           value={today === null ? "…" : costWords(today.totals.cost)}
-          note={today === null ? "Reading omp's statistics" : requestWords(today.totals.requests)}
+          note={today === null ? "Loading omp's statistics" : requestWords(today.totals.requests)}
           color={colors.accent}
         />
         <Tile
@@ -80,13 +80,13 @@ export function OverviewPart({
           color={failed >= 0.05 ? colors.danger : failed > 0 ? colors.warning : colors.text}
         />
       </View>
-      <View style={kit.card} accessibilityLabel="Chats by what they do">
+      <View style={kit.card} accessibilityLabel="Chats by state">
         <Text style={styles.tileName}>Chats running</Text>
         <Text style={styles.tileValue}>{running.length}</Text>
         {(
           [
             ["working", "working"],
-            ["waiting", "wait for you"],
+            ["waiting", "waiting for you"],
             ["paused", "paused"],
             ["idle", "idle"],
           ] as const
@@ -184,7 +184,8 @@ function Statistics({ client }: { client: AppClient }) {
       {summary === null ? (
         problem === null ? (
           <Text style={kit.muted}>
-            Reading omp's statistics… The first time, omp reads every chat: it can take a minute.
+            Loading omp's statistics… The first time can take a minute, because omp reads every
+            chat.
           </Text>
         ) : null
       ) : (
@@ -196,17 +197,20 @@ function Statistics({ client }: { client: AppClient }) {
               name="Tokens in / out"
               value={`${compact.format(summary.totals.inputTokens + summary.totals.cacheReadTokens)} / ${compact.format(summary.totals.outputTokens)}`}
             />
-            <Figure name="Read from the cache" value={percent.format(summary.totals.cacheRate)} />
+            <Figure name="Cache read" value={percent.format(summary.totals.cacheRate)} />
             <Figure name="Failed" value={percent.format(summary.totals.errorRate)} />
-            <Figure name="A reply takes" value={durationWords(summary.totals.averageDuration)} />
+            <Figure
+              name="Average reply time"
+              value={durationWords(summary.totals.averageDuration)}
+            />
           </View>
           {summary.buckets.length > 0 && chosen !== undefined ? (
             <View
               style={[kit.card, reading && styles.reading]}
               accessibilityLabel={
                 peak === undefined || highest === 0
-                  ? `Cost per ${chosen.per} over the last ${chosen.label}: nothing spent`
-                  : `Cost per ${chosen.per} over the last ${chosen.label}; the most, ${costWords(highest)}, ${bucketWords(peak.at, shown)}`
+                  ? `Cost per ${chosen.per} over the last ${chosen.label}, nothing spent`
+                  : `Cost per ${chosen.per} over the last ${chosen.label}. The highest was ${costWords(highest)}, ${bucketWords(peak.at, shown)}`
               }
             >
               <View style={styles.columns}>
@@ -229,8 +233,8 @@ function Statistics({ client }: { client: AppClient }) {
               </View>
               <Text style={kit.note}>
                 {shown === "24h"
-                  ? `Cost per hour; the most, ${costWords(highest)}.`
-                  : `Cost per day, the days from midnight UTC, as omp counts them; the most, ${costWords(highest)}.`}
+                  ? `Cost per hour. The highest was ${costWords(highest)}.`
+                  : `Cost per day, with days from midnight UTC, as in omp. The highest was ${costWords(highest)}.`}
               </Text>
             </View>
           ) : null}
@@ -304,7 +308,7 @@ function StatisticsPage({ client }: { client: AppClient }) {
           openLabel="Open omp's statistics"
           onStop={() =>
             void stopShare(client, share).then(read, (failure: unknown) =>
-              setProblem(`Could not stop sharing: ${sayFailure(failure)}`),
+              setProblem(`Could not stop sharing. ${asSentence(sayFailure(failure))}`),
             )
           }
           onEnded={read}

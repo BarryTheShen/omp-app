@@ -80,7 +80,8 @@ class Leaving {
   }
 }
 
-const takenBack = (): TakenBack => new TakenBack("You stopped the chat before it was sent.");
+const takenBack = (): TakenBack =>
+  new TakenBack("The chat was stopped before the message was sent.");
 
 /** What a chat gives its sender. */
 export interface SendingChat {
@@ -111,7 +112,7 @@ export interface SendingChat {
 }
 
 /** Said as words that an earlier run of the page asked back come into the box. */
-export const TAKEN_BACK = "What you had taken back is in the message box again.";
+export const TAKEN_BACK = "Your unsent messages are in the message box again.";
 
 /**
  * Messages are asked back with `asked`, which is kept until their words are here: closed before that, the page had them
@@ -240,7 +241,7 @@ export async function stopReply(
         )
         .finally(() => over(false));
     else over(true);
-    throw new Error("The app's server did not answer.");
+    throw new Error("The server did not answer.");
   } finally {
     clearTimeout(timer);
     store.letQueueStay(false);
@@ -454,7 +455,8 @@ export class MessageSender {
     for (const message of kept) {
       if (this.#chat.disposed) return;
       if (message.withNextReply || this.#onTheWay.has(message.sendId)) continue;
-      if (Date.now() - message.at > UNSENT_FOR_MS) this.#giveBack(message, "it waited for a day");
+      if (Date.now() - message.at > UNSENT_FOR_MS)
+        this.#giveBack(message, "It could not be sent within a day.");
       else
         this.#deliver(message, true).catch((failure: unknown) =>
           this.#giveBack(message, errorText(failure)),

@@ -403,7 +403,7 @@ function FormCard({
       case "image":
         return (
           <Text key={key} style={styles.text}>
-            Picture: {block.alt}
+            Image: {block.alt}
           </Text>
         );
       case "field":
@@ -573,7 +573,7 @@ function AskCard({
     secondsLeft === undefined ? null : (
       <Text
         style={styles.timer}
-        accessibilityLabel={`${clock(secondsLeft)} left, then the recommended answers go`}
+        accessibilityLabel={`${clock(secondsLeft)} left until the recommended answers are submitted`}
       >
         {clock(secondsLeft)}
       </Text>
@@ -722,7 +722,7 @@ function AskQuestionView({
       ))}
       <Choice
         label="Other…"
-        description="Type your own answer"
+        description="Enter your own answer"
         multi={multi}
         picked={otherOn}
         onPress={() => onOther(!otherOn)}
@@ -734,7 +734,7 @@ function AskQuestionView({
           onChangeText={onTyped}
           multiline
           autoFocus
-          placeholder="Type your own answer"
+          placeholder="Enter your own answer"
           placeholderTextColor={colors.muted}
           accessibilityLabel={`Your own answer: ${question.question}`}
         />
@@ -752,7 +752,7 @@ function AskQuestionView({
             onChangeText={onNote}
             multiline
             autoFocus
-            placeholder="A note the agent gets with your answer"
+            placeholder="Note for the agent about your answer"
             placeholderTextColor={colors.muted}
             accessibilityLabel="Note on your answer"
           />
@@ -958,7 +958,7 @@ function Buttons({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Hide"
-            accessibilityHint="Folds the questions to one line until you are ready to answer"
+            accessibilityHint="Collapses the questions to one line until you are ready to answer"
             onPress={onHide}
             style={({ pressed }) => [styles.button, styles.quiet, pressed && styles.dim]}
           >

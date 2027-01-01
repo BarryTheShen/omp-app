@@ -32,7 +32,7 @@ it("no recordings are said to be none before they are read, and one that was not
   await now(() => list({ recordings: [recording] }));
   expect(says()).toContain("Hello there");
   await press("Delete");
-  await press("Delete it?");
+  await press("Confirm delete");
   expect(says()).not.toContain("Hello there");
   await now(() => refuse(new Error("The disk is full.")));
   expect(says()).toContain("Hello there");

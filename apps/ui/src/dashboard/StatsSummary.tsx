@@ -77,7 +77,7 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
       {shownSummary === null && problem === null && (
         <p className="text-sm text-t3">
           {reading || !shown
-            ? "Reading omp's statistics… The first time, omp reads every chat: it can take a minute."
+            ? "Loading omp's statistics… The first time can take a minute, because omp reads every chat."
             : "No statistics yet."}
         </p>
       )}
@@ -90,13 +90,10 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
               name="Tokens in / out"
               value={`${compact.format(shownSummary.totals.inputTokens + shownSummary.totals.cacheReadTokens)} / ${compact.format(shownSummary.totals.outputTokens)}`}
             />
-            <Figure
-              name="Read from the cache"
-              value={percent.format(shownSummary.totals.cacheRate)}
-            />
+            <Figure name="Cache read" value={percent.format(shownSummary.totals.cacheRate)} />
             <Figure name="Failed" value={percent.format(shownSummary.totals.errorRate)} />
             <Figure
-              name="A reply takes"
+              name="Average reply time"
               value={durationWords(shownSummary.totals.averageDuration)}
             />
           </dl>
@@ -108,8 +105,8 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
                 role="img"
                 aria-label={
                   peak === undefined || highest === 0
-                    ? `Cost per ${chosen.per}: nothing spent`
-                    : `Cost per ${chosen.per} over the last ${chosen.label}; the most, ${costWords(highest)}, ${bucketWords(peak.at, range)}`
+                    ? `Cost per ${chosen.per}, nothing spent`
+                    : `Cost per ${chosen.per} over the last ${chosen.label}. The highest was ${costWords(highest)}, ${bucketWords(peak.at, range)}`
                 }
               >
                 <BarChart data={[...shownSummary.buckets]} margin={{ left: 0, right: 8, top: 8 }}>
@@ -158,7 +155,7 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
               </ChartContainer>
               <p className="text-xs text-t3">
                 {chosen.per === "day"
-                  ? "Cost per day, the days from midnight UTC, as omp counts them."
+                  ? "Cost per day. Days start at midnight UTC, as in omp."
                   : "Cost per hour."}
               </p>
             </div>

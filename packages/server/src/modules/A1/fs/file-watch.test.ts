@@ -161,7 +161,7 @@ describe("the watch registry", () => {
     expect(message).toContain("omp app can't watch some of its files for changes");
     expect(message).toContain("this computer has no file watchers left");
     expect(message).toContain(
-      "Closing programs that watch many files, such as editors, may free some.",
+      "To free some, close programs that watch many files, such as editors.",
     );
     expect(message).toContain(
       "It checks them every second instead, so changes still show, a little later.",
@@ -177,7 +177,7 @@ describe("the watch registry", () => {
 
   test("a full computer names its cause in the same message", () => {
     expect(fileWatchMessage({ state: "limited", reason: "watcher-limit", failing: 1 })).toBe(
-      "omp app can't watch some of its files for changes, because this computer has no file watchers left. Closing programs that watch many files, such as editors, may free some. It checks them every second instead, so changes still show, a little later.",
+      "omp app cannot watch some of its files for changes because this computer has no file watchers left. To free some, close programs that watch many files, such as editors. It checks these files every second instead, so changes appear slightly later.",
     );
   });
 });

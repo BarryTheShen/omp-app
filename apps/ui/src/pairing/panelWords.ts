@@ -30,7 +30,7 @@ function appOf(origin: string): string {
 /** Which app the panel is inside ("a Firefox or Zen extension (moz-extension://1a2b3c4d…)"); null when it is no panel. */
 export function panelInside(from: Framed): string | null {
   if (from.framedBy !== undefined) return appOf(from.framedBy);
-  return from.framed === true ? "another app that did not say which" : null;
+  return from.framed === true ? "another app that did not identify itself" : null;
 }
 
 /**
@@ -40,9 +40,9 @@ export function panelInside(from: Framed): string | null {
 export function panelWarning(request: Framed): string | null {
   const inside = panelInside(request);
   if (inside === null) return null;
-  const held = `In a panel inside ${inside}. It will hold this device's key.`;
+  const held = `In a panel inside ${inside}. That app receives this device's key.`;
   if (request.framedBy === undefined || request.framedBefore === undefined) return held;
   return request.framedBefore === null
     ? `${held} This app has not paired before.`
-    : `${held} The same app paired before as ${request.framedBefore}.`;
+    : `${held} The same app was paired before as ${request.framedBefore}.`;
 }

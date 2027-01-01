@@ -71,7 +71,7 @@ export function RowsAbove({
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ expanded: asked }}
-              accessibilityLabel={`${waits === 1 ? "1 message waits" : `${waits} messages wait`}, ${asked ? "hide" : "show"}`}
+              accessibilityLabel={`${waits === 1 ? "1 message queued" : `${waits} messages queued`}, ${asked ? "hide" : "show"}`}
               onPress={() => setAsked(!asked)}
               hitSlop={6}
               style={({ pressed }) => pressed && styles.pressed}

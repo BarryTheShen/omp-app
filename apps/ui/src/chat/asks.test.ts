@@ -31,7 +31,7 @@ describe("asks", () => {
     expect(canSubmitAsk([one, two], [NOTHING_CHOSEN, NOTHING_CHOSEN])).toBe(true);
     expect(reviewLine([one, two], [picked("SQLite"), NOTHING_CHOSEN])).toEqual({
       unanswered: 1,
-      words: "Submit still sends the rest",
+      words: "You can still submit the rest",
     });
   });
 

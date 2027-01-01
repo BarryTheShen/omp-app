@@ -91,11 +91,11 @@ pub fn download_start(
 ) -> Result<u64, String> {
     let page = window.url().map_err(|error| error.to_string())?;
     if !is_download_link(&url, page.as_str()) {
-        return Err("Only the app's own download links are saved.".to_owned());
+        return Err("Only download links of the app can be saved.".to_owned());
     }
     let folder =
         downloads::download_folder(app.path().download_dir().ok(), app.path().home_dir().ok())
-            .ok_or("The account has no home folder to save into.")?;
+            .ok_or("This account has no home folder for downloads.")?;
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let name = plain_name(&name);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -108,7 +108,7 @@ pub fn download_start(
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("curl could not start: {error}"))?;
+        .map_err(|error| format!("Could not start curl. {error}"))?;
     let job = Arc::new(Mutex::new(Job {
         part: part.clone(),
         child: Some(child),
@@ -155,7 +155,7 @@ fn finish(job: &Arc<Mutex<Job>>, folder: &Path, name: &str) {
             Ok((false, said)) => {
                 let _ = std::fs::remove_file(&part);
                 State::Failed(if said.is_empty() {
-                    "the server did not send the file".to_owned()
+                    "The server did not send the file.".to_owned()
                 } else {
                     said
                 })
@@ -175,7 +175,7 @@ fn job(id: u64) -> Result<Arc<Mutex<Job>>, String> {
         .unwrap()
         .get(&id)
         .cloned()
-        .ok_or_else(|| "No such download.".to_owned())
+        .ok_or_else(|| "This download does not exist.".to_owned())
 }
 
 /// How far a download is: bytes so far, and how it ended.
@@ -217,7 +217,7 @@ pub fn download_cancel(id: u64) -> Result<(), String> {
 pub fn download_show(app: AppHandle, id: u64) -> Result<(), String> {
     let job = job(id)?;
     let State::Saved(path) = job.lock().unwrap().state.clone() else {
-        return Err("The download is not saved.".to_owned());
+        return Err("This download is not saved yet.".to_owned());
     };
     let folder = path
         .parent()

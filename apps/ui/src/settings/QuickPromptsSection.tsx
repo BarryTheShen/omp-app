@@ -18,9 +18,9 @@ export function QuickPromptsSection(): ReactNode {
     <>
       <h3 className="mt-6 text-xs font-medium text-t3">Quick prompts</h3>
       <div className="border-b border-l1 py-3">
-        <p className="text-sm text-t1">What ⚡ offers above the keyboard</p>
+        <p className="text-sm text-t1">Prompts shown by ⚡ above the keyboard</p>
         <p className="mt-0.5 text-xs text-t3">
-          One prompt a line, kept on this phone. A tap there sends one as it is.
+          One prompt per line, saved on this phone. Selecting a prompt sends it unchanged.
         </p>
         <textarea
           aria-label="Quick prompts"
@@ -33,7 +33,7 @@ export function QuickPromptsSection(): ReactNode {
           <Button
             size="sm"
             // The App page has other Save buttons: this one names what it saves.
-            aria-label="Save quick prompts"
+            aria-label="Save prompts"
             disabled={saved || typed.length === 0}
             onClick={() => {
               setQuickPrompts(typed);
@@ -51,7 +51,7 @@ export function QuickPromptsSection(): ReactNode {
               setText(STARTING_PROMPTS.join("\n"));
             }}
           >
-            Use the starting set
+            Restore default prompts
           </Button>
         </div>
       </div>

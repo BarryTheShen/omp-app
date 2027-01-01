@@ -52,7 +52,7 @@ function ThemeCard({
       type="button"
       data-theme={theme.id}
       aria-pressed={chosen}
-      aria-label={chosen ? `${theme.name}, your ${theme.mode} theme` : theme.name}
+      aria-label={chosen ? `${theme.name}, selected ${theme.mode} theme` : theme.name}
       className="group flex flex-col overflow-hidden rounded-xl border border-l3 bg-panel text-left outline-none transition-shadow hover:border-l4 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-ring aria-pressed:ring-2 aria-pressed:ring-ring"
       onClick={() => pickTheme(theme.id)}
     >

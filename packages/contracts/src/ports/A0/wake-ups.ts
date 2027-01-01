@@ -22,7 +22,9 @@ export type WakeUpId = z.infer<typeof WakeUpId>;
 export const WakeUpTime = z.strictObject({
   days: z.array(z.int().min(0).max(6)).min(1).max(7),
   /** "09:00". */
-  at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'write the time with 24 hours: "09:00"'),
+  at: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter the time in 24-hour format, for example "09:00"'),
   /** As the time zone database names it: "Asia/Shanghai". */
   zone: z.string().min(1).max(64),
 });

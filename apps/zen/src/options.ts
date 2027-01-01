@@ -26,8 +26,8 @@ form.addEventListener("submit", (event) => {
   void saveAppAddress(checked.address).then((forgotten) => {
     status.className = "";
     status.textContent = forgotten
-      ? "Saved. This browser's key was for another address, so the next panel pairs again; remove the old one in omp app's Settings → App → Devices too."
-      : "Saved. Panels opened from now on use it.";
+      ? "Saved. The address changed, so this browser must be paired again. Also remove the old entry in omp app under Settings → App → Devices."
+      : "Saved. New panels use this address.";
   });
 });
 
@@ -35,6 +35,6 @@ forget.addEventListener("click", () => {
   void forgetKey().then(() => {
     status.className = "";
     status.textContent =
-      "Forgotten. The next panel pairs again; remove this browser in omp app's Settings → App → Devices too.";
+      "Key removed. This browser must be paired again. Also remove it in omp app under Settings → App → Devices.";
   });
 });

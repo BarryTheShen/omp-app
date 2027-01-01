@@ -47,8 +47,8 @@ export function buildDebugReport(options: DebugReportOptions): string {
       `omp: ${options.omp?.version ?? "unknown"} at ${options.omp?.path ?? "unknown"}`,
       `log files: ${options.directory}`,
       "",
-      "This report holds the app's own log (no prompts, file contents, tokens or keys are written to",
-      "it) and the list of omp processes. File paths and error messages can appear in it.",
+      "This report contains the app's own log (no prompts, file contents, tokens or keys are written to",
+      "it) and the list of omp processes. It can contain file paths and error messages.",
     ].join("\n"),
     `--- last ${lines} log lines ---\n${readLogTail(options.directory, lines)}`,
     `--- omp processes ---\n${options.processes ?? "(not collected)"}`,
@@ -90,7 +90,7 @@ export function ompProcessLines(psOutput: string, ownerPid: number): string[] {
  * the omp-app server's pid, and undefined when no server is running.
  */
 export async function listProcesses(ownerPid: number | undefined): Promise<string> {
-  if (ownerPid === undefined) return "(no omp-app server is running, so no omp process is listed)";
+  if (ownerPid === undefined) return "(no omp processes because no omp-app server is running)";
   try {
     const child = Bun.spawn(["ps", "-eo", "pid,ppid,rss,etime,args"], {
       stdout: "pipe",

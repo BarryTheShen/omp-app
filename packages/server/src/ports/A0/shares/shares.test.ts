@@ -196,14 +196,14 @@ describe("shares (#2788)", () => {
     await expect(Promise.resolve(call("shareStats", {}))).rejects.toMatchObject({
       appError: {
         code: "unavailable",
-        message: "This app server does not run omp's statistics page.",
+        message: "omp's statistics page is not available on this server.",
       },
     });
     const broken = runtime({ services: [] }, undefined, {
-      stats: { start: () => Promise.reject(new Error("omp's statistics page did not start.")) },
+      stats: { start: () => Promise.reject(new Error("Could not start omp's statistics page.")) },
     });
     await expect(Promise.resolve(broken.call("shareStats", {}))).rejects.toMatchObject({
-      appError: { code: "unavailable", message: "omp's statistics page did not start." },
+      appError: { code: "unavailable", message: "Could not start omp's statistics page." },
     });
   });
 

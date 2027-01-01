@@ -70,8 +70,8 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
         <AlertDialogHeader>
           <AlertDialogTitle>{askTitle(shown.length)}</AlertDialogTitle>
           <AlertDialogDescription>
-            {shown.length > 1 && <b className="font-medium text-t1">{SEVERAL_ASK} </b>}
-            Once paired, a device can use the app as you: your chats, files and settings.
+            {shown.length > 1 && <b className="font-medium text-t1">{SEVERAL_ASK} </b>}A paired
+            device can use the app as you, including your chats, files and settings.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="-mx-1 grid max-h-[55dvh] gap-4 overflow-y-auto px-1">
@@ -86,7 +86,7 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
               )}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-l2 px-3 py-2">
                 <div className="grid flex-1 gap-1">
-                  <span className="text-xs text-t3">It should show the same digits:</span>
+                  <span className="text-xs text-t3">The device should show the same digits:</span>
                   <span className="text-3xl font-medium tracking-wider whitespace-nowrap text-t1 tabular-nums">
                     {request.code.slice(0, 3)} {request.code.slice(3)}
                   </span>
@@ -109,8 +109,8 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
         </ul>
         <p className="text-xs text-t3">
           <b className="font-medium">Allow</b> only if the digits match and you just asked on that
-          device. <b className="font-medium">Deny</b> turns it down; it can ask again. Esc puts this
-          away: the request waits in Settings → App → Devices.
+          device. <b className="font-medium">Deny</b> rejects the request, and the device can ask
+          again. Esc closes this window. The request stays in Settings → App → Devices.
         </p>
         {problem !== null && (
           <p role="alert" className="text-sm text-bad-ink">

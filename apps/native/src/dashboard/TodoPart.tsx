@@ -122,7 +122,7 @@ export function TodoPart({
     const neighbour = inList[at + step];
     if (neighbour === undefined) return;
     const before = step === -1 ? neighbour.id : (inList[at + 2]?.id ?? null);
-    attempt(edit.move(item.id, before), "move it");
+    attempt(edit.move(item.id, before), "move the item");
   };
 
   return (
@@ -145,8 +145,8 @@ export function TodoPart({
         <View style={kit.row}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`To the list: ${list}`}
-            onPress={() => pickList(lists, "To the list", setList)}
+            accessibilityLabel={`List: ${list}`}
+            onPress={() => pickList(lists, "List", setList)}
             style={kit.grow}
           >
             {/* "List: To do", not "To To do": the default list is called "To do" (round 14 on the phone). */}
@@ -189,10 +189,10 @@ export function TodoPart({
       {board !== null && shown.length === 0 ? (
         <Text style={kit.muted}>
           {needle !== ""
-            ? `Nothing in the list matches “${search.trim()}”.`
+            ? `No items match “${search.trim()}”.`
             : show === "done"
-              ? "Nothing done yet."
-              : "Nothing to do. Add what's next above; your chats can add to it too."}
+              ? "No completed items yet."
+              : "No open items. Add one above. Your chats can also add items."}
         </Text>
       ) : null}
       {listsOf(lists, shown).map((name) => {
@@ -214,7 +214,7 @@ export function TodoPart({
                     const saved = items.some(({ id }) => id === item.id)
                       ? edit.update(item.id, changedFields(opened, typed))
                       : todos.add({ ...typed, chat: item.chat });
-                    attempt(saved, "change it");
+                    attempt(saved, "change the item");
                     return saved;
                   }}
                 />
@@ -224,9 +224,9 @@ export function TodoPart({
                   item={item}
                   first={index === 0}
                   last={index === inList.length - 1}
-                  onChange={(fields) => attempt(edit.update(item.id, fields), "change it")}
+                  onChange={(fields) => attempt(edit.update(item.id, fields), "change the item")}
                   onMove={(step) => move(item, inList, step)}
-                  onRemove={() => attempt(edit.remove(item.id), "remove it")}
+                  onRemove={() => attempt(edit.remove(item.id), "remove the item")}
                   onEdit={() => setEditing(item)}
                   onOpenChat={onOpenChat}
                 />
@@ -245,7 +245,7 @@ export function TodoPart({
             <Button
               label="Undo"
               disabled={undoing}
-              onPress={() => attempt(undo(newest.id), "take it back")}
+              onPress={() => attempt(undo(newest.id), "undo the change")}
             />
             <Button
               label={copied ? "Copied" : "Copy as Markdown"}
@@ -257,7 +257,7 @@ export function TodoPart({
               }
             />
             <Button
-              label={historyOpen ? "Hide the changes" : "All changes"}
+              label={historyOpen ? "Hide changes" : "All changes"}
               onPress={() => setHistoryOpen((open) => !open)}
             />
           </View>
@@ -276,7 +276,7 @@ export function TodoPart({
                     label="Undo"
                     accessibilityLabel={`Undo: ${authorWords(change.author)} ${changeWords(change)} “${change.title}”`}
                     disabled={undoing}
-                    onPress={() => attempt(undo(change.id), "take it back")}
+                    onPress={() => attempt(undo(change.id), "undo the change")}
                   />
                 </View>
               ))
@@ -314,7 +314,7 @@ function TodoRow({
   const more = () => {
     const options: { label: string; act: () => void; destructive?: boolean }[] = [
       {
-        label: item.state === "doing" ? "Stop doing it" : "Start it",
+        label: item.state === "doing" ? "Stop working" : "Start",
         act: () => onChange({ state: item.state === "doing" ? "open" : "doing" }),
       },
       ...(first ? [] : [{ label: "Move up", act: () => onMove(-1) }]),
@@ -347,7 +347,7 @@ function TodoRow({
         <Text style={[kit.text, (done || dropped) && styles.struck]}>{item.title}</Text>
         <View style={styles.badges}>
           {item.state === "doing" ? <Text style={styles.doing}>Doing</Text> : null}
-          {dropped ? <Text style={kit.note}>Dropped</Text> : null}
+          {dropped ? <Text style={kit.note}>Canceled</Text> : null}
           {item.due === null ? null : (
             <Text style={[kit.note, !done && overdue(item.due) && styles.late]}>
               Due {dayWords(item.due)}
@@ -364,7 +364,7 @@ function TodoRow({
               hitSlop={6}
             >
               <Text style={styles.link}>
-                Open {chat.title === null ? "its chat" : `“${chat.title}”`}
+                Open {chat.title === null ? "the chat" : `“${chat.title}”`}
               </Text>
             </Pressable>
           )}
@@ -386,7 +386,7 @@ const STANDS: readonly (readonly [TodoState, string])[] = [
   ["open", "To do"],
   ["doing", "Doing"],
   ["done", "Done"],
-  ["dropped", "Dropped"],
+  ["dropped", "Canceled"],
 ];
 
 interface TypedTodo {
@@ -445,7 +445,7 @@ function TodoEditor({
       >
         <Text style={kit.muted}>List: {list} ▾</Text>
       </Pressable>
-      <Text style={kit.note}>Due (as 2026-12-24; empty for none)</Text>
+      <Text style={kit.note}>Due (for example 2026-12-24, optional)</Text>
       <TextInput
         style={styles.input}
         value={due}
@@ -455,8 +455,8 @@ function TodoEditor({
         keyboardType="numbers-and-punctuation"
         accessibilityLabel="Due"
       />
-      {dueOk ? null : <Text style={kit.problem}>Write the day as 2026-12-24.</Text>}
-      <View style={kit.row} accessibilityLabel="Where it stands">
+      {dueOk ? null : <Text style={kit.problem}>Enter the date as 2026-12-24.</Text>}
+      <View style={kit.row} accessibilityLabel="Status">
         {STANDS.map(([value, label]) => (
           <Pressable
             key={value}
@@ -552,7 +552,7 @@ function SiyuanCopy({ client, revision }: { client: AppClient; revision: number 
           setToken("");
           if (state.lastWrite?.ok === true) setOpen(false);
         },
-        (failure: unknown) => setProblem(problemWords(failure, TODOS_LATER, "set the copy")),
+        (failure: unknown) => setProblem(problemWords(failure, TODOS_LATER, "set up the copy")),
       )
       .finally(() => setSaving(false));
   };
@@ -561,7 +561,7 @@ function SiyuanCopy({ client, revision }: { client: AppClient; revision: number 
     todos
       .setMirror({ off: true })
       .then(setMirror, (failure: unknown) =>
-        setProblem(problemWords(failure, TODOS_LATER, "turn the copy off")),
+        setProblem(problemWords(failure, TODOS_LATER, "turn off the copy")),
       );
   };
   return (
@@ -569,7 +569,7 @@ function SiyuanCopy({ client, revision }: { client: AppClient; revision: number 
       <Heading
         right={
           <Button
-            label={open ? "Close" : mirror.target === null ? "Set it up" : "Change"}
+            label={open ? "Close" : mirror.target === null ? "Set up" : "Edit"}
             onPress={() => setOpen((now) => !now)}
           />
         }
@@ -579,9 +579,9 @@ function SiyuanCopy({ client, revision }: { client: AppClient; revision: number 
       {open ? (
         <View style={kit.card} accessibilityLabel="The copy in SiYuan">
           <Text style={kit.note}>
-            The list is copied to the end of a SiYuan page as one block, rewritten after each
-            change; ticks made there count here. The API token is in SiYuan's Settings, under About;
-            it stays on this server.
+            The list is added to the end of a SiYuan page as one block and updated after each
+            change. Items that you check there are also checked here. The API token is in SiYuan's
+            Settings under About and stays on this server.
           </Text>
           <Text style={kit.note}>SiYuan's address</Text>
           <TextInput
@@ -603,11 +603,11 @@ function SiyuanCopy({ client, revision }: { client: AppClient; revision: number 
             textContentType="oneTimeCode"
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder={mirror.tokenSaved ? "Saved; type a new one to change it" : ""}
+            placeholder={mirror.tokenSaved ? "Saved. Enter a new token to change it" : ""}
             placeholderTextColor={colors.muted}
             accessibilityLabel="API token"
           />
-          <Text style={kit.note}>The page's id (its block id, as Copy ID gives it)</Text>
+          <Text style={kit.note}>Page ID (the block ID from Copy ID)</Text>
           <TextInput
             style={styles.input}
             value={target}
@@ -621,7 +621,7 @@ function SiyuanCopy({ client, revision }: { client: AppClient; revision: number 
           {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
           <View style={kit.row}>
             <Button
-              label={saving ? "Writing…" : "Save and write it"}
+              label={saving ? "Writing…" : "Save and copy"}
               primary
               disabled={
                 saving ||
@@ -631,7 +631,7 @@ function SiyuanCopy({ client, revision }: { client: AppClient; revision: number 
               }
               onPress={save}
             />
-            {mirror.target === null ? null : <Button label="Turn it off" onPress={turnOff} />}
+            {mirror.target === null ? null : <Button label="Turn off" onPress={turnOff} />}
           </View>
         </View>
       ) : null}

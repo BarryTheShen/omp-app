@@ -114,9 +114,9 @@ test("an update from the tap to the server's return: its share, its install, the
   expect(steps).toEqual([
     "Downloading omp-app 1.1.0…",
     "Downloading omp-app 1.1.0 (43 %)",
-    "Installing omp-app 1.1.0: the server restarts, and the app reconnects when it is back.",
-    "The server restarts with omp-app 1.1.0. The app reconnects when it is back.",
-    "The server is back, on omp-app 1.1.0.",
+    "Installing omp-app 1.1.0. The server restarts, and the app reconnects afterwards.",
+    "The server is restarting with omp-app 1.1.0. The app reconnects afterwards.",
+    "The server is running again with omp-app 1.1.0.",
   ]);
   // It ended: nothing is asked any more.
   const { asked } = state;
@@ -184,7 +184,7 @@ test("the answer to Update server lost with the line: the update begun is follow
   const begun = server();
   begun.state.updateApp = (version) => {
     begun.state.job = { version, step: "downloading", at: AT };
-    throw new LinkLost("Connection to the app server closed");
+    throw new LinkLost("The connection to the server was closed");
   };
   const followed = new ServerUpdate(begun.client, PACE);
   await followed.install("1.1.0");
@@ -194,10 +194,10 @@ test("the answer to Update server lost with the line: the update begun is follow
 
   const never = server();
   never.state.updateApp = () => {
-    throw new LinkLost("Connection to the app server closed");
+    throw new LinkLost("The connection to the server was closed");
   };
   const told = new ServerUpdate(never.client, PACE);
-  expect(told.install("1.1.0")).rejects.toThrow("Connection to the app server closed");
+  expect(told.install("1.1.0")).rejects.toThrow("The connection to the server was closed");
   await soon();
   expect(told.getSnapshot().step.kind).toBe("none");
 });
@@ -216,7 +216,7 @@ test("two taps are one update; one that another device began is refused in words
   const other = server();
   other.state.updateApp = () => {
     other.state.job = { version: "1.1.0", step: "installing", at: AT };
-    throw failure("conflict", "omp-app 1.1.0 is being installed already.");
+    throw failure("conflict", "omp-app 1.1.0 is already being installed.");
   };
   const second = new ServerUpdate(other.client, PACE);
   expect(second.install("1.1.0")).rejects.toThrow("is being installed already");

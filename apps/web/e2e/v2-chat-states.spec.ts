@@ -12,7 +12,7 @@ realTest.describe("new UI chat states", () => {
       const box = page.getByRole("textbox", { name: "Message" });
       await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
-      const welcome = page.getByText("What are we working on?");
+      const welcome = page.getByText("What do you want to work on?");
       await expect(welcome).toBeVisible();
       // The welcome names the folder by the end of its path.
       const tail = `…/${realApp.folder.split("/").slice(-2).join("/")}`;

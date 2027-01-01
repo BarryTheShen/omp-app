@@ -52,7 +52,7 @@ realTest.describe("new UI transcript", () => {
       );
 
       await failure.getByRole("button", { name: "Switch model" }).click();
-      const findModel = page.getByPlaceholder("Find a model");
+      const findModel = page.getByPlaceholder("Search models");
       await expect(findModel).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(findModel).toBeHidden();
@@ -558,7 +558,7 @@ realTest.describe("new UI transcript: a long chat's earlier messages on a phone"
       const edge = transcript.locator("[data-transcript-edge]");
       await transcript.hover();
       await page.mouse.wheel(0, -100_000);
-      await expect(edge).toContainText("Couldn't load earlier messages.", { timeout: 20_000 });
+      await expect(edge).toContainText("Could not load earlier messages.", { timeout: 20_000 });
       // A read that failed while the link stayed up is not repeated by itself. (The open's own read ahead is another, and
       // may come seconds after the reader's.)
       await expect(async () => {
@@ -567,7 +567,7 @@ realTest.describe("new UI transcript: a long chat's earlier messages on a phone"
         expect(reads).toBe(asked);
       }).toPass({ timeout: 30_000 });
       expect(reads).toBeLessThanOrEqual(2);
-      await expect(edge).toContainText("Couldn't load earlier messages.");
+      await expect(edge).toContainText("Could not load earlier messages.");
       broken = false;
       // (The chat asks for its newest messages once more some seconds after it opened, and then for these too: a press
       // that came just after finds no button.)

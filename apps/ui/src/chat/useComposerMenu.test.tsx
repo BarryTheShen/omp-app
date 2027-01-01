@@ -39,7 +39,7 @@ it("lists the commands omp has now each time it opens, also after they could not
     commands: () => commands(),
   } as unknown as ChatController;
   const { page, draw } = await testPage(<Menu controller={controller} text="/" />);
-  expect(page.textContent).toBe("No command matches.");
+  expect(page.textContent).toBe("No matching commands.");
   const opensAgain = async () => {
     await draw(<Menu controller={controller} text="" />);
     expect(page.textContent).toBe("closed");

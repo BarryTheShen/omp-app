@@ -157,7 +157,7 @@ async function load(
   const file = await openedFiles(client).look(folder, path);
   const address = addressOf(key, file.stat);
   if (file.stat.size > MOST_BYTES || undrawable.has(address))
-    throw new Error("This file cannot be shown among text.");
+    throw new Error("This file cannot be displayed in the text.");
   const bytes = bytesOf(file);
   let picture: Blob;
   if (bytes !== null) picture = new Blob([bytes as BlobPart], { type: file.stat.mediaType });
@@ -165,7 +165,7 @@ async function load(
     const turn = line.then(async () => {
       const link = await files.downloadLink({ folder, path });
       const answer = await fetch(link.path);
-      if (!answer.ok) throw new Error(`The server answered ${answer.status}.`);
+      if (!answer.ok) throw new Error(`The server returned ${answer.status}.`);
       return answer.blob();
     });
     line = turn.catch(() => undefined);
@@ -188,7 +188,7 @@ function drawn(src: string): Promise<HTMLImageElement> {
   return new Promise((done, failed) => {
     const image = new Image();
     image.onload = () => done(image);
-    image.onerror = () => failed(new Error("The browser cannot draw it."));
+    image.onerror = () => failed(new Error("The browser cannot display this image."));
     image.src = src;
   });
 }

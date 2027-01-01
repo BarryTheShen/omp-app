@@ -37,7 +37,7 @@ export function SecretsPart({ client }: { client: AppClient }) {
   const remove = (secret: SecretInfo): void =>
     Alert.alert(
       `Remove ${secret.name}?`,
-      "omp drops it from its secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again.",
+      "The secret is removed from omp's secrets file. Chats see the value wherever it appears, and its placeholder stops working. You can add the secret again.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -56,16 +56,16 @@ export function SecretsPart({ client }: { client: AppClient }) {
   return (
     <Section title="Secrets">
       <Text style={kit.muted}>
-        Keys and passwords the AI is shown only as placeholders: omp puts the value in a command
-        that uses it. Also in a chat's ＋ menu.
+        Keys and passwords that the agent sees only as placeholders. omp inserts the value in
+        commands that use it. You can also add secrets in a chat's ＋ menu.
       </Text>
       <View style={kit.row}>
-        <Button label="Add a secret" onPress={() => setAdding(true)} />
+        <Button label="Add secret" onPress={() => setAdding(true)} />
       </View>
       {list !== null && !list.hidden ? (
         <Text style={kit.muted}>
-          Hide Secrets (under Privacy, below) is not on, so chats see your saved secrets as they
-          are. Adding a secret turns it on.
+          Hide Secrets (under Privacy, below) is off, so chats see the values of your saved secrets.
+          Adding a secret turns it on.
         </Text>
       ) : null}
       {list === null ? null : list.secrets.length === 0 ? (
@@ -105,7 +105,7 @@ export function SecretsPart({ client }: { client: AppClient }) {
                     ? void act(async () => {
                         const value = await reveal(secret.name);
                         setShown((open) => ({ ...open, [secret.name]: value }));
-                        return `${secret.name} is shown here, and nowhere else.`;
+                        return `${secret.name} is shown only here.`;
                       })
                     : hide(secret.name)
                 }
@@ -116,7 +116,7 @@ export function SecretsPart({ client }: { client: AppClient }) {
                   onPress={() =>
                     void act(async () => {
                       await Clipboard.setStringAsync(secret.placeholder ?? "");
-                      return `${secret.name}'s placeholder copied: paste it into a message.`;
+                      return `${secret.name}'s placeholder copied. Paste it into a message.`;
                     })
                   }
                 />
@@ -138,8 +138,8 @@ export function SecretsPart({ client }: { client: AppClient }) {
       {list !== null && list.others > 0 ? (
         <Text style={kit.note}>
           {list.others === 1 ? "1 more entry" : `${list.others} more entries`} of {list.path}{" "}
-          {list.others === 1 ? "is" : "are"} not listed: patterns, or secrets written there without
-          a name.
+          {list.others === 1 ? "is" : "are"} not listed, because they are patterns or secrets
+          without a name.
         </Text>
       ) : null}
       {done === null ? null : <Text style={kit.muted}>{done}</Text>}
@@ -152,9 +152,9 @@ export function SecretsPart({ client }: { client: AppClient }) {
         onClose={() => setAdding(false)}
         onSaved={(saved) => {
           setProblem(null);
-          setDone(`${saved.name} saved. A chat's AI sees it as ${saved.placeholder}.`);
+          setDone(`${saved.name} saved. Agents see it as ${saved.placeholder}.`);
         }}
-        intro="Its placeholder is listed here."
+        intro="The placeholder is listed here."
       />
       <AddSecretSheet
         client={client}
@@ -163,9 +163,9 @@ export function SecretsPart({ client }: { client: AppClient }) {
         replacing={replacing ?? undefined}
         onSaved={(saved) => {
           setProblem(null);
-          setDone(`${saved.name} replaced. A chat's AI sees it as ${saved.placeholder} now.`);
+          setDone(`${saved.name} replaced. Agents now see it as ${saved.placeholder}.`);
         }}
-        intro="Its new placeholder is listed here."
+        intro="The new placeholder is listed here."
       />
     </Section>
   );

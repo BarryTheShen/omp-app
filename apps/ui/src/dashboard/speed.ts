@@ -21,7 +21,7 @@ import { problemWords } from "./problems";
 
 /** How many days the graph looks back. */
 export const SPEED_DAYS = 14;
-const SPEED_LATER = "How smoothly your apps run comes with the next server update.";
+const SPEED_LATER = "This server cannot show the speed of your apps yet. Update the server.";
 /** How many of a kind's newest moments are shown. */
 const RECENT_SHOWN = 12;
 
@@ -31,15 +31,20 @@ export const BLAMES: readonly {
   readonly label: string;
   readonly words: string;
 }[] = [
-  { id: "network", label: "Network", words: "The connection was slow, lost data or was gone." },
+  {
+    id: "network",
+    label: "Network",
+    words: "The connection was slow, lost data or was interrupted.",
+  },
   {
     id: "design",
     label: "App's data",
-    words: "The app sent too much, or needed too many trips, while the connection was fine.",
+    words:
+      "The app requested too much data or sent too many requests, while the connection was fine.",
   },
-  { id: "app", label: "App busy", words: "The app itself was busy drawing or working things out." },
-  { id: "server", label: "Server", words: "The server took that long to answer." },
-  { id: "unexplained", label: "Not known", words: "The app's recording does not say why." },
+  { id: "app", label: "App busy", words: "The app itself was busy displaying or processing data." },
+  { id: "server", label: "Server", words: "The server answered slowly." },
+  { id: "unexplained", label: "Unknown", words: "The recording does not show the cause." },
 ];
 
 interface Used {
@@ -212,7 +217,7 @@ function barOf(
     words:
       used.useMs === 0 && used.moments === 0
         ? `${name}: not used.`
-        : `${name}: ${rate === null ? "" : `${rateWords(rate)} a minute, `}${moments} in ${longLength(used.useMs)} of use${compared === null ? "" : `, ${compared} than the version before`}.${most.length === 0 ? "" : ` ${most.join(", ")}.`}`,
+        : `${name}: ${rate === null ? "" : `${rateWords(rate)} a minute, `}${moments} in ${longLength(used.useMs)} of use${compared === null ? "" : `, ${compared} than the previous version`}.${most.length === 0 ? "" : ` ${most.join(", ")}.`}`,
   };
 }
 
@@ -239,11 +244,11 @@ export function speedHeadline(
   now: number,
 ): { readonly rate: string; readonly words: string } {
   const last = summary.days.at(-1);
-  if (last === undefined) return { rate: "0", words: "slow moments: not used yet." };
+  if (last === undefined) return { rate: "0", words: "slow moments, not used yet." };
   const when = last.day === lastDays(now).at(-1) ? "today" : `on ${dayWords(last.day)}`;
   const rate = rateOf(last);
   const before = rateOf(together(summary.days.slice(0, -1)));
-  const was = before === null ? "" : `; ${rateWords(before)} in the days before`;
+  const was = before === null ? "" : `, ${rateWords(before)} on the days before`;
   if (rate === null)
     return {
       rate: String(last.moments),
@@ -258,7 +263,7 @@ export function speedHeadline(
 /** What a kind of moment is called, starting as a sentence does. */
 export function kindWords(name: string): string {
   if (name === "held") return "Froze for a moment";
-  const said = name.replace(/ \(left\)$/, ", left before it was there");
+  const said = name.replace(/ \(left\)$/, ", left before it loaded");
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
@@ -283,11 +288,11 @@ const ASKED: readonly (readonly [RegExp, string])[] = [
   [/^A0\.persistentChats/, "your persistent agents"],
   [/^A0\.wakeUps/, "the wake-ups"],
   [/^A0\.watches/, "the watches"],
-  [/^A0\.yourYes/, "what needs your yes"],
+  [/^A0\.yourYes/, "the actions that need approval"],
   [/usage/i, "your usage"],
   [/^A1\.session/, "the chat list"],
   [/^A0\.chatSession\.open$/, "the chat to open"],
-  [/^A0\.chatSession\.event/, "what happens in the chat"],
+  [/^A0\.chatSession\.event/, "the events in the chat"],
   [/^A0\.chatSession/, "the chat's state"],
   [/^A0\.chatSearch/, "the search"],
   [/^A0\.pictures/, "a message's picture"],
@@ -301,8 +306,8 @@ const ASKED: readonly (readonly [RegExp, string])[] = [
   [/^A0\.browser/, "the browser"],
   [/^A0\.deviceAccess/, "agent access"],
   [/^A0\.(devices|push)/, "your devices"],
-  [/^A0\.app/, "the app's own state"],
-  [/^A1\.(draft|attachment|pasteFile)/, "the text not sent yet"],
+  [/^A0\.app/, "the app's state"],
+  [/^A1\.(draft|attachment|pasteFile)/, "the unsent text"],
   [/^A1\.(fileSearch|workspaceFiles|urlCatalog)/, "the files"],
   [/^A1\.git/, "the folder's changes"],
   [/^A1\.(mcp|extension)/, "the tools"],
@@ -320,23 +325,23 @@ const PLAIN: Readonly<Record<string, string>> = {
   types: "You typed",
   scrolls: "You scrolled",
   "finger scrolls": "You scrolled",
-  "scroll rests": "The scroll came to rest",
+  "scroll rests": "Scrolling stopped",
   "opens chat": "The chat opened",
-  "newest messages landed": "The newest messages were taken in",
-  "older messages landed": "Older messages were taken in",
-  "drew rows": "Messages were drawn",
-  "drew transcript": "The messages were drawn",
-  "worked out rows": "The messages were worked out",
-  "drew chat": "The chat was drawn",
-  "drew chat list": "The chat list was drawn",
-  "drew message box": "The message box was drawn",
+  "newest messages landed": "The newest messages were loaded",
+  "older messages landed": "Older messages were loaded",
+  "drew rows": "Messages were displayed",
+  "drew transcript": "The messages were displayed",
+  "worked out rows": "The messages were processed",
+  "drew chat": "The chat was displayed",
+  "drew chat list": "The chat list was displayed",
+  "drew message box": "The message box was displayed",
   "app left the front": "You left the app",
-  "app back in front": "You came back to the app",
+  "app back in front": "You returned to the app",
   "link open": "Connected",
   "link connecting": "Connecting",
   "link reconnecting": "The connection was lost",
   "link lost": "The connection was lost",
-  "ping lost": "A test signal to the server never came back",
+  "ping lost": "A test signal to the server received no answer",
 };
 
 /** One step of a recording in words: what happened, how much of it, how long it took. */
@@ -347,46 +352,47 @@ export function stepWords(step: MomentStep): string {
     step.ms === undefined || step.ms < 8 ? "" : `, busy for ${amountWords(step.ms, "ms")}`;
   const times = (step.times ?? 1) > 1 ? `, ${step.times} times` : "";
   if (what === "ping" || what === "waiting for ping")
-    return `A test signal to the server took ${took}${what === "ping" ? "" : " and was not back yet"}`;
+    return `A test signal to the server took ${took}${what === "ping" ? "" : " without an answer yet"}`;
   if (what.startsWith("answer subscribe "))
-    return `Began to follow ${asked(what.slice(17))} after ${took}${held}`;
+    return `Started to follow ${asked(what.slice(17))} after ${took}${held}`;
   if (what.startsWith("answer unsubscribe "))
     return `Stopped following ${asked(what.slice(19))} after ${took}${held}`;
   if (what.startsWith("answer "))
-    return `Got ${asked(what.slice(7))} after ${took}${sized(step)}${held}`;
+    return `Received ${asked(what.slice(7))} after ${took}${sized(step)}${held}`;
   if (what.startsWith("waiting for "))
     return `Still waiting for ${asked(what.slice(12))} after ${took}`;
-  if (what.startsWith("news ")) return `News from the server came${sized(step)}${times}${held}`;
+  if (what.startsWith("news "))
+    return `An update from the server arrived${sized(step)}${times}${held}`;
   if (what.startsWith("click ")) return `You clicked ${what.slice(6)}${times}`;
   if (what.startsWith("key ")) return `You pressed ${what.slice(4)}${times}`;
   if (what.startsWith("screen ")) return `The ${what.slice(7)} screen opened`;
   if (what.startsWith("drew ") && PLAIN[what] === undefined)
-    return `${kindWords(what.slice(5))} was drawn${times}${held}`;
+    return `${kindWords(what.slice(5))} was displayed${times}${held}`;
   const count = step.n === undefined ? "" : ` (${step.n})`;
   return `${PLAIN[what] ?? kindWords(what)}${count}${times}${held}`;
 }
 
 /** The app's own names for its work and its link, as its person would say them within a sentence. */
 const DOING: readonly (readonly [RegExp, string])[] = [
-  [/\bdrew transcript\b/g, "drawing the messages"],
-  [/\bdrew rows\b/g, "drawing messages"],
-  [/\bdrew chat list\b/g, "drawing the chat list"],
-  [/\bdrew message box\b/g, "drawing the message box"],
-  [/\bdrew chat\b/g, "drawing the chat"],
+  [/\bdrew transcript\b/g, "displaying the messages"],
+  [/\bdrew rows\b/g, "displaying messages"],
+  [/\bdrew chat list\b/g, "displaying the chat list"],
+  [/\bdrew message box\b/g, "displaying the message box"],
+  [/\bdrew chat\b/g, "displaying the chat"],
   [/\bdrew /g, "drawing "],
-  [/\bworked out rows\b/g, "working out the messages"],
-  [/\bnewest messages landed\b/g, "taking in the newest messages"],
-  [/\bolder messages landed\b/g, "taking in older messages"],
+  [/\bworked out rows\b/g, "processing the messages"],
+  [/\bnewest messages landed\b/g, "loading the newest messages"],
+  [/\bolder messages landed\b/g, "loading older messages"],
   [/\bscreen ([^,;]+)/g, "opening the $1 screen"],
-  [/\blink open\b/g, "connecting again"],
+  [/\blink open\b/g, "reconnecting"],
   [/\blink (?:(?:re)?connecting|lost)\b/g, "losing the connection"],
   [/\b(?:un)?subscribe (?=A[01]\.)/g, ""],
-  [/\breading (?=A[01]\.)/g, "taking in "],
-  [/\bnews (?=A[01]\.)/g, "news of "],
+  [/\breading (?=A[01]\.)/g, "loading "],
+  [/\bnews (?=A[01]\.)/g, "updates of "],
   [/\ba ping beside it took\b/g, "a test signal took"],
   [/\bno ping beside it\b/g, "no test signal was sent"],
   [/\b(\d+) of (\d+) pings lost\b/g, "$1 of $2 test signals were lost"],
-  [/\bthe link was down\b/g, "the connection was gone for"],
+  [/\bthe link was down\b/g, "the connection was lost for"],
   [/\bthe link\b/g, "the connection"],
 ];
 
@@ -444,7 +450,7 @@ export function useSpeed(
           if (active) setRead({ of: name, summary });
         },
         (failure: unknown) =>
-          active && setProblem(problemWords(failure, SPEED_LATER, "read how your apps run")),
+          active && setProblem(problemWords(failure, SPEED_LATER, "load the speed data")),
       );
     return () => {
       active = false;
@@ -472,7 +478,7 @@ export function useRecentMoments(
       .then(
         (told) => active && setMoments(told.moments),
         (failure: unknown) =>
-          active && setProblem(problemWords(failure, SPEED_LATER, "read what happened")),
+          active && setProblem(problemWords(failure, SPEED_LATER, "load the recorded steps")),
       );
     return () => {
       active = false;

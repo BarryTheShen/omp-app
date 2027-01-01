@@ -86,7 +86,7 @@ realTest.describe("new UI settings", () => {
       await expect(app.getByRole("region", { name: "Message box" })).toBeVisible();
       await tab(page, "Appearance").click();
       await expect(sheet(page)).toContainText(
-        "What replies may show and how pictures reach the model. The app's own look is on the App page.",
+        "Content of replies, and how images are sent to the model. The app's own appearance is on the App page.",
       );
       await page.keyboard.press("Escape");
       await expect(sheet(page)).toHaveCount(0);
@@ -438,7 +438,7 @@ realTest.describe("new UI settings", () => {
       const page = await realApp.open({ path: "/" });
       await openSettings(page);
       // The app's own settings are nobody's folder's: the choice stands over omp's pages only.
-      const whose = sheet(page).getByRole("group", { name: "Whose settings" });
+      const whose = sheet(page).getByRole("group", { name: "Settings apply to" });
       await expect(tab(page, "Tasks")).toBeVisible();
       await expect(whose).toHaveCount(0);
       await tab(page, "Tasks").click();
@@ -459,8 +459,8 @@ realTest.describe("new UI settings", () => {
       expect(everyFolder).not.toContain("enabled: false");
 
       await sheet(page)
-        .getByRole("group", { name: "Whose settings" })
-        .getByRole("button", { name: "Every folder" })
+        .getByRole("group", { name: "Settings apply to" })
+        .getByRole("button", { name: "All folders" })
         .click();
       await expect(sheet(page).getByRole("switch", { name: "Goal Mode" })).toBeChecked();
       await expect(tab(page, "Tasks")).toHaveAccessibleName("Tasks");

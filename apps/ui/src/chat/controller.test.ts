@@ -370,7 +370,7 @@ describe("ChatController", () => {
     process.on("unhandledRejection", unheard);
     file.answers = async () => {
       await settle();
-      throw new LinkLost("Connection to the app server closed");
+      throw new LinkLost("The connection to the server was closed");
     };
     tells({ type: "agent_end", messages: [] });
     await controller.dispose();
@@ -1031,7 +1031,7 @@ describe("ChatController", () => {
       await controller.open();
       await settle();
       const state = answers.get_state;
-      const drops = new LinkLost("Connection to the app server closed");
+      const drops = new LinkLost("The connection to the server was closed");
       if (lost === "state") answers.get_state = drops;
       else opens(() => Promise.reject(drops));
       serverRestarts(true);
@@ -1059,7 +1059,7 @@ describe("ChatController", () => {
     await settle();
     opens(async () => undefined);
     spareTakesOver();
-    lose(new LinkLost("Connection to the app server closed"));
+    lose(new LinkLost("The connection to the server was closed"));
     await settle();
     expect(controller.held).toBe(true);
     // Held once: it is let go of when the pane goes, and no other chat was begun in its place.

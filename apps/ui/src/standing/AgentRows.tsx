@@ -98,7 +98,7 @@ export function AgentRows({
               </button>
             </div>
             {chats.length > 0 && (
-              <ul aria-label={`${agent.name}'s chats`}>
+              <ul aria-label={`Chats of ${agent.name}`}>
                 {chats.map((job) => {
                   const count = helpers.counts.get(job.chat);
                   const open = count !== undefined && helpers.unfolded.has(job.chat);

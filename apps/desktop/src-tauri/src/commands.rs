@@ -58,7 +58,7 @@ pub fn rename_server(host: String, name: String) -> Result<(), String> {
 #[tauri::command]
 pub fn forget_server(app: AppHandle, window: WebviewWindow, host: String) -> Result<(), String> {
     if server::current_server(&app, window.label()).as_deref() == Some(host.as_str()) {
-        return Err("This window shows that server; open another one first.".to_owned());
+        return Err("This window shows the server that you want to remove. Open another server first.".to_owned());
     }
     known(&host)?;
     server::forget_remembered(&host).map(|_| ())
@@ -78,7 +78,7 @@ fn known(host: &str) -> Result<tauri::Url, String> {
     server::remembered_servers()
         .into_iter()
         .find(|link| remote::host(link) == host)
-        .ok_or_else(|| format!("{host} is not among the servers this app opened"))
+        .ok_or_else(|| format!("{host} is not one of the servers that this app opened."))
 }
 
 /// Opens the server a pasted link names, as `omp-app-desktop --remote '<link>'` does: the link is remembered, and the
@@ -96,7 +96,7 @@ pub fn open_server(app: AppHandle, window: WebviewWindow, host: String) -> Resul
     let link = server::remembered_servers()
         .into_iter()
         .find(|link| remote::host(link) == host)
-        .ok_or_else(|| format!("{host} is not among the servers this app opened"))?;
+        .ok_or_else(|| format!("{host} is not one of the servers that this app opened."))?;
     move_window(&app, window.label(), &["--remote".to_owned(), link.into()])
 }
 

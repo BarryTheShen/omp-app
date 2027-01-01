@@ -112,7 +112,7 @@ describe("the chat host's subagents", () => {
             subagentId: id,
             message: "steer_probe: too late",
           }),
-        ).rejects.toMatchObject({ message: `Subagent not running: ${id}` });
+        ).rejects.toMatchObject({ message: `The subagent ${id} is not running.` });
         await chat.next(resultOf("2"));
       },
       90_000,

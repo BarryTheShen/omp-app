@@ -76,7 +76,7 @@ export function RoundDialog({
         {lost !== null && (
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Not sent</AlertDialogTitle>
+              <AlertDialogTitle>Could not send</AlertDialogTitle>
               <AlertDialogDescription>{lost}</AlertDialogDescription>
             </AlertDialogHeader>
             <Button className="justify-self-end max-sm:h-11" onClick={() => setLost(null)}>

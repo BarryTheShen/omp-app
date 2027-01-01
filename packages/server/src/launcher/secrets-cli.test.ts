@@ -74,7 +74,7 @@ describe("omp-app secret", () => {
     expect(parseLauncherArgs(["secret", "add", "my key"])).toEqual({
       ok: false,
       message:
-        "\"my key\" cannot name a secret: use letters, digits, '_', '.' and '-', starting with a letter or digit.",
+        "\"my key\" is not a valid name. Use letters, digits, '_', '.' and '-', and start with a letter or digit.",
     });
   });
 
@@ -88,7 +88,7 @@ describe("omp-app secret", () => {
     );
     const [saved] = (await secrets.list()).secrets;
     expect(printed).toBe(
-      `Saved API_KEY. A chat's AI sees it as ${saved?.placeholder}: a command with that placeholder gets the value.`,
+      `Saved API_KEY. The agent sees it as ${saved?.placeholder}, and commands with this placeholder receive the value.`,
     );
     expect(printed).not.toContain(value);
     expect(await secrets.reveal({ name: "API_KEY" })).toEqual({ value });
@@ -115,7 +115,7 @@ describe("omp-app secret", () => {
     const secrets = await store();
     const refusal = runSecretCommand({ action: "add", name: "EMPTY" }, secrets, async () => "\n");
     await expect(refusal).rejects.toBeInstanceOf(AppFailure);
-    await expect(refusal).rejects.toThrow("omp hides secrets of 8 characters or more.");
+    await expect(refusal).rejects.toThrow("omp hides only secrets with at least 8 characters.");
     expect((await secrets.list()).secrets).toEqual([]);
   });
 

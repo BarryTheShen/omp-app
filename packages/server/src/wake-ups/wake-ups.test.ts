@@ -319,7 +319,7 @@ test("a chat that goes on under another id keeps its own; one that is gone switc
   await after(DAY);
   expect(told).toHaveLength(1);
   expect(await list()).toMatchObject([
-    { chat: other, on: false, next: null, problem: "Its chat is gone." },
+    { chat: other, on: false, next: null, problem: "The chat no longer exists." },
   ]);
   close();
 });
@@ -336,7 +336,7 @@ test("one that cannot be handed over is tried again, and one that never reached 
   failing[0]?.("omp did not start.");
   await Bun.sleep(5);
   expect((await list())[0]?.problem).toBe(
-    "The one for Thu, Dec 31, 09:00 has not reached the chat: omp did not start.",
+    "Could not send the wake-up for Thu, Dec 31, 09:00 to the chat. omp did not start.",
   );
   // The next one does: that is over.
   await after(DAY);
@@ -419,7 +419,7 @@ test("from the app only the person's own devices set one, for a chat there is", 
   expect(ask("set", { ...PULL, zone: "Mars/Base" })).rejects.toThrow("no time zone");
   expect(ask("set", { ...PULL, chat: anAgentsJob })).rejects.toThrow("job of an agent");
   const gone = ThreadId.parse("01b0c3a0-0000-7000-8000-000000000009");
-  await expect(ask("set", { ...PULL, chat: gone })).rejects.toThrow("Its chat is gone.");
+  await expect(ask("set", { ...PULL, chat: gone })).rejects.toThrow("The chat no longer exists.");
   expect(await list()).toEqual([]);
   close();
 });

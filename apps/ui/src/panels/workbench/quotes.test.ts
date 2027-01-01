@@ -18,7 +18,7 @@ test("a quote says where and when, and what it answered", () => {
     "You in “Broadcasts” · yesterday 7:02 PM",
   );
   expect(quoteHead(quote({ question: "Who may send one?", later: "e9" }))).toBe(
-    "You answered “Who may send one?” in “Broadcasts” · yesterday 7:02 PM · you answered anew since",
+    "You answered “Who may send one?” in “Broadcasts” · yesterday 7:02 PM · you answered again later",
   );
   expect(quoteHead(quote({ chat: "c1" as never, title: null }))).toBe(
     "You in a chat · yesterday 7:02 PM",
@@ -29,7 +29,7 @@ test("one whose words are gone says so", () => {
   const gone = quote({ thread: "t1" as never, title: null, at: null, words: null });
   expect([quoteHead(gone), quoteWords(gone)]).toEqual([
     "You in a thread",
-    "What you wrote there is not kept any more.",
+    "This message is no longer available.",
   ]);
 });
 

@@ -88,7 +88,7 @@ export function aheadAt({ at }: WorkThreadQuestionClock, now: number): string {
 
 /** Under a question: when it goes ahead, and with what. */
 export const clockWords = (clock: WorkThreadQuestionClock, now: number): string =>
-  `Goes ahead with “${clock.pick}” ${aheadAt(clock, now)} if you say nothing.`;
+  `Continues with “${clock.pick}” ${aheadAt(clock, now)} unless you answer.`;
 
 /** Whether nobody gave an answer: the question went ahead, and its note says how that is taken back. */
 export const wentAhead = (answer: Pick<WorkThreadAnswer, "note"> | undefined): boolean =>

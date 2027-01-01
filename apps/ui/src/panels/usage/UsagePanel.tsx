@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
+  asSentence,
   ChatSessionPort,
   type StatsChat,
   StatsPort,
@@ -227,18 +228,16 @@ function useWholeChat(
 
 /** The chat's whole history as omp's statistics hold it: what it spent, its replies, tool calls, subagents and tokens. */
 function WholeChatNumbers({ whole }: { readonly whole: WholeChat | undefined }): ReactNode {
-  const title = "The whole chat";
-  if (whole === undefined) return <Numbers title={title} rows={[]} note="Counting…" />;
+  const title = "Entire chat";
+  if (whole === undefined) return <Numbers title={title} rows={[]} note="Calculating…" />;
   if ("problem" in whole) return <Numbers title={title} rows={[]} note={whole.problem} />;
   const { chat } = whole;
   if (chat === null)
-    return (
-      <Numbers title={title} rows={[]} note="omp's statistics hold nothing of this chat yet." />
-    );
+    return <Numbers title={title} rows={[]} note="No statistics for this chat yet." />;
   const unpriced =
     chat.unpriced === 0
       ? ""
-      : `; ${count(chat.unpriced)} ${chat.unpriced === 1 ? "reply" : "replies"} had no price and are left out`;
+      : `. ${count(chat.unpriced)} ${chat.unpriced === 1 ? "reply" : "replies"} had no price and are not included`;
   return (
     <Numbers
       title={title}
@@ -249,7 +248,7 @@ function WholeChatNumbers({ whole }: { readonly whole: WholeChat | undefined }):
         chat.subagents > 0 && ["Subagents", count(chat.subagents)],
         ["Tokens", short.format(chat.tokens), count(chat.tokens)],
       ]}
-      note={`With its subagents, as omp's statistics count it${unpriced}.`}
+      note={`Includes subagents, based on omp's statistics${unpriced}.`}
     />
   );
 }
@@ -314,7 +313,8 @@ function ChatUsageSection({
         })
         .catch(
           (failure: unknown) =>
-            alive && setProblem(`Could not read this chat's usage: ${failureText(failure)}`),
+            alive &&
+            setProblem(`Could not load this chat's usage. ${asSentence(failureText(failure))}`),
         )
         .finally(() => {
           reading = false;
@@ -344,7 +344,7 @@ function ChatUsageSection({
   const whole = useWholeChat(client, file, working);
   useWaitProbe(client, "usage: this chat", usage === undefined, "usage");
   if (usage === undefined)
-    return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
+    return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
   const { stats, tokensPerSecond } = usage;
   const context = stats.contextUsage;
   const premium = Math.round((stats.premiumRequests + Number.EPSILON) * 100) / 100;
@@ -367,7 +367,7 @@ function ChatUsageSection({
             title={`${count(context.tokens)} of ${count(context.contextWindow)} tokens`}
           >
             {short.format(context.tokens)} of {short.format(context.contextWindow)} tokens in the
-            model's window
+            model's context window
           </p>
         </div>
       )}
@@ -376,7 +376,7 @@ function ChatUsageSection({
       )}
       {/* omp's own counts. Left out: tool results (one for each call) and the total, which counts omp's notes too. */}
       <Numbers
-        title="In its context now"
+        title="Current context"
         rows={[
           stats.cost > 0 && ["Spent", spendWords(stats.cost), `$${stats.cost.toFixed(4)}`],
           premium > 0 && ["Premium requests", premium.toLocaleString()],
@@ -386,16 +386,16 @@ function ChatUsageSection({
         ]}
       />
       <Numbers
-        title="Tokens in its context now"
+        title="Tokens in the current context"
         rows={[
           ["New input", short.format(stats.tokens.input), count(stats.tokens.input)],
           stats.tokens.cacheRead > 0 && [
-            "Read from the cache",
+            "Cache read",
             short.format(stats.tokens.cacheRead),
             count(stats.tokens.cacheRead),
           ],
           stats.tokens.cacheWrite > 0 && [
-            "Written to the cache",
+            "Cache written",
             short.format(stats.tokens.cacheWrite),
             count(stats.tokens.cacheWrite),
           ],
@@ -404,8 +404,8 @@ function ChatUsageSection({
       />
       {stats.tokens.cacheRead > 0 && (
         <p className="text-xs text-pretty text-t3">
-          Each reply sends the conversation to the model again; what it had before comes from the
-          cache, which costs less than new input. So the cache's count grows with every reply.
+          Each reply sends the conversation to the model again. Earlier content comes from the cache
+          and costs less than new input. The cache count therefore grows with every reply.
         </p>
       )}
       {tokensPerSecond !== null && (
@@ -415,8 +415,8 @@ function ChatUsageSection({
         />
       )}
       <p className="text-xs text-pretty text-t3">
-        In its context now: omp's /session figures. When omp compacts a chat, a summary takes the
-        place of its older messages; the whole chat still counts them.
+        The current context shows the figures of omp's /session command. When omp compacts a chat, a
+        summary replaces the older messages. The entire chat still counts them.
       </p>
       {problem !== null && <p className="text-xs text-bad-ink">{problem}</p>}
     </>
@@ -449,9 +449,9 @@ function LimitBar({
   // A server from before #13 sends the fullest account's share alone.
   const below =
     combined !== null
-      ? `${combined.left} · ${reset} for the fullest`
+      ? `${combined.left} · ${reset} for the most used account`
       : window.accounts > 1
-        ? `${reset} (the fullest of ${window.accounts} accounts)`
+        ? `${reset} (the most used of ${window.accounts} accounts)`
         : reset;
   return (
     <div className="flex flex-col gap-1">
@@ -508,10 +508,11 @@ function ProviderLimits({
         (chats) =>
           setSaid(
             chats === 0
-              ? `No chat runs on ${provider.providerId} now.`
+              ? `No chats are running on ${provider.providerId}.`
               : `${paused ? "Paused" : "Continued"} ${chats === 1 ? "1 chat" : `${chats} chats`}.`,
           ),
-        (failure: unknown) => setSaid(`Not done: ${failureText(failure)}`),
+        (failure: unknown) =>
+          setSaid(`Could not pause or continue the chats. ${asSentence(failureText(failure))}`),
       )
       .finally(() => setPausing(false));
   };
@@ -534,7 +535,7 @@ function ProviderLimits({
               aria-hidden
               className={`transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
             />
-            Each account
+            By account
           </Button>
         )}
       </div>
@@ -610,7 +611,7 @@ function ProviderLimits({
  */
 export function AccountsSection({ client }: { readonly client: AppClient }): ReactNode {
   const { result, problem, now } = useLimits(client, "usage");
-  if (result === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
+  if (result === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
   if (result.state === "unavailable")
     return <p className="text-[0.8125rem] text-t3">{result.reason}</p>;
   const fetched = new Date(result.fetchedAt);
@@ -636,7 +637,7 @@ export function AccountsSection({ client }: { readonly client: AppClient }): Rea
                     failure.appError.code === "invalid_args" &&
                     failure.appError.omp === undefined
                     ? new Error(
-                        "This app server cannot pause a provider's chats yet; it needs an update.",
+                        "This server cannot pause a provider's chats yet. Update the server.",
                       )
                     : failure;
                 },
@@ -684,7 +685,8 @@ function UsagePauseSection({ chat }: { readonly chat: ChatController }): ReactNo
       .setUsagePause(percent)
       .then(
         () => setDraft(null),
-        (failure: unknown) => setProblem(`Not set: ${failureText(failure)}`),
+        (failure: unknown) =>
+          setProblem(`Could not save the limit. ${asSentence(failureText(failure))}`),
       )
       .finally(() => setBusy(false));
   };
@@ -693,7 +695,7 @@ function UsagePauseSection({ chat }: { readonly chat: ChatController }): ReactNo
     if (draft === null) return;
     const percent = percentOf(draft);
     if (percent === null) {
-      setProblem("Type a whole number from 1 to 100.");
+      setProblem("Enter a whole number from 1 to 100.");
       return;
     }
     if (marked && percent !== usagePause.percent) set(percent);
@@ -715,7 +717,7 @@ function UsagePauseSection({ chat }: { readonly chat: ChatController }): ReactNo
             if (!on) return set(null);
             const percent = percentOf(shown);
             if (percent !== null) return set(percent);
-            setProblem("Type a whole number from 1 to 100.");
+            setProblem("Enter a whole number from 1 to 100.");
             return false;
           }}
         />
@@ -743,8 +745,8 @@ function UsagePauseSection({ chat }: { readonly chat: ChatController }): ReactNo
         % of its provider's 5-hour window
       </div>
       <p className="text-xs text-pretty text-t3">
-        There, its agents hold at their next step, as with /pause, and the chat goes on when the
-        window resets.
+        At this limit, the agents pause at their next step. The chat continues when the window
+        resets.
       </p>
       {usagePause?.hold != null && !budgetHold(usagePause.hold) && (
         <p role="status" className="text-xs text-warn-ink">
@@ -753,7 +755,7 @@ function UsagePauseSection({ chat }: { readonly chat: ChatController }): ReactNo
         </p>
       )}
       {!saved && (
-        <p className="text-xs text-t3">Send a first message, then this chat can be marked.</p>
+        <p className="text-xs text-t3">Send a message before you set a limit for this chat.</p>
       )}
       {problem !== null && <p className="text-xs text-bad-ink">{problem}</p>}
     </div>
@@ -808,7 +810,8 @@ function UsageBudgetSection({
           setBudget(percent);
           setDraft(null);
         },
-        (failure: unknown) => setProblem(`Not set: ${failureText(failure)}`),
+        (failure: unknown) =>
+          setProblem(`Could not save the limit. ${asSentence(failureText(failure))}`),
       )
       .finally(() => setBusy(false));
   };
@@ -817,7 +820,7 @@ function UsageBudgetSection({
     if (draft === null) return;
     const percent = percentOf(draft);
     if (percent === null) {
-      setProblem("Type a whole number from 1 to 100.");
+      setProblem("Enter a whole number from 1 to 100.");
       return;
     }
     if (set && percent !== budget) save(percent);
@@ -829,9 +832,9 @@ function UsageBudgetSection({
       {saved && provider !== null && shares !== null && (
         <p className="text-[0.8125rem] text-t2">
           {window === undefined
-            ? `No reading of ${provider}'s 5-hour window yet: the part counts from the next one.`
+            ? `No data for ${provider}'s 5-hour window yet. This chat's share is counted from the next usage check.`
             : part === undefined
-              ? `No part of ${provider}'s 5-hour window counted for this chat yet.`
+              ? `No share of ${provider}'s 5-hour window is counted for this chat yet.`
               : `This chat used about ${partWords(part.share)} of ${provider}'s 5-hour window (${spendWords(part.cost)}).`}
         </p>
       )}
@@ -839,7 +842,7 @@ function UsageBudgetSection({
         htmlFor={fieldId}
         className={`flex items-center justify-between gap-3 text-[0.8125rem] text-t1 ${phone ? "min-h-11" : "tablet:min-h-11"}`}
       >
-        Pause this chat after its own part
+        Pause this chat at its own share
         <Switch
           id={fieldId}
           checked={set}
@@ -848,7 +851,7 @@ function UsageBudgetSection({
             if (!on) return save(null);
             const percent = percentOf(shown);
             if (percent !== null) return save(percent);
-            setProblem("Type a whole number from 1 to 100.");
+            setProblem("Enter a whole number from 1 to 100.");
             return false;
           }}
         />
@@ -856,7 +859,7 @@ function UsageBudgetSection({
       <div className="flex items-center gap-2 text-[0.8125rem] text-t2">
         At
         <Input
-          aria-label="Pause after this chat's own percent"
+          aria-label="Pause at this chat's own percent"
           value={shown}
           inputMode="numeric"
           disabled={!saved || busy || budget === undefined}
@@ -876,17 +879,16 @@ function UsageBudgetSection({
         % of its provider's 5-hour window
       </div>
       <p className="text-xs text-pretty text-t3">
-        Its part is an estimate: the window's growth between the app's readings, split by what each
-        chat spent. There its agents hold at their next step, as with /pause, and it goes on when
-        the window resets.
+        The share is an estimate based on the growth of the window and the spending of each chat. At
+        this limit, the agents pause at their next step. The chat continues when the window resets.
       </p>
       {held && (
         <p role="status" className="text-xs text-warn-ink">
-          Paused at its own {budget ?? ""}% · {holdResumeWords(null, hold)}
+          Paused at its budget of {budget ?? ""}% · {holdResumeWords(null, hold)}
         </p>
       )}
       {!saved && (
-        <p className="text-xs text-t3">Send a first message, then this chat can have a budget.</p>
+        <p className="text-xs text-t3">Send a message before you set a budget for this chat.</p>
       )}
       {wrong !== null && <p className="text-xs text-bad-ink">{wrong}</p>}
     </div>
@@ -916,7 +918,7 @@ export function UsagePanel({
         </Section>
       )}
       {chat !== null && (
-        <Section title="Its own budget">
+        <Section title="Chat budget">
           <UsageBudgetSection key={chat.threadId ?? "new"} client={client} chat={chat} />
         </Section>
       )}

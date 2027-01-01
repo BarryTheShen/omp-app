@@ -69,14 +69,13 @@ When a step fails, see [what to do](#what-if-a-step-fails-or-the-app-expired).
    **Allow** on the other one.
 
 **Without the camera:** on the iPhone, type your server's address (as you open it in a browser, for example
-`https://your-computer.your-tailnet.ts.net`). Then tap **Enter a code instead** and type the code that **Type a code
-instead** shows on the other screen. Or tap **Ask a paired device** and allow the iPhone on a device already paired that
+`https://your-computer.your-tailnet.ts.net`). Then tap **Enter a code instead** and type the code that **Enter a code instead** shows on the other screen. Or tap **Use a paired device** and allow the iPhone on a device already paired that
 shows the same 6 digits.
 
 The app keeps the address and its key in the iPhone's Keychain: it reopens without pairing again, also after a
 refresh or an update. Once you remove it in Settings → App → Devices on the server, it has to pair again.
 
-**Another server:** the app opens one server. **Forget server** in Settings → App ends the pairing, on the phone and on
+**Another server:** the app opens one server. **Remove server** in Settings → App ends the pairing, on the phone and on
 the server, and the app asks for an address again. What the phone keeps of the server's chats goes from it, the widget's
 list too, and so does what you typed and did not send. When the server cannot be reached, remove the iPhone in its
 Devices too; the app says so.

@@ -54,19 +54,19 @@ export function SpeedPart({ client }: { client: AppClient }) {
     <View style={kit.part}>
       <Heading>Speed</Heading>
       <Text style={kit.note}>
-        The slow moments you could notice in the app, for each minute you used it: long waits,
-        stutters, things that moved by themselves. Zero is the goal.
+        Noticeable delays in the app per minute of use, such as long waits, stutters and unexpected
+        movement. The goal is zero.
       </Text>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
-      {summary === null && problem === null ? <Text style={kit.muted}>Reading…</Text> : null}
+      {summary === null && problem === null ? <Text style={kit.muted}>Loading…</Text> : null}
       {summary !== null && shown === null ? (
-        <Text style={kit.muted}>Nothing yet: your apps count from their next use.</Text>
+        <Text style={kit.muted}>No data yet. Recording starts when you next use your apps.</Text>
       ) : null}
       {summary === null || shown === null || headline === null ? null : (
         <>
           {summary.devices.length < 2 ? null : (
             <Segments
-              label="Which app"
+              label="App"
               choices={summary.devices.map((each) => ({
                 value: each.device,
                 label: deviceWords(each.device),
@@ -84,7 +84,7 @@ export function SpeedPart({ client }: { client: AppClient }) {
             </Text>
             <Bars bars={bars} chosen={chosen?.key ?? null} onChoose={setPicked} />
             {chosen === undefined ? null : <Text style={kit.note}>{chosen.words}</Text>}
-            <View style={styles.legend} accessibilityLabel="Whose they were">
+            <View style={styles.legend} accessibilityLabel="Causes">
               {BLAMES.map((blame, index) => (
                 <View key={blame.id} style={styles.blame}>
                   <View style={[styles.swatch, { backgroundColor: blameColor(blame.id, index) }]} />
@@ -94,7 +94,7 @@ export function SpeedPart({ client }: { client: AppClient }) {
             </View>
           </View>
           <Segments
-            label="A bar for each"
+            label="Group by"
             choices={BY}
             chosen={by}
             onPick={(next) => {
@@ -104,8 +104,8 @@ export function SpeedPart({ client }: { client: AppClient }) {
           />
           {summary.kinds.length === 0 ? null : (
             <>
-              <Heading>What it was</Heading>
-              <Text style={kit.note}>Tap one to see what happened.</Text>
+              <Heading>Kinds of slow moments</Heading>
+              <Text style={kit.note}>Tap one to see its recorded steps.</Text>
             </>
           )}
           {summary.kinds.map((kind) => (
@@ -228,7 +228,7 @@ function Kind({
 
 function Recent({ client, device, name }: { client: AppClient; device: string; name: string }) {
   const { moments, problem } = useRecentMoments(client, device, name);
-  if (moments === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
+  if (moments === null) return <Text style={kit.muted}>{problem ?? "Loading…"}</Text>;
   return (
     <>
       {moments.map((told, index) => (

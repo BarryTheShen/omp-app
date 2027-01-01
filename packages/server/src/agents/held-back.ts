@@ -5,7 +5,7 @@ import { FIVE_HOUR_MS, fullestWindow, windowOf } from "../ports/A0/usage-rules";
 export const AGENTS_UP_TO_PERCENT = 60;
 
 /** Why no job may begin while an omp update has every chat wait. */
-export const CHATS_ARE_HELD = "Chats are held just now; it begins once they go on.";
+export const CHATS_ARE_HELD = "Chats are paused. The job starts when they continue.";
 
 /** The reading that counts once `next` came: one that failed says nothing about what is used, so the last good one stays. */
 export function lastGood(
@@ -41,5 +41,5 @@ export function heldBack(
       ? fullestWindow(limits, FIVE_HOUR_MS)
       : (windowOf(limits, provider, FIVE_HOUR_MS)?.usedPercent ?? 0);
   if (used < AGENTS_UP_TO_PERCENT) return null;
-  return `${Math.floor(used)} % of the 5-hour limit is used: the rest is left to your own chats. It begins once the limit starts again.`;
+  return `${Math.floor(used)} % of the 5-hour limit is used, and the rest is reserved for your own chats. The job starts when the limit resets.`;
 }

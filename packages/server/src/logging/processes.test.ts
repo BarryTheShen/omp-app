@@ -75,7 +75,7 @@ describe("the debug report's omp processes", () => {
 
   test("says so when no server is running", async () => {
     expect(await listProcesses(undefined)).toBe(
-      "(no omp-app server is running, so no omp process is listed)",
+      "(no omp processes because no omp-app server is running)",
     );
   });
 

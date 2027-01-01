@@ -123,8 +123,9 @@ describe("the daily briefing", () => {
     );
 
     const written = await writeBriefing(store, at(27, 9), titleOf);
-    expect(written?.text).toContain("7 done since yesterday");
-    const doneLine = written?.text.split("**Done since yesterday**\n")[1]?.split("\n")[0] ?? "";
+    expect(written?.text).toContain("7 completed since yesterday");
+    const doneLine =
+      written?.text.split("**Completed since yesterday**\n")[1]?.split("\n")[0] ?? "";
     expect(doneLine.split(" · ")).toHaveLength(6);
     expect(doneLine).toEndWith("and 2 more");
     expect(doneLine).toMatch(/^\[Fix &#91;\d&#93;\]\(omp-thread:/);
@@ -205,7 +206,7 @@ describe("the daily briefing", () => {
     types.close();
     expect(written?.text).toContain("1 question for you · 1 thing to do yourself.");
     expect(written?.text).toMatch(
-      /\*\*Needs you\*\*\n- .* — Which\n\n\*\*To do yourself\*\*\n- .* — Try it/,
+      /\*\*Needs you\*\*\n- .* — Which\n\n\*\*Actions for you\*\*\n- .* — Try it/,
     );
   });
 

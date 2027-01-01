@@ -66,7 +66,7 @@ realTest.describe("new UI notifications through Bark", () => {
         await expect(bark(page)).toContainText(`Notifications also go to ${service.address}.`);
         // The key went to the server and is not shown again.
         await expect(bark(page).getByLabel("Device key")).toHaveCount(0);
-        await bark(page).getByRole("button", { name: "Send a test" }).click();
+        await bark(page).getByRole("button", { name: "Send test" }).click();
         await expect(bark(page).getByRole("status")).toContainText("Sent to 1 place");
         expect(service.pushed.at(-1)).toMatchObject({
           path: "/AbCdEfGh12",

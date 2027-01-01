@@ -50,7 +50,7 @@ export const WakesPart = memo(function WakesPart({
     const kinds = kindsToAdd(wakes);
     showSheet(
       {
-        title: "What wakes it",
+        title: "Triggers",
         options: [...kinds.map(({ label }) => label), "Cancel"],
         cancelButtonIndex: kinds.length,
       },
@@ -63,7 +63,7 @@ export const WakesPart = memo(function WakesPart({
   return (
     <>
       {wakes.length === 0 ? (
-        <Text style={kit.muted}>Nothing yet: it works when you give it a job.</Text>
+        <Text style={kit.muted}>No triggers yet. The agent works when you assign a job.</Text>
       ) : null}
       {wakes.map((wake) => (
         <WakeRow
@@ -85,7 +85,7 @@ export const WakesPart = memo(function WakesPart({
       ))}
       {wakes.length < AGENT_WAKES_MAX ? (
         <View style={styles.add}>
-          <Button label="Add" accessibilityLabel="Add what wakes it" onPress={add} />
+          <Button label="Add" accessibilityLabel="Add trigger" onPress={add} />
         </View>
       ) : null}
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}

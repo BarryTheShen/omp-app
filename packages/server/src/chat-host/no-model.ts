@@ -4,4 +4,4 @@
  * which name its terminal commands.
  */
 export const NO_MODEL_HINT =
-  "No model is set up yet. Sign in to a provider under Settings → Providers → Sign-in (or set an API key there), choose a model in the message box, then send the message again.";
+  "No model is set up yet. Sign in to a provider or add an API key under Settings → Providers → Sign-in. Then select a model and send the message again.";

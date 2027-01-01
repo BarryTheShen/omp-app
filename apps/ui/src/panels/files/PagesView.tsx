@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type FolderPath,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
@@ -59,8 +60,10 @@ export function PagesView({
   }, [made, files]);
 
   if (failure !== null)
-    return <NotShown why={`Could not show its pages: ${failure}`} onDownload={onDownload} />;
-  if (made === null) return <SaidLate>Making pages of it…</SaidLate>;
+    return (
+      <NotShown why={`Could not show the pages. ${asSentence(failure)}`} onDownload={onDownload} />
+    );
+  if (made === null) return <SaidLate>Converting to pages…</SaidLate>;
   if (made.state !== "ready") return <NotShown why={whyNoPages(made)} onDownload={onDownload} />;
   return (
     <div className="flex h-full flex-col">
@@ -68,7 +71,7 @@ export function PagesView({
       <div className="min-h-0 flex-1 overflow-auto">
         {source !== null && (
           <Boundary>
-            <Suspense fallback={<p className="p-3 text-sm text-t3">Drawing the pages…</p>}>
+            <Suspense fallback={<p className="p-3 text-sm text-t3">Loading the pages…</p>}>
               <PdfView
                 source={source}
                 name={name}

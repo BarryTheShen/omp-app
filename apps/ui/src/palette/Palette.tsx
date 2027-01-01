@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { FileSearchCandidate } from "@omp-app/contracts";
+import { asSentence, type FileSearchCandidate } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { CornerDownLeft } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useState } from "react";
@@ -99,7 +99,7 @@ function chatModes(
             .setPlanMode(!enabled)
             .catch((failure: unknown) =>
               controller.store.toast(
-                `Plan mode: ${failure instanceof Error ? failure.message : String(failure)}`,
+                `Could not change plan mode. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
                 "error",
               ),
             );
@@ -111,7 +111,7 @@ function chatModes(
     key: "chat:pause",
     group: "Commands",
     label: paused ? "Resume this chat" : "Pause this chat",
-    detail: paused ? undefined : "Every agent holds at its next step",
+    detail: paused ? undefined : "Agents pause at their next step",
     run: () =>
       close(() => {
         (paused ? controller.resume() : controller.pause()).catch((failure: unknown) =>
@@ -140,8 +140,8 @@ function chatModes(
   items.push({
     key: "chat:secret",
     group: "Commands",
-    label: "Add a secret…",
-    detail: "The AI sees only its placeholder",
+    label: "Add secret…",
+    detail: "The agent sees only its placeholder",
     run: () => close(() => controller.addSecretToggle.show()),
   });
   return items;
@@ -163,14 +163,17 @@ function windowServers(
   const move = (choice: ServerChoice) => () =>
     close(() => {
       openDesktopServer(bridge, choice).catch((failure: unknown) =>
-        controller?.store.toast(`Server: ${refusalText(failure)}`, "error"),
+        controller?.store.toast(
+          `Could not open the server. ${asSentence(refusalText(failure))}`,
+          "error",
+        ),
       );
     });
   const items: Item[] = [
     {
       key: "server:add",
       group: "Commands",
-      label: "Add a server…",
+      label: "Add server…",
       run: () => close(onAddServer),
     },
   ];
@@ -397,14 +400,14 @@ export function Palette({
         key: "app:whatsNew",
         group: "Commands",
         label: "What's new",
-        detail: "Every update and its tours",
+        detail: "All updates and tours",
         run: () => close(onWhatsNew),
       },
       {
         key: "app:setup",
         group: "Commands",
         label: "Set up omp-app",
-        detail: "A few questions, then the settings that fit",
+        detail: "A few questions, then suggested settings",
         run: () => close(() => setSetupOpen(true)),
       },
       ...(hasToAll(client)
@@ -413,7 +416,7 @@ export function Palette({
               key: "app:toAll",
               group: "Commands" as const,
               label: `${TO_ALL.title}…`,
-              detail: "Your agents and chats read it",
+              detail: "Your agents and chats read the message",
               run: () => close(onToAll),
             },
           ]
@@ -423,7 +426,7 @@ export function Palette({
         key: paused ? "chats:pauseAll" : "chats:resumeAll",
         group: "Commands" as const,
         label: paused ? "Pause all chats" : "Resume all chats",
-        detail: paused ? "Every running chat holds at its next step" : undefined,
+        detail: paused ? "All running chats pause at their next step" : undefined,
         run: () =>
           close(() => {
             pauseAllChats(client, paused).then(
@@ -447,7 +450,7 @@ export function Palette({
         key: "app:dashboard",
         group: "Commands",
         label: KEYS.dashboard.label,
-        detail: "Every chat's questions, the to-do list, usage and statistics",
+        detail: "Questions from all chats, the to-do list, usage and statistics",
         keys: keycap(KEYS.dashboard),
         run: () => close(onDashboard),
       },
@@ -455,7 +458,7 @@ export function Palette({
         key: "app:addTodo",
         group: "Commands",
         label: "Add a to-do",
-        detail: "The dashboard's to-do list, ready to type",
+        detail: "Opens the field for a new item in the dashboard's to-do list",
         run: () =>
           close(() => {
             onDashboard();
@@ -466,7 +469,7 @@ export function Palette({
         key: "app:openTodos",
         group: "Commands",
         label: "Open the to-do list",
-        detail: "The list you and your chats' agents keep, on the dashboard",
+        detail: "The list that you and your chats' agents share, on the dashboard",
         run: () =>
           close(() => {
             onDashboard();
@@ -484,14 +487,14 @@ export function Palette({
         key: "app:inbox",
         group: "Commands",
         label: "Inbox",
-        detail: "Chats waiting for you, and turns that ended while you were elsewhere",
+        detail: "Chats that are waiting for you, and turns that ended while you were away",
         run: () => close(onInbox),
       },
       {
         key: "app:debugLog",
         group: "Commands",
         label: "Save debug log",
-        detail: "What the app did, as one file to attach to an issue",
+        detail: "A file about the app's activity, to attach to an issue",
         run: () =>
           close(() => {
             saveDebugLog(client).then(
@@ -649,7 +652,7 @@ export function Palette({
             <CommandEmpty>
               {scope === "Files" && query.trim() === ""
                 ? `Type to search ${folder}.`
-                : "Nothing matches."}
+                : "No results."}
             </CommandEmpty>
             {groups.map(({ group, shown, more }) => (
               <CommandGroup key={group} heading={group}>
@@ -673,12 +676,12 @@ export function Palette({
                   <p className="px-2 py-1.5 text-xs text-t3">
                     {browsing
                       ? `Type to find ${more} more`
-                      : `${more} more ${more === 1 ? "match" : "matches"}: keep typing`}
+                      : `${more} more ${more === 1 ? "match" : "matches"}, keep typing`}
                   </p>
                 )}
                 {group === "Commands" && typedOnly && (
                   <p className="px-2 py-1.5 text-xs text-t3">
-                    Type to find a theme, a tour or one of omp's commands
+                    Type to search themes, tours and omp's commands
                   </p>
                 )}
               </CommandGroup>

@@ -73,10 +73,10 @@ function toFailure(error: unknown, operation: string): AppFailure {
   if (error instanceof AppFailure) return error;
   const code = errorCode(error);
   if (code === "EACCES" || code === "EPERM")
-    return failure("permission", `Cannot ${operation}: permission denied.`);
+    return failure("permission", `Could not ${operation}. Permission was denied.`);
   if (code === "ENOENT" || code === "ENOTDIR")
-    return failure("not_found", `Cannot ${operation}: attachment not found.`);
-  return failure("internal", `Cannot ${operation}.`);
+    return failure("not_found", `Could not ${operation}. The attachment does not exist.`);
+  return failure("internal", `Could not ${operation}.`);
 }
 
 function validateId(value: string): string {
@@ -95,7 +95,7 @@ function validateId(value: string): string {
 function validateMediaType(mediaType: string): string {
   const normalized = mediaType.trim().toLowerCase();
   if (normalized.startsWith("image/") || ALLOWED_MEDIA.has(normalized)) return normalized;
-  throw failure("invalid_args", "Attachment media type is not allowed.");
+  throw failure("invalid_args", "This file type cannot be attached.");
 }
 
 function decodeBase64(value: string): Uint8Array {
@@ -106,7 +106,7 @@ function decodeBase64(value: string): Uint8Array {
   if (Buffer.from(bytes).toString("base64") !== value)
     throw failure("invalid_args", "Attachment bytes are not valid base64.");
   if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
-    throw failure("invalid_args", `Attachment exceeds the ${MAX_ATTACHMENT_BYTES} byte limit.`);
+    throw failure("invalid_args", `The attachment is larger than ${MAX_ATTACHMENT_BYTES} bytes.`);
   }
   return bytes;
 }
@@ -210,7 +210,7 @@ export class AttachmentStoreService {
     if (!withinCap || !(await this.fileExists(blobPath))) {
       // Refused: a blob this call wrote is removed, since nothing refers to it yet.
       if (!existing.exists) await this.removeBlob(hash);
-      throw unavailable("Attachment storage full: all remaining blobs are referenced.");
+      throw unavailable("The attachment storage is full, and all files in it are still in use.");
     }
     return { ref };
   }
@@ -224,7 +224,7 @@ export class AttachmentStoreService {
     } catch (error) {
       throw toFailure(error, "read attachment");
     }
-    if (bytes.byteLength === 0) throw failure("not_found", "Attachment blob was not found.");
+    if (bytes.byteLength === 0) throw failure("not_found", "Could not find the attachment.");
     return { ref: args.ref, bytes: Buffer.from(bytes).toString("base64") };
   }
 

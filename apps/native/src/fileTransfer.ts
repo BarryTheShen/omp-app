@@ -67,7 +67,7 @@ export async function readFile(
     }
     if (!changed) return { pieces, read: offset, size };
   }
-  throw new Error("The file kept changing while it was read.");
+  throw new Error("The file kept changing while it was being read.");
 }
 
 export type Written =
@@ -217,7 +217,7 @@ export async function shareBase64(name: string, bytes: string): Promise<void> {
 const PART_BYTES = 4 * 1024 * 1024;
 /** How often in a row one part is tried: over some three minutes without a line. */
 const PART_TRIES = 25;
-const CHANGED = "The file changed while it was downloaded.";
+const CHANGED = "The file changed while it was being downloaded.";
 
 /** Bytes on the phone so far, of the file's size. */
 export type DownloadProgress = (got: number, size: number) => void;

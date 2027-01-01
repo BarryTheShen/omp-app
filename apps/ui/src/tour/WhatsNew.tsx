@@ -48,7 +48,7 @@ function WhatsNewCard({
   // A first visit takes the basics, the first tour; the list keeps the rest.
   const shown = firstVisit ? pending.slice(0, 1) : pending;
   const heading = firstVisit
-    ? "New: guided tours"
+    ? "New guided tours"
     : updates.length > 1
       ? `New in ${updates.length} updates`
       : "New in this update";
@@ -91,7 +91,7 @@ function WhatsNewCard({
       <h2 className="font-medium text-t1">{heading}</h2>
       {firstVisit ? (
         <p className="mt-1 text-xs text-t2 short:hidden">
-          Learn what's here by doing it, a step at a time, or set the app up for how you work first.
+          Learn the app step by step, or first set it up for the way you work.
         </p>
       ) : (
         <ul className="mt-1 flex flex-col gap-0.5 text-xs text-t2 short:hidden">

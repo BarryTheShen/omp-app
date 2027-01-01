@@ -77,7 +77,7 @@ describe("readHostMetadata", () => {
     expect(error).toBeInstanceOf(AppFailure);
     expect((error as AppFailure).appError.code).toBe("not_found");
     expect((error as AppFailure).appError.message).toBe(
-      "That folder doesn't exist. Check the path.",
+      "This folder does not exist. Check the path.",
     );
   });
 
@@ -93,7 +93,7 @@ describe("readHostMetadata", () => {
     expect(error).toBeInstanceOf(AppFailure);
     expect((error as AppFailure).appError.code).toBe("invalid_args");
     expect((error as AppFailure).appError.message).toBe(
-      "That path isn't a folder. Check the path.",
+      "This path is not a folder. Check the path.",
     );
   });
 
@@ -109,7 +109,7 @@ describe("readHostMetadata", () => {
       expect((error as AppFailure).appError.code).toBe("invalid_args");
       expect((error as AppFailure).appError.message).toBe(
         windows
-          ? "Enter a full folder path, such as C:\\Users\\you\\project."
+          ? "Enter a full folder path, for example C:\\Users\\you\\project."
           : "Enter a folder path that starts with /.",
       );
     }
@@ -131,7 +131,7 @@ describe("readHostMetadata", () => {
         expect(error).toBeInstanceOf(AppFailure);
         expect((error as AppFailure).appError.code).toBe("permission");
         expect((error as AppFailure).appError.message).toBe(
-          "You don't have permission to open that folder.",
+          "You do not have permission to open this folder.",
         );
       } finally {
         await chmod(locked, 0o755);
@@ -151,7 +151,7 @@ describe("readHostMetadata", () => {
       );
       expect(error).toBeInstanceOf(AppFailure);
       expect((error as AppFailure).appError.code).toBe("internal");
-      expect((error as AppFailure).appError.message).toBe("That folder couldn't be opened.");
+      expect((error as AppFailure).appError.message).toBe("Could not open this folder.");
     },
   );
 });

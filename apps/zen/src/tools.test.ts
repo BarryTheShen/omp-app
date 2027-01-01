@@ -285,7 +285,7 @@ describe("addresses", () => {
     expect(appAddressOf("http://computer.lan:4317")).toHaveProperty("problem");
     expect(appAddressOf("http://127.0.0.1")).toHaveProperty("problem");
     expect(appAddressOf("tailnet")).toHaveProperty("problem");
-    expect(appAddressOf("  ")).toEqual({ problem: "Type omp app's address." });
+    expect(appAddressOf("  ")).toEqual({ problem: "Enter omp app's address." });
   });
 });
 

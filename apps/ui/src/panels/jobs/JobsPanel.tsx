@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { AppFailure } from "@omp-app/contracts";
+import { AppFailure, asSentence } from "@omp-app/contracts";
 import {
   type JobDetail,
   type JobList,
@@ -43,7 +43,7 @@ const STATUS = {
   running: { said: "Running", dot: "bg-accent-ink" },
   completed: { said: "Done", dot: "bg-ok" },
   failed: { said: "Failed", dot: "bg-bad" },
-  cancelled: { said: "Cancelled", dot: "bg-t3" },
+  cancelled: { said: "Canceled", dot: "bg-t3" },
 } as const satisfies Record<JobRow["status"], unknown>;
 
 /** How long a job ran, or has run so far. */
@@ -186,7 +186,8 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
           (failure: unknown) => {
             if (!alive) return;
             if (isOlderServer(failure)) setOlder(true);
-            else setProblem(`Could not read the background jobs: ${failureText(failure)}`);
+            else
+              setProblem(`Could not load the background jobs. ${asSentence(failureText(failure))}`);
           },
         )
         .finally(() => {
@@ -212,11 +213,11 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
     <div data-tour="jobs-panel" className="flex min-h-0 flex-1 flex-col">
       {older ? (
         <p className="px-4 py-3 text-[0.8125rem] text-t3">
-          This app server cannot list background jobs yet; it needs an update.
+          This server cannot list background jobs yet. Update the server.
         </p>
       ) : list === undefined ? (
         <p className="px-4 py-3 text-[0.8125rem] text-t3">
-          {problem ?? "Reading the background jobs…"}
+          {problem ?? "Loading the background jobs…"}
         </p>
       ) : openId !== null ? (
         <JobView
@@ -233,7 +234,7 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
             <div className="flex flex-col gap-1 px-4">
               <p className="text-[0.8125rem] text-t2">No background jobs</p>
               <p className="text-xs text-t3">
-                Commands and subagent tasks started in the background show up here while they run.
+                Commands and subagent tasks that run in the background appear here.
               </p>
             </div>
           ) : (
@@ -369,7 +370,7 @@ function JobView({
             setProblem(null);
           },
           (failure: unknown) => {
-            if (alive) setProblem(`Could not read the job: ${failureText(failure)}`);
+            if (alive) setProblem(`Could not load the job. ${asSentence(failureText(failure))}`);
           },
         )
         .finally(() => {
@@ -408,10 +409,11 @@ function JobView({
       .cancelJob(jobId)
       .then(
         (cancelled) => {
-          if (!cancelled) setProblem("This job no longer runs.");
+          if (!cancelled) setProblem("This job is no longer running.");
           onCancelled();
         },
-        (failure: unknown) => setProblem(`Could not cancel the job: ${failureText(failure)}`),
+        (failure: unknown) =>
+          setProblem(`Could not cancel the job. ${asSentence(failureText(failure))}`),
       )
       .finally(() => setPending(false));
   };
@@ -433,7 +435,7 @@ function JobView({
         All jobs
       </button>
       {job === undefined || status === undefined ? (
-        <p className="px-2 text-[0.8125rem] text-t3">omp no longer keeps this job.</p>
+        <p className="px-2 text-[0.8125rem] text-t3">This job is no longer available.</p>
       ) : (
         <>
           <div className="flex flex-col gap-1 px-2">
@@ -483,7 +485,7 @@ function JobView({
           )}
           <div className="flex min-h-0 flex-1 flex-col gap-1">
             <p className="px-2 text-xs text-t3">
-              {detail?.outputCut === true ? "Output, its last 64 KiB" : "Output"}
+              {detail?.outputCut === true ? "Output (last 64 KiB)" : "Output"}
             </p>
             <pre
               ref={outputRef}
@@ -496,7 +498,7 @@ function JobView({
               {output !== undefined && output !== ""
                 ? output
                 : detail === undefined
-                  ? "Reading…"
+                  ? "Loading…"
                   : "No output yet."}
             </pre>
           </div>

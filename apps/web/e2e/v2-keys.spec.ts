@@ -92,7 +92,7 @@ realTest.describe("new UI chat keys", () => {
       await expect(thinking).not.toHaveAttribute("aria-label", before ?? "");
 
       await box(page).press("Alt+p");
-      await expect(page.getByPlaceholder("Find a model")).toBeVisible();
+      await expect(page.getByPlaceholder("Search models")).toBeVisible();
       await page.keyboard.press("Escape");
 
       await send(page, "provider_failure_long");

@@ -570,7 +570,7 @@ describe("reading a worker transcript from a byte cursor", () => {
       expect(failure).toBeInstanceOf(AppFailure);
       expect((failure as AppFailure).appError).toMatchObject({
         code: "internal",
-        message: "A transcript entry is larger than 16 MiB, so it cannot be read.",
+        message: "One transcript entry is larger than 16 MiB and cannot be displayed.",
         retryable: false,
       });
     }));

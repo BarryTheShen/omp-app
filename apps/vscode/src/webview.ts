@@ -35,7 +35,7 @@ function showNote(text: string, proxy: boolean): void {
   const actions: readonly (readonly [string, ToExtension])[] = [
     ...(proxy ? [["Connect without the proxy", { type: "connect-directly" }] as const] : []),
     ["Try again", { type: "retry" }],
-    ["Set the address", { type: "settings" }],
+    ["Set address", { type: "settings" }],
   ];
   const buttons = actions.map(([label, message]) => {
     const button = document.createElement("button");

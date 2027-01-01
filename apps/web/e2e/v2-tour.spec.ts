@@ -33,7 +33,7 @@ realTest.describe("new UI tours", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await expect(card(page)).toBeVisible();
-      await expect(card(page).getByRole("heading", { name: "New: guided tours" })).toBeVisible();
+      await expect(card(page).getByRole("heading", { name: "New guided tours" })).toBeVisible();
       await card(page).getByRole("button", { name: "Later" }).click();
       await expect(card(page)).toBeHidden();
 
@@ -67,7 +67,7 @@ realTest.describe("new UI tours", () => {
       ).toEqual(shown);
       if (listed.length > shown.length)
         await expect(
-          palette(page).getByText(`${listed.length - shown.length} more matches: keep typing`),
+          palette(page).getByText(`${listed.length - shown.length} more matches, keep typing`),
         ).toBeVisible();
       const newest = listed.at(-1) ?? "";
       await search.fill(`Tour: ${newest}`);
@@ -84,7 +84,7 @@ realTest.describe("new UI tours", () => {
   realTest("a tour goes on with each Next, and is taken at its end", async ({ realApp }) => {
     const page = await realApp.open({ path: "/" });
     await startFromPalette(page, "Your chats");
-    for (const title of ["Your chats", "Find a chat", "A new chat"]) {
+    for (const title of ["Your chats", "Search chats", "A new chat"]) {
       await expect(heading(page)).toHaveText(title);
       await popover(page).getByRole("button", { name: "Next" }).click();
     }
@@ -131,7 +131,7 @@ realTest.describe("new UI tours", () => {
 
     await expect(heading(page)).toHaveText("Write here");
     await popover(page).getByRole("button", { name: "Next" }).click();
-    await expect(heading(page)).toHaveText("omp's commands");
+    await expect(heading(page)).toHaveText("omp commands");
     await popover(page).getByRole("button", { name: "Skip" }).click();
     await expect(heading(page)).toHaveText("Mention a file");
 
@@ -154,21 +154,21 @@ realTest.describe("new UI tours", () => {
       await popover(page).getByRole("button", { name: "Skip" }).click();
       await expect(heading(page)).toHaveText("App", { timeout: 1_500 });
       await popover(page).getByRole("button", { name: "Next" }).click();
-      await expect(heading(page)).toHaveText("Every theme", { timeout: 1_500 });
+      await expect(heading(page)).toHaveText("All themes", { timeout: 1_500 });
       expect(realApp.problems).toEqual([]);
     },
   );
 
   realTest("a tour started from the palette waits for it to be opened", async ({ realApp }) => {
     const page = await realApp.open({ path: "/" });
-    await startFromPalette(page, "Palette, keys and settings");
+    await startFromPalette(page, "Palette, shortcuts and settings");
 
     // The palette that started the tour is still closing as the tour begins; that does not count as opened.
     await expect(heading(page)).toHaveText("The palette");
     await page.keyboard.press("Control+k");
-    await expect(heading(page)).toHaveText("Narrow it");
+    await expect(heading(page)).toHaveText("Filter the results");
     await page.keyboard.press("Escape");
-    await expect(heading(page)).toHaveText("Every key");
+    await expect(heading(page)).toHaveText("Keyboard shortcuts");
 
     expect(realApp.problems).toEqual([]);
   });
@@ -195,20 +195,20 @@ realTest.describe("new UI tours", () => {
       await afterUpdate(page, ["notes-2026-10-30", "inbox-2026-10-30"]);
       await expect(card(page).getByRole("heading", { name: "New in 2 updates" })).toBeVisible();
       await expect(card(page).getByRole("listitem")).toHaveText([
-        "Notes above the box",
+        "Notices above the message box",
         "Your inbox",
       ]);
 
       await card(page).getByRole("button", { name: "Take the tours" }).click();
       await expect(card(page)).toBeHidden();
-      await expect(heading(page)).toHaveText("omp's short notes");
+      await expect(heading(page)).toHaveText("omp's short notices");
       await expect(popover(page).locator(".driver-popover-progress-text")).toHaveText(
         "Tour 1 of 2 · step 1 of 1",
       );
       await popover(page).getByRole("button", { name: "Next tour" }).click();
       await expect(heading(page)).toHaveText("The inbox");
       await page.getByRole("button", { name: "Inbox" }).click();
-      await expect(heading(page)).toHaveText("Back to a chat");
+      await expect(heading(page)).toHaveText("Return to a chat");
       await popover(page).getByRole("button", { name: "Done" }).click();
       await expect(popover(page)).toHaveCount(0);
       await expect.poll(() => doneTours(page)).toEqual(["notes-2026-10-30", "inbox-2026-10-30"]);
@@ -296,9 +296,9 @@ realTest.describe("new UI tours", () => {
   realTest("the What's new tour opens the list from its button", async ({ realApp }) => {
     const page = await realApp.open({ path: "/" });
     await startFromPalette(page, "Updates and their tours");
-    await expect(heading(page)).toHaveText("Every update in one place");
+    await expect(heading(page)).toHaveText("All updates in one place");
     await page.getByRole("button", { name: "What's new", exact: true }).click();
-    await expect(heading(page)).toHaveText("Take any tour again");
+    await expect(heading(page)).toHaveText("Repeat a tour");
     await popover(page).getByRole("button", { name: "Done" }).click();
     await expect(popover(page)).toHaveCount(0);
     await expect(list(page)).toBeVisible();

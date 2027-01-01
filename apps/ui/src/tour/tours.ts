@@ -71,33 +71,33 @@ const YOUR_CHATS: Tour = {
     {
       target: CHAT_LIST,
       title: "Your chats",
-      text: "The chats in this folder, newest first, the pinned ones above. In each part a chat waiting for an approval or an answer comes first, then those at work. Click one to show it.",
+      text: "The chats in this folder, with the newest first and the pinned ones at the top. Chats that wait for an approval or an answer are listed first in each part, followed by running chats. Select a chat to show it.",
       action: next,
     },
     {
       target: SEARCH_CHATS,
-      title: "Find a chat",
-      text: "Type here to narrow the list.",
+      title: "Search chats",
+      text: "Enter text to filter the list.",
       action: next,
     },
     {
       target: NEW_CHAT_BUTTON,
       title: "A new chat",
-      text: "<b>＋</b> starts one in this folder, and so does {newChat}.",
+      text: "<b>＋</b> or {newChat} starts a chat in this folder.",
       action: next,
       notOnPhone: true,
     },
     {
       target: null,
       title: "More windows",
-      text: "In the desktop window, {newWindow} opens another app window on the same server. Closing one leaves the others open.",
+      text: "In the desktop window, {newWindow} opens another window on the same server. You can close each window separately.",
       action: next,
       desktopOnly: true,
     },
     {
       target: part("theme"),
       title: "Light or dark",
-      text: "Match the system, or always light or dark.",
+      text: "Select light or dark, or match the system.",
       action: next,
     },
   ],
@@ -111,7 +111,7 @@ const PLUS_SHEET = part("plus-sheet");
 const PLUS_STEP: TourStep = {
   target: part("plus"),
   title: "＋",
-  text: "On a phone the box's settings, photos and files are behind <b>＋</b>. Tap it.",
+  text: "On a phone, <b>＋</b> contains the chat's settings, photos and files. Tap it.",
   action: { kind: "appears", selector: PLUS_SHEET },
   phoneOnly: true,
 };
@@ -125,45 +125,45 @@ const MESSAGE_BOX_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Write here",
-      text: "{send} sends. While omp works, {send} steers it, {followUp} queues a follow-up and the Stop button stops it. {newline} starts a new line.",
+      text: "{send} sends a message. While omp works, {send} steers the reply, {followUp} queues a message, and the Stop button stops omp. {newline} starts a new line.",
       action: next,
     },
     {
       target: MESSAGE_BOX,
       title: "omp's commands",
-      text: "Type <b>/</b> to see omp's commands.",
+      text: "Enter <b>/</b> to see omp's commands.",
       action: { kind: "appears", selector: MENU },
     },
     {
       target: MESSAGE_BOX,
       title: "Mention a file",
-      text: "Delete the /, then type <b>@</b> and part of a file name.",
+      text: "Delete the /, then enter <b>@</b> and part of a file name.",
       action: { kind: "appears", selector: `${MENU}[data-kind="file"]` },
     },
     {
       target: MESSAGE_BOX,
       title: "Run a command",
-      text: "Clear the box and type <b>!</b>: it becomes a shell command that runs without the model; <b>$</b> runs Python. Clear it again afterwards.",
+      text: "Clear the box and enter <b>!</b> to run a shell command without the model, or <b>$</b> to run Python. Clear the box again afterwards.",
       action: { kind: "appears", selector: part("shell-mode") },
     },
     PLUS_STEP,
     {
       target: part("model"),
       title: "The model",
-      text: "{model} opens omp's models (or click here). Try it, then Esc to close the list.",
+      text: "{model} or this button opens the list of models. Try it, then press Esc to close the list.",
       action: keys("model"),
     },
     {
       target: part("thinking"),
       title: "Thinking",
-      text: "{thinkingLevel} steps to the next thinking level; a click on the level lists them all to pick one. Try the key.",
+      text: "{thinkingLevel} switches to the next thinking level. Select the level to see all of them. Try the key.",
       action: keys("thinkingLevel"),
     },
     {
       // On a computer the bar shows Plan only while it is on (2026-11-26): the key's step points at the box.
       target: MESSAGE_BOX,
       title: "Plan mode",
-      text: "{planMode} turns plan mode on: omp plans first and you approve the plan before it changes anything. Its button shows in the bar while it is on. Try it.",
+      text: "{planMode} turns on plan mode. omp then plans first, and changes nothing until you approve the plan. The button is visible while plan mode is on. Try it.",
       action: keys("planMode"),
     },
     {
@@ -174,8 +174,8 @@ const MESSAGE_BOX_TOUR: Tour = {
     },
     {
       target: MESSAGE_BOX,
-      title: "Pictures and drafts",
-      text: "Paste or drop pictures here. What you type is kept, even across reloads, and you can type before a chat is ready.",
+      title: "Images and drafts",
+      text: "Paste or drop images here. Your text is saved, even after a reload, and you can write before a chat is ready.",
       action: next,
     },
   ],
@@ -191,13 +191,13 @@ const INSIDE_A_CHAT: Tour = {
       target: MIDDLE,
       centred: true,
       title: "Tool cards",
-      text: "{foldTools} opens or folds every tool card. Try it.",
+      text: "{foldTools} expands or collapses all tool cards. Try it.",
       action: keys("foldTools"),
     },
     {
       target: MIDDLE,
       centred: true,
-      title: "Fold them back",
+      title: "Collapse them again",
       text: "Press {foldTools} again.",
       action: keys("foldTools"),
     },
@@ -218,32 +218,32 @@ const INSIDE_A_CHAT: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Subagents",
-      text: "While the chat has subagents, {helper} shows the one that works in the chat's place: what it does as it does it, Stop, and a box to write to it. {helper} or Esc goes back.",
+      text: "While the chat has subagents, {helper} shows the running subagent with its current work, Stop, and a message box. Press {helper} or Esc to return to the chat.",
       action: next,
     },
     {
       target: part("todos"),
       title: "Todos",
-      text: "When omp keeps a todo list, this pill shows how far it got; click it for the checklist.",
+      text: "When omp uses a to-do list, this shows the progress. Select it to see the list.",
       action: next,
     },
     {
       target: MESSAGE_BOX,
       title: "Goals",
-      text: "In the palette ({palette}), “Set a goal for this chat…” gives omp an objective and a token budget. The goal chip then offers Pause, Resume and Drop.",
+      text: "In the palette ({palette}), “Set a goal for this chat…” gives omp an objective and a token budget. You can then pause, resume or cancel the goal.",
       action: next,
     },
     {
       target: MESSAGE_BOX,
       title: "When omp asks",
-      text: "Approvals and questions appear above the box: {followUp} approves, {deny} denies, and questions mark the recommended answer.",
+      text: "Approvals and questions appear above the message box. {followUp} approves and {deny} denies. Questions mark the recommended answer.",
       action: next,
     },
     {
       target: MIDDLE,
       centred: true,
-      title: "Fixing a turn",
-      text: "A failed request offers Retry ({retry}) and Switch model. Hover your own message for Edit: it sends again from there.",
+      title: "Correct a turn",
+      text: "A failed request offers Retry ({retry}) and Switch model. Point to one of your messages and select Edit to change it and send it again.",
       action: next,
     },
   ],
@@ -251,7 +251,7 @@ const INSIDE_A_CHAT: Tour = {
 
 const PALETTE_AND_SETTINGS: Tour = {
   id: "palette-settings-2026-10-30",
-  title: "Palette, keys and settings",
+  title: "Palette, shortcuts and settings",
   minutes: 2,
   sandbox: false,
   steps: [
@@ -259,20 +259,20 @@ const PALETTE_AND_SETTINGS: Tour = {
       target: MIDDLE,
       centred: true,
       title: "The palette",
-      text: "{palette} opens the palette: commands, files, chats and models. Try it.",
+      text: "{palette} opens the palette with commands, files, chats and models. Try it.",
       action: { kind: "appears", selector: PALETTE },
     },
     {
       target: PALETTE,
-      title: "Narrow it",
-      text: "The tabs at the top narrow it to one kind; type to search. Esc closes it.",
+      title: "Filter the results",
+      text: "The tabs at the top show only one type. Enter text to search. Esc closes the palette.",
       action: { kind: "disappears", selector: PALETTE },
     },
     {
       target: MIDDLE,
       centred: true,
-      title: "Every key",
-      text: "{shortcuts} lists every key in the app. Try it.",
+      title: "Keyboard shortcuts",
+      text: "{shortcuts} lists all keyboard shortcuts. Try it.",
       action: { kind: "appears", selector: KEY_LIST },
     },
     {
@@ -284,7 +284,7 @@ const PALETTE_AND_SETTINGS: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings: the app's own, then every omp setting, with search. Changed ones get a dot and Reset. Try it.",
+      text: "{settings} or this gear opens the settings of the app and of omp, with a search. Changed settings have a dot and Reset. Try it.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
@@ -315,19 +315,19 @@ const FOLDERS: Tour = {
     {
       target: FOLDER,
       title: "Your folder",
-      text: "omp works in a folder, and the list shows that folder's chats. New chat starts one here.",
+      text: "omp works in a folder, and the list shows the chats of that folder. New chat starts a chat here.",
       action: next,
     },
     {
       target: FOLDER,
       title: "Switch folders",
-      text: "Click here: it lists the folders that have chats, and <b>Open a folder…</b> takes any path.",
+      text: "Select this to see the folders that have chats. <b>Open a folder…</b> accepts any path.",
       action: { kind: "appears", selector: FOLDER_MENU },
     },
     {
       target: FOLDER_MENU,
-      title: "Pick one",
-      text: "Pick a folder to see its chats, or press Esc to stay here. The app remembers the folder you pick.",
+      title: "Select a folder",
+      text: "Select a folder to see its chats, or press Esc to stay here. The app remembers your selection.",
       action: { kind: "disappears", selector: FOLDER_MENU },
     },
   ],
@@ -343,19 +343,19 @@ const MODELS_AND_ROLES: Tour = {
     {
       target: part("model"),
       title: "Roles",
-      text: "{nextRole} switches this chat to the next role's model, as in omp: its roles, such as smol, default and slow. Try it.",
+      text: "{nextRole} switches this chat to the model of the next role, such as smol, default or slow. Try it.",
       action: keys("nextRole"),
     },
     {
       target: part("model"),
-      title: "And back",
-      text: "The roles showed above the box for a moment, the one in use filled; the chip names it. {previousRole} goes back.",
+      title: "Switch back",
+      text: "The roles appear above the box for a moment, with the current one highlighted. {previousRole} switches back.",
       action: keys("previousRole"),
     },
     {
       target: part("model"),
       title: "Any model",
-      text: "{model} picks any model for this chat only (or click here). {modelHub} sets which model each role uses.",
+      text: "{model} or this button selects any model for this chat only. {modelHub} sets the model of each role.",
       action: next,
     },
   ],
@@ -377,19 +377,19 @@ const MODEL_MENU_TOUR: Tour = {
     {
       target: part("model"),
       title: "The model menu",
-      text: "Click the model, or press {model}.",
+      text: "Select the model, or press {model}.",
       action: { kind: "appears", selector: MODEL_MENU },
     },
     {
       target: part("model-star"),
       title: "Star a model",
-      text: "Starred models come first, under <b>Favorites</b>, on every device you use. Click the star (or press {starModel}) to star or unstar the highlighted model.",
+      text: "Starred models are listed first, under <b>Favorites</b>, on all your devices. Select the star or press {starModel} to star or unstar the highlighted model.",
       action: { kind: "click" },
     },
     {
       target: MODEL_MENU,
-      title: "Favorites, Recent, then the rest",
-      text: "After your stars come the models omp used last, then each provider's models, newest first. The eye beside a model hides it ({hideModel}): hidden models wait folded at the bottom, and the search still finds them.",
+      title: "Favorites, recent and other models",
+      text: "Your favorites are followed by recently used models, then by all models of each provider, newest first. The eye next to a model hides it ({hideModel}). Hidden models are collapsed at the bottom, and the search still finds them.",
       action: next,
     },
   ],
@@ -407,20 +407,20 @@ const SIDE_QUESTIONS: Tour = {
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "Ask on the side",
-      text: "Type <b>/btw</b>, take it from the menu with Enter, and press Enter again: the side panel opens on <b>Questions</b>, on its <b>Side questions</b> tab, where omp keeps this chat's side questions.",
+      title: "Ask a side question",
+      text: "Enter <b>/btw</b>, select it in the menu with Enter, and press Enter again. The side panel opens <b>Questions</b> with the tab <b>Side questions</b>, where this chat's side questions are saved.",
       action: { kind: "appears", selector: BTW_PANEL },
     },
     {
       target: BTW_PANEL,
       title: "Your side questions",
-      text: "<b>/btw</b> with a question asks omp about this chat on the side, also while it works: the answer comes here, beside the chat, and stays out of it. <b>Follow up</b> asks more, <b>Copy answer</b> copies it. Put the panel away and an answer still coming goes on; the chat says when it is ready.",
+      text: "<b>/btw</b> with a question asks omp about this chat, even while it works. The answer appears here and stays out of the chat. <b>Follow up</b> continues, and <b>Copy answer</b> copies it. You can close the panel while an answer is written. The chat tells you when it is ready.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
-      title: "Find it again",
-      text: "<b>/btw</b> opens it again, as do its button on this rail and {palette}.",
+      title: "Open it again",
+      text: "<b>/btw</b>, the button on this bar and {palette} open it again.",
       action: next,
     },
   ],
@@ -429,14 +429,14 @@ const SIDE_QUESTIONS: Tour = {
 /** Questions omp asks without waiting, answered in the Questions panel. */
 const ASYNC_QUESTIONS_TOUR: Tour = {
   id: "async-questions-2026-11-07",
-  title: "Questions omp asks without waiting",
+  title: "Questions that do not stop omp",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Questions for you",
-      text: "omp can ask you something it does not need at once, and keep working. The question waits in the <b>Questions</b> panel, under <b>Questions for you</b>, with what omp wants you to know; its button on this rail counts the questions waiting in the chat you are in. Pick a choice or write your own, add a note if you like, and <b>Send answer</b>: it goes into the chat as your message, between omp's steps. <b>Skip</b> leaves it unanswered: nothing goes to omp for it.",
+      text: "omp can ask you a question and continue to work. The question waits in <b>Questions</b>, under <b>Questions for you</b>. The button on this bar shows the number of waiting questions. Select or write an answer, add a note if you like, and select <b>Send answer</b>. It is sent to the chat as your message. <b>Skip</b> sends nothing.",
       action: next,
     },
   ],
@@ -452,7 +452,7 @@ const QUESTIONS_PANEL_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Questions",
-      text: "The side panel's <b>BTW history</b> is now <b>Questions</b>: the questions omp asks you, under <b>Questions for you</b>, and your <b>/btw</b> side questions, under <b>Side questions</b>. Its button on this rail counts the questions waiting for you, and <b>/btw</b> opens it on your side questions, also while questions wait.",
+      text: "<b>BTW history</b> in the side panel is now called <b>Questions</b>. It contains omp's questions under <b>Questions for you</b> and your <b>/btw</b> questions under <b>Side questions</b>. The button on this bar shows the number of waiting questions. <b>/btw</b> opens your side questions.",
       action: next,
     },
   ],
@@ -468,7 +468,7 @@ const ANSWERS_TOGETHER_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Answers go together",
-      text: "Your answers to omp's questions wait in <b>Questions</b> under <b>Ready to send</b>, where <b>Change</b> still changes them. They go to omp together, as one message, once every open question has an answer or a skip; <b>Send answers</b> sends the ready ones sooner.",
+      text: "Your answers wait in <b>Questions</b> under <b>Ready to send</b>, where you can still change them with <b>Edit</b>. They are sent together as one message when every open question is answered or skipped. <b>Send answers</b> sends the finished ones earlier.",
       action: next,
     },
   ],
@@ -484,7 +484,7 @@ const ENTER_MOVES_ON_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Enter moves on",
-      text: "In the <b>Questions</b> panel, Enter in an answer you write (your own answer, or a box to write in) finishes it and moves to the next question, then to the button that sends: it never sends the card by itself, so the questions after it are still yours to answer. The button sends, and so does Ctrl+Enter (⌘+Enter on a Mac) from anywhere in the card. Shift+Enter starts a new line.",
+      text: "In <b>Questions</b>, Enter finishes a written answer and moves to the next question, then to the send button. It never sends the card. The button sends it, and so does Ctrl+Enter (⌘+Enter on a Mac). Shift+Enter starts a new line.",
       action: next,
     },
   ],
@@ -493,14 +493,14 @@ const ENTER_MOVES_ON_TOUR: Tour = {
 /** Answers to separate asks wait for each other too (2026-11-07). */
 const ANSWERS_ACROSS_ASKS_TOUR: Tour = {
   id: "answers-across-asks-2026-11-07",
-  title: "Answers to separate asks",
+  title: "Answers to separate questions",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Answers to separate asks",
-      text: "When omp asks you questions at different times, your answers now wait for each other in <b>Questions</b>, under <b>Ready to send</b>. <b>Send answers</b> sends the ones you have answered, as one message; the questions you have not answered stay open. Once every open question has an answer or a skip, they go by themselves.",
+      title: "Answers to separate questions",
+      text: "When omp asks questions at different times, your answers are collected in <b>Questions</b>, under <b>Ready to send</b>. <b>Send answers</b> sends the finished answers as one message, and the other questions stay open. When every question is answered or skipped, the answers are sent automatically.",
       action: next,
     },
   ],
@@ -516,13 +516,13 @@ const SETTINGS_SEARCH_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: `${SETTINGS_SHEET} [aria-label="Search settings"]`,
       title: "Search",
-      text: "Type what you look for: each letter narrows the settings. On a phone the results show under the field as you type, with where a change is saved above them; empty the field to see the sections again.",
+      text: "Enter a search term to filter the settings. On a phone, the results appear below the field, with the place where changes are saved. Clear the field to see the sections again.",
       action: next,
     },
     {
@@ -544,13 +544,13 @@ const DASHBOARD_PAGE_TOUR: Tour = {
     {
       target: part("dashboard-button"),
       title: "The dashboard",
-      text: "The dashboard is a page of its own: {dashboard} or this button opens it in the middle of the window, and pressed again gives back what was there. Open it.",
+      text: "{dashboard} or this button opens the dashboard in the middle of the window. Press it again to return to the previous view. Open it.",
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
       target: `${DASHBOARD} [aria-label="Dashboard parts"]`,
-      title: "Its parts",
-      text: "This bar goes to each part.",
+      title: "Sections",
+      text: "This bar opens each section.",
       action: next,
     },
   ],
@@ -571,26 +571,26 @@ const DASHBOARD_PARTS_TOUR: Tour = {
     },
     {
       target: `${DASHBOARD} [aria-label="Questions"]`,
-      title: "Every chat's questions",
-      text: "What any chat's agent asked without waiting shows here, under the chat's name. Answer as in the chat: an answer waits for its chat's other questions, then they all go to the chat as your message, and the question leaves the list.",
+      title: "Questions from all chats",
+      text: "Questions that any chat asked while it continued to work appear here, under the chat's name. An answer waits until all questions of its chat are answered. The answers are then sent to the chat as your message.",
       action: next,
     },
     {
       target: `${DASHBOARD} [aria-label="To-do list"]`,
       title: "One to-do list",
-      text: "One list for you and your chats' agents, kept across chats. Add, tick, start, edit and order items; each change says who made it, and <b>Undo</b> takes it back. Agents have it as their tool <b>shared_todos</b>: they read and add, start and finish items, and drop rather than delete.",
+      text: "One list for you and your chats, which stays when a chat ends. You can add, check off, start, edit and reorder items. Each change shows who made it, and <b>Undo</b> reverses it. Agents use the tool <b>shared_todos</b> to read, add, start and complete items.",
       action: next,
     },
     {
       target: `${DASHBOARD} [aria-label="Copy in SiYuan"]`,
       title: "A copy in SiYuan",
-      text: "Keep a copy at the end of a SiYuan page: it is rewritten after each change, and an item ticked there is done here too.",
+      text: "Keep a copy at the end of a SiYuan page. It is updated after each change, and items that you check off there are completed here too.",
       action: next,
     },
     {
       target: `${DASHBOARD} [aria-label="Statistics"]`,
-      title: "Statistics in brief",
-      text: "omp's own statistics for 24 hours, 7 days or 30 days: requests, cost, tokens, the cache, failures, the cost of each hour or day, and the models that cost the most. The full page is one click away.",
+      title: "Statistics",
+      text: "omp's statistics for 24 hours, 7 days or 30 days. They show requests, cost, tokens, cache, failures, the cost per hour or day, and the most expensive models. A link opens the full page.",
       action: next,
     },
   ],
@@ -599,14 +599,14 @@ const DASHBOARD_PARTS_TOUR: Tour = {
 /** What waits on the dashboard's button, and the new ways to add to the to-do list (2026-11-09, D7h). */
 const DASHBOARD_EXTRAS_TOUR: Tour = {
   id: "dashboard-extras-2026-11-09",
-  title: "What waits for you",
+  title: "Waiting for you",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("dashboard-button"),
-      title: "What waits",
-      text: "This button counts what waits for you: every chat's questions with no answer yet, and the to-dos due today or before. A chat's menu has <b>Add to the to-do list</b>, the palette has <b>Add a to-do</b>, and the list copies as Markdown.",
+      title: "Waiting for you",
+      text: "This button shows the number of unanswered questions in all chats and of to-dos due today or earlier. <b>Add to the to-do list</b> is in a chat's menu, and <b>Add a to-do</b> is in the palette. You can copy the list as Markdown.",
       action: next,
     },
   ],
@@ -615,14 +615,14 @@ const DASHBOARD_EXTRAS_TOUR: Tour = {
 /** Skip means no answer (2026-11-09). */
 const SKIP_TOUR: Tour = {
   id: "skip-2026-11-09",
-  title: "Skip means no answer",
+  title: "Skip sends no answer",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Skip",
-      text: "In <b>Questions</b>, <b>Skip</b> now means no answer: nothing goes to omp for a question you skip. Your answers to the other questions still go to omp together, as one message; when every question that goes is a skip, no message goes at all.",
+      text: "<b>Skip</b> in <b>Questions</b> now sends nothing to omp. Your other answers are still sent together as one message. If you skip every question, no message is sent.",
       action: next,
     },
   ],
@@ -631,14 +631,14 @@ const SKIP_TOUR: Tour = {
 /** The lite view finds a chat and opens it in the desktop app (2026-11-09). */
 const LITE_FIND_TOUR: Tour = {
   id: "lite-find-2026-11-09",
-  title: "The panel: find a chat, open it in the desktop app",
+  title: "Search chats in a panel and open them in the desktop app",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
       title: "In a panel",
-      text: "In another app's panel, a click on the chat's name lists the folder's recent chats, and <b>Find a chat</b> there finds any of its chats by its title. The arrow beside it opens the chat in the full app: <b>Open in the desktop app</b>, in the menu beside the arrow, opens it in the desktop app's window instead, and the panel keeps that choice. The desktop app takes such links from this update's package on.",
+      text: "In a panel of another app, select the chat's name to see the recent chats of the folder. <b>Search chats</b> finds any chat by its title. The arrow next to it opens the chat in the full app. Select <b>Open in the desktop app</b> in its menu to use the desktop app instead. The panel remembers this choice. The desktop app supports this from this update on.",
       action: next,
     },
   ],
@@ -654,7 +654,7 @@ const VSCODE_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "VS Code",
-      text: "In VS Code, install <b>omp-app-vscode</b> from this release's files (Extensions → ⋯ → Install from VSIX) and give it this app's address. Its chat sits in VS Code's right-hand side bar, beside the other chat panels (Ctrl+Alt+B shows it), and works on the folder open there, on that computer: each change shows as a diff to accept or reject, and each command asks first.",
+      text: "Install <b>omp-app-vscode</b> from this release's files in VS Code (Extensions → ⋯ → Install from VSIX) and enter the address of this app. The chat appears in the right side bar (Ctrl+Alt+B) and works in the folder that is open there. You approve each change as a diff, and each command is asked first.",
       action: next,
     },
   ],
@@ -670,7 +670,7 @@ const VSCODE_RIGHT_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "VS Code's panel",
-      text: "With this release's <b>omp-app-vscode</b>, VS Code shows omp app in its right-hand side bar, beside its other chat panels (Ctrl+Alt+B shows it). When the panel cannot show the app, it says why instead of staying blank: the address cannot be reached, or the app is older than the extension. Click <b>Try again</b> in the panel once that is fixed.",
+      text: "With <b>omp-app-vscode</b> from this release, VS Code shows omp app in its right side bar (Ctrl+Alt+B). If the panel cannot display the app, it shows the reason, such as an unreachable address or an outdated app. Select <b>Try again</b> afterwards.",
       action: next,
     },
   ],
@@ -679,14 +679,14 @@ const VSCODE_RIGHT_TOUR: Tour = {
 /** Panels need no switch: pairing is the lock (2026-11-12). */
 const INTEGRATIONS_GONE_TOUR: Tour = {
   id: "integrations-gone-2026-11-12",
-  title: "Panels need no switch",
+  title: "Panels are always available",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Panels need no switch",
-      text: "Settings → App → Integrations is gone. Browser extensions (Firefox, Zen, Chrome) and VS Code may always show omp app in a panel, and each panel still pairs once before it is signed in, so pairing is the lock.",
+      title: "Panels are always available",
+      text: "Settings → App → Integrations was removed. Browser extensions (Firefox, Zen, Chrome) and VS Code can always display omp app in a panel. Each panel must still be paired once before it can be used.",
       action: next,
     },
   ],
@@ -695,14 +695,14 @@ const INTEGRATIONS_GONE_TOUR: Tour = {
 /** A long message from another agent starts folded in the chat (2026-11-12). */
 const NOTE_FOLD_TOUR: Tour = {
   id: "note-fold-2026-11-12",
-  title: "Long agent messages start folded",
+  title: "Long agent messages are collapsed",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Long agent messages start folded",
-      text: "A long message from another agent (a subagent's report) shows who wrote it and the start of its first line; click it to read all of it, and again to fold it. A short one still shows whole.",
+      title: "Long agent messages are collapsed",
+      text: "A long message from another agent shows the sender and the start of its first line. Select it to expand or collapse it. Short messages are shown in full.",
       action: next,
     },
   ],
@@ -711,14 +711,14 @@ const NOTE_FOLD_TOUR: Tour = {
 /** The Firefox and Zen sidebar stays open with one chat, pointed at the tab in front (2026-11-12). */
 const ZEN_ONE_CHAT_TOUR: Tour = {
   id: "zen-one-chat-2026-11-12",
-  title: "The sidebar stays open, with one chat",
+  title: "One sidebar chat for the whole window",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "The sidebar stays open, with one chat",
-      text: "The Firefox and Zen sidebar is one panel for the window: it stays open and loaded while you go from tab to tab, with one chat, which comes back when you open the sidebar again. The chat is pointed at the tab in front: the chip above the box names it, and your next message carries it. The reply your message begins acts on that tab until it ends, never on one you turn to while it runs; a reply begun anywhere else acts on no tab. <b>New chat</b> starts a fresh one. It needs this release's <b>omp-app-zen</b>.",
+      title: "One sidebar chat for the whole window",
+      text: "The Firefox and Zen sidebar now stays open with one chat when you switch tabs. The label above the message box names the active tab, which is included in your next message. The reply works only in that tab until it ends. <b>New chat</b> starts another chat. This requires <b>omp-app-zen</b> from this release.",
       action: next,
     },
   ],
@@ -734,19 +734,19 @@ const OMP_UPDATES_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "omp is under <b>App</b>, this app's own settings. Click it.",
+      text: "omp is under <b>App</b>, the settings of this app. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("omp-updates"),
       title: "omp",
-      text: "The omp release your chats run on. Where omp is updated automatically at night, a switch here turns that on or off, a line says what the last run came to, and another names a new omp that is ready to move to.",
+      text: "The omp version of your chats. You can turn automatic updates at night on or off here, and see the last result and any available version.",
       action: next,
     },
     {
@@ -768,7 +768,7 @@ const PAUSE_KEPT_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "A paused chat stays paused",
-      text: "When a paused chat's omp starts again, after a crash or when the app moves the chat to a new omp, the new omp is paused too: a message you send waits in the chat until you resume it.",
+      text: "When omp restarts in a paused chat, after a crash or an update, the chat now stays paused. Messages that you send wait until you resume it.",
       action: next,
     },
   ],
@@ -784,7 +784,7 @@ const WEBKIT_OPEN_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "Chats open faster on an iPhone",
-      text: "On an iPhone, an iPad and in the desktop app, a chat that ran since the app started opens without redrawing it for each thing it did: the app draws its history once. What's new lays out the updates you scroll to only.",
+      text: "On an iPhone, an iPad and in the desktop app, running chats now open faster. Their history is displayed in one step. What's new loads only the updates that you scroll to.",
       action: next,
     },
   ],
@@ -793,14 +793,14 @@ const WEBKIT_OPEN_TOUR: Tour = {
 /** Sending in a long chat does less: the What's new list is no longer rebuilt behind the scenes (2026-11-12). */
 const LIGHTER_SEND_TOUR: Tour = {
   id: "lighter-send-2026-11-12",
-  title: "Sending does less work",
+  title: "Sending is faster",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "Sending does less work",
-      text: "Each message from the server (your sends, replies, the chat list) had the app rebuild this What's new list out of sight, every update in it, about a third of the work of a send in a long chat. It is built only while you look at it now.",
+      title: "Sending is faster",
+      text: "The app rebuilt the hidden What's new list after every message from the server. This took about a third of the time of sending in a long chat. The list is now built only while it is open.",
       action: next,
     },
   ],
@@ -809,20 +809,20 @@ const LIGHTER_SEND_TOUR: Tour = {
 /** Settings, the dashboard and the first file open at once the first time too (2026-11-12). */
 const FIRST_OPEN_TOUR: Tour = {
   id: "first-open-2026-11-12",
-  title: "Settings, the dashboard and files open at once, the first time too",
+  title: "Settings, the dashboard and files open immediately",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: part("settings"),
-      title: "Settings at once",
-      text: "{settings} or this gear opens settings: now at once from the first time, where the first open of each session took about a third of a second. Try it.",
+      title: "Fast settings",
+      text: "{settings} or this gear now opens the settings immediately. Before, the first time took about a third of a second. Try it.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "Esc closes settings. The dashboard's first open is as quick, and so is the first file you open from the Files panel.",
+      text: "Esc closes the settings. The dashboard and the first file in the Files panel now also open faster.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -831,14 +831,14 @@ const FIRST_OPEN_TOUR: Tour = {
 /** The pairing page in a panel says which app it is inside (2026-11-12). */
 const PAIRING_NOTICE_TOUR: Tour = {
   id: "pairing-notice-2026-11-12",
-  title: "The pairing page names the app around it",
+  title: "The pairing page names the surrounding app",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "The pairing page names the app around it",
-      text: "The pairing page inside another app's panel (a browser extension, VS Code) now says which app it is inside and that pairing gives that app this device's key, before you ask or type a code. The notification of a pairing request says the same as the prompt.",
+      title: "The pairing page names the surrounding app",
+      text: "In a panel of another app (a browser extension or VS Code), the pairing page now names that app. It explains that pairing gives the app this device's key. The notification of a pairing request contains the same information.",
       action: next,
     },
   ],
@@ -847,14 +847,14 @@ const PAIRING_NOTICE_TOUR: Tour = {
 /** Settings, the dashboard and the palette open at once (2026-11-12). */
 const OPENS_AT_ONCE_TOUR: Tour = {
   id: "opens-at-once-2026-11-12",
-  title: "Settings and the palette open at once",
+  title: "Settings and the palette open immediately",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Settings and the palette open at once",
-      text: "Settings and the dashboard open at once: their code and omp's settings load in the background a moment after the app is up, instead of when you first open them, which took about half a second, again after every update. The palette (Ctrl+K) draws far fewer rows: before you type it shows the app's commands and the first chats and models, and says how to find a theme, a tour or one of omp's commands; a search shows the first 30 matches of each kind.",
+      title: "Settings and the palette open immediately",
+      text: "Settings and the dashboard now load in the background after the app starts, so they open immediately. The palette (Ctrl+K) is also faster. It first shows the app's commands and the first chats and models. It explains how to find themes, tours and omp's commands. A search shows the first 30 results of each type.",
       action: next,
     },
   ],
@@ -863,14 +863,14 @@ const OPENS_AT_ONCE_TOUR: Tour = {
 /** A setting's switch or choice moves when it is clicked (2026-11-12). */
 const SETTINGS_AT_ONCE_TOUR: Tour = {
   id: "settings-at-once-2026-11-12",
-  title: "Settings move when clicked",
+  title: "Settings respond immediately",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Settings move when clicked",
-      text: "In Settings, a switch, a choice or a menu shows its new value as soon as you click it, instead of after the server has written it to omp's settings file. If the server cannot save it, the setting goes back and its row says why. Scrolling up a long chat after omp renamed it no longer waits while the server reads the whole chat again.",
+      title: "Settings respond immediately",
+      text: "In Settings, a switch or menu now shows its new value immediately, before the server has saved it. If the server cannot save it, the setting changes back and shows the reason. Scrolling up in a long chat is no longer delayed after omp renamed it.",
       action: next,
     },
   ],
@@ -879,14 +879,14 @@ const SETTINGS_AT_ONCE_TOUR: Tour = {
 /** A pairing request from a panel inside another app says so, and which app (2026-11-12). */
 const PAIRING_ORIGIN_TOUR: Tour = {
   id: "pairing-origin-2026-11-12",
-  title: "Panels say which app they are inside",
+  title: "Panels name the surrounding app",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Panels say which app they are inside",
-      text: "When a panel inside another app (a browser extension, VS Code) asks to pair, the prompt now says <b>In a panel inside</b> that app and that the panel will hold the device's key, and whether that app paired before and as which device. Settings → App → Devices shows the same under a request and under a device that paired from a panel. A one-time code in an address (<b>#pair=</b>, what a QR code opens) is used only by a page of its own, never inside another app's frame.",
+      title: "Panels name the surrounding app",
+      text: "When a panel in another app requests pairing, the prompt now shows <b>In a panel inside</b> with the app's name. It also shows if that app was paired before. Settings → App → Devices contains the same information. A one-time code in an address (<b>#pair=</b>, used by QR codes) works only outside of other apps.",
       action: next,
     },
   ],
@@ -895,14 +895,14 @@ const PAIRING_ORIGIN_TOUR: Tour = {
 /** omp's statistics answer at once (2026-11-12). */
 const STATS_AT_ONCE_TOUR: Tour = {
   id: "stats-at-once-2026-11-12",
-  title: "Statistics answer at once",
+  title: "Statistics load immediately",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Statistics answer at once",
-      text: "The dashboard's overview and Statistics, and Usage → This chat, no longer wait while omp's statistics page reads the chats: the page now keeps reading them as they change, so the numbers are current when they are asked for. When a long reading still runs after ten seconds, they show the numbers of the reading before it instead of waiting on, and after the app restarts its statistics page starts by itself a little later, before the dashboard opens.",
+      title: "Statistics load immediately",
+      text: "The dashboard's overview, Statistics and Usage → This chat no longer wait for omp's statistics page, which now updates continuously. If an update takes longer than ten seconds, the previous numbers are shown.",
       action: next,
     },
   ],
@@ -911,14 +911,14 @@ const STATS_AT_ONCE_TOUR: Tour = {
 /** A device that pairs is named for what it is and the computer it is on (2026-11-12). */
 const DEVICE_NAMES_TOUR: Tour = {
   id: "device-names-2026-11-12",
-  title: "Devices named for where they are",
+  title: "Clearer device names",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Devices named for where they are",
-      text: 'A device you pair is now named for what it is and the computer it is on, as "Zen sidebar on my-laptop", "VS Code on my-laptop", "Firefox on my-laptop" or "Home Screen app on my-phone", instead of "Linux · Firefox". The computer\'s name is the one Tailscale knows it by, or the system\'s (Linux, iPhone) when the app cannot tell. You can still change the name while pairing and in Settings → App → Devices.',
+      title: "Clearer device names",
+      text: 'A newly paired device is now named after its app and computer, such as "Zen sidebar on my-laptop". Before, it was named "Linux · Firefox", for example. The computer\'s name comes from Tailscale or the system. You can change it during pairing and in Settings → App → Devices.',
       action: next,
     },
   ],
@@ -927,14 +927,14 @@ const DEVICE_NAMES_TOUR: Tour = {
 /** Lists answer at once after a long chat changes (2026-11-12). */
 const LONG_CHATS_TOUR: Tour = {
   id: "long-chats-2026-11-12",
-  title: "Lists answer at once",
+  title: "Lists load immediately",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Lists answer at once",
-      text: "The running chats, the chat list and a chat's name no longer wait while the server reads a long chat again after omp renamed it: the list shows it as it was, the server reads it once in the background, and the list updates when that is done.",
+      title: "Lists load immediately",
+      text: "The chat list no longer waits while the server loads a long chat that omp renamed. The list shows the previous state and updates afterwards.",
       action: next,
     },
   ],
@@ -943,14 +943,14 @@ const LONG_CHATS_TOUR: Tour = {
 /** The Firefox and Zen sidebar binds the tab in front by itself, and a chat never written in stops soon (2026-11-12). */
 const ZEN_ALWAYS_ON_TOUR: Tour = {
   id: "zen-always-on-2026-11-12",
-  title: "The sidebar is always on",
+  title: "The sidebar is always active",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "The sidebar is always on",
-      text: "The Firefox and Zen sidebar no longer asks. The tab in front gets its chat as soon as the sidebar shows it: the chat you had there before when there was one, else a new one. A chat you never wrote in stops on the server 30 seconds after you leave its tab, unless something of yours waits in it (an unsent draft, a queued message, a usage budget), so passing through tabs keeps nothing running. A selection goes with a message when it follows your own pointer or keys, the chip shows the selected words when you point at it, and <b>Don't send this</b> holds for the same site until you go to another. It needs this release's <b>omp-app-zen</b>.",
+      title: "The sidebar is always active",
+      text: "The Firefox and Zen sidebar no longer asks before it starts. The active tab gets its previous chat or a new one. An unused chat stops 30 seconds after you leave its tab. It continues if it contains a draft, a queued message or a budget. Text that you select yourself is sent with your message, and the label shows it. <b>Do not send this</b> applies to the site until you go to another one. This requires <b>omp-app-zen</b> from this release.",
       action: next,
     },
   ],
@@ -959,14 +959,14 @@ const ZEN_ALWAYS_ON_TOUR: Tour = {
 /** A panel's key goes in its connection's handshake, and the sidebar's tools know the app by each of its names (2026-11-12). */
 const PANEL_KEY_TOUR: Tour = {
   id: "panel-key-2026-11-12",
-  title: "Panel keys stay out of addresses",
+  title: "Keys of panels are no longer in addresses",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Panel keys stay out of addresses",
-      text: "The Firefox and Zen sidebar and VS Code's panel now sign in with their key in the connection's handshake, not in its address, which a proxy in between may write to its log. Nothing changes for you: a panel open during the update keeps working, and signs in the new way the next time it loads. The sidebar's tools also stay off omp app's pages under any of its names on the same computer (localhost or 127.0.0.1).",
+      title: "Keys of panels are no longer in addresses",
+      text: "The Firefox and Zen sidebar and the VS Code panel no longer send their key in the address. A proxy could log it there. You do not need to change anything. The sidebar's tools also cannot open omp app's own pages under any address of this computer.",
       action: next,
     },
   ],
@@ -982,7 +982,7 @@ const ZEN_SAFETY_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "The browser panel is safer",
-      text: "In the Firefox and Zen sidebar, the chat's tools never act on omp app's own pages, so a chat cannot answer its own approval; clicking a field no longer says what it holds; the tab's address goes with your messages without its query and fragment; and the browser's key goes only to the address it paired with. It needs this release's <b>omp-app-zen</b>.",
+      text: "In the Firefox and Zen sidebar, a chat's tools can no longer use omp app's own pages. A chat therefore cannot answer its own approval. The address of a tab is sent without its query and fragment. The browser's key is sent only to the paired address. This requires <b>omp-app-zen</b> from this release.",
       action: next,
     },
   ],
@@ -998,7 +998,7 @@ const VSCODE_COPY_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "Copy works in VS Code",
-      text: "In VS Code's panel, a code block's <b>Copy</b>, a message's and the other Copy buttons now put the text in your clipboard: VS Code lets only its own pages write the clipboard, so the panel hands the text to VS Code. It needs this release's <b>omp-app-vscode</b>.",
+      text: "<b>Copy</b> for code blocks and messages now works in the VS Code panel. This requires <b>omp-app-vscode</b> from this release.",
       action: next,
     },
   ],
@@ -1007,14 +1007,14 @@ const VSCODE_COPY_TOUR: Tour = {
 /** Another server, in Settings → App → Server; the banner's Change server and the desktop's page lead there (2026-11-09). */
 const CHANGE_SERVER_TOUR: Tour = {
   id: "change-server-2026-11-09",
-  title: "Change the server",
+  title: "Switch servers",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
@@ -1026,7 +1026,7 @@ const CHANGE_SERVER_TOUR: Tour = {
     {
       target: part("server"),
       title: "The server",
-      text: "The server this app is connected to, and another one by its address; in the desktop app, the servers it opened before are a click away too. While the connection is lost, the banner's <b>Change server</b> opens this. In the desktop app, the page for a server that does not answer has <b>Try again</b>, those servers and a field for another address.",
+      text: "This shows the connected server, and you can enter the address of another one. The desktop app also lists previously opened servers. If the connection is lost, <b>Change server</b> in the banner opens this page. In the desktop app, the error page also offers <b>Try again</b> and another address.",
       action: next,
     },
     {
@@ -1047,8 +1047,8 @@ const ONE_ROW_TOUR: Tour = {
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "One row, whatever the width",
-      text: "On a computer, the model, the thinking level, Plan and Send stay on one row under the message box. In a narrow window, such as another app's side panel, the model's name shortens and the thinking level and Plan show only their icons; Send stays at the end of the row.",
+      title: "One row at any width",
+      text: "On a computer, the model, the thinking level, Plan and Send stay in one row below the message box. In a narrow window, the model's name is shortened, and the thinking level and Plan show only their icons.",
       action: next,
     },
   ],
@@ -1063,8 +1063,8 @@ const OMP_FORM_TOUR: Tour = {
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "Every question in one card",
-      text: "When omp asks, its questions come above the message box as one card, in the order asked, each under its heading: round marks, tick boxes, lists, boxes to write in and pictures. What omp ticked for you is already ticked, <b>Other…</b> takes your own answer, and omp's checks show under a question. <b>Submit</b> or Enter sends them all; <b>Skip</b> or Esc leaves them unanswered; <b>Hide</b> folds the card to one line.",
+      title: "All questions in one card",
+      text: "omp's questions appear above the message box as one card. Recommended answers are already selected, and <b>Other…</b> accepts your own answer. <b>Submit</b> or Enter sends all answers, and <b>Skip</b> or Esc sends none. <b>Hide</b> collapses the card to one line.",
       action: next,
     },
   ],
@@ -1073,28 +1073,28 @@ const OMP_FORM_TOUR: Tour = {
 /** The Questions panel holds all a chat waits on you for: cards per ask, Read all, plans, omp's questions (2026-11-10). */
 const EVERYTHING_THAT_WAITS_TOUR: Tour = {
   id: "everything-that-waits-2026-11-10",
-  title: "Everything that waits for you",
+  title: "Everything waiting for you",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: part("chat-details-button"),
-      title: "Questions: everything that waits",
-      text: "On a phone, a chat's <b>Questions</b> are in its details: tap ⓘ in the top bar (or the counts in its place).",
+      title: "Questions and plans in one place",
+      text: "On a phone, a chat's <b>Questions</b> are in its details. Select ⓘ or the counts in the top bar.",
       action: { kind: "click" },
       phoneOnly: true,
     },
     {
       target: SIDE_PANEL,
-      title: "All a chat waits on you for",
-      text: "The <b>Questions</b> tab holds all the chat waits on you for, and its count shows on the tab: a plan omp proposes in plan mode, with <b>Approve</b> and <b>Keep planning</b>; omp's questions that stop the chat; and the questions it asks without waiting, one card per ask, with the recommended answers already picked, <b>Skip</b> on each and one button at the foot. A long question or plan shows its start and <b>Read all</b>, which opens it on the whole screen. Answer here or in the chat: the chat's own card closes with it.",
+      title: "Everything waiting for you in a chat",
+      text: "The <b>Questions</b> tab contains everything that waits for you in a chat, and shows the number. This includes plans with <b>Approve</b> and <b>Keep planning</b>, questions that stop the chat, and questions that do not. Recommended answers are already selected, and each question has <b>Skip</b>. <b>Read all</b> opens a long question or plan in full screen. You can answer here or in the chat.",
       action: next,
       phoneOnly: true,
     },
     {
       target: SIDE_PANEL_RAIL,
-      title: "Questions: everything that waits",
-      text: "<b>Questions</b> now holds all a chat waits on you for, and its button counts it: a plan omp proposes in plan mode, with <b>Approve</b> and <b>Keep planning</b>; omp's questions that stop the chat; and the questions it asks without waiting, one card per ask, with the recommended answers already picked, <b>Skip</b> on each and one button at the foot. A long question or plan shows its start and <b>Read all</b>, which opens it wide over the app. Answer in either place: the chat's own card closes with it. The dashboard lists omp's questions too.",
+      title: "Questions and plans in one place",
+      text: "<b>Questions</b> now contains everything that waits for you in a chat, and its button shows the number. This includes plans with <b>Approve</b> and <b>Keep planning</b>, questions that stop the chat, and questions that do not. Recommended answers are already selected, and each question has <b>Skip</b>. <b>Read all</b> opens a long question or plan in a large view. You can answer here or in the chat. The dashboard lists omp's questions too.",
       action: next,
       notOnPhone: true,
     },
@@ -1111,7 +1111,7 @@ const EARLIER_MESSAGES_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "Scroll up to the beginning",
-      text: "In a long chat, scroll up: its earlier messages are read about two screens before you reach the top, and the top says <b>Loading earlier messages…</b> while they are. If a read fails, it says so with <b>Try again</b>, and reads them again by itself once the connection is back. Once the chat's first message shows, the top says <b>Beginning of the chat</b>, with the day it began.",
+      text: "Scroll up in a long chat to load earlier messages automatically. The top shows <b>Loading earlier messages…</b> in the meantime. If loading fails, <b>Try again</b> appears, and the app also retries when the connection is restored. At the first message, the top shows <b>Beginning of the chat</b> with the date.",
       action: next,
     },
   ],
@@ -1127,8 +1127,8 @@ const SECRETS_TOUR: Tour = {
     PLUS_STEP,
     {
       target: part("add-secret"),
-      title: "Add a secret",
-      text: "Paste a key or a password here, with a name. The AI is shown its placeholder, not the value: your message gets the placeholder, shown as a lock and the name, and omp puts the value in a command that uses it. When the AI saves a value for you, a notice offers <b>Copy</b>. Your secrets are in Settings → Providers → <b>Secrets</b>.",
+      title: "Add secret",
+      text: "Paste a key or a password here and enter a name. The agent sees only a placeholder, and omp inserts the value in commands that use it. When the agent saves a value for you, a notice offers <b>Copy</b>. Your secrets are in Settings → Providers → <b>Secrets</b>.",
       action: next,
     },
   ],
@@ -1137,15 +1137,15 @@ const SECRETS_TOUR: Tour = {
 /** Secrets kept from the AI more thoroughly, after a review of Hide Secrets (2026-11-11). */
 const SECRETS_GUARD_TOUR: Tour = {
   id: "secrets-guard-2026-11-11",
-  title: "Secrets, guarded more closely",
+  title: "Better protection of secrets",
   minutes: 1,
   sandbox: false,
   steps: [
     PLUS_STEP,
     {
       target: part("add-secret"),
-      title: "Where a secret stays hidden",
-      text: "A saved secret is now hidden in everything the AI is sent: the notes about commands that finished in the background, its own instructions, its summaries. A secret you remove stops working at once, also in chats already running. And a picture in the AI's reply is a link you choose to open, so nothing in a reply is fetched by itself.",
+      title: "Where secrets stay hidden",
+      text: "Saved secrets are now also hidden in notes about background commands, in the agent's instructions and in summaries. A removed secret stops working immediately, even in running chats. Images in a reply are links that you open yourself, so nothing is loaded automatically.",
       action: next,
     },
   ],
@@ -1154,15 +1154,15 @@ const SECRETS_GUARD_TOUR: Tour = {
 /** A secret goes only into commands, and a running chat takes a new one in with no restart (2026-11-11). */
 const SECRETS_COMMANDS_TOUR: Tour = {
   id: "secrets-commands-2026-11-11",
-  title: "Secrets go only into commands",
+  title: "Secrets are used only in commands",
   minutes: 1,
   sandbox: false,
   steps: [
     PLUS_STEP,
     {
       target: part("add-secret"),
-      title: "Only commands get a secret",
-      text: "A saved secret is filled in only for commands (bash, eval), whose text you read in full in the card. Any other tool the AI calls with a secret's placeholder, such as writing a file, fetching a page or an MCP tool, is refused, so a secret cannot slip into a web request or a file unseen. A secret you save while a chat runs works in it at once, with no restart, and the chat keeps the command with the placeholder.",
+      title: "Only commands receive secrets",
+      text: "A saved secret is inserted only in commands (bash, eval), which you can read in full in the card. All other tools with a secret's placeholder are blocked, such as writing a file or opening a page. A new secret works immediately in running chats.",
       action: next,
     },
   ],
@@ -1171,14 +1171,14 @@ const SECRETS_COMMANDS_TOUR: Tour = {
 /** On an iPhone or an iPad, a swipe up stops at the top of what is loaded (2026-11-11). */
 const SWIPE_STOPS_TOUR: Tour = {
   id: "swipe-stops-2026-11-11",
-  title: "A swipe up a long chat on an iPhone",
+  title: "Scrolling up in a long chat on an iPhone",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "It stops at what is loaded",
-      text: "On an iPhone or an iPad, a swipe up a long chat stops at the top of the messages loaded, where the top says <b>Loading earlier messages…</b>. They go in as soon as the scroll rests, with your place kept, and the next swipe goes on.",
+      title: "Scrolling stops at loaded messages",
+      text: "On an iPhone or iPad, scrolling up stops at the top of the loaded messages, where <b>Loading earlier messages…</b> appears. They are added when scrolling stops, and your position stays the same. Then you can continue to scroll.",
       action: next,
     },
   ],
@@ -1187,14 +1187,14 @@ const SWIPE_STOPS_TOUR: Tour = {
 /** A side panel in a narrow window: the chat list steps aside so the chat keeps its room (2026-11-10). */
 const LIST_STEPS_ASIDE_TOUR: Tour = {
   id: "list-steps-aside-2026-11-10",
-  title: "Room for the chat beside a side panel",
+  title: "More space next to a side panel",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "The chat list steps aside",
-      text: "In a narrow window, a side panel no longer squeezes the chat: the chat list and the panel take turns. While the panel is open, the list steps aside, and it comes back when the panel closes. The button before the tabs or {chatList} brings the list back and closes the panel.",
+      title: "The chat list is hidden automatically",
+      text: "In a narrow window, the chat list is hidden while a side panel is open. The button before the tabs or {chatList} shows the list and closes the panel.",
       action: next,
       notOnPhone: true,
     },
@@ -1211,19 +1211,19 @@ const DEBUG_LOG_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "The debug log is under <b>App</b>, this app's own settings. Click it.",
+      text: "The debug log is under <b>App</b>, the settings of this app. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("debug-log"),
       title: "Debug log",
-      text: "When something goes wrong, <b>Save debug log</b> downloads what the app did as one file: its versions, the last lines of its log and the page's errors. Attach it to an issue. The palette has it too: {palette}, then <b>debug</b>.",
+      text: "If something goes wrong, <b>Save debug log</b> downloads a file for your issue report. It contains the app's versions, the last lines of its log and the page's errors. You can also enter <b>debug</b> in the palette ({palette}).",
       action: next,
     },
     {
@@ -1244,19 +1244,19 @@ const SIDE_PANEL_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Side panel",
-      text: "This rail at the right edge opens the side panel beside your chats, on the panel you click; {sidePanel} shows and hides it too. Click <b>Usage</b>, the first one.",
+      text: "This bar at the right edge opens the side panel next to your chats. {sidePanel} also shows or hides it. Select <b>Usage</b>, the first button.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
       target: SIDE_PANEL,
       title: "Usage",
-      text: "The chat you are in: how full its context is, and its messages, tokens and cost, as omp's <b>/session</b> counts them, read again after every reply. Below, your accounts' limits and when they reset.",
+      text: "For the current chat, this shows the used context, messages, tokens and cost, updated after every reply. Below are the limits of your accounts and their reset times.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "Hide it",
-      text: "Click the panel's button again, or {sidePanel}; the palette has it too. It stays as you leave it.",
+      text: "Select the panel's button again, or press {sidePanel}. The palette also contains this command. The app remembers if the panel is open.",
       action: { kind: "disappears", selector: SIDE_PANEL },
     },
   ],
@@ -1273,13 +1273,13 @@ const MODEL_HUB_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Models",
-      text: "{modelHub} opens omp's Models: which model each of omp's roles uses. Try it.",
+      text: "{modelHub} opens omp's models, where you set the model of each role. Try it.",
       action: { kind: "appears", selector: MODEL_HUB },
     },
     {
       target: MODEL_HUB,
       title: "Each role's model",
-      text: "The roles are on the left, each with its model (<b>auto</b> is omp's own pick). Choosing a model on the right gives it to the role: <b>Default</b> also switches this chat; the others serve {nextRole} and omp's own work (subagents, commit messages, …). The chips set the role's thinking, <b>Clear role</b> hands it back to omp. Esc closes it; the palette has it too.",
+      text: "The roles are on the left with their models. <b>auto</b> means that omp selects the model. Select a model on the right to assign it to the role. <b>Default</b> also changes this chat. {nextRole} switches between the other roles, and omp uses them for its own work (subagents, commit messages, …). You can also set the thinking level, and <b>Clear role</b> removes the model. Esc closes the view.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1288,20 +1288,20 @@ const MODEL_HUB_TOUR: Tour = {
 /** #2838 part 3: presets and roles of one's own in omp's Models. */
 const PRESETS_TOUR: Tour = {
   id: "model-presets-2026-11-06",
-  title: "Presets and roles of your own",
+  title: "Presets and custom roles",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
       title: "Models",
-      text: "{modelHub} opens omp's Models. Try it.",
+      text: "{modelHub} opens omp's models. Try it.",
       action: { kind: "appears", selector: MODEL_HUB },
     },
     {
       target: `${MODEL_HUB} [data-tour="model-presets"]`,
       title: "Presets",
-      text: "A preset keeps every role's model and the default thinking level under a name. <b>Save as…</b> keeps them as they are; picking a preset puts them back and moves this chat to its default model. Under the roles, <b>New role…</b> names a role of your own: the first model you give it creates it. Esc closes Models.",
+      text: "A preset saves the models of all roles and the default thinking level. <b>Save as…</b> saves the current ones. Select a preset to restore it and switch this chat to its default model. <b>New role…</b> below the roles adds a custom role, which is created with its first model. Esc closes the view.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1317,13 +1317,13 @@ const FALLBACKS_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Models",
-      text: "{modelHub} opens omp's Models. Try it.",
+      text: "{modelHub} opens omp's models. Try it.",
       action: { kind: "appears", selector: MODEL_HUB },
     },
     {
       target: `${MODEL_HUB} [data-tour="role-fallbacks"]`,
       title: "Fallbacks",
-      text: "When the picked role's model fails (an outage, a usage limit), omp tries these models instead, in order. <b>Add a fallback…</b> adds one of the models the role takes; the arrows change the order and × removes one. omp keeps them in its own settings, so the terminal uses them too. Esc closes Models.",
+      text: "If the model of the selected role fails, for example at a usage limit, omp tries these models in order. <b>Add fallback…</b> adds a model, the arrows change the order, and × removes a model. They are saved in omp's settings and also apply in the terminal. Esc closes the view.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1339,25 +1339,25 @@ const SEARCH_ENGINES_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Models",
-      text: "{modelHub} opens omp's Models. Try it.",
+      text: "{modelHub} opens omp's models. Try it.",
       action: { kind: "appears", selector: MODEL_HUB },
     },
     {
       target: `${MODEL_HUB} [data-role="web"]`,
       title: "Web search",
-      text: "omp's web search is a role with engines instead of models. Pick <b>Web search</b>.",
+      text: "omp's web search is a role that uses search engines instead of models. Select <b>Web search</b>.",
       action: { kind: "click" },
     },
     {
       target: `${MODEL_HUB} [data-tour="search-order"]`,
-      title: "The order",
-      text: "What a web search tries, in order: the first engine, then the next whenever one fails. Without fallbacks of your own, omp's default list follows the first. The arrows move an engine, × takes it out, and <b>Back to omp's default fallbacks</b> drops your list.",
+      title: "Order",
+      text: "omp tries the search engines in this order until one works. Without your own fallbacks, omp's default list is used. The arrows move an engine, × removes it, and <b>Restore omp's default fallbacks</b> deletes your list.",
       action: next,
     },
     {
       target: `${MODEL_HUB} [data-tour="search-engines"]`,
-      title: "Every engine, with its key",
-      text: "Every search engine omp has, by whether it can search now; each says where its key comes from. Open one for its key: typed hidden, kept in omp's own store and checked with a real search, with <b>Replace key</b> and <b>Remove key</b> once saved. <b>Test search</b> runs one search with it alone; <b>Search with this first</b> and <b>Add as a fallback</b> put it in the order. Esc closes Models.",
+      title: "Search engines and keys",
+      text: "All search engines of omp, grouped by availability, with the source of each key. Open one to enter its key, which is saved in omp's own store and tested with a search. Afterwards, <b>Replace key</b> and <b>Remove key</b> are available. <b>Test search</b> tests one engine. <b>Use first</b> and <b>Add as fallback</b> add it to the order. Esc closes the view.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1366,20 +1366,20 @@ const SEARCH_ENGINES_TOUR: Tour = {
 /** #2838 part 4: a model's compaction limit in omp's Models. */
 const COMPACTION_LIMIT_TOUR: Tour = {
   id: "compaction-limit-2026-11-06",
-  title: "When a model's chats compact",
+  title: "When chats are compacted",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
       title: "Models",
-      text: "{modelHub} opens omp's Models. Try it.",
+      text: "{modelHub} opens omp's models. Try it.",
       action: { kind: "appears", selector: MODEL_HUB },
     },
     {
       target: `${MODEL_HUB} [data-tour="compaction-limit"]`,
       title: "Compaction limit",
-      text: "This line says when chats on the picked role's model compact, and what decides it. <b>Compaction limit…</b> (or K on the role) sets the model's own limit: a token base the policy scales (400k), a fixed point (f400k) or a share of the window (80%); omp says where that compacts as you type, and empty goes back to omp's setting. A limit that opens the model's larger window asks first. Esc closes Models.",
+      text: "This line shows when chats with this model are compacted, and which setting applies. <b>Compaction limit…</b> (or K on the role) sets a limit for the model. Enter a token base (400k), a fixed point (f400k) or a share of the window (80%). The result appears while you type. Leave the field empty to use omp's setting. Esc closes the view.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1388,20 +1388,20 @@ const COMPACTION_LIMIT_TOUR: Tour = {
 /** #2838 part 5: omp's Models view in the app's Models. */
 const MODELS_VIEW_TOUR: Tour = {
   id: "models-view-2026-11-06",
-  title: "Every model, by provider and kind",
+  title: "All models by provider and type",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
       title: "Models",
-      text: "{modelHub} opens omp's Models. Try it.",
+      text: "{modelHub} opens omp's models. Try it.",
       action: { kind: "appears", selector: MODEL_HUB },
     },
     {
       target: `${MODEL_HUB} [aria-label="View"]`,
       title: "Roles or models",
-      text: "<b>Models</b> lists every model omp has, as its Models view does: Recent, All models and each provider with its count, then the providers not signed in, with how to sign in (Sign in, for one with a sign-in page). Kind tabs and the search narrow the list. Pick a model, then a role under the list to give it that role; a lit role clears it. Esc closes Models.",
+      text: "<b>Models</b> lists all models of omp under Recent, All models and each provider. Providers without a sign-in follow, with instructions. Filter the list with the tabs and the search. Select a model, then a role below the list to assign it. Select a highlighted role to clear it. Esc closes the view.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1421,19 +1421,19 @@ const ROLES_MENU_TOUR: Tour = {
     {
       target: part("model"),
       title: "The model menu",
-      text: "Click or tap the model. With two roles or more, the roles {nextRole} switches between (smol, default, slow, …) are at the top of the menu: a pick switches this chat to the role's model and the thinking level it names. In the list below, a model a role uses carries the role's name.",
+      text: "Select the model. The roles that {nextRole} switches between (smol, default, slow, …) are at the top of the menu. Select one to use its model and thinking level in this chat. Models in the list below show the name of their role.",
       action: { kind: "appears", selector: MODEL_MENU },
     },
     {
       target: part("model-roles-link"),
       title: "Roles and models",
-      text: "<b>Roles and models…</b> opens omp's model panel at this chat's role: which model and thinking level each role uses, for this project or everywhere. Settings → Model has it too, and on a computer {modelHub}. Click or tap it.",
+      text: "<b>Roles and models…</b> sets the model and thinking level of each role, for this project or for all folders. It is also in Settings → Model, and on a computer under {modelHub}. Select it.",
       action: { kind: "appears", selector: MODEL_HUB },
     },
     {
       target: MODEL_HUB,
-      title: "omp's model panel",
-      text: "The roles are on the left, the picked role's models on the right: choosing one gives it to the role. Close the panel when you're done.",
+      title: "omp's models",
+      text: "The roles are on the left, and the models of the selected role are on the right. Select a model to assign it. Close the panel when you are finished.",
       action: { kind: "disappears", selector: MODEL_HUB },
     },
   ],
@@ -1448,7 +1448,7 @@ const AGENTS_PROGRESS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "The side panel",
-      text: "This rail at the right edge, or {sidePanel}, shows the side panel. Try it.",
+      text: "This bar at the right edge, or {sidePanel}, shows the side panel. Try it.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
@@ -1460,7 +1460,7 @@ const AGENTS_PROGRESS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Hide it",
-      text: "Click the panel's button again, or {sidePanel}.",
+      text: "Select the panel's button again, or press {sidePanel}.",
       action: { kind: "disappears", selector: SIDE_PANEL },
     },
   ],
@@ -1468,14 +1468,14 @@ const AGENTS_PROGRESS_TOUR: Tour = {
 
 const NOTES_TOUR: Tour = {
   id: "notes-2026-10-30",
-  title: "Notes above the box",
+  title: "Notices above the message box",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "omp's short notes",
-      text: "omp's short notes now show just above the message box for a few seconds, then fade, as in Tern: a side answer ready, only one role model, an action that failed. What a command prints, and why a chat could not open, still stay in the chat. Windows and menus now open with Tern's short pop.",
+      title: "omp's short notices",
+      text: "omp's short notices now appear above the message box for a few seconds, for example when an action failed. The output of commands and errors when opening a chat stay in the chat. Windows and menus now open with a short animation.",
       action: next,
     },
   ],
@@ -1493,13 +1493,13 @@ const INBOX_TOUR: Tour = {
     {
       target: INBOX_BUTTON,
       title: "The inbox",
-      text: "Chats waiting for you, and turns that end while you are in another chat, gather behind this bell, as in Tern; the number counts them. Open it.",
+      text: "This bell collects chats that are waiting for you and turns that ended in other chats. It shows their number. Open it.",
       action: { kind: "appears", selector: INBOX },
     },
     {
       target: INBOX,
-      title: "Back to a chat",
-      text: "A row takes you to its chat, and looking at a chat clears what it finished with. <b>Clear</b> empties the finished rows; a chat waiting for your answer stays until you answer it.",
+      title: "Return to a chat",
+      text: "Select a row to open its chat. Viewing a chat removes its finished entries, and <b>Clear</b> removes all finished entries. A chat that is waiting for your answer stays until you answer.",
       action: next,
     },
   ],
@@ -1514,13 +1514,13 @@ const SIDE_RAIL_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "One button per panel",
-      text: "The side panel's buttons are on this rail at the right edge, where the panel opens: <b>Usage</b>, <b>Subagents</b>, <b>Progress</b> and <b>Questions</b>, among others. A button opens the panel on its panel; the same button again puts it away. Click <b>Questions</b>, the one with the question mark.",
+      text: "The buttons of the side panel are on this bar at the right edge, including <b>Usage</b>, <b>Subagents</b>, <b>Progress</b> and <b>Questions</b>. Select a button to open its panel, and again to close it. Select <b>Questions</b>, the button with the question mark.",
       action: { kind: "appears", selector: BTW_PANEL },
     },
     {
       target: BTW_PANEL,
-      title: "Side questions beside the chat",
-      text: "<b>/btw</b> no longer covers the screen: its questions and answers stay here, next to the chat, which you can keep reading and using.",
+      title: "Side questions next to the chat",
+      text: "<b>/btw</b> no longer covers the screen. Its questions and answers appear here, and you can continue to read and use the chat.",
       action: next,
     },
   ],
@@ -1536,8 +1536,8 @@ const JOBS_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "A Jobs panel",
-      text: "Click <b>Jobs</b> on this rail: the side panel opens on this chat's background jobs.",
+      title: "The Jobs panel",
+      text: "Select <b>Jobs</b> on this bar to see this chat's background jobs.",
       action: { kind: "appears", selector: JOBS_PANEL },
     },
     {
@@ -1560,14 +1560,14 @@ const FILES_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "A Files panel",
-      text: "Click <b>Files</b> on this rail: the side panel opens on the chat folder's files, from any device.",
+      title: "The Files panel",
+      text: "Select <b>Files</b> on this bar to see the files of the chat's folder, on any device.",
       action: { kind: "appears", selector: FILES_PANEL },
     },
     {
       target: FILES_PANEL,
-      title: "See, change and hand over files",
-      text: "Click a file to see it below the list; text has <b>Edit</b> and <b>Save</b>, and a file changed on disk since you opened it is never overwritten without asking. Drop files here to upload them. A row's menu makes, renames, deletes (with Undo), downloads, and puts a file's name in your chat.",
+      title: "View, edit and share files",
+      text: "Select a file to display it below the list. Text files have <b>Edit</b> and <b>Save</b>, and the app asks before it overwrites a changed file. Drop files here to upload them. The menu of a row creates, renames, downloads and deletes files (with Undo). It can also insert a file's name in your chat.",
       action: next,
     },
   ],
@@ -1584,19 +1584,19 @@ const PAUSE_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Pause a chat",
-      text: "Type <b>/pause</b> here and send it. Every agent of this chat (the main one, its subagents and the advisor) holds at its next step, as omp's /pause does; a reply or tool already under way finishes. While omp works, <b>Pause</b> sits at the end of the line above the box.",
+      text: "Enter <b>/pause</b> here and send it. All agents of this chat (the main agent, its subagents and the advisor) pause at their next step. Replies and tools that are already running finish first. While omp works, <b>Pause</b> is at the end of the line above the message box.",
       action: { kind: "appears", selector: PAUSED_ROW },
     },
     {
       target: PAUSED_ROW,
       title: "Paused",
-      text: "The clock counts how long. Messages you send now wait. Click <b>Resume</b>, or press Esc, Enter or Space in the empty box, to go on.",
+      text: "The clock shows the duration. New messages wait. Select <b>Resume</b>, or press Esc, Enter or Space in the empty message box, to continue.",
       action: { kind: "disappears", selector: PAUSED_ROW },
     },
     {
       target: SIDE_PANEL_RAIL,
-      title: "Every chat at once",
-      text: "<b>Pause all chats</b> is at the top of the side panel's <b>Jobs</b>, and in the palette ({palette}), with <b>Resume all chats</b>.",
+      title: "All chats at once",
+      text: "<b>Pause all chats</b> and <b>Resume all chats</b> are at the top of <b>Jobs</b> in the side panel, and in the palette ({palette}).",
       action: next,
     },
   ],
@@ -1611,7 +1611,7 @@ const PAUSE_LIST_TOUR: Tour = {
     {
       target: CHAT_LIST,
       title: "Paused chats",
-      text: "A paused chat has a pause mark before its title here, in every window that shows the list, also when the chat is open somewhere else. Pause a chat with <b>/pause</b>, or <b>Pause</b> at the end of the working line above the box.",
+      text: "A paused chat has a pause symbol before its title in all windows. Pause a chat with <b>/pause</b>, or with <b>Pause</b> at the end of the line above the message box.",
       action: next,
     },
   ],
@@ -1628,14 +1628,14 @@ const WHATS_NEW_TOUR: Tour = {
   steps: [
     {
       target: WHATS_NEW_BUTTON,
-      title: "Every update in one place",
-      text: "This button lists each update of the app, newest first, with the tours it brought. Open it.",
+      title: "All updates in one place",
+      text: "This button lists all updates of the app with their tours, newest first. Open it.",
       action: { kind: "appears", selector: WHATS_NEW_LIST },
     },
     {
       target: WHATS_NEW_LIST,
-      title: "Take any tour again",
-      text: "Each update has its date, a line on what it added, and its tours; a tour you took says <b>Taken</b>. After an update, a card at the foot of your chat list names its new tours, and <b>Take the tours</b> shows them one after another.",
+      title: "Repeat a tour",
+      text: "Each update has a date, a short description and its tours. Completed tours are marked <b>Completed</b>. After an update, a card below the chat list names the new tours. <b>Take the tours</b> starts them one after another.",
       action: next,
     },
   ],
@@ -1651,13 +1651,13 @@ const IPHONE_TOUR: Tour = {
       target: MIDDLE,
       centred: true,
       title: "On your Home Screen",
-      text: "On an iPhone, open the app's address in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>. omp then opens from its icon, full screen, and keeps clear of the notch and the home bar. The first time it opens, pair it: allow it on a device that is already paired, or enter a one-time code.",
+      text: "On an iPhone, open the app's address in Safari, select <b>Share</b>, then <b>Add to Home Screen</b>. omp then opens from its icon in full screen. Pair it the first time. Allow it on a paired device, or enter a one-time code.",
       action: next,
     },
     {
       target: MESSAGE_BOX,
       title: "Typing on a phone",
-      text: "The message box stays above the keyboard while you type, and the page no longer zooms in when you tap a field.",
+      text: "The message box stays above the keyboard, and the page no longer zooms in when you select a field.",
       action: next,
     },
   ],
@@ -1665,32 +1665,32 @@ const IPHONE_TOUR: Tour = {
 
 const PHONE_TOUR: Tour = {
   id: "phone-2026-10-31",
-  title: "Your phone's controls",
+  title: "Controls on your phone",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: part("quick-prompts-key"),
       title: "Your quick prompts",
-      text: "Beside Send, <b>⚡</b> puts your quick prompts in the keyboard's place, and <b>⌨</b> brings the keyboard back. Tap <b>⚡</b>.",
+      text: "Next to Send, <b>⚡</b> shows your quick prompts instead of the keyboard, and <b>⌨</b> shows the keyboard again. Select <b>⚡</b>.",
       action: { kind: "appears", selector: part("quick-panel") },
     },
     {
       target: part("quick-panel"),
-      title: "One tap answers",
-      text: "Tap a prompt to send it as it is, or hold it to put it in the box and change it first. <b>Sent</b> lists what you sent in this chat; a tap puts one back in the box.",
+      title: "Send a prompt directly",
+      text: "Select a prompt to send it, or touch and hold it to edit it first. <b>Sent</b> lists your messages in this chat. Select one to insert it in the message box again.",
       action: next,
     },
     {
       target: part("plus"),
-      title: "＋ for the rest",
-      text: "<b>＋</b> holds a photo or file, the quick prompts, and this chat's model, thinking level, plan mode and goal. The empty box names the model and its level.",
+      title: "＋ for more options",
+      text: "<b>＋</b> contains photos, files, quick prompts and this chat's model, thinking level, plan mode and goal. The empty message box shows the model and its level.",
       action: next,
     },
     {
       target: part("phone-top-bar"),
       title: "Your chats",
-      text: "The app opens on a new chat. <b>Chats</b> opens the list, and the pencil starts another chat. In the list, hold a chat to pin, rename or delete it.",
+      text: "The app opens with a new chat. <b>Chats</b> opens the list, and the pencil starts another chat. Touch and hold a chat in the list to pin, rename or delete it.",
       action: next,
     },
   ],
@@ -1705,15 +1705,15 @@ const PHONE_PLUS_TOUR: Tour = {
   steps: [
     {
       target: part("plus"),
-      title: "＋ beside the box",
-      text: "On a phone, <b>＋</b> holds a photo or file, the quick prompts, and this chat's model, thinking level, plan mode and goal. Tap it.",
+      title: "＋ next to the message box",
+      text: "On a phone, <b>＋</b> contains photos, files, quick prompts and this chat's model, thinking level, plan mode and goal. Select it.",
       action: { kind: "appears", selector: PLUS_SHEET },
       phoneOnly: true,
     },
     {
       target: PLUS_SHEET,
-      title: "One sheet",
-      text: "Pick what you need: the model and the thinking level open their own lists over it. Tap above the sheet to close it.",
+      title: "All options in one menu",
+      text: "Select an option. The model and the thinking level open their own lists. Tap above the menu to close it.",
       action: { kind: "disappears", selector: PLUS_SHEET },
       phoneOnly: true,
     },
@@ -1723,21 +1723,21 @@ const PHONE_PLUS_TOUR: Tour = {
 /** #2837: on a phone, ⚡ sits beside Send. */
 const PHONE_QUICK_KEY_TOUR: Tour = {
   id: "phone-quick-key-2026-11-06",
-  title: "⚡ beside Send",
+  title: "⚡ next to Send",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: part("quick-prompts-key"),
       title: "Your quick prompts",
-      text: "On a phone, <b>⚡</b> sits beside Send. Tap it: your quick prompts take the keyboard's place.",
+      text: "On a phone, <b>⚡</b> is next to Send. Select it to show your quick prompts instead of the keyboard.",
       action: { kind: "appears", selector: part("quick-panel") },
       phoneOnly: true,
     },
     {
       target: part("quick-panel"),
-      title: "One tap answers",
-      text: "Tap a prompt to send it as it is, or hold it to put it in the box and change it first. <b>⌨</b> beside Send brings the keyboard back.",
+      title: "Send a prompt directly",
+      text: "Select a prompt to send it, or touch and hold it to edit it first. <b>⌨</b> next to Send shows the keyboard again.",
       action: next,
       phoneOnly: true,
     },
@@ -1747,14 +1747,14 @@ const PHONE_QUICK_KEY_TOUR: Tour = {
 /** A side panel that names its app: that app's context and line stay in the panel. A page of its own: one step. */
 const LITE_HOST_NAME_TOUR: Tour = {
   id: "lite-host-name-2026-11-07",
-  title: "Your notes app's context stays in its panel",
+  title: "The context of your notes app stays in its panel",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
       title: "Only from its side panel",
-      text: "A message you send from your notes app's side panel takes along what that app has open, when its extension adds it, and the line saying so shows in that panel. Messages from the full app don't take it along, and the full app doesn't show that line.",
+      text: "Messages from the side panel of your notes app can contain what is open in that app. A line in the panel shows this. Messages from the full app do not contain it.",
       action: next,
       centred: true,
     },
@@ -1764,14 +1764,14 @@ const LITE_HOST_NAME_TOUR: Tour = {
 /** #2845: the lite view at a computer's layout, and its assistant's start. A page of its own: the step stands alone. */
 const LITE_ASSISTANT_TOUR: Tour = {
   id: "lite-assistant-2026-11-06",
-  title: "The side panel as your notes app's assistant",
+  title: "The side panel as an assistant in your notes app",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "A computer's chat in the side panel",
-      text: "On a computer the side panel keeps the full chat at any width: the message box with the model, thinking level, plan mode, attach, <b>/</b> and <b>@</b>, at a computer's sizes. Its empty chat greets you as the notes app's assistant: the app can set the greeting, suggestions you click to send, and the box's text.",
+      title: "The full chat in the side panel",
+      text: "On a computer, the side panel shows the full chat at any width. This includes the model, thinking level, plan mode, attachments, <b>/</b> and <b>@</b>. The notes app can set the greeting, suggestions and the text in the message box.",
       action: next,
       centred: true,
     },
@@ -1781,14 +1781,14 @@ const LITE_ASSISTANT_TOUR: Tour = {
 /** #2844: the lite view in its host's look. It is a page of its own, so the step stands alone. */
 const LITE_HOST_LOOK_TOUR: Tour = {
   id: "lite-host-look-2026-11-06",
-  title: "The side panel in your notes app's look",
+  title: "The side panel matches your notes app",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "In your notes app's look",
-      text: "In another app's side panel the chat takes that app's look: the colours, font and text size it puts in the address (<b>bg</b>, <b>surface</b>, <b>fg</b>, <b>muted</b>, <b>border</b>, <b>accent</b>, <b>font</b>, <b>fontSize</b>). The list of tools omp mounts when a chat starts stays out of it; a warning or an error shows as one line.",
+      title: "The appearance of your notes app",
+      text: "In another app's side panel, the chat uses the colors and fonts that the app sets in the address. The values are <b>bg</b>, <b>surface</b>, <b>fg</b>, <b>muted</b>, <b>border</b>, <b>accent</b>, <b>font</b> and <b>fontSize</b>. The list of tools at the start of a chat is hidden. Warnings and errors are shown as one line.",
       action: next,
       centred: true,
     },
@@ -1798,14 +1798,14 @@ const LITE_HOST_LOOK_TOUR: Tour = {
 /** Math drawn by KaTeX: nothing to point at in a sandbox chat, so the step stands alone. */
 const MATH_DRAWN_TOUR: Tour = {
   id: "math-drawn-2026-11-06",
-  title: "Math, drawn whole",
+  title: "Complete math formulas",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Math, drawn whole",
-      text: "Math in replies is drawn in its own fonts, the same on every device: a boxed result has its frame, a brace spans what it is under, and roots, integrals and fractions are drawn whole.",
+      title: "Complete math formulas",
+      text: "Math in replies now uses its own fonts and looks the same on all devices. Frames, braces, roots, integrals and fractions are displayed completely.",
       action: next,
       centred: true,
     },
@@ -1822,7 +1822,7 @@ const LITE_VIEW_TOUR: Tour = {
     {
       target: null,
       title: "One chat, in another app's side panel",
-      text: "Another app, such as your notes app, can show a chat of this app in its side panel: point it at this app's address followed by <b>/lite</b>. It has the chat and its message box, your recent chats in its title's menu, New chat, and a button that opens the chat here. Browser extensions and VS Code may always show it; any other page must be named on the computer the app runs on.",
+      text: "Another app, such as your notes app, can show a chat in its side panel. Use this app's address followed by <b>/lite</b>. The panel contains the chat, your recent chats, New chat, and a button that opens the chat here. Browser extensions and VS Code can always show it. Other pages must be allowed on the server.",
       action: next,
       centred: true,
     },
@@ -1839,7 +1839,7 @@ const MENTION_SPACES_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Names with spaces",
-      text: "Type <b>@</b> and a name that has spaces, such as a file or a note: the menu keeps searching past each space while something matches, and closes once nothing does. <b>@\"</b> starts a name in quotes, as in omp's terminal. The row you pick replaces all you typed.",
+      text: "Enter <b>@</b> and a name with spaces, such as a file or a note. The menu continues to search while there are results. <b>@\"</b> starts a name in quotes, as in omp's terminal. Your selection replaces the text that you entered.",
       action: next,
     },
   ],
@@ -1848,14 +1848,14 @@ const MENTION_SPACES_TOUR: Tour = {
 /** #2842: an omp extension's lines beside the message box. */
 const EXTENSION_WIDGETS_TOUR: Tour = {
   id: "extension-widgets-2026-11-06",
-  title: "Your extensions' lines",
+  title: "Lines from extensions",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
       title: "Lines from your extensions",
-      text: "An omp extension can show a few lines next to the message box, as in omp's terminal: above it, or below it when it asks, such as which notes go with your next message. It changes or clears them as it goes.",
+      text: "An omp extension can show a few lines above or below the message box, as in omp's terminal. For example, they can list the notes that are sent with your next message. The extension updates or removes them.",
       action: next,
     },
   ],
@@ -1872,7 +1872,7 @@ const PROVIDER_ACCOUNTS_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
@@ -1884,13 +1884,13 @@ const PROVIDER_ACCOUNTS_TOUR: Tour = {
     {
       target: PROVIDER_ACCOUNTS,
       title: "Your accounts",
-      text: "Each provider you are signed in to lists the accounts omp keeps for it, and which one this chat uses. <b>Sign out</b> removes one account; the others stay.",
+      text: "Each provider shows your accounts and the one that this chat uses. <b>Sign out</b> removes one account, and the others stay.",
       action: next,
     },
     {
       target: part("provider-sign-in"),
       title: "Another account",
-      text: "Sign in here to any provider, also one you use already: that adds another account. <b>Add another account</b> beside a provider does the same.",
+      text: "Sign in to any provider here. If you already use the provider, this adds another account. <b>Add account</b> next to a provider does the same.",
       action: next,
     },
     {
@@ -1905,14 +1905,14 @@ const PROVIDER_ACCOUNTS_TOUR: Tour = {
 /** #2784: a sign-in shows its page to open or copy, takes its code or address in Settings or the chat, and can stop. */
 const SIGN_IN_PAGE_TOUR: Tour = {
   id: "sign-in-page-2026-11-02",
-  title: "Signing in from any device",
+  title: "Sign in from any device",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
@@ -1924,7 +1924,7 @@ const SIGN_IN_PAGE_TOUR: Tour = {
     {
       target: part("provider-sign-in"),
       title: "Sign in",
-      text: "Pick a provider and <b>Sign in</b>. Claude, ChatGPT and others have <b>Sign in here</b>: the page opens live in the app, from the app's own browser, and there is nothing to copy back. Any other shows its page with <b>Open</b> and <b>Copy link</b>, and takes the code it gives you here, or in the chat, where the same question shows. <b>Cancel sign-in</b> stops it.",
+      text: "Select a provider and <b>Sign in</b>. For Claude, ChatGPT and others, <b>Sign in here</b> opens the page in the app. You do not need to copy anything back. Other providers show their page with <b>Open</b> and <b>Copy link</b>. Enter their code here or in the chat. <b>Cancel sign-in</b> stops the process.",
       action: next,
     },
     {
@@ -1947,25 +1947,25 @@ const DEVICES_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "The devices are under <b>App</b>, this app's own settings. Click it.",
+      text: "The devices are under <b>App</b>, the settings of this app. Select it.",
       action: { kind: "click" },
     },
     {
       target: DEVICES,
       title: "Devices",
-      text: "Each phone, computer or browser that opens the app is paired once, and listed here with when it last connected. <b>Rename</b> it, or <b>Remove</b> one you lost: its windows close, and it pairs again to come back.",
+      text: "Each phone, computer or browser is paired once and listed here with its last connection. You can <b>Rename</b> a device, or <b>Remove</b> one that you lost. Its windows then close, and it must be paired again.",
       action: next,
     },
     {
       target: part("pair-new-device"),
       title: "A new device",
-      text: "<b>Pair a new device</b> shows a code for the new device to scan, and then its name and 6 digits to compare, to allow or deny; it can also make a one-time code to type. A new device can also ask without a code: every paired device then shows its request.",
+      text: "<b>Pair a new device</b> shows a code for the new device to scan. Then compare its name and 6 digits. You can also create a one-time code to enter. A new device can also request pairing without a code. All paired devices then show the request.",
       action: next,
     },
     {
@@ -1985,14 +1985,14 @@ const CONNECTION_TOUR: Tour = {
   steps: [
     {
       target: part("connection"),
-      title: "Connected or not",
-      text: "This shows the link to the app's server: a green dot and <b>Connected</b>; amber and <b>Reconnecting…</b> while it comes back; red and <b>Disconnected</b> when the server turned this page away. Click it to reconnect at once.",
+      title: "Connection status",
+      text: "This shows the connection to the server. Green is <b>Connected</b>, amber is <b>Reconnecting…</b>, and red is <b>Disconnected</b> because the server rejected this page. Select it to reconnect immediately.",
       action: next,
     },
     {
       target: part("connection"),
-      title: "A link that went quiet",
-      text: "A link can die without closing, after a phone sleeps for example. The app asks the server every 30 seconds, and at once when you come back to it; when no answer comes, it drops the link and opens a new one.",
+      title: "Interrupted connections",
+      text: "A connection can fail without notice, for example after a phone sleeps. The app checks the connection every 30 seconds and when you return to it. If the server does not respond, the app reconnects.",
       action: next,
     },
   ],
@@ -2007,25 +2007,25 @@ const PAIRED_ONLY_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "The devices are under <b>App</b>. Click it.",
+      text: "The devices are under <b>App</b>. Select it.",
       action: { kind: "click" },
     },
     {
       target: DEVICES,
-      title: "Only these get in",
-      text: "Only the devices listed here reach the app. Its link with the key in it opens the app on the server's own computer only; any other phone, computer or browser opens the app's address and pairs once. <b>Remove</b> a device and it stays out until it pairs again.",
+      title: "Only these devices have access",
+      text: "Only the devices listed here can access the app. The link that contains the key works only on the server itself. All other devices open the app's address and are paired once. If you <b>Remove</b> a device, it has no access until it is paired again.",
       action: next,
     },
     {
       target: part("pair-new-device"),
-      title: "Pairing a device",
-      text: "<b>Pair a new device</b> shows a code for the new device to scan, or makes one to type. Or the new device asks, and a paired device allows it after comparing 6 digits.",
+      title: "Pair a device",
+      text: "<b>Pair a new device</b> shows a code to scan or creates one to enter. The new device can also send a request, which you allow on a paired device after you compare 6 digits.",
       action: next,
     },
     {
@@ -2048,31 +2048,31 @@ const THEMES_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "The themes are under <b>App</b>, this app's own settings. Click it.",
+      text: "The themes are under <b>App</b>, the settings of this app. Select it.",
       action: { kind: "click" },
     },
     {
       target: THEME_GALLERY,
-      title: "Every theme",
-      text: "<b>Dark themes</b> and <b>Light themes</b> open on a card for each: a small picture of the app in that theme. A click makes it yours, as your dark theme or your light one.",
+      title: "All themes",
+      text: "<b>Dark themes</b> and <b>Light themes</b> show a card with a small preview for each theme. Select a card to use it as your dark or light theme.",
       action: next,
     },
     {
       target: `${SETTINGS_SHEET} ${part("theme")}`,
-      title: "Light, Dark or the system's",
-      text: "The sun shows your light theme and the moon your dark one; the screen, <b>Match the system</b>, follows your computer's setting.",
+      title: "Light, dark or system",
+      text: "The sun uses your light theme, and the moon your dark one. The screen, <b>Match the system</b>, follows your computer's setting.",
       action: next,
     },
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "Esc closes settings. The palette ({palette}) lists every theme too: type <b>Theme</b> and pick one.",
+      text: "Esc closes the settings. The palette ({palette}) also lists all themes. Enter <b>Theme</b> and select one.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2081,32 +2081,32 @@ const THEMES_TOUR: Tour = {
 /** Themes change on a click only: pointing at one no longer redraws the app in it (2026-11-12). */
 const THEME_CLICK_TOUR: Tour = {
   id: "theme-click-2026-11-12",
-  title: "Themes change on a click",
+  title: "Themes change only when selected",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "The themes are under <b>App</b>. Click it.",
+      text: "The themes are under <b>App</b>. Select it.",
       action: { kind: "click" },
     },
     {
       target: THEME_GALLERY,
-      title: "Click a theme to use it",
-      text: "Open <b>Dark themes</b> or <b>Light themes</b>. Pointing at a card changes nothing now; a click makes it your theme. Showing a theme redraws every open chat, which made pointing across the cards slow.",
+      title: "Select a theme to use it",
+      text: "Open <b>Dark themes</b> or <b>Light themes</b>. Pointing to a card no longer changes the theme, because this was slow with many open chats. Select a card to use it.",
       action: next,
     },
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "Esc closes settings. In the palette ({palette}), moving through the theme rows changes nothing either; Enter picks one.",
+      text: "Esc closes the settings. In the palette ({palette}), moving through the themes also changes nothing. Enter selects one.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -2121,14 +2121,14 @@ const ZOOM_TOUR: Tour = {
     {
       target: null,
       title: "Larger or smaller",
-      text: "{zoomIn} draws the whole window larger, as a browser's zoom does, and {zoomOut} smaller. Press {zoomIn}.",
+      text: "{zoomIn} enlarges the whole window, like the zoom of a browser, and {zoomOut} reduces it. Press {zoomIn}.",
       action: keys("zoomIn"),
       desktopOnly: true,
     },
     {
       target: null,
       title: "Back to 100%",
-      text: "{zoomReset} brings it back to 100%. The window keeps the zoom you leave it at for the next start. Press {zoomReset}.",
+      text: "{zoomReset} resets the zoom to 100%. The window keeps its zoom for the next start. Press {zoomReset}.",
       action: keys("zoomReset"),
       desktopOnly: true,
     },
@@ -2151,7 +2151,7 @@ const STATS_TOUR: Tour = {
     {
       target: `${DASHBOARD} [aria-label="Statistics"]`,
       title: "omp's statistics",
-      text: "<b>Show omp's statistics</b> starts omp's own statistics page on the server (what /stats shows: requests, costs, models, tools and errors) and shares it; <b>Open omp's statistics</b> then opens it here, on a phone too. Its first start reads every chat, so it can take a minute.",
+      text: "<b>Show omp's statistics</b> starts omp's own statistics page on the server and shares it. The page shows requests, costs, models, tools and errors. <b>Open omp's statistics</b> then opens it here or on a phone. The first start can take a minute because all chats are processed.",
       action: next,
     },
   ],
@@ -2160,7 +2160,7 @@ const STATS_TOUR: Tour = {
 /** #2836 D5b: what the rules did, and whether a held chat's prompt cache is still warm. */
 const ACTIVITY_TOUR: Tour = {
   id: "dashboard-activity-2026-11-06",
-  title: "What the rules did",
+  title: "Actions of your rules",
   minutes: 1,
   sandbox: false,
   steps: [
@@ -2173,7 +2173,7 @@ const ACTIVITY_TOUR: Tour = {
     {
       target: `${DASHBOARD} [aria-label="Activity"]`,
       title: "Activity",
-      text: "<b>Activity</b> lists what the rules did, newest first: each chat they paused, held again or continued, and the ones you continued, skipped or resumed by hand, with the time, the rule and the condition. Under <b>Held chats</b>, one says whether its prompt cache is likely still warm (paused under 5 minutes ago) or is written again when it continues.",
+      text: "<b>Activity</b> lists the actions of your rules, newest first. Each entry shows the chat, the time, the rule and the condition. <b>Paused by rules</b> shows if a chat's prompt cache is probably still valid or must be written again. It is valid for about 5 minutes after the pause.",
       action: next,
     },
   ],
@@ -2189,19 +2189,19 @@ const DASHBOARD_TOUR: Tour = {
     {
       target: part("dashboard-button"),
       title: "The dashboard",
-      text: "Your usage windows and their pace, the rules that pause chats on conditions, and the chats they hold. {dashboard} opens it from anywhere. Open it.",
+      text: "The dashboard shows your usage windows and their pace, the rules that pause chats, and the paused chats. {dashboard} opens it from anywhere. Open it.",
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
       target: `${DASHBOARD} [aria-label="Rules"]`,
       title: "Rules",
-      text: "A rule pauses the chats you pick while a condition holds: a window at a percent, the pace heading past a line before the window resets, or hours of the day. They stop at their next step and continue once none holds. A chat you resume by hand runs on until the condition next starts.",
+      text: "A rule pauses the selected chats while a condition applies. Conditions are the use of a window, its pace, and hours of the day. Chats stop at their next step and continue when no condition applies. A chat that you resume manually runs until the condition applies again.",
       action: next,
     },
     {
       target: `${DASHBOARD} [aria-label="Held chats"]`,
-      title: "Held chats",
-      text: "The chats the rules hold, each with why and until when. They go on together, once nothing holds them. <b>Continue now</b> lets one go before that; <b>Skip</b> leaves it paused for you.",
+      title: "Paused by rules",
+      text: "The chats that your rules paused, with the reason and the end of the pause. They continue together when no condition applies. <b>Continue now</b> continues a chat immediately. <b>Skip</b> keeps it paused until you resume it.",
       action: next,
     },
   ],
@@ -2210,14 +2210,14 @@ const DASHBOARD_TOUR: Tour = {
 /** #2836 D1b: an HTML file the chat writes opens as a page, from the write's card. */
 const PAGE_FROM_CHAT_TOUR: Tour = {
   id: "page-from-chat-2026-11-06",
-  title: "A page the chat wrote",
+  title: "A page created by the chat",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Open what the chat wrote",
-      text: "When omp writes an HTML file in this chat's folder, open the write's card in the chat: <b>Share as a page</b> makes it a page of its own on your paired devices, then <b>Open in browser</b> shows it with its styles, scripts and pictures. Ports lists it under Pages, with <b>Stop sharing</b>.",
+      title: "Open a page created by the chat",
+      text: "When omp creates an HTML file in this chat's folder, open its card in the chat. <b>Share as page</b> shares the file with your paired devices. <b>Open in browser</b> displays it with its styles, scripts and images. Ports lists it under Pages, with <b>Stop sharing</b>.",
       action: next,
       centred: true,
     },
@@ -2233,14 +2233,14 @@ const CHAT_DETAILS_TOUR: Tour = {
     {
       target: part("chat-details-button"),
       title: "This chat's details",
-      text: "On a phone, ⓘ in the top bar opens this chat's usage, agents, progress, jobs and side questions as a screen of their own. While omp keeps a to-do list or the chat has agents, the button shows their counts in place of ⓘ. Tap it.",
+      text: "On a phone, ⓘ in the top bar opens the chat's usage, agents, progress, jobs and side questions. If the chat has a to-do list or agents, the button shows their numbers instead of ⓘ. Select it.",
       action: { kind: "click" },
       phoneOnly: true,
     },
     {
       target: SIDE_PANEL,
-      title: "One screen, named tabs",
-      text: "The tabs at the top switch between them; ‹ Chat brings you back to the chat as you left it.",
+      title: "One screen with tabs",
+      text: "Switch between the tabs at the top. ‹ Chat returns to the chat.",
       action: next,
       phoneOnly: true,
     },
@@ -2256,15 +2256,15 @@ const PHONE_TOP_TOUR: Tour = {
   steps: [
     {
       target: part("chat-details-button"),
-      title: "Up in the top bar",
-      text: "On a phone, while omp keeps a to-do list or the chat has agents, this button shows how far the list got and how many agents are running, where ⓘ was. The row above the message box is gone. Tap it.",
+      title: "In the top bar",
+      text: "On a phone, this button shows the completed to-do items and the running agents instead of ⓘ. The row above the message box was removed. Select it.",
       action: { kind: "click" },
       phoneOnly: true,
     },
     {
       target: SIDE_PANEL,
       title: "Progress first",
-      text: "It opens the chat's details at Progress, or at Subagents when there is no list. ‹ Chat brings you back to the chat as you left it.",
+      text: "This opens the chat's details at Progress, or at Subagents if there is no list. ‹ Chat returns to the chat.",
       action: next,
       phoneOnly: true,
     },
@@ -2280,14 +2280,14 @@ const PHONE_SETTINGS_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "On a phone, Settings fill the screen, as your phone's own do. Tap the gear.",
+      text: "On a phone, the settings fill the screen. Select the gear.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
       phoneOnly: true,
     },
     {
       target: part("settings-tab-app"),
       title: "One section at a time",
-      text: "Each section opens a screen of its own; ‹ Settings goes back, Done closes them. The App section holds the theme and What's new. Tap App.",
+      text: "Each section has its own screen. Select ‹ Settings to return and Done to close the settings. App contains the theme and What's new. Select App.",
       action: { kind: "click" },
       phoneOnly: true,
     },
@@ -2297,20 +2297,20 @@ const PHONE_SETTINGS_TOUR: Tour = {
 /** #2781: the app continues a chat a usage limit stopped. Nothing to try on demand, so the steps tell it. */
 const USAGE_CONTINUE_TOUR: Tour = {
   id: "usage-continue-2026-11-01",
-  title: "Continuing after a usage limit",
+  title: "Continue after a usage limit",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
       title: "When a usage limit stops a chat",
-      text: "The app now continues the chat by itself a minute after the limit resets, even with every window closed. The failed request says when: <b>Continues by itself at</b> and the time.",
+      text: "The app continues the chat automatically one minute after the limit resets, even if no window is open. The failed request shows the time.",
       action: next,
     },
     {
       target: null,
-      title: "Continue now, or not",
-      text: "<b>Continue now</b> tries again at once. <b>Don't continue</b> leaves the chat stopped, and so do Stop and a pause. In the chat list such a chat has a clock for its mark.",
+      title: "Continue now or never",
+      text: "<b>Continue now</b> tries again immediately. <b>Do not continue</b> keeps the chat stopped, and so do Stop and a pause. In the chat list, these chats have a clock.",
       action: next,
     },
   ],
@@ -2319,26 +2319,26 @@ const USAGE_CONTINUE_TOUR: Tour = {
 /** #2781 part 3: a marked chat pauses at its share of its provider's 5-hour window and goes on at the reset. */
 const USAGE_PAUSE_TOUR: Tour = {
   id: "usage-pause-2026-11-02",
-  title: "Pausing chats at a usage limit",
+  title: "Pause chats at a usage limit",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Click <b>Usage</b>, the first button on this rail.",
+      text: "Select <b>Usage</b>, the first button on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
       target: part("usage-pause"),
       title: "Pause at the limit",
-      text: "Mark a chat here, and it pauses as <b>/pause</b> does once its provider's 5-hour window reaches this percent: 95 unless you type another. When the window resets, it goes on by itself. Only the chats you mark pause, each at its own percent, and a paused chat says why and when it goes on.",
+      text: "Turn this on to pause the chat when its provider's 5-hour window reaches this percentage. The default is 95. The chat continues automatically when the window resets. Each chat has its own percentage, and a paused chat shows the reason and the time.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "Hide it",
-      text: "Click <b>Usage</b> again to hide the side panel.",
+      text: "Select <b>Usage</b> again to hide the side panel.",
       action: { kind: "disappears", selector: SIDE_PANEL },
     },
   ],
@@ -2347,26 +2347,26 @@ const USAGE_PAUSE_TOUR: Tour = {
 /** #13: a provider's accounts in Usage, their shares added up as `omp usage` does, and each account's own lines. */
 const USAGE_ACCOUNTS_TOUR: Tour = {
   id: "usage-accounts-2026-11-10",
-  title: "Usage for each of your accounts",
+  title: "Usage per account",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Click <b>Usage</b>, the first button on this rail.",
+      text: "Select <b>Usage</b>, the first button on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
       target: `${SIDE_PANEL} section[aria-label="Your accounts"]`,
-      title: "Each account",
-      text: "With two or more accounts on a provider, each window's line adds up what they used, as <b>omp usage</b> does: how many accounts' worth is used and left, and when the fullest one resets. <b>Each account</b> opens every account's own lines, each under its email as <b>omp usage</b> shows it.",
+      title: "By account",
+      text: "If a provider has two or more accounts, each line shows their total use. It also shows when the most used account resets. <b>By account</b> shows the limits of each account under its email address, as in <b>omp usage</b>.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "Hide it",
-      text: "Click <b>Usage</b> again to hide the side panel.",
+      text: "Select <b>Usage</b> again to hide the side panel.",
       action: { kind: "disappears", selector: SIDE_PANEL },
     },
   ],
@@ -2375,32 +2375,32 @@ const USAGE_ACCOUNTS_TOUR: Tour = {
 /** #14: a chat's own part of its provider's 5-hour window and its budget; a provider's chats paused at once. */
 const USAGE_BUDGET_TOUR: Tour = {
   id: "usage-budget-2026-11-11",
-  title: "A chat's budget, and a provider's chats",
+  title: "Budget of a chat and chats of a provider",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Click <b>Usage</b>, the first button on this rail.",
+      text: "Select <b>Usage</b>, the first button on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
       target: `${SIDE_PANEL} [data-tour="usage-budget"]`,
-      title: "Its own budget",
-      text: "Once a chat has replied, this says how much of its provider's 5-hour window the chat used itself: the window's growth between the app's readings, split by what each chat spent. <b>Pause this chat after its own part</b> pauses it there, as /pause does, until the window resets, while your other chats go on.",
+      title: "Chat budget",
+      text: "After the first reply, this shows the chat's share of its provider's 5-hour window. The share is estimated from the growth of the window and the spending of each chat. <b>Pause this chat at its own share</b> pauses only this chat until the window resets.",
       action: next,
     },
     {
       target: `${SIDE_PANEL} section[aria-label="Your accounts"]`,
       title: "A provider's chats",
-      text: "Under each provider, <b>Pause chats</b> and <b>Continue chats</b> act on all its running chats at once. On the dashboard, a rule can pause every chat, or every chat on one provider, also those started later.",
+      text: "Under each provider, <b>Pause chats</b> and <b>Continue chats</b> apply to all its running chats. On the dashboard, a rule can pause all chats, or all chats of one provider, including new ones.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "Hide it",
-      text: "Click <b>Usage</b> again to hide the side panel.",
+      text: "Select <b>Usage</b> again to hide the side panel.",
       action: { kind: "disappears", selector: SIDE_PANEL },
     },
   ],
@@ -2409,26 +2409,26 @@ const USAGE_BUDGET_TOUR: Tour = {
 /** #19: This chat's figures, the whole chat's from omp's statistics and those in its context from omp's /session. */
 const USAGE_THIS_CHAT_TOUR: Tour = {
   id: "usage-this-chat-2026-11-11",
-  title: "This chat's figures",
+  title: "Statistics of this chat",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Click <b>Usage</b>, the first button on this rail.",
+      text: "Select <b>Usage</b>, the first button on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
       target: `${SIDE_PANEL} section[aria-label="This chat"]`,
       title: "This chat",
-      text: "Once the chat has replied, <b>The whole chat</b> shows what it spent, omp's replies, its tool calls, subagents and tokens over its whole history, as omp's statistics count them. <b>In its context now</b> shows omp's /session figures: when omp compacts a chat, a summary takes the place of its older messages, so those count only what came since.",
+      text: "After the first reply, <b>Entire chat</b> shows the cost, replies, tool calls, subagents and tokens of the whole history. <b>Current context</b> shows the figures of omp's /session. After omp compacts a chat, these include only the messages since then.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "Hide it",
-      text: "Click <b>Usage</b> again to hide the side panel.",
+      text: "Select <b>Usage</b> again to hide the side panel.",
       action: { kind: "disappears", selector: SIDE_PANEL },
     },
   ],
@@ -2450,7 +2450,7 @@ const TASKS_TOUR: Tour = {
     {
       target: `${DASHBOARD} [aria-label="Tasks"]`,
       title: "Tasks",
-      text: "A task is a message for a chat, or a new chat in a folder, that the server sends as soon as the chat is free, after its provider's 5-hour window resets, or at a time: never while the chat works, is paused or a rule holds it. A chat's tasks go one at a time, in this order: the arrows change it, and <b>Send now</b> lets one go. In a chat, <b>Queue for later</b> beside Send (on a phone, in <b>＋</b>) makes the typed message a task.",
+      text: "A task is a message for a chat, or for a new chat in a folder. The server sends it when the chat is idle, after the 5-hour window resets, or at a set time. It is never sent while the chat is working or paused. The tasks of a chat are sent in this order, which you can change with the arrows. <b>Send now</b> sends one immediately. <b>Queue for later</b> next to Send (on a phone, in <b>＋</b>) turns your message into a task.",
       action: next,
     },
   ],
@@ -2459,7 +2459,7 @@ const TASKS_TOUR: Tour = {
 /** #15: the dashboard's overview, its chats, and its graphs of use and spend. */
 const DASHBOARD_OVERVIEW_TOUR: Tour = {
   id: "dashboard-overview-2026-11-11",
-  title: "The dashboard at a glance",
+  title: "The dashboard overview",
   minutes: 1,
   sandbox: false,
   steps: [
@@ -2471,20 +2471,20 @@ const DASHBOARD_OVERVIEW_TOUR: Tour = {
     },
     {
       target: `${DASHBOARD} [aria-label="Overview"]`,
-      title: "At a glance",
-      text: "What you spent in the last 24 hours and 7 days, the tokens and failures of the last 24 hours, your chats by what they do, and each window as a half ring, coloured as it fills: calm, then warning from 75%, then danger from 90%.",
+      title: "Overview",
+      text: "Your costs in the last 24 hours and 7 days, recent tokens and failures, and the status of your chats. Each usage window is a half ring, with a warning color from 75% and a danger color from 90%.",
       action: next,
     },
     {
       target: `${DASHBOARD} [aria-label="Chats"]`,
-      title: "Every running chat",
-      text: "What each chat does, the model it answers with, and its part of its provider's 5-hour window with what it spent there. <b>Pause</b> and <b>Continue</b> work as /pause does in the chat.",
+      title: "All running chats",
+      text: "The status, model and cost of each chat, and its share of the provider's 5-hour window. <b>Pause</b> and <b>Continue</b> work like /pause in the chat.",
       action: next,
     },
     {
       target: `${DASHBOARD} [aria-label="Over the day"]`,
-      title: "Over the day",
-      text: "Each window's use over the last day, from the server's readings, and below it each window split among the chats that used it. Statistics draws the cost of each hour or day the same way.",
+      title: "Last 24 hours",
+      text: "The use of each window during the last day, and the share of each chat. Statistics shows the cost per hour or day in the same way.",
       action: next,
     },
   ],
@@ -2493,26 +2493,26 @@ const DASHBOARD_OVERVIEW_TOUR: Tour = {
 /** #2779 D6.2: signing in to an MCP server again from the device in use, in Settings → Tools. */
 const MCP_SIGN_IN_TOUR: Tour = {
   id: "mcp-sign-in-2026-11-01",
-  title: "Signing in to an MCP server",
+  title: "Sign in to an MCP server",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Try it.",
+      text: "{settings} or this gear opens the settings. Try it.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: SETTINGS_SHEET,
       title: "MCP servers",
-      text: "Under <b>Tools</b>, <b>MCP servers</b> lists omp's servers. <b>Sign in again</b>, beside a server reached over the network, opens its sign-in page on this device, wherever the server runs.",
+      text: "Under <b>Tools</b>, <b>MCP servers</b> lists the servers of omp. For a server on the network, <b>Sign in again</b> opens the sign-in page on this device.",
       action: next,
     },
     {
       target: SETTINGS_SHEET,
-      title: "Finish here",
-      text: "<b>Sign in here</b> opens the page live in the app; it closes once you are signed in. In your own browser instead, the last page cannot load: paste its address into the box, then <b>Finish sign-in</b>.",
+      title: "Finish the sign-in here",
+      text: "<b>Sign in here</b> opens the page in the app and closes it after the sign-in. If you use your own browser, the last page cannot load. Paste its address into the field, then select <b>Finish sign-in</b>.",
       action: next,
     },
     {
@@ -2527,26 +2527,26 @@ const MCP_SIGN_IN_TOUR: Tour = {
 /** #16: MCP servers added, edited, turned off and on, and removed in Settings → Tools. */
 const MCP_SERVERS_TOUR: Tour = {
   id: "mcp-servers-2026-11-11",
-  title: "Editing MCP servers",
+  title: "Edit MCP servers",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Try it.",
+      text: "{settings} or this gear opens the settings. Try it.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: SETTINGS_SHEET,
       title: "MCP servers",
-      text: "Under <b>Tools</b>, <b>MCP servers</b> lists the servers in your MCP file, for every folder, and this folder's own: how omp reaches each, a switch to turn it off and on, <b>Test</b>, <b>Edit</b> and <b>Remove</b>.",
+      text: "Under <b>Tools</b>, <b>MCP servers</b> lists the servers for all folders and those for this folder. Each has its address or command, a switch, <b>Test</b>, <b>Edit</b> and <b>Remove</b>.",
       action: next,
     },
     {
       target: SETTINGS_SHEET,
-      title: "Add a server",
-      text: "<b>Add a server</b> takes the command that starts it or its address, or, in its <b>JSON</b> tab, the server's JSON from its page. Saved keys never come back to the page: an edit keeps them unless you type a new one.",
+      title: "Add server",
+      text: "<b>Add server</b> accepts a command, an address, or JSON from the server's page in the <b>JSON</b> tab. Saved keys are never displayed again. They stay unchanged unless you enter a new one.",
       action: next,
     },
     {
@@ -2568,7 +2568,7 @@ const FILE_LINKS_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "Links to files",
-      text: "When a reply links to a file of this chat's folder, such as a report it wrote, a click opens the file here, over the chat, read over the app's own connection: nothing is put on the network for it. Close it and the chat is as you left it. A link out of the folder is not opened, and the app says where it pointed. Links to web pages open in a new tab.",
+      text: "Select a link to a file in this chat's folder to open the file here, over the chat. The file is not published on the network. Close it to return to the chat. Links to files outside the folder do not open, and the app shows their path. Links to web pages open in a new tab.",
       action: next,
     },
   ],
@@ -2583,15 +2583,15 @@ const PHONE_TOUCH_TOUR: Tour = {
   steps: [
     {
       target: null,
-      title: "Menus from the foot of the screen",
-      text: "On a phone every menu comes up from the foot of the screen, its rows a thumb's size: the model menu, a chat's menu, a setting's choices. A tap above one closes it.",
+      title: "Menus at the bottom of the screen",
+      text: "On a phone, all menus open at the bottom of the screen with large rows. Tap above a menu to close it.",
       action: next,
       phoneOnly: true,
     },
     {
       target: null,
-      title: "Hold a message",
-      text: "Touch and hold one of your messages for <b>Copy</b> and <b>Edit</b>. A reply's thinking and its tools open with a tap.",
+      title: "Touch and hold a message",
+      text: "Touch and hold one of your messages for <b>Copy</b> and <b>Edit</b>. Select the thinking or the tools of a reply to open them.",
       action: next,
       phoneOnly: true,
     },
@@ -2607,15 +2607,15 @@ const TABLET_TOUCH_TOUR: Tour = {
   steps: [
     {
       target: null,
-      title: "Full-size controls",
-      text: "On a tablet the chat list's rows, the message box's buttons and Settings are a finger's size, and the buttons that show on pointing are always shown.",
+      title: "Large controls",
+      text: "On a tablet, the rows of the chat list, the buttons of the message box and the settings are larger. Buttons that otherwise appear only when you point to them are always visible.",
       action: next,
       tabletOnly: true,
     },
     {
       target: null,
       title: "Resize the columns",
-      text: "Drag the chat list's edge, or the side panel's, to make it wider or narrower: a touch close to the line takes it.",
+      text: "Drag the edge of the chat list or the side panel to change its width.",
       action: next,
       tabletOnly: true,
     },
@@ -2632,8 +2632,8 @@ const COMMAND_KEYS_TOUR: Tour = {
     {
       target: MIDDLE,
       centred: true,
-      title: "⌘ does what Ctrl does",
-      text: "With an iPad's keyboard or on a Mac, every Ctrl key works with ⌘ too: ⌘O starts a new chat, ⌘P switches the model's role. {shortcuts} lists every key, shown with ⌘ there. Try it.",
+      title: "⌘ works like Ctrl",
+      text: "On an iPad keyboard or a Mac, all Ctrl shortcuts also work with ⌘. For example, ⌘O starts a new chat, and ⌘P switches the role of the model. {shortcuts} lists all shortcuts. Try it.",
       action: { kind: "appears", selector: KEY_LIST },
     },
     {
@@ -2652,7 +2652,7 @@ const THINKING_MENU = '[data-slot="dropdown-menu-content"]';
 /** #2837: the thinking level is a menu of the levels the model offers. */
 const THINKING_MENU_TOUR: Tour = {
   id: "thinking-menu-2026-11-06",
-  title: "Pick the thinking level",
+  title: "Select the thinking level",
   minutes: 1,
   sandbox: true,
   steps: [
@@ -2660,13 +2660,13 @@ const THINKING_MENU_TOUR: Tour = {
     {
       target: part("thinking"),
       title: "Thinking levels",
-      text: "Click or tap the thinking level: the menu lists every level this model offers, the one in use checked. Try it.",
+      text: "Select the thinking level to see all levels of this model. The current one is checked. Try it.",
       action: { kind: "appears", selector: THINKING_MENU },
     },
     {
       target: THINKING_MENU,
-      title: "Pick one",
-      text: "Pick any level, or close the menu. On a computer {thinkingLevel} still steps to the next one.",
+      title: "Select a folder",
+      text: "Select a level, or close the menu. On a computer, {thinkingLevel} switches to the next level.",
       action: { kind: "disappears", selector: THINKING_MENU },
     },
   ],
@@ -2683,7 +2683,7 @@ const ATTACH_FILES_TOUR: Tour = {
     {
       target: ATTACH_FILES,
       title: "Attach files",
-      text: "Tap or click here to add photos or any file to your message. Pictures go to the model with it; other files are uploaded to this chat's own folder, where omp reads them and moves them where you ask. On a computer you can also drop or paste files on the box.",
+      text: "Select this to add photos or other files to your message. Images are sent to the model. Other files are uploaded to this chat's own folder, where omp can read and move them. On a computer, you can also drop or paste files.",
       action: next,
     },
   ],
@@ -2700,7 +2700,7 @@ const ATTACH_IMAGES_TOUR: Tour = {
     {
       target: ATTACH_FILES,
       title: "Attach a photo",
-      text: "Tap here to add photos or pictures to your message, from your library, the camera or your files. They go with the next message you send.",
+      text: "Select this to add images from your library, the camera or your files. They are sent with your next message.",
       action: next,
     },
   ],
@@ -2717,20 +2717,20 @@ const PORTS_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "A Ports panel",
-      text: "Click <b>Ports</b> on this rail: the side panel opens on the services running on the app's computer.",
+      title: "The Ports panel",
+      text: "Select <b>Ports</b> on this bar to see the services that run on the server.",
       action: { kind: "appears", selector: PORTS_PANEL },
     },
     {
       target: PORTS_PANEL,
       title: "Open a service on your devices",
-      text: "Each service is listed with its port. <b>Share</b> one, then <b>Open</b> takes you to it in your browser; it opens only on devices paired with the app. A service a chat starts on a port someone picked, such as a dev server's 5173, is shared by itself, and the chat shows a line with <b>Open</b>.",
+      text: "Each service is listed with its port. Select <b>Share</b>, then <b>Open</b> to open it in your browser. It opens only on paired devices. A service that a chat starts on a chosen port, such as 5173, is shared automatically. The chat then shows a line with <b>Open</b>.",
       action: next,
     },
     {
       target: PORTS_PANEL,
-      title: "A page of your own",
-      text: "An HTML file open in <b>Files</b> has <b>Share as a page</b>: then <b>Open in browser</b> shows it with its styles, scripts and pictures. Shared pages are listed here too, with <b>Stop sharing</b>.",
+      title: "Share your own page",
+      text: "An HTML file in <b>Files</b> has <b>Share as page</b>. <b>Open in browser</b> then displays it with its styles, scripts and images. Shared pages are also listed here, with <b>Stop sharing</b>.",
       action: next,
     },
   ],
@@ -2747,20 +2747,20 @@ const WORKBENCH_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "One thread per piece of work",
-      text: "Click <b>Workbench</b> on this rail: each bug, feature or task gets a thread, kept on this server, never on GitHub. The button counts the threads that wait on you.",
+      title: "One thread for each piece of work",
+      text: "Select <b>Workbench</b> on this bar. Each bug, feature or task has a thread, saved on this server and not on GitHub. The button shows the number of threads that are waiting for you.",
       action: { kind: "appears", selector: WORKBENCH_PANEL },
     },
     {
       target: WORKBENCH_PANEL,
-      title: "What waits on you comes first",
-      text: "<b>Open</b> lists the threads still going, those that wait on you first; <b>Closed</b> the finished ones. A thread shows the agent's updates with a bar of its steps, its questions to answer, and a box to write in: what you write and answer reaches the thread's chat at once, also while it works.",
+      title: "Threads that are waiting for you",
+      text: "<b>Open</b> lists active threads, and those that are waiting for you come first. <b>Closed</b> lists finished ones. A thread shows the agent's updates, its steps, its questions and a message box. Your messages and answers are sent to the chat immediately, even while it works.",
       action: next,
     },
     {
       target: WORKBENCH_PANEL,
-      title: "Open one yourself",
-      text: "<b>New thread</b> opens one in this chat's Workbench: a plan, a bug, or a question for the chat, which answers in the thread.",
+      title: "Create a thread",
+      text: "<b>New thread</b> creates a thread in this chat's Workbench for a plan, a bug or a question. The chat answers in the thread.",
       action: next,
     },
   ],
@@ -2768,14 +2768,14 @@ const WORKBENCH_TOUR: Tour = {
 
 const KEPT_CHATS_TOUR: Tour = {
   id: "kept-chats-2026-11-27",
-  title: "Chats kept open",
+  title: "Recent chats stay loaded",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: "chat-list",
-      title: "Going back is instant",
-      text: "The last eight chats you left stay open in this page, so going back to one shows it as it is now. Resting the pointer on one of them no longer reads its file again.",
+      title: "Return to a chat immediately",
+      text: "The last eight chats stay loaded, so they open immediately in their current state. Pointing to one of them no longer loads its file again.",
       action: next,
     },
   ],
@@ -2791,13 +2791,13 @@ const WORKBENCH_PER_CHAT_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Each chat has its own",
-      text: "<b>Workbench</b> shows the threads of the chat you are in: one per plan, feature or bug, like a repository's issues. Another chat shows its own.",
+      text: "<b>Workbench</b> shows the threads of the current chat, with one for each plan, feature or bug. Every other chat has its own threads.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "Ask in a thread",
-      text: "Open a thread to ask the chat something: it answers in the thread, not in the chat. What stops the chat (a plan, omp's question) waits at the top of its Workbench; <b>Questions</b> keeps your /btw side questions.",
+      text: "Create a thread to ask the chat a question. It answers in the thread. Plans and questions that stop the chat are at the top of its Workbench. <b>Questions</b> contains your /btw side questions.",
       action: next,
     },
   ],
@@ -2806,20 +2806,20 @@ const WORKBENCH_PER_CHAT_TOUR: Tour = {
 /** Workbench's message box, and text kept until sent. */
 const WORKBENCH_MESSAGE_BOX_TOUR: Tour = {
   id: "workbench-message-box-2026-11-28",
-  title: "Type in Workbench",
+  title: "Write in Workbench",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Just type",
-      text: "<b>Workbench</b> has a message box at its foot: type what you want and press Enter, and a thread opens for it, answered by the chat. New thread still lets you pick a kind; its details are optional.",
+      title: "Write a message",
+      text: "<b>Workbench</b> has a message box at the bottom. Enter your request and press Enter to create a thread, which the chat answers. New thread also lets you select the kind.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
-      title: "Nothing you type is lost",
-      text: "Your answers in a question card, a thread's box and the message box keep their text until you send it: leave, close the panel or reload, and it is still there.",
+      title: "Your text is saved",
+      text: "Your text in question cards, threads and the message box is saved until you send it. You can close the panel or reload the page.",
       action: next,
     },
   ],
@@ -2835,7 +2835,7 @@ const WORKBENCH_PLAIN_ROWS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Readable previews",
-      text: "In <b>Workbench</b>, the line under a thread's title shows the start of its latest entry as plain text, without Markdown's marks.",
+      text: "In <b>Workbench</b>, the line below a thread's title shows the start of its latest entry without Markdown formatting.",
       action: next,
     },
   ],
@@ -2851,13 +2851,13 @@ const WORKBENCH_OPEN_CLOSED_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Open and Closed",
-      text: "<b>Workbench</b> has two tabs, as a repository's issues: <b>Open</b>, with what waits on you first, and <b>Closed</b>. <b>Waiting on you</b> shows on a thread while a question in it has no answer.",
+      text: "<b>Workbench</b> has two tabs. <b>Open</b> lists threads that are waiting for you first, and <b>Closed</b> lists finished ones. A thread with an unanswered question shows <b>Waiting for you</b>.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "The briefing is on the dashboard",
-      text: "Each morning at 9:00 the <b>Briefing</b> on the dashboard sums up every chat's threads: what moved, what waits on you, what is in progress.",
+      text: "Every morning at 9:00, the <b>Briefing</b> on the dashboard summarizes the threads of all chats. It lists changes, questions for you and work in progress.",
       action: next,
     },
   ],
@@ -2866,14 +2866,14 @@ const WORKBENCH_OPEN_CLOSED_TOUR: Tour = {
 /** Quick questions close by themselves. */
 const WORKBENCH_QUESTION_TIMER_TOUR: Tour = {
   id: "workbench-question-timer-2026-11-29",
-  title: "Quick questions close by themselves",
+  title: "Minor questions close automatically",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Questions close by themselves",
-      text: "A <b>Workbench</b> thread of kind Question (what the message box opens) closes by itself a day after its last entry, once nothing in it waits on you. Bugs, features and tasks stay open until their work is done.",
+      title: "Questions close automatically",
+      text: "A <b>Workbench</b> thread of the kind Question closes automatically one day after its last entry. It stays open while it is waiting for you. Bugs, features and tasks stay open until their work is finished.",
       action: next,
     },
   ],
@@ -2882,14 +2882,14 @@ const WORKBENCH_QUESTION_TIMER_TOUR: Tour = {
 /** Question threads stay open an hour after their last entry. */
 const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
   id: "workbench-question-hour-2026-11-30",
-  title: "Questions close in an hour",
+  title: "Questions close after one hour",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Answered questions stay a while",
-      text: "A chat leaves a <b>Workbench</b> Question thread open once it answered, so you can read the answer and follow up; the thread closes by itself an hour after its last entry, once nothing in it waits on you.",
+      title: "Answered questions stay open for a while",
+      text: "After a chat answers a Question thread in <b>Workbench</b>, the thread stays open so that you can reply. It closes automatically one hour after its last entry, unless it is waiting for you.",
       action: next,
     },
   ],
@@ -2898,14 +2898,14 @@ const WORKBENCH_QUESTION_HOUR_TOUR: Tour = {
 /** Running chats take up an update's Workbench tools without a restart (#145). */
 const THREAD_TOOLS_LIVE_TOUR: Tour = {
   id: "thread-tools-live-2026-12-01",
-  title: "Chats keep up with updates",
+  title: "Chats receive updates",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "No restart needed",
-      text: "After an update, a chat that keeps working gets the update's <b>Workbench</b> options (a thread's kind, new wording) at its next step, without waiting for a restart.",
+      text: "After an update, running chats use the new <b>Workbench</b> options at their next step, without a restart.",
       action: next,
     },
   ],
@@ -2914,14 +2914,14 @@ const THREAD_TOOLS_LIVE_TOUR: Tour = {
 /** The lite view's theme can match the omp app's look (#144). */
 const LITE_MATCH_APP_TOUR: Tour = {
   id: "lite-match-app-2026-12-01",
-  title: "Panels that match the app",
+  title: "Panels use the app's appearance",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Match omp app",
-      text: "In a side panel (SiYuan, VS Code, the browser), the sun or moon at the top now offers <b>Match omp app</b>: the panel takes the app's look kept for every device, and changes when you change it here.",
+      text: "In a side panel (SiYuan, VS Code, the browser), the sun or moon now offers <b>Match omp app</b>. The panel then uses the same appearance as all your devices.",
       action: next,
     },
   ],
@@ -2930,14 +2930,14 @@ const LITE_MATCH_APP_TOUR: Tour = {
 /** What the last reply changed, in the lite view inside SiYuan (#143). */
 const LITE_EDITS_TOUR: Tour = {
   id: "lite-edits-2026-12-01",
-  title: "See what a reply changed",
+  title: "View the changes of a reply",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Show edits",
-      text: "In the panel inside SiYuan, after a reply that changed your notes, a line above the message box says how many blocks it changed. <b>Show edits</b> lists each one before and after; <b>Reveal</b> takes you to it.",
+      text: "In the SiYuan panel, a line above the message box shows how many blocks a reply changed. <b>Show edits</b> lists each block before and after the change, and <b>Reveal</b> opens it.",
       action: next,
     },
   ],
@@ -2946,14 +2946,14 @@ const LITE_EDITS_TOUR: Tour = {
 /** Workbench search, filters and tags (#146). */
 const WORKBENCH_SEARCH_TOUR: Tour = {
   id: "workbench-search-2026-12-01",
-  title: "Find threads",
+  title: "Search threads",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Search, filters, tags",
-      text: "In <b>Workbench</b>, the box under the tabs searches every thread's words, and takes filters such as <code>kind:bug</code>, <code>tag:ios</code> or <code>is:waiting</code>; <b>Filter</b> beside it writes them for you. Under a thread's title, <b>＋ Tag</b> tags it.",
+      title: "Search, filters and tags",
+      text: "In <b>Workbench</b>, the field below the tabs searches the text of all threads. It accepts filters such as <code>kind:bug</code>, <code>tag:ios</code> or <code>is:waiting</code>, and <b>Filter</b> inserts them for you. <b>＋ Tag</b> below a thread's title adds a tag.",
       action: next,
     },
   ],
@@ -2962,14 +2962,14 @@ const WORKBENCH_SEARCH_TOUR: Tour = {
 /** Going back to a chat shows the place you left it (#152). */
 const READING_PLACE_TOUR: Tour = {
   id: "reading-place-2026-12-01",
-  title: "Back where you were",
+  title: "Return to your position",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Your reading place is kept",
-      text: "Go back to a chat you left scrolled up, from the list or another chat, and it opens at the message you were reading. A chat you left at its end opens at its newest message.",
+      title: "Your reading position is saved",
+      text: "A chat opens at the message that you last read. If you left it at the end, it opens at the newest message.",
       action: next,
     },
   ],
@@ -2978,14 +2978,14 @@ const READING_PLACE_TOUR: Tour = {
 /** A restart in the middle of a new chat's first reply keeps the chat (#151). */
 const RESTART_KEEPS_CHAT_TOUR: Tour = {
   id: "restart-keeps-chat-2026-12-01",
-  title: "Chats survive a restart",
+  title: "Chats continue after a restart",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "Nothing you sent is lost",
-      text: "When the app's server restarts (an update) while a chat answers, the chat and your message stay, also in a new chat on its first reply. Only the reply that was cut off is gone; send again to have it answered.",
+      title: "Your messages are saved",
+      text: "If the server restarts during a reply, for example for an update, the chat and your message stay. Only the interrupted reply is lost. Send your message again to receive an answer.",
       action: next,
     },
   ],
@@ -3000,8 +3000,8 @@ const BROWSER_REFERENCES_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Click a quote to see it on the page",
-      text: "When a reply quotes a web page, the quote is a ↗ chip. In the browser's panel, a click selects that passage in the tab on that page and scrolls to it; otherwise the page opens with the passage highlighted.",
+      title: "Select a quote to see it on the page",
+      text: "A quote from a web page appears as a ↗ label. In the browser panel, select it to scroll to the passage in the open tab. Otherwise, the page opens with the passage highlighted.",
       action: next,
     },
   ],
@@ -3017,7 +3017,7 @@ const VSCODE_REFERENCES_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "References and edits in VS Code",
-      text: "In the VS Code panel, a reply's link to a file of your folder opens in the editor at that line. After a reply that changed files, <b>Show edits</b> above the box lists the changed lines, before and after, with <b>Reveal</b>.",
+      text: "In the VS Code panel, links to files open in the editor at the correct line. After a reply that changed files, <b>Show edits</b> above the message box lists the changed lines, with <b>Reveal</b>.",
       action: next,
     },
   ],
@@ -3026,14 +3026,14 @@ const VSCODE_REFERENCES_TOUR: Tour = {
 /** In the iPhone app, typing in a Workbench thread's box no longer leaves the screen pushed up (#157). */
 const THREAD_BOX_IN_PLACE_TOUR: Tour = {
   id: "thread-box-in-place-2026-12-01",
-  title: "Thread replies stay in place",
+  title: "Thread replies stay in position",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: WORKBENCH_PANEL,
-      title: "The thread stays put",
-      text: "In the iPhone app, typing a reply or an answer in a Workbench thread keeps the thread above the keyboard; the screen is no longer left pushed up with the box at its top.",
+      title: "The thread stays in position",
+      text: "In the iPhone app, a Workbench thread now stays above the keyboard while you type. The screen no longer stays shifted afterwards.",
       action: next,
     },
   ],
@@ -3049,7 +3049,7 @@ const IPHONE_120HZ_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "120 frames a second",
-      text: "On a ProMotion iPhone the app now scrolls and moves at 120 frames a second, twice the rate a web page gets in Safari.",
+      text: "On a ProMotion iPhone, the app now scrolls at 120 frames per second. This is twice the frame rate of a web page in Safari.",
       action: next,
     },
   ],
@@ -3058,14 +3058,14 @@ const IPHONE_120HZ_TOUR: Tour = {
 /** In the iPhone app too, an answer box stays above the keyboard (#155). */
 const ANSWER_ABOVE_KEYBOARD_APP_TOUR: Tour = {
   id: "answer-above-keyboard-app-2026-12-01",
-  title: "Answers above the keyboard, in the iPhone app",
+  title: "Answer fields above the keyboard in the iPhone app",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "You see what you type",
-      text: "In the iPhone app as well, the box you type an answer in, such as a question's Other…, now stays above the keyboard.",
+      title: "Your text stays visible",
+      text: "In the iPhone app, the field for your own answer, such as Other…, now stays above the keyboard.",
       action: next,
     },
   ],
@@ -3074,14 +3074,14 @@ const ANSWER_ABOVE_KEYBOARD_APP_TOUR: Tour = {
 /** On a phone, a code block's Copy is a full-size target (#154). */
 const CODE_COPY_TARGET_TOUR: Tour = {
   id: "code-copy-target-2026-12-01",
-  title: "Copy code with a tap",
+  title: "Copy code more easily",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
       title: "An easier Copy",
-      text: "On a phone, a code block's Copy now takes a tap anywhere in the strip above the code, not just on the small button.",
+      text: "On a phone, select anywhere in the bar above a code block to copy the code.",
       action: next,
     },
   ],
@@ -3090,14 +3090,14 @@ const CODE_COPY_TARGET_TOUR: Tour = {
 /** On a phone, an answer box stays above the keyboard (#153). */
 const ANSWER_ABOVE_KEYBOARD_TOUR: Tour = {
   id: "answer-above-keyboard-2026-12-01",
-  title: "Answers above the keyboard",
+  title: "Answer fields above the keyboard",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "You see what you type",
-      text: "On a phone, the box you type an answer in (a question's Other…, or a Workbench question) now stays above the keyboard.",
+      title: "Your text stays visible",
+      text: "On a phone, the field for your own answer (Other… or in Workbench) now stays above the keyboard.",
       action: next,
     },
   ],
@@ -3106,14 +3106,14 @@ const ANSWER_ABOVE_KEYBOARD_TOUR: Tour = {
 /** Workbench threads get the screen on a phone (#147). */
 const WORKBENCH_PHONE_ROOM_TOUR: Tour = {
   id: "workbench-phone-room-2026-12-01",
-  title: "More room for threads on a phone",
+  title: "More space for threads on a phone",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Threads get the screen",
-      text: "On a phone, a Workbench thread now has one header row (← its title ⋯), folds its details away as you scroll into it, and its reply box is a single row: most of the screen is the thread.",
+      title: "Threads fill the screen",
+      text: "On a phone, a Workbench thread now has one header row and a message box of one row. Its details collapse when you scroll.",
       action: next,
     },
   ],
@@ -3128,8 +3128,8 @@ const SIYUAN_REFERENCES_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Click a ↗ reference",
-      text: "When a reply points at a paragraph of a SiYuan note, it shows as a ↗ chip. In the panel inside SiYuan, a click opens that page, scrolled to the paragraph, and flashes it.",
+      title: "Select a ↗ reference",
+      text: "A reference to a paragraph of a SiYuan note appears as a ↗ label. In the SiYuan panel, select it to open the page at this paragraph, which is highlighted briefly.",
       action: next,
     },
   ],
@@ -3144,8 +3144,8 @@ const WORKBENCH_RECEIPT_NOTE_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Your note stays with your answer",
-      text: "In <b>Workbench</b>, once a thread's questions are sent, the <b>Answered</b> card shows each answer with the note you added to it.",
+      title: "Your note stays visible",
+      text: "In <b>Workbench</b>, the <b>Answered</b> card of a thread shows each answer with your note.",
       action: next,
     },
   ],
@@ -3154,14 +3154,14 @@ const WORKBENCH_RECEIPT_NOTE_TOUR: Tour = {
 /** The person picks a thread's kind (#139). */
 const WORKBENCH_KIND_PICK_TOUR: Tour = {
   id: "workbench-kind-pick-2026-12-01",
-  title: "Sort threads yourself",
+  title: "Change the kind of a thread",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "The kind is a menu",
-      text: "In a <b>Workbench</b> thread, the kind under its title (New, Bug, Feature, Task, Question) is a menu: pick one yourself, and the thread's chat is told to keep it.",
+      text: "In a <b>Workbench</b> thread, the kind below the title (New, Bug, Feature, Task, Question) is a menu. The chat keeps the kind that you select.",
       action: next,
     },
   ],
@@ -3176,8 +3176,8 @@ const OLDER_PAGES_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "No more drops after an update",
-      text: "A page still running an older version (a panel in VS Code or Firefox, say) no longer drops its connection when the updated server sends something it cannot read, such as a Workbench thread changing: it passes that over until you reload it.",
+      title: "Stable connection after an update",
+      text: "A page with an older version, such as a panel in VS Code, now stays connected after a server update. It ignores data that it cannot read until you reload it.",
       action: next,
     },
   ],
@@ -3192,8 +3192,8 @@ const WORKBENCH_MARKERS_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "[Image #1] where you put it",
-      text: "A picture pasted, dropped or added in a <b>Workbench</b> box is named in the text where the caret is, [Image #1], as in the chat's message box: a chip kept whole, renumbered when one goes, and the chat reads which picture you mean.",
+      title: "[Image #1] in your text",
+      text: "When you add an image to a <b>Workbench</b> message, [Image #1] appears at the cursor, as in the chat. The chat then knows which image you mean. The numbers are updated when you remove an image.",
       action: next,
     },
   ],
@@ -3202,14 +3202,14 @@ const WORKBENCH_MARKERS_TOUR: Tour = {
 /** A closed thread's steps read complete (#136). */
 const WORKBENCH_COMPLETE_TOUR: Tour = {
   id: "workbench-complete-2026-12-01",
-  title: "Closed threads read complete",
+  title: "Closed threads show all steps",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Done means every step",
-      text: "A closed <b>Workbench</b> thread shows all its steps done (6/6), also the ones its chat did not tick, and threads closed before read the same.",
+      title: "All steps are completed",
+      text: "A closed <b>Workbench</b> thread now shows all steps as completed (6/6), including those that the chat did not mark. This also applies to older threads.",
       action: next,
     },
   ],
@@ -3218,14 +3218,14 @@ const WORKBENCH_COMPLETE_TOUR: Tour = {
 /** Thread messages reach a busy chat; questions wait for the chat's answer before closing (#134). */
 const WORKBENCH_REACH_TOUR: Tour = {
   id: "workbench-reach-2026-12-01",
-  title: "Your thread messages always arrive",
+  title: "Your thread messages are always delivered",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Never lost, never closed unanswered",
-      text: "What you write or answer in <b>Workbench</b> reaches its chat even while the chat is busy compacting or paused: it goes in as soon as the chat can take it, in the middle of its work. A question thread now closes 15 minutes after the chat's reply, never while your words are unanswered.",
+      title: "Messages are not lost",
+      text: "Your messages and answers in <b>Workbench</b> reach the chat even while it is compacting or paused. A Question thread now closes 15 minutes after the chat's reply, but never before your message is answered.",
       action: next,
     },
   ],
@@ -3234,14 +3234,14 @@ const WORKBENCH_REACH_TOUR: Tour = {
 /** Dialogs sized to their words in the Linux desktop app; the pairing prompt says what Allow gives (#133). */
 const DIALOGS_FIT_TOUR: Tour = {
   id: "dialogs-fit-2026-12-01",
-  title: "Dialogs that fit",
+  title: "Dialogs with the right size",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: part("settings"),
-      title: "Sized to their words",
-      text: "Dialogs are as tall as what they say, also in the desktop app on Linux, where they used to fill the window. When a device asks to pair, the prompt says what pairing gives it and what each button does; paired devices are in <b>Settings → App → Devices</b>.",
+      title: "Sized to their content",
+      text: "Dialogs now fit their content, also in the desktop app on Linux. When a device requests pairing, the prompt explains what pairing allows and what each button does. Paired devices are in <b>Settings → App → Devices</b>.",
       action: next,
     },
   ],
@@ -3256,8 +3256,8 @@ const WORKBENCH_SUB_THREADS_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "One thread, several pieces",
-      text: "When a <b>Workbench</b> thread asks for several things, its chat splits it into sub-threads under it, as a repository's sub-issues: they sit indented under their parent, which counts how many are closed, and each page leads to the other.",
+      title: "One thread with several tasks",
+      text: "When a <b>Workbench</b> thread contains several requests, the chat divides it into sub-threads. They are listed below the main thread, which shows how many are closed.",
       action: next,
     },
   ],
@@ -3266,14 +3266,14 @@ const WORKBENCH_SUB_THREADS_TOUR: Tour = {
 /** Marks light up by state instead of a dot (#131). */
 const WORKBENCH_LIT_TOUR: Tour = {
   id: "workbench-lit-2026-12-01",
-  title: "Marks that light up",
+  title: "Highlighted symbols",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Amber needs you, the accent is news",
-      text: "A <b>Workbench</b> thread's mark lights up amber while something in it waits on you, and in the accent while its chat added something since you read it; Workbench's button lights up the same way. No more dots.",
+      title: "Amber is for questions, the accent color for updates",
+      text: "The symbol of a <b>Workbench</b> thread is amber while a question is waiting for you. It has the accent color if the chat added something new. The Workbench button works the same way and replaces the dots.",
       action: next,
     },
   ],
@@ -3282,14 +3282,14 @@ const WORKBENCH_LIT_TOUR: Tour = {
 /** Questions close after 15 minutes; new threads start unsorted (#130). */
 const WORKBENCH_KINDS_TOUR: Tour = {
   id: "workbench-kinds-2026-12-01",
-  title: "Threads start unsorted",
+  title: "New threads have no kind",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "The chat sorts what you send",
-      text: "What you type in <b>Workbench</b>'s box opens a thread with no kind yet (a dashed circle): the chat that takes it makes it a bug, feature, task or question. Question threads now close by themselves 15 minutes after their last entry.",
+      title: "The chat sorts your threads",
+      text: "A message in <b>Workbench</b> creates a thread without a kind, shown as a dashed circle. The chat then sets the kind to bug, feature, task or question. Question threads now close automatically 15 minutes after their last entry.",
       action: next,
     },
   ],
@@ -3298,14 +3298,14 @@ const WORKBENCH_KINDS_TOUR: Tour = {
 /** The iPhone app uses the whole screen (#129). */
 const IPHONE_FILL_TOUR: Tour = {
   id: "iphone-fill-2026-12-01",
-  title: "More room in the iPhone app",
+  title: "More space in the iPhone app",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "No bar over the keyboard",
-      text: "In the iPhone app the keyboard has no ▲ ▼ ✓ bar above it any more, so the chat keeps that room: drag down on the chat to put the keyboard away, as in Messages. The chat list also starts right under the status bar.",
+      title: "No bar above the keyboard",
+      text: "The iPhone app no longer shows the ▲ ▼ ✓ bar above the keyboard, so the chat has more space. Drag down on the chat to hide the keyboard. The chat list now starts directly below the status bar.",
       action: next,
     },
   ],
@@ -3314,14 +3314,14 @@ const IPHONE_FILL_TOUR: Tour = {
 /** The iPhone app takes the server's pages reliably (#135). */
 const IPHONE_PAGES_TOUR: Tour = {
   id: "iphone-pages-2026-12-01",
-  title: "Fewer reinstalls on the iPhone",
+  title: "Fewer installations on the iPhone",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Updates without a new .ipa",
-      text: "The iPhone app takes the server's newer pages more reliably: time it spends in the background no longer counts against a new build, a build gets a second chance, a download that fails is retried quietly, and the banner asking for a new .ipa shows only when the app really needs one.",
+      text: "The iPhone app now loads newer pages from the server more reliably and retries failed downloads. The banner for a new .ipa appears only when a new installation is required.",
       action: next,
     },
   ],
@@ -3336,8 +3336,8 @@ const IPHONE_ICON_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "omp app's own icon",
-      text: "The iPhone app now shows omp app's icon on the Home Screen instead of a placeholder. Install the new release's .ipa to get it.",
+      title: "The icon of omp app",
+      text: "The iPhone app now has its own icon on the Home Screen. Install the .ipa of the new release to get it.",
       action: next,
     },
   ],
@@ -3362,14 +3362,14 @@ const DESKTOP_ACCESS_ACL_TOUR: Tour = {
 /** Chats link files with their absolute path (#125). */
 const ABSOLUTE_FILE_LINKS_TOUR: Tour = {
   id: "absolute-file-links-2026-12-01",
-  title: "File links that open",
+  title: "File links with the full path",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "Links with the whole path",
-      text: "Chats are now told to link a file they point you to with its absolute path, so a click opens it in the app's viewer from a reply or a Workbench thread alike.",
+      title: "Links with the full path",
+      text: "Chats now use the absolute path in links to files. The links open in the app's viewer from replies and from Workbench threads.",
       action: next,
     },
   ],
@@ -3378,14 +3378,14 @@ const ABSOLUTE_FILE_LINKS_TOUR: Tour = {
 /** Pasting pictures into Workbench in the desktop app (#123); a file with edits says so (#124). */
 const PASTE_AND_EDITED_TOUR: Tour = {
   id: "paste-and-pane-2026-12-01",
-  title: "Paste pictures in Workbench",
+  title: "Paste images in Workbench",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Ctrl+V a picture",
-      text: "In the desktop app, <b>Workbench</b>'s boxes now take a pasted picture, as the chat's box does. An opened file says so while its changes are not saved, and asks before it closes.",
+      text: "In the desktop app, you can now paste images in <b>Workbench</b>. An open file shows if its changes are not saved, and the app asks before you close it.",
       action: next,
     },
   ],
@@ -3394,14 +3394,14 @@ const PASTE_AND_EDITED_TOUR: Tour = {
 /** A link to a missing file says which path and folder (#122). */
 const MISSING_FILE_LINK_TOUR: Tour = {
   id: "missing-file-link-2026-12-01",
-  title: "Links to files that aren't there",
+  title: "Links to missing files",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Which path, which folder",
-      text: "A link to a file the chat's folder doesn't have now says so plainly: \"docs/guide.md is not in\" and the folder it looked in, so a path written from another folder is easy to spot.",
+      title: "The path and the folder",
+      text: 'A link to a missing file now shows the path and the folder that was searched, such as "docs/guide.md is not in" and the folder.',
       action: next,
     },
   ],
@@ -3416,8 +3416,8 @@ const WORKBENCH_SPEED_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Threads open at once",
-      text: "A thread you read before now opens at once in <b>Workbench</b> and catches up behind; the list moves as threads change instead of being read again each time.",
+      title: "Threads open immediately",
+      text: "A thread that you read before now opens immediately in <b>Workbench</b> and then updates. The list is also updated without loading it again.",
       action: next,
     },
   ],
@@ -3432,8 +3432,8 @@ const LINKS_EVERYWHERE_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "One way to follow a link",
-      text: "A link to a file now opens the same way wherever it is: in a reply, a <b>Workbench</b> thread, a question, the dashboard, a Markdown file you are reading, and the lite view. A link that cannot open says why.",
+      title: "Links open the same way",
+      text: "Links to files now open the same way in replies, <b>Workbench</b> threads, questions, the dashboard, Markdown files and side panels. If a link cannot be opened, the reason is shown.",
       action: next,
     },
   ],
@@ -3449,7 +3449,7 @@ const WORKBENCH_IMAGES_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Send images",
-      text: "<b>Workbench</b>'s message box and a thread's reply box take images: paste, drop or <b>Attach files</b>. The thread shows them, and its chat gets them with your message.",
+      text: "The message boxes in <b>Workbench</b> and in threads accept images. Paste or drop them, or select <b>Attach files</b>. They appear in the thread and are sent to its chat.",
       action: next,
     },
   ],
@@ -3458,14 +3458,14 @@ const WORKBENCH_IMAGES_TOUR: Tour = {
 /** A thread with news from its chat has a dot until it is read (#118). */
 const WORKBENCH_NEWS_TOUR: Tour = {
   id: "workbench-news-2026-11-30",
-  title: "Threads with news",
+  title: "Updated threads",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "A dot for news",
-      text: "When a chat writes in a thread, asks there or moves its progress, the thread gets a dot in <b>Workbench</b>, and Workbench's button a dot too. Reading the thread clears it, on every device; nothing is sent as a notification.",
+      title: "A dot for updates",
+      text: "When a chat adds something to a thread, the thread and the <b>Workbench</b> button show a dot. The dot disappears on all devices when you read the thread. No notification is sent.",
       action: next,
     },
   ],
@@ -3474,14 +3474,14 @@ const WORKBENCH_NEWS_TOUR: Tour = {
 /** A message asking for several things becomes a thread for each. */
 const WORKBENCH_SPLIT_TOUR: Tour = {
   id: "workbench-split-2026-11-30",
-  title: "One thread per request",
+  title: "One thread for each request",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Several asks, several threads",
-      text: "Ask a chat for several things in one message, in the chat or in a thread, and it opens a <b>Workbench</b> thread for each, answering where you wrote with their names, so each piece is followed and closed on its own.",
+      title: "Several requests, several threads",
+      text: "If you ask for several things in one message, the chat creates a <b>Workbench</b> thread for each. You can then follow and close them separately.",
       action: next,
     },
   ],
@@ -3496,8 +3496,8 @@ const WORKBENCH_THREAD_HOOK_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Ticked when the job ends",
-      text: "A chat can hook a long job (a build, tests, a release) to its <b>Workbench</b> thread: when the job finishes, the thread's step is ticked, its words posted or the thread closed, shown as the app's entry, without the chat coming back to it.",
+      title: "Steps completed by a job",
+      text: "A chat can connect a long job, such as a build, a test or a release, to its <b>Workbench</b> thread. When the job ends, the app completes the step, posts a message or closes the thread.",
       action: next,
     },
   ],
@@ -3506,14 +3506,14 @@ const WORKBENCH_THREAD_HOOK_TOUR: Tour = {
 /** The iPhone widget and the Apple Watch app (#112 glance). */
 const IPHONE_GLANCE_TOUR: Tour = {
   id: "iphone-glance-2026-11-30",
-  title: "Workbench on your wrist",
+  title: "Workbench on your watch",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Widget and watch",
-      text: "The iPhone app has a <b>widget</b> for the Home and Lock Screen: what waits on you and your open threads; a tap opens the thread. <b>omp-app-watch_&lt;version&gt;.ipa</b> adds an Apple Watch app: answer questions, write in a thread, ask the main chat, close or reopen threads, through your iPhone.",
+      text: "The iPhone app has a <b>widget</b> for the Home and Lock Screen. It shows your open threads and those that are waiting for you. Select one to open it. <b>omp-app-watch_&lt;version&gt;.ipa</b> adds an Apple Watch app. You can answer questions, write in threads, ask the main chat, and close or reopen threads.",
       action: next,
     },
   ],
@@ -3529,7 +3529,7 @@ const IPHONE_APP_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "omp app on the iPhone",
-      text: "Each release now has an iPhone app (<b>omp-app_&lt;version&gt;.ipa</b>), installed with a free Apple ID from your computer and paired with a one-time code. It keeps your server's address and its key in the iPhone's Keychain, and takes your server's newest pages by itself: <b>Reload</b> on its banner opens them.",
+      text: "Each release now has an iPhone app (<b>omp-app_&lt;version&gt;.ipa</b>). You install it from your computer with a free Apple ID and pair it with a one-time code. The server's address and the key are saved in the iPhone's Keychain. The app loads new pages from your server automatically, and <b>Reload</b> in its banner opens them.",
       action: next,
     },
   ],
@@ -3538,14 +3538,14 @@ const IPHONE_APP_TOUR: Tour = {
 /** A thread opened from Workbench's message box or New thread takes the keys. */
 const WORKBENCH_FOCUS_TOUR: Tour = {
   id: "workbench-focus-2026-11-30",
-  title: "Write on at once",
+  title: "Continue to write",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Ready to type",
-      text: "Open a thread from <b>Workbench</b>'s message box or <b>New thread</b>, and its box is ready: keep typing to write in it.",
+      text: "After you create a thread in <b>Workbench</b> or with <b>New thread</b>, you can continue to type in the thread.",
       action: next,
     },
   ],
@@ -3554,20 +3554,20 @@ const WORKBENCH_FOCUS_TOUR: Tour = {
 /** Workbench's redesign: the chat's own box, rows like issues, a thread's head and steps, the phone's count. */
 const WORKBENCH_REDESIGN_TOUR: Tour = {
   id: "workbench-redesign-2026-11-30",
-  title: "Workbench, redesigned",
+  title: "New design of Workbench",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Rows like issues",
-      text: "In <b>Workbench</b> each row shows its kind's mark, its title and how long ago it moved; one that waits on you has an amber edge and says how many questions. <b>New thread</b> sits beside Open and Closed, and its boxes are the chat's own message box in small, with the mic and send inside.",
+      title: "Threads as a list",
+      text: "In <b>Workbench</b>, each row shows the kind, the title and the time of the last change. Threads that are waiting for you have an amber edge and the number of questions. <b>New thread</b> is next to Open and Closed.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
-      title: "A thread at a glance",
-      text: 'A thread opens at the question that waits on you, else at its newest entry. Its head holds <b>Close thread</b> and an Open or Closed badge; its steps fold to one line, "Step 4 of 5", and open into a checklist. Writing in a closed thread reopens it, and closing or reopening tells its chat. Esc goes back to the list.',
+      title: "Overview of a thread",
+      text: 'A thread opens at the question that is waiting for you, or at its newest entry. The header contains <b>Close thread</b> and the status. The steps are collapsed to one line, such as "Step 4 of 5". A message in a closed thread reopens it. Esc returns to the list.',
       action: next,
     },
   ],
@@ -3576,20 +3576,20 @@ const WORKBENCH_REDESIGN_TOUR: Tour = {
 /** Open/closed only, questions answered in the chat, voice in Workbench, files and images in the lite view. */
 const WORKBENCH_TIDY_TOUR: Tour = {
   id: "workbench-tidy-2026-11-29",
-  title: "Workbench, tidier",
+  title: "A simpler Workbench",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Open or closed",
-      text: "A thread in <b>Workbench</b> is open or closed, nothing else; chats close theirs when the work is done. <b>Waiting on you</b> shows by itself while a question has no answer, and an answered card turns green.",
+      text: "A thread in <b>Workbench</b> is either open or closed, and chats close their threads when the work is finished. <b>Waiting for you</b> appears automatically while a question is unanswered. Answered cards are green.",
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "Answer anywhere",
-      text: "Answer a thread's question in the chat and the chat marks it answered in the thread. Workbench's boxes take voice input too: the mic or Alt+V.",
+      text: "If you answer a thread's question in the chat, the chat marks it as answered in the thread. Workbench also supports voice input with the microphone or Alt+V.",
       action: next,
     },
   ],
@@ -3604,14 +3604,14 @@ const WORKBENCH_CUTOVER_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Questions live in threads now",
-      text: 'A chat that asks you something while it keeps working asks in its <b>Workbench</b> thread, and your answers reach it from there. Questions waiting from before were moved into a thread per chat, "Questions from …". What stops a chat (omp\'s own questions, a plan to approve) waits at the top of its Workbench; the <b>Questions</b> panel keeps your side questions.',
+      title: "Questions are now in threads",
+      text: 'A chat that has a question but continues to work now asks in its <b>Workbench</b> thread. Older questions were moved to one thread per chat, "Questions from …". Questions and plans that stop a chat are at the top of its Workbench. <b>Questions</b> contains your side questions.',
       action: next,
     },
     {
       target: SIDE_PANEL_RAIL,
       title: "A briefing each morning",
-      text: "At 9:00 the server writes the day's briefing on the dashboard: what moved, what waits on you and what is in progress, in every chat.",
+      text: "At 9:00, the server writes the briefing of the day on the dashboard. It lists changes, questions for you and work in progress in all chats.",
       action: next,
     },
   ],
@@ -3644,20 +3644,20 @@ const AGENT_ACCESS_TOUR: Tour = {
 /** #2836 D1: the chats' services first, the machine's other ports folded away; an ended share says so. */
 const SHARING_TOUR: Tour = {
   id: "sharing-2026-11-06",
-  title: "Your chats' services first",
+  title: "Services of your chats first",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Ports",
-      text: "Click <b>Ports</b> on this rail.",
+      text: "Select <b>Ports</b> on this bar.",
       action: { kind: "appears", selector: PORTS_PANEL },
     },
     {
       target: PORTS_PANEL,
-      title: "Your chats' services first",
-      text: "The services your chats started, and the ones shared, come first. Every other port listening on the machine is folded under <b>Other services on this machine</b>. A share whose service stopped says so, here and in the chat's line, instead of offering a link that goes nowhere.",
+      title: "Services of your chats first",
+      text: "Services that your chats started and shared services are listed first. All other ports are collapsed under <b>Other services on this machine</b>. If a shared service has stopped, this is shown here and in the chat.",
       action: next,
     },
   ],
@@ -3666,20 +3666,20 @@ const SHARING_TOUR: Tour = {
 /** Only a port someone picked opens by itself: one handed out at random, or a debugger's, waits for Share. */
 const PICKED_PORTS_TOUR: Tour = {
   id: "picked-ports-2026-11-09",
-  title: "Which services open by themselves",
+  title: "Services that open automatically",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Ports",
-      text: "Click <b>Ports</b> on this rail.",
+      text: "Select <b>Ports</b> on this bar.",
       action: { kind: "appears", selector: PORTS_PANEL },
     },
     {
       target: PORTS_PANEL,
-      title: "Only ports someone picked open by themselves",
-      text: "A service a chat starts on a port someone picked, such as a dev server on 3000, 5173 or 8080, still opens on your paired devices by itself after 5 seconds, with a line in the chat. One on a port the system handed out at random (test servers, an editor's own ports) or a debugger's port is only listed here: <b>Share</b> opens it when you want it.",
+      title: "Only chosen ports open automatically",
+      text: "A service that a chat starts on a chosen port, such as 3000, 5173 or 8080, still opens automatically. It opens on your paired devices after 5 seconds. Services on random ports and debugger ports are only listed here. Select <b>Share</b> to open them.",
       action: next,
     },
   ],
@@ -3687,14 +3687,14 @@ const PICKED_PORTS_TOUR: Tour = {
 
 const RUNNING_TOUR: Tour = {
   id: "running-2026-11-02",
-  title: "Chats running in other folders",
+  title: "Running chats in other folders",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: CHAT_LIST,
-      title: "Chats running in other folders",
-      text: "A chat keeps running when you switch to another folder. While it works, waits for you or is paused, it stands among this folder's <b>Chats</b> with its folder's name and its mark. Click it to open it in the focused window, or drag it onto a window. <b>Stop running</b> in a running chat's menu ends it, here and in its own folder; it stays in its folder's list, and opening it starts it again.",
+      title: "Running chats in other folders",
+      text: "A chat continues when you switch to another folder. While it is working, waiting for you or paused, it is listed under <b>Chats</b> with its folder's name. Select it to open it. <b>Stop chat</b> in its menu ends the work. The chat stays in the list of its folder, and you can open it again.",
       action: next,
     },
   ],
@@ -3762,26 +3762,26 @@ const QUESTIONS_TOUR: Tour = {
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "Have omp ask you",
-      text: "Type <b>Ask me two quick questions with your ask tool, one with several answers</b> and send it. omp's questions show above the message box.",
+      title: "Let omp ask you",
+      text: "Enter <b>Ask me two quick questions with your ask tool, one with several answers</b> and send it. The questions appear above the message box.",
       action: { kind: "appears", selector: QUESTIONS },
     },
     {
       target: QUESTIONS,
       title: "A tab for each question",
-      text: "Pick an answer, or <b>Other…</b> to type your own; <b>Next</b> moves on (<b>Skip</b> while it has no answer), and <b>Review</b> shows every answer before <b>Submit</b>. <b>Note</b> adds a note the agent gets with your answer.",
+      text: "Select an answer, or <b>Other…</b> to write your own. <b>Next</b> or <b>Skip</b> moves on, and <b>Review</b> shows all answers before you <b>Submit</b> them. <b>Note</b> adds a note to your answer for the agent.",
       action: next,
     },
     {
       target: QUESTIONS,
-      title: "Hide them for now",
-      text: "Click <b>Hide</b>, or press {askHide}: the questions fold into one line above the message box, and the chat reads and scrolls freely.",
+      title: "Hide the questions",
+      text: "Select <b>Hide</b>, or press {askHide}, to collapse the questions to one line above the message box.",
       action: { kind: "appears", selector: QUESTIONS_HIDDEN },
     },
     {
       target: QUESTIONS_HIDDEN,
-      title: "Back to them",
-      text: "Click <b>Show</b>: they come back as you left them. Answer them and press <b>Submit</b>; <b>Skip all</b> here, or Esc, closes them unanswered.",
+      title: "Show the questions again",
+      text: "Select <b>Show</b> to continue where you stopped. Answer the questions and select <b>Submit</b>. <b>Skip all</b> or Esc closes them without an answer.",
       action: { kind: "appears", selector: QUESTIONS },
     },
   ],
@@ -3793,26 +3793,26 @@ const CHAT_LIST_SHOW = part("chat-list-show");
 
 const CHAT_LIST_TOUR: Tour = {
   id: "chat-list-2026-11-03",
-  title: "A chat list your size",
+  title: "Change the width of the chat list",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: CHAT_LIST_EDGE,
       title: "Make it wider or narrower",
-      text: "Drag the chat list's right edge; with the keyboard on it, the arrow keys move it too. A double click gives the list its own width again.",
+      text: "Drag the right edge of the chat list, or use the arrow keys when it has the focus. Double-click it to restore the default width.",
       action: next,
     },
     {
       target: CHAT_LIST_HIDE,
       title: "Hide it",
-      text: "Click this, or press {chatList}: the list goes, and your chats get the whole window.",
+      text: "Select this, or press {chatList}, to hide the list. Your chats then fill the window.",
       action: { kind: "appears", selector: CHAT_LIST_SHOW },
     },
     {
       target: CHAT_LIST_SHOW,
-      title: "Bring it back",
-      text: "Click this, at the top left, or press {chatList} again. The width and whether the list is hidden stay in this browser.",
+      title: "Show the list again",
+      text: "Select this button at the top left, or press {chatList} again. This browser remembers the width and the visibility of the list.",
       action: { kind: "appears", selector: CHAT_LIST_HIDE },
     },
   ],
@@ -3828,20 +3828,20 @@ const QUEUE_TOUR: Tour = {
   steps: [
     {
       target: SEND_BUTTON,
-      title: "One button, three jobs",
-      text: "With nothing running, it sends. While omp works and the box is empty, it is the square Stop.",
+      title: "One button with three functions",
+      text: "If omp is idle, this button sends your message. While omp works and the message box is empty, it is Stop.",
       action: next,
     },
     {
       target: SEND_BUTTON,
-      title: "Type, and it queues",
-      text: "Type while omp works and it becomes Queue, an outlined arrow: omp takes your message in without stopping, at once or after its current step as its Interrupt Mode setting says. Enter does the same.",
+      title: "Queue a message",
+      text: "If you type while omp works, the button becomes Queue, an outlined arrow. omp receives your message without stopping, immediately or after the current step, depending on its Interrupt Mode setting. Enter does the same.",
       action: next,
     },
     {
       target: SEND_BUTTON,
       title: "On a phone",
-      text: "The return key adds a line, so this is how you queue from a phone. To stop omp instead, empty the box and tap the square.",
+      text: "The return key adds a line, so use this button to queue a message. To stop omp, clear the message box and select the square.",
       action: next,
       phoneOnly: true,
     },
@@ -3867,7 +3867,7 @@ const OMP_18_18_9_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 18.18.9",
-      text: "Your chats run on omp 18.18.9 now, up from 18.18.5: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 18.18.9 (previously 18.18.5). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -3883,7 +3883,7 @@ const OMP_18_20_0_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 18.20.0",
-      text: "Your chats run on omp 18.20.0 now, up from 18.18.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 18.20.0 (previously 18.18.9). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -3892,14 +3892,14 @@ const OMP_18_20_0_TOUR: Tour = {
 /** The Firefox and Zen sidebar says why omp app did not open in it (2026-11-15). */
 const ZEN_NO_ANSWER_TOUR: Tour = {
   id: "zen-no-answer-2026-11-15",
-  title: "The sidebar says why",
+  title: "The sidebar shows the reason",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: TRANSCRIPT,
-      title: "The sidebar says why",
-      text: "When omp app doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar now says why instead of showing the browser's error page: omp app can't be reached at its address (with the browser's reason), the address answers with something else, or omp app is too old to let the sidebar show it. <b>Try again</b> loads it again, and <b>Set the address</b> opens the extension's options. It needs this release's <b>omp-app-zen</b>.",
+      title: "The sidebar shows the reason",
+      text: "If omp app does not open in the Firefox and Zen sidebar within 10 seconds, the sidebar shows the reason. For example, the address is unreachable, or omp app is too old. <b>Try again</b> loads it again, and <b>Set address</b> opens the extension's settings. This requires <b>omp-app-zen</b> from this release.",
       action: next,
     },
   ],
@@ -3908,26 +3908,26 @@ const ZEN_NO_ANSWER_TOUR: Tour = {
 /** Settings → App → omp: how often omp is looked for, the install hour and Update now (2026-11-15). */
 const OMP_UPDATE_SETTINGS_TOUR: Tour = {
   id: "omp-update-settings-2026-11-15",
-  title: "omp updates, when you want them",
+  title: "Set the time of omp updates",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "omp is under <b>App</b>, this app's own settings. Click it.",
+      text: "omp is under <b>App</b>, the settings of this app. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("omp-updates"),
-      title: "When omp updates",
-      text: "<b>Look for a new omp</b> sets how often a newer omp is tested, from every night to every 14 nights, and <b>Install from</b> the hour a new omp that passed may install, for two hours. <b>Update now</b> looks for one at once and tests it, about 45 minutes; it installs at that hour, also while automatic updates are off, and before your app, each install is tried on a throwaway copy of it.",
+      title: "Time of omp updates",
+      text: "<b>Check for omp updates</b> sets how often a new omp version is tested, from every night to every 14 nights. <b>Install time</b> sets the hour when a tested version can be installed. <b>Update now</b> checks and tests immediately, which takes about 45 minutes. The version is then installed at the set hour, even if automatic updates are off.",
       action: next,
     },
     {
@@ -3949,7 +3949,7 @@ const OMP_18_20_2_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 18.20.2",
-      text: "Your chats run on omp 18.20.2 now, up from 18.20.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 18.20.2 (previously 18.20.0). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -3958,14 +3958,14 @@ const OMP_18_20_2_TOUR: Tour = {
 /** What a side panel's app had open: a tag over the sent message (2026-11-16). */
 const CONTEXT_TAG_TOUR: Tour = {
   id: "context-tag-2026-11-16",
-  title: "What went with a message",
+  title: "The context of a message",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "What went with a message",
-      text: "In a side panel (VS Code, the browser, a notes app), what you had open when you sent a message now shows as a small tag over the message, not inside it.",
+      title: "The context of a message",
+      text: "In side panels (VS Code, the browser, a notes app), a label above your message shows its context.",
       action: next,
     },
   ],
@@ -3974,26 +3974,26 @@ const CONTEXT_TAG_TOUR: Tour = {
 /** Search chats by meaning: Settings → App → Search by meaning, then the sidebar's Search (2026-11-16). */
 const SEARCH_BY_MEANING_TOUR: Tour = {
   id: "search-by-meaning-2026-11-16",
-  title: "Find a chat by what was said",
+  title: "Search chats by content",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "Search by meaning is under <b>App</b>, this app's own settings. Click it.",
+      text: "Search by meaning is under <b>App</b>, the settings of this app. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("search-by-meaning"),
       title: "Search by meaning",
-      text: "Set an embedding service here (any OpenAI-style <b>/embeddings</b> address, its model and key), <b>Test</b> it, and turn it on. What you and omp wrote in each chat is indexed in the background, newest chats first; tool output is not.",
+      text: "Enter an embedding service here, with the address of its OpenAI-style <b>/embeddings</b> interface, its model and key. Then <b>Test</b> it and turn it on. The messages of all chats are indexed in the background, newest chats first. Tool output is not indexed.",
       action: next,
     },
     {
@@ -4005,7 +4005,7 @@ const SEARCH_BY_MEANING_TOUR: Tour = {
     {
       target: part("search-chats"),
       title: "Search",
-      text: "Type here as before: chats whose title has the words show at once, and a moment later <b>By meaning</b> lists the chats whose talk is closest to them, each with the passage that matched, even when no word is shared. The palette ({palette}) finds them too.",
+      text: "Enter a search term as before. Chats with matching titles appear immediately. <b>By meaning</b> then lists chats with similar content and the matching passage, even if no word is the same. The palette ({palette}) finds them too.",
       action: next,
     },
   ],
@@ -4021,7 +4021,7 @@ const OMP_18_22_2_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 18.22.2",
-      text: "Your chats run on omp 18.22.2 now, up from 18.20.2: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 18.22.2 (previously 18.20.2). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4037,7 +4037,7 @@ const OMP_19_0_0_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.0.0",
-      text: "Your chats run on omp 19.0.0 now, up from 18.22.2: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.0.0 (previously 18.22.2). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4053,25 +4053,25 @@ const STYLES_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "Styles and themes are under <b>App</b>. Click it.",
+      text: "Styles and themes are under <b>App</b>. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("style"),
       title: "Style",
-      text: "A style is how the app is drawn: its type, shapes and spacing. <b>Paper</b> sets answers in a serif reading column, <b>Console</b> is dense and flat, <b>Blocks</b> reads like a terminal, <b>Glass</b> floats translucent panes, <b>Roomy</b> has phone-size text and bubbles. <b>Tern</b> is the look you know. Click one to see it at once.",
+      text: "A style sets the fonts, shapes and spacing of the app. <b>Paper</b> uses a serif font, <b>Console</b> is compact and flat, and <b>Blocks</b> looks like a terminal. <b>Glass</b> has translucent areas, and <b>Roomy</b> has large text and bubbles. <b>Tern</b> is the previous style. Select one to see it immediately.",
       action: next,
     },
     {
       target: part("theme-gallery"),
       title: "Themes",
-      text: "A theme is the colours, and any theme goes with any style. <b>Dark themes</b> and <b>Light themes</b> open on all of them. Eight are new, made to go with the styles: omp-paper, omp-ink-ivory, omp-terminal, omp-warm-night, omp-glass-night, omp-graphite, omp-rose-dusk and omp-forest.",
+      text: "A theme sets the colors, and every theme works with every style. <b>Dark themes</b> and <b>Light themes</b> show all of them. Eight are new, omp-paper, omp-ink-ivory, omp-terminal, omp-warm-night, omp-glass-night, omp-graphite, omp-rose-dusk and omp-forest.",
       action: next,
     },
     {
@@ -4086,32 +4086,32 @@ const STYLES_TOUR: Tour = {
 /** Runs of tool calls drawn as one card, and the setting that turns it off (2026-11-21). */
 const TOOL_GROUPS_TOUR: Tour = {
   id: "tool-groups-2026-11-21",
-  title: "Tool calls, grouped",
+  title: "Grouped tool calls",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Tool calls, grouped",
-      text: 'Two or more tool calls in a row now show as one card, with the short lines omp writes between them ("Checking the queue:"): the latest line says what it is doing, then how many calls. Click it to see each call and line; a red dot means one failed. Longer text, answers and conclusions stay in view.',
+      title: "Grouped tool calls",
+      text: "Two or more tool calls in a row now appear as one card, with omp's short lines between them. The latest line shows the current work and the number of calls. Select the card to see all calls. A red dot marks a failed call. Longer text and answers stay visible.",
       action: next,
     },
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "The setting is under <b>App</b>. Click it.",
+      text: "The setting is under <b>App</b>. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("group-tools"),
       title: "Group tool calls",
-      text: "Turn this off to see every call as its own card again, as before. It is kept in this browser.",
+      text: "Turn this off to show every call as its own card again. This setting is saved in this browser.",
       action: next,
     },
     {
@@ -4147,20 +4147,20 @@ const ACCESS_GRANTS_TOUR: Tour = {
 
 const ONE_PIECE_TOUR: Tour = {
   id: "workspaces-list-2026-11-23",
-  title: "References are one piece",
+  title: "References are single units",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: CHAT_LIST,
-      title: "Fold a part away",
-      text: "Click the name of one of the list's parts (Pinned, Chats) to fold it away; the list keeps it folded.",
+      title: "Collapse a section",
+      text: "Select the name of a section in the list (Pinned, Chats) to collapse it. The list remembers this.",
       action: next,
     },
     {
       target: MESSAGE_BOX,
-      title: "References are one piece",
-      text: "A picture's <b>[Image #1, …]</b>, a mention from the <b>@</b> menu and a secret show as chips in the box: Backspace takes one whole, and the caret steps over it.",
+      title: "References are single units",
+      text: "<b>[Image #1, …]</b>, mentions from the <b>@</b> menu and secrets appear as labels in the message box. Backspace deletes a whole label, and the cursor skips it.",
       action: next,
     },
   ],
@@ -4176,7 +4176,7 @@ const SETUP_TOUR: Tour = {
     {
       target: null,
       title: "Set up omp-app",
-      text: "Settings → App → Set up (or the palette) asks a few questions about how you use omp, shows every setting that would change, and changes nothing before Apply. Undo setup puts them back. Fine-tune with omp continues in a chat that proposes omp settings for you to review.",
+      text: "Settings → App → Set up asks how you use omp and then lists all settings that would change. Nothing changes until you select Apply, and Undo setup restores the previous settings. Fine-tune with omp starts a chat that suggests omp settings for you to review. The palette also contains Set up.",
       action: next,
     },
   ],
@@ -4191,8 +4191,8 @@ const LITE_THEME_TOUR: Tour = {
   steps: [
     {
       target: null,
-      title: "Theme in the lite view",
-      text: "In another app's side panel (SiYuan, VS Code, Zen), the sun or moon in the header picks the panel's theme: match that app (the default), or the app's own light or dark theme and which one.",
+      title: "The theme of the side panel",
+      text: "In another app's side panel (SiYuan, VS Code, Zen), the sun or moon in the header sets its theme. By default, it matches that app. You can also use a light or dark theme of omp app.",
       action: next,
     },
   ],
@@ -4200,26 +4200,26 @@ const LITE_THEME_TOUR: Tour = {
 
 const ONE_SIGN_TOUR: Tour = {
   id: "one-sign-2026-11-24",
-  title: "Working, back online, Enter on an iPad",
+  title: "Work indicator, reconnecting, and Enter on an iPad",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "One sign that omp works",
-      text: "While omp works after a group of tool calls, the group's head spins, as it does while a call runs; <b>thinking…</b> shows only where nothing else does, as after your message.",
+      title: "One indicator for running work",
+      text: "While omp works after a group of tool calls, the indicator of the group spins. <b>thinking…</b> appears only if nothing else shows that omp is working.",
       action: next,
     },
     {
       target: null,
-      title: "Back online",
-      text: "A device back from being offline or asleep reads its chat list, pins, running chats and the dashboard's counts again, so a chat another device started meanwhile is there.",
+      title: "After a reconnect",
+      text: "After a device was offline or asleep, the app loads the chat list, pins, running chats and dashboard counts again. Chats that you started on other devices then appear.",
       action: next,
     },
     {
       target: null,
       title: "Enter on a tablet",
-      text: "On an iPad with its on-screen keyboard up, return adds a line and Send sends; typing on a hardware keyboard, Enter sends and Shift+Enter adds a line.",
+      text: "With the on-screen keyboard of an iPad, return adds a line, and Send sends the message. With a hardware keyboard, Enter sends the message, and Shift+Enter adds a line.",
       action: next,
       tabletOnly: true,
     },
@@ -4228,14 +4228,14 @@ const ONE_SIGN_TOUR: Tour = {
 
 const LOOK_SCOPE_TOUR: Tour = {
   id: "look-scope-2026-11-24",
-  title: "One look on every device",
+  title: "One appearance on all devices",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Every device or This device",
-      text: "Settings → App → Look starts with <b>Whose look</b>: <b>Every device</b> keeps the theme, style and the rest on the server, so each device you open the app on shows the same; <b>This device</b> gives this one its own, as omp has Every folder and This folder.",
+      title: "All devices or this device",
+      text: "Settings → App → Appearance starts with <b>Appearance applies to</b>. <b>All devices</b> saves the theme and style on the server for every device. <b>This device</b> gives this device its own appearance.",
       action: next,
     },
   ],
@@ -4243,13 +4243,13 @@ const LOOK_SCOPE_TOUR: Tour = {
 
 const AGENTS_FOLLOWED_TOUR: Tour = {
   id: "agents-followed-2026-11-24",
-  title: "Subagents you come back to",
+  title: "Current status of subagents",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Their numbers keep moving",
+      title: "Their numbers are updated",
       text: "When you return to a chat, the status of its subagents is now loaded again. Finished subagents no longer appear as running. The chat list also has its own thin scroll bar.",
       action: next,
     },
@@ -4264,14 +4264,14 @@ const VOICE_TOUR: Tour = {
   steps: [
     {
       target: null,
-      title: "Talk instead of typing",
-      text: "Settings → App → <b>Voice input</b> takes your own transcription server (llama.cpp's server with Qwen3-ASR, or any server with OpenAI's transcriptions); omp-app comes with no model. Then the message box has a microphone (Alt+V): the box turns into a recording bar, the text comes in as you pause, and <b>Done</b> puts it in the box.",
+      title: "Speak instead of typing",
+      text: "Settings → App → <b>Voice input</b> accepts your own transcription server, such as llama.cpp with Qwen3-ASR. Any server with OpenAI's transcription API works. omp-app includes no model. The message box then has a microphone (Alt+V). The text appears when you pause, and <b>Done</b> inserts it in the message box.",
       action: next,
     },
     {
       target: null,
-      title: "Nothing said is lost",
-      text: "Each part is kept on this device until the server has it, and on the server with its audio. A part that couldn't be transcribed waits with <b>Retry</b>; a reload mid-recording keeps what was said. <b>Recent recordings</b> (right-click the microphone) lists them, with <b>Attach audio</b> to give the AI the recording itself.",
+      title: "Your recordings are saved",
+      text: "Each part is saved on this device until the server has received it. If a part could not be transcribed, <b>Retry</b> appears. A reload does not delete a recording. <b>Recent recordings</b> (right-click the microphone) lists all of them, and <b>Attach audio</b> sends the recording itself to the agent.",
       action: next,
     },
   ],
@@ -4279,14 +4279,14 @@ const VOICE_TOUR: Tour = {
 
 const PDF_FAST_TOUR: Tour = {
   id: "pdf-fast-2026-11-25",
-  title: "Large PDFs open fast",
+  title: "Large PDF files open faster",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "The first page at once",
-      text: "A PDF in the Files panel is read as its pages need it: the first page of a large one shows after a few reads, not after the whole file came over the connection, and a page further on loads as you scroll near it. Two fingers zoom the PDF itself, not the screen, so on a phone Back stays in reach; the bar at its top zooms too.",
+      title: "The first page appears immediately",
+      text: "The Files panel now loads only the pages of a PDF file that you view, so large files open faster. Pinch to zoom the PDF instead of the whole screen, or use the bar at the top.",
       action: next,
     },
   ],
@@ -4300,8 +4300,8 @@ const VOICE_PAUSE_TOUR: Tour = {
   steps: [
     {
       target: null,
-      title: "Stop for a moment, then go on",
-      text: "While voice input records, <b>Pause</b> (or P) turns the microphone off and stops the clock; what you said so far is written out meanwhile. <b>Resume</b> goes on in the same recording, and Done puts all of it in the box.",
+      title: "Pause and resume",
+      text: "During a recording, <b>Pause</b> (or P) turns off the microphone and stops the clock. The recorded speech is transcribed in the meantime. <b>Resume</b> continues the same recording, and Done inserts all of it in the message box.",
       action: next,
     },
   ],
@@ -4309,14 +4309,14 @@ const VOICE_PAUSE_TOUR: Tour = {
 
 const VOICE_SILENCE_TOUR: Tour = {
   id: "voice-silence-2026-11-25",
-  title: "No words from silence",
+  title: "No text from silence",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Only what you said",
-      text: "A part of a recording with almost no sound in it (a tap, a breath) is no longer sent to be transcribed: speech models wrote a whole made-up sentence for one. On a phone the recording bar now fits the screen, Done included.",
+      title: "Only your speech",
+      text: "Parts of a recording that contain almost no sound are no longer transcribed, because speech models invented text for them. On a phone, the recording bar now fits the screen.",
       action: next,
     },
   ],
@@ -4324,14 +4324,14 @@ const VOICE_SILENCE_TOUR: Tour = {
 
 const VOICE_DETECTOR_TOUR: Tour = {
   id: "voice-detector-2026-11-26",
-  title: "Only speech becomes text",
+  title: "Only speech is transcribed",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Sounds are left out",
-      text: "Voice input now runs a speech detector over each part before it is transcribed: a cough, a dog, music or a click no longer comes back as a made-up sentence. Settings → App → Voice input → <b>Language</b> can name the languages you speak (Chinese and English mixed, say); text the model hears in another one is left out too.",
+      title: "Other sounds are ignored",
+      text: "Voice input now detects speech in each part before it is transcribed, so coughs, music and clicks no longer produce text. You can select your languages in Settings → App → Voice input → <b>Language</b>. Text in other languages is then ignored.",
       action: next,
     },
   ],
@@ -4345,8 +4345,8 @@ const RUNNING_FIRST_TOUR: Tour = {
   steps: [
     {
       target: "chat-list",
-      title: "Running chats on top",
-      text: "A chat that is running stays above the chats that are not, in Chats and in Pinned, also while it works for a long time without a new message.",
+      title: "Running chats at the top",
+      text: "Running chats are always listed above the others, in Chats and in Pinned. This is also true if they have no new message for a long time.",
       action: next,
     },
   ],
@@ -4361,7 +4361,7 @@ const SHARP_DIALOGS_TOUR: Tour = {
     {
       target: null,
       title: "No more blur",
-      text: "A question card opened wide, the keys, and every other window over the app are drawn sharp now. In a window of an odd size they used to sit half a pixel off, and their text came out blurred.",
+      text: "Question cards, keyboard shortcuts and all other dialogs are now displayed sharply in windows of any size.",
       action: next,
     },
   ],
@@ -4375,8 +4375,8 @@ const HEADING_LINKS_TOUR: Tour = {
   steps: [
     {
       target: null,
-      title: "Links within a text",
-      text: "In a Markdown file shown in the Files panel, and in replies, a link to one of its own headings (such as <b>English · 中文 · For AI agents</b> at the top of a guide) now scrolls to that heading instead of doing nothing.",
+      title: "Links within a document",
+      text: "In replies and in Markdown files of the Files panel, links to a heading in the same document now work.",
       action: next,
     },
   ],
@@ -4384,14 +4384,14 @@ const HEADING_LINKS_TOUR: Tour = {
 
 const NEW_CHAT_LISTED_TOUR: Tour = {
   id: "new-chat-listed-2026-11-26",
-  title: "A new chat is listed at once",
+  title: "New chats are listed immediately",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Listed as you send",
-      text: "A new chat is in the chat list, marked working, as soon as you send its first message, also while omp still prepares its reply (it looks up your memories first). Before, it showed only once the reply began, which could take half a minute.",
+      title: "Listed when you send",
+      text: "A new chat now appears in the chat list as soon as you send its first message. Before, it appeared only when the reply started, which could take half a minute.",
       action: next,
     },
   ],
@@ -4399,20 +4399,20 @@ const NEW_CHAT_LISTED_TOUR: Tour = {
 
 const BOX_BUTTONS_TOUR: Tour = {
   id: "box-buttons-2026-11-26",
-  title: "The message box's buttons",
+  title: "Buttons of the message box",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("voice-input"),
-      title: "The microphone beside Send",
-      text: "Voice input sits just left of Send now. In the recording bar, the highlighted button at the end sends what you said at once (Ctrl+Enter); the ✓ before it puts the text in the box (Enter).",
+      title: "The microphone next to Send",
+      text: "Voice input is now to the left of Send. In the recording bar, the highlighted button at the end sends your text immediately (Ctrl+Enter). The ✓ before it inserts the text in the message box (Enter).",
       action: next,
     },
     {
       target: null,
-      title: "Plan and the keys",
-      text: "The Plan button shows only while plan mode is on: {planMode} or the palette turns it on. The keyboard button at the foot of the chat list, beside What's new, lists every key ({shortcuts}).",
+      title: "Plan and keyboard shortcuts",
+      text: "The Plan button appears only while plan mode is on. {planMode} or the palette turns it on. The keyboard button below the chat list shows all keyboard shortcuts ({shortcuts}).",
       action: next,
     },
   ],
@@ -4428,7 +4428,7 @@ const OMP_19_1_1_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.1.1",
-      text: "Your chats run on omp 19.1.1 now, up from 19.0.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. Rarely used tools now run as commands inside a bash call, and the bash card shows each one's own card underneath. In the Browser panel, a browser on the app's own computer joins through omp's extension by itself, with no token to paste, and a browser on another computer still comes through the desktop app or omp-app relay there, also once that computer has omp 19.1. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.1.1 (previously 19.0.0). The automatic update tested this version first, then installed it while the chats were paused. Rarely used tools now run as commands in bash, and the bash card shows their cards. In the Browser panel, a browser on the server connects automatically through omp's extension. A browser on another computer still connects through the desktop app or omp-app relay. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4444,7 +4444,7 @@ const OMP_19_3_0_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.3.0",
-      text: "Your chats run on omp 19.3.0 now, up from 19.1.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.3.0 (previously 19.1.1). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4460,7 +4460,7 @@ const OMP_19_4_1_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.4.1",
-      text: "Your chats run on omp 19.4.1 now, up from 19.3.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: omp's question forms can hold yes/no cards (answer each with its two buttons, or leave it) and Mermaid diagrams (shown as their source), and subagents no longer start their own subagents unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.4.1 (previously 19.3.0). The automatic update tested this version first, then installed it while the chats were paused. Question forms can now contain yes/no cards and Mermaid diagrams, which are shown as source. Subagents no longer start their own subagents, unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4476,7 +4476,7 @@ const OMP_19_4_5_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.4.5",
-      text: "Your chats run on omp 19.4.5 now, up from 19.4.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: Hide Secrets (Settings → Providers, under Privacy) has three choices: on hides your saved secrets as before (the app's Add a secret turns it on), auto hides only secrets pasted into a message, off hides nothing. A request now names each secret it carries as $$SEC1$$, $$SEC2$$ and so on. /slow on its own switches slow mode; /session info shows whether it is on. Images are made smaller before they are sent unless images.noAutoResize is on. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.4.5 (previously 19.4.1). The automatic update tested this version first, then installed it while the chats were paused. Hide Secrets (Settings → Providers, under Privacy) now has three options. On hides your saved secrets, auto hides only secrets that you paste into a message, and off hides nothing. Requests name each secret as $$SEC1$$, $$SEC2$$ and so on. /slow switches slow mode, and /session info shows its status. Images are reduced in size before they are sent, unless images.noAutoResize is on. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4492,7 +4492,7 @@ const OMP_19_4_9_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.4.9",
-      text: "Your chats run on omp 19.4.9 now, up from 19.4.5: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.4.9 (previously 19.4.5). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4508,7 +4508,7 @@ const OMP_19_5_1_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.5.1",
-      text: "Your chats run on omp 19.5.1 now, up from 19.4.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.5.1 (previously 19.4.9). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4524,7 +4524,7 @@ const OMP_19_6_1_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.6.1",
-      text: "Your chats run on omp 19.6.1 now, up from 19.5.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: a model preset is now the chat's own. Switching to one in Models moves this chat and the chats you start next to it, not your other chats, and No preset goes back to your configured roles. A role you change while a chat is on a preset stays in that chat until you save it as the preset. The thinking menu offers persistent on models that have it, such as GPT-6.3 Astra. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.6.1 (previously 19.5.1). The automatic update tested this version first, then installed it while the chats were paused. A model preset now applies only to the chat and to new chats. No preset restores your configured roles. If you change a role, the change stays in this chat until you save the preset. The thinking menu offers persistent for models that support it, such as GPT-6.3 Astra. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4540,7 +4540,7 @@ const OMP_19_8_1_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.8.1",
-      text: "Your chats run on omp 19.8.1 now, up from 19.6.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Chats run on omp 19.8.1 (previously 19.6.1). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4556,7 +4556,7 @@ const OMP_19_8_9_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.8.9",
-      text: "Your chats run on omp 19.8.9 now, up from 19.8.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Chats run on omp 19.8.9 (previously 19.8.1). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -4564,14 +4564,14 @@ const OMP_19_8_9_TOUR: Tour = {
 
 const SHARES_STAY_TOUR: Tour = {
   id: "shares-stay",
-  title: "Shared pages stay open",
+  title: "Shared pages stay available",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Shared pages stay open",
-      text: "A page or a service you shared ended with each update of the server. Now it opens again at the same address, and a device signed in to it stays signed in.",
+      title: "Shared pages stay available",
+      text: "Shared pages and services no longer end when the server is updated. They open again at the same address, and signed-in devices stay signed in.",
       action: next,
     },
   ],
@@ -4586,7 +4586,7 @@ const IPAD_COLUMNS_TOUR: Tour = {
     {
       target: null,
       title: "The iPad app side by side",
-      text: "In a wide window the app has columns: the chat list at the left, one to three chats, and the details of the chat in front at the right. Touch and hold a chat and pick <b>Open beside</b> to put it next to the others. What does not fit after turning the iPad is hidden, not closed.",
+      text: "In a wide window, the app has columns. The chat list is on the left, followed by one to three chats and the details of the active chat. Touch and hold a chat and select <b>Open beside</b> to add it. Columns that do not fit after you rotate the iPad are hidden, not closed.",
       action: next,
     },
   ],
@@ -4594,14 +4594,14 @@ const IPAD_COLUMNS_TOUR: Tour = {
 
 const DASHBOARD_SPEED_TOUR: Tour = {
   id: "dashboard-speed",
-  title: "The dashboard shows how fast the app feels",
+  title: "Speed of the app on the dashboard",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "The dashboard shows how fast the app feels",
-      text: "At the end of the dashboard, <b>Speed</b> draws a bar for each day or version: long waits, stutters and things that moved by themselves, coloured by whose they were (the network's, the server's, the app's). Click one to see when it was, why, and what the app did around it.",
+      title: "Speed of the app on the dashboard",
+      text: "At the end of the dashboard, <b>Speed</b> shows a bar for each day or version. It counts long waits, stutters and unexpected movement, colored by cause (network, server or app). Select a slow moment to see when and why it happened.",
       action: next,
     },
   ],
@@ -4609,14 +4609,14 @@ const DASHBOARD_SPEED_TOUR: Tour = {
 
 const MESSAGE_KEPT_TOUR: Tour = {
   id: "message-kept",
-  title: "A message is never lost on the way",
+  title: "Messages are not lost on a poor connection",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "A message is never lost on the way",
-      text: "On a poor connection a message says <b>Sending</b> until the server has it. A reload, a crash or a closed app no longer loses it, the chat gets it only once, and one that fails for good says why.",
+      title: "Messages are not lost on a poor connection",
+      text: "On a poor connection, a message shows <b>Sending</b> until the server has received it. Messages survive a reload, a crash or a closed app and are delivered only once. A message that cannot be sent shows the reason.",
       action: next,
     },
   ],
@@ -4624,14 +4624,14 @@ const MESSAGE_KEPT_TOUR: Tour = {
 
 const MODEL_FIRST_TOUR: Tour = {
   id: "model-first",
-  title: "The chat's model stands first",
+  title: "The current model is listed first",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "The chat's model stands first",
-      text: "Open the model menu with {model}: the first row is the model this chat uses, and a model's name is never cut any more.",
+      title: "The current model is listed first",
+      text: "Open the model menu with {model}. The first row is the model of this chat, and model names are no longer cut off.",
       action: next,
     },
   ],
@@ -4646,7 +4646,7 @@ const IPHONE_STAYS_TOUR: Tour = {
     {
       target: null,
       title: "The iPhone app stays connected",
-      text: "Settings → App → <b>Stay connected</b> on the iPhone has Off, 10 min, 30 min and Always. iOS stops an app that is out of sight unless it plays sound, so the app plays silence for that time.",
+      text: "On the iPhone, Settings → App → <b>Stay connected</b> offers Off, 10 min, 30 min and Always. iOS stops apps in the background unless they play sound, so the app plays silence for that time.",
       action: next,
     },
   ],
@@ -4661,7 +4661,7 @@ const PLAN_GOAL_TYPED_TOUR: Tour = {
     {
       target: null,
       title: "/plan and /goal in the message box",
-      text: "Type <b>/plan</b> to have omp plan first, <b>/goal</b> and what to reach to set a goal, or <b>/guided-goal</b> to have omp ask you about the goal first.",
+      text: "Type <b>/plan</b> to have omp plan first. Type <b>/goal</b> and an objective to set a goal, or <b>/guided-goal</b> to have omp ask you about the goal first.",
       action: next,
     },
   ],
@@ -4669,14 +4669,14 @@ const PLAN_GOAL_TYPED_TOUR: Tour = {
 
 const THREAD_FOR_ANOTHER_CHAT_TOUR: Tour = {
   id: "thread-for-another-chat",
-  title: "A chat can open a thread for another",
+  title: "A chat can create a thread for another chat",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "A chat can open a thread for another",
-      text: "Ask a chat to hand something to another one: it opens a thread there, that chat is told at once, and its updates, questions and result come back to the chat that asked.",
+      title: "A chat can create a thread for another chat",
+      text: "Ask a chat to assign work to another chat. It creates a thread there and notifies that chat. The updates, questions and results are sent back to the chat that asked.",
       action: next,
     },
   ],
@@ -4684,14 +4684,14 @@ const THREAD_FOR_ANOTHER_CHAT_TOUR: Tour = {
 
 const FORMULA_LATEX_TOUR: Tour = {
   id: "formula-latex",
-  title: "The LaTeX of a formula",
+  title: "The LaTeX source of a formula",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "The LaTeX of a formula",
-      text: "Click a formula in a reply (on the iPhone, tap it) and its LaTeX shows under it, with <b>Copy</b>. A second click hides it.",
+      title: "The LaTeX source of a formula",
+      text: "Select a formula in a reply to show its LaTeX source below it, with <b>Copy</b>. Select it again to hide the source.",
       action: next,
     },
   ],
@@ -4706,7 +4706,7 @@ const SEARCH_OLDER_TOUR: Tour = {
     {
       target: null,
       title: "Search finds older chats and app settings",
-      text: "The chat list shows your newest chats; the search now looks through all of them. The search in Settings finds the sections of the App page as well, and Enter opens the first.",
+      text: "The chat list shows your newest chats, and its search includes all of them. The search in Settings also finds the sections of the App page. Enter opens the first result.",
       action: next,
     },
   ],
@@ -4714,14 +4714,14 @@ const SEARCH_OLDER_TOUR: Tour = {
 
 const FIGURES_TOUR: Tour = {
   id: "figures",
-  title: "Replies draw figures",
+  title: "Figures in replies",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Replies draw figures",
-      text: "Ask for a diagram, a chart or something to try with sliders, and the reply draws it. A table with numbers gets a chart by itself. Each figure has a button that shows its source.",
+      title: "Figures in replies",
+      text: "Ask for a diagram, a chart or an interactive figure with sliders, and it appears in the reply. Tables with numbers get a chart automatically. Each figure has a button that shows its source.",
       action: next,
     },
   ],
@@ -4736,7 +4736,7 @@ const SECRET_REPLACE_TOUR: Tour = {
     {
       target: null,
       title: "Replace a saved secret",
-      text: "In Settings → Providers → Secrets, <b>Replace…</b> beside a secret takes its new value, under the same name.",
+      text: "In Settings → Providers → Secrets, <b>Replace…</b> next to a secret saves a new value under the same name.",
       action: next,
     },
   ],
@@ -4744,14 +4744,14 @@ const SECRET_REPLACE_TOUR: Tour = {
 
 const BROWSER_READS_ALONG_TOUR: Tour = {
   id: "browser-reads-along",
-  title: "The browser panel reads along",
+  title: "The browser panel includes the page",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "The browser panel reads along",
-      text: "In the browser extension's panel, each message carries the text the page shows right now, so you can ask about what you see. On a video, the chat knows where you are in it and can read its transcript.",
+      title: "The browser panel includes the page",
+      text: "In the browser extension's panel, each message includes the visible text of the page, so you can ask about it. For a video, the chat knows the current position and can read the transcript.",
       action: next,
     },
   ],
@@ -4759,14 +4759,14 @@ const BROWSER_READS_ALONG_TOUR: Tour = {
 
 const DOWNLOADS_TOUR: Tour = {
   id: "downloads",
-  title: "Downloads show how far they are",
+  title: "Download progress",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Downloads show how far they are",
-      text: "A download from the Files panel shows at the window's corner with its progress and <b>Cancel</b>, goes on whatever you look at, and says where the file went.",
+      title: "Download progress",
+      text: "A download from the Files panel appears in the corner of the window with its progress and <b>Cancel</b>. It continues while you use other parts of the app, and shows where the file was saved.",
       action: next,
     },
   ],
@@ -4781,7 +4781,7 @@ const WORKBENCH_PIN_TOUR: Tour = {
     {
       target: null,
       title: "Pin threads, and edit them from the list",
-      text: "Point at a thread's row: pin it to the top, rename it, change its kind, or close it. Pinned threads lead the list on every device you use.",
+      text: "Point at a thread's row to pin, rename or close the thread, or to change its kind. Pinned threads are listed first on all your devices.",
       action: next,
     },
   ],
@@ -4789,14 +4789,14 @@ const WORKBENCH_PIN_TOUR: Tour = {
 
 const BRIEFING_TIERS_TOUR: Tour = {
   id: "briefing-tiers",
-  title: "A shorter daily briefing",
+  title: "A shorter briefing",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "A shorter daily briefing",
-      text: "The briefing starts with the counts, then <b>Needs you</b>, <b>In progress</b> and <b>Done since yesterday</b>. A thread's title opens it.",
+      title: "A shorter briefing",
+      text: "The briefing starts with the counts, followed by <b>Waiting for you</b>, <b>In progress</b> and <b>Completed since yesterday</b>. Select a thread's title to open it.",
       action: next,
     },
   ],
@@ -4811,7 +4811,7 @@ const IPHONE_OVER_THE_AIR_TOUR: Tour = {
     {
       target: null,
       title: "The iPhone app updates itself",
-      text: "A banner under the top bar offers an update: <b>Download</b>, then <b>Restart</b>. Settings → App → This app can do it by itself.",
+      text: "A banner below the top bar offers updates with <b>Download</b> and <b>Restart</b>. Settings → App → This app can install them automatically.",
       action: next,
     },
   ],
@@ -4819,32 +4819,32 @@ const IPHONE_OVER_THE_AIR_TOUR: Tour = {
 
 const SETTINGS_PAGES_TOUR: Tour = {
   id: "settings-pages",
-  title: "Settings, tidied",
+  title: "Settings in a clearer order",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-appearance"),
-      title: "What matters first",
-      text: "Each page starts with the settings this app uses. Click <b>Appearance</b>.",
+      title: "Relevant settings first",
+      text: "Each page starts with the settings that this app uses. Select <b>Appearance</b>.",
       action: { kind: "click" },
     },
     {
       target: part("terminal-fold"),
       title: "Only in omp's terminal",
-      text: "What only omp's terminal reads is here, at the end of its page. It stood between the others.",
+      text: "Settings that only omp's terminal uses are listed here, at the end of the page.",
       action: next,
     },
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "Under <b>App</b>, the themes open from <b>Dark themes</b> and <b>Light themes</b>. Esc closes settings.",
+      text: "Under <b>App</b>, the themes open from <b>Dark themes</b> and <b>Light themes</b>. Esc closes the settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -4852,26 +4852,26 @@ const SETTINGS_PAGES_TOUR: Tour = {
 
 const OPEN_FOLDER_TOUR: Tour = {
   id: "open-folder",
-  title: "Any folder, by clicking",
+  title: "Browse to any folder",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: FOLDER,
       title: "Your folder",
-      text: "Click here: it lists the folders that have chats.",
+      text: "Select this button to list the folders that have chats.",
       action: { kind: "appears", selector: FOLDER_MENU },
     },
     {
       target: part("open-a-folder"),
       title: "Open a folder…",
-      text: "This opens any other. Click it.",
+      text: "This opens any other folder. Select it.",
       action: { kind: "appears", selector: part("open-folder") },
     },
     {
       target: part("open-folder"),
-      title: "Go to it",
-      text: "Click a folder to go into it, or type part of its name. A path works too. Open it, or press Esc to stay here.",
+      title: "Browse folders",
+      text: "Select a folder to open its subfolders, or type part of its name. You can also enter a path. Open the folder, or use Esc to stay here.",
       action: { kind: "disappears", selector: part("open-folder") },
     },
   ],
@@ -4879,32 +4879,32 @@ const OPEN_FOLDER_TOUR: Tour = {
 
 const SETTING_ROWS_TOUR: Tour = {
   id: "setting-rows",
-  title: "Settings with rows",
+  title: "Settings as rows",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-interaction"),
       title: "Interaction",
-      text: "What a tool may do without asking is under <b>Interaction</b>. Click it.",
+      text: "Tool permissions are under <b>Interaction</b>. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("setting-rows"),
       title: "A row for each tool",
-      text: "<b>Add</b> takes a tool's name and whether it is allowed, asks, or is blocked. <b>Save</b> keeps the rows. You typed this as code before.",
+      text: "<b>Add</b> sets a tool's name and whether it is allowed, asks, or is blocked. <b>Save</b> saves the rows. Before, these settings had to be typed as code.",
       action: next,
     },
     {
       target: SETTINGS_SHEET,
       title: "Close settings",
-      text: "The models to go on with when one fails, under <b>Model</b>, are rows too. Esc closes settings.",
+      text: "Fallback models, under <b>Model</b>, are also shown as rows. Esc closes the settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -4919,7 +4919,7 @@ const SIGN_IN_HERE_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
@@ -4931,7 +4931,7 @@ const SIGN_IN_HERE_TOUR: Tour = {
     {
       target: part("provider-sign-in"),
       title: "Sign in here",
-      text: "After <b>Sign in</b>, Claude, ChatGPT and others have <b>Sign in here</b>: their page opens live in the app, from the app's own browser, on any device. Type and paste into it; it closes once you are signed in. A chat that is signed out has <b>Sign in</b> in it, and goes on by itself after.",
+      text: "After <b>Sign in</b>, Claude, ChatGPT and other providers offer <b>Sign in here</b>. The provider's page opens in the app on any device and closes when you are signed in. A chat that is signed out shows <b>Sign in</b> and continues automatically afterwards.",
       action: next,
     },
     {
@@ -4945,14 +4945,14 @@ const SIGN_IN_HERE_TOUR: Tour = {
 
 const IPHONE_APP_PAGES_TOUR: Tour = {
   id: "iphone-app-pages",
-  title: "The iPhone's Settings → App, a page for each part",
+  title: "Separate pages in the iPhone's Settings → App",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "The iPhone's Settings → App, a page for each part",
-      text: "On the iPhone and the iPad, Settings → <b>App</b> is a short list: Look, Voice input, Notifications, Devices and the rest each open on a page of their own. The search in Settings goes straight to one.",
+      title: "Separate pages in the iPhone's Settings → App",
+      text: "On the iPhone and the iPad, Settings → <b>App</b> is a short list. Appearance, Voice input, Notifications, Devices and the other items each open their own page. The search in Settings also finds these pages.",
       action: next,
     },
   ],
@@ -4960,14 +4960,14 @@ const IPHONE_APP_PAGES_TOUR: Tour = {
 
 const SIGN_IN_ENDS_TOUR: Tour = {
   id: "sign-in-ends",
-  title: "Before a sign-in ends",
+  title: "Before a sign-in expires",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
@@ -4978,14 +4978,14 @@ const SIGN_IN_ENDS_TOUR: Tour = {
     },
     {
       target: part("provider-sign-in"),
-      title: "Until when",
-      text: "A provider that says how long a sign-in lasts (Claude: about a month) has <b>Signed in until</b> under its name, over this. Three days before, and once more the day before, its chats have <b>Sign in again</b> over their message box, and your devices with notifications on get one. <b>Later</b> puts it off.",
+      title: "Expiry date",
+      text: "For providers with a limited sign-in (Claude lasts about a month), <b>Signed in until</b> is shown under the name. Three days and one day before the expiry, the chats show <b>Sign in again</b> and your devices receive a notification. <b>Later</b> postpones the notice.",
       action: next,
     },
     {
       target: SETTINGS_SHEET,
-      title: "If it ended",
-      text: "Sign in from any one chat: every other one that stopped for it goes on by itself some seconds later. Esc closes settings.",
+      title: "After the sign-in expired",
+      text: "Sign in from any chat. Other chats that stopped for the same reason continue automatically after a few seconds. Esc closes the settings.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
     },
   ],
@@ -4993,14 +4993,14 @@ const SIGN_IN_ENDS_TOUR: Tour = {
 
 const LONG_PASTE_TOUR: Tour = {
   id: "long-paste",
-  title: "A very long paste goes as a file",
+  title: "Long pasted text is attached as a file",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "A very long paste goes as a file",
-      text: "Text of more than 50,000 characters pasted into a message box, such as a long log, becomes the file <b>pasted-text.txt</b>. The chat reads it from there, and the box stays free for your message.",
+      title: "Long pasted text is attached as a file",
+      text: "Text of more than 50,000 characters, such as a long log, is attached as <b>pasted-text.txt</b>. The chat reads the text from the file, and the message box stays free for your message.",
       action: next,
     },
   ],
@@ -5015,7 +5015,7 @@ const THREAD_BOX_TOUR: Tour = {
     {
       target: null,
       title: "Files, photos and voice in threads",
-      text: "Paste or drop a file or a picture into the box of a thread, speak with the mic, or add a secret, as in a chat. A file goes to the chat that gets the message.",
+      text: "Paste or drop files and images into a thread's message box, use voice input, or add a secret. Files are sent to the chat that receives the message.",
       action: next,
     },
   ],
@@ -5023,14 +5023,14 @@ const THREAD_BOX_TOUR: Tour = {
 
 const THREAD_TIMES_TOUR: Tour = {
   id: "thread-times",
-  title: "A thread says when its work is there",
+  title: "Expected completion times in threads",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "A thread says when its work is there",
-      text: "When a chat gives a time for its work, the thread shows it in its row and at its head, with the time first promised beside one that moved. The chat is asked where it stands once the time has passed.",
+      title: "Expected completion times in threads",
+      text: "When a chat gives a time for its work, the thread shows it in its row and at the top. If the time changes, the original time is also shown. When the time has passed, the chat is asked for an update.",
       action: next,
     },
   ],
@@ -5045,7 +5045,7 @@ const LEFT_QUESTIONS_TOUR: Tour = {
     {
       target: null,
       title: "Old questions no longer count",
-      text: "A question stops counting as waiting on you once nothing happened in its thread and its chat for three days. It stays in its thread, can still be answered, and counts again as soon as the work goes on.",
+      text: "A question no longer counts as waiting for you after three days without activity in its thread and chat. It stays in the thread and can still be answered. When the work continues, the question counts again.",
       action: next,
     },
   ],
@@ -5053,14 +5053,14 @@ const LEFT_QUESTIONS_TOUR: Tour = {
 
 const RUNNING_AGENTS_TOUR: Tour = {
   id: "running-agents",
-  title: "The agents that run stand first",
+  title: "Running agents are listed first",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "The agents that run stand first",
-      text: "In a chat's list of agents, those that run are at the top, the one started last first. The ones that ended follow under them.",
+      title: "Running agents are listed first",
+      text: "A chat's list of agents starts with the running agents, most recently started first. Agents that have ended follow below.",
       action: next,
     },
   ],
@@ -5068,14 +5068,14 @@ const RUNNING_AGENTS_TOUR: Tour = {
 
 const DEVICE_VERSIONS_TOUR: Tour = {
   id: "device-versions",
-  title: "Which omp app each device runs",
+  title: "The app version of each device",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Which omp app each device runs",
-      text: "Settings → App → <b>Devices</b> says which version each of your devices runs, and what brings the newest one there: a reload, a restart of the app or its update.",
+      title: "The app version of each device",
+      text: "Settings → App → <b>Devices</b> shows which version each device runs and how to update it.",
       action: next,
     },
   ],
@@ -5090,7 +5090,7 @@ const IPHONE_MORE_TOUR: Tour = {
     {
       target: null,
       title: "More in the iPhone and iPad app",
-      text: "Share an HTML file as a page, open omp's statistics, play a recording made on any of your devices, and find the app's own places from the chat list's search. On an iPad a file opens beside your chats.",
+      text: "Share an HTML file as a page, open omp's statistics, and play recordings from any device. The search in the chat list also finds app pages. On an iPad, files open beside your chats.",
       action: next,
     },
   ],
@@ -5105,7 +5105,7 @@ const ONE_QUESTION_TOUR: Tour = {
     {
       target: null,
       title: "One question at a time on the iPhone",
-      text: "In the iPhone app's dashboard, <b>Answer … questions</b> shows everything your chats ask you, one question over the whole screen: a tap answers it and brings the next, and for five seconds you can take it back.",
+      text: "On the dashboard of the iPhone app, <b>Answer … questions</b> shows all questions from your chats, one at a time. Select an answer to see the next question. You can undo each answer for five seconds.",
       action: next,
     },
   ],
@@ -5120,7 +5120,7 @@ const SHARED_THREADS_TOUR: Tour = {
     {
       target: null,
       title: "Two chats in one thread",
-      text: "At the head of a thread in Workbench, <b>Share</b> adds another chat. Both then work in it and hear what the other and you write there, and it stands in the Workbench of both.",
+      text: "At the top of a Workbench thread, <b>Share</b> adds another chat. Both chats work in the thread, receive all messages there, and show the thread in their Workbench.",
       action: next,
     },
   ],
@@ -5128,20 +5128,20 @@ const SHARED_THREADS_TOUR: Tour = {
 
 const HELD_TOGETHER_TOUR: Tour = {
   id: "held-together-2026-12-25",
-  title: "Held chats go on together",
+  title: "Paused chats continue together",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("dashboard-button"),
-      title: "The chats your rules hold",
-      text: "The dashboard lists them. Open it with {dashboard}.",
+      title: "Chats paused by rules",
+      text: "The dashboard lists these chats. Open it with {dashboard}.",
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
       target: `${DASHBOARD} [aria-label="Held chats"]`,
-      title: "Held chats",
-      text: "Each says why it waits and until when. When the usage window resets they all go on in the same moment. <b>Continue now</b> lets one go before that; <b>Skip</b> leaves it paused for you.",
+      title: "Paused by rules",
+      text: "Each chat shows why it is paused and until when. When the usage window resets, all of them continue at the same time. <b>Continue now</b> continues a chat earlier. <b>Skip</b> keeps it paused until you resume it.",
       action: next,
     },
   ],
@@ -5157,7 +5157,7 @@ const OMP_19_8_14_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.8.14",
-      text: "Your chats run on omp 19.8.14 now, up from 19.8.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      text: "Chats run on omp 19.8.14 (previously 19.8.9). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -5166,20 +5166,20 @@ const OMP_19_8_14_TOUR: Tour = {
 /** Each question says what it needs of the person (2026-12-25). */
 const QUESTION_TYPES_TOUR: Tour = {
   id: "question-types",
-  title: "Questions sorted by what they need of you",
+  title: "Questions by what is required from you",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("dashboard-button"),
-      title: "What waits for you",
-      text: "The number counts what you can answer. What you have to do yourself first is not in it. Open the dashboard with {dashboard}.",
+      title: "Waiting for you",
+      text: "The number counts the questions that you can answer. Actions that you have to do yourself are not included. Open the dashboard with {dashboard}.",
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
       target: `${DASHBOARD} [aria-label="Questions in threads"]`,
       title: "Decide, Tell, Do yourself",
-      text: "Every question your chats ask, by what it needs: a choice, something only you know, or something you have to do first. Click one to open it in its thread; click its label to say that it needs something else. The iPhone asks the first two one by one and keeps the third in a list of its own.",
+      text: "Every question is sorted by what is required from you. This is a decision, information that only you have, or an action. Select a question to open its thread, or select its label to change the type. The iPhone asks the first two types one at a time and lists the third separately.",
       action: next,
     },
   ],
@@ -5195,19 +5195,19 @@ const SCAN_A_CODE_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "The devices are under <b>App</b>. Click it.",
+      text: "The devices are under <b>App</b>. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("pair-new-device"),
-      title: "A code to scan",
-      text: "This shows a code. Scan it with the new device: nothing to type there. The device's name and six digits then stand in the code's place, and <b>Allow</b> lets it in. A scan alone lets nobody in, and the code changes every two minutes.",
+      title: "Scan the code",
+      text: "Scan this code with the new device. You do not need to type anything there. The device's name and six digits then replace the code, and <b>Allow</b> pairs the device. No device is paired by the scan alone, and the code changes every two minutes.",
       action: next,
     },
     {
@@ -5222,26 +5222,26 @@ const SCAN_A_CODE_TOUR: Tour = {
 /** Whose word counts, and what needs the person's yes (2026-12-29). */
 const YOUR_YES_TOUR: Tour = {
   id: "your-yes",
-  title: "What needs your yes",
+  title: "Actions that need approval",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "The list is under <b>App</b>. Click it.",
+      text: "The list is under <b>App</b>. Select it.",
       action: { kind: "click" },
     },
     {
       target: part("your-yes"),
-      title: "What needs your yes",
-      text: "What chats and agents ask you about before they do it, one a line. Take lines off or write your own. Every chat is told the list as it starts, and that only your own word counts: what another chat says you want is no permission.",
+      title: "Actions that need approval",
+      text: "Actions that chats and agents ask you about first, one per line. Remove lines or add your own. Every chat receives the list when it starts. Only your own messages count as approval, not what another chat reports.",
       action: next,
     },
     {
@@ -5262,28 +5262,28 @@ const ONE_CHAT_TOUR: Tour = {
   steps: [
     {
       target: CHAT_LIST,
-      title: "Click a chat to show it",
-      text: "It takes the middle of the window. The one you leave goes on working, and is as you left it when you come back. Workspaces, tabs and split windows are gone.",
+      title: "Select a chat to show it",
+      text: "The chat appears in the middle of the window. The previous chat continues to work and is unchanged when you return. Workspaces, tabs and split windows were removed.",
       action: next,
     },
     {
       target: null,
       title: "Back and forward",
-      text: "{back} and {forward} go through the chats and pages you looked at, as your browser's own buttons and the ones at the side of a mouse do.",
+      text: "{back} and {forward} move through the pages that you viewed, like the Back and Forward buttons of a browser.",
       action: next,
       notOnPhone: true,
     },
     {
       target: null,
       title: "Back",
-      text: "Your browser's Back, or a swipe from the edge of the screen, goes from a chat to the list, and on to what you looked at before.",
+      text: "Your browser's Back button, or a swipe from the screen edge, returns to the list and to earlier pages.",
       action: next,
       phoneOnly: true,
     },
     {
       target: NEW_CHAT_BUTTON,
       title: "New chat",
-      text: "<b>＋</b>, or {newChat}. There is one new chat until you send in it: what you wrote and did not send is still in it.",
+      text: "Select <b>＋</b>, or use {newChat}. There is one new chat until you send a message, and it keeps your unsent text.",
       action: next,
       notOnPhone: true,
     },
@@ -5293,20 +5293,20 @@ const ONE_CHAT_TOUR: Tour = {
 /** Questions that go ahead by themselves (2026-12-30). */
 const QUESTION_CLOCKS_TOUR: Tour = {
   id: "question-clocks",
-  title: "Questions that go ahead",
+  title: "Questions with a time limit",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: part("dashboard-button"),
-      title: "What waits for you",
+      title: "Waiting for you",
       text: "Open the dashboard with {dashboard}.",
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
       target: `${DASHBOARD} [aria-label="Questions in threads"]`,
-      title: "Small ones need not hold up the work",
-      text: "A choice that can be taken back may have a time: when it goes ahead, and with what. These stand after those that wait for you. In its thread it says how to take it back, and <b>Wait for me</b> keeps it until you answer.",
+      title: "Minor questions do not stop the work",
+      text: "A question whose answer can be undone may have a time limit. It shows when the chat continues and with which answer. The thread explains how to undo that choice. <b>Wait for my answer</b> keeps the question open.",
       action: next,
     },
   ],
@@ -5322,19 +5322,19 @@ const WATCHES_TOUR: Tour = {
     {
       target: part("settings"),
       title: "Settings",
-      text: "{settings} or this gear opens settings. Open them.",
+      text: "{settings} or this gear opens the settings. Open them.",
       action: { kind: "appears", selector: SETTINGS_SHEET },
     },
     {
       target: part("settings-tab-app"),
-      title: "The app's own page",
+      title: "App settings",
       text: "Click <b>App</b>.",
       action: { kind: "click" },
     },
     {
       target: part("watches"),
-      title: "What your chats look after",
-      text: "A chat can leave a program running that looks after something: a page that should stay up, a certificate that is about to end. It goes on after the chat's turn and after a restart, and tells its thread when there is something. Here you see each one, and stop it.",
+      title: "Watches of your chats",
+      text: "A chat can leave a program running, for example to check a page or an expiring certificate. The program continues after the chat's turn and after a restart, and reports to the chat's thread. Here you can see and stop each one.",
       action: next,
     },
     {
@@ -5349,28 +5349,28 @@ const WATCHES_TOUR: Tour = {
 /** Office files, tables, notebooks and archives are shown in the Files panel (2026-12-27). */
 const FILE_PREVIEWS_TOUR: Tour = {
   id: "file-previews",
-  title: "More files to look at",
+  title: "More file types",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Files",
-      text: "Click <b>Files</b> on this rail: the side panel opens on the chat folder's files.",
+      text: "Select <b>Files</b> on this rail to show the files of the chat's folder in the side panel.",
       action: { kind: "appears", selector: FILES_PANEL },
       notOnPhone: true,
     },
     {
       target: FILES_PANEL,
-      title: "Click one to see it",
-      text: "Word, PowerPoint and Excel files show their pages, a workbook one sheet at a time (the app's computer needs LibreOffice for them). A CSV file is a table: click a column to sort by it. A notebook shows its cells with their results, and a ZIP or TAR what is inside. A file you sent with a message opens from its name there. <b>Download</b> gives the file itself.",
+      title: "Select a file to display it",
+      text: "Word, PowerPoint and Excel files are displayed as pages (this requires LibreOffice on the server). CSV files are tables that you can sort by column. Notebooks show cells with results, and ZIP and TAR files show their contents. Files in a message open when you select their name. <b>Download</b> saves the original file.",
       action: next,
       notOnPhone: true,
     },
     {
       target: null,
-      title: "More files to look at",
-      text: "Under <b>Details</b> → <b>Files</b>, tap a file to see it: Word, PowerPoint and Excel files show their pages, a CSV file is a table, a notebook shows its cells with their results, and a ZIP or TAR what is inside. A file you sent with a message opens from its name there.",
+      title: "More file types",
+      text: "Under <b>Details</b> → <b>Files</b>, select a file to display it. Word, PowerPoint and Excel files are shown as pages, CSV files as tables, and notebooks with their results. ZIP and TAR files show their contents. Files in a message open when you select their name.",
       action: next,
       phoneOnly: true,
     },
@@ -5386,27 +5386,27 @@ const QUESTION_ROUND_TOUR: Tour = {
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "What a chat asks you",
-      text: "When a chat has questions for you, their number stands in amber above its box. Click it, and they come one at a time.",
+      title: "Questions from a chat",
+      text: "When a chat has questions for you, their number appears in amber above the message box. Select it to answer them one at a time.",
       action: next,
     },
     {
       target: null,
-      title: "Pick an answer, then press Next",
-      text: "Click an answer, or press <b>1</b> to <b>9</b>: it is marked, and you can still pick another. <b>Next</b> or Enter gives it, and for five seconds <b>Take back</b> undoes that. <b>At the end</b> leaves a question for later in the round, <b>Remind me</b> for another day. The thread's name over the question opens its thread.",
+      title: "Select an answer, then Next",
+      text: "Select an answer, or use the keys <b>1</b> to <b>9</b>. You can change it until you select <b>Next</b> or use Enter. <b>Undo</b> is available for five seconds. <b>Ask at the end</b> moves a question to the end, and <b>Remind me</b> to another day. Select the thread's name above the question to open the thread.",
       action: next,
     },
     {
       target: part("dashboard-button"),
-      title: "Every chat's at once",
-      text: "At the top of the dashboard ({dashboard}) the same number asks what all your chats want to know.",
+      title: "Questions from all chats",
+      text: "The same number at the top of the dashboard ({dashboard}) shows the questions from all your chats.",
       action: next,
       notOnPhone: true,
     },
     {
       target: null,
-      title: "Every chat's at once",
-      text: "Open <b>Dashboard</b> from the chat list: at its top the same number asks what all your chats want to know.",
+      title: "Questions from all chats",
+      text: "Open <b>Dashboard</b> from the chat list. The same number at the top shows the questions from all your chats.",
       action: next,
       phoneOnly: true,
     },
@@ -5422,26 +5422,26 @@ const PERSISTENT_AGENTS_TOUR: Tour = {
   steps: [
     {
       target: NEW_CHAT_BUTTON,
-      title: "Begin one",
-      text: "Press <b>＋</b> for a new chat.",
+      title: "Create an agent",
+      text: "Select <b>＋</b> for a new chat.",
       action: { kind: "appears", selector: part("new-chat-kind") },
     },
     {
       target: part("new-chat-kind"),
-      title: "A chat, or a persistent agent",
-      text: "Choose <b>Persistent agent</b> for work that goes on for weeks: a project you build, your applications, the machines at home. It is a chat like any other, with its one conversation.",
+      title: "Chat or persistent agent",
+      text: "Select <b>Persistent agent</b> for long-term work, such as a project, your applications or the machines at home. It works like any other chat and has one conversation.",
       action: next,
     },
     {
       target: `${CHAT_LIST} section[aria-label="Agents"]`,
-      title: "Where they stand",
-      text: "Persistent agents stand under <b>Agents</b>, whatever their folder. A chat you have goes there with <b>Move to Agents</b> in its menu, and back with <b>Move to Chats</b>. A chat can switch itself too, and says so.",
+      title: "Location in the chat list",
+      text: "Persistent agents are listed under <b>Agents</b>, regardless of their folder. Move an existing chat there with <b>Move to Agents</b> in its menu, and return it with <b>Move to Chats</b>. A chat can also change this itself and then shows a notice.",
       action: next,
     },
     {
       target: null,
-      title: "What is different",
-      text: "Left alone for most of an hour, one with a long conversation is summarised, its last messages kept word for word: your next message is then not paid for with all of it read again. News from other chats waits for that message.",
+      title: "Differences from a chat",
+      text: "After almost an hour without activity, a long conversation is summarized, and its last messages are kept unchanged. This lowers the cost of your next message. Updates from other chats are delivered with that message.",
       action: next,
     },
   ],
@@ -5456,14 +5456,14 @@ const TO_ALL_TOUR: Tour = {
   steps: [
     {
       target: part("to-all"),
-      title: "Tell everyone at once",
-      text: "The megaphone sends one message to all your agents, all your chats or both. It wakes nobody: a chat at work reads it at its next step, the others with their next turn.",
+      title: "Send one message to everyone",
+      text: "The megaphone sends one message to all agents, all chats or both. The message starts no agents. Running chats read it at their next step, and the others at their next turn.",
       action: next,
     },
     {
       target: null,
-      title: "How long it counts",
-      text: "Two days, unless you choose otherwise. Under the box you see who has read each one, and <b>Take back</b> keeps it from everybody who has not. A persistent agent sends one only if you allow it in its menu.",
+      title: "Duration",
+      text: "A message is valid for two days by default. Below the field you can see who has read it. <b>Withdraw</b> removes it for everyone who has not read it. A persistent agent can send such messages only if you allow this in its menu.",
       action: next,
     },
   ],
@@ -5478,14 +5478,14 @@ const WAKE_UPS_TOUR: Tour = {
   steps: [
     {
       target: MESSAGE_BOX,
-      title: "Say when",
-      text: "Tell a chat when it is to get to work by itself: “every day at 9:00, look for new papers”. It sets that time, and from then on starts by itself, also while no app is open.",
+      title: "Set a time",
+      text: "Tell a chat when to start working, for example “every day at 9:00, look for new papers”. The chat sets that time and then starts automatically, even when no app is open.",
       action: next,
     },
     {
       target: null,
-      title: "See and change them",
-      text: "<b>Wake-ups…</b> in a chat's menu has its times, each with a switch, and adds one. <b>Settings → App → Wake-ups</b> lists those of all your chats.",
+      title: "View and edit wake-ups",
+      text: "<b>Wake-ups…</b> in a chat's menu lists its times, each with a switch, and lets you add one. <b>Settings → App → Wake-ups</b> lists the wake-ups of all chats.",
       action: next,
     },
   ],
@@ -5548,7 +5548,7 @@ const REQUESTS_TOUR: Tour = {
     {
       target: CHAT_LIST,
       title: "The agent that receives the requests",
-      text: "<b>Takes feature requests</b> in the menu of a persistent agent selects that agent. Only one agent can receive them. Without one, a chat only tells you that the app does not have the feature.",
+      text: "<b>Receives feature requests</b> in the menu of a persistent agent selects that agent. Only one agent can receive them. Without one, a chat only tells you that the app does not have the feature.",
       action: next,
     },
   ],
@@ -5613,7 +5613,7 @@ const OMP_19_9_1_TOUR: Tour = {
     {
       target: MESSAGE_BOX,
       title: "omp 19.9.1",
-      text: "Your chats run on omp 19.9.1 now, up from 19.8.14. After <b>/reload</b> a changed skill, rule or extension works in the chat at once, and the pictures, sounds and films a chat makes with code open from the card that made them. omp's own notes on what changed are in its changelog.",
+      text: "Your chats run on omp 19.9.1 (previously 19.8.14). After <b>/reload</b>, a changed skill, rule or extension works in the chat immediately. Images, audio and video that a chat creates with code open from the card that created them. omp's changelog lists all changes.",
       action: next,
     },
   ],
@@ -5628,7 +5628,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-05-omp-19-9-1",
     when: "2026-12-31T20:45:00Z",
     summary:
-      "Your chats run on omp 19.9.1 now, up from 19.8.14. After /reload a changed skill, rule or extension works in the chat at once, and the pictures, sounds and films a chat makes with code open from the card that made them. omp's own notes on what changed are in its changelog.",
+      "Chats run on omp 19.9.1 (previously 19.8.14). After /reload, a changed skill, rule or extension works in the chat immediately. Images, audio and video that a chat creates with code open from the card that created them. omp's changelog lists all changes.",
     tours: [OMP_19_9_1_TOUR],
   },
   {
@@ -5642,7 +5642,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-feature-requests",
     when: "2026-12-30T22:45:00Z",
     summary:
-      "Ask any chat for a feature that the app does not have yet. The chat sends your request to the agent that builds the app, and continues when the feature is available. Nothing is built before you approve the plan. Requests go to the agent with Takes feature requests turned on in its menu. Agents can start threads with other persistent agents, and with other chats only after you mention them with @.",
+      "Ask any chat for a feature that the app does not have yet. The chat sends your request to the agent that builds the app, and continues when the feature is available. Nothing is built before you approve the plan. Requests go to the agent with Receives feature requests turned on in its menu. Agents can start threads with other persistent agents, and with other chats only after you mention them with @.",
     tours: [REQUESTS_TOUR],
   },
   {
@@ -5663,196 +5663,198 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-31-wake-ups",
     when: "2026-12-30T22:15:00Z",
     summary:
-      "A chat can get to work by itself at set times, every day or on some: tell it when, or choose Wake-ups… in its menu. It starts also while no app is open, and a time that passed while the server was off comes once afterwards. Settings → App → Wake-ups lists those of all your chats.",
+      "A chat can start working automatically at set times, every day or on selected days. Tell the chat when, or select Wake-ups… in its menu. This also works when no app is open. A time missed while the server was off is made up once. Settings → App → Wake-ups lists the wake-ups of all chats.",
     tours: [WAKE_UPS_TOUR],
   },
   {
     id: "2026-12-30-persistent-agents",
     when: "2026-12-29T17:08:00Z",
     summary:
-      "Persistent agents are chats now: choose Persistent agent above the message box of a new chat, or Move to Agents in the menu of one you have. They stand under Agents, whatever their folder. The form that made an agent of its own is gone; agents made with it before stay as they are.",
+      "Persistent agents are now chats. Select Persistent agent above the message box of a new chat. For an existing chat, select Move to Agents in its menu. Persistent agents are listed under Agents, regardless of their folder. The separate form for agents was removed. Existing agents stay unchanged.",
     tours: [PERSISTENT_AGENTS_TOUR],
   },
   {
     id: "2026-12-30-message-to-all",
     when: "2026-12-29T17:07:00Z",
     summary:
-      "One message to all your agents, all your chats or both: the megaphone in the chat list. It wakes nobody, says until when it counts, shows who has read it, and can be taken back.",
+      "Send one message to all agents, all chats or both with the megaphone in the chat list. The message starts no agents. It shows how long it is valid and who has read it, and you can withdraw it.",
     tours: [TO_ALL_TOUR],
   },
   {
     id: "2026-12-29-question-round",
     when: "2026-12-28T16:49:00Z",
     summary:
-      "Go through a chat's questions one at a time, from the chat: the amber number above its message box, or the button on top of its Workbench. Pick an answer, then press Next: on the iPhone too, a tap alone no longer sends it. The dashboard does it for every chat, in the browser now as well.",
+      "Answer a chat's questions one at a time. Select the amber number above its message box or the button at the top of its Workbench. Select an answer, then Next. On the iPhone, selecting an answer alone no longer sends it. The dashboard does the same for all chats, now also in the browser.",
     tours: [QUESTION_ROUND_TOUR],
   },
   {
     id: "2026-12-27-file-previews",
     when: "2026-12-28T16:48:00Z",
     summary:
-      "In the browser and the desktop window, the Files panel shows more kinds of files: Word, PowerPoint and Excel files as pages, CSV files as tables you can sort, Jupyter notebooks with their results, and what is inside a ZIP or TAR.",
+      "In the browser and the desktop window, the Files panel displays more file types. Word, PowerPoint and Excel files are shown as pages, and CSV files as sortable tables. Jupyter notebooks show their results, and ZIP and TAR files show their contents.",
     tours: [FILE_PREVIEWS_TOUR],
   },
   {
     id: "2026-12-30-watches",
     when: "2026-12-28T16:47:00Z",
     summary:
-      "Watches: when a chat leaves something running that looks after a page, a certificate or a download, it goes on after the chat's turn and after a restart, and tells its thread. Settings → App → Watches lists them all, each with Stop.",
+      "Watches are programs that a chat leaves running, for example to check a page, a certificate or a download. They continue after the chat's turn and after a restart, and report to the chat's thread. Settings → App → Watches lists them all, each with Stop.",
     tours: [WATCHES_TOUR],
   },
   {
     id: "2026-12-30-question-clocks",
     when: "2026-12-28T16:46:00Z",
     summary:
-      "A small question that can be taken back need not hold up the work: its chat may give it a time, and goes ahead with what it recommends if you say nothing until then. Wait for me keeps it until you answer.",
+      "A minor question no longer stops the work. Its chat can set a time and continues with the recommended answer if you do not answer by then. Wait for my answer keeps the question open.",
     tours: [QUESTION_CLOCKS_TOUR],
   },
   {
     id: "2026-12-29-your-yes",
     when: "2026-12-28T16:45:00Z",
     summary:
-      "Whose word counts: a chat that passes on what you said shows your own words on a card, looked up by the app, and a press goes to where you said them. What needs your yes, in Settings → App, lists what chats and agents ask you about first; only you can change it.",
+      "When a chat passes on what you said, your original words are shown on a card. Select the card to see where you said them. Settings → App → Actions that need approval lists what chats and agents ask you about first. Only you can change the list.",
     tours: [YOUR_YES_TOUR],
   },
   {
     id: "2026-12-29-one-chat-at-a-time",
     when: "2026-12-27T19:12:00Z",
     summary:
-      "One chat at a time: workspaces, tabs and split windows are gone. The middle of the window shows one thing, and Back and Forward go through what you looked at before. New chats you wrote in and did not send come up in New chat, one after the other.",
+      "Workspaces, tabs and split windows were removed. The window shows one chat or page at a time, and Back and Forward move through the ones you viewed. New chats with unsent text appear in New chat, one after the other.",
     tours: [ONE_CHAT_TOUR],
   },
   {
     id: "2026-12-27-scan-a-code",
     when: "2026-12-26T18:56:00Z",
     summary:
-      "Pair a new device by scanning a code, with nothing to type: Settings → App → Devices → Pair a new device. The screen that shows the code then asks you to allow the device. A device that asks without a code also says where it asks from.",
+      "Pair a new device by scanning a code, without typing. Open Settings → App → Devices → Pair a new device. The screen with the code then asks you to allow the device. A device that requests pairing without a code also shows where the request comes from.",
     tours: [SCAN_A_CODE_TOUR],
   },
   {
     id: "2026-12-25-question-types",
     when: "2026-12-25T19:50:00Z",
     summary:
-      "Every question your chats ask says what it needs of you: Decide, Tell or Do yourself. What you have to do yourself is no longer counted, nor asked one by one on the iPhone; it has a list of its own.",
+      "Every question shows what is required from you: Decision, Information or Action. Actions are no longer counted or asked one at a time on the iPhone. They have their own list.",
     tours: [QUESTION_TYPES_TOUR],
   },
   {
     id: "2026-12-25-omp-19-8-14",
     when: "2026-12-25T14:21:41Z",
     summary:
-      "Your chats run on omp 19.8.14 now, up from 19.8.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Chats run on omp 19.8.14 (previously 19.8.9). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_19_8_14_TOUR],
   },
   {
     id: "2026-12-25-held-together",
     when: "2026-12-25T08:15:00Z",
     summary:
-      "When a usage window resets, all the chats your rules held go on in the same moment, not one every three minutes.",
+      "When a usage window resets, all chats that your rules paused continue at the same time. Before, one continued every three minutes.",
     tours: [HELD_TOGETHER_TOUR],
   },
   {
     id: "2026-12-25-iphone-app-pages",
     when: "2026-12-25T03:00:00Z",
-    summary:
-      "On the iPhone, Settings → App is a short list, and each part of it opens on a page of its own.",
+    summary: "On the iPhone, Settings → App is a short list, and each item opens its own page.",
     tours: [IPHONE_APP_PAGES_TOUR],
   },
   {
     id: "2026-12-25-sign-in-ends",
     when: "2026-12-25T00:10:00Z",
     summary:
-      "Sign in once, and every chat that stopped for it goes on by itself. Three days before a sign-in ends its chats say so, and Settings → Providers says until when you are signed in.",
+      "Sign in once, and every chat that stopped because of the sign-in continues automatically. Chats show a notice three days before a sign-in expires, and Settings → Providers shows the expiry date.",
     tours: [SIGN_IN_ENDS_TOUR],
   },
   {
     id: "2026-12-25-setting-rows",
     when: "2026-12-24T23:30:00Z",
     summary:
-      "Settings you had to type as code have rows now: what a tool may do, the models to go on with when one fails, an agent's model.",
+      "Settings that had to be typed as code now have rows. These are tool permissions, fallback models and an agent's model.",
     tours: [SETTING_ROWS_TOUR],
   },
   {
     id: "2026-12-25-open-folder",
     when: "2026-12-24T23:29:00Z",
-    summary: "Open a folder shows the folders to click through, on the web and on the phone.",
+    summary: "Open a folder now lets you browse folders, on the web and on the phone.",
     tours: [OPEN_FOLDER_TOUR],
   },
   {
     id: "2026-12-25-sign-in",
     when: "2026-12-24T23:05:00Z",
     summary:
-      "Signed out of Claude? The chat still opens and has Sign in, and the sign-in page opens live in the app, on any device: nothing to copy back.",
+      "If you are signed out of Claude, the chat still opens and shows Sign in. The sign-in page opens in the app on any device, and you do not need to copy anything back.",
     tours: [SIGN_IN_HERE_TOUR],
   },
   {
     id: "2026-12-25-settings",
     when: "2026-12-24T22:26:00Z",
     summary:
-      "Settings start with what this app uses: what only omp's terminal reads, and the themes, open when you want them.",
+      "Settings start with those that this app uses. Settings for omp's terminal and the themes are collapsed.",
     tours: [SETTINGS_PAGES_TOUR],
   },
   {
     id: "2026-12-24-long-paste",
     when: "2026-12-24T17:40:00Z",
-    summary: "Text of more than 50,000 characters pasted into a message box goes as a file.",
+    summary:
+      "Text of more than 50,000 characters that you paste into a message box is attached as a file.",
     tours: [LONG_PASTE_TOUR],
   },
   {
     id: "2026-12-24-one-question",
     when: "2026-12-24T17:38:00Z",
-    summary: "The iPhone app asks you everything that waits on you one question at a time.",
+    summary: "The iPhone app shows all questions that are waiting for you, one at a time.",
     tours: [ONE_QUESTION_TOUR],
   },
   {
     id: "2026-12-24-shared-threads",
     when: "2026-12-24T17:37:00Z",
-    summary: "Two chats can work in one Workbench thread: share it with another chat at its head.",
+    summary:
+      "Two chats can work in one Workbench thread. Share the thread with another chat at its top.",
     tours: [SHARED_THREADS_TOUR],
   },
   {
     id: "2026-12-24-thread-box",
     when: "2026-12-24T17:36:00Z",
     summary:
-      "The message box in a thread, and at the foot of Workbench, works like a chat's: files, pictures, secrets and your voice.",
+      "The message boxes in threads and in Workbench now support files, images, secrets and voice input.",
     tours: [THREAD_BOX_TOUR],
   },
   {
     id: "2026-12-24-thread-times",
     when: "2026-12-24T17:35:00Z",
-    summary: "Workbench threads show when their work will be there, as their chat said.",
+    summary:
+      "Workbench threads show when their work is expected to be finished, as stated by the chat.",
     tours: [THREAD_TIMES_TOUR],
   },
   {
     id: "2026-12-24-left-questions",
     when: "2026-12-24T17:34:00Z",
     summary:
-      "A question left for three days no longer counts as waiting on you; you can still answer it.",
+      "A question that is open for three days no longer counts as waiting for you. You can still answer it.",
     tours: [LEFT_QUESTIONS_TOUR],
   },
   {
     id: "2026-12-24-running-agents",
     when: "2026-12-24T17:33:00Z",
-    summary: "The agents list shows the running ones on top.",
+    summary: "The list of agents shows running agents first.",
     tours: [RUNNING_AGENTS_TOUR],
   },
   {
     id: "2026-12-24-device-versions",
     when: "2026-12-24T17:32:00Z",
-    summary: "The list of your devices says which version of the app each one runs.",
+    summary: "The list of devices shows the app version of each device.",
     tours: [DEVICE_VERSIONS_TOUR],
   },
   {
     id: "2026-12-24-iphone-more",
     when: "2026-12-24T17:31:00Z",
     summary:
-      "The iPhone app shares pages, opens omp's statistics and plays your recordings; on an iPad files open beside the chats.",
+      "The iPhone app can share pages, open omp's statistics and play recordings. On an iPad, files open beside the chats.",
     tours: [IPHONE_MORE_TOUR],
   },
   {
     id: "2026-12-23-shares-stay",
     when: "2026-12-23T14:54:33Z",
     summary:
-      "Pages and services you shared stay open, at the same address, when the server is updated.",
+      "Shared pages and services stay available at the same address when the server is updated.",
     tours: [SHARES_STAY_TOUR],
   },
   {
@@ -5866,14 +5868,14 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-22-dashboard-speed",
     when: "2026-12-22T22:19:27Z",
     summary:
-      "The dashboard has a Speed part: the slow moments you could notice for each minute you used the app, by day and by version.",
+      "The dashboard has a Speed section. It shows the noticeable delays per minute of use, by day and by version.",
     tours: [DASHBOARD_SPEED_TOUR],
   },
   {
     id: "2026-12-22-message-kept",
     when: "2026-12-22T17:06:26Z",
     summary:
-      "A message shows in the chat as soon as you send it, and is kept on your device until the server has it.",
+      "A message appears in the chat as soon as you send it. It is saved on your device until the server has received it.",
     tours: [MESSAGE_KEPT_TOUR],
   },
   {
@@ -5899,14 +5901,14 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-22-omp-19-8-9",
     when: "2026-12-22T05:58:35Z",
     summary:
-      "Your chats run on omp 19.8.9 now, up from 19.8.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Chats run on omp 19.8.9 (previously 19.8.1). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_19_8_9_TOUR],
   },
   {
     id: "2026-12-19-omp-19-8-1",
     when: "2026-12-19T13:23:35Z",
     summary:
-      "Your chats run on omp 19.8.1 now, up from 19.6.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Chats run on omp 19.8.1 (previously 19.6.1). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_19_8_1_TOUR],
   },
   {
@@ -5920,14 +5922,14 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-16-omp-19-6-1",
     when: "2026-12-16T07:02:39Z",
     summary:
-      "Your chats run on omp 19.6.1 now, up from 19.5.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: a model preset is now the chat's own. Switching to one in Models moves this chat and the chats you start next to it, not your other chats, and No preset goes back to your configured roles. A role you change while a chat is on a preset stays in that chat until you save it as the preset. The thinking menu offers persistent on models that have it, such as GPT-6.3 Astra. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 19.6.1 (previously 19.5.1). The automatic update tested this version first, then installed it while the chats were paused. A model preset now applies only to the chat and to new chats. No preset restores your configured roles. If you change a role, the change stays in this chat until you save the preset. The thinking menu offers persistent for models that support it, such as GPT-6.3 Astra. omp's changelog lists all changes.",
     tours: [OMP_19_6_1_TOUR],
   },
   {
     id: "2026-12-13-omp-19-5-1",
     when: "2026-12-13T08:47:22Z",
     summary:
-      "Your chats run on omp 19.5.1 now, up from 19.4.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 19.5.1 (previously 19.4.9). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_19_5_1_TOUR],
   },
   {
@@ -5947,7 +5949,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-10-omp-19-4-9",
     when: "2026-12-10T06:41:19Z",
     summary:
-      "Your chats run on omp 19.4.9 now, up from 19.4.5: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 19.4.9 (previously 19.4.5). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_19_4_9_TOUR],
   },
   {
@@ -5967,7 +5969,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-07-omp-19-4-5",
     when: "2026-12-07T07:35:38Z",
     summary:
-      "Your chats run on omp 19.4.5 now, up from 19.4.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: Hide Secrets (Settings → Providers, under Privacy) has three choices: on hides your saved secrets as before (the app's Add a secret turns it on), auto hides only secrets pasted into a message, off hides nothing. A request now names each secret it carries as $$SEC1$$, $$SEC2$$ and so on. /slow on its own switches slow mode; /session info shows whether it is on. Images are made smaller before they are sent unless images.noAutoResize is on. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 19.4.5 (previously 19.4.1). The automatic update tested this version first, then installed it while the chats were paused. Hide Secrets (Settings → Providers, under Privacy) now has three options. On hides your saved secrets, auto hides only secrets that you paste into a message, and off hides nothing. Requests name each secret as $$SEC1$$, $$SEC2$$ and so on. /slow switches slow mode, and /session info shows its status. Images are reduced in size before they are sent, unless images.noAutoResize is on. omp's changelog lists all changes.",
     tours: [OMP_19_4_5_TOUR],
   },
   {
@@ -5987,7 +5989,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-04-omp-19-4-1",
     when: "2026-12-04T11:14:50Z",
     summary:
-      "Your chats run on omp 19.4.1 now, up from 19.3.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: omp's question forms can hold yes/no cards (answer each with its two buttons, or leave it) and Mermaid diagrams (shown as their source), and subagents no longer start their own subagents unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 19.4.1 (previously 19.3.0). The automatic update tested this version first, then installed it while the chats were paused. Question forms can now contain yes/no cards and Mermaid diagrams, which are shown as source. Subagents no longer start their own subagents, unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's changelog lists all changes.",
     tours: [OMP_19_4_1_TOUR],
   },
   {
@@ -6290,7 +6292,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-30-workbench-question-hour",
     when: "2026-11-30T18:00:00Z",
     summary:
-      "Question threads in Workbench stay open after the chat answers them, so you can read the answer and follow up, and close by themselves an hour after their last entry (a day before). Anything a chat needs from you now always comes as a question in its thread, so it shows as Waiting on you.",
+      "Question threads in Workbench stay open after the chat answers them, so you can read the answer and follow up, and close by themselves an hour after their last entry (a day before). Anything a chat needs from you now always comes as a question in its thread, so it shows as Waiting for you.",
     tours: [WORKBENCH_QUESTION_HOUR_TOUR],
   },
   {
@@ -6311,7 +6313,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-30-omp-19-3-0",
     when: "2026-11-30T07:33:55Z",
     summary:
-      "Your chats run on omp 19.3.0 now, up from 19.1.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 19.3.0 (previously 19.1.1). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_19_3_0_TOUR],
   },
   {
@@ -6325,7 +6327,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-29-workbench-tidy",
     when: "2026-11-29T17:45:00Z",
     summary:
-      "Workbench threads are only open or closed, and Waiting on you shows by itself while a question is unanswered; a question you answer in the chat is marked answered in its thread; Workbench's boxes take voice input; in the lite view, a reply's file links and result images open over the view.",
+      "Workbench threads are only open or closed, and Waiting for you shows by itself while a question is unanswered; a question you answer in the chat is marked answered in its thread; Workbench's boxes take voice input; in the lite view, a reply's file links and result images open over the view.",
     tours: [WORKBENCH_TIDY_TOUR],
   },
   {
@@ -6346,7 +6348,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-27-workbench-open-closed",
     when: "2026-11-27T15:45:00Z",
     summary:
-      "Workbench's threads are in two tabs, Open and Closed, with In progress and Waiting on you as labels; the daily briefing is on the dashboard, over every chat, instead of a thread.",
+      "Workbench's threads are in two tabs, Open and Closed, with In progress and Waiting for you as labels; the daily briefing is on the dashboard, over every chat, instead of a thread.",
     tours: [WORKBENCH_OPEN_CLOSED_TOUR],
   },
   {
@@ -6416,7 +6418,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-26-omp-19-1-1",
     when: "2026-11-26T07:47:49Z",
     summary:
-      "Your chats run on omp 19.1.1 now, up from 19.0.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. Rarely used tools now run as commands inside a bash call, and the bash card shows each one's own card underneath. In the Browser panel, a browser on the app's own computer joins through omp's extension by itself, with no token to paste, and a browser on another computer still comes through the desktop app or omp-app relay there, also once that computer has omp 19.1. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 19.1.1 (previously 19.0.0). The automatic update tested this version first, then installed it while the chats were paused. Rarely used tools now run as commands in bash, and the bash card shows their cards. In the Browser panel, a browser on the server connects automatically through omp's extension. A browser on another computer still connects through the desktop app or omp-app relay. omp's changelog lists all changes.",
     tours: [OMP_19_1_1_TOUR],
   },
   {
@@ -6465,7 +6467,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-24-look-scope",
     when: "2026-11-24T04:00:00Z",
     summary:
-      "The app's look follows you: Settings → App → Look → Whose look keeps the theme, style and the rest on the server for every device (the default), or gives one device its own.",
+      "The app's look follows you: Settings → App → Appearance → Appearance applies to keeps the theme, style and the rest on the server for every device (the default), or gives one device its own.",
     tours: [LOOK_SCOPE_TOUR],
   },
   {
@@ -6507,28 +6509,28 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-21-tool-groups",
     when: "2026-11-21T07:50:00Z",
     summary:
-      'Two or more tool calls in a row show as one card, with omp\'s short lines between them ("Checking the queue:"): the latest says what it is doing; click it for each call. Settings → App → Look → Group tool calls turns it off.',
+      'Two or more tool calls in a row show as one card, with omp\'s short lines between them ("Checking the queue:"): the latest says what it is doing; click it for each call. Settings → App → Appearance → Group tool calls turns it off.',
     tours: [TOOL_GROUPS_TOUR],
   },
   {
     id: "2026-11-21-styles",
     when: "2026-11-21T07:15:00Z",
     summary:
-      "Styles: in Settings → App → Look, pick how the app is drawn apart from its colours (Paper, Console, Blocks, Glass, Roomy, or Tern as before), and eight new colour themes made to go with them. On a phone your own messages now sit at the right, as on a computer.",
+      "Styles: in Settings → App → Appearance, pick how the app is drawn apart from its colours (Paper, Console, Blocks, Glass, Roomy, or Tern as before), and eight new colour themes made to go with them. On a phone your own messages now sit at the right, as on a computer.",
     tours: [STYLES_TOUR],
   },
   {
     id: "2026-11-19-omp-19-0-0",
     when: "2026-11-19T17:36:30Z",
     summary:
-      "Your chats run on omp 19.0.0 now, up from 18.22.2: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 19.0.0 (previously 18.22.2). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_19_0_0_TOUR],
   },
   {
     id: "2026-11-19-omp-18-22-2",
     when: "2026-11-19T02:16:19Z",
     summary:
-      "Your chats run on omp 18.22.2 now, up from 18.20.2: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 18.22.2 (previously 18.20.2). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_18_22_2_TOUR],
   },
   {
@@ -6556,35 +6558,35 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-16-omp-18-20-2",
     when: "2026-11-16T06:26:46Z",
     summary:
-      "Your chats run on omp 18.20.2 now, up from 18.20.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 18.20.2 (previously 18.20.0). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_18_20_2_TOUR],
   },
   {
     id: "2026-11-15-omp-update-settings",
     when: "2026-11-15T23:20:00-06:00",
     summary:
-      "Settings → App → omp says when omp updates: Look for a new omp sets how often a newer omp is tested (every night up to every 14 nights, every third as before), and Install from the hour one that passed installs, for two hours (3 a.m. as before). Update now looks for one at once and tests it, about 45 minutes, and it installs at that hour, also while automatic updates are off. Each install is now tried first on a throwaway copy of the app, and your app is touched only when the copy moved over cleanly.",
+      "Settings → App → omp says when omp updates: Check for omp updates sets how often a newer omp is tested (every night up to every 14 nights, every third as before), and Install time the hour one that passed installs, for two hours (3 a.m. as before). Update now looks for one at once and tests it, about 45 minutes, and it installs at that hour, also while automatic updates are off. Each install is now tried first on a throwaway copy of the app, and your app is touched only when the copy moved over cleanly.",
     tours: [OMP_UPDATE_SETTINGS_TOUR],
   },
   {
     id: "2026-11-15-zen-no-answer",
     when: "2026-11-15T22:50:00-06:00",
     summary:
-      "When omp app doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar says why instead of showing the browser's error page: omp app can't be reached at its address (with the browser's reason), the address answers with something else, or omp app is too old to let the sidebar show it. Try again loads it again, and Set the address opens the extension's options. It needs this release's omp-app-zen.",
+      "When omp app doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar says why instead of showing the browser's error page: omp app can't be reached at its address (with the browser's reason), the address answers with something else, or omp app is too old to let the sidebar show it. Try again loads it again, and Set address opens the extension's options. It needs this release's omp-app-zen.",
     tours: [ZEN_NO_ANSWER_TOUR],
   },
   {
     id: "2026-11-14-omp-18-20-0",
     when: "2026-11-14T18:54:53Z",
     summary:
-      "Your chats run on omp 18.20.0 now, up from 18.18.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 18.20.0 (previously 18.18.9). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_18_20_0_TOUR],
   },
   {
     id: "2026-11-13-omp-18-18-9",
     when: "2026-11-13T07:03:13Z",
     summary:
-      "Your chats run on omp 18.18.9 now, up from 18.18.5: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      "Your chats run on omp 18.18.9 (previously 18.18.5). The automatic update tested this version first, then installed it while the chats were paused. omp's changelog lists all changes.",
     tours: [OMP_18_18_9_TOUR],
   },
   {
@@ -6640,7 +6642,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-12-zen-always-on",
     when: "2026-11-12T07:55:00-06:00",
     summary:
-      "The Firefox and Zen sidebar no longer asks: the tab in front gets its chat as soon as the sidebar shows it, the chat you had there before when there was one. A chat you never wrote in stops on the server 30 seconds after you leave its tab, unless something of yours waits in it (an unsent draft, a queued message, a usage budget), so passing through tabs keeps nothing running. A selection goes with a message when it follows your own pointer or keys, the chip shows the selected words when you point at it, and Don't send this holds for the same site until you go to another. It needs this release's omp-app-zen.",
+      "The Firefox and Zen sidebar no longer asks: the tab in front gets its chat as soon as the sidebar shows it, the chat you had there before when there was one. A chat you never wrote in stops on the server 30 seconds after you leave its tab, unless something of yours waits in it (an unsent draft, a queued message, a usage budget), so passing through tabs keeps nothing running. A selection goes with a message when it follows your own pointer or keys, the chip shows the selected words when you point at it, and Do not send this holds for the same site until you go to another. It needs this release's omp-app-zen.",
     tours: [ZEN_ALWAYS_ON_TOUR],
   },
   {
@@ -6766,7 +6768,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-11-this-chat",
     when: "2026-11-11T08:07:00-06:00",
     summary:
-      "Usage → This chat counts the whole chat: what it spent, omp's replies, its tool calls, subagents and tokens over its whole history, its subagents' included, as omp's statistics count them. omp's /session figures follow, plainly, under In its context now: dollars, your messages, omp's replies and tool calls, and tokens in brief with the exact count on hover. They count only what came since omp last compacted the chat.",
+      "Usage → This chat counts the whole chat: what it spent, omp's replies, its tool calls, subagents and tokens over its whole history, its subagents' included, as omp's statistics count them. omp's /session figures follow, plainly, under Current context: dollars, your messages, omp's replies and tool calls, and tokens in brief with the exact count on hover. They count only what came since omp last compacted the chat.",
     tours: [USAGE_THIS_CHAT_TOUR],
   },
   {
@@ -6780,7 +6782,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-11-mcp-servers",
     when: "2026-11-11T07:31:00-06:00",
     summary:
-      "Settings → Tools → MCP servers edits them: Add a server takes the command that starts it (its arguments, variables and folder) or its address over HTTP or SSE (its headers), or the server's JSON from its page; each server has a switch, Test, Edit and Remove, and is kept for every folder or for this folder alone. Saved keys never reach the page and stay unless typed over; the open chat reads its servers again after each change.",
+      "Settings → Tools → MCP servers edits them: Add server takes the command that starts it (its arguments, variables and folder) or its address over HTTP or SSE (its headers), or the server's JSON from its page; each server has a switch, Test, Edit and Remove, and is kept for every folder or for this folder alone. Saved keys never reach the page and stay unless typed over; the open chat reads its servers again after each change.",
     tours: [MCP_SERVERS_TOUR],
   },
   {
@@ -6801,21 +6803,21 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-11-chat-budget",
     when: "2026-11-11T02:46:00-06:00",
     summary:
-      "Usage → Its own budget says how much of its provider's 5-hour window a chat used itself, an estimate: the window's growth between the app's readings, split by what each chat spent. Pause this chat after its own part pauses it there, as /pause does, until the window resets; the chat, and the dashboard's queue and activity, say so, also after a reload. Under each provider in Usage, Pause chats and Continue chats act on all its running chats at once, and on the dashboard a rule can pause every chat, or every chat on one provider, also those started later.",
+      "Usage → Chat budget says how much of its provider's 5-hour window a chat used itself, an estimate: the window's growth between the app's readings, split by what each chat spent. Pause this chat at its own share pauses it there, as /pause does, until the window resets; the chat, and the dashboard's queue and activity, say so, also after a reload. Under each provider in Usage, Pause chats and Continue chats act on all its running chats at once, and on the dashboard a rule can pause every chat, or every chat on one provider, also those started later.",
     tours: [USAGE_BUDGET_TOUR],
   },
   {
     id: "2026-11-10-usage-accounts",
     when: "2026-11-10T22:23:00-06:00",
     summary:
-      "Usage counts a provider's accounts together, as omp usage does: with two or more, each window's line says how many accounts' worth is used and left and when the fullest one resets, and Each account opens every account's own lines.",
+      "Usage counts a provider's accounts together, as omp usage does: with two or more, each window's line says how many accounts' worth is used and left and when the fullest one resets, and By account opens every account's own lines.",
     tours: [USAGE_ACCOUNTS_TOUR],
   },
   {
     id: "2026-11-10-search-engines",
     when: "2026-11-10T22:22:00-06:00",
     summary:
-      "Models → Web search shows every search engine omp has, each saying where its key comes from, and the order a web search tries them in. TinyFish, Keenable, Brave, Jina and Firecrawl, which omp has no sign-in for, take their key there, as do Kagi, Tavily, Exa and the other engines with an API key: typed hidden, kept in omp's own store (an auth broker's too), checked with a real search, then replaced or removed; the page never shows a saved key. Keenable without a key searches only when picked, and says so. Test search runs one search with an engine alone, and Search with this first and Add as a fallback set the order. Settings → Providers → Web search keys opens it. The window keeps its rows clear of Close.",
+      "Models → Web search shows every search engine omp has, each saying where its key comes from, and the order a web search tries them in. TinyFish, Keenable, Brave, Jina and Firecrawl, which omp has no sign-in for, take their key there, as do Kagi, Tavily, Exa and the other engines with an API key: typed hidden, kept in omp's own store (an auth broker's too), checked with a real search, then replaced or removed; the page never shows a saved key. Keenable without a key searches only when picked, and says so. Test search runs one search with an engine alone, and Use first and Add as fallback set the order. Settings → Providers → Web search keys opens it. The window keeps its rows clear of Close.",
     tours: [SEARCH_ENGINES_TOUR],
   },
   {
@@ -6878,7 +6880,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-09-lite-find",
     when: "2026-11-09T12:14:00-06:00",
     summary:
-      "In another app's panel, the chat's name lists the folder's recent chats and Find a chat finds any of them by its title; the arrow can open the chat in the desktop app, which now takes omp-app links, and the panel keeps that choice.",
+      "In another app's panel, the chat's name lists the folder's recent chats and Search chats finds any of them by its title; the arrow can open the chat in the desktop app, which now takes omp-app links, and the panel keeps that choice.",
     tours: [LITE_FIND_TOUR],
   },
   {
@@ -7074,7 +7076,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-06-page-from-chat",
     when: "2026-11-06T04:25:00-06:00",
     summary:
-      "An HTML file omp writes in a chat's folder opens as a page from the write's card: Share as a page, then Open in browser shows it on your paired devices, with its styles, scripts and pictures.",
+      "An HTML file omp writes in a chat's folder opens as a page from the write's card: Share as page, then Open in browser shows it on your paired devices, with its styles, scripts and pictures.",
     tours: [PAGE_FROM_CHAT_TOUR],
   },
   {
@@ -7088,7 +7090,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-06-sharing",
     when: "2026-11-06T01:15:00-06:00",
     summary:
-      "Ports lists the services your chats started, and the shared ones, first; every other port on the machine folds away under Other services on this machine. A share whose service stopped says so, in Ports and in the chat's line, instead of offering a link that goes nowhere, and a page in Files offers Share as a page again. With the next server update a chat's service is shared once it has run for 5 seconds (no rows that come and go), omp's browser relay is never shared, and /stats is shared by itself.",
+      "Ports lists the services your chats started, and the shared ones, first; every other port on the machine folds away under Other services on this machine. A share whose service stopped says so, in Ports and in the chat's line, instead of offering a link that goes nowhere, and a page in Files offers Share as page again. With the next server update a chat's service is shared once it has run for 5 seconds (no rows that come and go), omp's browser relay is never shared, and /stats is shared by itself.",
     tours: [SHARING_TOUR],
   },
   {
@@ -7235,7 +7237,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-01-usage-continue",
     when: "2026-11-01T10:42:00-06:00",
     summary:
-      "A chat a usage limit stopped now continues by itself a minute after the limit resets, even with every window closed: the failed request says when, with Continue now and Don't continue, and the chat list marks it with a clock.",
+      "A chat a usage limit stopped now continues by itself a minute after the limit resets, even with every window closed: the failed request says when, with Continue now and Do not continue, and the chat list marks it with a clock.",
     tours: [USAGE_CONTINUE_TOUR],
   },
   {

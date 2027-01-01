@@ -729,7 +729,7 @@ export class ChatController {
   /** The pane opened this chat afresh by itself often enough (`LinkReopens`): the chat says so, with Try again. */
   notReopened(): void {
     if (this.store.getSnapshot().notices.some((notice) => notice.action === "reopen")) return;
-    this.store.addNotice("This chat stopped, and could not be opened again.", "error", "reopen");
+    this.store.addNotice("This chat stopped and could not be reopened.", "error", "reopen");
   }
 
   /** New chat in place of a chat that could not open; `draft`: the text typed in this one, for the new chat's box. */
@@ -946,7 +946,7 @@ export class ChatController {
     // The dialogs the server still holds open, read once the subscription holds, so one opened since comes as an event
     // (a replayed history cannot tell open dialogs from answered ones). They come beside the box, not before it (#2768).
     onTheLink(() => this.#readRequests(opened.threadId)).catch(
-      unshown("The questions waiting in this chat are not shown"),
+      unshown("Could not show the questions waiting in this chat"),
     );
     // What the chat's extensions show beside the box (#2842): the server keeps the latest of each, and a change since the
     // read comes as an event, as the dialogs' do.
@@ -954,11 +954,11 @@ export class ChatController {
       .then((state) => {
         if (!this.#disposed) this.store.restoreUiState(state.map((item) => item.event));
       })
-      .catch(unshown("What this chat's extensions show is not shown"));
+      .catch(unshown("Could not show the content of this chat's extensions"));
     onTheLink(() => this.#followAgents(opened.threadId)).catch(
-      unshown("This chat's subagents are not shown"),
+      unshown("Could not show this chat's subagents"),
     );
-    onTheLink(() => this.#readModes()).catch(unshown("Plan mode and the goal are not shown"));
+    onTheLink(() => this.#readModes()).catch(unshown("Could not show plan mode and the goal"));
     onTheLink(() => this.#refreshRole()).catch(() => undefined);
     this.#followContinue();
     this.#followUsagePause();
@@ -1123,8 +1123,7 @@ export class ChatController {
    */
   async setUsagePause(percent: number | null): Promise<void> {
     const threadId = this.#threadId;
-    if (threadId === null)
-      throw new Error("Send a first message, then set the chat's usage pause.");
+    if (threadId === null) throw new Error("Send a message before you set the chat's usage pause.");
     await this.client.port(ChatSessionPort).setUsagePause({ threadId, percent });
   }
 
@@ -1133,7 +1132,7 @@ export class ChatController {
     try {
       return await this.client.port(ChatSessionPort).usageShares({});
     } catch (failure) {
-      throw olderServer(failure, "count each chat's part of the window");
+      throw olderServer(failure, "show each chat's share of the usage window");
     }
   }
 
@@ -1142,7 +1141,7 @@ export class ChatController {
     try {
       return await this.client.port(ChatSessionPort).usageBudgets({});
     } catch (failure) {
-      throw olderServer(failure, "keep a chat's budget");
+      throw olderServer(failure, "save a chat's budget");
     }
   }
 
@@ -1152,7 +1151,7 @@ export class ChatController {
    */
   async queueTask(text: string, when: TaskWhen): Promise<void> {
     const threadId = this.#threadId;
-    if (threadId === null) throw new Error("Send a first message, then queue more for later.");
+    if (threadId === null) throw new Error("Send a message before you queue more for later.");
     try {
       await addTask(this.client, { text, target: { kind: "chat", threadId }, when });
     } catch (failure) {
@@ -1166,11 +1165,11 @@ export class ChatController {
    */
   async setUsageBudget(percent: number | null): Promise<void> {
     const threadId = this.#threadId;
-    if (threadId === null) throw new Error("Send a first message, then give the chat a budget.");
+    if (threadId === null) throw new Error("Send a message before you set a budget for the chat.");
     try {
       await this.client.port(ChatSessionPort).setUsageBudget({ threadId, percent });
     } catch (failure) {
-      throw olderServer(failure, "keep a chat's budget");
+      throw olderServer(failure, "save a chat's budget");
     }
   }
 
@@ -1568,7 +1567,7 @@ export class ChatController {
       const late = this.#sender.afterStop(messages);
       if (late.length === 0) return;
       backToBox(this, late);
-      this.store.toast("Not sent: Stop had taken it out of the queue.", "error");
+      this.store.toast("Message not sent. Stop removed it from the queue.", "error");
     });
     return this.#sender.afterStop(taken);
   }
@@ -1627,7 +1626,7 @@ export class ChatController {
         if (failure instanceof AppFailure && failure.appError.omp?.code === "unknown_method") {
           throw new Error(OLDER_OMP_FILES);
         }
-        throw olderServer(failure, "take files");
+        throw olderServer(failure, "receive files");
       },
     );
     this.#localFolder = { threadId, folder };
@@ -1736,8 +1735,7 @@ export class ChatController {
   /** Tests an MCP server through this chat's omp (`/mcp test`, #16): it connects and counts the server's tools. */
   async mcpTest(name: string, scope: McpCommandScope): Promise<McpCommandActionResult> {
     const threadId = this.#threadId;
-    if (threadId === null)
-      throw new Error("Open a chat first: omp runs MCP servers inside a chat.");
+    if (threadId === null) throw new Error("Open a chat first. MCP servers run inside a chat.");
     return await this.client
       .port(McpCommandsPort)
       .action({ threadId, operationId: crypto.randomUUID(), operation: "test", name, scope });
@@ -1864,10 +1862,7 @@ export class ChatController {
    */
   async cycleRole(direction: "forward" | "backward"): Promise<void> {
     if (this.#noRoles) {
-      this.store.toast(
-        "This app server cannot switch role models yet; it needs an update.",
-        "info",
-      );
+      this.store.toast("This server cannot switch role models yet. Update the server.", "info");
       return;
     }
     const switched = await this.#request("cycle_role_models", { direction });
@@ -2001,7 +1996,7 @@ export class ChatController {
       const { status, deleted } = await this.#request("delete_model_preset", { name });
       return { status, clean: deleted };
     } catch (failure) {
-      throw olderServer(failure, "keep model presets");
+      throw olderServer(failure, "save model presets");
     }
   }
 
@@ -2053,7 +2048,7 @@ export class ChatController {
       this.client.port(ChatSessionPort).answer({ threadId, id, answer }),
     ).catch((failure: unknown) => {
       if (!notOpenOnServer(failure)) throw failure;
-      this.store.toast("That question no longer waits for an answer.", "info");
+      this.store.toast("This question no longer needs an answer.", "info");
     });
     this.store.removeRequest(id);
   }
@@ -2312,7 +2307,7 @@ export class ChatController {
   /** A saved `!` run's whole output, read again from the file for one whose output the window brought cut. */
   async wholeShellOutput(entryId: string): Promise<string> {
     const sessionFile = this.#sessionFile;
-    if (sessionFile === null) throw new Error("The chat has no file yet.");
+    if (sessionFile === null) throw new Error("This chat has no file yet.");
     const { entry } = await this.client
       .port(SessionFileStore)
       .readEntryOutput({ sessionFile, entryId: entryId as EntryId });
@@ -3097,7 +3092,7 @@ function olderServer(failure: unknown, cannot: string): unknown {
   return failure instanceof AppFailure &&
     failure.appError.code === "invalid_args" &&
     failure.appError.omp === undefined
-    ? new Error(`This app server cannot ${cannot} yet; it needs an update.`)
+    ? new Error(`This server cannot ${cannot} yet. Update the server.`)
     : failure;
 }
 
@@ -3105,7 +3100,7 @@ function olderServer(failure: unknown, cannot: string): unknown {
 function olderSearch(failure: unknown): unknown {
   if (failure instanceof AppFailure && failure.appError.omp?.code === "unknown_method") {
     return new Error(
-      "This chat still runs the omp from before the update, which has no search engine keys. It moves to the new one once this reply ends.",
+      "This chat still runs an earlier omp version without search engine keys. It updates when this reply ends.",
     );
   }
   return olderServer(failure, "set search engine keys");
@@ -3113,8 +3108,8 @@ function olderSearch(failure: unknown): unknown {
 
 /** The words for a chat still on an omp from before pause: the server moves it to the new omp once its reply ends. */
 const OLDER_OMP =
-  "This chat still runs the omp from before the update. It moves to the new one once this reply ends; Stop ends the reply now.";
+  "This chat still runs an earlier omp version. It updates when this reply ends. Select Stop to end the reply now.";
 
 /** The words for a file attached in a chat still on an omp from before files: it moves to the new omp once settled. */
 const OLDER_OMP_FILES =
-  "This chat still runs the omp from before the update, which takes no files. It moves to the new one once this reply ends; attach the file again then.";
+  "This chat still runs an earlier omp version that does not accept files. It updates when this reply ends. Attach the file again then.";

@@ -116,7 +116,7 @@ function catalogFailure(error: unknown): AppFailure {
   return new AppFailure(
     {
       code: denied ? "permission" : "internal",
-      message: "Unable to read the installed extensions.",
+      message: "Could not load the installed extensions.",
       retryable: true,
     },
     { cause: error },
@@ -646,7 +646,7 @@ export class ExtensionCatalogService {
         `${extension.name}: skills`,
         spec,
         relativePath(skillsPath, this.ompRoot),
-        "Unable to read the skills folder.",
+        "Could not read the skills folder.",
       ),
     ]);
     return { extension, commands, skills: pluginSkills };

@@ -36,10 +36,10 @@ export function useDeviceRuns(client: AppClient): readonly DeviceRuns[] {
 
 /** What brings the newer one, as its person does it. */
 const BRINGS: Record<NonNullable<DeviceRuns["newer"]>["by"], string> = {
-  reload: "reload it",
-  reopen: "close and open the app",
-  update: "press Update in it",
-  install: "install the app again",
+  reload: "Reload the page to update",
+  reopen: "Close and open the app to update",
+  update: "Select Update in the app",
+  install: "Install the app again to update",
 };
 
 /** "omp-app 0.3.2503", or the phone's "Update of Dec 24, 12:30 PM". */
@@ -50,9 +50,9 @@ const editionWords = (edition: AppEdition): string =>
 
 /** "omp-app 0.3.2503, the newest", or what it runs, what is out, and what brings it. */
 export function runsWords({ runs, newer }: DeviceRuns): string {
-  const has = runs === null ? "An older omp-app" : editionWords(runs);
-  if (newer === null) return `${has}, the newest`;
+  const has = runs === null ? "An earlier omp-app" : editionWords(runs);
+  if (newer === null) return `${has}, the latest version`;
   const out =
-    typeof newer.edition === "number" ? `the one of ${moment(newer.edition)}` : newer.edition;
-  return `${has}; ${out} is out: ${BRINGS[newer.by]}`;
+    typeof newer.edition === "number" ? `the version of ${moment(newer.edition)}` : newer.edition;
+  return `${has}. ${out} is available. ${BRINGS[newer.by]}`;
 }

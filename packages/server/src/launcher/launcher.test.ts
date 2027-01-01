@@ -173,14 +173,14 @@ describe("parseLauncherArgs", () => {
   test("rejects a bad port, an unknown option and a second folder with a plain message", () => {
     expect(parseLauncherArgs(["--port", "http"])).toEqual({
       ok: false,
-      message: '--port needs a number from 0 to 65535, not "http".',
+      message: '--port requires a number from 0 to 65535, not "http".',
     });
     expect(parseLauncherArgs(["--port", "70000"])).toMatchObject({ ok: false });
     expect(parseLauncherArgs(["--port"])).toMatchObject({ ok: false });
     expect(parseLauncherArgs(["--open"])).toEqual({ ok: false, message: "Unknown option --open." });
     expect(parseLauncherArgs(["a", "b"])).toEqual({
       ok: false,
-      message: "Only one folder can be given.",
+      message: "Enter only one folder.",
     });
   });
 
@@ -209,7 +209,7 @@ describe("parseLauncherArgs", () => {
     });
     expect(parseLauncherArgs(["logs", "--lines", "many"])).toEqual({
       ok: false,
-      message: '--lines needs a number above 0, not "many".',
+      message: '--lines requires a number above 0, not "many".',
     });
     expect(parseLauncherArgs(["logs", "--lines", "0"])).toMatchObject({ ok: false });
   });
@@ -236,11 +236,11 @@ describe("parseLauncherArgs", () => {
     );
     expect(parseLauncherArgs(["/work/app", "--", "--resume"])).toEqual({
       ok: false,
-      message: "Only the tui command takes omp's options after --.",
+      message: "Only the tui command accepts omp's options after --.",
     });
     expect(parseLauncherArgs(["tui", "--port", "4400"])).toEqual({
       ok: false,
-      message: "The tui command takes a folder, then omp's own options after --.",
+      message: "The tui command accepts a folder, then omp's own options after --.",
     });
     expect(parseLauncherArgs(["tui", "--no-open"])).toMatchObject({ ok: false });
     // A folder that is really called tui is written ./tui.
@@ -474,7 +474,7 @@ describe("startOrAttach", () => {
       clock,
     });
     await expect(attempt).rejects.toThrow(
-      "port 4317 was taken while omp app was starting. Start it again.",
+      "another program took port 4317 while omp app was starting. Start omp app again.",
     );
     await expect(attempt).rejects.toBeInstanceOf(PortTakenError);
     expect(clock.sleeps.reduce((total, ms) => total + ms, 0)).toBe(ATTACH_WAIT_MS);

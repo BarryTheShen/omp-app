@@ -86,13 +86,13 @@ export function WakeSheet({
             onChangeText={(repo) => type({ repo })}
           />
           <Field
-            label="Whose issues"
+            label="Issues opened by"
             hint={WAKE_HINTS.by}
             value={typed.by}
             onChangeText={(by) => type({ by })}
           />
           <Field
-            label="Only with this label (may stay empty)"
+            label="Only with this label (optional)"
             maxLength={50}
             value={typed.label}
             onChangeText={(label) => type({ label })}
@@ -102,7 +102,7 @@ export function WakeSheet({
       {kind === "program" ? (
         <>
           <Field
-            label="The program's name"
+            label="Name of the program"
             maxLength={32}
             value={typed.name}
             onChangeText={(name) => {
@@ -116,7 +116,7 @@ export function WakeSheet({
             <View style={kit.row}>
               <Button
                 label={copied ? "Copied" : "Copy"}
-                accessibilityLabel={copied ? "Copied" : "Copy the command"}
+                accessibilityLabel={copied ? "Copied" : "Copy command"}
                 disabled={typed.name.trim() === ""}
                 onPress={() => void Clipboard.setStringAsync(command).then(() => setCopied(true))}
               />

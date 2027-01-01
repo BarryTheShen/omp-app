@@ -136,7 +136,7 @@ export function MayUse({
         </fieldset>
       )}
       <fieldset aria-label="Folders" className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
-        <legend className="mb-1 text-xs text-t2">Folders beside its own</legend>
+        <legend className="mb-1 text-xs text-t2">Additional folders</legend>
         {folders.length === 0 && <p className="text-xs text-t3">None.</p>}
         {folders.map(({ folder, changes }) => (
           <Row key={folder} label={folder} mono onRemove={() => setFolder(folder, null)}>
@@ -152,7 +152,7 @@ export function MayUse({
             >
               <SelectTrigger
                 size="sm"
-                aria-label={`What it may do in ${folder}`}
+                aria-label={`Permissions for ${folder}`}
                 className="dark:bg-transparent"
               >
                 <SelectValue />
@@ -166,7 +166,8 @@ export function MayUse({
         ))}
         {folders.some(({ changes }) => changes) && (
           <p className="text-xs text-t3">
-            Whatever runs in a folder it may change later runs what it left there.
+            Programs that run later in a folder the agent may change can run files that the agent
+            left there.
           </p>
         )}
         <Button
@@ -175,16 +176,16 @@ export function MayUse({
           className="self-start max-sm:h-11 tablet:h-11"
           onClick={() => setChoosing("folder")}
         >
-          Add a folder
+          Add folder
         </Button>
       </fieldset>
       <fieldset aria-label="Sites" className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
-        <legend className="mb-1 text-xs text-t2">Sites its programs and pages may reach</legend>
+        <legend className="mb-1 text-xs text-t2">Sites its programs and pages can access</legend>
         {can.hosts.length === 0 && <p className="text-xs text-t3">None.</p>}
         {can.hosts.map((host) => (
           <Row
             key={host}
-            label={host === "*" ? "Every site" : host}
+            label={host === "*" ? "All sites" : host}
             mono={host !== "*"}
             onRemove={() =>
               setCan(`site:${host}`, (now) => ({
@@ -233,7 +234,7 @@ export function MayUse({
             home={null}
             title={REPO.title}
             about={REPO.about}
-            action="Choose"
+            action="Select"
             onOpen={(folder) => setRepo(folder).then(() => setChoosing(null))}
             onClose={() => setChoosing(null)}
           />
@@ -243,8 +244,8 @@ export function MayUse({
             client={client}
             start={keptLaunchFolder() ?? FolderPath.parse("/")}
             home={null}
-            title="A folder it may use"
-            about={`${agent.name} may read what is in it. Say afterwards whether it may change it too.`}
+            title="Allow a folder"
+            about={`${agent.name} can read the files in this folder. You can allow changes afterwards.`}
             action="Allow"
             onOpen={(folder) => {
               setChoosing(null);
@@ -309,7 +310,7 @@ function Row({
         variant="ghost"
         size="icon-sm"
         className="text-t3 hover:text-t1 max-sm:size-11 tablet:size-11"
-        aria-label={`Take away ${label}`}
+        aria-label={`Remove ${label}`}
         onClick={onRemove}
       >
         <X />

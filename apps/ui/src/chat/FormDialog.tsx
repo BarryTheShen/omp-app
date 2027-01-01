@@ -193,7 +193,7 @@ export function FormDialog({
     secondsLeft === undefined ? null : (
       <span
         className="font-mono text-xs text-t3 tabular-nums"
-        title="Sends the form as it was offered when the time runs out"
+        title="The form is submitted with its default values when the time runs out"
       >
         {clock(secondsLeft)}
       </span>
@@ -441,7 +441,7 @@ function Block({
     case "image":
       // The chat's program loads a form's pictures: an address in its place would be asked for by this browser.
       return !block.src?.startsWith("data:image/") ? (
-        <p className="text-xs text-t3">Picture not shown{block.alt ? `: ${block.alt}` : ""}</p>
+        <p className="text-xs text-t3">Image not shown{block.alt ? `: ${block.alt}` : ""}</p>
       ) : (
         <img
           src={block.src}
@@ -491,7 +491,7 @@ function FieldLabel({ field }: { readonly field: FormChoiceField | FormTextField
 const otherRow = (
   <span className="flex min-w-0 flex-col">
     <span className="text-t1">Other…</span>
-    <span className="text-xs text-t3">Type your own answer</span>
+    <span className="text-xs text-t3">Enter your own answer</span>
   </span>
 );
 
@@ -598,7 +598,7 @@ function Choice({
           data-typed
           rows={2}
           aria-label={question ? `Your own answer: ${question}` : "Your own answer"}
-          placeholder="Type your own answer"
+          placeholder="Enter your own answer"
           value={value.other ?? ""}
           onChange={(event) => onChange({ ...value, other: event.target.value })}
         />

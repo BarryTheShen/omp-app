@@ -57,7 +57,7 @@ export function AddSecretSheet({
       ...(saved === undefined ? {} : { replace: true }),
     });
     if (!args.success) {
-      setProblem(args.error.issues[0]?.message ?? "This is not a secret omp can save.");
+      setProblem(args.error.issues[0]?.message ?? "omp cannot save this secret.");
       return;
     }
     setSaving(true);
@@ -76,19 +76,18 @@ export function AddSecretSheet({
   return (
     <Sheet visible={visible} onClose={close}>
       <SheetHead
-        title={replacing === undefined ? "Add a secret" : `Replace ${replacing}`}
+        title={replacing === undefined ? "Add secret" : `Replace ${replacing}`}
         left={{ label: "Cancel", onPress: close }}
         right={{
           label: saving ? "Saving…" : saved === undefined ? "Save" : "Replace",
-          says: saved === undefined ? "Save the secret" : "Replace the secret",
+          says: saved === undefined ? "Save secret" : "Replace secret",
           disabled: saving || name.trim() === "" || value === "",
           onPress: () => void save(),
         }}
       />
       <View style={styles.body}>
         <Text style={kit.muted}>
-          The AI is shown its placeholder, not the value, and omp puts the value in a command that
-          uses it. {intro}
+          The agent sees only a placeholder. omp inserts the value in commands that use it. {intro}
         </Text>
         <Field
           label="Name"
@@ -101,21 +100,20 @@ export function AddSecretSheet({
         />
         {saved === undefined ? null : (
           <Text style={{ color: colors.warning, fontSize: 13 }}>
-            {saved.name} is already saved: Replace saves this value in its place, and its
-            placeholder changes with it.
+            {saved.name} is already saved. Replace overwrites its value and changes its placeholder.
           </Text>
         )}
         <Field
           label="Value"
           testID="secret-value"
           value={value}
-          placeholder="Paste it here"
+          placeholder="Paste the value here"
           secureTextEntry
           onChangeText={setValue}
         />
         <Text style={kit.note}>
-          Kept in omp's secrets file on this server, readable by you only. One line: save a file's
-          contents with omp-app secret add NAME &lt; file.
+          Saved in omp's secrets file on this server, readable only by you. Enter one line. To save
+          a file's contents, use omp-app secret add NAME &lt; file.
         </Text>
         {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       </View>

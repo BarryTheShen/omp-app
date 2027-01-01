@@ -32,6 +32,6 @@ export function endsOnServer(url: string): boolean {
 /** What to do then, in place of omp's words for it, which name a machine and a redirect. */
 export const COPY_BACK_STEPS: readonly string[] = [
   "Open the sign-in page and approve it.",
-  "Your browser then says it can't open the next page. That's expected: copy that page's address.",
+  "Your browser then shows that it cannot open the next page. This is expected. Copy that page's address.",
   "Paste the address below.",
 ];

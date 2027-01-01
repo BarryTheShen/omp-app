@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { type SpeechRecording, SpeechToTextPort } from "@omp-app/contracts";
+import { asSentence, type SpeechRecording, SpeechToTextPort } from "@omp-app/contracts";
 import { Copy, CornerDownLeft, Paperclip, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ function useRecordings(
       void port.list({}).then(
         (result) => active && setRecordings(result.recordings),
         (failure: unknown) =>
-          active && onProblem(`The recordings could not be read: ${words(failure)}`),
+          active && onProblem(`Could not load the recordings. ${asSentence(words(failure))}`),
       );
     read();
     const stops = [
@@ -122,7 +122,7 @@ function usePlayer(
     })().catch((failure: unknown) => {
       if (run.current !== mine) return;
       setPlaying(null);
-      onProblem(`The audio could not be played: ${words(failure)}`);
+      onProblem(`Could not play the audio. ${asSentence(words(failure))}`);
     });
   };
   return { playing, play, stop };
@@ -186,8 +186,8 @@ export function RecentRecordings({
         <DialogHeader>
           <DialogTitle>Recent recordings</DialogTitle>
           <DialogDescription>
-            What you said, kept on the server with its audio. A part that couldn't be transcribed
-            keeps its audio for Retry.
+            Recordings and their audio are saved on the server. You can retry parts that could not
+            be transcribed.
           </DialogDescription>
         </DialogHeader>
         {problem !== null && (
@@ -200,7 +200,7 @@ export function RecentRecordings({
             {recordings !== null
               ? "No recordings yet."
               : problem === null
-                ? "Reading the recordings…"
+                ? "Loading the recordings…"
                 : ""}
           </p>
         ) : (
@@ -217,7 +217,7 @@ export function RecentRecordings({
                     <span>{begun(moment(recording.startedAt))}</span>
                     <span>·</span>
                     <span>{length(recording)}</span>
-                    {writing > 0 && <span>· writing out {writing}…</span>}
+                    {writing > 0 && <span>· transcribing {writing}…</span>}
                     {failed.length > 0 && (
                       <span className="text-bad-ink">
                         · {failed.length} {failed.length === 1 ? "part" : "parts"} not transcribed
@@ -268,7 +268,7 @@ export function RecentRecordings({
                             (piece) => piece.state === "stored" || piece.state === "transcribing",
                           )
                         }
-                        title="Attach the recording's audio to the message, for the AI to use"
+                        title="Attach the recording's audio to the message for the agent"
                         onClick={() => {
                           setAttaching(recording.id);
                           setProblem(null);
@@ -278,7 +278,9 @@ export function RecentRecordings({
                               onOpenChange(false);
                             })
                             .catch((failure: unknown) =>
-                              setProblem(`The audio could not be attached: ${words(failure)}`),
+                              setProblem(
+                                `Could not attach the audio. ${asSentence(words(failure))}`,
+                              ),
                             )
                             .finally(() => setAttaching(null));
                         }}
@@ -308,7 +310,7 @@ export function RecentRecordings({
                             port
                               .retry({ recordingId: recording.id, index: piece.index })
                               .catch((failure: unknown) =>
-                                setProblem(`Not tried again: ${words(failure)}`),
+                                setProblem(`Could not retry. ${asSentence(words(failure))}`),
                               );
                         }}
                       >
@@ -328,11 +330,14 @@ export function RecentRecordings({
                         setDeleting(null);
                         setProblem(null);
                         away(recording.id, () => port.discard({ recordingId: recording.id })).catch(
-                          (failure: unknown) => setProblem(`Not deleted: ${words(failure)}`),
+                          (failure: unknown) =>
+                            setProblem(
+                              `Could not delete the recording. ${asSentence(words(failure))}`,
+                            ),
                         );
                       }}
                     >
-                      <Trash2 /> {deleting === recording.id ? "Delete it?" : "Delete"}
+                      <Trash2 /> {deleting === recording.id ? "Confirm delete" : "Delete"}
                     </Button>
                   </div>
                 </li>

@@ -1,7 +1,7 @@
 {
   "name": "omp-app-vscode",
   "displayName": "omp app",
-  "description": "omp app's chat in VS Code: it reads, searches and changes the folder you have open, and runs its commands, with each change shown to you first.",
+  "description": "omp app's chat in VS Code. It can read, search and change the open folder and run its commands. Changes to files are shown for your approval by default.",
   "version": "0.0.0",
   "publisher": "omp-app",
   "private": true,
@@ -62,7 +62,7 @@
       },
       {
         "command": "ompApp.forgetKey",
-        "title": "Forget this computer's key",
+        "title": "Remove this computer's key",
         "category": "omp app"
       }
     ],
@@ -97,25 +97,25 @@
           "type": "string",
           "scope": "application",
           "default": "",
-          "markdownDescription": "omp app's address, as you open it in a browser: an HTTPS address such as `https://omp.example.com`, or `http://127.0.0.1` with its port when the app runs on this computer."
+          "markdownDescription": "The address of omp app in your browser. Use an HTTPS address such as `https://omp.example.com`, or `http://127.0.0.1` with a port if the app runs on this computer."
         },
         "ompApp.reviewEdits": {
           "type": "boolean",
           "scope": "application",
           "default": true,
-          "description": "Show each change to a file as a diff to accept or reject before it is made. Off: changes are made at once."
+          "description": "Show each file change for approval before it is made. If this is off, changes are made immediately."
         },
         "ompApp.askBeforeCommands": {
           "type": "boolean",
           "scope": "application",
           "default": true,
-          "description": "Ask before each command the chat runs in your folder. Off: commands run at once."
+          "description": "Ask before each command that the chat runs in your folder. If this is off, commands run immediately."
         },
         "ompApp.sendOpenFile": {
           "type": "boolean",
           "scope": "application",
           "default": true,
-          "description": "Send what you are looking at with each message: the open file or a notebook's cell, and your selection."
+          "description": "Send the open file or notebook cell and your selection with each message."
         }
       }
     }

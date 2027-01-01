@@ -7,11 +7,11 @@ import { definePort } from "../../core/envelope";
  */
 export const SecretName = z
   .string()
-  .min(1, "Give the secret a name.")
-  .max(64, "A secret's name can have up to 64 characters.")
+  .min(1, "Enter a name for the secret.")
+  .max(64, "The name can have up to 64 characters.")
   .regex(
     /^[A-Za-z0-9][A-Za-z0-9_.-]*$/,
-    "Use letters, digits, '_', '.' and '-', starting with a letter or digit.",
+    "Use letters, digits, '_', '.' and '-', and start with a letter or digit.",
   );
 export type SecretName = z.infer<typeof SecretName>;
 
@@ -21,7 +21,7 @@ export const SECRET_MAX_LENGTH = 16_384;
 
 export const SecretValue = z
   .string()
-  .min(SECRET_MIN_LENGTH, `omp hides secrets of ${SECRET_MIN_LENGTH} characters or more.`)
+  .min(SECRET_MIN_LENGTH, `omp hides only secrets with at least ${SECRET_MIN_LENGTH} characters.`)
   .max(SECRET_MAX_LENGTH, `A secret can be up to ${SECRET_MAX_LENGTH} characters.`);
 
 /** A saved secret as a page gets it: never its value. */

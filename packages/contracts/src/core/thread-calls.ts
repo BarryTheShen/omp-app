@@ -35,10 +35,10 @@ const listOf = (value: unknown): readonly Args[] =>
 /** What an update changes when it has no words: the steps done, the name or the kind it gives, when it will be ready. */
 function changes({ progress, title, kind, eta, tags }: Args, thread: string): string {
   if (isArgs(progress) && Number.isInteger(progress.done) && Number.isInteger(progress.total))
-    return `${progress.done} of ${progress.total} steps done`;
+    return `${progress.done} of ${progress.total} steps completed`;
   // The row begins with the thread's name as it is now, most often this one.
-  if (textOf(title) !== "") return title === thread ? "new name" : `new name: ${textOf(title)}`;
-  if (textOf(eta) !== "") return eta === "none" ? "no time any more" : `ready: ${textOf(eta)}`;
+  if (textOf(title) !== "") return title === thread ? "renamed" : `renamed to ${textOf(title)}`;
+  if (textOf(eta) !== "") return eta === "none" ? "expected time removed" : `ready: ${textOf(eta)}`;
   if (textOf(kind) !== "") return `kind: ${textOf(kind)}`;
   return Array.isArray(tags) ? `tags: ${tags.join(", ")}` : "";
 }
@@ -59,7 +59,7 @@ function saysOf(tool: WorkThreadTool, args: Args, nameOf: (id: string) => string
       return `${textOf(first?.question)}${rest}`;
     }
     case "thread_state":
-      return args.state === "open" ? "open again" : textOf(args.state);
+      return args.state === "open" ? "reopened" : textOf(args.state);
     case "thread_link": {
       const thread = textOf(args.thread);
       if (thread !== "") return nameOf(thread);
@@ -67,7 +67,7 @@ function saysOf(tool: WorkThreadTool, args: Args, nameOf: (id: string) => string
       return [title, version, url, sha, chat].map(textOf).find((each) => each !== "") ?? "";
     }
     case "thread_resolve":
-      return args.withdraw === true ? `taken back: ${text}` : text;
+      return args.withdraw === true ? `withdrawn: ${text}` : text;
     case "thread_split":
       return listOf(args.pieces)
         .map(({ title }) => textOf(title))

@@ -41,7 +41,7 @@ describe("whyNotShown", () => {
       const address = await app(200, { "content-security-policy": policy });
       expect(await whyNotShown(address)).toEqual({
         kind: "not-allowed",
-        text: `omp app at ${address} doesn't let VS Code show it: it is older than this extension. Update omp app, then click Try again.`,
+        text: `omp app at ${address} is older than this extension and cannot be displayed in VS Code. Update omp app, then select Try again.`,
       });
     }
   });

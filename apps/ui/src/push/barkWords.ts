@@ -2,11 +2,11 @@
 import type { BarkSettings } from "@omp-app/contracts";
 
 export const BARK_INTRO =
-  "For the omp app on an iPhone when it is signed with a free Apple ID, which gives it no notifications of its own: every notification also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in the omp app. Bark's server and device key are in the Bark app.";
+  "For an iPhone app signed with a free Apple ID, which cannot receive its own notifications. Every notification is also sent to Bark, an iPhone app for push messages from a server. Selecting one opens the chat in the omp app. The Bark app shows its server and device key.";
 
 /** The Bark server set, in words. */
 export const barkSetWords = (settings: NonNullable<BarkSettings>): string =>
-  `Notifications also go to ${settings.server}${settings.encrypted ? ", encrypted end to end" : ""}.`;
+  `Notifications are also sent to ${settings.server}${settings.encrypted ? ", encrypted end to end" : ""}.`;
 
 /** What a test sent to every device and Bark came to. */
 export const barkTestWords = (result: {
@@ -14,5 +14,5 @@ export const barkTestWords = (result: {
   readonly failed: number;
 }): string =>
   result.failed === 0
-    ? `Sent to ${result.sent === 1 ? "1 place" : `${result.sent} places`}: it shows in a moment.`
-    : `Sent to ${result.sent}; ${result.failed} did not take it. Check Bark's server and device key.`;
+    ? `Sent to ${result.sent === 1 ? "1 place" : `${result.sent} places`}. The notification appears in a moment.`
+    : `Sent to ${result.sent}. ${result.failed} failed. Check Bark's server and device key.`;

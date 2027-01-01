@@ -5,7 +5,7 @@ import { usePresses } from "../useAtPress";
 import { problemWords } from "./problems";
 import { STATE_WORDS } from "./words";
 
-const LATER = "Pausing from here comes with the next server update.";
+const LATER = "This server cannot pause chats from here yet. Update the server.";
 
 /**
  * Pauses and continues running chats from the dashboard, as `/pause` does: through the chat's own requests, opened for the
@@ -46,7 +46,13 @@ export function useChatHold(client: AppClient): {
           }
         })
         .catch((failure: unknown) =>
-          setProblem(problemWords(failure, LATER, method === "pause" ? "pause it" : "continue it")),
+          setProblem(
+            problemWords(
+              failure,
+              LATER,
+              method === "pause" ? "pause the chat" : "continue the chat",
+            ),
+          ),
         );
     },
   };

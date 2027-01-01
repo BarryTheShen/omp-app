@@ -15,7 +15,7 @@ const LISTED_AS: readonly (readonly [RegExp, string])[] = [
 ];
 
 const SIGNED_OUT = " is signed out on the app's computer.";
-const WHAT_NOW = "Sign in to go on with this chat, or choose another model.";
+const WHAT_NOW = "Sign in to continue this chat, or select another model.";
 
 /** What omp's name for a provider's sign-in comes down to in a sentence: `Claude`, `GitHub Copilot`. */
 export const signInWord = (listed: string): string =>
@@ -61,6 +61,6 @@ export function signedOutOf(text: string): SignedOut | null {
     name: word,
     ...(account === undefined ? {} : { account }),
     title: `Your ${word} account${account === undefined ? "" : ` ${account}`} was signed out`,
-    text: "Sign in to it again.",
+    text: "Sign in again to use it.",
   };
 }

@@ -220,7 +220,7 @@ describe("a job", () => {
     await world.give(agent, "A second");
     await settle();
     expect(world.jobs.openOf(agent.id)).toMatchObject([
-      { state: "waiting", problem: "It had its one job of these 24 hours." },
+      { state: "waiting", problem: "The agent used its only job in the last 24 hours." },
     ]);
     await world.later(24 * 60 * MINUTE);
     expect(world.states(agent)).toEndWith("working");
@@ -271,8 +271,8 @@ describe("a job", () => {
     await world.later(MINUTE);
     await world.later(MINUTE);
     expect(said()).toEqual([
-      "Issue keeper tried to reach `api.example.org`, which it is not allowed. If its work needs it, add it to the web hosts on its page.",
-      "Issue keeper tried to reach `a.example.org` and `b.example.org:22`, which it is not allowed. If its work needs them, add them to the web hosts on its page.",
+      "Issue keeper tried to open `api.example.org`, which is not allowed. If the work requires it, add it to the sites on the agent's page.",
+      "Issue keeper tried to open `a.example.org` and `b.example.org:22`, which is not allowed. If the work requires it, add them to the sites on the agent's page.",
     ]);
   });
 
@@ -371,7 +371,7 @@ describe("a job", () => {
     await world.later(MINUTE);
     expect(world.jobs.lastOf(agent.id, 1)[0]).toMatchObject({
       state: "failed",
-      problem: "It ended without a result.",
+      problem: "The job ended without a result.",
     });
     expect(world.threads.get(`thread${job.id}`)?.said).toHaveLength(1);
 
@@ -395,7 +395,7 @@ describe("a job", () => {
     const [chat, thread] = [`c-${job.id}`, `thread${job.id}`];
     expect(world.chats.get(chat)?.stopped).toBe(1);
     expect(world.threads.get(thread)?.said).toEqual([
-      "The disk has only 2 GB left. The job was stopped. Write here to have it go on.",
+      "The disk has only 2 GB left. The job was stopped. Write here to continue it.",
     ]);
 
     world.tooMuch.clear();
@@ -447,7 +447,7 @@ describe("a job", () => {
     const failed = world.jobs.lastOf(agent.id, 1)[0];
     // Said once, where the person or the chat that gave it reads it.
     expect(world.threads.get(failed?.thread ?? "")?.said).toEqual([
-      "This job could not begin: omp could not start.\n\nWrite here to have it tried again.",
+      "Could not start this job. omp could not start.\n\nWrite here to try again.",
     ]);
     world.jobs.onThread(failed?.thread as WorkThreadId, true);
     await settle();
@@ -659,17 +659,17 @@ describe("how many work at once", () => {
     await settle();
     expect(world.jobs.openOf(agent.id).map(({ state, problem }) => [state, problem])).toEqual([
       ["working", null],
-      ["waiting", "It used the $50 its page allows for seven days."],
+      ["waiting", "The agent reached its budget of $50 for seven days."],
     ]);
     // Its model answers it no more, so its turn ends.
     await world.turnEnds(first.id);
     expect(world.jobs.lastOf(agent.id, 2)[1]).toMatchObject({
       state: "failed",
-      problem: "It used the $50 its page allows for seven days.",
+      problem: "The agent reached its budget of $50 for seven days.",
       spent: 50,
     });
     expect(world.threads.get(`thread${first.id}`)?.said.at(-1)).toBe(
-      "It used the $50 its page allows for seven days. Allow more there and write here, and this job goes on.",
+      "The agent reached its budget of $50 for seven days. Increase the budget and write here to continue this job.",
     );
     world.agent("issues", { dollarsAWeek: 100 });
     world.jobs.onThread(first.thread as WorkThreadId, true);
@@ -688,7 +688,9 @@ describe("how many work at once", () => {
     await world.give(other, "Other");
     await settle();
     expect(world.states(busy)).toBe("done waiting");
-    expect(world.jobs.openOf(busy.id)[0]?.problem).toBe("It had its one job of these 24 hours.");
+    expect(world.jobs.openOf(busy.id)[0]?.problem).toBe(
+      "The agent used its only job in the last 24 hours.",
+    );
     expect(world.states(other)).toBe("working");
     await world.later(24 * 60 * MINUTE);
     expect(world.states(busy)).toBe("done working");

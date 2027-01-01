@@ -5,7 +5,12 @@
  * and the message box to write or speak to it, which wakes one that has finished.
  */
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, SessionFilePath, ThreadId } from "@omp-app/contracts";
+import {
+  asSentence,
+  type FolderPath,
+  type SessionFilePath,
+  type ThreadId,
+} from "@omp-app/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { FlashList } from "@shopify/flash-list";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -145,8 +150,8 @@ export function HelperScreen({
     agentBoxes.change(boxKey, { draft: spokenAt(held, held.length, words).text });
     if (andSend)
       Alert.alert(
-        "Not sent",
-        `You left ${name} before the recording was written out. Its words are in the box there.`,
+        "Could not send",
+        `You left ${name} before the recording was transcribed. The text is in the message box there.`,
       );
   };
   const waits = running ? notRead(taken, entries) : [];
@@ -175,9 +180,9 @@ export function HelperScreen({
         <View style={styles.log}>
           {from === undefined ? (
             missing && unread === 0 ? (
-              <Text style={styles.muted}>This subagent is not there any more.</Text>
+              <Text style={styles.muted}>This subagent is no longer available.</Text>
             ) : agent !== undefined ? (
-              <Text style={styles.muted}>It has written nothing yet.</Text>
+              <Text style={styles.muted}>No output yet.</Text>
             ) : closed === null ? (
               <Loading />
             ) : null
@@ -203,7 +208,7 @@ export function HelperScreen({
                   onStartReachedThreshold={2}
                   ListFooterComponent={<KeyboardKeyRoom />}
                   ListEmptyComponent={
-                    running ? null : <Text style={styles.nothing}>It wrote nothing.</Text>
+                    running ? null : <Text style={styles.nothing}>No output.</Text>
                   }
                   ListHeaderComponent={
                     !hasOlder ? null : olderLoad === "loading" ? (
@@ -224,13 +229,14 @@ export function HelperScreen({
             </WholeStepContext.Provider>
           )}
           {error === null ? null : (
-            <Text style={styles.problem}>Its transcript could not be read: {error}</Text>
+            <Text style={styles.problem}>Could not load the transcript. {asSentence(error)}</Text>
           )}
         </View>
         {closed === null ? null : (
           <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
             <Text style={styles.problem}>
-              Its chat could not be opened: {closed} <Text style={styles.again}>Try again</Text>
+              Could not open the chat. {asSentence(closed)}{" "}
+              <Text style={styles.again}>Try again</Text>
             </Text>
           </Pressable>
         )}
@@ -238,7 +244,7 @@ export function HelperScreen({
         {going.length === 0 ? null : <Going key={going.length} />}
         {waits.length === 0 ? null : (
           <Text style={styles.muted} numberOfLines={3}>
-            It reads this at its next step: {waits.join("\n")}
+            Queued for the next step: {waits.join("\n")}
           </Text>
         )}
       </View>
@@ -350,7 +356,9 @@ function Stop({ chat, id, boxKey }: { chat: NativeChat; id: string; boxKey: stri
         chat
           .cancelSubagent(id)
           .catch((failure: unknown) =>
-            agentBoxes.change(boxKey, { problem: `Could not stop it: ${say(failure)}` }),
+            agentBoxes.change(boxKey, {
+              problem: `Could not stop the subagent. ${asSentence(say(failure))}`,
+            }),
           )
           .finally(() => setGoing(false));
       }}
@@ -374,13 +382,13 @@ function Brief(props: {
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Its brief"
+        accessibilityLabel="Instructions"
         accessibilityState={{ expanded: open }}
         onPress={toggle}
         style={({ pressed }) => [styles.brief, pressed && styles.pressed]}
       >
         <Icon name={open ? "chevron.down" : "chevron.right"} size={10} color={colors.muted} />
-        <Text style={styles.briefTitle}>Its brief</Text>
+        <Text style={styles.briefTitle}>Instructions</Text>
         {open ? null : (
           <Text style={styles.briefLine} numberOfLines={1}>
             {words}

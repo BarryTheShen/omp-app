@@ -183,7 +183,7 @@ function TextControl({
     }
     const number = Number(draft.trim());
     if (!Number.isFinite(number)) {
-      setWrong("Type a number.");
+      setWrong("Enter a number.");
       return;
     }
     save(draft, { secret: false, value: number });
@@ -428,7 +428,7 @@ function JsonControl({ def, value, disabled, write }: ControlProps): ReactNode {
     }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed) !== list) {
       setWrong(
-        list ? 'Type a JSON list, like ["a", "b"].' : 'Type a JSON object, like {"name": 1}.',
+        list ? 'Enter a JSON list, like ["a", "b"].' : 'Enter a JSON object, like {"name": 1}.',
       );
       return;
     }

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { AppError, OmpProcessId, ProcessStatus } from "@omp-app/contracts";
 import {
   AppFailure,
+  asSentence,
   FolderPath,
   OmpProcessId as OmpProcessIdSchema,
   ThreadId,
@@ -356,7 +357,7 @@ class DetachedOmpProcess implements OmpProcess {
     if (!hostsFolderIsPrivate(options.hostsDir))
       throw failure(
         "omp_exited",
-        `The chat hosts' folder ${options.hostsDir} is not this user's alone; another user may have made it.`,
+        `The folder for chats, ${options.hostsDir}, does not belong only to this user. Another user may have created it.`,
       );
     const { wall } = options;
     const files = hostFiles(options.hostsDir, processId, wall !== undefined);
@@ -418,7 +419,7 @@ class DetachedOmpProcess implements OmpProcess {
     } catch (error) {
       this.#setStatus("error");
       const message = error instanceof Error ? error.message : String(error);
-      const failed = failure("omp_exited", `Failed to start omp: ${message}`);
+      const failed = failure("omp_exited", `Could not start omp. ${asSentence(message)}`);
       this.#emit({ status: "error", error: failed.appError });
       throw failed;
     }
@@ -432,7 +433,7 @@ class DetachedOmpProcess implements OmpProcess {
       const failed =
         error instanceof AppFailure
           ? error
-          : failure("omp_exited", `Failed to reach omp: ${String(error)}`);
+          : failure("omp_exited", `Could not connect to omp. ${asSentence(String(error))}`);
       this.#emit({ status: "error", error: failed.appError });
       throw failed;
     }
@@ -444,7 +445,7 @@ class DetachedOmpProcess implements OmpProcess {
     const deadline = Date.now() + (this.#options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS);
     for (;;) {
       if (child.exitCode !== null || child.signalCode !== null)
-        throw failure("omp_exited", "omp ended before it was ready");
+        throw failure("omp_exited", "omp stopped before it was ready");
       if (existsSync(path)) {
         try {
           return await Bun.connect({
@@ -460,7 +461,7 @@ class DetachedOmpProcess implements OmpProcess {
           // Not listening yet.
         }
       }
-      if (Date.now() > deadline) throw failure("omp_exited", "omp did not open its socket in time");
+      if (Date.now() > deadline) throw failure("omp_exited", "omp took too long to start");
       await Bun.sleep(50);
     }
   }
@@ -501,7 +502,9 @@ class DetachedOmpProcess implements OmpProcess {
 
   writeLine(line: string): Promise<void> {
     if (this.#socket === undefined)
-      return Promise.reject(failure("omp_exited", "Failed to write to omp: it is not connected"));
+      return Promise.reject(
+        failure("omp_exited", "Could not send data to omp. It is not connected"),
+      );
     this.#outgoing.push(new TextEncoder().encode(line));
     const done = new Promise<void>((resolve) => this.#drained.push(resolve));
     this.#send();
@@ -657,7 +660,7 @@ class DetachedOmpProcess implements OmpProcess {
     // A host this server attached to has no child to watch: its link closing on its own is its end.
     if (this.#child === undefined && !this.#terminal) {
       this.#terminal = true;
-      void this.#toldEnded("omp ended");
+      void this.#toldEnded("omp stopped");
     }
   }
 
@@ -670,7 +673,7 @@ class DetachedOmpProcess implements OmpProcess {
     const failed = failure(
       "omp_exited",
       memory
-        ? `omp took more memory than one chat may${this.#memoryMax === undefined ? "" : ` (${this.#memoryMax} of the computer's)`}, so the system ended it`
+        ? `omp used more memory than one chat is allowed${this.#memoryMax === undefined ? "" : ` (${this.#memoryMax} of the computer's)`}, so the system stopped it`
         : reason,
     );
     this.#emit({ status: "exited", error: failed.appError });
@@ -686,7 +689,7 @@ class DetachedOmpProcess implements OmpProcess {
       child?.signalCode !== null && child?.signalCode !== undefined
         ? `signal ${child.signalCode}`
         : `exit code ${child?.exitCode ?? "unknown"}`;
-    await this.#toldEnded(`omp exited (${reason})`);
+    await this.#toldEnded(`omp stopped (${reason})`);
     await this.#removeFiles();
   }
 

@@ -84,7 +84,7 @@ export const RoundButton = memo(function RoundButton({
           ? label
           : badge.kind === "waits"
             ? `${label}, ${badge.count} waiting for you`
-            : `${label}, something new`
+            : `${label}, updated`
       }
       onPress={onPress}
       hitSlop={6}

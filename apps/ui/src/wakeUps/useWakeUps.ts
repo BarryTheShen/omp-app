@@ -3,6 +3,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type SetWakeUpArgs,
   type WakeUp,
   type WakeUpId,
@@ -89,7 +90,7 @@ export function useWakeUps(
           (failure: unknown) =>
             alive &&
             setUnread(
-              `They could not be read: ${failure instanceof Error ? failure.message : String(failure)}`,
+              `Could not load the wake-ups. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
             ),
         );
     });

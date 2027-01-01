@@ -254,7 +254,7 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
     if (at === null)
       throw failure(
         "unavailable",
-        "This machine has no address for shares: set OMP_APP_SHARE_ADDRESS to an address of it that your devices reach.",
+        "This server has no address for shares. Set OMP_APP_SHARE_ADDRESS to an address that your devices can reach.",
       );
     return at;
   };
@@ -266,24 +266,24 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
   ): Promise<Extract<GateTarget, { kind: "page" }>> => {
     const asked = resolve(resolve(folder), path);
     if (!asked.startsWith(resolve(folder) + sep))
-      throw failure("invalid_args", "That file is not in the folder.");
+      throw failure("invalid_args", "This file is not in the folder.");
     // Real paths too: a folder link inside the chat's folder must not share a folder outside it.
     const root = await realpath(resolve(folder)).catch(() => null);
     const file = root === null ? null : await realpath(asked).catch(() => null);
-    if (root === null || file === null) throw failure("not_found", "That file is not there.");
+    if (root === null || file === null) throw failure("not_found", "This file does not exist.");
     if (!file.startsWith(root + sep))
-      throw failure("invalid_args", "That file is not in the folder.");
+      throw failure("invalid_args", "This file is not in the folder.");
     if (!/\.html?$/i.test(file))
-      throw failure("invalid_args", "Only an HTML file opens as a page.");
+      throw failure("invalid_args", "Only HTML files can be opened as a page.");
     const found = await stat(file).catch(() => null);
-    if (found === null || !found.isFile()) throw failure("not_found", "That file is not there.");
+    if (found === null || !found.isFile()) throw failure("not_found", "This file does not exist.");
     // The page's own program may read all that lies beside it, and send it where it likes.
     const home = context.home ?? homedir();
     for (const each of [home, join(home, "Downloads")])
       if ((await realpath(each).catch(() => null)) === dirname(file))
         throw failure(
           "invalid_args",
-          `A page can read what lies beside it, and this one lies in ${each}. Put it in a folder of its own first.`,
+          `A page can read all files in its folder, and this page is in ${each}. Move it to its own folder first.`,
         );
     return { kind: "page", root: dirname(file), entry: basename(file) };
   };
@@ -537,18 +537,19 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
       await broughtBack;
       const { port } = args as { port: number };
       const service = (await services()).find((candidate) => candidate.port === port);
-      if (service === undefined) throw failure("not_found", `Nothing listens on port ${port} now.`);
+      if (service === undefined)
+        throw failure("not_found", `No service is running on port ${port}.`);
       if (service.neverShare)
         throw failure(
           "permission",
-          `${service.program ?? "This program"} on port ${port} is never shared: it is on the never-share list.`,
+          `${service.program ?? "This program"} on port ${port} is on the never-share list and cannot be shared.`,
         );
       return shown(await shareService(service, false));
     },
     shareStats: async (): Promise<Share> => {
       const stats = context.stats;
       if (stats === undefined)
-        throw failure("unavailable", "This app server does not run omp's statistics page.");
+        throw failure("unavailable", "omp's statistics page is not available on this server.");
       await broughtBack;
       const port = await stats.start().catch((error: unknown) => {
         throw failure("unavailable", error instanceof Error ? error.message : String(error));
@@ -615,7 +616,7 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
       const { id } = args as { id: string };
       await broughtBack;
       const entry = held.get(id);
-      if (entry === undefined) throw failure("not_found", "That share has ended.");
+      if (entry === undefined) throw failure("not_found", "This share has ended.");
       const deviceId = context.pairing.connections.deviceOf(call.connectionId);
       // Said in "Opened on …": a paired device by its name; the app's own computer and a device no longer listed as words.
       const name =
@@ -629,7 +630,7 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
       const { id } = args as { id: string };
       await broughtBack;
       const entry = end(id, "stopped");
-      if (entry === undefined) throw failure("not_found", "That share has ended.");
+      if (entry === undefined) throw failure("not_found", "This share has ended.");
       if (entry.share.port !== null) stoppedByHand.add(`${entry.share.port}:${entry.startedAt}`);
       keep();
       return null;

@@ -45,7 +45,7 @@ export function hideSecretsThrough(config: ConfigStoreService): HideSecretsSetti
       throw new AppFailure({
         code: "conflict",
         message:
-          "Hide Secrets could not be turned on: omp's settings kept changing. Turn it on in Settings → Providers, under Privacy.",
+          "Could not turn on Hide Secrets because omp's settings kept changing. Turn it on in Settings → Providers, under Privacy.",
         retryable: true,
       });
     },

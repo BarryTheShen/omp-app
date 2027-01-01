@@ -13,7 +13,7 @@ const APP = { kind: "app" } as const;
 
 /** What the app writes in a quick question it closes. */
 export const IDLE_CLOSED_TEXT =
-  "Closed 15 minutes after the chat's last reply, with nothing from you since: a quick question closes by itself once it is answered. Reopen it to go on.";
+  "Closed automatically 15 minutes after the chat's last reply. Reopen the thread to continue.";
 
 /** Every note the app has left closing a question, this one and the ones before: none is a row's preview. */
 export const IDLE_CLOSED_TEXTS: ReadonlySet<string> = new Set([

@@ -18,7 +18,7 @@ const SERVERS = {
   names: { "lab.tail1234.ts.net": "Lab" },
 };
 /** The window's refusal of a link of another shape (`remote.rs`). */
-const LINK_SHAPE = "the address must be an https:// address, such as https://omp.example.com/";
+const LINK_SHAPE = "The address must start with https://, for example https://omp.example.com/";
 const LINK = "https://lab.tail1234.ts.net/v2/#token=abc";
 
 type Call = [string, Record<string, unknown> | null];
@@ -45,14 +45,14 @@ const fakeWindow = (target: Page) =>
               return copied().map((file) => ({ name: file.name, size: file.text.length }));
             if (command === "read_clipboard_file") {
               const file = copied()[Number(args?.index)];
-              if (file === undefined) throw "The clipboard no longer holds that file.";
+              if (file === undefined) throw "The clipboard no longer contains this file.";
               return new TextEncoder().encode(file.text).buffer;
             }
             if (command === "servers") return servers;
             if (command === "plugin:app|version") return "0.3.1675";
             if (command === "check_server") return args?.host === "lab.tail1234.ts.net";
             if (command === "forget_server" && args?.host === servers.current)
-              throw "This window shows that server; open another one first.";
+              throw "This window shows the server that you want to remove. Open another server first.";
             if (command === "connect_server" && args?.link === "not a link") throw refusal;
             return null;
           },
@@ -288,7 +288,7 @@ realTest.describe("new UI in the desktop window", () => {
 
       await search(page);
       const local = palette.getByRole("option", { name: "Use this computer's server" });
-      await expect(palette.getByRole("option", { name: "Add a server…" })).toBeVisible();
+      await expect(palette.getByRole("option", { name: "Add server…" })).toBeVisible();
       await expect(local).toBeVisible();
       await expect(palette.getByRole("option", { name: "Open the server on Lab" })).toBeVisible();
       await expect(palette.getByRole("option", { name: /devbox/ })).toHaveCount(0);
@@ -296,8 +296,8 @@ realTest.describe("new UI in the desktop window", () => {
       await expect.poll(() => windowCalls(page)).toContainEqual(["use_this_computer", null]);
 
       await search(page);
-      await palette.getByRole("option", { name: "Add a server…" }).click();
-      const add = page.getByRole("dialog", { name: "Add a server" });
+      await palette.getByRole("option", { name: "Add server…" }).click();
+      const add = page.getByRole("dialog", { name: "Add server" });
       await expect(add.getByRole("textbox", { name: "Server address" })).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(add).toHaveCount(0);
@@ -381,8 +381,8 @@ realTest.describe("new UI in the desktop window", () => {
       // A server not opened before, from the keyboard: Ctrl+Shift+S, Add a server, its address and one-time code in one
       // dialog; the window opens it with the code for its pairing screen.
       await page.keyboard.press("Control+Shift+S");
-      await menu.getByRole("menuitem", { name: "Add a server…" }).click();
-      const add = page.getByRole("dialog", { name: "Add a server" });
+      await menu.getByRole("menuitem", { name: "Add server…" }).click();
+      const add = page.getByRole("dialog", { name: "Add server" });
       await add.getByRole("textbox", { name: "Server address" }).fill("new.tail1234.ts.net");
       await add.getByRole("textbox", { name: "One-time code (optional)" }).fill("ab12 cd34");
       await add.getByRole("button", { name: "Add and open" }).click();
@@ -585,7 +585,7 @@ realTest.describe("new UI in the desktop window", () => {
       await box.press("Enter");
       await expect.poll(notices, { timeout: 90_000 }).toEqual([
         ["notify", { summary: title, body: "Complete" }],
-        ["notify", { summary: title, body: "Stopped with error" }],
+        ["notify", { summary: title, body: "Stopped with an error" }],
       ]);
       expect(realApp.problems).toEqual([]);
     },

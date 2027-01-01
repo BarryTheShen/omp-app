@@ -19,8 +19,8 @@ export function SearchKeys({
       <div className="mt-2 flex flex-col items-start gap-2 @lg:flex-row @lg:items-center @lg:gap-3">
         <p className="min-w-0 flex-1 text-sm text-t2">
           {controller === null
-            ? "Open a chat to set search engine keys: omp keeps them through a chat."
-            : "Keys for omp's web search engines (TinyFish, Keenable, Brave, Jina, Firecrawl and the others), a test search for each, and the order omp tries them in."}
+            ? "Open a chat to set search engine keys. omp saves them through a chat."
+            : "Keys, test searches and search order for omp's web search engines (TinyFish, Keenable, Brave, Jina, Firecrawl and others)."}
         </p>
         <Button
           variant="outline"

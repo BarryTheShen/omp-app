@@ -61,7 +61,7 @@ export function PaneHead({
               ? `Details of ${title}`
               : badge.kind === "waits"
                 ? `Details of ${title}, ${badge.count} waiting for you`
-                : `Details of ${title}, something new`
+                : `Details of ${title}, updated`
           }
           onPress={onDetails}
         />

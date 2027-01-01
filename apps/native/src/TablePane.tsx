@@ -182,8 +182,8 @@ export function TablePane({
       {table.total > rows.length ? (
         <FileFoot>
           {complete
-            ? `The first ${rows.length.toLocaleString()} of ${table.total.toLocaleString()} rows.`
-            : `The first ${rows.length.toLocaleString()} rows.`}
+            ? `Showing the first ${rows.length.toLocaleString()} of ${table.total.toLocaleString()} rows.`
+            : `Showing the first ${rows.length.toLocaleString()} rows.`}
         </FileFoot>
       ) : null}
       <Sheet visible={open !== null} onClose={() => setOpen(null)}>

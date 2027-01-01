@@ -108,7 +108,7 @@ realTest.describe("new UI: signing in to a provider", () => {
         timeout: 60_000,
       });
       await section.getByRole("button", { name: "Cancel sign-in" }).click();
-      await expect(section.getByText("Sign-in to Test Hang cancelled.")).toBeVisible({
+      await expect(section.getByText("Sign-in to Test Hang canceled.")).toBeVisible({
         timeout: 30_000,
       });
       await expect(section.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();

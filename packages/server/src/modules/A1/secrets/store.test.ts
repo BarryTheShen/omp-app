@@ -130,16 +130,16 @@ describe("the secrets of omp's Hide Secrets", () => {
     const { store } = await setup();
     await store.add({ name: "GITHUB_TOKEN", value: "ghp_aaaaaaaaaaaaaaaaaaaa" });
     expect(await failureOf(store.add({ name: "github_token", value: "another-value-123" }))).toBe(
-      "A secret named GITHUB_TOKEN is already saved: replace its value (Replace in Settings → Providers → Secrets, or omp-app secret add GITHUB_TOKEN --replace), or pick another name.",
+      "A secret named GITHUB_TOKEN already exists. Use another name, or replace its value in Settings → Providers → Secrets or with omp-app secret add GITHUB_TOKEN --replace.",
     );
     expect(await failureOf(store.add({ name: "GITHUB-TOKEN", value: "another-value-123" }))).toBe(
-      "GITHUB-TOKEN would read like GITHUB_TOKEN to the AI: pick another name.",
+      "The agent could confuse GITHUB-TOKEN with GITHUB_TOKEN. Use another name.",
     );
     expect(await failureOf(store.add({ name: "COPY", value: "ghp_aaaaaaaaaaaaaaaaaaaa" }))).toBe(
-      "This value is already saved, as GITHUB_TOKEN.",
+      "This value is already saved as GITHUB_TOKEN.",
     );
     expect(await failureOf(store.add({ name: "SHORT", value: " abc      " }))).toBe(
-      "omp hides secrets of 8 characters or more.",
+      "omp hides only secrets with at least 8 characters.",
     );
     expect((await store.list()).secrets.map((secret) => secret.name)).toEqual(["GITHUB_TOKEN"]);
   });
@@ -169,7 +169,7 @@ describe("the secrets of omp's Hide Secrets", () => {
       await failureOf(
         store.add({ name: "AMO_JWT_ISSUER", value: "another-secret-value", replace: true }),
       ),
-    ).toBe("This value is already saved, as AFTER.");
+    ).toBe("This value is already saved as AFTER.");
     expect(await store.reveal({ name: "AMO_JWT_ISSUER" })).toEqual({ value: "user:2:222" });
     expect(
       (await store.add({ name: "NEW", value: "a-new-secret-value", replace: true })).name,
@@ -184,8 +184,8 @@ describe("the secrets of omp's Hide Secrets", () => {
     await store.add({ name: "TWO", value: "second-secret-value" });
     expect(await store.reveal({ name: "TWO" })).toEqual({ value: "second-secret-value" });
     await store.remove({ name: "ONE" });
-    expect(await failureOf(store.reveal({ name: "ONE" }))).toBe("No secret is named ONE.");
-    expect(await failureOf(store.remove({ name: "ONE" }))).toBe("No secret is named ONE.");
+    expect(await failureOf(store.reveal({ name: "ONE" }))).toBe("There is no secret named ONE.");
+    expect(await failureOf(store.remove({ name: "ONE" }))).toBe("There is no secret named ONE.");
     const entries = YAML.parse(await fileText()) as Record<string, unknown>[];
     expect(entries.map((entry) => entry.content)).toEqual([
       "hand-written-secret",

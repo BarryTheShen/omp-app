@@ -7,7 +7,7 @@ export const PLAN_OPTIONS = [
   { added: { label: "Build it" }, stands: "yes", begins: /^build it\b/i },
   {
     // The pick alone tells the chat nothing it could change.
-    added: { label: "Change it", description: "Say what, in a note or a reply" },
+    added: { label: "Change it", description: "Describe the changes in a note or a reply" },
     stands: "changes",
     begins: /^change it\b/i,
   },

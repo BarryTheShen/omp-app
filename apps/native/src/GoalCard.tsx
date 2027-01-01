@@ -34,7 +34,7 @@ export function GoalCard({ chat }: { chat: NativeChat }) {
   return (
     <View style={styles.card} accessibilityLabel="Goal">
       <Text style={styles.objective}>{goal.objective}</Text>
-      <Fact name="State" value={GOAL_SAID[goal.status]} />
+      <Fact name="Status" value={GOAL_SAID[goal.status]} />
       <Fact
         name="Tokens"
         value={`${fmtTokens(goal.tokensUsed)}${goal.tokenBudget === undefined ? "" : ` of ${fmtTokens(goal.tokenBudget)}`}`}
@@ -79,7 +79,7 @@ function GoalForm({ chat, onDone }: { chat: NativeChat; onDone: () => void }) {
   };
   return (
     <View style={styles.card}>
-      <Text style={styles.muted}>omp keeps the goal for this chat and works toward it.</Text>
+      <Text style={styles.muted}>The agent keeps this goal for the chat and works toward it.</Text>
       <Text style={styles.label}>Objective</Text>
       <TextInput
         style={[styles.input, styles.objectiveInput]}
@@ -99,7 +99,7 @@ function GoalForm({ chat, onDone }: { chat: NativeChat; onDone: () => void }) {
         accessibilityLabel="Token budget (optional)"
       />
       {budgetWrong ? (
-        <Text style={styles.problem}>The budget is a whole number of tokens.</Text>
+        <Text style={styles.problem}>Enter a whole number of tokens.</Text>
       ) : problem === null ? null : (
         <Text style={styles.problem}>{problem}</Text>
       )}

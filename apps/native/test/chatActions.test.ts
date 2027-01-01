@@ -31,8 +31,11 @@ test("an agent's menu says whether it takes the feature requests, under the mess
     chatActions(row(requests), list, (_what, action) => void action(), null);
   const labels = (requests: boolean | undefined) => menu(requests).map(({ label }) => label);
 
-  expect(labels(false).slice(1, 3)).toEqual(["✓ May message everyone", "Takes feature requests"]);
-  expect(labels(true)[2]).toBe("✓ Takes feature requests");
+  expect(labels(false).slice(1, 3)).toEqual([
+    "✓ May message everyone",
+    "Receives feature requests",
+  ]);
+  expect(labels(true)[2]).toBe("✓ Receives feature requests");
   // A server from before says nothing of it.
   expect(labels(undefined).some((label) => label.includes("feature requests"))).toBe(false);
   menu(false)[2]?.act();

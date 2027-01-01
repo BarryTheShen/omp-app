@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type QueuedTask,
   type RunningChat,
   TASK_TEXT_MAX,
@@ -109,18 +110,20 @@ function TaskForm({
 
   const save = async (): Promise<void> => {
     if (text.trim() === "") {
-      setProblem("Write the message first.");
+      setProblem("Enter a message first.");
       return;
     }
     if (target === undefined) {
-      setProblem("Open a chat first: a task goes to a running chat, or a new chat in its folder.");
+      setProblem(
+        "Open a chat first. A task is sent to a running chat, or to a new chat in its folder.",
+      );
       return;
     }
     let goes: TaskWhen;
     if (when === "at") {
       const ms = fromLocalInput(at);
       if (ms === null) {
-        setProblem("Pick the time it goes.");
+        setProblem("Select a time.");
         return;
       }
       goes = { kind: "at", at: ms };
@@ -168,7 +171,7 @@ function TaskForm({
         <div className="flex min-h-11 flex-wrap items-center gap-2 text-[0.8125rem] text-t1">
           For
           {choices.length === 0 ? (
-            <span className="text-t3">no running chat: open one first</span>
+            <span className="text-t3">no running chat, open one first</span>
           ) : (
             <Select
               items={choices.map(({ value, label }) => ({ value, label }))}
@@ -196,9 +199,9 @@ function TaskForm({
         </div>
       )}
       <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 text-xs text-t3">It goes</legend>
+        <legend className="mb-1 text-xs text-t3">Send time</legend>
         <RadioGroup
-          aria-label="It goes"
+          aria-label="Send time"
           className="gap-0"
           value={newChat && when === "reset" ? "free" : when}
           onValueChange={(next) => {
@@ -207,23 +210,23 @@ function TaskForm({
         >
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
-            <RadioGroupItem value="free" aria-label="As soon as the chat is free" />
-            As soon as the chat is free
+            <RadioGroupItem value="free" aria-label="As soon as the chat is idle" />
+            As soon as the chat is idle
           </label>
           {!newChat && (
             // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
             <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
               <RadioGroupItem
                 value="reset"
-                aria-label="After its provider's 5-hour window resets"
+                aria-label="After the provider's 5-hour window resets"
               />
-              After its provider's 5-hour window resets
+              After the provider's 5-hour window resets
             </label>
           )}
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
-            <RadioGroupItem value="at" aria-label="At a time" />
-            At a time
+            <RadioGroupItem value="at" aria-label="At a set time" />
+            At a set time
           </label>
         </RadioGroup>
         {when === "at" && (
@@ -232,8 +235,8 @@ function TaskForm({
           </div>
         )}
         <p className="text-xs text-t3">
-          A task goes only while its chat is free: no turn running, not paused, not held by a usage
-          rule. A chat's tasks go one at a time, in the order of this list.
+          A task is sent only when its chat is idle and not paused by you or by a usage rule. The
+          tasks of a chat are sent one at a time, in the order of this list.
         </p>
       </fieldset>
       {left !== undefined && <p className="text-xs text-warn-ink">{left}</p>}
@@ -245,9 +248,9 @@ function TaskForm({
       <div className="flex gap-2">
         <Button type="submit" disabled={saving}>
           {left !== undefined
-            ? "Queue it as a new task"
+            ? "Queue as new task"
             : task === undefined
-              ? "Queue it"
+              ? "Queue message"
               : "Save task"}
         </Button>
         <Button
@@ -292,7 +295,7 @@ export function TasksSection({
   };
   if (problem !== null && tasks === null)
     return <p className="text-[0.8125rem] text-t3">{problem}</p>;
-  if (tasks === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
+  if (tasks === null) return <p className="text-[0.8125rem] text-t3">Loading…</p>;
   const waiting = tasks.filter((task) => task.state === "waiting");
   const done = tasks.filter((task) => task.state !== "waiting");
   // The form stays when its task goes out meanwhile: it went with what was written in it.
@@ -303,12 +306,12 @@ export function TasksSection({
     <div className="flex flex-col gap-2">
       {rows.length === 0 && !adding && (
         <p className="text-[0.8125rem] text-t3">
-          No task waits. A task is a message for a chat, sent as soon as the chat is free, after its
-          window resets, or at a time.
+          No tasks yet. A task is a message for a chat. It is sent when the chat is idle, after the
+          usage window resets, or at a set time.
         </p>
       )}
       {rows.length > 0 && (
-        <ol aria-label="Waiting tasks" className="flex flex-col gap-2">
+        <ol aria-label="Queued tasks" className="flex flex-col gap-2">
           {rows.map((task, index) =>
             editing?.id === task.id ? (
               <li key={task.id}>
@@ -425,7 +428,7 @@ export function TasksSection({
                     className={`text-xs ${task.state === "failed" ? "text-bad-ink" : "text-t3"}`}
                   >
                     {task.state === "failed"
-                      ? `Not sent: ${task.problem ?? "the chat could not take it"}`
+                      ? `Could not send. ${asSentence(task.problem ?? "The chat did not accept the task.")}`
                       : `Sent to ${targetWords(task, running)}${task.sentAt === null ? "" : ` · ${moment(task.sentAt)}`}`}
                   </span>
                 </div>

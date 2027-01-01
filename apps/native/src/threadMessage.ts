@@ -46,5 +46,6 @@ function fitting(held: readonly Attached[], picked: readonly PickedImage[]): Pic
 /** As the server takes them: at most 8 pictures, 10 MB in all, of the types omp's models read. */
 export const threadPictures = {
   of: fitting,
-  refusal: "Not added: PNG, JPEG, GIF or WebP, at most 8 pictures and 10 MB a message.",
+  refusal:
+    "Could not add the image. Use PNG, JPEG, GIF or WebP, with at most 8 images and 10 MB per message.",
 } as const;

@@ -175,7 +175,7 @@ test("a chat switches itself, and a line in it says so at once", async () => {
   });
   expect(await names()).toEqual([NET]);
   expect(waits(NET)).toEqual([
-    "This chat made itself a persistent agent. It stands under Agents in the chat list.",
+    "This chat is now a persistent agent, by its own choice. It is listed under Agents.",
   ]);
   expect(told()).toBe(1);
   expect((await says(NET, { persistent: true })).text).toBe(

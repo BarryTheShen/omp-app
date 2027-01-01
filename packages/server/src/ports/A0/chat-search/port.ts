@@ -88,7 +88,7 @@ export function createChatSearchRegistration(context: ChatSearchPortContext): Po
       const config = await readChatSearchConfig(context.files);
       const started = performance.now();
       if (config.address === "" || config.model === "") {
-        return { ok: false, ms: 0, message: "Set the service's address and model first." };
+        return { ok: false, ms: 0, message: "Enter the service's address and model first." };
       }
       try {
         const [vector] = await embed(

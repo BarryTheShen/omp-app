@@ -369,7 +369,7 @@ realTest.describe("new UI: the Files panel", () => {
         return transfer;
       });
       await panel(page).dispatchEvent("drop", { dataTransfer: dropped });
-      const question = page.getByRole("dialog", { name: "taken.txt is already there" });
+      const question = page.getByRole("dialog", { name: "taken.txt already exists" });
       await expect(question).toBeVisible();
       expect(link.waiting).toBe(0);
       await question.getByRole("button", { name: "Keep both" }).click();
@@ -497,7 +497,7 @@ try {
       await page.reload();
       await expect(panel(page)).toBeVisible({ timeout: 60_000 });
       await expect(row(page, "kept-list.txt")).toBeVisible({ timeout: 10_000 });
-      await expect(panel(page).getByText("Listing the folder…")).toHaveCount(0);
+      await expect(panel(page).getByText("Loading the folder…")).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -554,10 +554,10 @@ try {
       await openFiles(page);
       await row(page, "big").click();
       // The note is under the folder's last listed row.
-      const find = tree(page).getByRole("textbox", { name: "Find in big by name" });
+      const find = tree(page).getByRole("textbox", { name: "Search big by name" });
       await expect(row(page, "f0000.txt")).toBeVisible({ timeout: 30_000 });
       await find.scrollIntoViewIfNeeded({ timeout: 30_000 });
-      await expect(tree(page)).toContainText("5,000 of 5,010 entries in big are listed.");
+      await expect(tree(page)).toContainText("Showing 5,000 of 5,010 entries in big.");
       await expect(row(page, "f5009.txt")).toHaveCount(0);
 
       // A name finds what the cut left out; the box keeps the focus and stays in view, with what it found, while the
@@ -565,7 +565,7 @@ try {
       await find.click();
       await page.keyboard.type("f5009");
       await expect(row(page, "f5009.txt")).toBeInViewport({ timeout: 30_000 });
-      await expect(tree(page)).toContainText("1 entry in big has “f5009” in its name.");
+      await expect(tree(page)).toContainText("1 name in big contains “f5009”.");
       await expect(find).toBeFocused();
       await expect(find).toBeInViewport();
 
@@ -573,7 +573,7 @@ try {
       await page.keyboard.press("Escape");
       await expect(row(page, "f5009.txt")).toHaveCount(0, { timeout: 30_000 });
       await tree(page).evaluate((element) => element.scrollTo(0, element.scrollHeight));
-      await expect(tree(page)).toContainText("5,000 of 5,010 entries in big are listed.");
+      await expect(tree(page)).toContainText("Showing 5,000 of 5,010 entries in big.");
       expect(realApp.problems).toEqual([]);
     },
   );

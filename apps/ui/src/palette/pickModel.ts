@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import type { ChatController } from "../chat/controller";
 import type { ChatModel } from "../chat/store";
 
@@ -10,7 +11,7 @@ export const pickModel = (
     .setModel(model)
     .catch((failure: unknown) =>
       controller.store.toast(
-        `Could not change the model: ${failure instanceof Error ? failure.message : String(failure)}`,
+        `Could not switch the model. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         "error",
       ),
     );

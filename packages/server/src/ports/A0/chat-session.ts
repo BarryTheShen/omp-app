@@ -19,6 +19,7 @@ import {
   type AnswerHostRequestArgs,
   type AppError,
   AppFailure,
+  asSentence,
   type ChatHostsResult,
   type ChatOpenResult,
   type ChatRequestArgs,
@@ -434,12 +435,12 @@ const OWN_TOOLS: Partial<
     ]
   >
 > = {
-  "app.todos": ["todos", "This app keeps no to-do list."],
-  "app.threads": ["threads", "This app keeps no Workbench."],
-  "app.agent_notes": ["agentNotes", "This app keeps no agents."],
-  "app.broadcast": ["broadcasts", "This app sends no messages to all."],
-  "app.persistent": ["persistent", "This app keeps no persistent agents."],
-  "app.wake_up": ["wakeUps", "This app keeps no wake-ups."],
+  "app.todos": ["todos", "The to-do list is not available on this server."],
+  "app.threads": ["threads", "The Workbench is not available on this server."],
+  "app.agent_notes": ["agentNotes", "Agents are not available on this server."],
+  "app.broadcast": ["broadcasts", "Messages to all are not available on this server."],
+  "app.persistent": ["persistent", "Persistent agents are not available on this server."],
+  "app.wake_up": ["wakeUps", "Wake-ups are not available on this server."],
 };
 
 /** The methods that give the chat a message, which its host takes once (`PromptParams.sendId`). */
@@ -642,7 +643,7 @@ function callName(entry: ChatEntry, request: HostRequest): string {
  * read as gone, and the answers given in a thread were marked sent and never told (found in review, 2026-12-23).
  */
 function notOpened(target: TaskTarget, failure: unknown): TaskDelivery {
-  const problem = `The chat could not be opened: ${failure instanceof Error ? failure.message : String(failure)}`;
+  const problem = `Could not open the chat. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`;
   const never =
     failure instanceof AppFailure &&
     (target.kind === "new"
@@ -710,7 +711,7 @@ function renameRefusedForAnotherOmp(): AppFailure {
   return new AppFailure({
     code: "conflict",
     message:
-      "Another omp is using this chat, so it can't be renamed right now. Close that omp, then try again.",
+      "Could not rename the chat because another omp is using it. Close that omp, then try again.",
     retryable: true,
   });
 }
@@ -749,7 +750,7 @@ function requestFailure(method: string, error: unknown): AppFailure {
       // The words A0's RPC port used for omp's refusal: plain words, never omp's own text.
       return new AppFailure({
         code: "agent_busy",
-        message: "omp is still working on something.",
+        message: "omp is still busy.",
         retryable: true,
         omp,
       });
@@ -1147,13 +1148,13 @@ export class ChatSessionPortRuntime {
     if (usagePause === undefined) {
       throw new AppFailure({
         code: "unavailable",
-        message: "This app server can't pause chats at a usage limit.",
+        message: "This server cannot pause chats at a usage limit.",
         retryable: false,
       });
     }
     const threadId = this.#aliases.get(args.threadId) ?? args.threadId;
     const folder = this.#context.processRegistry.folderOf(threadId);
-    if (folder === undefined) throw notFound("Open the chat, then set its usage pause.");
+    if (folder === undefined) throw notFound("Open the chat before you set its usage pause.");
     await usagePause.setMark(threadId, folder, args.percent);
     return null;
   }
@@ -1163,7 +1164,7 @@ export class ChatSessionPortRuntime {
     if (this.#usagePause !== undefined) return this.#usagePause;
     throw new AppFailure({
       code: "unavailable",
-      message: "This app server can't pause chats at a usage limit.",
+      message: "This server cannot pause chats at a usage limit.",
       retryable: false,
     });
   }
@@ -1247,7 +1248,7 @@ export class ChatSessionPortRuntime {
     const usagePause = this.#usagePauseOrFail();
     const threadId = this.#aliases.get(args.threadId) ?? args.threadId;
     const folder = this.#context.processRegistry.folderOf(threadId);
-    if (folder === undefined) throw notFound("Open the chat, then set its budget.");
+    if (folder === undefined) throw notFound("Open the chat before you set its budget.");
     await usagePause.setBudget(threadId, folder, args.percent);
     return null;
   }
@@ -1505,7 +1506,7 @@ export class ChatSessionPortRuntime {
     if (this.#context.health.status !== "ok") {
       throw new AppFailure({
         code: "unavailable",
-        message: this.#context.health.detail ?? "omp is unavailable",
+        message: this.#context.health.detail ?? "omp is not available",
         retryable: true,
       });
     }
@@ -1551,12 +1552,12 @@ export class ChatSessionPortRuntime {
     }
     // A connection that closed while this open waited released its views before this one was added; nothing awaits
     // between this check and the view, so an open that passes it is released by its connection's close.
-    if (call.signal.aborted) throw cancelled("Opening the chat was cancelled.");
+    if (call.signal.aborted) throw cancelled("Opening the chat was canceled.");
     const existing = this.#entries.get(bootstrap.threadId);
     if (existing !== undefined && existing.bootstrap.folderPath !== bootstrap.folderPath) {
       throw new AppFailure({
         code: "conflict",
-        message: "The thread is already open in a different folder",
+        message: "This chat is already open in another folder",
         retryable: false,
       });
     }
@@ -1567,7 +1568,7 @@ export class ChatSessionPortRuntime {
       "threadId" in args &&
       this.#context.sessionFileGone?.(bootstrap.sessionFile) === true
     )
-      throw chatGone(`Session file not found: ${bootstrap.sessionFile}`);
+      throw chatGone(`The chat's file ${bootstrap.sessionFile} does not exist`);
     // The next server has the chats from here on: a second omp ran beside its own, and what waits was kept as it was before.
     if (this.#closed) throw unavailable("The server is stopping.");
     const process = registry.acquire(this.#processOptions(bootstrap));
@@ -1593,7 +1594,7 @@ export class ChatSessionPortRuntime {
       // Given up, while others wanted the chat: only this open's view goes.
       if (call.signal.aborted) {
         this.#releaseView(entry, call.connectionId);
-        throw cancelled("Opening the chat was cancelled.");
+        throw cancelled("Opening the chat was canceled.");
       }
     }
     // The next new chat in this folder is made ready now.
@@ -1620,7 +1621,7 @@ export class ChatSessionPortRuntime {
       // is no second time, and waited for that for good.)
       const works = this.#context.processRegistry.busyOf(entry.bootstrap.threadId) === true;
       if (!works && opens.every((signal) => signal.aborted))
-        throw cancelled("Opening the chat was cancelled.");
+        throw cancelled("Opening the chat was canceled.");
     };
     try {
       const first =
@@ -1634,7 +1635,7 @@ export class ChatSessionPortRuntime {
         // startup events are dropped before the new session, so New chat never shows the old transcript.
         entry.startupEvents.length = 0;
         const result = await entry.client.request("new_session", {});
-        if (result.cancelled) throw cancelled("Starting a new chat was cancelled.");
+        if (result.cancelled) throw cancelled("Starting the chat was canceled.");
         identity = await this.#identity(entry);
       }
       await this.#waiting?.read;
@@ -1698,7 +1699,7 @@ export class ChatSessionPortRuntime {
       // Another "New chat" may have made one ready meanwhile: put over it, this one would leave it running, known to nobody.
       if (this.#spares.has(folderPath)) void this.#discardSpare(spare);
       else this.#spares.set(folderPath, spare);
-      throw cancelled("Opening the chat was cancelled.");
+      throw cancelled("Opening the chat was canceled.");
     }
     if (
       identity === undefined ||
@@ -2038,7 +2039,7 @@ export class ChatSessionPortRuntime {
     await this.#ensureRunning(entry, pauseFirst(args.method));
     // A call the browser gave up while its chat started again reaches no host: the browser was told it was cancelled,
     // as omp's RPC port refused a cancelled command before writing it.
-    if (call.signal.aborted) throw cancelled("The command was cancelled.");
+    if (call.signal.aborted) throw cancelled("The command was canceled.");
     const method = args.method as ChatHostMethod;
     const params = parseChatHostParams(method, args.params);
     if (!params.ok) {
@@ -2407,7 +2408,7 @@ export class ChatSessionPortRuntime {
 
   async #renameClosed(args: SessionRenameArgs, call: PortHandlerContext): Promise<void> {
     const resolved = await this.#context.resolveThread(args.threadId, call.signal);
-    if (resolved === undefined) throw notFound(`Thread ${args.threadId} was not found`);
+    if (resolved === undefined) throw notFound(`Could not find the chat ${args.threadId}`);
     // A host this server is still stopping holds the chat's file until it exits.
     await this.#context.processRegistry.whenGone(args.threadId, "renamed");
     // The open refuses a chat another omp holds (omp's lease) before it starts a host here; a rename says what it did not
@@ -2426,7 +2427,7 @@ export class ChatSessionPortRuntime {
       if (other === "running") throw renameRefusedForAnotherOmp();
       if (other === "unknown") {
         throw unavailable(
-          "The app can't tell whether another omp is using this chat, so nothing was renamed.",
+          "Could not check if another omp is using this chat, so it was not renamed.",
         );
       }
       const entry = this.#entry(args.threadId);
@@ -2437,7 +2438,7 @@ export class ChatSessionPortRuntime {
         throw new AppFailure({
           code: "conflict",
           message:
-            "Another omp started writing this chat during the rename, so the new title went to a copy. The original keeps its old title, and the copy is listed as its own chat.",
+            "Another omp started to use this chat during the rename. The new title was saved in a copy, which is listed as its own chat. The original keeps its old title.",
           retryable: false,
         });
       }
@@ -2482,14 +2483,14 @@ export class ChatSessionPortRuntime {
     const open = entry.openRequests.get(args.id);
     if (open === undefined) {
       throw notFound(
-        "Nothing waits for that answer: the request was answered, given up, or its chat restarted.",
+        "The chat no longer waits for this answer, because it was answered, canceled or restarted.",
       );
     }
     const answerer = answererOf(entry, open.request);
     if (answerer !== null && answerer !== call.connectionId) {
       throw new AppFailure({
         code: "permission",
-        message: "Only the page that gave this tool to the chat can answer its calls.",
+        message: "Only the page that provides this tool can answer its requests.",
         retryable: false,
       });
     }
@@ -3249,7 +3250,7 @@ export class ChatSessionPortRuntime {
     }
     if (answererOf(entry, request) === undefined) {
       void this.#dropLeftovers(entry, isHostToolCall(request) ? "tools" : "schemes");
-      return Promise.reject(new Error("The page that gave this tool to the chat has closed."));
+      return Promise.reject(new Error("The page that provided this tool was closed."));
     }
     return new Promise((resolve, reject) => {
       entry.openRequests.set(request.id, { request, at: Date.now(), resolve, reject });
@@ -3328,7 +3329,7 @@ export class ChatSessionPortRuntime {
     if (state.sessionFile === undefined) {
       throw new AppFailure({
         code: "omp_error",
-        message: "The chat opened without a session file.",
+        message: "The chat opened without a file.",
         retryable: false,
       });
     }
@@ -3357,7 +3358,7 @@ export class ChatSessionPortRuntime {
     ) {
       throw new AppFailure({
         code: "conflict",
-        message: "The chat opened as a different chat than the one asked for. Try again.",
+        message: "A different chat was opened. Try again.",
         retryable: false,
       });
     }
@@ -3382,9 +3383,9 @@ export class ChatSessionPortRuntime {
       const existing = this.#entries.get(args.threadId);
       if (existing !== undefined) return existing.bootstrap;
       const resolved = await this.#context.resolveThread(args.threadId, signal);
-      if (resolved === undefined) throw chatGone(`Thread ${args.threadId} was not found`);
+      if (resolved === undefined) throw chatGone(`Could not find the chat ${args.threadId}`);
       if (!(await this.#hasSessionFile(resolved.sessionFile))) {
-        throw chatGone(`Session file not found: ${resolved.sessionFile}`);
+        throw chatGone(`The chat's file ${resolved.sessionFile} does not exist`);
       }
       // omp moved the chat to another file while another omp held it: the newest copy is opened, as omp's own resume
       // opens it, or joined when it runs here (`modules/A1/sessions/continuation.ts`). The open's answer names it.
@@ -3443,7 +3444,7 @@ export class ChatSessionPortRuntime {
       throw new AppFailure({
         code: "conflict",
         message:
-          "This chat is finishing a reply it started before the app was updated. It opens here once that reply is done.",
+          "This chat is still finishing a reply from before the app update. It opens here when the reply ends.",
         retryable: true,
         conflictReason: "held_elsewhere",
       });
@@ -3498,7 +3499,7 @@ export class ChatSessionPortRuntime {
       throw new AppFailure({
         code: "omp_exited",
         message:
-          "omp stopped before this chat was saved, so it can't be continued. Start a new chat.",
+          "omp stopped before this chat was saved, so the chat cannot continue. Start a new chat.",
         retryable: false,
       });
     }
@@ -4084,7 +4085,7 @@ export class ChatSessionPortRuntime {
     const entry = threadId === null ? undefined : this.#entryOrUndefined(threadId);
     try {
       if (entry === undefined || threadId === null) {
-        return { outcome: "gone", problem: "The chat is no longer on the server." };
+        return { outcome: "gone", problem: "This chat is no longer on the server." };
       }
       if (this.#usagePause?.isHeld(threadId) === true) return { outcome: "held" };
       if (this.#pausedOrWished(entry.bootstrap.threadId)) return { outcome: "paused" };
@@ -4197,7 +4198,7 @@ export class ChatSessionPortRuntime {
       void opened
         .then((late) => late !== null && this.#releaseView(late, TASK_CONNECTION))
         .catch(() => undefined);
-      throw new Error("The chat did not open in time.");
+      throw new Error("The chat took too long to open.");
     });
     this.#reopening = opening.catch(() => undefined);
     return opening;
@@ -4216,7 +4217,7 @@ export class ChatSessionPortRuntime {
     await this.#ensureRunning(entry);
     // One host that never answers kept every chat after it from going on.
     const state = await within(entry.client.request("get_state", {}), HOST_ANSWER_MS, this.#timer);
-    if (state === undefined) throw new Error("The chat did not say how it stands.");
+    if (state === undefined) throw new Error("The chat did not report its status.");
     if (state.isStreaming || state.isCompacting) return "busy";
     // Looked at again with nothing awaited before the send: a hold, a pause or a stop that came while the chat started.
     if (this.#updateHold?.held() === true) return "held";
@@ -4227,7 +4228,7 @@ export class ChatSessionPortRuntime {
       HOST_ANSWER_MS,
       this.#timer,
     );
-    if (answer === undefined) throw new Error("The chat did not take the retry.");
+    if (answer === undefined) throw new Error("The chat did not accept the retry.");
     return "sent";
   }
 
@@ -4417,7 +4418,7 @@ export class ChatSessionPortRuntime {
       entry.hostUriSchemes = schemes;
       for (const [id, open] of orphaned) {
         entry.openRequests.delete(id);
-        open.reject(new Error("The page that gave this tool to the chat has closed."));
+        open.reject(new Error("The page that provided this tool was closed."));
       }
       if (orphaned.length > 0) this.#waitingChanged();
       const writes: Promise<unknown>[] = [];
@@ -4500,7 +4501,7 @@ export class ChatSessionPortRuntime {
   #entry(threadId: ThreadId): ChatEntry {
     const entry = this.#entryOrUndefined(threadId);
     if (entry === undefined || this.#context.processRegistry.isStopping(entry.bootstrap.threadId)) {
-      throw notFound(`No open thread ${threadId}`);
+      throw notFound(`The chat ${threadId} is not open`);
     }
     return entry;
   }
@@ -4517,7 +4518,7 @@ export class ChatSessionPortRuntime {
     throw new AppFailure({
       code: "conflict",
       message:
-        "Another omp has this chat open, so nothing was sent. Close that omp, then reload this page.",
+        "Another omp is using this chat, so your message was not sent. Close that omp, then reload this page.",
       retryable: true,
     });
   }
@@ -4662,11 +4663,11 @@ export class ChatSessionPortRuntime {
         result.resolve(payload.event);
       }
     });
-    const onAbort = (): void => result.reject(cancelled("The command was cancelled."));
+    const onAbort = (): void => result.reject(cancelled("The command was canceled."));
     signal?.addEventListener("abort", onAbort, { once: true });
     entry.panelCommands += 1;
     const answered = (async () => {
-      if (signal?.aborted === true) throw cancelled("The command was cancelled.");
+      if (signal?.aborted === true) throw cancelled("The command was canceled.");
       await this.#ensureRunning(entry);
       const sent = entry.client.send("prompt", { text });
       requestId = sent.id;
@@ -4712,7 +4713,7 @@ export class ChatSessionPortRuntime {
     if (existing !== undefined && existing !== entry) {
       throw new AppFailure({
         code: "conflict",
-        message: "omp switched to a session already open in another chat.",
+        message: "omp switched to a session that is already open in another chat.",
         retryable: false,
       });
     }

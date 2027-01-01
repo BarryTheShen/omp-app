@@ -117,11 +117,16 @@ export function ThreadHead({
       .filter((tag) => !tags.includes(tag))
       .slice(0, 8);
     const make = () =>
-      Alert.prompt("New tag", "Letters and digits, then . - _ (32 at most).", (typed) => {
-        const parsed = WorkThreadTag.safeParse((typed ?? "").trim().toLowerCase());
-        if (!parsed.success) setProblem("Letters and digits, then . - _ (32 at most).");
-        else setTags([...tags, parsed.data]);
-      });
+      Alert.prompt(
+        "New tag",
+        "Use letters, digits, dots, hyphens and underscores (at most 32).",
+        (typed) => {
+          const parsed = WorkThreadTag.safeParse((typed ?? "").trim().toLowerCase());
+          if (!parsed.success)
+            setProblem("Use letters, digits, dots, hyphens and underscores (at most 32).");
+          else setTags([...tags, parsed.data]);
+        },
+      );
     if (offered.length === 0) {
       make();
       return;
@@ -172,7 +177,7 @@ export function ThreadHead({
             {STATE_LABELS[summary.state]}
           </Text>
         </View>
-        {waitsOnYou(summary) ? <Text style={styles.waits}>Waiting on you</Text> : null}
+        {waitsOnYou(summary) ? <Text style={styles.waits}>Waiting for you</Text> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Kind: ${kindLabel(summary.kind)}`}
@@ -209,7 +214,7 @@ export function ThreadHead({
           {tags.length >= WORK_THREAD_TAGS_MAX ? null : (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Add a tag"
+              accessibilityLabel="Add tag"
               disabled={arriving}
               onPress={addTag}
               style={styles.tag}
@@ -291,7 +296,7 @@ export function ThreadHead({
         summary.owner !== chatId &&
         !shared.some((chat) => chat === chatId) ? (
           <Button
-            label="Open its chat"
+            label="Open chat"
             disabled={false}
             onPress={() => onOpenChat(summary.owner as ThreadId)}
           />
@@ -384,13 +389,13 @@ export function LinkLine({
     case "chat":
       return (
         <Pressable accessibilityRole="link" onPress={() => onOpenChat(link.threadId)} hitSlop={4}>
-          <Text style={styles.link}>{link.title ?? "Open the chat"}</Text>
+          <Text style={styles.link}>{link.title ?? "Open chat"}</Text>
         </Pressable>
       );
     case "thread":
       return (
         <Pressable accessibilityRole="link" onPress={() => onOpenThread(link.id)} hitSlop={4}>
-          <Text style={styles.link}>{link.title ?? "Open the thread"}</Text>
+          <Text style={styles.link}>{link.title ?? "Open thread"}</Text>
         </Pressable>
       );
   }

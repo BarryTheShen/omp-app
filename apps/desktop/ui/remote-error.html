@@ -119,15 +119,14 @@
     <main>
       <h1><span id="what">omp app could not reach</span> <span id="host">the other computer</span></h1>
       <p id="why">
-        This window opens the app's server on another computer. That computer did not answer: it may be
-        off, out of this computer's reach, or not serving the app at this address.
+        This window opens omp app on another computer, which did not respond. The computer may be off, not reachable, or not running the app at this address.
       </p>
       <div class="actions">
         <!-- biome-ignore lint/a11y/noAutofocus: the whole window is this page; Enter tries again, as the page says -->
         <button id="again" class="primary" type="button" autofocus>Try again</button>
         <button id="here" type="button">Use this computer's server</button>
       </div>
-      <h2><label for="address">Another server's address</label></h2>
+      <h2><label for="address">Address of another server</label></h2>
       <form id="other" class="address">
         <input
           id="address"
@@ -139,7 +138,7 @@
         <button type="submit">Open</button>
       </form>
       <section id="saved" hidden>
-        <h2>Servers this window opened before</h2>
+        <h2>Previously opened servers</h2>
         <ul id="servers"></ul>
       </section>
       <p id="problem" role="alert" hidden></p>

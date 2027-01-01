@@ -32,9 +32,9 @@ export interface McpSave {
 }
 
 const KINDS: readonly { readonly kind: McpKind; readonly label: string }[] = [
-  { kind: "stdio", label: "By starting a command" },
-  { kind: "http", label: "At an address, over HTTP" },
-  { kind: "sse", label: "At an address, over SSE (older servers)" },
+  { kind: "stdio", label: "Local command" },
+  { kind: "http", label: "HTTP address" },
+  { kind: "sse", label: "SSE address (older servers)" },
 ];
 
 /** One of a few choices, as a row of pills. */
@@ -101,7 +101,7 @@ function Pairs({
               <Field
                 label={`${what} ${index + 1} value`}
                 secureTextEntry
-                placeholder={kept ? "Saved; type to replace" : "Value"}
+                placeholder={kept ? "Saved. Enter a new value to replace" : "Value"}
                 value={pair.value}
                 onChangeText={(value) => set(index, { value })}
               />
@@ -116,7 +116,7 @@ function Pairs({
       })}
       <View style={kit.row}>
         <Button
-          label={what === "Variable" ? "Add a variable" : "Add a header"}
+          label={what === "Variable" ? "Add variable" : "Add header"}
           onPress={() => onChange([...pairs, { key: "", value: "", savedKey: null }])}
         />
       </View>
@@ -190,11 +190,11 @@ export function McpEditorSheet({
   return (
     <Sheet visible={visible} onClose={onClose}>
       <SheetHead
-        title={editing === null ? "Add an MCP server" : `Edit ${editing.name}`}
+        title={editing === null ? "Add MCP server" : `Edit ${editing.name}`}
         left={{ label: "Cancel", onPress: onClose }}
         right={{
           label: saving ? "Saving…" : editing === null ? "Add" : "Save",
-          says: editing === null ? "Add the server" : "Save the server",
+          says: editing === null ? "Add server" : "Save server",
           disabled: saving,
           onPress: () => void save(),
         }}
@@ -208,11 +208,11 @@ export function McpEditorSheet({
       >
         <Text style={kit.muted}>
           {kept === "user"
-            ? "Kept in your MCP file: every chat in every folder can use it."
-            : "Kept in this folder's MCP file: only chats in this folder use it."}
+            ? "Saved in your MCP file. Chats in all folders can use the server."
+            : "Saved in this folder's MCP file. Only chats in this folder can use the server."}
         </Text>
         <Choice
-          label="Fill it in"
+          label="Input method"
           value={view}
           choices={[
             { value: "form", label: "Form" },
@@ -223,7 +223,7 @@ export function McpEditorSheet({
         {view === "json" ? (
           <>
             <Field
-              label={`The server's JSON, as MCP pages publish it: {"mcpServers": {"name": {…}}}, VS Code's {"servers": …}, or one server's own object.`}
+              label={`JSON from the server's page. {"mcpServers": {"name": {…}}}, VS Code's {"servers": …} and a single server's object are accepted.`}
               multiline
               value={json}
               placeholder={
@@ -246,17 +246,17 @@ export function McpEditorSheet({
             />
             {editing === null && hasFolder ? (
               <Choice
-                label="Kept for"
+                label="Available in"
                 value={form.scope}
                 choices={[
-                  { value: "user", label: "Every folder" },
+                  { value: "user", label: "All folders" },
                   { value: "project", label: "This folder only" },
                 ]}
                 onChange={(scope) => change({ scope })}
               />
             ) : null}
             <Choice
-              label="omp reaches it"
+              label="Connection"
               value={form.kind}
               choices={KINDS.map((one) => ({ value: one.kind, label: one.label }))}
               onChange={(kind) => change({ kind })}
@@ -271,7 +271,7 @@ export function McpEditorSheet({
                   onChangeText={(command) => change({ command })}
                 />
                 <Field
-                  label="Arguments, one a line, as the server's page lists them"
+                  label="Arguments, one per line, as listed on the server's page"
                   multiline
                   placeholder={"-y\n@modelcontextprotocol/server-github"}
                   value={form.args}
@@ -280,7 +280,7 @@ export function McpEditorSheet({
                 />
                 <Pairs what="Variable" pairs={form.env} onChange={(env) => change({ env })} />
                 <Field
-                  label="Folder it runs in (empty: the chat's folder)"
+                  label="Working folder (optional, default is the chat's folder)"
                   value={form.cwd}
                   onChangeText={(cwd) => change({ cwd })}
                 />
@@ -302,7 +302,7 @@ export function McpEditorSheet({
               </>
             )}
             <Field
-              label="Timeout in seconds (empty: omp's own)"
+              label="Timeout in seconds (optional)"
               keyboardType="decimal-pad"
               value={form.timeout}
               onChangeText={(timeout) => change({ timeout })}

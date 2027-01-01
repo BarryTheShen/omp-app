@@ -72,13 +72,13 @@ realTest.describe("new UI palette", () => {
       await expect(palette(page).getByRole("option", { name: /^Tour: / })).toHaveCount(0);
       await expect(palette(page).getByRole("option", { name: /^Theme: / })).toHaveCount(0);
       await expect(
-        palette(page).getByText("Type to find a theme, a tour or one of omp's commands"),
+        palette(page).getByText("Type to search themes, tours and omp's commands"),
       ).toBeVisible();
 
       // Every update brought a tour, so far more than 30 match.
       await search(page).fill("Tour:");
       await expect(palette(page).getByRole("option", { name: /^Tour: / })).toHaveCount(30);
-      await expect(palette(page).getByText(/^\d+ more matches: keep typing$/)).toBeVisible();
+      await expect(palette(page).getByText(/^\d+ more matches, keep typing$/)).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

@@ -27,7 +27,7 @@ import { usePresses } from "../useAtPress";
 import { describeNotice } from "../vendor/collab-web/lib/notices";
 import { problemWords } from "./problems";
 
-export const TASKS_LATER = "Tasks come with the next server update.";
+export const TASKS_LATER = "This server does not support tasks yet. Update the server.";
 
 /**
  * What a task's message reads as: a notice (`splitAppNotice`: a wake-up, a watcher, a script put it there) shows its
@@ -111,7 +111,7 @@ export function useTasks(client: AppClient): {
             setProblem(null);
           },
           (failure: unknown) => {
-            if (active) setProblem(problemWords(failure, TASKS_LATER, "read the tasks"));
+            if (active) setProblem(problemWords(failure, TASKS_LATER, "load the tasks"));
           },
         );
     };
@@ -156,11 +156,11 @@ const folderName = (folder: string): string =>
 export function leftWords(id: string, done: readonly QueuedTask[]): string {
   switch (done.find((task) => task.id === id)?.state) {
     case undefined:
-      return "This task was removed meanwhile.";
+      return "This task was already removed.";
     case "failed":
-      return "This task could not be sent.";
+      return "Could not send this task.";
     default:
-      return "This task was sent meanwhile, as it was before.";
+      return "This task was already sent without your changes.";
   }
 }
 
@@ -168,11 +168,11 @@ export function leftWords(id: string, done: readonly QueuedTask[]): string {
 export function whenWords(task: Pick<QueuedTask, "when" | "after">): string {
   switch (task.when.kind) {
     case "free":
-      return "As soon as its chat is free";
+      return "As soon as the chat is idle";
     case "reset":
       return task.after === null
-        ? "After its window resets"
-        : `After its window resets, ${atMoment(task.after)}`;
+        ? "After the usage window resets"
+        : `After the usage window resets, ${atMoment(task.after)}`;
     case "at":
       return begun(atMoment(task.when.at));
   }

@@ -925,7 +925,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           const status = packed === undefined ? socket.send(text, true) : socket.send(packed);
           if (status === 0) {
             socket.close(1011, "Frames were dropped: reconnect.");
-            throw new Error("The connection has closed.");
+            throw new Error("The connection was closed.");
           }
           const sent =
             packed?.length ?? (socket.data.wsDeflate ? deflatedByBrowserLink(text) : text.length);

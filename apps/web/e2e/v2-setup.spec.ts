@@ -54,15 +54,15 @@ realTest.describe("set up omp-app", () => {
       const changes = dialog(page).getByRole("list", { name: "Changes" });
       // A new app starts dark.
       await expect(changes).toContainText("Light or dark: dark → light");
-      await expect(changes).toContainText("omp: thinking level: high → medium");
+      await expect(changes).toContainText("omp thinking level: high → medium");
       await expect(changes).toContainText(
-        "omp: ask before acting: never (just work) → before every action",
+        "omp approval before actions: never (just work) → before every action",
       );
       expect(await settings()).not.toMatch(/approvalMode/);
       await page.screenshot({ path: testInfo.outputPath("setup-plan.png") });
 
       // Untick one: it stays as it is.
-      await changes.getByRole("checkbox", { name: "omp: thinking level" }).click();
+      await changes.getByRole("checkbox", { name: "omp thinking level" }).click();
       await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
       await expect(dialog(page)).toContainText("omp-app is set up");
       await expect(dialog(page)).toContainText("2 settings changed");
@@ -108,7 +108,7 @@ realTest.describe("set up omp-app", () => {
       await expect(dialog(page).getByRole("heading", { name: "omp's proposal" })).toBeVisible();
       const changes = dialog(page).getByRole("list", { name: "Changes" });
       await expect(changes).toContainText(
-        "omp: ask before acting: never (just work) → before changing files",
+        "omp approval before actions: never (just work) → before changing files",
       );
       await expect(changes).toContainText("You review file changes");
       await expect(dialog(page).getByRole("list", { name: "Left out" })).toContainText(

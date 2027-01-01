@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -35,7 +36,7 @@ function Status({ status }: { readonly status: BtwTurn["status"] }): ReactNode {
         </span>
       );
     case "cancelled":
-      return <span className="text-warn-ink">Cancelled</span>;
+      return <span className="text-warn-ink">Canceled</span>;
     case "error":
       return <span className="text-bad-ink">Failed</span>;
     case "interrupted":
@@ -228,7 +229,8 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
       .loadBtw()
       .catch(
         (failure: unknown) =>
-          alive && setProblem(`Could not read the side questions: ${failureText(failure)}`),
+          alive &&
+          setProblem(`Could not load the side questions. ${asSentence(failureText(failure))}`),
       );
     return () => {
       alive = false;
@@ -267,7 +269,7 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
     controller
       .cancelBtw(current.id)
       .catch((failure: unknown) =>
-        setProblem(`Could not stop the answer: ${failureText(failure)}`),
+        setProblem(`Could not stop the answer. ${asSentence(failureText(failure))}`),
       );
   };
 
@@ -279,7 +281,7 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
     writeClipboard(text)
       .then(() => setCopiedId(id))
       .catch((failure: unknown) =>
-        setProblem(`Could not copy the answer: ${failureText(failure)}`),
+        setProblem(`Could not copy the answer. ${asSentence(failureText(failure))}`),
       );
   };
 
@@ -290,7 +292,7 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
       return;
     }
     if (current === undefined || anyRunning || pending) {
-      setNotice("A BTW request is busy. Try again when it finishes.");
+      setNotice("Another side question is running. Try again when it finishes.");
       return;
     }
     setPending(true);
@@ -357,7 +359,7 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
     <div data-tour="btw-panel" onKeyDown={onKeys} className="flex h-full min-h-0 flex-col">
       {records === null ? (
         <p className="px-4 py-3 text-[0.8125rem] text-t3">
-          {problem === null ? "Reading the side questions…" : problem}
+          {problem === null ? "Loading the side questions…" : problem}
         </p>
       ) : empty ? (
         <div className="flex flex-col gap-2 px-4 py-6">

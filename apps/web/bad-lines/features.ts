@@ -104,7 +104,7 @@ const MENUS: readonly Feature[] = [
   ),
   opens(
     "Commands menu (/)",
-    (page) => page.getByRole("listbox", { name: "omp's commands" }),
+    (page) => page.getByRole("listbox", { name: "omp commands" }),
     /\/\w+/,
     typed("/"),
     untyped,
@@ -234,7 +234,8 @@ const CHATS: readonly Feature[] = [
     act: ({ page }) => page.keyboard.press("Control+o"),
     reacts: async ({ page }) => (await messageBox(page).count()) > 0,
     done: async ({ page }) =>
-      (await there(page.getByText("What are we working on?"))) && (await boxOf(page).isEnabled()),
+      (await there(page.getByText("What do you want to work on?"))) &&
+      (await boxOf(page).isEnabled()),
     back: ({ page }) => chatRow(page, "hello").click(),
   },
 ];
@@ -490,7 +491,7 @@ export const SENT: readonly Sent[] = [
     name: "First message of a new chat",
     before: async ({ page }) => {
       await page.keyboard.press("Control+o");
-      await page.getByText("What are we working on?").waitFor({ timeout: 60_000 });
+      await page.getByText("What do you want to work on?").waitFor({ timeout: 60_000 });
     },
     act: ({ page }, text) => write(page, text),
     reacts: saidAtOnce,

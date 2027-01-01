@@ -52,7 +52,7 @@ const KIND_WORDS: Record<PairedDevice["kind"], string> = {
 
 /** The paired devices, one line each: the start of the id, the name, the kind, and when it last connected. */
 export function devicesText(list: DeviceList): string {
-  if (list.devices.length === 0) return "No device is paired. omp-app pair makes a code for one.";
+  if (list.devices.length === 0) return "No device is paired. Create a code with omp-app pair.";
   const lines = list.devices.map((device) => {
     const seen = device.lastSeenAt === null ? "never connected" : `last seen ${device.lastSeenAt}`;
     return `  ${device.id.slice(0, 8)}  ${device.name} (${KIND_WORDS[device.kind]}), ${seen}`;
@@ -62,7 +62,7 @@ export function devicesText(list: DeviceList): string {
       ? []
       : [
           "",
-          `${list.requests.length === 1 ? "A device is" : `${list.requests.length} devices are`} asking to pair: allow or deny it on a paired device.`,
+          `${list.requests.length === 1 ? "A device is" : `${list.requests.length} devices are`} waiting for pairing. Allow or deny the request on a paired device.`,
         ];
   return ["Paired devices:", ...lines, ...waiting].join("\n");
 }
@@ -78,7 +78,7 @@ export function pairingCodeText(made: PairingCode): string {
     `Pairing code: ${formatPairingCode(made.code)}`,
     "",
     `On the new device, scan the QR code, or open ${made.address} and enter the code.`,
-    "It works once, for 10 minutes. Running omp-app pair again makes a new code, and this one stops working.",
+    "The code works once and expires after 10 minutes. If you run omp-app pair again, only the new code works.",
   ].join("\n");
 }
 
@@ -99,7 +99,7 @@ export async function callPairing(
   const value: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = (value as { error?: unknown }).error;
-    throw new Error(typeof error === "string" ? error : `the app answered ${response.status}`);
+    throw new Error(typeof error === "string" ? error : `the app returned ${response.status}`);
   }
   return value;
 }

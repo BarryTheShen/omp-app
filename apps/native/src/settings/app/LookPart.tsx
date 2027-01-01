@@ -77,7 +77,7 @@ export function LookPart({ client }: { client: AppClient }) {
     setProblem(null);
     lookChangeAsked(() =>
       setProblem(
-        "Saved, but the server did not give the theme's colours. The app asks again when it opens next.",
+        "Saved, but the server did not send the theme's colors. The app tries again at the next start.",
       ),
     );
     return write(patch);
@@ -92,8 +92,8 @@ export function LookPart({ client }: { client: AppClient }) {
   };
   const ready = look !== null;
   return (
-    <Section title="Look">
-      <View style={styles.preview} accessibilityLabel="How the chat looks now">
+    <Section title="Appearance">
+      <View style={styles.preview} accessibilityLabel="Preview of the chat's appearance">
         <Sample style={style} size="large" />
       </View>
 
@@ -158,7 +158,7 @@ export function LookPart({ client }: { client: AppClient }) {
 
       <Line
         title="Group tool calls"
-        detail="Two or more tool calls in a row show as one card, with omp's short lines between them. Tap it to see each call."
+        detail="Two or more tool calls in a row are shown as one card, with omp's short lines between them. Tap the card to see each call."
       >
         <AppSwitch
           accessibilityLabel="Group tool calls"
@@ -168,8 +168,8 @@ export function LookPart({ client }: { client: AppClient }) {
         />
       </Line>
       <Text style={styles.note}>
-        The look every device shares: a change here shows on your other devices too. A new theme
-        reloads the app, which comes back to this page.
+        All devices share this appearance, so a change here also applies to your other devices. A
+        new theme reloads the app and returns to this page.
       </Text>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </Section>

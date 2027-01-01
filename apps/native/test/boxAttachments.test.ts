@@ -71,7 +71,7 @@ describe("what is attached in a box", () => {
     expect(seen("t-kept", next)).toEqual([
       "one",
       "up.pdf done",
-      "cut.pdf The app was closed before it was sent.",
+      "cut.pdf The app was closed before the file was sent.",
     ]);
     const [first] = next.of("t-kept");
     expect(first?.kind === "image" ? first.picked.size : null).toEqual({ width: 8, height: 6 });
@@ -97,7 +97,7 @@ describe("what is attached in a box", () => {
     boxAttachments.beginNewChat();
     expect(seen(NEW_CHAT_BOX)).toEqual([
       "three",
-      "f2.pdf It went to another new chat: add it again.",
+      "f2.pdf The file was added to another new chat. Add it again.",
     ]);
     boxAttachments.change(NEW_CHAT_BOX, () => []);
   });
@@ -107,7 +107,9 @@ describe("what is attached in a box", () => {
     boxAttachments.change("phone-2", () => [file("right", true)]);
     boxAttachments.beginNewChat("phone-2");
     expect(seen(NEW_CHAT_BOX)).toEqual(["left.pdf done"]);
-    expect(seen("phone-2")).toEqual(["right.pdf It went to another new chat: add it again."]);
+    expect(seen("phone-2")).toEqual([
+      "right.pdf The file was added to another new chat. Add it again.",
+    ]);
     const client = serverWith();
     await backToBox(client, { threadId: null, box: "phone-2" }, [{ text: "from the right" }]);
     expect(await ChatDraft.forNewChat(client, "phone-2").load()).toBe("from the right");

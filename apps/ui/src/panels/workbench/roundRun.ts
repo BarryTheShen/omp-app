@@ -5,6 +5,7 @@
  */
 import { type AppClient, LinkLost } from "@omp-app/client";
 import {
+  asSentence,
   ChatSessionPort,
   type WorkDraftKey,
   type WorkThreadAnswer,
@@ -275,7 +276,7 @@ export class RoundRun {
     this.#change((round) => refuse(round, done, reason));
     if (!this.#closed) return;
     this.#keepDrafts();
-    this.#onLost(`An answer did not go through: ${reason}. Its question still waits for you.`);
+    this.#onLost(`Could not send an answer. ${asSentence(reason)} The question is still open.`);
   }
 
   /**
@@ -307,7 +308,7 @@ export class RoundRun {
         (failure: unknown) => {
           void keepBack(this.#client, box, text);
           this.#onLost(
-            `What you wrote in “${item.asked.title}” did not go through: ${say(failure)}. It is in that thread's reply box.`,
+            `Could not send your text in “${item.asked.title}”. ${asSentence(say(failure))} The text is in the reply box of that thread.`,
           );
         },
       );

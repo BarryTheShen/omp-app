@@ -1,6 +1,7 @@
 /** One message to all agents and chats: its words, whom it goes to and how long it counts, and the ones that were sent. */
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   BROADCAST_HOURS,
   BROADCAST_TEXT_MAX,
   type Broadcast,
@@ -58,13 +59,13 @@ export function MessageToAllSheet({
     // The sheet was shut since: said over what is there now, or nobody would know.
     if (why !== null && !shown.current)
       Alert.alert(TO_ALL.title, why, [
-        { text: "Leave it", style: "cancel" },
+        { text: "Discard", style: "cancel" },
         { text: "Open it", onPress: onOpen },
       ]);
   };
   useLeftToAll(client, (left, why) => {
     setTyped((now) => backInForm(left, now));
-    tell(`Not sent: ${why}`);
+    tell(`Could not send the message. ${asSentence(why)}`);
   });
   if (!visible) return null;
   return (
@@ -120,7 +121,7 @@ function Form({
         Keyboard.dismiss();
         send(typed).catch((failure: unknown) => {
           onType((since) => backInForm(typed, since));
-          onProblem(`Not sent: ${sayFailure(failure)}`);
+          onProblem(`Could not send the message. ${asSentence(sayFailure(failure))}`);
         });
         return null;
       }}
@@ -183,7 +184,7 @@ function Form({
               onTakeBack={() => {
                 onProblem(null);
                 takeBack(one.id).catch((failure: unknown) =>
-                  onProblem(`Not taken back: ${sayFailure(failure)}`),
+                  onProblem(`Could not withdraw the message. ${asSentence(sayFailure(failure))}`),
                 );
               }}
               onOpenChat={onOpenChat}

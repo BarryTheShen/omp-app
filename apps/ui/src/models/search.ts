@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import type { SearchEngine, SearchTest } from "@omp-app/contracts/chat-host";
 
 /**
@@ -16,8 +17,8 @@ export function standingOf(engine: SearchEngine): EngineStanding {
 /** The engine list's groups, in order. */
 export const STANDING_TITLES: Readonly<Record<EngineStanding, string>> = {
   ready: "Ready",
-  picked: "Only when picked",
-  key: "Need a key or sign-in",
+  picked: "Only when selected",
+  key: "Key or sign-in required",
   setup: "Not set up",
 };
 
@@ -46,16 +47,16 @@ export function keyWords(engine: SearchEngine): string {
   }
   if (engine.access === "none") {
     if (engine.ready) return "No key needed";
-    if (engine.whenPicked) return "No key needed; searches only when picked";
+    if (engine.whenPicked) return "No key needed, searches only when selected";
     return engine.id === "searxng"
-      ? "Needs SearXNG's address in omp's settings"
+      ? "SearXNG's address is missing in omp's settings"
       : "Not set up in omp";
   }
   if (engine.ready) return "Works without a key";
-  if (engine.whenPicked) return "No key: searches only when picked";
+  if (engine.whenPicked) return "No key, searches only when selected";
   return engine.access === "sign_in"
-    ? `Needs a ${engine.keyProviderName ?? engine.name} sign-in`
-    : "Needs a key";
+    ? `${engine.keyProviderName ?? engine.name} sign-in required`
+    : "Key required";
 }
 
 /**
@@ -66,18 +67,18 @@ export function keylessNote(engine: SearchEngine): string | null {
   if (engine.access === "none" || engine.key !== undefined || engine.ready || !engine.whenPicked) {
     return null;
   }
-  return `Without a key, omp searches with ${engine.name} only when it is picked by name. With a key, omp also tries it in its automatic order.`;
+  return `Without a key, omp searches with ${engine.name} only when it is selected by name. With a key, omp also tries it automatically.`;
 }
 
 /** Where a key that is not stored in omp comes from, and whether a key saved here takes its place (omp's order). */
 export function otherKeyWords(engine: SearchEngine): string | null {
   switch (engine.key?.from) {
     case "environment":
-      return `Its key comes from ${engine.key.envVar ?? "the server's environment"}. A key saved here is used instead.`;
+      return `The key comes from ${engine.key.envVar ?? "the server's environment"}. A key saved here is used instead.`;
     case "config":
-      return "Its key comes from omp's models.yml, which omp uses before a key saved here.";
+      return "The key comes from omp's models.yml. omp uses that key before one saved here.";
     case "runtime":
-      return "Its key comes from the key omp was started with (--api-key), which omp uses before a key saved here.";
+      return "The key was given when omp was started (--api-key). omp uses that key before one saved here.";
     case "signed_in":
       return "omp uses the sign-in before a key saved here.";
     default:
@@ -115,8 +116,8 @@ export function engineGroups(
 /** A test search's result in words: how many results and how long, or omp's words for what failed. */
 export function testWords(result: SearchTest): string {
   const seconds = `${(result.ms / 1_000).toFixed(1)} s`;
-  if (!result.ok) return `Search failed: ${result.message}`;
+  if (!result.ok) return `Search failed. ${asSentence(result.message)}`;
   return result.results === 1
-    ? `Works: 1 result in ${seconds}.`
-    : `Works: ${result.results} results in ${seconds}.`;
+    ? `Works. 1 result in ${seconds}.`
+    : `Works. ${result.results} results in ${seconds}.`;
 }

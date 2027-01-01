@@ -1,4 +1,5 @@
 import type { AppClient } from "@omp-app/client";
+import { asSentence } from "@omp-app/contracts";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { setGroupTools } from "../chat/groupTools";
@@ -31,10 +32,10 @@ export function SetupSection({ client }: { readonly client: AppClient }): ReactN
         ruled
         words={
           <>
-            A few questions about how you use omp, then the settings that fit, shown before anything
-            changes.
+            Answer a few questions about how you use omp, and review the suggested settings before
+            anything changes.
             {record !== null &&
-              ` Last run ${moment(record.at)}: ${record.changes.length} ${record.changes.length === 1 ? "setting" : "settings"} changed.`}
+              ` Last run ${moment(record.at)}, ${record.changes.length} ${record.changes.length === 1 ? "setting" : "settings"} changed.`}
             {problem !== null && (
               <span role="alert" className="mt-1 block text-bad-ink">
                 {problem}
@@ -54,7 +55,7 @@ export function SetupSection({ client }: { readonly client: AppClient }): ReactN
                 () => setRecord(null),
                 (failure: unknown) =>
                   setProblem(
-                    `Could not undo every change: ${failure instanceof Error ? failure.message : String(failure)}`,
+                    `Could not undo all changes. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
                   ),
               );
             }}

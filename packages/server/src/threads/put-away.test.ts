@@ -156,7 +156,7 @@ describe("a question put away", () => {
       body: "Plan, two?",
     });
     expect(backMessage(store, [back(plan, "one"), back(plan, "two"), back(look, "one")])).toEqual({
-      title: "3 questions are back",
+      title: "3 questions are waiting again",
       body: "Plan, Look",
     });
   });

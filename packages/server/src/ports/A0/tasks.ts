@@ -161,12 +161,12 @@ export class TaskQueue {
     let after: number | null = null;
     if (args.when.kind === "reset") {
       if (args.target.kind !== "chat") {
-        throw refused("A new chat has no provider's window yet: queue it to go now or at a time.");
+        throw refused("A new chat has no usage window yet. Send the task now or at a set time.");
       }
       after = await this.#deps.resetOf(args.target.threadId);
       if (after === null) {
         throw refused(
-          "No reading of this chat's provider's 5-hour window yet: queue it to go when the chat is free, or at a time.",
+          "There is no usage data for this chat's provider yet. Send the task when the chat is idle or at a set time.",
         );
       }
     }
@@ -201,10 +201,10 @@ export class TaskQueue {
     let after = task.after;
     if (args.when !== undefined && args.when.kind === "reset" && task.when.kind !== "reset") {
       if (task.target.kind !== "chat") {
-        throw refused("A new chat has no provider's window yet: queue it to go now or at a time.");
+        throw refused("A new chat has no usage window yet. Send the task now or at a set time.");
       }
       after = await this.#deps.resetOf(task.target.threadId);
-      if (after === null) throw refused("No reading of this chat's provider's 5-hour window yet.");
+      if (after === null) throw refused("There is no usage data for this chat's provider yet.");
       await this.#going.get(args.id);
       task = this.#waitingTask(args.id);
     }
@@ -231,7 +231,7 @@ export class TaskQueue {
     const task = this.#waitingTask(args.id);
     const rest = this.#tasks.filter((each) => each.id !== task.id);
     const at = args.before === null ? -1 : rest.findIndex((each) => each.id === args.before);
-    if (args.before !== null && at === -1) throw refused("That task is no longer in the queue.");
+    if (args.before !== null && at === -1) throw refused("This task is no longer in the queue.");
     if (at === -1) {
       const lastWaiting = rest.findLastIndex((each) => each.state === "waiting");
       rest.splice(lastWaiting + 1, 0, task);
@@ -316,8 +316,8 @@ export class TaskQueue {
 
   #waitingTask(id: TaskId): QueuedTask {
     const task = this.#tasks.find((each) => each.id === id);
-    if (task === undefined) throw refused("That task is no longer in the queue.");
-    if (task.state !== "waiting") throw refused("That task was already sent.");
+    if (task === undefined) throw refused("This task is no longer in the queue.");
+    if (task.state !== "waiting") throw refused("This task was already sent.");
     return task;
   }
 

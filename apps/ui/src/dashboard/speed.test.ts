@@ -91,7 +91,7 @@ describe("slow moments in a minute of use", () => {
     expect(days.at(-2)?.words).toBe("Dec 21: not used.");
     expect(speedBars(summary, "version", now).map((bar) => bar.words)).toEqual([
       "Version 0.3.1: 2.0 a minute, 120 slow moments in 1 h of use. Network 120.",
-      "Version 0.3.2: 0.4 a minute, 8 slow moments in 20 min of use, better than the version before. Network 8.",
+      "Version 0.3.2: 0.4 a minute, 8 slow moments in 20 min of use, better than the previous version. Network 8.",
     ]);
     expect(speedHeadline(summary, now)).toEqual({
       rate: "0.4",
@@ -119,7 +119,7 @@ describe("slow moments in a minute of use", () => {
       "Still waiting for Workbench after 3.2 s",
     );
     expect(stepWords({ at: 0, what: "drew rows", n: 14, ms: 120, times: 3 })).toBe(
-      "Messages were drawn (14), 3 times, busy for 120 ms",
+      "Messages were displayed (14), 3 times, busy for 120 ms",
     );
     expect(stepWords({ at: 0, what: "tap" })).toBe("You tapped");
     expect(stepWords({ at: 0, what: "something new" })).toBe("Something new");
@@ -131,7 +131,7 @@ describe("slow moments in a minute of use", () => {
     expect(
       whyWords("as newest messages landed (48), older messages landed (585), screen Chat + chats"),
     ).toBe(
-      "While taking in the newest messages, taking in older messages, opening the Chat + chats screen",
+      "While loading the newest messages, loading older messages, opening the Chat + chats screen",
     );
     expect(whyWords("waited on A0.app.appUpdates while a ping beside it took 291 ms")).toBe(
       "Waited on the app's own state while a test signal took 291 ms",
@@ -144,15 +144,15 @@ describe("slow moments in a minute of use", () => {
       "The connection was gone for 4.0 s; a test signal took 1.9 s, 2 of 3 test signals were lost; waited on the chat's messages (31 KB) (relay tok)",
     );
     expect(whyWords("only drew chat list 22 ms, drew transcript 13 ms recorded")).toBe(
-      "Only drawing the chat list 22 ms, drawing the messages 13 ms recorded",
+      "Only displaying the chat list 22 ms, displaying the messages 13 ms recorded",
     );
     expect(whyWords("only news A0.chatSession.event:message_update 2 ms recorded")).toBe(
-      "Only news of what happens in the chat 2 ms recorded",
+      "Only news of the events in the chat 2 ms recorded",
     );
     expect(whyWords("the server worked 1.1 s on subscribe A0.todos.changed")).toBe(
       "The server worked 1.1 s on the to-do list",
     );
-    expect(whyWords("nothing recorded near it")).toBe("Nothing recorded near it");
+    expect(whyWords("nothing was recorded at that time")).toBe("Nothing recorded near it");
   });
 
   it("every call of the app has a name its person knows", () => {
@@ -166,7 +166,7 @@ describe("slow moments in a minute of use", () => {
   });
 
   it("a wait the person left before it ended says so", () => {
-    expect(kindWords("usage: this chat (left)")).toBe("Usage: this chat, left before it was there");
+    expect(kindWords("usage: this chat (left)")).toBe("Usage: this chat, left before it loaded");
     expect(kindWords("held")).toBe("Froze for a moment");
   });
 });

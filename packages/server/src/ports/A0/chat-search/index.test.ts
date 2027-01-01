@@ -318,7 +318,7 @@ describe("the index", () => {
       config: async () => CONFIG,
       changed: () => {},
       embed: (async () => {
-        throw new Error("the embedding service answered 503");
+        throw new Error("The embedding service returned 503");
       }) as never,
     });
     indexes.push(failing);
@@ -327,13 +327,13 @@ describe("the index", () => {
     const broken = createChatIndex({
       path: join(dirs[0] as string, "broken.dat"),
       chats: async () => {
-        throw new Error("the embedding service answered 503");
+        throw new Error("The embedding service returned 503");
       },
       config: async () => CONFIG,
       changed: () => {},
     });
     indexes.push(broken);
     await expect(broken.runOnce()).rejects.toThrow("503");
-    expect(broken.status().problem).toBe("the embedding service answered 503");
+    expect(broken.status().problem).toBe("The embedding service returned 503");
   });
 });

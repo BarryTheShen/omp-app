@@ -65,10 +65,10 @@ export function WhatsNewSheet({
           <View style={styles.tours}>
             <Text style={styles.small}>
               {welcome
-                ? "A short tour shows where things are. What's new lists every update, newest first."
+                ? "A short tour shows the main parts of the app. What's new lists all updates, newest first."
                 : fresh.size > 0
-                  ? `${fresh.size === 1 ? "One update" : `${fresh.size} updates`} since you last looked, marked New.`
-                  : "Every update, newest first."}
+                  ? `${fresh.size === 1 ? "1 update" : `${fresh.size} updates`} since your last visit, marked New.`
+                  : "All updates, newest first."}
             </Text>
             <Text style={styles.heading}>Tours of this app</Text>
             {PHONE_TOURS.map((one) => (

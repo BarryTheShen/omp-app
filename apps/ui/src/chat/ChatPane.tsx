@@ -1,4 +1,4 @@
-import { WorkspaceRelativePath } from "@omp-app/contracts";
+import { asSentence, WorkspaceRelativePath } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import {
   type KeyboardEvent,
@@ -195,7 +195,7 @@ export function ChatPane({
           })
           .catch((failure: unknown) =>
             controller.store.toast(
-              `Could not edit that message: ${failure instanceof Error ? failure.message : String(failure)}`,
+              `Could not edit the message. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
               "error",
             ),
           )
@@ -260,7 +260,7 @@ export function ChatPane({
         .setPlanMode(!planMode.enabled)
         .catch((failure: unknown) =>
           controller.store.toast(
-            `Plan mode: ${failure instanceof Error ? failure.message : String(failure)}`,
+            `Could not change plan mode. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
             "error",
           ),
         );
@@ -279,7 +279,7 @@ export function ChatPane({
         .cycleRole(role)
         .catch((failure: unknown) =>
           controller.store.toast(
-            `Could not switch the model: ${failure instanceof Error ? failure.message : String(failure)}`,
+            `Could not switch the model. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
             "error",
           ),
         );

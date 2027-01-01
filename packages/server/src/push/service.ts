@@ -340,7 +340,7 @@ export function createPushRegistration(
       const { sent, failed } = await push.send(
         {
           title: "omp app",
-          body: "Notifications from this app reach this device. Tap to open it.",
+          body: "This device receives notifications from the app. Select this notification to open the app.",
           path: "/",
           tag: "test",
         },
@@ -349,7 +349,7 @@ export function createPushRegistration(
       if (sent === 0 && failed === 0) {
         throw new AppFailure({
           code: "not_found",
-          message: "No device gets this app's notifications yet.",
+          message: "No device receives notifications from this app yet.",
           retryable: false,
         });
       }

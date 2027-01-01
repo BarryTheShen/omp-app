@@ -1,4 +1,4 @@
-import { signInWarning } from "@omp-app/contracts";
+import { asSentence, signInWarning } from "@omp-app/contracts";
 import type {
   LoginProvider,
   ProviderAccount,
@@ -45,10 +45,10 @@ function sourceWords(source: ProviderAuthSource): string {
   switch (source.kind) {
     case "env":
       return source.envVar === undefined
-        ? "Signed in through an environment variable: unset it to sign out."
-        : `Signed in through the environment variable ${source.envVar}: unset it to sign out.`;
+        ? "Signed in through an environment variable. Unset the variable to sign out."
+        : `Signed in through the environment variable ${source.envVar}. Unset the variable to sign out.`;
     case "config":
-      return "Signed in through a key in omp's models.yml: remove it there to sign out.";
+      return "Signed in through a key in omp's models.yml. Remove the key there to sign out.";
     case "runtime":
       return "Signed in through the key omp was started with (--api-key).";
   }
@@ -64,7 +64,7 @@ export function SignIn({ controller }: { readonly controller: ChatController | n
     <section aria-label="Sign-in" className="mt-6">
       <h3 className="text-xs font-medium text-t3">Sign-in</h3>
       {controller === null ? (
-        <p className="mt-2 text-sm text-t3">Open a chat to sign in: omp signs in inside a chat.</p>
+        <p className="mt-2 text-sm text-t3">Open a chat to sign in. omp signs in through a chat.</p>
       ) : (
         <Providers controller={controller} />
       )}
@@ -96,7 +96,7 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
         },
         (failure: unknown) => {
           setProviders((shown) => shown ?? []);
-          setProblem(`omp could not list its providers: ${words(failure)}`);
+          setProblem(`Could not load omp's providers. ${asSentence(words(failure))}`);
         },
       ),
     [controller],
@@ -115,15 +115,15 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
     controller
       .login(provider.id)
       .then(({ cancelled }) => {
-        if (cancelled) setEnded(`Sign-in to ${provider.name} cancelled.`);
+        if (cancelled) setEnded(`Sign-in to ${provider.name} canceled.`);
         else changed();
       })
       .catch((failure: unknown) =>
-        setProblem(`Could not sign in to ${provider.name}: ${words(failure)}`),
+        setProblem(`Could not sign in to ${provider.name}. ${asSentence(words(failure))}`),
       )
       .finally(() => setBusy(null));
   };
-  if (providers === null) return <p className="mt-2 text-sm text-t3">Reading omp's providers…</p>;
+  if (providers === null) return <p className="mt-2 text-sm text-t3">Loading the providers…</p>;
   // omp lists dozens of providers: those signed in are shown with their accounts, any is one choice away.
   const signedIn = providers.filter((provider) => provider.authenticated);
   const choices = providers.filter((provider) => provider.available);
@@ -241,7 +241,7 @@ function ProviderAccountsRow({
         setProblem(null);
       },
       (failure: unknown) => {
-        if (current) setProblem(`omp could not list the accounts: ${words(failure)}`);
+        if (current) setProblem(`Could not load the accounts. ${asSentence(words(failure))}`);
       },
     );
     return () => {
@@ -257,11 +257,11 @@ function ProviderAccountsRow({
       .then((after) => {
         lastAccounts(provider.id).set(after);
         setAccounts(after);
-        if (!after.removed) setProblem(`${account.label} was signed out already.`);
+        if (!after.removed) setProblem(`${account.label} was already signed out.`);
         onChanged();
       })
       .catch((failure: unknown) =>
-        setProblem(`Could not sign ${account.label} out: ${words(failure)}`),
+        setProblem(`Could not sign out ${account.label}. ${asSentence(words(failure))}`),
       )
       .finally(() => setSigningOut(false));
   };
@@ -278,17 +278,17 @@ function ProviderAccountsRow({
           onClick={() => onAdd?.()}
           data-tour="provider-add-account"
         >
-          {soon ? "Sign in again" : "Add another account"}
+          {soon ? "Sign in again" : "Add account"}
         </Button>
       </div>
       {endsAt !== undefined && (
         <p className={`mt-0.5 text-xs text-pretty ${soon ? "text-warn-ink" : "text-t3"}`}>
           {`Signed in until ${moment(endsAt)}.`}
-          {soon && " Its chats stop then."}
+          {soon && " Chats that use it then stop."}
         </p>
       )}
       {accounts === null && problem === null && (
-        <p className="mt-1 text-xs text-t3">Reading its accounts…</p>
+        <p className="mt-1 text-xs text-t3">Loading the accounts…</p>
       )}
       {accounts !== null && (
         <ul className="mt-1 flex flex-col">
@@ -341,8 +341,8 @@ function ProviderAccountsRow({
           <AlertDialogHeader>
             <AlertDialogTitle>Sign out {leaving?.label ?? ""}?</AlertDialogTitle>
             <AlertDialogDescription>
-              omp stops using this {provider.name} account in every chat. You can sign in to it
-              again here.
+              omp stops using this {provider.name} account in all chats. You can sign in to it again
+              here.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

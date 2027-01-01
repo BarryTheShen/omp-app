@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import {
   type ModelHub as Hub,
   type HubModel,
@@ -37,8 +38,8 @@ const DOTS: Readonly<Record<EngineStanding, string>> = {
 
 const DOT_WORDS: Readonly<Record<EngineStanding, string>> = {
   ready: "ready",
-  picked: "only when picked",
-  key: "needs a key or sign-in",
+  picked: "only when selected",
+  key: "key or sign-in required",
   setup: "not set up",
 };
 
@@ -110,7 +111,7 @@ export function SearchEngines({
 
   if (listed === null) {
     return problem === null ? (
-      <p className="px-0.5 text-[0.8125rem] text-t3">Reading omp's search engines…</p>
+      <p className="px-0.5 text-[0.8125rem] text-t3">Loading the search engines…</p>
     ) : (
       <>
         <p role="alert" className="text-xs text-bad-ink">
@@ -170,8 +171,8 @@ export function SearchEngines({
       >
         <p className="text-xs text-t2">
           {order.length === 0
-            ? "omp has no engine to search with."
-            : `omp searches with the first; when it fails, it tries the next, in order${fallbacksSet ? "" : " (omp's default fallbacks)"}:`}
+            ? "omp has no search engine."
+            : `omp searches with the first engine. If it fails, omp tries the next ones in order${fallbacksSet ? "" : " (omp's default fallbacks)"}:`}
         </p>
         <ol className="flex flex-col sm:max-h-32 sm:overflow-y-auto">
           {order.map((selector, index) => {
@@ -206,7 +207,7 @@ export function SearchEngines({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={`${name} earlier`}
+                      aria-label={`Move ${name} up`}
                       disabled={disabled || !editable || at === 0}
                       onClick={() => move(selector, -1)}
                     >
@@ -216,7 +217,7 @@ export function SearchEngines({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={`${name} later`}
+                      aria-label={`Move ${name} down`}
                       disabled={disabled || !editable || at === base.length - 1}
                       onClick={() => move(selector, 1)}
                     >
@@ -247,7 +248,7 @@ export function SearchEngines({
             disabled={disabled}
             onClick={() => onFallbacks([])}
           >
-            Back to omp's default fallbacks
+            Restore omp's default fallbacks
           </Button>
         )}
       </section>
@@ -269,7 +270,7 @@ export function SearchEngines({
         className="min-h-32 flex-1 overflow-y-auto max-sm:min-h-0 max-sm:flex-none max-sm:overflow-visible"
       >
         {groups.length === 0 && others.length === 0 && (
-          <p className="px-2.5 py-2 text-[0.8125rem] text-t3">No engine matches.</p>
+          <p className="px-2.5 py-2 text-[0.8125rem] text-t3">No matching engines.</p>
         )}
         {groups.map((group) => (
           <section key={group.standing} aria-label={group.title}>
@@ -338,7 +339,7 @@ export function SearchEngines({
                         disabled={disabled || place === 0}
                         onClick={() => onAssign(model)}
                       >
-                        {place === 0 ? "Searches first" : "Search with this first"}
+                        {place === 0 ? "Searches first" : "Use first"}
                       </Button>
                       <Button
                         type="button"
@@ -353,7 +354,7 @@ export function SearchEngines({
                           )
                         }
                       >
-                        {base.includes(selector) ? "Remove from the order" : "Add as a fallback"}
+                        {base.includes(selector) ? "Remove from the order" : "Add as fallback"}
                       </Button>
                     </li>
                   );
@@ -521,7 +522,7 @@ function EngineDetails({
       next = await controller.setSearchKey(engine.id, key);
     } catch (failure) {
       setBusy(null);
-      setNote({ ok: false, text: `Not saved: ${failureText(failure)}` });
+      setNote({ ok: false, text: `Could not save the key. ${asSentence(failureText(failure))}` });
       return;
     }
     setDraft("");
@@ -529,7 +530,7 @@ function EngineDetails({
     setReplacing(false);
     onChanged(next);
     // Every saved key is checked with a real search; until it answers, the key is said to be saved.
-    setNote({ ok: true, text: "Key saved. Checking it with a search…" });
+    setNote({ ok: true, text: "Key saved. Testing it with a search…" });
     await test("Key saved. ");
   };
   const remove = async (): Promise<void> => {
@@ -559,7 +560,7 @@ function EngineDetails({
       .catch((failure: unknown) =>
         setNote({
           ok: false,
-          text: `Could not sign in to ${providerName}: ${failureText(failure)}`,
+          text: `Could not sign in to ${providerName}. ${asSentence(failureText(failure))}`,
         }),
       )
       .finally(() => setBusy(null));
@@ -588,7 +589,7 @@ function EngineDetails({
           </Button>
           {confirming ? (
             <span className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-t1">Remove it? omp stops using it.</span>
+              <span className="text-xs text-t1">Remove the key? omp stops using it.</span>
               <Button
                 type="button"
                 size="xs"
@@ -599,7 +600,7 @@ function EngineDetails({
                 Remove
               </Button>
               <Button type="button" size="xs" variant="ghost" onClick={() => setConfirming(false)}>
-                Keep it
+                Keep key
               </Button>
             </span>
           ) : (
@@ -686,7 +687,7 @@ function EngineDetails({
           )}
           {engine.keyHelp !== undefined && <p className="text-xs text-t3">{engine.keyHelp}</p>}
           {engine.sharedWithModels && (
-            <p className="text-xs text-t3">{`This is also ${providerName}'s key for its chat models.`}</p>
+            <p className="text-xs text-t3">{`This key is also used for ${providerName}'s chat models.`}</p>
           )}
         </form>
       )}
@@ -721,7 +722,7 @@ function EngineDetails({
             if (model !== undefined) onAssign(model);
           }}
         >
-          {place === 0 ? "Searches first" : "Search with this first"}
+          {place === 0 ? "Searches first" : "Use first"}
         </Button>
         <Button
           type="button"
@@ -730,7 +731,7 @@ function EngineDetails({
           disabled={disabled || place === 0}
           onClick={() => onFallbacks(!inFallbacks)}
         >
-          {inFallbacks ? "Remove from the order" : "Add as a fallback"}
+          {inFallbacks ? "Remove from the order" : "Add as fallback"}
         </Button>
         <Button
           type="button"

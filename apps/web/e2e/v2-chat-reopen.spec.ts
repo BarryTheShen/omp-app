@@ -110,7 +110,7 @@ realTest.describe("new UI: a chat that could not open", () => {
       const loads = countLoads(page);
       await startNewChat(page);
       const failure = page.getByRole("alert").filter({
-        hasText: "Could not open this chat: The test failed this open",
+        hasText: "Could not open this chat. The test failed this open.",
       });
       await expect(failure).toBeVisible({ timeout: 90_000 });
       await failure.getByRole("button", { name: "Try again" }).click();
@@ -129,7 +129,7 @@ realTest.describe("new UI: a chat that could not open", () => {
       const origin = new URL(page.url()).origin;
       await page.goto(`${origin}/?linked=1#chat=01a1ffff-0000-7000-8000-000000000000`);
       const missing = page.getByRole("alert").filter({
-        hasText: "Could not open this chat: the app's server no longer has it.",
+        hasText: "Could not open this chat. The app's server no longer has it.",
       });
       await expect(missing).toBeVisible({ timeout: 90_000 });
       await expect(missing.getByRole("button", { name: "Try again" })).toHaveCount(0);

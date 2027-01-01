@@ -2,6 +2,7 @@
  * Over the message box: the sign-in the chat's model needs ends within days, and can be made again now, with nothing
  * stopped (the web app's `SignInSoonStrip`). `hidden` while the chat asks something, the sign-in's own page among it.
  */
+import { asSentence } from "@omp-app/contracts";
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSignInSoon } from "../../ui/src/chat/signInSoon";
@@ -34,7 +35,7 @@ export const SignInSoonStrip = memo(function SignInSoonStrip({
       })
       .catch((failure: unknown) =>
         setProblem(
-          `Not signed in: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not sign in. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         ),
       )
       .finally(() => setSigningIn(false));
@@ -42,8 +43,8 @@ export const SignInSoonStrip = memo(function SignInSoonStrip({
   return (
     <View style={styles.strip}>
       <Text style={styles.words}>
-        <Text style={styles.what}>{`${soon.name}'s sign-in ends ${soon.left}.`}</Text>
-        {" Its chats stop then."}
+        <Text style={styles.what}>{`${soon.name}'s sign-in expires ${soon.left}.`}</Text>
+        {" Chats that use it then stop."}
       </Text>
       {problem === null ? null : (
         <Text style={styles.problem} accessibilityRole="alert">

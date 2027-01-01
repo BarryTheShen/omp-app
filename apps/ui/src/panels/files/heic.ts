@@ -35,18 +35,18 @@ async function asJpeg(picture: Blob): Promise<Blob> {
       worker.onerror = ({ message }) => failed(new Error(message));
       worker.postMessage(file, [file]);
     });
-    if (pixels === null) throw new Error("There is no picture in this file.");
+    if (pixels === null) throw new Error("This file contains no image.");
     const canvas = document.createElement("canvas");
     canvas.width = pixels.width;
     canvas.height = pixels.height;
     const pen = canvas.getContext("2d");
     if (pen === null || !givesBackWhatIsDrawn(pen))
-      throw new Error("This browser hides what is drawn (resistFingerprinting).");
+      throw new Error("This browser blocks access to the image (resistFingerprinting).");
     pen.putImageData(pixels, 0, 0);
     return await new Promise((done, failed) =>
       canvas.toBlob(
         (jpeg) =>
-          jpeg === null ? failed(new Error("The picture is too large to draw.")) : done(jpeg),
+          jpeg === null ? failed(new Error("The image is too large to display.")) : done(jpeg),
         "image/jpeg",
         0.92,
       ),

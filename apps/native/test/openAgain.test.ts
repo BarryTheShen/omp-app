@@ -36,7 +36,7 @@ test("a chat the server refuses is not asked for again until the link was away a
 
 test("a chat the link was lost under opens again once a link is open, now or later", () => {
   let tries = 0;
-  const lost = new LinkLost("Connection to the app server closed");
+  const lost = new LinkLost("The connection to the server was closed");
   openAgain(link("open").client, lost, () => tries++);
   expect(tries).toBe(1);
   const later = link("reconnecting");

@@ -688,7 +688,7 @@ export function MessageBox({
     if (!sendsOnceThere || uploading) return;
     setSendsOnceThere(false);
     if (attached.some((each) => each.kind === "file" && each.failed !== null))
-      setProblem("Not sent yet: a file did not get there.");
+      setProblem("Could not send yet. A file was not uploaded.");
     else send("voice");
   }, [sendsOnceThere, uploading]);
 
@@ -744,7 +744,7 @@ export function MessageBox({
       <RecordingElsewhere client={client} owner={voiceOwner} />
       {sendsOnceThere ? (
         <Text style={styles.waits} onPress={() => setSendsOnceThere(false)}>
-          Sends once the file is there. Tap to keep it in the box.
+          Sends when the file is uploaded. Tap to keep the message in the box.
         </Text>
       ) : null}
       <RecoveredRecording client={client} onText={(words) => onSpoken(words, false)} />
@@ -788,7 +788,7 @@ export function MessageBox({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={
-                      item.failed === null ? item.name : `${item.name} was not sent. Try again`
+                      item.failed === null ? item.name : `Could not send ${item.name}. Try again`
                     }
                     disabled={item.failed === null || filesTo === null}
                     onPress={() => {
@@ -805,7 +805,7 @@ export function MessageBox({
                       numberOfLines={1}
                     >
                       {item.failed !== null
-                        ? "Not sent. Tap to try again"
+                        ? "Could not send. Tap to try again"
                         : item.done
                           ? (item.said ?? sizeText(item.size))
                           : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
@@ -900,7 +900,7 @@ export function MessageBox({
             {place === null ? null : (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={panel === "attach" ? "Close attach" : "Attach"}
+                accessibilityLabel={panel === "attach" ? "Close attachments" : "Attach"}
                 onPress={() => togglePanel("attach")}
                 hitSlop={8}
                 style={({ pressed }) => [boxKey.key, styles.plus, pressed && boxKey.pressed]}
@@ -985,7 +985,7 @@ export function MessageBox({
           ) : shownPanel.current === "quick" ? (
             <QuickPanel
               history={quick?.sent ?? null}
-              nothing={`Nothing sent in this ${kind === "thread" ? "thread" : "chat"} yet.`}
+              nothing={`No messages sent in this ${kind === "thread" ? "thread" : "chat"} yet.`}
               onSend={(prompt) => {
                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 setProblem(null);
@@ -1008,7 +1008,7 @@ export function MessageBox({
                 ? {}
                 : {
                     files: {
-                      detail: `Put a file in ${kind === "thread" ? "its" : "this"} chat's folder for omp`,
+                      detail: `Put a file in ${kind === "thread" ? "its" : "this"} chat's folder for the agent`,
                       onPick: () => void attachFrom(filesTo),
                     },
                   })}
@@ -1048,7 +1048,7 @@ export function MessageBox({
             client={client}
             visible={secret}
             onClose={() => setSecret(false)}
-            intro="Its placeholder goes into your message where the cursor is."
+            intro="The placeholder is inserted in your message at the cursor."
             onSaved={(saved) => {
               if (saved.placeholder !== null) insertAtCaret(saved.placeholder);
             }}

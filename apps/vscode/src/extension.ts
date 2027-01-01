@@ -39,8 +39,8 @@ export function activate(context: vscode.ExtensionContext): void {
       const app = await forgetKey(context);
       void vscode.window.showInformationMessage(
         app === null
-          ? "omp app's address is not set, so no key is kept."
-          : "Forgotten. The panel pairs again when it next opens; remove this computer in omp app's Settings → App → Devices too.",
+          ? "omp app's address is not set, so there is no key to remove."
+          : "Key removed. The panel must be paired again. Also remove this computer in omp app under Settings → App → Devices.",
       );
     }),
   );

@@ -32,12 +32,12 @@ export function QuestionsPart({
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       {chats === null ? (
         problem === null ? (
-          <Text style={kit.muted}>Reading the questions…</Text>
+          <Text style={kit.muted}>Loading the questions…</Text>
         ) : null
       ) : chats.length === 0 ? (
         <Text style={kit.muted}>
-          No chat is stopped waiting for you. When omp stops a chat to ask you, the question shows
-          here and above the chat's message box.
+          No chats are waiting for your answer. When omp asks you a question, it appears here and
+          above the chat's message box.
         </Text>
       ) : (
         chats.map((chat) => {

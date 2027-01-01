@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { APP_RELEASES, AppPort, AppUpdates, isNewerRelease } from "@omp-app/contracts";
+import { APP_RELEASES, AppPort, AppUpdates, asSentence, isNewerRelease } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { day, moment } from "../clock";
@@ -100,7 +100,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           keptUpdates.set({ ...next, job: null });
         },
         (failure: unknown) => {
-          if (check) setProblem(`Could not look for a newer release: ${words(failure)}`);
+          if (check) setProblem(`Could not check for updates. ${asSentence(words(failure))}`);
         },
       )
       .finally(() => check && setLooking(false));
@@ -126,7 +126,8 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           setUpdates(next);
           setConfirming(null);
         },
-        (failure: unknown) => setProblem(`omp-app ${version} was not installed: ${words(failure)}`),
+        (failure: unknown) =>
+          setProblem(`Could not install omp-app ${version}. ${asSentence(words(failure))}`),
       )
       .finally(() => setBusy(false));
   };
@@ -158,8 +159,8 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
         setDesktopStep({
           kind: "by-hand",
           why: /not found|unknown command/i.test(why)
-            ? "This desktop app is older than in-app updates: install the new one by hand once."
-            : `The desktop app was not updated: ${why}`,
+            ? "This version of the desktop app cannot update itself. Install the new version manually once."
+            : `Could not update the desktop app. ${asSentence(why)}`,
         });
       },
     );
@@ -179,7 +180,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           {newer !== null && job === null && (
             <div className="flex items-center gap-4">
               <p className="min-w-0 flex-1 text-sm text-t1">
-                omp-app {newer} is out
+                omp-app {newer} is available
                 {updates.latest === null ? "" : ` (${day(updates.latest.at)})`}.
               </p>
               {can && (
@@ -198,14 +199,14 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
             <div className="text-xs text-t3">
               <p>
                 {updates.install.reason}
-                {updates.install.command === undefined ? "" : " Run on the server's computer:"}
+                {updates.install.command === undefined ? "" : " Run this command on the server:"}
               </p>
               {updates.install.command !== undefined && <Command text={updates.install.command} />}
             </div>
           )}
           {newer === null && latest !== null && updates.checkProblem === undefined && (
             <p className="text-xs text-t3">
-              This is the newest release
+              This is the latest version
               {updates.checkedAt === null ? "" : `, as of ${moment(updates.checkedAt)}`}.
             </p>
           )}
@@ -220,8 +221,8 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
             >
               <p className="text-sm text-t1">Install omp-app {confirming} on the server now?</p>
               <p className="mt-1 text-xs text-t3">
-                The server restarts with it: every chat reconnects, and opening a chat is slow for
-                about a minute.
+                The server restarts and every chat reconnects. Opening a chat is slow for about a
+                minute.
               </p>
               <div className="mt-2 flex gap-2">
                 <Button size="sm" disabled={busy} onClick={() => install(confirming)}>
@@ -245,13 +246,13 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           )}
           {job?.step === "installing" && (
             <p role="status" className="text-xs text-t2">
-              Installing omp-app {job.version}: the server restarts, and this page offers to reload
-              when it is back.
+              Installing omp-app {job.version}. The server restarts, and this page offers to reload
+              afterwards.
             </p>
           )}
           {job?.step === "failed" && (
             <p role="alert" className="text-xs text-bad-ink">
-              omp-app {job.version} did not install
+              omp-app {job.version} could not be installed
               {job.detail === undefined ? "." : `: ${job.detail}`}
             </p>
           )}
@@ -267,7 +268,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
                   disabled={busy || confirming !== null}
                   onClick={() => setConfirming(last.from)}
                 >
-                  Go back to {last.from}
+                  Restore {last.from}
                 </Button>
               )}
             </div>
@@ -289,8 +290,8 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
               </div>
               {desktopStep?.kind === "installing" && (
                 <p role="status" className="text-xs text-t2">
-                  Downloading omp-app {desktopNewer}; Ubuntu asks your password to install it, then
-                  the app restarts.
+                  Downloading omp-app {desktopNewer}. Ubuntu asks for your password to install it,
+                  then the app restarts.
                 </p>
               )}
               {desktopStep?.kind === "by-hand" && (
@@ -303,7 +304,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           )}
           <div>
             <Button size="sm" variant="outline" disabled={looking} onClick={() => read(true)}>
-              {looking ? "Looking…" : "Look for a newer release"}
+              {looking ? "Checking…" : "Check for updates"}
             </Button>
           </div>
         </div>

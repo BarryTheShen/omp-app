@@ -374,7 +374,7 @@ export const SetOmpUpdatesArgs = z
     installHour: OmpUpdateSchedule.shape.installHour.optional(),
   })
   .strict()
-  .refine((args) => Object.keys(args).length > 0, { message: "Name a setting to change." });
+  .refine((args) => Object.keys(args).length > 0, { message: "Select a setting to change." });
 export type SetOmpUpdatesArgs = z.infer<typeof SetOmpUpdatesArgs>;
 
 /** Where omp-app's releases are published: `<this>/download/v<version>/<file>`. */
@@ -383,7 +383,7 @@ export const APP_RELEASES = "https://github.com/BarryTheShen/omp-app/releases";
 /** A release of omp-app as its version says it: three numbers (`0.3.1684`). */
 export const AppVersion = z
   .string()
-  .regex(/^\d+\.\d+\.\d+$/, "A version is three numbers, as 0.3.1684.");
+  .regex(/^\d+\.\d+\.\d+$/, "Enter a version with three numbers, for example 0.3.1684.");
 
 /** Whether release `a` is newer than release `b` (three numbers each). */
 export function isNewerRelease(a: string, b: string): boolean {

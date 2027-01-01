@@ -159,7 +159,7 @@ export class SharedThreads {
     const share = this.#shares.get(id) ?? { with: [], steps: {} };
     if (share.with.length >= WORK_THREAD_SHARES_MAX)
       throw new WorkThreadRefused(
-        `Thread ${id} is shared with ${WORK_THREAD_SHARES_MAX} chats already, the most there can be.`,
+        `The thread ${id} is already shared with ${WORK_THREAD_SHARES_MAX} chats, which is the maximum.`,
       );
     await this.#set(id, { ...share, with: [...share.with, chat] });
     return true;

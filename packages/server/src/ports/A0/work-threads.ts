@@ -1,6 +1,7 @@
 import type { FolderPath, WorkThreadImage, WorkThreadImageUpload } from "@omp-app/contracts";
 import {
   AppFailure,
+  asSentence,
   chatsNamedIn,
   firstLetters,
   GLANCE_READS,
@@ -566,7 +567,11 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       onFailed: (problem) => {
         const who = chat === lead ? "Its chat" : "A chat that shares it";
         void store
-          .post(summary.id, { type: "update", text: `${who} was not told: ${problem}` }, APP)
+          .post(
+            summary.id,
+            { type: "update", text: `Could not notify ${who}. ${asSentence(problem)}` },
+            APP,
+          )
           .catch(() => undefined);
       },
     });
@@ -701,7 +706,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     // One changed a moment ago is still being written: the chat gets that one.
     await store.settled();
     const state = store.askOf(summary.id, ask);
-    if (state === null) throw new WorkThreadRefused(`there is no ask ${ask}`);
+    if (state === null) throw new WorkThreadRefused(`There is no ask ${ask}`);
     const ready = state.questions.filter(
       (question) => state.answers.has(question.id) && !state.sent.has(question.id),
     );
@@ -1004,7 +1009,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           const owner =
             to.kind === "chat" ? to.threadId : to.kind === "main" ? store.mainChat() : null;
           if (to.kind === "main" && owner === null)
-            throw new WorkThreadRefused("No main chat is set: pick a chat, or start a new one.");
+            throw new WorkThreadRefused("No main chat is set. Select a chat or start a new one.");
           const call = callOf(args);
           const summary = await store.open(
             // Said either way, so only a thread from before the flag is told apart by its title (`titledFromMessage`).
@@ -1036,7 +1041,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           } catch (error) {
             throw new AppFailure({
               code: "unavailable",
-              message: `The thread is open, but it could not reach a chat: ${error instanceof Error ? error.message : String(error)}`,
+              message: `The thread was created, but no chat could be reached. ${asSentence(error instanceof Error ? error.message : String(error))}`,
               retryable: false,
             });
           }
@@ -1053,7 +1058,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
             images = [],
           } = args as { id: string; text: string; images?: readonly WorkThreadImageUpload[] };
           if (text === "" && images.length === 0)
-            throw new WorkThreadRefused("Write something or add an image.");
+            throw new WorkThreadRefused("Enter a message or add an image.");
           const before = found(id);
           const call = callOf(args);
           const known = call === undefined ? null : store.taken(call);
@@ -1088,7 +1093,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       if (image === null)
         throw new AppFailure({
           code: "not_found",
-          message: `Thread ${id} has no image ${name}.`,
+          message: `The thread ${id} has no image ${name}.`,
           retryable: false,
         });
       return image;
@@ -1145,7 +1150,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const thread = found(id).id;
         const asked = store.askOf(thread, ask);
         if (away === undefined || !asked?.questions.some((question) => question.id === questionId))
-          throw new WorkThreadRefused(`Thread ${id} has no such question.`);
+          throw new WorkThreadRefused(`The thread ${id} does not have this question.`);
         // Answered from another device meanwhile: there is nothing to come back to.
         if (!asked.answers.has(questionId)) await away.set(thread, ask, questionId, until);
         const { summary } = store.read(thread) ?? { summary: found(id) };
@@ -1164,7 +1169,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const thread = found(id).id;
         const asked = store.askOf(thread, ask);
         if (types === undefined || !asked?.questions.some((question) => question.id === questionId))
-          throw new WorkThreadRefused(`Thread ${id} has no such question.`);
+          throw new WorkThreadRefused(`The thread ${id} does not have this question.`);
         // Answered from another device meanwhile: it needs nothing any more.
         if (!asked.answers.has(questionId)) await types.set(thread, ask, questionId, type);
         // What takes the person's hands, or their knowledge, is no choice their chat can make for them.
@@ -1282,7 +1287,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       forApps(async () => {
         const { id, chat, on } = args as { id: string; chat: ThreadId; on: boolean };
         const before = found(id);
-        if (shared === undefined) throw new WorkThreadRefused("This server shares no threads.");
+        if (shared === undefined)
+          throw new WorkThreadRefused("This server does not support shared threads.");
         const changed = await (on
           ? shared.share(before.id, chat)
           : shared.unshare(before.id, chat));
@@ -1399,14 +1405,14 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       if (eta !== undefined) await context.etas?.set(summary.id, readEta(eta, now()));
       if (step !== undefined && noStep === null) {
         const progress = summary.progress;
-        if (progress === null) throw new WorkThreadRefused(`thread ${id} has no steps to tick`);
+        if (progress === null) throw new WorkThreadRefused(`The thread ${id} has no steps`);
         const at =
           typeof step === "number"
             ? step - 1
             : (progress.steps ?? []).findIndex((name) => name.toLowerCase() === step.toLowerCase());
         if (at < 0 || at >= progress.total)
           throw new WorkThreadRefused(
-            `thread ${id} has no step ${typeof step === "number" ? step : `"${step}"`}${progress.steps === undefined ? "" : `; its steps: ${progress.steps.join(", ")}`}`,
+            `The thread ${id} has no step ${typeof step === "number" ? step : `"${step}"`}${progress.steps === undefined ? "" : `. Its steps are ${progress.steps.join(", ")}`}`,
           );
         if (at + 1 > progress.done)
           summary = (
@@ -1430,8 +1436,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       if (why !== null)
         throw new WorkThreadRefused(
           [
-            text === undefined ? null : "The words were posted.",
-            noStep === null ? null : "The step was not ticked.",
+            text === undefined ? null : "The text was posted.",
+            noStep === null ? null : "The step was not marked as completed.",
             noClose === null ? null : "The thread was not closed.",
             why,
           ]

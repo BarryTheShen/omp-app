@@ -4,7 +4,7 @@ import { pauseClock } from "./pauseClock";
 
 /** omp's own words for a pause (pi-tui `pause-screen.ts`). */
 const PAUSE_WORDS =
-  "Main agent, subagents, and advisor hold at their next step. In-flight calls finish; nothing new starts until you resume. Steering and follow-ups already queued send after you resume.";
+  "The main agent, subagents and advisor pause at their next step. Running calls finish, and nothing new starts until you resume. Queued messages are sent after you resume.";
 
 /**
  * The chat is paused (omp's `/pause`): how long, and how to go on. Resume, or Esc, Enter or Space in the empty box, as
@@ -40,11 +40,11 @@ export function PausedRow({
         {reason !== undefined && <span className="min-w-0 truncate">{reason}</span>}
         {held.length > 0 ? (
           <span className="min-w-0 truncate" title={held.join("\n")}>
-            {held.length === 1 ? "1 message waits" : `${held.length} messages wait`}
+            {held.length === 1 ? "1 message queued" : `${held.length} messages queued`}
           </span>
         ) : (
           reason === undefined && (
-            <span className="min-w-0 truncate">Every agent holds at its next step</span>
+            <span className="min-w-0 truncate">Agents pause at their next step</span>
           )
         )}
       </span>

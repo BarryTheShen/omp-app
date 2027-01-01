@@ -23,7 +23,7 @@ export type BroadcastId = z.infer<typeof BroadcastId>;
 
 export const BroadcastTo = z
   .object({ agents: z.boolean(), chats: z.boolean() })
-  .refine(({ agents, chats }) => agents || chats, "It goes to the agents, the chats or both.");
+  .refine(({ agents, chats }) => agents || chats, "Select agents, chats or both.");
 export type BroadcastTo = z.infer<typeof BroadcastTo>;
 
 /**

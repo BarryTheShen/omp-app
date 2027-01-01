@@ -39,10 +39,7 @@ export const McpCommandServerName = z
   .string()
   .min(1)
   .max(100)
-  .regex(
-    SERVER_NAME,
-    "Use letters, digits, '.', ':', '-' or '_'; a server name cannot contain spaces.",
-  );
+  .regex(SERVER_NAME, "Use letters, digits, '.', ':', '-' or '_', without spaces.");
 export type McpCommandServerName = z.infer<typeof McpCommandServerName>;
 
 export const McpCommandServerStatus = z.enum([

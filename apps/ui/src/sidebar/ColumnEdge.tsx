@@ -87,7 +87,7 @@ export function ColumnEdge({
       aria-valuemax={max}
       aria-valuenow={width ?? undefined}
       tabIndex={0}
-      title={`Drag to resize the ${name}; double click for its own width`}
+      title={`Drag to resize the ${name}. Double-click to reset its width.`}
       className={cn(
         "absolute inset-y-0 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-l2 focus-visible:bg-l3",
         "tablet:before:absolute tablet:before:inset-y-0",

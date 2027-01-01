@@ -123,10 +123,10 @@ async function rig(change: Partial<Add> = {}) {
 describe("what becomes of a watch", () => {
   test("a plain one runs once; its end, well or with an error, is told once, with its last lines", async () => {
     for (const [well, says] of [
-      [true, 'The watch "cert" (the new certificate) has ended by itself after 5 min.'],
+      [true, 'The watch "cert" (the new certificate) has ended after 5 min.'],
       [
         false,
-        'The watch "cert" (the new certificate) has ended with an error after 5 min: exit code 3.',
+        'The watch "cert" (the new certificate) ended with an error after 5 min (exit code 3).',
       ],
     ] as const) {
       const { runs, told, end, wait, its } = await rig();
@@ -136,7 +136,7 @@ describe("what becomes of a watch", () => {
       const how = well ? "well" : "badly";
       expect(its()).toMatchObject({ running: false, next: null, over: { how } });
       expect(told).toEqual([
-        `${thread}: ${says}\n\nIts last lines:\n\n\`\`\`\`text\nline one\nline two\n\`\`\`\``,
+        `${thread}: ${says}\n\nLast\nlines of output:\n\n\`\`\`\`text\nline one\nline two\n\`\`\`\``,
       ]);
       // It stays in the list for three days, then it goes with its files.
       await wait(3 * DAY - MINUTE);
@@ -163,7 +163,7 @@ describe("what becomes of a watch", () => {
     await end(true);
     expect(its().over).toMatchObject({ how: "well" });
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain('The watch "cert" (the new certificate) found what it looked for.');
+    expect(told[0]).toContain('The watch "cert" (the new certificate) found a result.');
   });
 
   test("one that is kept starts again however it ends, after longer and longer pauses; five errors in a row are told once", async () => {
@@ -181,7 +181,7 @@ describe("what becomes of a watch", () => {
       expect(its().running).toBe(true);
     }
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain("has ended with an error 5 times in a row, the last time so: exit");
+    expect(told[0]).toContain("has 5 errors in a row, the last time so: exit");
     expect(told[0]).toContain("at the latest every 10 min.");
     // Ten minutes of good running, and the pauses begin anew.
     await wait(10 * MINUTE);

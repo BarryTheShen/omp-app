@@ -410,7 +410,7 @@ describe("McpCommandsService", () => {
     );
     expect(added.status).toBe("configured");
     expect(added.server?.url).toBe("https://mcp.example.test");
-    expect(added.message).toBe("The MCP server was added.");
+    expect(added.message).toBe("MCP server added.");
     expect(add.calls[0]?.command).toContain("https://mcp.example.test/api/v1");
 
     const testServer = serviceFor(
@@ -425,7 +425,7 @@ describe("McpCommandsService", () => {
       }),
     );
     expect(tested.status).toBe("ready");
-    expect(tested.message).toBe("Connected to the MCP server. Found 2 tools.");
+    expect(tested.message).toBe("Connected to the MCP server. 2 tools found.");
   });
   test("uses singular wording when one MCP tool connects", async () => {
     const tested = await serviceFor('Server "one" connected (1 tools).').service.action(
@@ -436,14 +436,14 @@ describe("McpCommandsService", () => {
         scope: "user",
       }),
     );
-    expect(tested.message).toBe("Connected to the MCP server. Found 1 tool.");
+    expect(tested.message).toBe("Connected to the MCP server. 1 tool found.");
   });
   test("a reload omp answers over RPC says the command list was refreshed, and that no server reconnected", async () => {
     const reloaded = await serviceFor("MCP runtime reload requested.").service.action(
       mcpAction({ operation: "reload", operationId: "reload-one" }),
     );
     expect(reloaded.message).toBe(
-      "The command list was refreshed. MCP servers were not reconnected: that needs omp's terminal.",
+      "The command list was refreshed. To reconnect MCP servers, use omp's terminal.",
     );
   });
   test("quotes MCP add words so omp's parser preserves every argument", async () => {
@@ -505,7 +505,7 @@ describe("McpCommandsService", () => {
     const listError = await appFailure(serviceFor(rawListError).service.servers({ threadId }));
     expect(listError.appError).toMatchObject({
       code: "omp_error",
-      message: "The MCP server command could not be completed.",
+      message: "Could not complete the MCP command server.",
     });
     expect(JSON.stringify(listError.appError)).not.toContain(rawListError);
 
@@ -540,7 +540,7 @@ describe("McpCommandsService", () => {
     const gatewayError = await appFailure(new McpCommandsService(runner).prompts({ threadId }));
     expect(gatewayError.appError).toMatchObject({
       code: "omp_error",
-      message: "The MCP prompt list command could not be completed.",
+      message: "Could not complete the MCP command prompt list.",
     });
     expect(JSON.stringify(gatewayError.appError)).not.toContain(privateConfigPath);
   });
@@ -667,7 +667,7 @@ describe("McpCommandsService", () => {
       async run() {
         throw new AppFailure({
           code: "cancelled",
-          message: "The call was cancelled.",
+          message: "The request was canceled.",
           retryable: false,
         });
       },

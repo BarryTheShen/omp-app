@@ -120,7 +120,7 @@ export function createBroadcasts(context: BroadcastsContext): Broadcasts {
             zone: string;
             call: string;
           };
-          refuseOthers(context.counts(connectionId), "Send it");
+          refuseOthers(context.counts(connectionId), "Send the message");
           if (!isZone(zone))
             throw new AppFailure({
               code: "invalid_args",
@@ -141,12 +141,12 @@ export function createBroadcasts(context: BroadcastsContext): Broadcasts {
           return broadcast;
         },
         takeBack: (args: unknown, { connectionId }: PortHandlerContext): Broadcast => {
-          refuseOthers(context.counts(connectionId), "Take it back");
+          refuseOthers(context.counts(connectionId), "Withdraw the message");
           const taken = book.takeBack((args as { id: BroadcastId }).id);
           if (taken !== null) return taken;
           throw new AppFailure({
             code: "not_found",
-            message: "This message is no longer kept.",
+            message: "This message no longer exists.",
             retryable: false,
           });
         },

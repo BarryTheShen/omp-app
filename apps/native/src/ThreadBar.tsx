@@ -54,7 +54,7 @@ export function ThreadBar({
         </View>
         {waitsOnYou(summary) ? (
           <Text style={styles.waits} numberOfLines={1} maxFontSizeMultiplier={LARGEST}>
-            Waiting on you
+            Waiting for you
           </Text>
         ) : null}
         <View style={styles.kind}>

@@ -52,21 +52,21 @@ describe("the MCP server form (#16)", () => {
     const form = formOf(saved);
     const renamed = { ...form, env: [{ key: "GH_TOKEN", value: "", savedKey: "GITHUB_TOKEN" }] };
     expect(configOf(renamed)).toEqual({
-      problem: "Type the value of GH_TOKEN again: its saved value is under GITHUB_TOKEN.",
+      problem: "Enter the value of GH_TOKEN again. Its saved value is under GITHUB_TOKEN.",
     });
     expect(configOf({ ...form, command: " " })).toEqual({
-      problem: "A local server needs the command that starts it.",
+      problem: "Enter the command that starts the local server.",
     });
     expect(configOf({ ...form, kind: "http", url: "mcp.example.com" })).toEqual({
-      problem: "The server's address starts with https:// or http://.",
+      problem: "The server's address must start with https:// or http://.",
     });
     expect(configOf({ ...form, name: "two  spaces" })).toEqual({
-      problem: "Name it with letters, digits, '.', ':', '-', '_' and single spaces.",
+      problem: "Use letters, digits, '.', ':', '-', '_' and single spaces.",
     });
     expect(
       configOf({ ...form, env: [...form.env, { key: "EMPTY", value: "x", savedKey: null }] }),
     ).toEqual({
-      problem: "Two variables are named EMPTY.",
+      problem: "Two variables have the name EMPTY.",
     });
   });
 
@@ -122,7 +122,7 @@ describe("the MCP server form (#16)", () => {
         args: "-y\nserver",
         env: [{ key: "TOKEN", value: "t", savedKey: null }],
       },
-      note: "This JSON has 2 servers: the form has the first, github. Add the others one at a time.",
+      note: "This JSON has 2 servers. The form shows the first one, github. Add the others separately.",
     });
     const vscode = formFromJson(
       JSON.stringify({
@@ -152,10 +152,10 @@ describe("the MCP server form (#16)", () => {
       note: null,
     });
     expect(formFromJson("{ nope", "user")).toEqual({
-      problem: "This is not JSON: check its quotes, commas and brackets.",
+      problem: "This is not valid JSON. Check the quotes, commas and brackets.",
     });
     expect(formFromJson(JSON.stringify({ theme: "dark" }), "user")).toEqual({
-      problem: "No MCP server in this JSON: a server has a command or a url.",
+      problem: "This JSON contains no MCP server. A server has a command or a url.",
     });
   });
 

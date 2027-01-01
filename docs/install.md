@@ -53,7 +53,7 @@ Then open the whole link in the browser of the computer you sit at.
 
 **Step 4. Sign in to a model.** The app opens on a new chat. Press **Settings** at the foot of the chat list, then **Providers**. Under "Sign-in" choose your provider in the list "Sign in to a provider" (type a part of its name to find it) and press **Sign in**. What the provider needs shows below it: **Open the sign-in page** leads to its page, and the key or the code from there goes into the field. Press **Finish sign-in** and wait a few seconds, until your provider stands in the list with your account. (If you use omp on this computer already, its sign-ins are there, and you can skip this step.)
 
-**Step 5. Say hello.** Press Escape to close the settings. Press **Choose a model** under the message box and pick one; any will do. Type `Hello` into the message box and press Enter. After a few seconds the model's answer stands under your message: the app is set up. The chat list now has this chat, under a name that the app gives it by itself.
+**Step 5. Say hello.** Press Escape to close the settings. Press **Select a model** under the message box and pick one; any will do. Type `Hello` into the message box and press Enter. After a few seconds the model's answer stands under your message: the app is set up. The chat list now has this chat, under a name that the app gives it by itself.
 
 **Next:** [open it on your phone](devices.md#the-shortest-way-your-phone-with-tailscale). Notifications, other computers and everything else the app does are in [Using the app](using.md). When a step shows something else, look in [Troubleshooting](troubleshooting.md).
 
@@ -145,7 +145,7 @@ To give the service environment variables, see [Configuration](configuration.md#
 
 Update the server to the newer version in Settings → App, with **Update server**.
 
-**In the app.** When a newer version is out, a card in the app says so, with **Update** when the app can do it itself, and **Later**. Settings → App → omp-app says the same, and **Look for a newer release** looks now.
+**In the app.** When a newer version is out, a card in the app says so, with **Update** when the app can do it itself, and **Later**. Settings → App → omp-app says the same, and **Check for updates** looks now.
 
 - **Update server** downloads the new version of the `omp-app` package, checks it against the signed sums, installs it and restarts the server; pages that are open load again by themselves. It needs the app to run as the user service, and `sudo` without a password (many rented servers have it so). Elsewhere the section says why it cannot, and shows the command for you to type. After an update, **Go back** installs the version before it.
 - **Update this app**, in the window on Linux, installs the newer window and asks for your password.
@@ -188,7 +188,7 @@ sudo apt remove omp-app-desktop
 
 If you typed `sudo loginctl enable-linger "$USER"` for the app alone, `sudo loginctl disable-linger "$USER"` undoes it.
 
-Your chats and settings stay in your home folder: install the app again, and everything is there as before. To delete what the app itself kept (Workbench's threads, the to-do list, wake-ups, the paired devices, unsent texts, the window's settings) and what you set for its service, remove its folders. Nothing brings these back. Your chats stay, as they belong to omp:
+Your chats and settings stay in your home folder: Install the app again to update, and everything is there as before. To delete what the app itself kept (Workbench's threads, the to-do list, wake-ups, the paired devices, unsent texts, the window's settings) and what you set for its service, remove its folders. Nothing brings these back. Your chats stay, as they belong to omp:
 
 <!-- guide-check: folders -->
 ```bash

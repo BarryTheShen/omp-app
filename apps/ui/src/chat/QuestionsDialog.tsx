@@ -270,7 +270,7 @@ export function QuestionsDialog({
     secondsLeft === undefined ? null : (
       <span
         className="font-mono text-xs text-t3 tabular-nums"
-        title="Answers the recommended option when the time runs out"
+        title="The recommended options are submitted when the time runs out"
       >
         {clock(secondsLeft)}
       </span>
@@ -422,7 +422,7 @@ export function QuestionsDialog({
             onClick={goOn}
             title={
               goOnLabel === "Skip"
-                ? "Leave this question unanswered (Esc skips them all)"
+                ? "Skip this question (Esc skips all questions)"
                 : `${goOnLabel}  Enter`
             }
           >
@@ -469,7 +469,7 @@ function QuestionBody({
   const otherRow = (
     <span className="flex min-w-0 flex-col">
       <span className="text-t1">Other…</span>
-      <span className="text-xs text-t3">Type your own answer</span>
+      <span className="text-xs text-t3">Enter your own answer</span>
     </span>
   );
   return (
@@ -555,7 +555,7 @@ function QuestionBody({
           data-typed
           rows={2}
           aria-label={`Your own answer: ${question.question}`}
-          placeholder="Type your own answer"
+          placeholder="Enter your own answer"
           value={chosen.typed ?? ""}
           onChange={(event) => onTyped(event.target.value)}
         />
@@ -573,7 +573,7 @@ function QuestionBody({
           <Textarea
             data-note
             aria-label="Note on your answer"
-            placeholder="A note the agent gets with your answer"
+            placeholder="Note for the agent about your answer"
             className="min-h-16"
             value={chosen.note}
             onChange={(event) => onNote(event.target.value)}

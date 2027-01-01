@@ -5,7 +5,7 @@
  * settings screen.
  */
 import type { AppClient } from "@omp-app/client";
-import type { ConfigWriteLayer, FolderPath } from "@omp-app/contracts";
+import { asSentence, type ConfigWriteLayer, type FolderPath } from "@omp-app/contracts";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   loadSettingsData,
@@ -45,7 +45,7 @@ export function useSettings(client: AppClient, folder: FolderPath | null): Setti
       (failure: unknown) =>
         alive &&
         setProblem(
-          `The settings could not be loaded: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not load the settings. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         ),
     );
     return () => {

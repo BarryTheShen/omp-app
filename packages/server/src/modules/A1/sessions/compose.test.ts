@@ -361,7 +361,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "Close this chat before deleting it: omp has it open.",
+          message: "omp still has this chat open. Close it before you delete it.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -474,7 +474,7 @@ describe("the session store the server composes", () => {
         appError: {
           code: "conflict",
           message:
-            "Another tab or window has this chat open. Close it there, then delete it again.",
+            "This chat is open in another tab or window. Close it there, then delete it again.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -522,7 +522,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "Wait for this chat's turn to finish, then delete it.",
+          message: "Wait until this chat's turn has ended, then delete the chat.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -562,7 +562,7 @@ describe("the session store the server composes", () => {
         appError: {
           code: "conflict",
           message:
-            "Another tab or window has this chat open. Close it there, then delete it again.",
+            "This chat is open in another tab or window. Close it there, then delete it again.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -590,7 +590,7 @@ describe("the session store the server composes", () => {
         appError: {
           code: "conflict",
           message:
-            "Another tab or window has this chat open. Close it there, then delete it again.",
+            "This chat is open in another tab or window. Close it there, then delete it again.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -621,7 +621,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp did not stop, so this chat was not deleted. Try again in a moment.",
+          message: "omp did not stop, so this chat was not deleted. Try again soon.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -663,7 +663,7 @@ describe("the session store the server composes", () => {
       expect(await refused).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp did not stop, so this chat was not deleted. Try again in a moment.",
+          message: "omp did not stop, so this chat was not deleted. Try again soon.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -686,7 +686,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp is still finishing this chat. Try again in a moment.",
+          message: "omp is still finishing this chat. Try again soon.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -723,7 +723,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp is still finishing this chat. Try again in a moment.",
+          message: "omp is still finishing this chat. Try again soon.",
         },
       });
       expect(holds.get("tab-one")).toBe(1);
@@ -797,7 +797,7 @@ describe("the session store the server composes", () => {
         appError: {
           code: "conflict",
           message:
-            "Another tab or window has this chat open. Close it there, then delete it again.",
+            "This chat is open in another tab or window. Close it there, then delete it again.",
         },
       });
       expect(holds.get("tab-one")).toBe(1);
@@ -846,7 +846,7 @@ describe("the session store the server composes", () => {
       expect(await refusedToTabOne).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp did not stop, so this chat was not deleted. Try again in a moment.",
+          message: "omp did not stop, so this chat was not deleted. Try again soon.",
         },
       });
 
@@ -858,7 +858,7 @@ describe("the session store the server composes", () => {
         appError: {
           code: "conflict",
           message:
-            "Another tab or window has this chat open. Close it there, then delete it again.",
+            "This chat is open in another tab or window. Close it there, then delete it again.",
         },
       });
       expect(holds.get("tab-one")).toBe(1);
@@ -896,7 +896,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "Wait for this chat's turn to finish, then delete it.",
+          message: "Wait until this chat's turn has ended, then delete the chat.",
         },
       });
       expect(holds.get("tab-one")).toBe(1);

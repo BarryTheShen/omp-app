@@ -25,7 +25,7 @@ export function EntryQuotes({
       : () => openChat({ kind: "existing", threadId: chat as ThreadId, sessionFile: null });
   };
   return (
-    <ul aria-label="Your words" className="mt-1.5 flex flex-col gap-1.5">
+    <ul aria-label="Your messages" className="mt-1.5 flex flex-col gap-1.5">
       {quotes.map((quote, index) => (
         // The places stand as they were given, and one may be given twice.
         // biome-ignore lint/suspicious/noArrayIndexKey: the list never changes its order

@@ -26,7 +26,7 @@ export function savedModelFromOmpText(text: string): string | undefined {
 export function modelUnavailableFailure(model: string): AppFailure {
   return new AppFailure({
     code: "model_unavailable",
-    message: `This chat used ${model}, which is not available any more. Pick another model to open it.`,
+    message: `This chat used ${model}, which is no longer available. Select another model to open the chat.`,
     retryable: false,
   });
 }

@@ -102,7 +102,7 @@ describe("OmpCommandGateway typed mode-change handler", () => {
     const { handlers } = handlersRejecting(
       new AppFailure({
         code: "unavailable",
-        message: "Slash command /computer is not available in this omp session.",
+        message: "The command /computer is not available in this chat.",
         retryable: true,
       }),
     );
@@ -118,7 +118,7 @@ describe("OmpCommandGateway typed mode-change handler", () => {
     const { handlers } = handlersRejecting(
       new AppFailure({
         code: "cancelled",
-        message: "The command was cancelled.",
+        message: "The command was canceled.",
         retryable: false,
       }),
     );

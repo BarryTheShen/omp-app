@@ -53,19 +53,19 @@ export async function whyNotShown(
     const reason = (cause instanceof Error ? cause.message : String(cause)).replace(/\.$/, "");
     return {
       kind: "unreachable",
-      text: `omp app can't be reached at ${app} (${reason}). Check that omp app is running, that the address is right, and that this computer can reach that server.`,
+      text: `Could not reach omp app at ${app} (${reason}). Check that omp app is running, the address is correct, and this computer can reach the server.`,
     };
   }
   await response.body?.cancel().catch(() => undefined);
   if (!response.ok)
     return {
       kind: "not-the-app",
-      text: `${app} answered ${response.status}${response.statusText === "" ? "" : ` ${response.statusText}`} instead of omp app's page. Check that the address is the one you open omp app at in a browser.`,
+      text: `${app} returned ${response.status}${response.statusText === "" ? "" : ` ${response.statusText}`} instead of omp app's page. Check that this address opens omp app in a browser.`,
     };
   if (!framesSidebar(response.headers.get("content-security-policy"), extension))
     return {
       kind: "not-allowed",
-      text: `omp app at ${app} doesn't let this sidebar show it: it is older than this extension. Update omp app, then click Try again.`,
+      text: `omp app at ${app} is older than this extension and cannot be displayed in this sidebar. Update omp app, then select Try again.`,
     };
   return null;
 }
@@ -74,6 +74,6 @@ export async function whyNotShown(
 export function noAnswerText(app: string, why: NotShown | null): string {
   return (
     why?.text ??
-    `omp app at ${app} answers, but its page didn't open in this sidebar. Click Try again; if it stays like this, open ${app} in a tab to see whether it opens there.`
+    `omp app at ${app} responds, but its page did not open in this sidebar. Select Try again. If this does not help, open ${app} in a tab.`
   );
 }

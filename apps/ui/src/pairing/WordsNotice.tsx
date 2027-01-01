@@ -14,11 +14,11 @@ export function WordsNotice({ client }: { readonly client: AppClient }): ReactNo
   const [away, setAway] = useState(false);
   if (other === null || away) return null;
   return (
-    <div role="alert" aria-label="Your words" className={PLACE}>
+    <div role="alert" aria-label="Your messages" className={PLACE}>
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-bad" />
       <span className="min-w-0 flex-1 max-sm:basis-[80%]">{WORDS_MARK_CHANGED}</span>
       <Button size="sm" variant="secondary" className="max-sm:h-11 tablet:h-11" onClick={take}>
-        I set it up anew
+        Confirm new setup
       </Button>
       <Button
         size="icon-sm"

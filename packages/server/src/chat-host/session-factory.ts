@@ -287,7 +287,7 @@ export async function createChatSession(
     nativeFlagOwnership: "preliminary",
   });
   if (typeof parsed.resume === "string" && !sessionManager) {
-    throw new SessionResolutionError("Resume cancelled: the session was not moved.");
+    throw new SessionResolutionError("Resume canceled. The session stays where it was.");
   }
   if (typeof parsed.resume === "string" && sessionManager && !parsed.noSession) {
     const previousCwd = cwd;
@@ -299,7 +299,7 @@ export async function createChatSession(
     );
     cwd = resumed.cwd;
     if (resumed.chdirFailed !== undefined) {
-      notice(`Could not switch to resumed project ${resumed.chdirFailed}; staying in ${cwd}.`);
+      notice(`Could not open the project folder ${resumed.chdirFailed}. Using ${cwd} instead.`);
     }
     if (cwd !== previousCwd) {
       parsed.cwd = cwd;
@@ -314,7 +314,9 @@ export async function createChatSession(
   // has not written since was owned by nobody: an `omp-app tui` opened on it took the lease, and the app's next write
   // moved the chat to a new file. The host claims it as it opens, as a write would; held elsewhere, omp's own rule stands.
   if (sessionManager?.isOwnedElsewhere()) {
-    notice("Another omp has this chat open: this chat's next message goes to a copy of it.");
+    notice(
+      "This chat is also open in another omp. Your next message is sent to a copy of this chat.",
+    );
   }
   await pluginPreload;
   scheduleMarketplaceAutoUpdate({

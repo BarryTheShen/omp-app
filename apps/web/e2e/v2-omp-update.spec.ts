@@ -149,8 +149,8 @@ realTest.describe("an omp update: the switch", () => {
         await box(idle.page).fill("queued during the update");
         await idle.page.getByRole("button", { name: "Queue for later" }).click();
         const later = idle.page.getByRole("dialog", { name: "Queue for later" });
-        await later.getByRole("radio", { name: "When this chat is free" }).click();
-        await later.getByRole("button", { name: "Queue it" }).click();
+        await later.getByRole("radio", { name: "When this chat is idle" }).click();
+        await later.getByRole("button", { name: "Queue message" }).click();
         await expect(later).toHaveCount(0);
         await idle.page.waitForTimeout(3_000);
         await expect(transcript(idle.page).getByText("queued during the update")).toHaveCount(0);

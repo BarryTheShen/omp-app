@@ -13,7 +13,7 @@ realTest.describe("new UI inbox", () => {
   const bell = (page: Page) => page.getByRole("button", { name: /^Inbox/ });
   const inbox = (page: Page) => page.getByRole("dialog", { name: "Inbox" });
   const rows = (page: Page) =>
-    inbox(page).getByRole("list", { name: "Chats that need a look" }).getByRole("button");
+    inbox(page).getByRole("list", { name: "Chats that need attention" }).getByRole("button");
   const newChat = async (page: Page) => {
     await startNewChat(page);
     await expect(boxes(page)).toHaveCount(1, { timeout: 60_000 });
@@ -77,7 +77,7 @@ realTest.describe("new UI inbox", () => {
       await expect(bell(page)).toHaveAccessibleName("Inbox: 1", { timeout: 90_000 });
       await bell(page).click();
       await expect(rows(page).first()).toContainText("provider_failure_long");
-      await expect(rows(page).first()).toContainText("Stopped with error");
+      await expect(rows(page).first()).toContainText("Stopped with an error");
       await expect(rows(page).first()).toContainText("The fake provider rejected this request.");
       await page.keyboard.press("Escape");
       await expect(inbox(page)).toBeHidden();
@@ -117,7 +117,7 @@ realTest.describe("new UI inbox", () => {
       await expect(questions).toBeHidden();
       await expect(bell(page)).toHaveAccessibleName("Inbox");
       await bell(page).click();
-      await expect(inbox(page)).toContainText("Nothing needs you.");
+      await expect(inbox(page)).toContainText("Nothing needs your attention.");
 
       expect(realApp.problems).toEqual([]);
     },

@@ -34,7 +34,7 @@ export type StopPurpose = "deleted" | "opened" | "renamed" | "stopped";
 function stopRefused(purpose: StopPurpose): AppFailure {
   return new AppFailure({
     code: "conflict",
-    message: `omp did not stop, so this chat was not ${purpose}. Try again in a moment.`,
+    message: `omp did not stop, so this chat was not ${purpose}. Try again soon.`,
     retryable: true,
   });
 }
@@ -208,7 +208,7 @@ export class OmpProcessRegistry {
       if (existing.folder !== options.folder) {
         throw new AppFailure({
           code: "conflict",
-          message: `Thread ${options.threadId} is already open in a different folder`,
+          message: `The chat ${options.threadId} is already open in another folder`,
           retryable: false,
         });
       }
@@ -245,7 +245,7 @@ export class OmpProcessRegistry {
     if (this.#entries.has(threadId)) {
       throw new AppFailure({
         code: "conflict",
-        message: `Thread ${threadId} already has a process`,
+        message: `The chat ${threadId} already has a process`,
         retryable: false,
       });
     }
@@ -653,7 +653,7 @@ export class OmpProcessRegistry {
     if (entry.watchers > ownWatchers || entry.commands > 0) {
       throw new AppFailure({
         code: "conflict",
-        message: "This chat is busy, so it was not stopped. Try again in a moment.",
+        message: "This chat is busy, so it was not stopped. Try again soon.",
         retryable: true,
       });
     }

@@ -388,7 +388,7 @@ export const Pages = memo(function Pages({
       <Stack.Screen
         name="ToDo"
         options={({ route }) => ({
-          title: "To do yourself",
+          title: "Actions for you",
           headerBackTitle: route.params?.chat === undefined ? "Dashboard" : "Chat",
           fullScreenGestureEnabled: true,
         })}

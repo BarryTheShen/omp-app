@@ -58,11 +58,11 @@ function sharesFile(chats: readonly string[]): string {
   })}\n`;
 }
 
-const section = (page: Page) => page.getByRole("region", { name: "Its own budget" });
+const section = (page: Page) => page.getByRole("region", { name: "Chat budget" });
 const toggle = (page: Page) =>
-  section(page).getByRole("switch", { name: "Pause this chat after its own part" });
+  section(page).getByRole("switch", { name: "Pause this chat at its own share" });
 const percent = (page: Page) =>
-  section(page).getByRole("textbox", { name: "Pause after this chat's own percent" });
+  section(page).getByRole("textbox", { name: "Pause at this chat's own percent" });
 const paused = (page: Page) => page.locator('[data-tour="paused"]');
 
 async function setPercent(page: Page, value: string): Promise<void> {
@@ -129,7 +129,7 @@ realTest.describe("new UI: a chat's own budget of its provider's window", () => 
         { timeout: 30_000 },
       );
       await expect(section(page).getByRole("status")).toContainText(
-        "Paused at its own 20% · resumes at",
+        "Paused at its budget of 20% · resumes at",
       );
       // The mark's own section says nothing of it: the budget holds the chat, not the mark.
       await expect(

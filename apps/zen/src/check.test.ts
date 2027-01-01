@@ -98,7 +98,7 @@ describe("why omp app's page did not open in the sidebar", () => {
 
   test("an app that answers as it should leaves the sidebar a next step, not a reason", () => {
     expect(noAnswerText("https://omp.example.com", null)).toBe(
-      "omp app at https://omp.example.com answers, but its page didn't open in this sidebar. Click Try again; if it stays like this, open https://omp.example.com in a tab to see whether it opens there.",
+      "omp app at https://omp.example.com responds, but its page did not open in this sidebar. Select Try again. If this does not help, open https://omp.example.com in a tab.",
     );
   });
 });

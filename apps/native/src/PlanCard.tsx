@@ -4,6 +4,7 @@
  * sheet, Approve (omp's "Approve and keep context": plan mode ends and the run on the plan starts in this chat) and Keep
  * planning (the review closes; plan mode stays on). A read the connection dropped under is read again once it is back.
  */
+import { asSentence } from "@omp-app/contracts";
 import * as Haptics from "expo-haptics";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -42,7 +43,7 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
       .catch((failure: unknown) => {
         if (!alive) return;
         setProblem(
-          `Could not read the plan: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not load the plan. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         );
         if (!lostWithTheLink(failure)) return;
         let away = false;
@@ -67,7 +68,7 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
         () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
         (failure: unknown) =>
           setProblem(
-            `Could not approve it: ${failure instanceof Error ? failure.message : String(failure)}`,
+            `Could not approve the plan. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
           ),
       )
       .finally(() => setApproving(false));
@@ -105,7 +106,7 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
       <Text style={styles.heading}>Plan ready for review</Text>
       <Text style={styles.name}>{name}</Text>
       {plan === null ? (
-        <Text style={styles.muted}>Reading the plan…</Text>
+        <Text style={styles.muted}>Loading the plan…</Text>
       ) : (
         <ScrollView
           automaticallyAdjustsScrollIndicatorInsets={false}

@@ -50,7 +50,7 @@ export const SetChatSearchSettingsArgs = z
     key: z.string().max(4_000).optional(),
   })
   .strict()
-  .refine((args) => Object.keys(args).length > 0, { message: "Name a setting to change." });
+  .refine((args) => Object.keys(args).length > 0, { message: "Select a setting to change." });
 export type SetChatSearchSettingsArgs = z.infer<typeof SetChatSearchSettingsArgs>;
 
 /** One line embedded by the service as set: how long it took and how many numbers a vector has, or why it failed. */

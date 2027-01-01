@@ -86,7 +86,7 @@ async function turnOn(page: Page, url: string): Promise<void> {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   const voice = settings.getByRole("region", { name: "Voice input settings" });
-  await voice.getByRole("button", { name: "Add a server" }).click();
+  await voice.getByRole("button", { name: "Add server" }).click();
   await voice.getByRole("textbox", { name: "Name" }).fill("fake");
   await voice.getByRole("textbox", { name: "Address" }).fill(url);
   await voice.getByRole("button", { name: "Save servers" }).click();
@@ -212,7 +212,7 @@ realTest.describe("new UI voice input", () => {
         await page.waitForTimeout(2_000);
         await bar(page).getByRole("button", { name: /^Done/ }).click();
         // Three tries, 2 s and 8 s apart, then the part shows as failed, the bar still up.
-        await expect(bar(page).getByText(/Couldn't transcribe/)).toBeVisible({ timeout: 60_000 });
+        await expect(bar(page).getByText(/Could not transcribe/)).toBeVisible({ timeout: 60_000 });
         await expect(bar(page).getByText(/Retry it, or press Done/)).toBeVisible();
         asr.set(false);
         await bar(page).getByRole("button", { name: "Retry" }).click();
@@ -297,7 +297,7 @@ realTest.describe("new UI voice input", () => {
         const panel = page.getByRole("tabpanel", { name: "Workbench" });
         await panel.getByRole("button", { name: "New thread" }).click();
         await panel.getByRole("textbox", { name: "Title" }).fill("Spoken to");
-        await panel.getByRole("button", { name: "Open the thread" }).click();
+        await panel.getByRole("button", { name: "Open thread" }).click();
         const thread = panel.getByRole("region", { name: "Thread: Spoken to" });
         await thread.getByRole("button", { name: "Voice input" }).click();
         await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
@@ -307,9 +307,9 @@ realTest.describe("new UI voice input", () => {
         await expect(bar(page)).toHaveCount(0);
         const mic = page.locator('[data-tour="voice-input"]');
         await mic.click();
-        const elsewhere = page.getByRole("status", { name: "Recording elsewhere" });
-        await expect(elsewhere).toContainText("A recording waits in a Workbench thread.");
-        await elsewhere.getByRole("button", { name: "Go there" }).click();
+        const elsewhere = page.getByRole("status", { name: "Recording in another place" });
+        await expect(elsewhere).toContainText("A recording is paused in a Workbench thread.");
+        await elsewhere.getByRole("button", { name: "Open" }).click();
         await expect(thread.getByRole("group", { name: "Voice input" })).toContainText("Paused");
         await thread.getByRole("button", { name: "Resume" }).click();
         await expect(thread.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -317,7 +317,7 @@ realTest.describe("new UI voice input", () => {
         // From the chat's box again: stopped there, the microphone is free for this box.
         await mic.click();
         await expect(elsewhere).toContainText("You are recording in a Workbench thread.");
-        await elsewhere.getByRole("button", { name: "Stop it" }).click();
+        await elsewhere.getByRole("button", { name: "Stop recording" }).click();
         await expect(bar(page)).toHaveCount(0);
         await mic.click();
         await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });

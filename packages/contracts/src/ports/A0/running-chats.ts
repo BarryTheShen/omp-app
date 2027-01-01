@@ -29,7 +29,7 @@ export type RunningChatsList = z.infer<typeof RunningChatsList>;
 
 /** The sentence a stop gives for a chat another tab or window has open: the person closes it there, then stops it. */
 export const RUNNING_STOP_OTHER_VIEW =
-  "Another tab or window has this chat open. Close it there, then stop it again.";
+  "This chat is open in another tab or window. Close it there, then stop it again.";
 
 /** The chats that run on the server, from every folder (D1): the list, and an event each time it changes. */
 export const RunningChatsPort = definePort({

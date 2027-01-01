@@ -12,15 +12,16 @@ describe("folders", () => {
     expect(typedFolder("~", home)).toEqual({ ok: true, folder: "/home/me" });
     expect(typedFolder("~/code", null)).toEqual({
       ok: false,
-      message: "~ is not known here. Type the full path, for example /home/you/project.",
+      message:
+        "The home folder is not known here. Enter the full path, for example /home/you/project.",
     });
   });
 
   test("an empty or relative path says what to type instead", () => {
-    expect(typedFolder("   ", home)).toEqual({ ok: false, message: "Type a folder path." });
+    expect(typedFolder("   ", home)).toEqual({ ok: false, message: "Enter a folder path." });
     expect(typedFolder("code/app", home)).toEqual({
       ok: false,
-      message: "Type the full path to the folder, for example /home/you/project.",
+      message: "Enter the full path to the folder, for example /home/you/project.",
     });
     // `~user` is another person's home, which the app cannot know.
     expect(typedFolder("~other/app", home).ok).toBe(false);

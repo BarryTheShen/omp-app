@@ -13,20 +13,28 @@ export interface AppStyle {
 }
 
 export const STYLES: readonly AppStyle[] = [
-  { id: "tern", name: "Tern", words: "The app's own look: Geist, compact, cards." },
+  {
+    id: "tern",
+    name: "Tern",
+    words: "The app's default style, compact with cards, in the Geist font.",
+  },
   {
     id: "paper",
     name: "Paper",
-    words: "Answers in a serif reading column; quiet sans around them.",
+    words: "Answers in a serif font, with a sans-serif font around them.",
   },
-  { id: "console", name: "Console", words: "Dense and neutral, hairlines instead of cards." },
-  { id: "blocks", name: "Blocks", words: "Every tool call a typed block with a mono header." },
+  { id: "console", name: "Console", words: "Dense and neutral, with thin lines instead of cards." },
+  {
+    id: "blocks",
+    name: "Blocks",
+    words: "Each tool call is a labeled block with a monospace header.",
+  },
   {
     id: "glass",
     name: "Glass",
-    words: "Large radii, floating translucent panes on the theme's own page.",
+    words: "Large corner radii and translucent panels on the theme's background.",
   },
-  { id: "roomy", name: "Roomy", words: "iPhone text sizes and finger-size rows everywhere." },
+  { id: "roomy", name: "Roomy", words: "iPhone text sizes and large rows for touch." },
 ];
 
 const KEY = "omp-app.ui.style";

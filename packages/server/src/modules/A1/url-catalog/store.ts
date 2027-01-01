@@ -202,7 +202,7 @@ function assertNotAborted(signal: AbortSignalLike | undefined): void {
   if (!signal?.aborted) return;
   throw new AppFailure({
     code: "cancelled",
-    message: "The URL catalog request was cancelled.",
+    message: "The URL catalog request was canceled.",
     retryable: false,
   });
 }

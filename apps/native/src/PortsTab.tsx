@@ -5,7 +5,13 @@
  * minute); Copy link copies such a link.
  */
 import type { AppClient } from "@omp-app/client";
-import { type ListeningService, type Share, SharesList, SharesPort } from "@omp-app/contracts";
+import {
+  asSentence,
+  type ListeningService,
+  type Share,
+  SharesList,
+  SharesPort,
+} from "@omp-app/contracts";
 import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { checkedBy, lastSeen, useLastSeen } from "../../ui/src/lastSeen";
@@ -40,8 +46,8 @@ export function PortsTab({ client }: { client: AppClient }) {
           (failure: unknown) =>
             setProblem(
               isUnknownPort(failure)
-                ? "This server can't share pages yet: it needs the app's next update."
-                : `Could not list the services: ${sayFailure(failure)}`,
+                ? "This server cannot share pages yet. Update the server."
+                : `Could not list the services. ${asSentence(sayFailure(failure))}`,
             ),
         ),
     [client, setList],
@@ -58,7 +64,7 @@ export function PortsTab({ client }: { client: AppClient }) {
     }).catch((failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }));
   };
 
-  if (list === null) return <Text style={kit.muted}>{problem ?? "Looking at the ports…"}</Text>;
+  if (list === null) return <Text style={kit.muted}>{problem ?? "Loading the ports…"}</Text>;
   const shares = list.shares.filter((share) => !pressed.has(share.id));
   const shareOf = (service: ListeningService): Share | undefined =>
     shares.find((share) => share.kind === "service" && share.port === service.port);
@@ -90,7 +96,7 @@ export function PortsTab({ client }: { client: AppClient }) {
         </View>
         {service.threadId === null ? null : <Text style={kit.note}>Started by a chat</Text>}
         {service.neverShare ? (
-          <Text style={kit.note}>Never shared: it is on the never-share list.</Text>
+          <Text style={kit.note}>Never shared, because it is on the never-share list.</Text>
         ) : share === undefined ? (
           <View style={kit.row}>
             <Button
@@ -119,8 +125,8 @@ export function PortsTab({ client }: { client: AppClient }) {
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       <Text style={kit.note}>
         {list.address === null
-          ? "This machine has no address for shares, so nothing can be shared."
-          : "Shared services and pages open only on devices paired with the app, each at an address of its own."}
+          ? "The server has no address for shares, so nothing can be shared."
+          : "Shared services and pages open only on devices paired with the app. Each one has its own address."}
       </Text>
       {said === null ? null : (
         <Text style={said.failed ? kit.problem : kit.note} accessibilityLiveRegion="polite">
@@ -146,7 +152,7 @@ export function PortsTab({ client }: { client: AppClient }) {
               size={12}
               color={colors.muted}
             />
-            <Text style={styles.heading}>Other services on this machine ({others.length})</Text>
+            <Text style={styles.heading}>Other services on the server ({others.length})</Text>
           </Pressable>
           {showOthers ? others.map(row) : null}
         </>

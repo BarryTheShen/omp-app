@@ -44,7 +44,7 @@ export async function listEntries(
   const root = await folderRoot(args.folder);
   const directory =
     args.path === undefined ? await folderItself(root) : await followInside(root, args.path);
-  if (!directory.info.isDirectory()) throw invalidFailure(`${args.path} is not a directory.`);
+  if (!directory.info.isDirectory()) throw invalidFailure(`${args.path} is not a folder.`);
   const match = args.match?.toLocaleLowerCase();
   const entries: WorkspaceEntry[] = [];
   for (const name of await readdir(directory.real)) {

@@ -1,6 +1,6 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
-import type { SessionFilePath } from "@omp-app/contracts";
+import { asSentence, type SessionFilePath } from "@omp-app/contracts";
 import { ChevronLeft, ChevronRight, CircleStop, SendHorizontal } from "lucide-react";
 import {
   Fragment,
@@ -177,16 +177,16 @@ export function HelperView({
                 onNearTop={log.loadOlder}
                 actions={READ_ONLY}
                 welcome={null}
-                label={`${name}'s log`}
+                label={`${name}'s transcript`}
                 edge
-                beginning="Beginning of its log"
+                beginning="Beginning of the transcript"
               />
             </WholeEntryContext>
           </WholeStepContext>
         )}
         {error !== null && (
           <p role="alert" className="px-4 py-2 text-xs text-bad-ink">
-            Its transcript could not be read: {error}
+            Could not load the transcript. {asSentence(error)}
           </p>
         )}
       </div>
@@ -211,13 +211,13 @@ function Empty({
   return (
     <p className="grid flex-1 place-items-center px-6 text-center text-[0.8125rem] text-t3">
       {gone
-        ? "This subagent is not there any more."
+        ? "This subagent is no longer available."
         : over
-          ? "It wrote nothing."
+          ? "No output."
           : started
-            ? "It has written nothing yet."
+            ? "No output yet."
             : late
-              ? "Reading what it did…"
+              ? "Loading the transcript…"
               : null}
     </p>
   );
@@ -257,14 +257,14 @@ function Head({
           <ChevronLeft aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="sr-only">Back to </span>
           <span className="truncate">
-            {controller === null ? "Its chat" : <ChatName controller={controller} />}
+            {controller === null ? "Chat" : <ChatName controller={controller} />}
           </span>
         </button>
         <span className="flex-1" />
         {onAll !== undefined && count > 1 && (
           <button
             type="button"
-            aria-label={`All ${count} subagents of the chat`}
+            aria-label={`All ${count} subagents of this chat`}
             className="h-6 shrink-0 rounded-sm px-2 text-xs text-t3 outline-none hover:bg-l1 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 tablet:h-11"
             onClick={onAll}
           >
@@ -331,7 +331,9 @@ function Stop({
         controller
           .cancelSubagent(id)
           .catch((failure: unknown) =>
-            agentBoxes.change(boxKey, { problem: `Could not stop it: ${errorText(failure)}` }),
+            agentBoxes.change(boxKey, {
+              problem: `Could not stop the subagent. ${asSentence(errorText(failure))}`,
+            }),
           )
           .finally(() => setGoing(false));
       }}
@@ -369,7 +371,7 @@ function Brief({
           aria-hidden="true"
           className={open ? "size-3 shrink-0 rotate-90" : "size-3 shrink-0"}
         />
-        <span className="shrink-0 font-medium">Its brief</span>
+        <span className="shrink-0 font-medium">Instructions</span>
         {!open && <span className="min-w-0 truncate text-t3">{words}</span>}
       </button>
       {open && (
@@ -421,7 +423,7 @@ function Box({
       {going.length > 0 && <Going key={going.length} />}
       {waits.length > 0 && (
         <p className="line-clamp-3 whitespace-pre-line pb-1 text-t3">
-          It reads this at its next step: {waits.join("\n")}
+          Queued for the next step: {waits.join("\n")}
         </p>
       )}
       {/* Words that did not go stay in reach when it has ended by then. */}

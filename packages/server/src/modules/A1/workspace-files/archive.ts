@@ -161,7 +161,7 @@ export async function listArchive(
 ): Promise<WorkspaceArchiveResult> {
   const name = args.path.toLowerCase();
   if (!ARCHIVE_ENDINGS.some((ending) => name.endsWith(`.${ending}`)))
-    throw invalidFailure(`${args.path} is no archive.`);
+    throw invalidFailure(`${args.path} is not an archive.`);
   const at = await followInside(await folderRoot(args.folder), args.path);
   if (!at.info.isFile()) throw invalidFailure(`${args.path} is not a file.`);
   const { handle, info } = await openFile(at.real, args.path);

@@ -23,6 +23,7 @@ import {
   type AppUpdateProgress,
   type AppUpdates,
   AppVersion,
+  asSentence,
 } from "@omp-app/contracts";
 import { z } from "zod";
 
@@ -174,7 +175,7 @@ export class AppUpdater {
           this.#now().toISOString(),
         detail:
           (await this.#busyDetail(tail)) ??
-          `The package did not install${tail === "" ? "" : `: ${tail}`} (${log}).`,
+          `Could not install the package${tail === "" ? "" : `: ${tail}`} (${log}).`,
       };
     }
   }
@@ -188,17 +189,17 @@ export class AppUpdater {
   async #busyDetail(tail: string): Promise<string | null> {
     if (!tail.includes("lock")) return null;
     const pid = /held by process (\d+)/.exec(tail)?.[1];
-    const waited = `The package system was busy: another install held its lock for the ${LOCK_WAIT_S / 60} minutes the update waited`;
-    if (pid === undefined) return `${waited}. Press Update again once it is done.`;
+    const waited = `Another installation blocked the package system for the ${LOCK_WAIT_S / 60} minutes that the update waited`;
+    if (pid === undefined) return `${waited}. Select Update again when it is finished.`;
     const seen = await this.#run("ps", ["-o", "lstart=,args=", "-p", pid]);
     const line = seen.output.trim();
     if (seen.code !== 0 || line === "") {
-      return `${waited} (process ${pid}). It has ended since: press Update again.`;
+      return `${waited} (process ${pid}). It has ended, so select Update again.`;
     }
     // `lstart` is 24 characters ("Sun Dec  6 17:39:00 2026"); the command follows.
     const since = line.slice(0, 24).replace(/\s+/g, " ").trim();
     const command = line.slice(24).trim();
-    return `${waited}: \`${command}\` (process ${pid}), running since ${since}. If it has hung, end it with \`sudo kill ${pid}\`, then press Update again.`;
+    return `${waited}. The command is \`${command}\` (process ${pid}), running since ${since}. If it no longer responds, end it with \`sudo kill ${pid}\`, then select Update again.`;
   }
 
   /**
@@ -246,16 +247,17 @@ export class AppUpdater {
           headers: { accept: "application/vnd.github+json", "user-agent": "omp-app" },
           signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
         });
-        if (!answer.ok) throw new Error(`GitHub answered ${answer.status}`);
+        if (!answer.ok) throw new Error(`GitHub returned ${answer.status}`);
         const release = Latest.parse(await answer.json());
         const version = AppVersion.safeParse(release.tag_name.replace(/^v/, ""));
-        if (!version.success) throw new Error(`the newest release is named ${release.tag_name}`);
+        if (!version.success)
+          throw new Error(`The latest release has an unexpected name, ${release.tag_name}`);
         // The command for doing it by hand names the release.
         if (this.#latest?.version !== version.data) this.#canInstall = null;
         this.#latest = { version: version.data, at: release.published_at };
         this.#checkProblem = null;
       } catch (failure) {
-        this.#checkProblem = `The newest release could not be looked up: ${message(failure)}.`;
+        this.#checkProblem = `Could not check for the latest version. ${asSentence(message(failure))}`;
       } finally {
         this.#checkedAt = this.#now();
         this.#checking = null;
@@ -281,7 +283,7 @@ export class AppUpdater {
     if (installed === "0.0.0" || !AppVersion.safeParse(installed).success) {
       return {
         possible: false,
-        reason: "This server is a development build: it does not update itself.",
+        reason: "This server is a development build and cannot update itself.",
       };
     }
     const cgroup = await (
@@ -291,7 +293,7 @@ export class AppUpdater {
       return {
         possible: false,
         reason:
-          "This server does not run as the omp-app service, so it cannot restart itself into a new release.",
+          "This server does not run as the omp-app service, so it cannot restart to install an update.",
         ...command,
       };
     }
@@ -300,7 +302,7 @@ export class AppUpdater {
     if (dpkg.code !== 0 || dpkg.output.trim() !== installed) {
       return {
         possible: false,
-        reason: "This server is not the installed omp-app package.",
+        reason: "This server was not installed from the omp-app package.",
         ...command,
       };
     }
@@ -312,15 +314,14 @@ export class AppUpdater {
       if (held !== undefined) {
         return {
           possible: false,
-          reason: `omp's update is under way or waiting (${held}): omp-app updates wait until it is done, since a release brings the omp it pins.`,
+          reason: `An omp update is running or waiting (${held}). omp-app can be updated afterwards, because each release includes its own omp version.`,
         };
       }
     }
     if ((await this.#run("sudo", ["-n", "true"])).code !== 0) {
       return {
         possible: false,
-        reason:
-          "Installing needs sudo without a password for this account on the server's computer.",
+        reason: "Updates require sudo without a password for this account on the server.",
         ...command,
       };
     }
@@ -333,14 +334,14 @@ export class AppUpdater {
     if (this.#job !== null && this.#job.step !== "failed") {
       throw new AppFailure({
         code: "conflict",
-        message: `omp-app ${this.#job.version} is being installed already.`,
+        message: `omp-app ${this.#job.version} is already being installed.`,
         retryable: false,
       });
     }
     if (version === this.#options.installed) {
       throw new AppFailure({
         code: "invalid_args",
-        message: `This server runs omp-app ${version} already.`,
+        message: `This server already runs omp-app ${version}.`,
         retryable: false,
       });
     }
@@ -369,14 +370,14 @@ export class AppUpdater {
 
   async #download(url: string): Promise<Buffer> {
     const answer = await this.#fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-    if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
+    if (!answer.ok) throw new Error(`${url} returned ${answer.status}`);
     return Buffer.from(await answer.arrayBuffer());
   }
 
   /** The package, counted as it arrives (`progress`). */
   async #downloadCounted(url: string): Promise<Buffer> {
     const answer = await this.#fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-    if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
+    if (!answer.ok) throw new Error(`${url} returned ${answer.status}`);
     const length = Number(answer.headers.get("content-length"));
     this.#total = Number.isInteger(length) && length > 0 ? length : null;
     if (answer.body === null) return Buffer.alloc(0);
@@ -396,12 +397,12 @@ export class AppUpdater {
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
     if (!answer.ok && answer.status !== 404)
-      throw new Error(`${url}.sig answered ${answer.status}`);
+      throw new Error(`${url}.sig returned ${answer.status}`);
     const signature = Buffer.from(answer.ok ? await answer.arrayBuffer() : new ArrayBuffer(0));
     const key = Buffer.from(this.#options.releaseKey ?? RELEASE_KEY, "base64");
     if (!verify(null, sums, { key, format: "der", type: "spki" }, signature)) {
       throw new Error(
-        `The release ${version} is not signed with omp-app's key: nothing was installed. One from before releases were signed is installed by hand.`,
+        `Release ${version} is not signed with omp-app's key, so it was not installed. Older releases without a signature can only be installed manually.`,
       );
     }
     return sums.toString("utf8");
@@ -413,13 +414,12 @@ export class AppUpdater {
       .split("\n")
       .map((line) => line.trim().split(/\s+\*?/))
       .find((fields) => fields[1] === name)?.[0];
-    if (expected === undefined)
-      throw new Error(`The release ${version} lists no checksum for ${name}.`);
+    if (expected === undefined) throw new Error(`Release ${version} has no checksum for ${name}.`);
     const deb = await this.#downloadCounted(`${APP_RELEASES}/download/v${version}/${name}`);
     const actual = createHash("sha256").update(deb).digest("hex");
     if (actual !== expected.toLowerCase()) {
       throw new Error(
-        `The downloaded ${name} does not match the release's checksum: nothing was installed.`,
+        `The downloaded file ${name} does not match the release's checksum, so it was not installed.`,
       );
     }
     await mkdir(dirname(path), { recursive: true });
@@ -461,7 +461,7 @@ export class AppUpdater {
       version,
     ]);
     if (started.code !== 0)
-      throw new Error(`The install could not start: ${started.output.trim()}`);
+      throw new Error(`Could not start the installation. ${asSentence(started.output.trim())}`);
     // The unit installs and restarts the service: this process ends with it, unless the install failed.
     void this.#watchInstall(version, unit);
   }
@@ -486,7 +486,7 @@ export class AppUpdater {
       version,
       step: "failed",
       at: this.#now().toISOString(),
-      detail: `The install ended, but this server was not started again${tail === "" ? "" : `: ${tail}`} (${log}).`,
+      detail: `The installation ended, but the server did not restart${tail === "" ? "" : `: ${tail}`} (${log}).`,
     };
   }
 }

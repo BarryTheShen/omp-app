@@ -14,6 +14,7 @@ import {
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import {
   AppFailure,
+  asSentence,
   type CheckpointDiff,
   CheckpointListArgs,
   CheckpointListResult,
@@ -126,7 +127,7 @@ async function runGit(
   } catch (error) {
     throw failure(
       "internal",
-      `shadow git unavailable: ${error instanceof Error ? error.message : "unable to start git"}`,
+      `Git for checkpoints is not available. ${asSentence(error instanceof Error ? error.message : "Could not start git")}`,
     );
   }
   const [code, stdout, stderr] = await Promise.all([
@@ -135,15 +136,18 @@ async function runGit(
     output(child.stderr),
   ]);
   if (code !== 0)
-    throw failure("internal", `shadow git failed: ${stderr.trim() || args[0] || "command"}`);
+    throw failure(
+      "internal",
+      `Git for checkpoints failed. ${stderr.trim() || args[0] || "command"}`,
+    );
   return stdout;
 }
 
 /** Why a path is left out because git ignores it; shown to the person in excludedPaths. */
-const GIT_IGNORED_REASON = "ignored by git; checkpoints and restores leave it alone";
+const GIT_IGNORED_REASON = "ignored by git, not included in checkpoints or restores";
 
 /** Why a nested git repository is left out: checkpoints store only a reference to it. */
-const NESTED_REPO_REASON = "inside another git repository; checkpoints and restores leave it alone";
+const NESTED_REPO_REASON = "in another git repository, not included in checkpoints or restores";
 
 /** Workspace paths no checkpoint holds: folders and files git ignores, and nested repositories. */
 interface UncapturedPaths {
@@ -408,7 +412,7 @@ function uncapturedConflictFailure(paths: readonly string[]): AppFailure {
   const what = paths.length === 1 ? "a file or folder" : `${paths.length} files or folders`;
   return failure(
     "conflict",
-    `Restoring would replace ${what} that checkpoints leave alone (${shown}${more}). Undo cannot bring those back, so move or delete them, then plan the restore again.`,
+    `Restoring would replace ${what} that checkpoints do not include (${shown}${more}). Undo cannot restore them. Move or delete them, then try again.`,
   );
 }
 
@@ -451,14 +455,17 @@ async function projectExcludeText(
     output(child.stderr),
   ]);
   if (code !== 0)
-    throw failure("internal", `shadow git failed: ${stderr.trim() || "rev-parse --git-path"}`);
+    throw failure(
+      "internal",
+      `Git for checkpoints failed. ${stderr.trim() || "rev-parse --git-path"}`,
+    );
   const found = stdout.trim();
   try {
     return await readFile(isAbsolute(found) ? found : join(workspace, found), "utf8");
   } catch (error) {
     if (isMissing(error)) return undefined;
     const reason = error instanceof Error ? error.message : "unknown error";
-    throw failure("internal", `the project's exclude file cannot be read: ${reason}`);
+    throw failure("internal", `Could not read the project's exclude file. ${asSentence(reason)}`);
   }
 }
 
@@ -549,8 +556,8 @@ async function readRecordLines(
   onError: ((error: AppFailure) => void) | undefined,
 ): Promise<{ readonly lines: RecordLine[]; readonly hash: string | null }> {
   const snapshot = await readFileSnapshot(path).catch(() => {
-    onError?.(failure("internal", `Cannot read checkpoint records file ${path}.`));
-    throw failure("internal", "Cannot read the checkpoints.");
+    onError?.(failure("internal", `Could not read the checkpoint records in ${path}.`));
+    throw failure("internal", "Could not read the checkpoints.");
   });
   if (!snapshot.exists || snapshot.content === null) return { lines: [], hash: null };
   const lines: RecordLine[] = [];
@@ -562,7 +569,7 @@ async function readRecordLines(
       onError?.(
         failure(
           "invalid_args",
-          `Checkpoint record in ${path} on line ${index + 1} cannot be read. It is skipped and kept in the file.`,
+          `Could not read the checkpoint in ${path} on line ${index + 1}. It is skipped and remains in the file.`,
         ),
       );
       lines.push({ raw, record: null });
@@ -606,8 +613,8 @@ async function workspaceRecords(
       const code =
         typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
       if (code === "ENOENT" || code === "ENOTDIR") return [];
-      onError?.(failure("internal", `Cannot read checkpoint folder ${base}.`));
-      throw failure("internal", "Cannot read the checkpoints.");
+      onError?.(failure("internal", `Could not read the checkpoint folder ${base}.`));
+      throw failure("internal", "Could not read the checkpoints.");
     }
   } else {
     threads = [threadId];
@@ -801,18 +808,22 @@ export class CheckpointStoreService {
     const parsed = RestoreArgs.parse(args);
     this.#purgePlans(Date.now());
     const stored = this.#plans.get(parsed.planId);
-    if (stored === undefined) throw failure("not_found", "Restore plan not found");
+    if (stored === undefined) throw failure("not_found", "This restore is no longer available");
     const { plan, snapshot } = stored;
     const previousConversation = plan.currentConversation;
     const workspace = await realpath(plan.workspace);
     const root = await ensureAppDataDir(this.#options.appDataDir);
     const current = await scanWorkspace(this.#options.gitBinary, workspace, root);
     if (manifestHash(current.manifest) !== plan.currentWorkspaceHash)
-      throw failure("conflict", "Workspace changed since the restore plan was created.", true);
+      throw failure(
+        "conflict",
+        "The folder changed after you started the restore. Start it again.",
+        true,
+      );
     if (snapshot !== null && snapshot.workspaceKey !== workspaceKey(workspace))
-      throw failure("invalid_args", "Restore plan does not match its workspace.");
+      throw failure("invalid_args", "This restore belongs to another folder.");
     if (plan.requiresConfirmation && parsed.confirmed !== true)
-      throw failure("invalid_args", "This restore plan requires confirmation.");
+      throw failure("invalid_args", "Confirm the restore first.");
     if (plan.operation === "conversation-only" || snapshot === null)
       return {
         planId: plan.planId,
@@ -852,7 +863,11 @@ export class CheckpointStoreService {
       });
       const afterUndoSnapshot = await scanWorkspace(this.#options.gitBinary, workspace, root);
       if (manifestHash(afterUndoSnapshot.manifest) !== plan.currentWorkspaceHash)
-        throw failure("conflict", "Workspace changed since the restore plan was created.", true);
+        throw failure(
+          "conflict",
+          "The folder changed after you started the restore. Start it again.",
+          true,
+        );
       const wanted = new Set(included.map((item) => item.path));
       const before = new Map(current.manifest.map((item) => [item.relativePath, item]));
       for (const item of current.manifest) {
@@ -910,7 +925,7 @@ export class CheckpointStoreService {
     } catch (error) {
       if (error instanceof AppFailure && error.appError.code === "conflict") throw error;
       const changed = [...new Set(changedPaths)].sort();
-      const changedSuffix = changed.length > 0 ? ` Changed paths: ${changed.join(", ")}.` : "";
+      const changedSuffix = changed.length > 0 ? ` Changed files are ${changed.join(", ")}.` : "";
       return {
         planId: plan.planId,
         operation: plan.operation,
@@ -922,7 +937,7 @@ export class CheckpointStoreService {
         externalChanges: plan.externalChanges,
         partialFailure: {
           stage: "files",
-          message: `${error instanceof Error ? error.message : "restore failed"}${changedSuffix}`,
+          message: `${error instanceof Error ? error.message : "Could not restore the checkpoint."}${changedSuffix}`,
           rollbackAttempted: false,
           rollbackSucceeded: false,
         },
@@ -960,7 +975,7 @@ export class CheckpointStoreService {
     const root = await ensureAppDataDir(this.#options.appDataDir);
     const records = await workspaceRecords(root, workspaceKey(workspace), this.#options.onError);
     const record = records.find((item) => item.snapshotId === snapshotId);
-    if (record === undefined) throw failure("not_found", "Snapshot not found");
+    if (record === undefined) throw failure("not_found", "Could not find the checkpoint");
     return record;
   }
 

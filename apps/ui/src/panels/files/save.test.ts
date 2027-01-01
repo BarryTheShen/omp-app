@@ -106,7 +106,7 @@ describe("saving a file and the four ways out of a conflict (#2782)", () => {
           const answer = await (target[name] as (args: never) => Promise<unknown>)(args);
           if (!lost.has(name)) return answer;
           answers.set(name, answer);
-          throw new LinkLost("Connection to the app server closed");
+          throw new LinkLost("The connection to the server was closed");
         }
         return answers.get(name);
       },

@@ -90,7 +90,7 @@ const NOT_ON_SCREEN: ReadonlySet<string> = new Set(
       "Find in",
       "N questions",
       "Answer N questions",
-      "N things to do yourself",
+      "N actions for you",
       "Match <host>",
       "Go back",
     ],
@@ -117,7 +117,7 @@ const NOT_ON_SCREEN: ReadonlySet<string> = new Set(
 const QUOTED_FROM_PARTS: ReadonlySet<string> = new Set([
   "Message to all…",
   "Reconnecting to the app…",
-  "Taking a chat back from the app…",
+  "Moving a chat from the app to the terminal…",
 ]);
 
 /** A point of a list that begins with what it is about, not with a name: "**The folder** is the button…". */

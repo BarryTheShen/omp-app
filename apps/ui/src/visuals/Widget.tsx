@@ -82,7 +82,7 @@ export function Widget({
   if (streaming) {
     return (
       <div className="vf-placeholder" style={{ height: reserved }} aria-busy="true">
-        <span>Starts when the reply is done…</span>
+        <span>Starts when the reply is complete…</span>
       </div>
     );
   }

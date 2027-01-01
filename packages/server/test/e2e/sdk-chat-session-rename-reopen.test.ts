@@ -136,7 +136,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
           appError: {
             code: "conflict",
             message:
-              "Another omp is using this chat, so it can't be renamed right now. Close that omp, then try again.",
+              "Could not rename the chat because another omp is using it. Close that omp, then try again.",
             retryable: true,
           },
         });

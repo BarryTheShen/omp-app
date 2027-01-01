@@ -27,7 +27,7 @@ export function NewChatKind({
     <div className={cn("flex items-center gap-2.5 pb-2", !phone && "absolute inset-x-0 bottom-0")}>
       <ToggleGroup
         data-tour="new-chat-kind"
-        aria-label="What this new chat is"
+        aria-label="New chat type"
         size="sm"
         spacing={0.5}
         className="rounded-lg border border-l2 p-0.5"

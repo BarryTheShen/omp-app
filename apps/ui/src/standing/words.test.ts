@@ -40,7 +40,7 @@ describe("the agents' words", () => {
     // Its jobs go on while nothing wakes it any more.
     expect(line([job("working")], false)).toBe("Working");
     expect(line([], false)).toBe("Off");
-    expect(rowLine({ on: true, jobs: [], next: null }, NOW)).toBe("When you give it a job");
+    expect(rowLine({ on: true, jobs: [], next: null }, NOW)).toBe("When you assign a job");
   });
 
   it("lists the open jobs before those that ended, each part as it came", () => {

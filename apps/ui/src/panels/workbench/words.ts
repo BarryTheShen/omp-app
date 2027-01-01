@@ -152,7 +152,7 @@ export function waitingIn(
 }
 
 export const questionsWait = (count: number): string =>
-  count === 1 ? "1 question waits for you" : `${count} questions wait for you`;
+  count === 1 ? "1 question is waiting for you" : `${count} questions are waiting for you`;
 
 /**
  * Where a thread opens, of its entries in reading order: while it waits on the person, at the first words they have not

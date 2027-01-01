@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type FolderPath,
   GitStatePort,
   type WatchedPath,
@@ -219,7 +220,9 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
           setExpanded((now) => new Set([...now].filter((each) => each !== directory)));
           return;
         }
-        setStatus({ text: `Could not list ${directory || "the folder"}: ${errorText(error)}` });
+        setStatus({
+          text: `Could not list ${directory || "the folder"}. ${asSentence(errorText(error))}`,
+        });
       }
     },
     [files, folder, showIgnored],
@@ -388,15 +391,15 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
             .restore({ trashId })
             .then(() => {
               void list(parentOf(path));
-              setStatus({ text: `Put ${baseName(path)} back` });
+              setStatus({ text: `Restored ${baseName(path)}` });
             })
             .catch((error: unknown) =>
-              setStatus({ text: `Could not put it back: ${errorText(error)}` }),
+              setStatus({ text: `Could not restore the file. ${asSentence(errorText(error))}` }),
             );
         },
       });
     } catch (error) {
-      setStatus({ text: `Could not delete ${baseName(path)}: ${errorText(error)}` });
+      setStatus({ text: `Could not delete ${baseName(path)}. ${asSentence(errorText(error))}` });
     }
   };
 
@@ -417,8 +420,8 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
       setStatus({
         text:
           failureCode(error) === "conflict"
-            ? `${baseName(to)} is already there.`
-            : `Could not move ${baseName(from)}: ${errorText(error)}`,
+            ? `${baseName(to)} already exists.`
+            : `Could not move ${baseName(from)}. ${asSentence(errorText(error))}`,
       });
     }
   };
@@ -466,8 +469,8 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
       setStatus({
         text:
           failureCode(error) === "conflict"
-            ? `${name} is already there.`
-            : `Could not make ${name}: ${errorText(error)}`,
+            ? `${name} already exists.`
+            : `Could not create ${name}. ${asSentence(errorText(error))}`,
       });
     }
   };
@@ -660,7 +663,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
                 setOpen(next);
               }}
             >
-              Close it
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -682,7 +685,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
             checked={showIgnored}
             onCheckedChange={(value) => setShowIgnored(value === true)}
           />
-          Show ignored
+          Show ignored files
         </label>
         <Button
           variant="ghost"
@@ -743,7 +746,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
         )}
         onKeyDown={onTreeKey}
       >
-        {root === undefined && <p className="p-3 text-sm text-t3">Listing the folder…</p>}
+        {root === undefined && <p className="p-3 text-sm text-t3">Loading the folder…</p>}
         {root !== undefined &&
           rows.length === 0 &&
           (matches.has("") ? (
@@ -931,7 +934,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
                 Cancel
               </Button>
               <Button type="submit" disabled={nameText.trim() === "" || nameText.includes("/")}>
-                {naming?.kind === "rename" ? "Rename" : "Make it"}
+                {naming?.kind === "rename" ? "Rename" : "Create"}
               </Button>
             </DialogFooter>
           </form>
@@ -984,12 +987,12 @@ function FolderNoteView({
   const total = note.listing.total.toLocaleString();
   const said =
     note.match === undefined
-      ? `${listed} of ${total} entries in ${name} are listed.`
+      ? `Showing ${listed} of ${total} entries in ${name}.`
       : note.listing.total === 0
-        ? `Nothing in ${name} has “${note.match}” in its name.`
+        ? `No names in ${name} contain “${note.match}”.`
         : note.listing.total === 1
-          ? `1 entry in ${name} has “${note.match}” in its name.`
-          : `${total} entries in ${name} have “${note.match}” in their names${note.listing.truncated ? `; ${listed} are listed` : ""}.`;
+          ? `1 name in ${name} contains “${note.match}”.`
+          : `${total} names in ${name} contain “${note.match}”${note.listing.truncated ? `. Showing ${listed}` : ""}.`;
   return (
     <div
       className={cn(
@@ -1001,8 +1004,8 @@ function FolderNoteView({
       <span>{said}</span>
       <Input
         ref={input}
-        aria-label={`Find in ${name} by name`}
-        placeholder={`Find in ${name} by name`}
+        aria-label={`Search ${name} by name`}
+        placeholder={`Search ${name} by name`}
         className="h-7 text-xs"
         value={text}
         onChange={(event) => find(event.target.value)}

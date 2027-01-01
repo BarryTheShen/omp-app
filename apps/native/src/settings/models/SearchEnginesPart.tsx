@@ -66,7 +66,7 @@ export function SearchEnginesPart({
     };
   }, [chat, roleKey]);
   if (listed === null)
-    return <Text style={kit.muted}>{problem ?? "Reading omp's search engines…"}</Text>;
+    return <Text style={kit.muted}>{problem ?? "Loading the search engines…"}</Text>;
 
   const { engines, order, fallbacksSet } = listed;
   const base = fallbacksSet ? role.fallbacks : order.slice(1);
@@ -96,7 +96,7 @@ export function SearchEnginesPart({
   const saveKey = (engine: SearchEngine): void =>
     Alert.prompt(
       `${engine.name} key`,
-      "Kept in omp's own store on the server; this phone keeps no copy.",
+      "Saved in omp's own store on the server. This phone stores no copy.",
       (key) => {
         if (key.trim() === "") return;
         run(engine, async () => {
@@ -110,25 +110,25 @@ export function SearchEnginesPart({
   return (
     <View style={{ gap: 10 }}>
       <Section title="Search order">
-        <Text style={kit.muted}>What a search tries, in this order, until one answers.</Text>
+        <Text style={kit.muted}>omp tries these engines in order until one answers.</Text>
         {order.map((selector, at) => (
           <View key={selector} style={kit.row}>
             <Text style={[kit.text, kit.grow]} numberOfLines={1}>
               {at + 1}. {nameOf(selector)}
             </Text>
             {at === 0 ? (
-              <Text style={kit.note}>the role's choice</Text>
+              <Text style={kit.note}>selected for the role</Text>
             ) : (
               <>
                 <Button
                   label="↑"
-                  accessibilityLabel={`Earlier: ${nameOf(selector)}`}
+                  accessibilityLabel={`Move ${nameOf(selector)} up`}
                   disabled={base.indexOf(selector) <= 0}
                   onPress={() => move(selector, -1)}
                 />
                 <Button
                   label="↓"
-                  accessibilityLabel={`Later: ${nameOf(selector)}`}
+                  accessibilityLabel={`Move ${nameOf(selector)} down`}
                   disabled={base.indexOf(selector) === base.length - 1}
                   onPress={() => move(selector, 1)}
                 />
@@ -137,7 +137,7 @@ export function SearchEnginesPart({
           </View>
         ))}
       </Section>
-      <SearchField words="Find an engine" style={{ marginHorizontal: 16 }} onQuery={setQuery} />
+      <SearchField words="Filter engines" style={{ marginHorizontal: 16 }} onQuery={setQuery} />
       {engineGroups(engines, query).map((group) => (
         <Section key={group.standing} title={group.title}>
           {group.engines.map((engine) => {
@@ -152,7 +152,7 @@ export function SearchEnginesPart({
                     <Text style={kit.note}>Sign in under Settings → Providers.</Text>
                   ) : (
                     <Button
-                      label={engine.key?.from === "saved" ? "Replace the key" : "Save a key"}
+                      label={engine.key?.from === "saved" ? "Replace key" : "Save key"}
                       accessibilityLabel={`Save a key for ${engine.name}`}
                       disabled={busy !== null}
                       onPress={() => saveKey(engine)}
@@ -160,7 +160,7 @@ export function SearchEnginesPart({
                   )}
                   {engine.key?.from === "saved" ? (
                     <Button
-                      label="Remove the key"
+                      label="Remove key"
                       accessibilityLabel={`Remove the key of ${engine.name}`}
                       disabled={busy !== null}
                       onPress={() =>

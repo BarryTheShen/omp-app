@@ -92,7 +92,7 @@ test("a server still not reached after the quiet retries is reported once", asyn
   }
   await settle();
   expect(checkCalls).toBe(7);
-  expect(reported).toEqual([`An update would not download: ${DNS}`]);
+  expect(reported).toEqual([`Could not download an update. ${DNS}.`]);
   vi.useRealTimers();
 });
 
@@ -104,7 +104,7 @@ test("any other failure is reported at once and not retried", async () => {
   await settle();
   expect(checkCalls).toBe(1);
   expect(reported).toEqual([
-    "An update would not download: Failed to check for update: the manifest signature is wrong",
+    "Could not download an update. Failed to check for update. The manifest signature is wrong.",
   ]);
   vi.useRealTimers();
 });
@@ -146,7 +146,7 @@ test("Restart reloads once however often it is tapped, and again only after a re
   expect(reloads).toBe(0);
   await screensGo();
   expect(reloads).toBe(1);
-  expect(reported).toEqual(["The app would not restart into the update: reload refused"]);
+  expect(reported).toEqual(["Could not restart to install the update. Reload refused."]);
   for (let i = 0; i < 5; i++) restartIntoUpdate();
   await screensGo();
   expect(reloads).toBe(2);

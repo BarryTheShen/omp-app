@@ -109,7 +109,7 @@ function InSafari({
       )}
       {href === null ? (
         <Text selectable style={kit.muted}>
-          {link.name}'s sign-in address is not a web page the app opens: {link.url}
+          {link.name}'s sign-in address cannot be opened because it is not a web page: {link.url}
         </Text>
       ) : null}
       <View style={styles.buttons}>

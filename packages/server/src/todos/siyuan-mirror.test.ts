@@ -226,7 +226,10 @@ describe("the to-do list's copy in SiYuan", () => {
       token: "wrong",
       target: PAGE,
     });
-    expect(state.lastWrite).toMatchObject({ ok: false, problem: "SiYuan refused the API token" });
+    expect(state.lastWrite).toMatchObject({
+      ok: false,
+      problem: "SiYuan did not accept the API token",
+    });
   });
 
   test("the copy's Markdown: each list's open items, then its latest done ones; marks escaped and read back", () => {

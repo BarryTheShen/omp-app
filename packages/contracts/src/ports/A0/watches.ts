@@ -13,7 +13,7 @@ import { WorkThreadId } from "./work-threads";
 /** Its name in commands and in the list. */
 export const WatchName = z
   .string()
-  .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "small letters, digits and - only, at most 40 of them");
+  .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use at most 40 lowercase letters, digits and -");
 export type WatchName = z.infer<typeof WatchName>;
 
 export const WATCH_ABOUT_MAX = 200;

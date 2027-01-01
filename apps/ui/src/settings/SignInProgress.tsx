@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { type HostDialogRequest, type InputDialog, signInWord } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
@@ -68,7 +69,9 @@ export function SignInProgress({
             setProblem(null);
             controller
               .cancelSignIn()
-              .catch((failure: unknown) => setProblem(`Not cancelled: ${words(failure)}`))
+              .catch((failure: unknown) =>
+                setProblem(`Could not cancel the sign-in. ${asSentence(words(failure))}`),
+              )
               .finally(() => setCancelling(false));
           }}
         >
@@ -101,7 +104,9 @@ function SignInAnswer({
         setProblem(null);
         controller
           .answer(question.id, { value: text.trim() })
-          .catch((failure: unknown) => setProblem(`Not sent: ${words(failure)}`))
+          .catch((failure: unknown) =>
+            setProblem(`Could not send your answer. ${asSentence(words(failure))}`),
+          )
           .finally(() => setSending(false));
       }}
     >

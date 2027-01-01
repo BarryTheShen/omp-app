@@ -5,7 +5,8 @@ import type { ChatRow } from "../src/chatRows";
 import { drawerItems } from "../src/drawerItems";
 
 /** What the list says when it holds no agent. */
-const NO_AGENTS = "! None yet. Start one with New chat, or move a chat here from its menu.";
+const NO_AGENTS =
+  "! No persistent agents yet. Start one with New chat, or move a chat here from its menu.";
 
 const row = (id: string, title: string, extra: Partial<ChatRow> = {}): ChatRow => ({
   id: id as never,
@@ -187,7 +188,7 @@ describe("the drawer's sections", () => {
     expect(shape("NIGHT", list, [scout, quiet])).toEqual([
       "# Agents",
       "@ Night watch",
-      "! No chats match.",
+      "! No matching chats.",
     ]);
     // An agent by a job's title.
     expect(shape("count the", list, [scout, quiet]).slice(0, 2)).toEqual(["# Agents", "@ Scout"]);
@@ -200,7 +201,7 @@ describe("the drawer's sections", () => {
     expect(shape("nothing of the kind", reading)).toEqual([]);
     const found = [elsewhere("e", "Old elsewhere", "running")];
     expect(shape("old", { ...reading, elsewhere: found })).toEqual([
-      "! Looking through older chats…",
+      "! Searching older chats…",
       "# Chats",
       "e",
     ]);

@@ -19,5 +19,5 @@ test("what a question goes ahead with names the threads it says by their ids", (
     ),
   );
   expect(said).toContain("Goes ahead with “After The disk is almost full”");
-  expect(said).toContain("To take it back: Close The disk is almost full");
+  expect(said).toContain("To undo: Close The disk is almost full");
 });

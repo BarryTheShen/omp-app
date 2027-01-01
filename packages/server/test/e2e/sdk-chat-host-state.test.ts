@@ -187,7 +187,7 @@ describe("the chat host's state methods", () => {
         await expect(
           chat.client.request("set_session_name", { name: "   " }),
         ).rejects.toMatchObject({
-          message: "Session name cannot be empty",
+          message: "Enter a name for the chat.",
         });
         const stats = await chat.client.request("get_session_stats", {});
         expect(stats).toMatchObject({ userMessages: 1, assistantMessages: 1 });
@@ -230,7 +230,7 @@ describe("the chat host's state methods", () => {
         expect((await chat.client.request("get_state", {})).autoCompactionEnabled).toBe(true);
         await expect(chat.client.request("set_fast_mode", { enabled: true })).rejects.toMatchObject(
           {
-            message: "Fast mode is unavailable for the current model.",
+            message: "Fast mode is not available for the current model.",
           },
         );
         expect(await chat.client.request("set_fast_mode", { enabled: false })).toEqual({
@@ -242,7 +242,7 @@ describe("the chat host's state methods", () => {
           await expect(
             chat.client.request("set_slow_mode", { enabled: true }),
           ).rejects.toMatchObject({
-            message: "Slow mode is unavailable for the current model.",
+            message: "Slow mode is not available for the current model.",
           });
         }
       },

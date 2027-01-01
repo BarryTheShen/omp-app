@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { AGENTS_AT_WORK_MAX, AgentsPort } from "@omp-app/contracts";
+import { AGENTS_AT_WORK_MAX, AgentsPort, asSentence } from "@omp-app/contracts";
 import { type ReactNode, useState } from "react";
 import {
   Select,
@@ -12,7 +12,7 @@ import { useAgents } from "../standing/useAgents";
 import { usePresses } from "../useAtPress";
 import { Line } from "./Line";
 
-const LABEL = "Jobs at work at once";
+const LABEL = "Maximum jobs at once";
 const choices = Array.from({ length: AGENTS_AT_WORK_MAX }, (_, at) => ({
   value: String(at + 1),
   label: String(at + 1),
@@ -30,7 +30,7 @@ export function AgentsSection({ client }: { readonly client: AppClient }): React
       .press(LABEL, next, () => client.port(AgentsPort).setAtWork({ atWork: next }))
       .catch((failure: unknown) =>
         setProblem(
-          `It was not saved: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not save the setting. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         ),
       );
   };
@@ -40,7 +40,7 @@ export function AgentsSection({ client }: { readonly client: AppClient }): React
       <Line
         title={LABEL}
         ruled
-        words="Of all agents together. Further jobs wait for their turn; one that asks you something holds no place. What an agent may do in a day and spend in a week stands on its own page."
+        words="For all agents together. Additional jobs are queued. Jobs that are waiting for your answer do not count. Each agent's own limits are on its page."
       >
         <Select
           items={choices}

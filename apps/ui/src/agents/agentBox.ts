@@ -1,4 +1,5 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import { asSentence } from "@omp-app/contracts";
 import type { DraftKeeper } from "../chat/drafts";
 import { userText } from "../chat/userText";
 
@@ -113,7 +114,7 @@ export class AgentBoxes {
       this.change(agent, {
         going: arrived(),
         draft: joined([message, draft]),
-        problem: `Not sent: ${failure instanceof Error ? failure.message : String(failure)}`,
+        problem: `Could not send the message. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
       });
     }
   }

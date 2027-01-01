@@ -151,7 +151,7 @@ describe("where a file's or notebook's context points, and how its chip says it"
   test("names a page or any other thing by its title, whatever its address ends with", () => {
     const page = { kind: "page", title: "Docs", uri: "https://example.com/a#L1-2" };
     expect(describeHostContext(page)).toBe("Looking at Docs");
-    expect(describeHostContext({ ...page, selection: "hi" })).toBe("A selection on Docs");
+    expect(describeHostContext({ ...page, selection: "hi" })).toBe("Selection in Docs");
     expect(describeHostContext({ kind: "view", title: "Preview README.md" })).toBe(
       "Looking at Preview README.md",
     );

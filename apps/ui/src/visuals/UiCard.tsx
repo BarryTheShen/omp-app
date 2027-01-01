@@ -98,7 +98,7 @@ export function UiCard({
       if (!alive) return;
       if (reply.kind === "tree") {
         if (!isUiTree(reply.tree)) {
-          setState({ kind: "failed", message: "The card gave nothing to draw", last });
+          setState({ kind: "failed", message: "The card returned no content", last });
           return;
         }
         last = reply.tree;
@@ -199,7 +199,7 @@ export function UiCard({
       {tree !== null ? <Node tree={tree} call={call} order={order} /> : null}
       {state.kind === "failed" ? (
         <div className="vf-failed" role="note">
-          <span>This interface could not be drawn.</span>
+          <span>Could not display this interface.</span>
         </div>
       ) : null}
     </div>

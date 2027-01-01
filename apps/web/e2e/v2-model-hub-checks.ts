@@ -77,7 +77,9 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         // Clear role hands it back to omp's auto-selection.
         await smol.click();
         await hub(page).getByRole("button", { name: "Clear role" }).click();
-        await expect(status(page)).toHaveText("SMOL role cleared — auto-selection applies");
+        await expect(status(page)).toHaveText(
+          "SMOL role cleared. omp selects the model automatically",
+        );
         await expect(smol).toHaveAccessibleName(/^SMOL Fast: auto → /);
         await expect(hub(page).getByRole("button", { name: "Clear role" })).toHaveCount(0);
 
@@ -124,7 +126,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         const rows = fallbacks.getByRole("listitem");
         await expect(fallbacks).toContainText("No fallbacks: when DEFAULT's model fails");
 
-        const add = fallbacks.getByRole("combobox", { name: "Add a fallback" });
+        const add = fallbacks.getByRole("combobox", { name: "Add fallback" });
         await add.selectOption("fake/claude-3-haiku-20240307");
         await expect(status(page)).toHaveText("DEFAULT fallbacks: fake/claude-3-haiku-20240307");
         await add.selectOption("fake/claude-fable-5");
@@ -181,7 +183,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await models(page)
           .getByRole("option", { name: /^Claude Fable 5, fake\/claude-fable-5/ })
           .click();
-        await expect(status(page)).toHaveText("SMOL model: fake/claude-fable-5 (this session)");
+        await expect(status(page)).toHaveText("SMOL model fake/claude-fable-5 (this chat)");
         await expect(preset).toHaveValue("work");
         await expect(preset.locator("option:checked")).toHaveText("work (changed)");
         await expect(presets).toContainText("This chat changed work's roles");
@@ -243,7 +245,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await expect(limit).not.toContainText("400k base");
         await limit.getByRole("button", { name: "Save", exact: true }).click();
         await expect(status(page)).toHaveText(
-          /^Compaction limit for fake\/claude-3-haiku-20240307: fixed at 150,000 tokens/,
+          /^Compaction limit for fake\/claude-3-haiku-20240307, fixed at 150,000 tokens/,
         );
         await expect(field).toBeHidden();
         await expect(limit).toContainText("(its own limit)");
@@ -267,7 +269,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await field.fill("");
         await field.press("Enter");
         await expect(status(page)).toHaveText(
-          /^Compaction limit for fake\/claude-3-haiku-20240307: reset/,
+          /^Compaction limit for fake\/claude-3-haiku-20240307, reset/,
         );
         await expect(limit).toContainText("(omp's default)");
         expect(realApp.problems).toEqual([]);
@@ -310,7 +312,9 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await expect(haiku).toContainText("SMOL");
         // Pressed again, it clears the role: omp's auto-selection again.
         await smol.click();
-        await expect(status(page)).toHaveText("SMOL role cleared — auto-selection applies");
+        await expect(status(page)).toHaveText(
+          "SMOL role cleared. omp selects the model automatically",
+        );
         await expect(smol).toHaveAttribute("aria-pressed", "false");
 
         // Back to the roles.

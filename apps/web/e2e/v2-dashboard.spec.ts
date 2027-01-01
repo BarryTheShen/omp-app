@@ -44,10 +44,10 @@ realTest.describe("new UI: the dashboard", () => {
       await expect(dashboard(page).getByRole("heading", { name: "Dashboard" })).toBeVisible();
       await expect(button(page)).toHaveAttribute("aria-pressed", "true");
       await expect(box).toHaveCount(0);
-      for (const name of ["Usage windows", "Pace", "Rules", "Held chats", "Activity"])
+      for (const name of ["Usage windows", "Pace", "Rules", "Paused by rules", "Activity"])
         await expect(dashboard(page).getByRole("region", { name })).toBeVisible();
       const rules = dashboard(page).getByRole("region", { name: "Rules" });
-      const held = dashboard(page).getByRole("region", { name: "Held chats" });
+      const held = dashboard(page).getByRole("region", { name: "Paused by rules" });
       await expect(rules).toContainText("No rules yet", { timeout: 30_000 });
       await expect(held).toContainText("No chat is held");
       // Hours that hold now, from two minutes ago to an hour from now, on the server's clock.
@@ -59,7 +59,7 @@ realTest.describe("new UI: the dashboard", () => {
       await editor.getByLabel("From").fill(await clockIn(page, zone, -2));
       await editor.getByLabel("To", { exact: true }).fill(await clockIn(page, zone, 60));
       await editor.getByRole("checkbox").first().check();
-      await editor.getByRole("radio", { name: "All its accounts together" }).click();
+      await editor.getByRole("radio", { name: "All accounts together" }).click();
       await editor.getByRole("button", { name: "Save rule" }).click();
 
       await expect(rules.getByText("Day hours")).toBeVisible();
@@ -72,7 +72,9 @@ realTest.describe("new UI: the dashboard", () => {
         timeout: 30_000,
       });
       await openDashboard(page);
-      await expect(held).toContainText("Day hours: inside its hours until", { timeout: 30_000 });
+      await expect(held).toContainText("Day hours. Within the set hours until", {
+        timeout: 30_000,
+      });
       // The hold began a moment ago.
       await expect(held).toContainText("its prompt cache is likely still warm");
 
@@ -82,7 +84,7 @@ realTest.describe("new UI: the dashboard", () => {
 
       // The activity says what happened, newest first.
       const done = dashboard(page).getByRole("region", { name: "Activity" }).getByRole("listitem");
-      await expect(done.nth(0)).toContainText("Continued now, by you", { timeout: 30_000 });
+      await expect(done.nth(0)).toContainText("Continued by you", { timeout: 30_000 });
       await expect(done.nth(0)).toContainText("Day hours: inside its hours");
       await expect(done.nth(1)).toContainText("Paused");
       await expect(done.nth(1)).toContainText("Day hours: inside its hours");

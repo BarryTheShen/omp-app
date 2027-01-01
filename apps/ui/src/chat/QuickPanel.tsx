@@ -55,7 +55,7 @@ export function QuickPanel({
             ))}
           </ul>
         ) : history.length === 0 ? (
-          <p className="p-3 text-sm text-t3">Nothing sent in this {where} yet.</p>
+          <p className="p-3 text-sm text-t3">No messages sent in this {where} yet.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {history
@@ -78,8 +78,8 @@ export function QuickPanel({
       </div>
       <p className="px-3 pb-2 text-xs text-t3">
         {tab === "prompts"
-          ? "Tap to send · hold to change it first · Settings → App changes the list"
-          : "Tap to put it in the box"}
+          ? "Select to send · Hold to edit first · Change the list in Settings → App"
+          : "Select to insert in the message box"}
       </p>
     </section>
   );

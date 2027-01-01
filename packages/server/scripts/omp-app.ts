@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   AGENT_WAKE_PATH,
   AppFailure,
+  asSentence,
   DeviceList,
   PAIRING_PATHS,
   PairingCode,
@@ -105,7 +106,7 @@ function uiRoot(): string {
     if (candidate && existsSync(resolve(candidate, "index.html"))) return resolve(candidate);
   }
   return fail(
-    "the app's web files were not found. Reinstall the package, or run `bun run build` in a source checkout.",
+    "could not find the app's web files. Reinstall the package, or run `bun run build` in a source checkout.",
   );
 }
 
@@ -164,7 +165,7 @@ function standardOut(): { readonly dev: number; readonly ino: number } | null {
 async function openBrowser(link: string): Promise<void> {
   try {
     const address = await linkForBrowser(link);
-    if (address === null) throw new Error("the app does not answer");
+    if (address === null) throw new Error("the app does not respond");
     Bun.spawn(["xdg-open", address], {
       stdin: "ignore",
       stdout: "ignore",
@@ -253,14 +254,12 @@ if (args.command === "tui") {
   }
   const folder = existingFolder(args.folder ?? process.cwd());
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    fail(
-      "the tui command opens omp in this terminal, and this is not one. Run it in a terminal (over SSH: ssh -t).",
-    );
+    fail("the tui command requires a terminal. Run it in a terminal (over SSH, use ssh -t).");
   }
   const tmux = Bun.which("tmux");
   if (tmux === null) {
     fail(
-      "the tui command runs omp in tmux, which is not installed. Install it (on Ubuntu: sudo apt install tmux), then run this again.",
+      "the tui command requires tmux, which is not installed. Install it (on Ubuntu, use sudo apt install tmux), then try again.",
     );
   }
   const name = tuiSessionName(folder);
@@ -269,7 +268,7 @@ if (args.command === "tui") {
       .exitCode === 0;
   if (running && args.ompArgs.length > 0) {
     console.log(
-      `omp is already open on ${folder}, so this goes back to it. The options after -- apply when it starts: quit it (/exit) and run this again to use them.`,
+      `omp is already open in ${folder} and continues there. To use the options after --, quit omp (/exit) and run this command again.`,
     );
   }
   if (!running) {
@@ -279,11 +278,13 @@ if (args.command === "tui") {
       hostsDir: hostsFolder(appDataFolder(Bun.env, home), Bun.env),
       waitMs: 10_000,
       onAsked: (count) =>
-        console.log(`Taking ${count === 1 ? "a chat" : `${count} chats`} back from the app…`),
+        console.log(
+          `Moving ${count === 1 ? "a chat" : `${count} chats`} from the app to the terminal…`,
+        ),
     });
     if (taken.finishing > 0) {
       console.log(
-        `${taken.finishing === 1 ? "A chat is" : `${taken.finishing} chats are`} still finishing a reply; each comes back when its reply ends. Opened here before then, omp works on a copy of it.`,
+        `${taken.finishing === 1 ? "A chat is" : `${taken.finishing} chats are`} still finishing a reply and will be available when the reply ends. If you open one before then, omp uses a copy.`,
       );
     }
   }
@@ -312,7 +313,7 @@ if (args.command === "tui") {
 if (args.command === "logs") {
   const tail = readLogTail(logDir, args.lines ?? 100);
   console.log(`Log file: ${logPath(logDir)}\n`);
-  console.log(tail.length > 0 ? tail : "(the log is empty: start the app once first)");
+  console.log(tail.length > 0 ? tail : "(the log is empty until you start the app)");
   process.exit(0);
 }
 if (args.command === "debug-report") {
@@ -340,7 +341,7 @@ if (args.command === "debug-report") {
     }),
     { mode: 0o600 },
   );
-  console.log(`Wrote ${target}\n\nAttach this file to your GitHub issue.`);
+  console.log(`Created ${target}\n\nAttach this file to your GitHub issue.`);
   process.exit(0);
 }
 if (args.command === "relay" && args.relay !== undefined) {
@@ -377,14 +378,14 @@ async function tellApp<Answer>(path: string, body: unknown): Promise<Answer> {
   });
   const link = running === null ? undefined : serverLink(running.url);
   if (link === undefined)
-    fail("the app is not running: start it first (systemctl --user start omp-app, or omp-app).");
+    fail("the app is not running. Start it first (systemctl --user start omp-app, or omp-app).");
   const response = await fetch(`${link.origin}${path}`, {
     method: "POST",
     headers: { authorization: `Bearer ${link.token}`, "content-type": "application/json" },
     body: JSON.stringify(body),
-  }).catch((error: unknown) => fail(`could not reach the app: ${String(error)}`));
+  }).catch((error: unknown) => fail(`could not reach the app. ${asSentence(String(error))}`));
   const value = (await response.json().catch(() => ({}))) as Answer & { error?: string };
-  if (!response.ok) fail(value.error ?? `the app answered ${response.status}`);
+  if (!response.ok) fail(value.error ?? `the app returned ${response.status}`);
   return value;
 }
 if (args.command === "agent" && args.wake !== undefined) {
@@ -420,7 +421,7 @@ if (args.command === "pair" || args.command === "devices") {
   const link = running === null ? undefined : serverLink(running.url);
   if (link === undefined) {
     fail(
-      "the app is not running, and only the running app can pair or list devices. Start it first (systemctl --user start omp-app when it runs as the service, or omp-app).",
+      "the app is not running, but it is required to pair or list devices. Start it first (systemctl --user start omp-app for the service, or omp-app).",
     );
   }
   try {
@@ -438,9 +439,11 @@ if (args.command === "pair" || args.command === "devices") {
       } else {
         const found = findDevice(list.devices, args.removeDevice);
         if (found === "none")
-          fail(`no paired device is named "${args.removeDevice}". omp-app devices lists them.`);
+          fail(
+            `there is no paired device "${args.removeDevice}". List the devices with omp-app devices.`,
+          );
         if (found === "several")
-          fail(`several paired devices match "${args.removeDevice}": give more of the id.`);
+          fail(`several paired devices match "${args.removeDevice}". Enter more of the ID.`);
         const after = DeviceList.parse(
           await callPairing(link, PAIRING_PATHS.remove, {
             method: "POST",
@@ -448,12 +451,14 @@ if (args.command === "pair" || args.command === "devices") {
           }),
         );
         console.log(
-          `Removed ${found.name}: its key stops working and its open windows close.\n\n${devicesText(after)}`,
+          `Removed ${found.name}. Its key no longer works, and its open windows close.\n\n${devicesText(after)}`,
         );
       }
     }
   } catch (error) {
-    fail(`could not reach the app: ${error instanceof Error ? error.message : String(error)}`);
+    fail(
+      `could not reach the app. ${asSentence(error instanceof Error ? error.message : String(error))}`,
+    );
   }
   process.exit(0);
 }
@@ -465,14 +470,14 @@ if (args.command === "maintenance" && args.maintenance !== undefined) {
   const link = running === null ? undefined : serverLink(running.url);
   if (link === undefined) {
     fail(
-      "the app is not running: maintenance acts on the running app. Start it first (systemctl --user start omp-app when it runs as the service, or omp-app).",
+      "the app is not running, but it is required for maintenance. Start it first (systemctl --user start omp-app for the service, or omp-app).",
     );
   }
   try {
     console.log(JSON.stringify(await runMaintenance(args.maintenance, link), null, 2));
   } catch (error) {
     fail(
-      `could not reach the app: ${error instanceof AppFailure ? error.appError.message : error instanceof Error ? error.message : String(error)}`,
+      `could not reach the app. ${asSentence(error instanceof AppFailure ? error.appError.message : error instanceof Error ? error.message : String(error))}`,
     );
   }
   process.exit(0);
@@ -518,7 +523,7 @@ for (
   if (other) await attachToRunning(other);
   if (Date.now() > until)
     fail(
-      "omp app runs already, but it does not answer. Restart it with: systemctl --user restart omp-app.service",
+      "omp app is running but does not respond. Restart it with systemctl --user restart omp-app.service",
     );
   await Bun.sleep(500);
 }
@@ -535,11 +540,11 @@ try {
 const envPort = Number(Bun.env.OMP_APP_PORT ?? DEFAULT_PORT);
 let port = args.port ?? (Number.isInteger(envPort) ? envPort : DEFAULT_PORT);
 if (port !== 0 && !(await portIsFree(port))) {
-  if (args.port !== undefined) fail(`port ${port} is in use. Pick another with --port.`);
+  if (args.port !== undefined) fail(`port ${port} is in use. Select another port with --port.`);
   // The app's address on the person's other devices leads to this port alone.
   if (Bun.env[REMOTE_ORIGIN_ENV])
-    fail(`port ${port} is in use, and the app's address outside this computer leads there.`);
-  console.log(`Port ${port} is in use; using a free one.`);
+    fail(`port ${port} is in use, and the app's public address leads to this port.`);
+  console.log(`Port ${port} is in use. Using a free port instead.`);
   port = 0;
 }
 
@@ -586,12 +591,12 @@ await recordInstance(record, { pid: process.pid, url: address, version }).catch(
 // that signs in.
 console.log(
   printsToJournal(Bun.env.JOURNAL_STREAM, standardOut())
-    ? `omp app ${version}\n\n  ${server.url}\n\nRun omp-app on this computer to open it, signed in.`
+    ? `omp app ${version}\n\n  ${server.url}\n\nTo open the app signed in, run omp-app on this computer.`
     : `omp app ${version}\n\n  ${address}\n\nPress Ctrl+C or close this window to quit.`,
 );
 if (server.remoteUrl !== undefined) {
   console.log(
-    `\nFrom another device, open ${server.remoteUrl} and pair it: allow it on a device that is already paired, or enter the one-time code omp-app pair prints here.\n\nServe that address over HTTPS and pass it to http://127.0.0.1:${server.port} (with Tailscale: tailscale serve --bg localhost:${server.port}).`,
+    `\nTo use another device, open ${server.remoteUrl} and pair the device. Allow it on a paired device, or enter a one-time code from omp-app pair.\n\nServe this address over HTTPS and forward it to http://127.0.0.1:${server.port} (with Tailscale, use tailscale serve --bg localhost:${server.port}).`,
   );
 }
 if (server.health.status !== "ok") {

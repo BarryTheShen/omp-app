@@ -214,7 +214,7 @@ export function definePageCacheChecks(engine: "chromium" | "webkit"): void {
                     .click();
                 await openDashboard(page);
                 await expect(dashboard(page)).toBeVisible({ timeout: 30_000 });
-                await expect(page.getByText("This part could not be shown.")).toHaveCount(0);
+                await expect(page.getByText("Could not display this section.")).toHaveCount(0);
               });
             },
           );

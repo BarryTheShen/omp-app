@@ -19,4 +19,4 @@ export const transcript = (page: Page): Locator =>
 export const messageBox = (page: Page): Locator => page.getByRole("textbox", { name: "Message" });
 
 /** What New chat says while nothing was written in it. */
-export const welcome = (page: Page): Locator => page.getByText("What are we working on?");
+export const welcome = (page: Page): Locator => page.getByText("What do you want to work on?");

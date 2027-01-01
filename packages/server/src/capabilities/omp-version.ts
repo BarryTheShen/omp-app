@@ -26,7 +26,7 @@ export const OMP_PROBLEM = {
   wouldNotStart: "omp could not start.",
   checksFailed: "omp started but did not answer the app's checks.",
   checksTimedOut: "omp started but did not answer the app's checks in time.",
-  noModel: "omp has no model to chat with, so no chat can start.",
+  noModel: "No chat can start because omp has no model.",
 } as const;
 
 export const OMP_VERSION_TIMEOUT_MS = 5_000;

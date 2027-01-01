@@ -81,12 +81,12 @@ export function addressProblem(address: string): string | null {
   try {
     url = new URL(address);
   } catch {
-    return `"${address}" is not an address. It starts with https:// (or http://).`;
+    return `"${address}" is not a valid address. An address starts with https:// or http://.`;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:")
     return "The address starts with https:// or http://.";
   if (url.username !== "" || url.password !== "")
-    return "Put the key in its own field, not in the address.";
+    return "Enter the key in its own field instead of the address.";
   return null;
 }
 
@@ -103,7 +103,7 @@ export async function writeChatSearchConfig(
   const model = change.model === undefined ? before.model : change.model.trim();
   const enabled = change.enabled ?? before.enabled;
   if (enabled && (address === "" || model === "")) {
-    throw new Error("Set the service's address and model before turning search by meaning on.");
+    throw new Error("Enter the service's address and model before turning on search by meaning.");
   }
   await writeWhole(
     files.settings,

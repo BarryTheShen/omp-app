@@ -56,7 +56,7 @@ export function WorkingRow({
         <button
           type="button"
           className="shrink-0 rounded-md px-2 py-0.5 text-t2 hover:bg-l1 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          title="Every agent holds at its next step; a reply or tool under way finishes"
+          title="Agents pause at their next step. A reply or tool that is running finishes first."
           onClick={onPause}
         >
           Pause

@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { tellOfPart } from "./pageReload";
 
 /**
@@ -26,9 +27,12 @@ export class PartLost extends Error {
   readonly remembered: boolean;
 
   constructor(part: string, remembered: boolean, cause: unknown) {
-    super(`${part} did not load: ${cause instanceof Error ? cause.message : String(cause)}`, {
-      cause,
-    });
+    super(
+      `Could not load ${part}. ${asSentence(cause instanceof Error ? cause.message : String(cause))}`,
+      {
+        cause,
+      },
+    );
     this.name = "PartLost";
     this.remembered = remembered;
   }

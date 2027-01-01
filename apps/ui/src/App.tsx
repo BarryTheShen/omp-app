@@ -2,6 +2,7 @@ import type { AppClient, ConnectionStateEvent } from "@omp-app/client";
 import {
   type AgentId,
   AppPort,
+  asSentence,
   type FolderPath,
   type RunningChat,
   RunningChatsPort,
@@ -349,7 +350,7 @@ export function App(): ReactNode {
     return <Note>Open the app with the link omp-app printed.</Note>;
   }
   if (connection.kind === "failed") {
-    return <Note>Could not reach the app: {connection.message}</Note>;
+    return <Note>Could not reach the server. {asSentence(connection.message)}</Note>;
   }
   if (connection.kind === "refused") {
     if (connection.refusal !== "unpaired" && connection.refusal !== "origin") {
@@ -971,7 +972,7 @@ function Shell({
                         variant="ghost"
                         size="sm"
                         className="h-11 shrink-0 text-t2"
-                        aria-label={waitsElsewhere ? "Chats, one waiting on you" : "Chats"}
+                        aria-label={waitsElsewhere ? "Chats, one waiting for you" : "Chats"}
                         onClick={() => showList(true)}
                       >
                         <ChevronLeft />

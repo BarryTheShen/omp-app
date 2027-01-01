@@ -31,7 +31,7 @@ export function FolderSheet({
   home,
   start,
   title = "Open a folder",
-  about = "Its chats show in the list, and New chat starts one there.",
+  about = "Chats in this folder appear in the list, and new chats start in it.",
   action = "Open",
   onOpen,
   onClose,
@@ -86,7 +86,7 @@ export function FolderSheet({
             setProblem(null);
           }}
           onSubmitEditing={open}
-          placeholder="Part of a name, or a path"
+          placeholder="Folder name or path"
           placeholderTextColor={colors.muted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -139,9 +139,9 @@ export function FolderSheet({
                 </Text>
               </Row>
               {up === null ? null : (
-                <Row label="The folder above" onPress={() => go(up)}>
+                <Row label="Parent folder" onPress={() => go(up)}>
                   <Icon name="arrow.turn.left.up" size={16} color={colors.muted} />
-                  <Text style={[styles.name, styles.dim]}>The folder above</Text>
+                  <Text style={[styles.name, styles.dim]}>Parent folder</Text>
                 </Row>
               )}
             </>
@@ -162,12 +162,12 @@ export function FolderSheet({
               <Said>
                 {browser.problem ??
                   (more > 0
-                    ? `And ${more} more: type part of the name.`
+                    ? `${more} more. Enter part of the name to filter.`
                     : folders.length > 0
                       ? null
                       : browser.typed.trim() === ""
-                        ? "No folders in it."
-                        : "No folder here has that in its name.")}
+                        ? "No subfolders."
+                        : "No matching folders.")}
               </Said>
             )
           }
@@ -207,7 +207,7 @@ function Said({ children }: { children: string | null }) {
 
 /** Said once a list takes long: most are there at once. */
 function Reading() {
-  return <Said>{useLate() ? "Reading the folder…" : null}</Said>;
+  return <Said>{useLate() ? "Loading the folder…" : null}</Said>;
 }
 
 const styles = StyleSheet.create({

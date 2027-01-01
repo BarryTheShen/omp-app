@@ -97,7 +97,7 @@ test("a failed look says why and keeps the server usable", async () => {
   const { updater: one } = await updater({ fetch: async () => new Response("", { status: 403 }) });
   expect(await one.read()).toMatchObject({
     latest: null,
-    checkProblem: "The newest release could not be looked up: GitHub answered 403.",
+    checkProblem: "Could not check for the latest version. GitHub returned 403.",
   });
 });
 
@@ -106,7 +106,7 @@ test("it installs only as the installed package in the omp-app service, with sud
     (await (await updater(overrides)).updater.read()).install;
   expect(await refused({ installed: "0.0.0-dev" })).toEqual({
     possible: false,
-    reason: "This server is a development build: it does not update itself.",
+    reason: "This server is a development build and cannot update itself.",
   });
   expect(await refused({ cgroup: async () => "0::/user.slice/session-3.scope\n" })).toMatchObject({
     possible: false,
@@ -115,7 +115,10 @@ test("it installs only as the installed package in the omp-app service, with sud
   });
   expect(
     await refused({ run: computer({ "dpkg-query": { code: 0, output: "0.3.1600" } }).run }),
-  ).toMatchObject({ possible: false, reason: "This server is not the installed omp-app package." });
+  ).toMatchObject({
+    possible: false,
+    reason: "This server was not installed from the omp-app package.",
+  });
   expect(
     await refused({ run: computer({ sudo: { code: 1, output: "a password is required" } }).run }),
   ).toMatchObject({
@@ -159,7 +162,7 @@ test("Update downloads the package, checks it, keeps the way back, and hands the
   expect(unit?.join(" ")).toContain("systemctl --user restart omp-app.service");
   // One at a time.
   await expect(one.update("0.3.1700")).rejects.toThrow(
-    "omp-app 0.3.1700 is being installed already.",
+    "omp-app 0.3.1700 is already being installed.",
   );
 });
 
@@ -330,11 +333,11 @@ test("an install the package system's lock held up says which process holds it a
   const job = (await (await updater({ run: held.run })).updater.read()).job;
   expect(held.ran).toContainEqual(["ps", "-o", "lstart=,args=", "-p", "4242"]);
   expect(job?.detail).toBe(
-    "The package system was busy: another install held its lock for the 10 minutes the update waited: `apt upgrade` (process 4242), running since Sun Dec 6 17:39:00 2026. If it has hung, end it with `sudo kill 4242`, then press Update again.",
+    "Another installation blocked the package system for the 10 minutes that the update waited. The command is `apt upgrade` (process 4242), running since Sun Dec 6 17:39:00 2026. If it no longer responds, end it with `sudo kill 4242`, then select Update again.",
   );
   const gone = computer({ ps: { code: 1, output: "" } });
   expect((await (await updater({ run: gone.run })).updater.read()).job?.detail).toBe(
-    "The package system was busy: another install held its lock for the 10 minutes the update waited (process 4242). It has ended since: press Update again.",
+    "Another installation blocked the package system for the 10 minutes that the update waited (process 4242). It has ended, so select Update again.",
   );
 });
 

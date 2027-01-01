@@ -126,7 +126,7 @@ realTest.describe("the files of messages", () => {
       await expect(queued).toContainText("read them", { timeout: 30_000 });
       await queued.getByRole("button", { name: "Open plan.md" }).click();
       const plan = viewer(page, "plan.md");
-      await expect(plan.getByRole("heading", { name: "The plan" })).toBeVisible();
+      await expect(plan.getByRole("heading", { name: "Plan" })).toBeVisible();
       await expect(plan.getByRole("button", { name: "Edit" })).toHaveCount(0);
       await plan.getByRole("link", { name: "the list" }).click();
       await expect(viewer(page, "list.txt")).toContainText("milk");

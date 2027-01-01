@@ -182,14 +182,14 @@ export function PairingScreen({
         if (entered.status === "paired") openApp(entered.key);
         else if (entered.status === "wrong")
           setCodeNote(
-            `That code is not right: ${entered.triesLeft} ${entered.triesLeft === 1 ? "try" : "tries"} left.`,
+            `Incorrect code. ${entered.triesLeft} ${entered.triesLeft === 1 ? "try" : "tries"} left.`,
           );
         else
           setCodeNote(
             <>
-              That code no longer works. Make a new one in Settings → App → Devices on a paired
+              This code is no longer valid. Create a new one in Settings → App → Devices on a paired
               device, or with <code className="font-mono whitespace-nowrap">omp-app pair</code> on
-              the app's computer.
+              the server.
             </>,
           );
       })
@@ -231,17 +231,17 @@ export function PairingScreen({
           <img src="/icon.svg" alt="" className="mb-2 size-10 rounded-lg" />
           <h1 className="text-xl font-medium text-t1">Pair this device</h1>
           {linkRefused && (
-            <p className="text-sm text-t2">The link this page was opened with no longer works.</p>
+            <p className="text-sm text-t2">The link that opened this page is no longer valid.</p>
           )}
           {mode === "scan" && scan !== null ? (
             <p className="text-sm text-t2">
               Pair this device with <b className="font-medium break-all text-t1">{scan.host}</b>?
-              The screen that shows the code then asks you to allow it.
+              The screen that shows the code then asks you to allow this device.
             </p>
           ) : (
             <p className="text-sm text-t2">
-              This device opens the app once it is paired: allow it on a device that is already
-              paired, or enter a one-time code.
+              Pair this device to use the app. Allow it on a device that is already paired, or enter
+              a one-time code.
             </p>
           )}
           {inside !== null && <p className="text-sm font-medium text-t1">{inside}</p>}
@@ -249,14 +249,14 @@ export function PairingScreen({
 
         {mode !== "code" ? (
           ask.kind === "waiting" ? (
-            <section aria-label="Waiting to be allowed" className="flex flex-col items-start gap-3">
+            <section aria-label="Waiting for approval" className="flex flex-col items-start gap-3">
               <p className="text-4xl font-medium tracking-wider text-t1 tabular-nums">
                 {spaced(ask.asked.digits)}
               </p>
               <p className="text-sm text-t2">
                 {ask.asked.scanner === undefined
-                  ? "On a device that is already paired, allow the request showing these digits."
-                  : "On the screen that showed the code, press Allow if it shows these digits."}
+                  ? "On a device that is already paired, allow the request that shows these digits."
+                  : "On the screen that showed the code, select Allow if it shows these digits."}
               </p>
               <p role="status" className="text-xs text-t3">
                 Waiting…
@@ -270,20 +270,20 @@ export function PairingScreen({
               {nameField}
               {ask.kind === "denied" && (
                 <p role="status" className="text-sm text-t2">
-                  The request was turned down.
+                  The request was denied.
                 </p>
               )}
               {ask.kind === "expired" && (
                 <p role="status" className="text-sm text-t2">
                   {mode === "scan"
-                    ? "That code no longer works. Scan the one the screen shows now."
-                    : "The request ended after 5 minutes."}
+                    ? "This code is no longer valid. Scan the code on the screen now."
+                    : "The request expired after 5 minutes."}
                 </p>
               )}
               {ask.kind === "twice" && (
                 <p role="status" className="text-sm text-t2">
-                  Another device scanned this code too, so neither was let in. Make a new code there
-                  and scan it.
+                  Another device also scanned this code, so neither device was paired. Create a new
+                  code there and scan it.
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-3">
@@ -305,7 +305,9 @@ export function PairingScreen({
                     }}
                     disabled={ask.kind === "asking" || name.trim() === ""}
                   >
-                    {ask.kind === "idle" || ask.kind === "asking" ? "Ask to pair" : "Ask again"}
+                    {ask.kind === "idle" || ask.kind === "asking"
+                      ? "Request pairing"
+                      : "Request again"}
                   </Button>
                 )}
                 <Button
@@ -361,7 +363,7 @@ export function PairingScreen({
                   setMode("ask");
                 }}
               >
-                Ask a paired device instead
+                Use a paired device
               </Button>
             </div>
           </form>

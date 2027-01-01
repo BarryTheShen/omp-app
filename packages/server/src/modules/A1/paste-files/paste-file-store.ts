@@ -90,13 +90,13 @@ function saveFailure(error: unknown, what: string): AppFailure {
   if (code === "EACCES" || code === "EPERM") {
     return new AppFailure({
       code: "permission",
-      message: `${what} could not be saved to the chat's folder: permission denied.`,
+      message: `${what} could not be saved in the chat's folder. Permission was denied.`,
       retryable: false,
     });
   }
   return new AppFailure({
     code: "internal",
-    message: `${what} could not be saved to the chat's folder.`,
+    message: `${what} could not be saved in the chat's folder.`,
     retryable: false,
   });
 }

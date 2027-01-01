@@ -64,7 +64,9 @@ function GoalForm({
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Set a goal</DialogTitle>
-        <DialogDescription>omp keeps the goal for this chat and works toward it.</DialogDescription>
+        <DialogDescription>
+          The agent keeps this goal for the chat and works toward it.
+        </DialogDescription>
       </DialogHeader>
       <form
         className="flex flex-col gap-3"
@@ -102,7 +104,7 @@ function GoalForm({
         </label>
         {(problem !== null || budgetWrong) && (
           <p role="alert" className="text-xs text-bad-ink">
-            {budgetWrong ? "The budget is a whole number of tokens." : problem}
+            {budgetWrong ? "Enter a whole number of tokens." : problem}
           </p>
         )}
         <DialogFooter>

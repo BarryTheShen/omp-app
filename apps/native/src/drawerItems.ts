@@ -35,7 +35,7 @@ export const helpersKey = (chat: string): string => `helpers:${chat}`;
 /** Words in place of the chats: none in the folder, none matching, or not known yet while the older ones are read. */
 export function noChats(words: string, readingOlder: boolean): string {
   if (words.trim() === "") return "No chats in this folder yet.";
-  return readingOlder ? "Looking through older chats…" : "No chats match.";
+  return readingOlder ? "Searching older chats…" : "No matching chats.";
 }
 
 /** Where a chat stands in its section: those that wait for you, then those at work (or of another folder), then the rest. */

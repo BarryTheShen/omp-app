@@ -97,7 +97,7 @@ async function setup(
       noticeIds.push(id);
       if (options.stops === true) throw new Error("the server stops");
       await options.handingOver?.();
-      if (options.gone === true) return onFailed?.("Thread chat-owner was not found");
+      if (options.gone === true) return onFailed?.("Could not find the chat chat-owner");
       told({ kind: "chat", threadId }, text, images);
     },
     start: async (folder, text, images) => {
@@ -156,7 +156,7 @@ test("a question whose time is over goes ahead with the chat's own pick, once, a
   expect(answers).toContain('the person\'s answer to your question:\n\n"Keep two?" (two):\nYes');
   expect(store.askOf(id, entry.id)?.answers.get("one")).toEqual({
     picked: ["No"],
-    note: `Nobody had answered in time, so it went ahead. To take it back: ${undo}`,
+    note: `Continued without an answer. To undo this: ${undo}`,
     skipped: false,
   });
   expect(store.read(id)?.summary.unanswered).toBe(0);
@@ -1230,7 +1230,7 @@ describe("Workbench's port", () => {
     const words = broken.store.read(kept.id)?.entries.slice(1) as { type: string; text: string }[];
     expect(words.map((entry) => entry.text)).toEqual([
       "still here",
-      "Its chat was not told: Thread chat-owner was not found",
+      "Its chat was not told: Could not find the chat chat-owner",
     ]);
     expect((await failure(call("read", { id: "nothread9" }))).appError.code).toBe("not_found");
   });

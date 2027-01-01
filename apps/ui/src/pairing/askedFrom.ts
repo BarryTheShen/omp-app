@@ -5,13 +5,13 @@ import { useEffect, useState } from "react";
 function wordsOf({ place, machine }: AskedFrom): string {
   switch (place) {
     case "here":
-      return "The server sees it come from its own computer, or through a tunnel there.";
+      return "The request comes from the server itself, or through a tunnel there.";
     case "tailnet":
-      return `The server sees it come from ${machine ?? "a device"} in your tailnet.`;
+      return `The request comes from ${machine ?? "a device"} in your tailnet.`;
     case "outside":
-      return "The server sees it come from outside your tailnet.";
+      return "The request comes from outside your tailnet.";
     case "unknown":
-      return "The server cannot tell where it comes from.";
+      return "The origin of the request is unknown.";
   }
 }
 
@@ -48,4 +48,4 @@ export function useAskedFrom(
 export const askTitle = (count: number): string =>
   count > 1 ? `${count} devices want to pair` : "A device wants to pair";
 export const SEVERAL_ASK =
-  "Allow only the one you are pairing now: its screen shows the same digits. Deny the others.";
+  "Allow only the device you are pairing now, which shows the same digits. Deny the others.";

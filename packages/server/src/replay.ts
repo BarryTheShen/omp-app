@@ -79,7 +79,7 @@ type Subscriber = (frame: ReplayEventFrame) => void;
 const HISTORY_GONE: ReplayConflict = {
   error: {
     code: "conflict",
-    message: "The requested event history is no longer available",
+    message: "The requested history is no longer available",
     retryable: true,
   },
 };

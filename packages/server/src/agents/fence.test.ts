@@ -133,7 +133,7 @@ onLinux("what the server believes of agents' chats", () => {
         () => "taken",
         (error: Error) => error.message,
       );
-    const other = "The chat scout works in says it is another chat, so it was not opened.";
+    const other = "The chat of scout belongs to a different chat, so it was not opened.";
     // The person's chat, by its id, by its file, and by both.
     expect(await says(MINE, own)).toBe(other);
     expect(await says(JOB, mine)).toBe(other);

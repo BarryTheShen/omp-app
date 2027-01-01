@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
+  asSentence,
   type ListeningService,
   type Share,
   SharesList,
@@ -53,8 +54,8 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
     } catch (failure) {
       setProblem(
         isOlderServer(failure)
-          ? "This server can't share pages yet: it needs the app's next update."
-          : `Could not list the services: ${failureText(failure)}`,
+          ? "This server cannot share pages yet. Update the server."
+          : `Could not list the services. ${asSentence(failureText(failure))}`,
       );
     }
   }, [client, setList]);
@@ -74,7 +75,7 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
   if (list === null)
     return (
       <p data-tour="ports-panel" className="px-4 py-3 text-[0.8125rem] text-t3">
-        {problem ?? "Looking at the ports…"}
+        {problem ?? "Loading the ports…"}
       </p>
     );
   const shares = list.shares.filter((share) => !pressed.has(share.id));
@@ -114,7 +115,9 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
         </div>
         {service.threadId !== null && <span className="text-xs text-t3">Started by a chat</span>}
         {service.neverShare ? (
-          <span className="text-xs text-t3">Never shared: it is on the never-share list.</span>
+          <span className="text-xs text-t3">
+            Never shared, because it is on the never-share list.
+          </span>
         ) : share === undefined ? (
           <div>
             <Button
@@ -148,8 +151,8 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
     >
       <p className="border-b border-l2 px-4 py-2 text-xs text-t3">
         {list.address === null
-          ? "This machine has no address for shares, so nothing can be shared."
-          : "Shared services and pages open only on devices paired with the app, each at an address of its own."}
+          ? "The server has no address for shares, so nothing can be shared."
+          : "Shared services and pages open only on devices paired with the app. Each one has its own address."}
       </p>
       {said !== null && (
         <p
@@ -181,7 +184,7 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
             ) : (
               <ChevronRight className="size-3.5" aria-hidden />
             )}
-            Other services on this machine ({others.length})
+            Other services on the server ({others.length})
           </button>
           {showOthers && <ul className="flex flex-col">{others.map(row)}</ul>}
         </>
@@ -225,7 +228,9 @@ function SharedRow({
   if (ended)
     return (
       <span className="text-xs text-t3">
-        {share.kind === "service" ? "This share ended: the service stopped." : "This share ended."}
+        {share.kind === "service"
+          ? "This share ended because the service stopped."
+          : "This share ended."}
       </span>
     );
   return (
@@ -260,14 +265,14 @@ function SharedRow({
             });
           }}
         >
-          <Copy /> {copied ? "Copied: it works once, within a minute" : "Copy link"}
+          <Copy /> {copied ? "Copied. Use once, within a minute" : "Copy link"}
         </Button>
         <Button size="sm" variant="ghost" onClick={onStop}>
           Stop sharing
         </Button>
       </div>
       <span className="text-xs text-t3">
-        {share.automatic ? "Shared by itself. " : ""}
+        {share.automatic ? "Shared automatically. " : ""}
         {share.openedBy.length > 0 ? `Opened on ${share.openedBy.join(", ")}.` : "Not opened yet."}
       </span>
     </div>

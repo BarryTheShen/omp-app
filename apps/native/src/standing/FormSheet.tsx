@@ -92,8 +92,8 @@ export function FormInSheet({
  */
 export function sendForm(work: Promise<void>, again: () => void): void {
   work.catch((failure: unknown) =>
-    Alert.alert("Not saved", sayFailure(failure), [
-      { text: "Leave it", style: "cancel" },
+    Alert.alert("Could not save", sayFailure(failure), [
+      { text: "Discard", style: "cancel" },
       { text: "Open the form", onPress: again },
     ]),
   );

@@ -353,7 +353,7 @@ describe("an agent at work", () => {
     const [waits] = await until((all) => all[0]?.problem != null);
     expect(waits).toMatchObject({
       state: "waiting",
-      problem: "The disk has only 3 GB left. It begins once 10 GB are free.",
+      problem: "The disk has only 3 GB left. The job starts when 10 GB are free.",
     });
     expect(started).toEqual([]);
     disk.free = 200e9;
@@ -483,7 +483,7 @@ describe("an agent at work", () => {
     );
     expect(await refused({ ...word, agent: "nobody" })).toContain("there is scout");
     await store.save({ ...scout, on: false }, 1);
-    expect(await refused(word)).toBe("Scout is turned off: it takes no jobs now.");
+    expect(await refused(word)).toBe("Scout is turned off and accepts no jobs.");
     expect(await jobs()).toHaveLength(1);
   });
 
@@ -514,7 +514,7 @@ describe("an agent at work", () => {
     expect(started[0]?.text).toContain('from the chat "omp-app": "Check the docs"');
     await store.save({ ...scout, wakes: [] }, 1);
     await expect(agents.hand("scout", { ...given, call: "main:tool-2" })).rejects.toThrow(
-      "Scout takes no jobs from other chats.",
+      "Scout does not accept jobs from other chats.",
     );
   });
 
@@ -573,7 +573,7 @@ describe("an agent at work", () => {
     }
     const [failed] = await until((all) => all[0]?.state === "failed");
     expect(heard).toMatchObject([
-      { says: "Failed: It could not begin: omp could not start.", chat: null },
+      { says: "Failed: Could not start the job. omp could not start.", chat: null },
     ]);
     const thread = failed?.thread as WorkThreadId;
     delete next.outcome;

@@ -56,14 +56,14 @@ realTest.describe("new UI: secrets the AI never sees", () => {
       const file = join(realApp.agentDir, "secrets.yml");
       await expect(secrets(page)).toContainText("Hide Secrets (under Privacy, below) is not on");
 
-      await secrets(page).getByRole("button", { name: "Add a secret" }).click();
-      const dialog = page.getByRole("dialog", { name: "Add a secret" });
+      await secrets(page).getByRole("button", { name: "Add secret" }).click();
+      const dialog = page.getByRole("dialog", { name: "Add secret" });
       // A name omp's file cannot take is refused in words that say what to fix, and nothing is saved.
       await dialog.getByLabel("Name", { exact: true }).fill("deploy token");
       await dialog.getByLabel("Value", { exact: true }).fill("tok-0123456789abcdef");
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(dialog.getByRole("alert")).toHaveText(
-        "Use letters, digits, '_', '.' and '-', starting with a letter or digit.",
+        "Use letters, digits, '_', '.' and '-', and start with a letter or digit.",
       );
       await dialog.getByLabel("Name", { exact: true }).fill("DEPLOY_TOKEN");
       await dialog.getByRole("button", { name: "Save" }).click();
@@ -103,8 +103,8 @@ realTest.describe("new UI: secrets the AI never sees", () => {
       expect(readText(file)).toContain("content: tok-fedcba9876543210-new");
       expect(readText(file)).not.toContain("tok-0123456789abcdef");
       // Adding under a name already saved (in any case) says so and offers Replace, not an error.
-      await secrets(page).getByRole("button", { name: "Add a secret" }).click();
-      const again = page.getByRole("dialog", { name: "Add a secret" });
+      await secrets(page).getByRole("button", { name: "Add secret" }).click();
+      const again = page.getByRole("dialog", { name: "Add secret" });
       await again.getByLabel("Name", { exact: true }).fill("deploy_token");
       await expect(again).toContainText("DEPLOY_TOKEN is already saved: Replace saves this value");
       await expect(again.getByRole("button", { name: "Replace" })).toBeVisible();
@@ -126,10 +126,10 @@ realTest.describe("new UI: secrets the AI never sees", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       const composer = await openChat(page);
-      await page.getByRole("button", { name: "Add a secret" }).click();
-      const dialog = page.getByRole("dialog", { name: "Add a secret" });
+      await page.getByRole("button", { name: "Add secret" }).click();
+      const dialog = page.getByRole("dialog", { name: "Add secret" });
       await expect(dialog).toContainText(
-        "Its placeholder goes into your message where the cursor is.",
+        "The placeholder is inserted in your message at the cursor.",
       );
       await dialog.getByLabel("Name", { exact: true }).fill("API_KEY");
       await dialog.getByLabel("Value", { exact: true }).fill("sk-test-0123456789abcdef");
@@ -168,7 +168,7 @@ realTest.describe("new UI: secrets the AI never sees", () => {
       );
       const notice = page.getByRole("status", { name: "Saved secret" });
       await expect(notice).toContainText(
-        "Saved a secret: FROM_A_CHAT. The AI only sees its placeholder.",
+        "Saved the secret FROM_A_CHAT. The agent sees only its placeholder.",
         { timeout: 30_000 },
       );
       await notice.getByRole("button", { name: "Copy" }).click();

@@ -4,9 +4,9 @@ export type Goal = NonNullable<GoalAnswer["goal"]>;
 
 /** omp's goal states, as the app says them. */
 export const GOAL_SAID = {
-  active: "Working on it",
+  active: "Active",
   paused: "Paused",
   "budget-limited": "Out of budget",
   complete: "Done",
-  dropped: "Dropped",
+  dropped: "Canceled",
 } as const satisfies Record<Goal["status"], string>;

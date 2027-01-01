@@ -49,6 +49,6 @@ export async function sendScan(
   const { value } = answer;
   if (value.status !== "waiting") return { ok: true, value };
   if (value.proof !== expects)
-    return { ok: false, message: "This is not the server that showed the code." };
+    return { ok: false, message: "This code belongs to another server." };
   return { ok: true, value: { status: "waiting", requestId: value.requestId, scanner, number } };
 }

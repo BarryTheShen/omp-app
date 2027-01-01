@@ -39,11 +39,11 @@ class NoAnswerNote {
     const why = await whyNotShown(this.app, location.origin);
     if (this.#answered) return;
     const note = element("div", { className: "setup note", role: "alert" }, [
-      element("h1", { textContent: "omp app didn't open" }),
+      element("h1", { textContent: "Could not open omp app" }),
       element("p", { textContent: noAnswerText(this.app, why) }),
       element("div", { className: "actions" }, [
         button("Try again", () => location.reload()),
-        button("Set the address", () => void browser.runtime.openOptionsPage()),
+        button("Set address", () => void browser.runtime.openOptionsPage()),
       ]),
     ]);
     this.#shown?.remove();
@@ -103,7 +103,7 @@ function askForAddress(): void {
   const form = element("form", {}, [
     element("h1", { textContent: "omp app" }),
     element("p", {
-      textContent: "Where is omp app? Its address, as you open it in a browser.",
+      textContent: "Enter the address of omp app, as in your browser.",
     }),
     field,
     element("button", { type: "submit", textContent: "Save" }),
@@ -211,13 +211,13 @@ function askSite(site: string, signal: AbortSignal): Promise<boolean> {
     no.className = "quiet";
     const question = element("div", { className: "site", role: "alertdialog" }, [
       element("p", {}, [
-        "Let this chat go to ",
+        "Allow this chat to open ",
         element("b", { textContent: site }),
-        "? It works there signed in as you are.",
+        "? It can use the site with your signed-in accounts.",
       ]),
       element("div", {}, [button("Allow", press(true)), no]),
     ]);
-    question.setAttribute("aria-label", `Let this chat go to ${site}?`);
+    question.setAttribute("aria-label", `Allow this chat to open ${site}?`);
     if (signal.aborted) {
       answer(false);
       return;
@@ -348,7 +348,9 @@ async function showChat(app: string, windowId: number): Promise<void> {
       .run(tabId, watchView, [appOrigins(app), VISIBLE_MAX])
       .catch((error: unknown) => {
         const why =
-          error instanceof Error && error.message !== "" ? error.message : "the browser refused";
+          error instanceof Error && error.message !== ""
+            ? error.message
+            : "the browser denied access";
         views.set(tabId, { unreadable: why.slice(0, 200) });
         if (tabId === front?.id) give();
       });
@@ -428,7 +430,10 @@ async function start(): Promise<void> {
   const windowId = await servedWindow(location.search);
   if (windowId === undefined) {
     root.replaceChildren(
-      element("p", { className: "setup", textContent: "No window to chat beside." }),
+      element("p", {
+        className: "setup",
+        textContent: "There is no browser window for this chat.",
+      }),
     );
     return;
   }

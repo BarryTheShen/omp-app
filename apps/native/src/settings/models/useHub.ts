@@ -1,4 +1,5 @@
 /** omp's model hub through the chat on screen, read again after each change. */
+import { asSentence } from "@omp-app/contracts";
 import type { ModelHub } from "@omp-app/contracts/chat-host";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
@@ -35,7 +36,7 @@ export function useHub(): Hub {
       modelCache(serverOrigin()).keepHub(await chat.modelHub());
       setProblem(null);
     } catch (failure) {
-      setProblem(`omp's models could not be read: ${sayFailure(failure)}`);
+      setProblem(`Could not load omp's models. ${asSentence(sayFailure(failure))}`);
     }
   }, [chat]);
   useEffect(() => {

@@ -170,8 +170,7 @@ export function forTerminal(defs: readonly SettingDef[]): {
 /** The fold over those: its title and what it says of them. */
 export const TERMINAL_FOLD = {
   title: "Only in omp's terminal",
-  words:
-    "How omp looks and works when you run it in a terminal. Chats in this app do not use these.",
+  words: "How omp looks and works in a terminal. Chats in this app do not use these settings.",
 } as const;
 
 /** omp's description in parts: what it puts between backticks is code, and is shown as such without them. */

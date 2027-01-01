@@ -59,7 +59,7 @@ const REFUSED_MAX = 200;
 
 /** What a model's answer says once the agent has used the dollars its page allows. */
 const DOLLARS_GONE =
-  "This agent has used the dollars its page allows for seven days. It goes on when the user allows more.";
+  "This agent used its budget for seven days. It continues when the user increases the budget.";
 
 /** The signals that end the keeper reach the chat, which closes itself as it would without a wall. */
 const ENDING = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
@@ -166,7 +166,7 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
 
   const overlays = (process.env.PI_CONFIG_FILES ?? "").split(":").filter((path) => path !== "");
   const bwrap = Bun.which("bwrap");
-  if (bwrap === null) throw new Error("bubblewrap (bwrap) is gone from the server's computer.");
+  if (bwrap === null) throw new Error("The program bubblewrap (bwrap) is missing on the server.");
   const since = Date.now();
   const { args, meant, folders, kept } = wallArguments({
     spec,

@@ -25,7 +25,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       const page = await realApp.open({ path: "/" });
       await page.setViewportSize({ width: 1600, height: 1000 });
       const { call, opened } = await toolsOf(page);
-      const plan = await opened("The plan");
+      const plan = await opened("Plan");
       const sides = [{ label: "Before" }, { label: "After" }];
       const choice = (at: number) => ({
         id: `choice-${at}`,
@@ -161,11 +161,11 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await expect(rows.first()).toContainText("goes ahead tomorrow");
       await rows.first().getByRole("button").first().click();
       await expect(question("Logs")).toContainText(
-        /Goes ahead with “Move them” tomorrow .+ if you say nothing\. To take it back: They go back from the folder archive\./,
+        /Continues with “Move them” tomorrow .+ unless you answer\. To undo: They go back from the folder archive\./,
         { timeout: 30_000 },
       );
       const wait = (name: string) =>
-        question(name).getByRole("button", { name: "Wait for me", exact: true });
+        question(name).getByRole("button", { name: "Wait for my answer", exact: true });
       await page.screenshot({ path: join(screenshots, "question-clock-card.png") });
       await wait("Tapes").click();
       await expect(wait("Tapes")).toHaveCount(0);
@@ -192,10 +192,10 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await expect(after.rows.first()).not.toContainText("goes ahead");
       await after.rows.first().getByRole("button").first().click();
       const gone = after.thread.getByRole("region", { name: "Answered questions" });
-      await expect(gone).toContainText("Went ahead", { timeout: 30_000 });
+      await expect(gone).toContainText("Continued without answer", { timeout: 30_000 });
       await expect(gone).toContainText("Move them");
       await expect(gone).toContainText(
-        "Nobody had answered in time, so it went ahead. To take it back: They go back from the folder archive.",
+        "Continued without an answer. To undo this: They go back from the folder archive.",
       );
       await expect(after.question("Tapes")).toBeVisible();
       await later.screenshot({ path: join(screenshots, "question-clock-went.png") });

@@ -20,7 +20,7 @@ const KINDS = [
   ["feature", "Feature"],
   ["task", "Task"],
   ["question", "Question"],
-  ["new", "New (not sorted)"],
+  ["new", "New (unsorted)"],
 ] as const;
 
 /**
@@ -91,7 +91,7 @@ export function WorkbenchSearch({
             checked={hasFilter(text, "is:waiting")}
             onCheckedChange={() => toggle("is:waiting")}
           >
-            Waiting on me
+            Waiting for me
           </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
@@ -110,7 +110,7 @@ export function WorkbenchSearch({
           <DropdownMenuGroup>
             <DropdownMenuLabel>Tags</DropdownMenuLabel>
             {tags.length === 0 ? (
-              <p className="px-2 py-1.5 text-xs text-t3">No tags yet: add one in a thread.</p>
+              <p className="px-2 py-1.5 text-xs text-t3">No tags yet. Add one in a thread.</p>
             ) : (
               tags.map((tag) => (
                 <DropdownMenuCheckboxItem

@@ -55,7 +55,7 @@ realTest.describe("new UI lite view at a computer's layout", () => {
 
       // The `/` and `@` menus open in the panel.
       await box(page).fill("/");
-      const commands = page.getByRole("listbox", { name: "omp's commands" });
+      const commands = page.getByRole("listbox", { name: "omp commands" });
       await expect(commands).toBeVisible({ timeout: 30_000 });
       await expectInPanel(commands);
       await box(page).fill("@");

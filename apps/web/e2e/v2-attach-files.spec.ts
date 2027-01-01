@@ -116,7 +116,7 @@ realTest(
     await expect(fileChip).toContainText("%");
     await box(page).fill("hello");
     await box(page).press("Enter");
-    await expect(page.getByText("Sends once the files are uploaded")).toBeVisible();
+    await expect(page.getByText("Sends when the files are uploaded")).toBeVisible();
     // Once it is up, the message goes, its file with it.
     const transcript = page.getByRole("region", { name: "Transcript" });
     await expect(transcript.getByText("pong")).toBeVisible({ timeout: 60_000 });
@@ -331,7 +331,7 @@ realTest(
 
     // A model that reads pictures: omp drops them for one that does not.
     await page.getByRole("button", { name: /^Model: / }).click();
-    await page.getByPlaceholder("Find a model").fill("fake vision");
+    await page.getByPlaceholder("Search models").fill("fake vision");
     await page
       .getByRole("group", { name: "fake", exact: true })
       .getByRole("option", { name: /^Fake Vision/ })

@@ -30,7 +30,7 @@ realTest.describe("questions that wait for you", () => {
       await expect(inChat).toBeVisible({ timeout: 60_000 });
       await rail(page).getByRole("button", { name: "Workbench, 1 waiting for you" }).click();
       const listed = side(page, "Workbench")
-        .getByRole("region", { name: "The chat waits for you" })
+        .getByRole("region", { name: "Waiting for you" })
         .getByRole("region", { name: "Questions from omp" });
       await listed.getByRole("radio", { name: "Postgres" }).click();
       await listed.getByRole("button", { name: "Submit" }).click();
@@ -99,14 +99,14 @@ realTest.describe("questions that wait for you", () => {
       await box(page).fill(`call_tool thread_ask ${JSON.stringify(one)}`);
       await box(page).press("Enter");
       const card = page.getByRole("region", { name: "Questions from omp", exact: true });
-      await expect(card).toContainText("1 question waits for you", { timeout: 90_000 });
+      await expect(card).toContainText("1 question is waiting for you", { timeout: 90_000 });
       await expect(card).toContainText("Which database should the notes use?");
 
       // Folded to one line, and shown again.
-      await card.getByRole("button", { name: "Fold the questions" }).click();
+      await card.getByRole("button", { name: "Collapse the questions" }).click();
       await expect(card).toHaveCount(0);
-      const folded = page.getByRole("region", { name: "Questions from omp, folded" });
-      await expect(folded).toContainText("1 question waits for you");
+      const folded = page.getByRole("region", { name: "Questions from omp, collapsed" });
+      await expect(folded).toContainText("1 question is waiting for you");
       await folded.getByRole("button", { name: "Show" }).click();
       await expect(card).toBeVisible();
 

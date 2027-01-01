@@ -77,8 +77,8 @@ realTest.describe("new UI: the dashboard's overview and graphs", () => {
       await expect(row).not.toContainText("Paused", { timeout: 30_000 });
 
       // Usage: the windows over the day, and each window by chat.
-      await expect(dashboard(page).getByRole("region", { name: "Over the day" })).toBeVisible();
-      await expect(dashboard(page).getByRole("region", { name: "Each chat's part" })).toContainText(
+      await expect(dashboard(page).getByRole("region", { name: "Last 24 hours" })).toBeVisible();
+      await expect(dashboard(page).getByRole("region", { name: "Share per chat" })).toContainText(
         "fake · 60% used",
         { timeout: 30_000 },
       );
