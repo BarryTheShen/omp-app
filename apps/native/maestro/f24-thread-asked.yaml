@@ -51,8 +51,18 @@ appId: app.ompapp.native
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: f24-steps
-# (What the next step asks for from the app's root does not come over this sheet.)
+# The sheet, the thread and the round are closed: what the next step asks for from the app's root does not come over them.
 - tapOn: "Done"
 - extendedWaitUntil:
     visible: "Backups at night: details.*"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Questions|Back"
+- extendedWaitUntil:
+    visible: "After The disk is almost full, recommended"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "1 question for you"
     timeout: 10000
