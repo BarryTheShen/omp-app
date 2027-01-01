@@ -22,6 +22,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { AppSwitch } from "./AppSwitch";
 import { type PickedImage, shrunk } from "./attachments";
 import { Icon, type IconName } from "./chrome";
 import { SidewaysScroll } from "./sideSwipeScroll";
@@ -32,6 +33,11 @@ import { colors } from "./theme";
 const PAGE = 30;
 /** A tile's side: Notion's (about 92 pt on a 390 pt screen). */
 const TILE = 92;
+
+export interface PlanSwitch {
+  readonly on: boolean;
+  readonly set: (on: boolean) => void;
+}
 
 type Access = "asking" | "all" | "limited" | "refused";
 
@@ -56,7 +62,7 @@ export function AttachPanel({
   files,
   onSecret,
   onRecent,
-  onSettings,
+  plan,
 }: {
   /** The keys of what is in the box now: a photo taken off there is no longer chosen here. */
   attachedKeys: ReadonlySet<string>;
@@ -70,8 +76,8 @@ export function AttachPanel({
   onSecret: () => void;
   /** Recent recordings; absent while voice input is off. */
   onRecent?: () => void;
-  /** The chat's settings; absent in a box that is not a chat's. */
-  onSettings?: () => void;
+  /** Plan mode's switch; absent in a box that is not a chat's, and where omp has no plan mode. */
+  plan?: PlanSwitch;
 }) {
   const [access, setAccess] = useState<Access>("asking");
   /** The photos read so far; null until the first of them are there. */
@@ -258,13 +264,20 @@ export function AttachPanel({
             onPress={onRecent}
           />
         )}
-        {onSettings === undefined ? null : (
-          <Row
-            icon="slider.horizontal.3"
-            title="This chat"
-            detail="Model, roles and plan mode"
-            onPress={onSettings}
-          />
+        {plan === undefined ? null : (
+          <View style={styles.row}>
+            <View style={styles.rowIcon}>
+              <Icon name="checklist" size={20} color={colors.text} />
+            </View>
+            {/* The switch says it: two things named alike, one of which does nothing, are one too many. */}
+            <View style={styles.rowWords} accessible={false}>
+              <Text style={styles.rowTitle}>Plan mode</Text>
+              <Text style={styles.rowDetail} numberOfLines={1}>
+                The agent plans before it changes anything
+              </Text>
+            </View>
+            <AppSwitch accessibilityLabel="Plan mode" value={plan.on} onValueChange={plan.set} />
+          </View>
         )}
       </ScrollView>
     </View>

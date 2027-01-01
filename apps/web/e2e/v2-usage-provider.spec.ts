@@ -78,7 +78,7 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
 
       // A rule for every chat on fake at 50%: the window's 60% is past it, so the chat pauses.
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-      const rules = dashboard(page).getByRole("region", { name: "Rules" });
+      const rules = dashboard(page).getByRole("region", { name: "Rules", exact: true });
       await expect(rules).toContainText("No rules yet", { timeout: 30_000 });
       await rules.getByRole("button", { name: "New rule" }).click();
       const editor = rules.getByRole("form", { name: "Edit rule" });
@@ -94,7 +94,7 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
       await page.getByRole("option", { name: "fake", exact: true }).click();
       await editor.getByRole("button", { name: "Save rule" }).click();
       await expect(rules).toContainText("Every chat on fake", { timeout: 30_000 });
-      await expect(rules).toContainText("holding 1 now", { timeout: 60_000 });
+      await expect(rules).toContainText("1 paused now", { timeout: 60_000 });
 
       // The chat says a usage rule holds it.
       await page.goBack();

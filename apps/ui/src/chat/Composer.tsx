@@ -51,7 +51,7 @@ import type { ChatController } from "./controller";
 import { ExtensionWidgets } from "./ExtensionWidgets";
 import { renumberImageMarkers } from "./imageMarkers";
 import { MessageBox, SendKey } from "./MessageBox";
-import { ModelPicker } from "./ModelPicker";
+import { ModelPicker, QuickModels } from "./ModelPicker";
 import { shortenMentions, typedOf } from "./mentionLabels";
 import { NewChatKind } from "./NewChatKind";
 import { PausedRow } from "./PausedRow";
@@ -584,8 +584,18 @@ export const Composer = memo(function Composer({
   };
 
   /** The box's settings: on a desktop under the text, on a phone in the ＋ sheet (`PlusMenu`). */
+  const switchFailed = (failure: unknown): void =>
+    setProblem(`Could not switch the model. ${asSentence(errorText(failure))}`);
   const settings = (
     <>
+      {phone && (
+        <QuickModels
+          controller={controller}
+          model={model}
+          onPicked={() => setPlusOpen(false)}
+          onError={switchFailed}
+        />
+      )}
       <ModelPicker
         controller={controller}
         model={model}
@@ -595,9 +605,7 @@ export const Composer = memo(function Composer({
         disabled={starting}
         open={modelPickerOpen}
         onOpenChange={onModelPickerOpenChange}
-        onError={(failure) =>
-          setProblem(`Could not switch the model. ${asSentence(errorText(failure))}`)
-        }
+        onError={switchFailed}
       />
       {thinkingLevel !== null && (
         <ThinkingMenu

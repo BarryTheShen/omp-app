@@ -63,7 +63,7 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: "Model: .*"
 - extendedWaitUntil:
-    visible: "All models…"
+    visible: "All models"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-model-menu

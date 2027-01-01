@@ -1,9 +1,8 @@
 /**
  * The model chip on the message box, as the desktop's model button: what the chat runs now (its role, model and thinking
- * level) in one line, and on a tap a small menu over the box. omp's roles are pills (a tap switches the chat to the
- * role's model and level and closes the menu: two taps from the box), the thinking levels a row of their own, then All
- * models… (the full picker, in the This chat sheet) and Roles and models… (Settings). Before it stands the mark of plan
- * mode, which a tap turns off.
+ * level) in one line, and on a tap a small menu over the box: the favorite and the last used models, omp's roles as pills
+ * (a tap on any of them switches the chat and closes the menu: two taps from the box), the thinking levels, a row of
+ * their own, then All models (`ModelSheet`). Before it stands the mark of plan mode, which a tap turns off.
  */
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
@@ -11,6 +10,7 @@ import {
   type ComponentRef,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -20,6 +20,7 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -28,7 +29,8 @@ import {
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel } from "../../ui/src/chat/store";
-import { modelKey } from "../../ui/src/models/menu";
+import { type MenuSection, modelKey, quickModels } from "../../ui/src/models/menu";
+import { modelPreferencesFor } from "../../ui/src/models/preferences";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
@@ -36,7 +38,7 @@ import { serverOrigin } from "./connection";
 import { useKeyboardNow } from "./KeyboardNow";
 import { boxHome } from "./keyboard";
 import { gutterOf } from "./layout";
-import { modelCache } from "./modelCache";
+import { type KeptMenu, modelCache } from "./modelCache";
 import {
   FULL_SIDES,
   lineIn,
@@ -61,17 +63,14 @@ export function ModelChip({
   thinking,
   plans,
   onAllModels,
-  onRoles,
 }: {
   chat: NativeChat;
   model: ChatModel | null;
   thinking: string | null;
   /** omp plans first (plan mode). */
   plans: boolean;
-  /** The full model picker (the This chat sheet's). */
+  /** The full list (`ModelSheet`). */
   onAllModels: () => void;
-  /** omp's roles and models in Settings. */
-  onRoles: () => void;
 }) {
   const [open, setOpen] = useState(false);
   // iOS puts the keyboard away under the menu and brings it back at once as the menu goes: the box fell and leapt up
@@ -215,10 +214,6 @@ export function ModelChip({
           shut();
           onAllModels();
         }}
-        onRoles={() => {
-          shut();
-          onRoles();
-        }}
       />
     </>
   );
@@ -234,7 +229,6 @@ function ModelMenu({
   inItsPlace,
   onClose,
   onAllModels,
-  onRoles,
 }: {
   chat: NativeChat;
   model: ChatModel | null;
@@ -246,7 +240,6 @@ function ModelMenu({
   inItsPlace: boolean;
   onClose: () => void;
   onAllModels: () => void;
-  onRoles: () => void;
 }) {
   const insets = useSafeAreaInsets();
   // In a wide window the menu stands over its own chat's box, not across the window.
@@ -263,6 +256,7 @@ function ModelMenu({
   const jumps = useViewJumps(chat.client, "model-menu");
   const [levels, setLevels] = useState<readonly string[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const quick = useQuickModels(chat, model, open);
   useWaitProbe(chat.client, "models: thinking levels", open && levels === null, "models");
   useEffect(() => {
     if (!open) return;
@@ -309,6 +303,45 @@ function ModelMenu({
               over,
             ]}
           >
+            {quick.length > 0 ? (
+              // Many favorites scroll on their own: the roles and the levels stay on the screen.
+              <ScrollView style={styles.models} automaticallyAdjustsScrollIndicatorInsets={false}>
+                {quick.map((section) => (
+                  <View key={section.key}>
+                    <Text style={styles.label}>{section.heading}</Text>
+                    {section.models.map((each) => {
+                      const on = model !== null && modelKey(each) === modelKey(model);
+                      return (
+                        <Pressable
+                          key={modelKey(each)}
+                          accessibilityRole="button"
+                          accessibilityLabel={each.name}
+                          accessibilityState={{ selected: on }}
+                          onPress={() => {
+                            pick(
+                              () => chat.setModel(each),
+                              (why) => chat.store.toast(why, "error"),
+                            );
+                            onClose();
+                          }}
+                          style={({ pressed }) => [styles.model, pressed && styles.pressed]}
+                        >
+                          <Icon
+                            name={section.key === "favorites" ? "star" : "clock"}
+                            size={16}
+                            color={section.key === "favorites" ? colors.accent : colors.muted}
+                          />
+                          <Text style={[styles.modelName, on && styles.modelOn]} numberOfLines={1}>
+                            {each.name}
+                          </Text>
+                          {on ? <Icon name="checkmark" size={15} color={colors.accent} /> : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ))}
+              </ScrollView>
+            ) : null}
             {roles.length > 0 ? (
               <>
                 <Text style={styles.label}>Role</Text>
@@ -377,30 +410,57 @@ function ModelMenu({
                 })}
               </View>
             )}
-            <View style={styles.links}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onAllModels}
-                style={({ pressed }) => [styles.link, pressed && styles.pressed]}
-              >
-                <Icon name="list.bullet" size={14} color={colors.text} />
-                <Text style={styles.linkText}>All models…</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onRoles}
-                style={({ pressed }) => [styles.link, pressed && styles.pressed]}
-              >
-                <Icon name="slider.horizontal.3" size={14} color={colors.text} />
-                <Text style={styles.linkText}>Roles and models…</Text>
-              </Pressable>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onAllModels}
+              style={({ pressed }) => [styles.model, pressed && styles.pressed]}
+            >
+              <Text style={styles.modelName}>All models</Text>
+              <Icon name="chevron.right" size={13} color={colors.muted} />
+            </Pressable>
             {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
           </View>
         </Animated.View>
       </View>
     </Modal>
   );
+}
+
+/**
+ * The favorite and the last used models as the menu opened: a star or a list read anew while it is open would move the
+ * rows under a finger, so they come with its next opening (a phone that has none yet takes the first list).
+ */
+function useQuickModels(
+  chat: NativeChat,
+  model: ChatModel | null,
+  open: boolean,
+): readonly MenuSection[] {
+  const now = useEffectEvent((menu: KeptMenu | null): readonly MenuSection[] => {
+    const marks = modelPreferencesFor(chat.client).getSnapshot();
+    return menu === null
+      ? []
+      : quickModels(
+          {
+            ...menu,
+            favorites: marks.kind === "ready" ? marks.preferences.favorites : [],
+            hidden: marks.kind === "ready" ? marks.preferences.hidden : [],
+          },
+          model === null ? null : modelKey(model),
+        );
+  });
+  const [shown, setShown] = useState<readonly MenuSection[]>([]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    setShown(now(modelCache(serverOrigin()).menu()));
+    chat.modelMenu().then(
+      (read) => {
+        modelCache(serverOrigin()).keepMenu(read);
+        setShown((was) => (was.length === 0 ? now(read) : was));
+      },
+      () => undefined,
+    );
+  }, [open, chat]);
+  return shown;
 }
 
 const styles = StyleSheet.create({
@@ -443,6 +503,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   label: { color: colors.muted, fontSize: 12, fontWeight: "600", marginTop: 4 },
+  models: { maxHeight: 290, flexGrow: 0 },
+  model: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+  modelName: { flex: 1, color: colors.text, fontSize: 16 },
+  modelOn: { fontWeight: "600" },
   pills: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -474,7 +538,7 @@ const styles = StyleSheet.create({
   },
   segment: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 8,
@@ -482,19 +546,5 @@ const styles = StyleSheet.create({
   segmentOn: { backgroundColor: colors.background },
   segmentText: { color: colors.muted, fontSize: 13 },
   segmentTextOn: { color: colors.text, fontWeight: "600" },
-  links: { flexDirection: "row", gap: 8, marginTop: 8 },
-  link: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    minHeight: 44,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  // In large type "Roles and models…" takes a second line: it ran over the button's edge.
-  linkText: { color: colors.text, fontSize: 14, flexShrink: 1 },
   problem: { color: colors.danger, fontSize: 13 },
 });

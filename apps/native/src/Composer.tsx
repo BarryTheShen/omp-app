@@ -32,7 +32,6 @@ import { showSheet } from "./actionSheet";
 import { boxAttachments } from "./boxAttachments";
 import { backToBox, saidTo, showsBox } from "./boxBack";
 import { BoxDraft } from "./boxDraft";
-import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { crumb } from "./diagnostics";
@@ -44,6 +43,7 @@ import {
   type SentBy,
 } from "./MessageBox";
 import { ModelChip } from "./ModelChip";
+import { ModelSheet } from "./ModelSheet";
 import { RowsAbove } from "./QueueRows";
 import { colors } from "./theme";
 
@@ -89,7 +89,7 @@ export const Composer = memo(function Composer({
   thinking,
   planMode,
   mention,
-  sheetAsked,
+  modelsAsked,
   pausedAt,
   sent,
   onBtw,
@@ -120,15 +120,15 @@ export const Composer = memo(function Composer({
   thinking: string | null;
   planMode: PlanModeStatus | null;
   mention: Mention | null;
-  /** Counts the asks to open the ＋ sheet from elsewhere (a failed request's Switch model); each opens it once. */
-  sheetAsked: number;
+  /** Counts the asks to open All models from elsewhere (a failed request's Switch model); each opens it once. */
+  modelsAsked: number;
   /** When omp's pause began (epoch ms), or null; the row above the box says so. */
   pausedAt: number | null;
   /** What was sent in this chat, oldest first: the quick panel's Sent. */
   sent: readonly string[];
   /** `/btw` was typed: the chat's side questions show (Details, Questions). */
   onBtw: () => void;
-  /** omp's roles and models, from the ＋ sheet's model menu. */
+  /** omp's roles and models, from the foot of All models. */
   onRoles: () => void;
   /** The row above the box in its room (`ChatPills`): omp's pause, the to-do list's progress and the agents running. */
   pills: (room: number) => ReactNode;
@@ -138,12 +138,10 @@ export const Composer = memo(function Composer({
   panelHeight: SharedValue<number>;
   startsTaller: RefObject<number>;
 }) {
-  const [sheet, setSheet] = useState(false);
-  // The sheet opened from the model chip's All models…: straight on the model menu.
-  const [sheetPicking, setSheetPicking] = useState(false);
+  const [allModels, setAllModels] = useState(false);
   useEffect(() => {
-    if (sheetAsked > 0) setSheet(true);
-  }, [sheetAsked]);
+    if (modelsAsked > 0) setAllModels(true);
+  }, [modelsAsked]);
   const [text, setText] = useState(draft);
   const box = useRef<MessageBoxHandle>(null);
   const setProblem = (problem: string | null) => box.current?.say(problem);
@@ -377,7 +375,19 @@ export const Composer = memo(function Composer({
       onSend={(message, by) => void send(message, by)}
       onQuick={sendQuick}
       onSpoken={spoken}
-      onSettings={() => setSheet(true)}
+      {...(planMode?.available === false
+        ? {}
+        : {
+            plan: {
+              on: planMode?.enabled === true,
+              set: (on: boolean) =>
+                void chat
+                  .setPlanMode(on)
+                  .catch((error: unknown) =>
+                    setProblem(error instanceof Error ? error.message : String(error)),
+                  ),
+            },
+          })}
       stop={stoppable ? { stopping, run: () => void stop() } : null}
       hold={{
         hint: working
@@ -391,11 +401,7 @@ export const Composer = memo(function Composer({
           model={model}
           thinking={thinking}
           plans={planMode?.enabled === true}
-          onAllModels={() => {
-            setSheetPicking(true);
-            setSheet(true);
-          }}
-          onRoles={onRoles}
+          onAllModels={() => setAllModels(true)}
         />
       }
       keys={
@@ -420,18 +426,13 @@ export const Composer = memo(function Composer({
       // While omp works, the box's Pause and Stop say so; no line above it (the owner, 2026-12-04: too crowded).
       top={<RowsAbove chat={chat} pills={pills} queue={queue} going={going} onEdit={takeBack} />}
     >
-      <ChatSheet
+      <ModelSheet
         chat={chat}
-        visible={sheet}
-        onClose={() => {
-          setSheet(false);
-          setSheetPicking(false);
-        }}
-        startPicking={sheetPicking}
+        visible={allModels}
+        onClose={() => setAllModels(false)}
         model={model}
-        planMode={planMode}
         onRoles={() => {
-          setSheet(false);
+          setAllModels(false);
           // The page opens once the sheet has gone (one presented screen at a time on iOS).
           setTimeout(onRoles, 450);
         }}

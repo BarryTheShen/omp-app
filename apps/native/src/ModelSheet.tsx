@@ -1,13 +1,12 @@
 /**
- * The ＋ sheet of the message box, as the omp app's phone layout has it ("This chat"): attachments, the model and plan
- * mode; each change goes to omp at once. The role and the thinking level are on the box's model chip (`ModelChip`). The
- * model menu is the web app's (`ModelPicker.tsx`): a search, omp's roles (a pick switches the chat to the role's model
- * and level), the starred models, the recent ones, each provider's, a model's roles tagged beside it, the hidden ones
- * folded at the end, and "Roles and models…" at its foot. A star or a hide is the server's, so every device lists the
- * models alike: ☆ beside a row stars it, a touch and hold hides it. The chip's All models… opens the sheet on it.
+ * All models, from the model chip's menu and from a failed request's Switch model. It is the web app's list
+ * (`ModelPicker.tsx`): a search, omp's roles (a pick switches the chat to the role's model and level), the starred
+ * models, the recent ones, each provider's, a model's roles tagged beside it, the hidden ones folded at the end, and
+ * "Roles and models…" at its foot. A pick closes the sheet at once. A star or a hide is the server's, so every device
+ * lists the models alike: ☆ beside a row stars it, a touch and hold hides it.
  */
 
-import type { PlanModeStatus, RoleModel } from "@omp-app/contracts/chat-host";
+import type { RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
@@ -23,7 +22,6 @@ import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
 import { useWaitProbe } from "../../ui/src/perf/waits";
-import { AppSwitch } from "./AppSwitch";
 import { showSheet } from "./actionSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
@@ -34,118 +32,42 @@ import { SearchField } from "./SearchField";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
-export function ChatSheet({
+export function ModelSheet({
   chat,
   visible,
   onClose,
   model,
-  planMode,
   onRoles,
-  startPicking = false,
 }: {
   chat: NativeChat;
   visible: boolean;
   onClose: () => void;
   model: ChatModel | null;
-  /** Open on the model menu (the chip's All models…), not on the sheet's rows. */
-  startPicking?: boolean;
-  planMode: PlanModeStatus | null;
   /** Opens omp's roles and models (Settings → Model, its roles page); the sheet goes first. */
   onRoles: () => void;
 }) {
   useKeyboardPlaceHeld(visible);
-  const [picking, setPicking] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    if (!visible) {
-      setPicking(false);
-      setProblem(null);
-    } else if (startPicking) setPicking(true);
-  }, [visible, startPicking]);
-
-  const act = async (run: () => Promise<void>) => {
-    setProblem(null);
-    try {
-      await run();
-      void Haptics.selectionAsync();
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-    }
+  // What omp refuses is said over the chat, where the person is by then.
+  const pick = (run: () => Promise<void>): void => {
+    void Haptics.selectionAsync();
+    onClose();
+    run().catch((error: unknown) =>
+      chat.store.toast(error instanceof Error ? error.message : String(error), "error"),
+    );
   };
-
   return (
     <Sheet visible={visible} onClose={onClose}>
-      <SheetHead
-        title={picking ? "Model" : "This chat"}
-        left={picking ? { label: "‹ This chat", onPress: () => setPicking(false) } : undefined}
-        right={{ label: "Done", onPress: onClose }}
-      />
+      <SheetHead title="All models" right={{ label: "Close", onPress: onClose }} />
       <View style={styles.body}>
-        {picking ? (
-          <ModelPicker
-            chat={chat}
-            current={model}
-            onRole={(role) => {
-              setPicking(false);
-              // From here: the list, gone by then, could not say that it did not go through.
-              void act(() => chat.applyRole(role));
-            }}
-            onPick={(next) => {
-              // Its mark moves at the press; the list goes once the chat has taken it, and stays to say why not.
-              void act(async () => {
-                await chat.setModel(next);
-                setPicking(false);
-              });
-            }}
-            onRoles={onRoles}
-          />
-        ) : (
-          <>
-            <Row label="Model" value={model?.name ?? "…"} onPress={() => setPicking(true)} />
-            <Row label="Roles and models" value="" onPress={onRoles} />
-            {planMode?.available === false ? null : (
-              <View style={styles.row}>
-                {/* The switch says it: two things named alike, one of which does nothing, are one too many. */}
-                <Text accessible={false} style={styles.label}>
-                  Plan mode
-                </Text>
-                <AppSwitch
-                  accessibilityLabel="Plan mode"
-                  value={planMode?.enabled === true}
-                  onValueChange={(enabled) => act(() => chat.setPlanMode(enabled))}
-                />
-              </View>
-            )}
-            <Text style={styles.hint}>
-              Plan mode. The agent plans first and changes nothing until you approve the plan.
-            </Text>
-          </>
-        )}
-        {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+        <ModelPicker
+          chat={chat}
+          current={model}
+          onRole={(role) => pick(() => chat.applyRole(role))}
+          onPick={(next) => pick(() => chat.setModel(next))}
+          onRoles={onRoles}
+        />
       </View>
     </Sheet>
-  );
-}
-
-function Row({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={value === "" ? label : `${label}, ${value}`}
-      disabled={onPress === undefined}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-    >
-      <Text style={styles.label}>{label}</Text>
-      <View style={styles.value}>
-        <Text style={styles.valueText} numberOfLines={1}>
-          {value}
-        </Text>
-        {onPress === undefined ? null : (
-          <Icon name="chevron.right" size={13} color={colors.muted} />
-        )}
-      </View>
-    </Pressable>
   );
 }
 
