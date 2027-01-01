@@ -165,7 +165,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `waiting-messages/` | Which chats have a reply under way, and the messages that wait in paused chats or behind a reply, for when the computer is started again. |
 | `taken-sends.json` | The numbers of the last 512 messages the app took, so that one a device sends again (it did not hear that it had arrived) is not said twice, also after a restart. |
 | `todos.json` | The dashboard's to-do list, with its last 200 changes for Undo. A file the app cannot read is moved aside as `todos.unreadable-<time>.json`, and the list starts empty. |
-| `questions.json` | Every chat's questions that wait for an answer, for the dashboard; the chats keep their own questions in their session files. |
+| `questions.json.migrated` | Only in a folder from before Workbench: the questions that waited then. They were carried into threads, and nothing reads the file any more. |
 | `siyuan-copy.json` | Where the to-do list's copy in SiYuan goes, with SiYuan's API token: readable by your account only. Deleted when the copy is turned off. |
 | `session-summaries.json`, `session-subagents.json`, `omp-probe-cache.json` | Caches of chat titles, subagents and what omp reported at its last start. |
 | `launch-links.json` | Digests (not the tokens) of earlier launch tokens, so an old link can say it has expired. |
