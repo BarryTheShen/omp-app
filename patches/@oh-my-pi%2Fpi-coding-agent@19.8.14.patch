@@ -1306,3 +1306,29 @@ index aa8e897..a29bc03 100644
  	const resolvedPathInputs: string[] = [];
  	const immutableSourcePaths = new Set<string>();
  	for (const rawPath of rawPaths) {
+diff --git a/src/web/search/index.ts b/src/web/search/index.ts
+index c233dce..3060017 100644
+--- a/src/web/search/index.ts
++++ b/src/web/search/index.ts
+@@ -116,6 +116,12 @@ function searchError(message: string): {
+ 	};
+ }
+ 
++/**
++ * Longest text of a source the model reads. Search engines answer with the page's own text, and its first 240 characters
++ * rarely hold what was asked for.
++ */
++const SNIPPET_CHARS = 1000;
++
+ /** Format response for LLM consumption. `notes` lead the output (e.g. relaxed-constraint warnings). */
+ function formatForLLM(response: SearchResponse, notes: readonly string[] = []): string {
+ 	const parts: string[] = [];
+@@ -136,7 +142,7 @@ function formatForLLM(response: SearchResponse, notes: readonly string[] = []):
+ 		const agePart = age ? ` (${age})` : "";
+ 		parts.push(`[${i + 1}] ${src.title}${agePart}\n    ${src.url}`);
+ 		if (src.snippet) {
+-			parts.push(`    ${truncate(src.snippet, 240)}`);
++			parts.push(`    ${truncate(src.snippet, SNIPPET_CHARS)}`);
+ 		}
+ 	}
+ 
