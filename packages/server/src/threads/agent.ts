@@ -679,7 +679,16 @@ export async function answerThreadCall(
     if (told !== undefined && store.taken(told)?.told === true) return asleep;
     const summary = thread(id);
     const { title } = summary;
-    const asker = askerOf(store.read(id)?.entries[0]);
+    const { entries = [] } = store.read(id) ?? {};
+    const asker = askerOf(entries[0]);
+    /** This chat is here by its own request for the same: none of the others that asked brought it in. */
+    const joined = entries.some(
+      (entry) =>
+        entry.type === "update" &&
+        entry.by.kind === "chat" &&
+        entry.by.threadId === chat.threadId &&
+        entry.text.startsWith(ASKS_THE_SAME),
+    );
     const all = new Set(chatsOf(summary));
     const [lead = chat.threadId] = all;
     const isIn = all.delete(chat.threadId);
@@ -687,6 +696,7 @@ export async function answerThreadCall(
     if (!isIn && (of !== "state" || asker === null)) return asleep;
     const self = namedChat(chat.threadId, chat.title);
     for (const to of all) {
+      if (joined && NEWS.has(of) && to !== lead && !mayWake(to)) continue;
       const role =
         to === asker
           ? `this chat opened for ${lead === chat.threadId ? self : namedChat(lead, await relay.titleOf(lead))}`

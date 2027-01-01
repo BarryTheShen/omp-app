@@ -37,7 +37,11 @@ const ALL = [APP, JOBS, HOME, MAIL, TRIP];
 /** What the person wrote, by a piece of it; what no one wrote is refused, as the app does. */
 const SAID = ["Can you wake up every day?", "Look at the disks each morning."];
 
-async function setup(taker: ThreadId | null = APP.threadId) {
+/** `agents`: the chats that are persistent agents. */
+async function setup(
+  taker: ThreadId | null = APP.threadId,
+  agents: readonly ThreadId[] = ALL.map(({ threadId }) => threadId),
+) {
   await Bun.write(join(DATA, ".keep"), "");
   const root = await mkdtemp(join(DATA, "threads-requests-"));
   roots.push(root);
@@ -93,6 +97,7 @@ async function setup(taker: ThreadId | null = APP.threadId) {
         plans,
         quotes,
         takesRequests: () => taker,
+        mayWake: (other) => !agents.includes(from.threadId) || agents.includes(other),
         ...(own === undefined ? {} : { own }),
       },
     );
@@ -176,6 +181,25 @@ test("a chat that wants the same joins the open request, and is told of the end 
 
   // What is closed may be there by now.
   expect(await agent(HOME, "thread_open", { ...WAKES, same: T1 })).toContain("is closed");
+});
+
+test("a persistent agent that joins a request wakes no normal chat that asked for the same", async () => {
+  const { agent, heard, saidYes } = await setup(APP.threadId, [APP.threadId, HOME.threadId]);
+  await agent(JOBS, "thread_open", WAKES);
+  heard(APP);
+  await agent(HOME, "thread_open", { ...WAKES, text: "For the disks.", same: T1 });
+  await agent(HOME, "thread_update", { id: T1, text: "Also on Sundays." });
+  const news = heard(APP);
+  expect(news).toContain("For the disks.");
+  expect(news).toContain("Also on Sundays.");
+  expect(heard(JOBS)).toBe("");
+
+  // A normal chat is heard by all, and the end reaches everyone that waits for it.
+  await agent(MAIL, "thread_open", { ...WAKES, text: "For the mail.", same: T1 });
+  expect(heard(JOBS)).toContain("For the mail.");
+  await saidYes();
+  await agent(APP, "thread_state", { id: T1, state: "closed" });
+  expect(heard(JOBS)).toContain("it closed the thread");
 });
 
 test("a request is joined where it is built, also once another chat takes them, while there is room", async () => {
