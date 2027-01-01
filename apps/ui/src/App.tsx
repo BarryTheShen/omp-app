@@ -580,6 +580,7 @@ function Shell({
     [shownChat],
   );
   const showSettings = useCallback(() => openSettings("app"), [openSettings]);
+  const showSearchSettings = useCallback(() => openSettings("search"), [openSettings]);
   const showServers = useCallback(() => openSettings("server"), [openSettings]);
   // The desktop window's bridge (null in a browser); the page's globals do not change while it runs.
   const [desktopBridgeNow] = useState(desktopBridge);
@@ -914,6 +915,7 @@ function Shell({
                   }}
                   onDelete={forget}
                   onSettings={showSettings}
+                  onSearchSettings={showSearchSettings}
                   onAgent={showAgent}
                   onHelper={showHelper}
                   onAllHelpers={(target) => {

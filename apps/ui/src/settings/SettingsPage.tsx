@@ -54,7 +54,7 @@ const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
 /** Where the settings open: the app's tab, or its Server section with the cursor in the link field. */
-export type SettingsPlace = "app" | "server";
+export type SettingsPlace = "app" | "server" | "search";
 
 /**
  * omp's settings in one sheet, as Tern's prefs page: tabs with what changed, search, and each row's Reset. On a phone it
@@ -145,8 +145,8 @@ function SettingsSheet({
   useEffect(() => {
     pageRef.current?.scrollTo({ top: 0 });
   }, [tabId, searching]);
-  /** An App section a search result opened: after the scroll to the top above, the page goes to it. */
-  const [goTo, setGoTo] = useState<string | null>(null);
+  /** An App section a search result opened, or a link of another page: after the scroll to the top above, the page goes to it. */
+  const [goTo, setGoTo] = useState<string | null>(place === "search" ? place : null);
   useEffect(() => {
     if (goTo === null) return;
     document.getElementById(appSectionAnchor(goTo))?.scrollIntoView({ block: "start" });

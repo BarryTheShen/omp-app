@@ -115,6 +115,10 @@ export function newDevices(): void {
 }
 
 export type Section = "Agents" | "Pinned" | "Chats";
+/** The list's parts as they are labeled; a search has the chats in two, by their folder. */
+const SECTIONS = new Set(["Agents", "Pinned", "Chats", "This folder", "Other folders"]);
+const sectionOf = (label: string): Section =>
+  label === "Agents" || label === "Pinned" ? label : "Chats";
 /** A row as a list shows it. */
 export interface Row {
   readonly id: string;
@@ -363,8 +367,8 @@ export class Browser extends Page {
     if (field !== undefined && field.props.value !== this.words)
       (field.props.onChange as (event: unknown) => void)({ target: { value: this.words } });
     const rows = elements.flatMap(({ props }) => {
-      if (typeof props.onFold !== "function" || typeof props.label !== "string") return [];
-      const section = props.label as Section;
+      if (typeof props.label !== "string" || !SECTIONS.has(props.label)) return [];
+      const section = sectionOf(props.label);
       return elementsIn(props.children).flatMap(({ props: row }): Row[] => {
         if (typeof row.id !== "string" || !("state" in row)) return [];
         const count = counts.get(row.id as ThreadId);
@@ -560,7 +564,7 @@ export class Phone extends Page {
     }, [words, list.readOlder]);
     let section: Section = "Chats";
     const rows = drawerItems(list, [], words, new Set(), open).flatMap((item): Row[] => {
-      if (item.kind === "header") section = item.title as Section;
+      if (item.kind === "header") section = sectionOf(item.title);
       if (item.kind !== "row") return [];
       const { id, title, mark } = item.row;
       const count = counts.get(id);

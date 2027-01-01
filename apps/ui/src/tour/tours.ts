@@ -71,13 +71,13 @@ const YOUR_CHATS: Tour = {
     {
       target: CHAT_LIST,
       title: "Your chats",
-      text: "The chats in this folder, with the newest first and the pinned ones at the top. Chats that wait for an approval or an answer are listed first in each part, followed by running chats. Select a chat to show it.",
+      text: "The chats in this folder, with the newest first and the pinned ones at the top. Chats that wait for an approval or an answer are listed first, followed by running chats. The list does not change its order while you point at it, and pinned chats keep their places. Select a chat to show it.",
       action: next,
     },
     {
       target: SEARCH_CHATS,
       title: "Search chats",
-      text: "Enter text to filter the list.",
+      text: "Enter part of a chat's title. The chats in this folder are listed first, followed by the chats in your other folders.",
       action: next,
     },
     {
