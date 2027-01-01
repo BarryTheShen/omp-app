@@ -54,12 +54,12 @@ appId: app.ompapp.native
     timeout: 5000
 - tapOn: "App"
 - extendedWaitUntil:
-    visible: "Look"
+    visible: "Appearance"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: ${NAME}-app
-- tapOn: "Look"
+- tapOn: "Appearance"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: ${NAME}-look
