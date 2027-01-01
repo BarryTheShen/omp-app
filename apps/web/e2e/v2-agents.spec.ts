@@ -97,7 +97,7 @@ realTest.describe("new UI subagents of a chat", () => {
       // omp's roster starts empty after the restart; the subagent's transcript beside the chat brings it back.
       await overBox(again).click({ timeout: 60_000 });
       await expect(again.getByRole("region", { name: "NestedProbe's log" })).toContainText(
-        "nested_probe_child",
+        "Nested probe completed",
         { timeout: 30_000 },
       );
       expect(realApp.problems).toEqual([]);

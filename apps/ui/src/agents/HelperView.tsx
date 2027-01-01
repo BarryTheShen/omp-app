@@ -20,12 +20,13 @@ import { KEYS, keycap } from "../keys/table";
 import { useLate } from "../late";
 import { ChatName } from "../place/ShownChat";
 import { matchesHotkey } from "../tour/keys";
+import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
 import { WholeEntryContext, WholeStepContext } from "../vendor/collab-web/lib/whole";
 import { unread } from "./agentBox";
 import { useAgentLog } from "./agentLog";
 import { agentRuns } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
-import { modelOf, useBrief, useHelperNumbers, useModelName } from "./helperFacts";
+import { modelOf, useBrief, useHelperNumbers, useModelName, withoutBrief } from "./helperFacts";
 import { helperName, STATE_WORDS, wakeWords } from "./helpers";
 import { useAgentOpenTrace } from "./openTrace";
 import { agentBoxes, useAgentBox } from "./useAgentBox";
@@ -111,7 +112,11 @@ export function HelperView({
   useAgentOpenTrace(client, log.loaded ? log.entries.length : null, running);
   const { entries, error } = log;
   const snapshot = useMemo(
-    () => transcriptOnly(entries, running, { hasOlder: log.hasOlder, olderLoad: log.olderLoad }),
+    () =>
+      transcriptOnly(log.hasOlder ? entries : withoutBrief(entries), running, {
+        hasOlder: log.hasOlder,
+        olderLoad: log.olderLoad,
+      }),
     [entries, running, log.hasOlder, log.olderLoad],
   );
   const name = helperName(id, agents);
@@ -361,9 +366,9 @@ function Brief({
         {!open && <span className="min-w-0 truncate text-t3">{words}</span>}
       </button>
       {open && (
-        <p className="max-h-[40vh] overflow-y-auto px-4 pb-3 whitespace-pre-wrap text-t2 select-text">
-          {words}
-        </p>
+        <div className="max-h-[40vh] overflow-y-auto px-4 pb-3 text-t2 select-text">
+          <Markdown text={words} />
+        </div>
       )}
     </div>
   );

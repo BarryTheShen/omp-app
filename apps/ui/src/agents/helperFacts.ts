@@ -60,12 +60,24 @@ export function useBrief(
 }
 
 /** The first message of a log: what the helper was told. */
+const briefEntry = (entries: readonly SessionEntry[]): SessionEntry | undefined =>
+  entries.find((entry) => (userText(entry) ?? "") !== "");
+
 function briefIn(entries: readonly SessionEntry[]): string | null {
-  for (const entry of entries) {
-    const text = userText(entry);
-    if (text !== null && text !== "") return text;
-  }
-  return null;
+  const entry = briefEntry(entries);
+  return entry === undefined ? null : userText(entry);
+}
+
+/**
+ * A log read from its beginning without what the helper was told, which stands over it (`useBrief`), in reach at any
+ * place of a long log. A message with more than words (a picture) stays.
+ */
+export function withoutBrief(entries: readonly SessionEntry[]): readonly SessionEntry[] {
+  const brief = briefEntry(entries);
+  if (brief?.type !== "message") return entries;
+  const { content } = brief.message as { readonly content?: unknown };
+  if (Array.isArray(content) && content.some(({ type }) => type !== "text")) return entries;
+  return entries.filter((entry) => entry !== brief);
 }
 
 /** How long it has worked, or did, and what omp counted of it, in words: "12 min", "31 tools", "48k tokens", "$0.21". */
