@@ -77,9 +77,9 @@ test(`the message boxes, over ${seeds.length} courses`, async () => {
     if (found.length >= most || before.length > 0) continue;
     const less = await shortest(plan, async (each) => kindOf(await goes(each)) === kind);
     const last = await goes(less);
-    const { phone, browser, window, chats, isReadyAhead, isListFull } = less;
+    const { phone, isPad, browser, window, chats, isReadyAhead, isListFull } = less;
     found.push(
-      `course ${seed}: ${JSON.stringify({ phone, browser, window, chats, isReadyAhead, isListFull })}\n${last.story.join("\n")}\n${last.wrong.join("\n")}`,
+      `course ${seed}: ${JSON.stringify({ phone, isPad, browser, window, chats, isReadyAhead, isListFull })}\n${last.story.join("\n")}\n${last.wrong.join("\n")}`,
     );
   }
   console.log(`${failed} of ${seeds.length} courses went wrong`);
