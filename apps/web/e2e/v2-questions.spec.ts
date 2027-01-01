@@ -125,7 +125,7 @@ realTest.describe("questions that wait for you", () => {
       // Answered here, over the chat: the recommended choice is picked, and the answer reaches the chat from the thread.
       await card.getByRole("button", { name: "Show the questions over the chat" }).click();
       await expect(card.getByRole("radio", { name: "SQLite" })).toBeChecked();
-      await card.getByRole("button", { name: "Send answers" }).click();
+      await card.getByRole("button", { name: "Send answer" }).click();
       // It stands there folded to one line: which thread, what was asked, and the answer.
       const notice = transcript(page).getByText(/^Notes store: .*SQLite/);
       await expect(notice).toBeVisible({ timeout: 60_000 });

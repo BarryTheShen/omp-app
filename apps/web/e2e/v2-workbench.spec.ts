@@ -188,7 +188,7 @@ realTest.describe("Workbench", () => {
       await written.fill("Keep it small");
       link.release();
       await expect(thread.getByRole("region", { name: "Questions: Change" })).toBeVisible();
-      await expect(card.getByRole("button", { name: "Send answers" })).toBeEnabled();
+      await expect(card.getByRole("button", { name: "Send answer" })).toBeEnabled();
       await expect(written).toHaveValue("Keep it small");
       await thread.getByRole("button", { name: "Threads" }).click();
       await panel.getByRole("button", { name: /^Two questions, Open/ }).click();
@@ -673,7 +673,7 @@ realTest.describe("Workbench", () => {
 
       // Answered, it stays where it was asked, and nothing waits any more.
       await question.getByRole("textbox", { name: "Your answer", exact: true }).fill("Yes");
-      await thread.getByRole("button", { name: "Send answers" }).click();
+      await thread.getByRole("button", { name: "Send answer" }).click();
       await expect(thread.getByRole("region", { name: "Answered questions" })).toContainText("Yes");
       await expect(last).toContainText("Then these.");
       await timeline.getByText("First words.").scrollIntoViewIfNeeded();
