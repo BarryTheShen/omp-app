@@ -255,7 +255,7 @@ export function parseAccess(argv: readonly string[]): AccessAsked | string {
     } else if (["--for", "--folder", "--sudo", "--why", "--thread"].includes(flag)) {
       at += 1;
       const value = rest[at] ?? "";
-      if (value.trim() === "") return `${flag} needs a value.`;
+      if (value.trim() === "") return `${flag} requires a value.`;
       if (flag !== "--folder") said.set(flag.slice(2), value);
       else if (/^~?\//.test(value)) folders.push({ path: value, write: false });
       else
