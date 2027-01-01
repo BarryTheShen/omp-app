@@ -16,6 +16,7 @@ login service), or both. Linux amd64 only for the server packages; macOS and Win
 ### Linux (Ubuntu 24.04 or newer, amd64)
 
 ```bash
+sudo apt update
 site=https://github.com/BarryTheShen/omp-app/releases/latest/download
 wget -O SHA256SUMS $site/SHA256SUMS
 file=$(grep -o 'omp-app_[0-9.]*_amd64.deb' SHA256SUMS)    # the window: omp-app-desktop_[0-9.]*_amd64.deb

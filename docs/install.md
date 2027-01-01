@@ -10,6 +10,7 @@ For **Ubuntu 24.04 or newer, or Debian 13,** on a 64-bit Intel or AMD computer (
 
 <!-- guide-check: installed -->
 ```bash
+sudo apt update
 site=https://github.com/BarryTheShen/omp-app/releases/latest/download
 wget -O SHA256SUMS $site/SHA256SUMS
 file=$(grep -o 'omp-app_[0-9.]*_amd64.deb' SHA256SUMS)
@@ -84,6 +85,7 @@ It needs Ubuntu 24.04 or newer, or Debian 13, with a desktop. Copy the whole blo
 
 <!-- guide-check: window -->
 ```bash
+sudo apt update
 site=https://github.com/BarryTheShen/omp-app/releases/latest/download
 wget -O SHA256SUMS $site/SHA256SUMS
 file=$(grep -o 'omp-app-desktop_[0-9.]*_amd64.deb' SHA256SUMS)
@@ -193,7 +195,7 @@ Your chats and settings stay in your home folder: install the app again, and eve
 rm -rf ~/.local/state/omp-app ~/.omp/agent/app ~/.config/omp-app ~/.local/share/omp-app ~/.config/systemd/user/omp-app.service.d
 ```
 
-What is left then is `~/.omp/agent`: omp's settings, its sign-ins and all your chats. Remove it only if you want to lose those too.
+What is left then is `~/.omp`, omp's own folder: its settings, its sign-ins and all your chats. Remove it only if you want to lose those too.
 
 ## How do I check who made a download?
 

@@ -26,7 +26,7 @@ It prints a link that begins with `https://login.tailscale.com/`. Open it in any
 sudo tailscale serve --bg 4317
 ```
 
-The first time it may print a link and wait: open the link, turn on HTTPS, and it goes on. You should see "Available within your tailnet:" and an address like `https://my-computer.tail1234.ts.net/`. That is the app's address on all your devices. It stays the same, also after a restart.
+The first time it may print a link and wait: open the link, turn on HTTPS, and it goes on (if it does not, type the command again). You should see "Available within your tailnet:" and an address like `https://my-computer.tail1234.ts.net/`. That is the app's address on all your devices. It stays the same, also after a restart.
 
 **Step 3. Tell the app this address.** Put your own address from step 2 into the first line, without the `/` at its end, and copy the block into the same terminal:
 

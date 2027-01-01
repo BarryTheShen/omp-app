@@ -15,6 +15,13 @@ It is not in the App Store. Apple lets you put an app like this on your own phon
 
 Take half an hour. Steps 1 to 3 are on the computer, the rest on the phone.
 
+iOS runs one VPN at a time, and two are of use here, at different moments:
+
+| While you | Turn on |
+|---|---|
+| install or renew with SideStore (steps 6 to 9, and once a week) | WireGuard |
+| use omp app, when its address is a Tailscale one | Tailscale |
+
 **Step 1. Get iloader onto the computer.** It is the program that puts SideStore on the phone. On Ubuntu or Debian:
 
 ```bash
@@ -24,7 +31,7 @@ sudo apt install usbmuxd ./iloader.deb
 
 On Windows, install [iTunes from Apple](https://www.apple.com/itunes/download/win64) first, then [iloader's installer](https://github.com/nab138/iloader/releases/latest/download/iloader-windows-x64.msi). For other systems see [SideStore's page](https://docs.sidestore.io/docs/installation/prerequisites).
 
-**Step 2. Connect the phone.** Use the cable, and unlock the phone. Tap **Trust** when it asks, and enter the passcode.
+**Step 2. Connect the phone.** Use the cable, and unlock the phone. Tap **Trust** when it asks, and enter the passcode. If it does not ask, take the cable off and on with the phone unlocked; some cables only charge, then try another.
 
 **Step 3. Install SideStore.** Open iloader. Sign in with your Apple ID; Apple sends a code to your other devices or as a message. Choose your phone under "iDevice", then press **SideStore (Stable)** under "Installers". Wait for "SideStore Installed!". From here on you can take the cable off.
 
@@ -37,23 +44,25 @@ On Windows, install [iTunes from Apple](https://www.apple.com/itunes/download/wi
 1. Install [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) from the App Store.
 2. Open [this file](https://github.com/SideStore/SideStore/releases/download/0.3.1/SideStore.conf) in Safari on the phone and tap Download.
 3. In WireGuard tap +, then "Create from file or archive", and choose `SideStore.conf` in Downloads. Allow the VPN configuration.
-4. Turn the switch beside SideStore on.
+4. Turn the switch beside SideStore on, and leave it on until step 9 is done. Tailscale goes off by itself meanwhile.
+
+The file is the one that [SideStore's own guide](https://docs.sidestore.io/docs/installation/prerequisites) gives; the number in its address need not be that of your SideStore.
 
 (LocalDevVPN, which older guides name, is no longer in the App Store. If you have it still, turn it on instead, and skip this step and the next.)
 
-**Step 7. Let SideStore use it.** Open SideStore, and allow it the local network when it asks. In its Settings → User Customizations turn on "EMProxy (WireGuard) Server", tap "Restart Now", and open SideStore again.
+**Step 7. Let SideStore use it.** Open SideStore, and allow it the local network when it asks. Tap Settings at the foot of SideStore, scroll to User Customizations, turn on "EMProxy (WireGuard) Server", tap "Restart Now", and open SideStore again.
 
-**Step 8. Sign in to SideStore.** That is in its Settings, with the same Apple ID as in step 3. Then open My Apps and tap "7 DAYS" beside SideStore. If it asks about a certificate, tap "Yes" or "Refresh Now". The phone goes to the Home Screen by itself: that means it worked. Do this before you install anything else.
+**Step 8. Sign in to SideStore.** That is in its Settings too, with the same Apple ID as in step 3; your address then stands there. Then open My Apps, at the foot, and tap the button beside SideStore that says how many days are left ("7 DAYS"). If it asks about a certificate, tap "Yes" or "Refresh Now". The phone goes to the Home Screen by itself: that means it worked. Do this before you install anything else.
 
-**Step 9. Install omp app.** In Safari on the phone open the [newest version](https://github.com/BarryTheShen/omp-app-iphone/releases/latest), tap `omp-app_<version>.ipa` and then Download. In SideStore open My Apps, tap + and choose the file in Downloads. After a minute **omp app** is on the Home Screen.
+**Step 9. Install omp app.** In Safari on the phone open the [newest version](https://github.com/BarryTheShen/omp-app-iphone/releases/latest), tap `omp-app_<version>.ipa` (not the one with `watch` in its name) and then Download. In SideStore open My Apps, tap + and choose the file in Downloads. After a minute **omp app** is on the Home Screen.
 
-**When you use Tailscale on the phone:** iOS runs one VPN at a time. Turn WireGuard off and Tailscale on again now, and go on with pairing.
+**Step 10. Turn WireGuard off,** and Tailscale on again when you use it. Then [pair the app](#how-do-i-pair-it-with-my-server).
 
 When a step fails, see [what to do](#what-if-a-step-fails-or-the-app-expired).
 
 ## How do I pair it with my server?
 
-1. On a computer or phone where the app is open: Settings → App → Devices → **Pair a new device**. It shows a QR code.
+1. In a browser, or on a phone, where omp app is open already (the one you set it up with, for example): Settings → App → Devices → **Pair a new device**. It shows a QR code.
 2. Open omp app on the iPhone, tap **Scan a code** and point it at the QR code. The first time, iOS asks whether the app
    may use the camera.
 3. The iPhone names the server it is about to pair with: tap **Pair**. Both screens show the same 6 digits; press
@@ -168,9 +177,15 @@ Do step 9 of [the install](#how-do-i-install-it-the-first-time) again with the n
 
 ## How do I renew its signature every 7 days?
 
-On the phone, on Wi-Fi: turn WireGuard on, open SideStore → My Apps → **Refresh All**, wait until each app shows 7 days again, then turn WireGuard off. If you use Tailscale, turn it on again. Do it before the 7 days are over, best on the same day every week; SideStore shows how many are left. SideStore can also do it in the background, but do not rely on that.
+On the phone, on Wi-Fi:
 
-It renews the apps that were installed with SideStore (step 9). One that iloader installed is renewed with iloader, by installing the same file again.
+1. Turn WireGuard on.
+2. Open SideStore → My Apps → **Refresh All**, and wait until each app shows 7 days again.
+3. Turn WireGuard off, and Tailscale on again when you use it.
+
+Do it before the 7 days are over, best with a weekly reminder; My Apps shows how many are left. When you forgot, do the same: nothing in the app is lost. SideStore can also do it in the background, but do not rely on that.
+
+It renews the apps that were installed with SideStore (step 9). If omp app is missing in My Apps, do step 9 again: it goes over the installed one and keeps its pairing.
 
 ## What if a step fails, or the app expired?
 
