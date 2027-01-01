@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import { type ThreadNames, WorkThreadId, type WorkThreadSummary } from "@omp-app/contracts";
 import { useCallback, useState } from "react";
+import { threadNamesOf } from "../../ui/src/panels/workbench/threadNames";
 import { sharedListOf } from "../../ui/src/panels/workbench/threads";
 import { useThreads } from "./inView";
 import { useLatest } from "./latest";
@@ -31,8 +32,8 @@ export function useThreadLinks(
     (written: string, at?: string) => {
       const id = WorkThreadId.safeParse(written).data;
       if (id === undefined) return;
-      const threads = sharedListOf(client).getSnapshot().list?.threads;
-      openThread({ id, title: threads?.find((one) => one.id === id)?.title ?? "", at });
+      const { list } = sharedListOf(client).getSnapshot();
+      openThread({ id, title: threadNamesOf(list).get(id) ?? "", at });
     },
     [client, openThread],
   );
