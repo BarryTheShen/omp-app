@@ -407,7 +407,7 @@ otherTest(
     await button(page, "Stop").click();
     await expect(log).toContainText("Stopped", { timeout: MINUTE });
     await page.goBack();
-    const stopped = /Background job cancelled\s*\[task\]\s*SlowTool40And[^[]*pong\s*$/;
+    const stopped = /Background job stopped\s*\[task\]\s*SlowTool40And[^[]*pong\s*$/;
     await said(page, stopped);
     await page.reload();
     await live(page);

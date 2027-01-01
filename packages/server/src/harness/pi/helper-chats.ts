@@ -234,19 +234,24 @@ export class HelperChats {
     const ended = this.#ended;
     this.#ended = [];
     ended.forEach(markTold);
+    // As omp says it of a subagent that was stopped: by this word the app tells it from one that failed.
+    const jobs = ended.map(({ status, ...rest }) => ({
+      ...rest,
+      status: status === "aborted" ? ("cancelled" as const) : status,
+    }));
     return {
       customType: "async-result",
-      content: ended
+      content: jobs
         .map(
           ({ id, status, report }) =>
             `<task-result id="${id}" status="${status}">\n${report}\n</task-result>`,
         )
         .join("\n\n"),
       details: {
-        jobs: ended.map(({ id, status, tookMs }) => ({
+        jobs: jobs.map(({ id, status, tookMs }) => ({
           type: "task",
           jobId: id,
-          status: status === "aborted" ? "cancelled" : status,
+          status,
           ...(tookMs === undefined ? {} : { durationMs: tookMs }),
         })),
       },

@@ -312,7 +312,7 @@ test("the chat writes to a helper that works, wakes one that is done, and stops 
   });
   await chat.settled();
   expect(last(own().at(-1) as Asked)).toStartWith(
-    'user <task-result id="LookAround" status="aborted">\nThe user stopped it.',
+    'user <task-result id="LookAround" status="cancelled">\nThe user stopped it.',
   );
   expect(await listed(chat.file)).toEqual(["LookAround aborted"]);
   expect(await chat.ask("cancel_subagent", { subagentId: "LookAround" })).toEqual({
@@ -400,7 +400,7 @@ test("helpers cut off with the chat's program: the next one says so once, begins
   const next = await at.start({}, chat.file);
   await until(async () => (await notices()).length === 2);
   expect((await notices())[1]).toStartWith(
-    '<task-result id="LookAround" status="aborted">\nThe chat\'s program ended while it worked.',
+    '<task-result id="LookAround" status="cancelled">\nThe chat\'s program ended while it worked.',
   );
   await Bun.sleep(QUIET_MS);
   expect(at.model.asked).toHaveLength(length);
@@ -449,7 +449,7 @@ test("the pause holds helpers too: no tool begins and nothing is asked until the
   await chat.settled();
   expect(existsSync(join(at.folder, "slowly-began"))).toBeFalse();
   const heard = at.model.asked.slice(4).map(last).join("\n");
-  expect(heard).toContain('id="LookSlowly" status="aborted"');
+  expect(heard).toContain('id="LookSlowly" status="cancelled"');
   expect(heard).toContain('id="LookAround" status="completed"');
 });
 
