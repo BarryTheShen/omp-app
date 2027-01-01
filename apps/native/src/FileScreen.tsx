@@ -685,7 +685,7 @@ export function FileContent({
           ) : preview.waiting ? null : (
             <View style={styles.offer}>
               {preview.problem === null ? null : (
-                <Text style={styles.problem}>{preview.problem}</Text>
+                <Text style={[styles.problem, styles.atLeft]}>{preview.problem}</Text>
               )}
               <Button
                 label={preview.problem === null ? "Show" : "Try again"}
@@ -837,6 +837,7 @@ const styles = StyleSheet.create({
   status: { color: colors.muted, fontSize: 13, paddingHorizontal: 12, paddingVertical: 4 },
   muted: { color: colors.muted, fontSize: 14, paddingHorizontal: 12 },
   problem: { color: colors.danger, fontSize: 15, textAlign: "center" },
+  atLeft: { textAlign: "left" },
   page: { padding: 12 },
   code: { color: colors.text, fontFamily: "Menlo", fontSize: 12.5, lineHeight: 18 },
   editor: { flex: 1, padding: 12 },
