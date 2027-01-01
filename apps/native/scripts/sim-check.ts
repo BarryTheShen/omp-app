@@ -2313,8 +2313,13 @@ await step(
 );
 
 await step(
-  "a device that asks to pair while a question stands alone on the screen is shown over it (screenshot pair-over-question)",
+  "a device that asks to pair is shown over what covers the app: a question, a thread's details (screenshots pair-over-*)",
   async () => {
+    const asks = async (over: string, stays: string): Promise<string> => {
+      const { code } = await pairing<PairingAsked>("/pair/ask", { name: "Check", kind: "browser" });
+      const digits = `${code.slice(0, 3)} ${code.slice(3)}`;
+      return flow("pair-over", { DIGITS: digits, OVER: over, STAYS: stays });
+    };
     const door = await threadThatAsks("A colour for the door", [
       {
         id: "colour",
@@ -2325,12 +2330,8 @@ await step(
       },
     ]);
     try {
-      const opened = flow("pair-over-question-1");
-      const { code } = await pairing<PairingAsked>("/pair/ask", { name: "Check", kind: "browser" });
-      const shown = flow("pair-over-question-2", {
-        DIGITS: `${code.slice(0, 3)} ${code.slice(3)}`,
-      });
-      return opened + shown;
+      const question = flow("pair-over-question") + (await asks("question", "Which colour first?"));
+      return question + flow("pair-over-details") + (await asks("details", "Open its chat"));
     } finally {
       await port("WorkThreadsPort").setState?.({ id: door, state: "closed" });
     }

@@ -1,0 +1,12 @@
+# From the question to its thread, and the thread's details, a sheet over the chat.
+appId: app.ompapp.native
+---
+- tapOn: "Open the thread A colour for the door"
+- extendedWaitUntil:
+    visible: "A colour for the door: details.*"
+    timeout: 20000
+- waitForAnimationToEnd
+- tapOn: "A colour for the door: details.*"
+- extendedWaitUntil:
+    visible: "Open its chat"
+    timeout: 20000

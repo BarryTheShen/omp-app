@@ -1,13 +1,14 @@
 /**
  * A device asking to pair, wherever the app is, as the web's prompt (`RequestPrompt`): its name, where it asks from and
  * the 6 digits it shows, to allow or deny; all that wait stand side by side. Not now puts it away (the requests wait in
- * Settings → App → Devices); it closes by itself when they are answered elsewhere or end. The app's root has one, and so
- * has a page that covers all (`Questions`): iOS shows nothing of the root's over it.
+ * Settings → App → Devices); it closes by itself when they are answered elsewhere or end.
  */
 import type { AppClient } from "@omp-app/client";
 import { DevicesPort, type PairingRequest } from "@omp-app/contracts";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ReactNode, useEffect, useState } from "react";
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
+import { FullWindowOverlay } from "react-native-screens";
 import { askTitle, SEVERAL_ASK, useAskedFrom } from "../../ui/src/pairing/askedFrom";
 import { DEVICE_KIND_WORDS } from "../../ui/src/pairing/deviceKinds";
 import { panelWarning } from "../../ui/src/pairing/panelWords";
@@ -16,44 +17,29 @@ import { useGone } from "../../ui/src/useAtPress";
 import { Button } from "./dashboard/kit";
 import { failureWords } from "./settings/app/kit";
 import { colors } from "./theme";
-import { useUntilShown } from "./untilShown";
-
-/** The requests put away with Not now, for each place that shows them. */
-const putAway = {
-  ids: new Set() as ReadonlySet<string>,
-  hearers: new Set<() => void>(),
-  add(ids: readonly string[]): void {
-    putAway.ids = new Set([...putAway.ids, ...ids]);
-    for (const hear of [...putAway.hearers]) hear();
-  },
-  subscribe(hear: () => void): () => void {
-    putAway.hearers.add(hear);
-    return () => void putAway.hearers.delete(hear);
-  },
-};
 
 export function PairPrompt({ client }: { client: AppClient }) {
   const requests = usePairingRequests(client);
-  const away = useSyncExternalStore(putAway.subscribe, () => putAway.ids);
+  const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
   // Answered, it goes at the press; refused by the server, it is back with why. The others take no press until this one's
   // answer is in: a double tap never answers one that moved under it.
-  const { gone: answered, away: goes } = useGone<string>();
+  const { gone: answered, away } = useGone<string>();
   const fromOf = useAskedFrom(client, requests);
-  const shown = requests.filter((each) => !away.has(each.id) && !answered.has(each.id));
+  const shown = requests.filter((each) => !putAway.has(each.id) && !answered.has(each.id));
   if (shown.length === 0) return null;
   const several = shown.length > 1;
-  const notNow = () => putAway.add(shown.map(({ id }) => id));
+  const notNow = () => setPutAway((now) => new Set([...now, ...shown.map(({ id }) => id)]));
   const answer = (request: PairingRequest, allow: boolean) => {
     setProblem(null);
     const devices = client.port(DevicesPort);
     const requestId = request.id;
-    goes(requestId, () =>
+    away(requestId, () =>
       allow ? devices.allow({ requestId }) : devices.deny({ requestId }),
     ).catch((failure: unknown) => setProblem(failureWords(failure)));
   };
   return (
-    <OverAll onClose={notNow}>
+    <OverAll>
       <View style={styles.scrim}>
         <View style={styles.card} accessibilityViewIsModal>
           <Text style={styles.title} accessibilityRole="header">
@@ -117,20 +103,18 @@ export function PairPrompt({ client }: { client: AppClient }) {
   );
 }
 
-/** A sheet of its own over what is open, as soon as iOS shows one. */
-function OverAll({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  const { tries, onShow } = useUntilShown();
+/**
+ * Over all the app shows, its pages and sheets too. iOS shows a `Modal` of the app's root only while nothing else covers
+ * the app, and asks no second time: with a thread's details or the questions open, the device waited unseen.
+ */
+function OverAll({ children }: { children: ReactNode }) {
+  useEffect(() => Keyboard.dismiss(), []);
   return (
-    <Modal
-      key={tries}
-      visible
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-      onShow={onShow}
-    >
-      {children}
-    </Modal>
+    <FullWindowOverlay>
+      <Animated.View entering={FadeIn.duration(200)} style={StyleSheet.absoluteFill}>
+        {children}
+      </Animated.View>
+    </FullWindowOverlay>
   );
 }
 
