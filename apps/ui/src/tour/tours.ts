@@ -2199,7 +2199,7 @@ const DASHBOARD_TOUR: Tour = {
       action: next,
     },
     {
-      target: `${DASHBOARD} [aria-label="Held chats"]`,
+      target: `${DASHBOARD} [aria-label="Paused by rules"]`,
       title: "Paused by rules",
       text: "The chats that your rules paused, with the reason and the end of the pause. They continue together when no condition applies. <b>Continue now</b> continues a chat immediately. <b>Skip</b> keeps it paused until you resume it.",
       action: next,
@@ -2482,7 +2482,7 @@ const DASHBOARD_OVERVIEW_TOUR: Tour = {
       action: next,
     },
     {
-      target: `${DASHBOARD} [aria-label="Over the day"]`,
+      target: `${DASHBOARD} [aria-label="Last 24 hours"]`,
       title: "Last 24 hours",
       text: "The use of each window during the last day, and the share of each chat. Statistics shows the cost per hour or day in the same way.",
       action: next,
@@ -5139,7 +5139,7 @@ const HELD_TOGETHER_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Held chats"]`,
+      target: `${DASHBOARD} [aria-label="Paused by rules"]`,
       title: "Paused by rules",
       text: "Each chat shows why it is paused and until when. When the usage window resets, all of them continue at the same time. <b>Continue now</b> continues a chat earlier. <b>Skip</b> keeps it paused until you resume it.",
       action: next,

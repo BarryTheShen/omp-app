@@ -48,11 +48,11 @@ const editionWords = (edition: AppEdition): string =>
     ? `Update of ${moment(edition)}`
     : `omp-app ${edition === "0.0.0" ? "dev" : edition}`;
 
-/** "omp-app 0.3.2503, the newest", or what it runs, what is out, and what brings it. */
+/** "omp-app 0.3.2503, the latest version", or what it runs, what is out, and what brings it. */
 export function runsWords({ runs, newer }: DeviceRuns): string {
   const has = runs === null ? "An earlier omp-app" : editionWords(runs);
   if (newer === null) return `${has}, the latest version`;
   const out =
-    typeof newer.edition === "number" ? `the version of ${moment(newer.edition)}` : newer.edition;
+    typeof newer.edition === "number" ? `The version of ${moment(newer.edition)}` : newer.edition;
   return `${has}. ${out} is available. ${BRINGS[newer.by]}`;
 }

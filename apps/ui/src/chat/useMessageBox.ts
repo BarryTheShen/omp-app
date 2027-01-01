@@ -163,7 +163,7 @@ export function useMessageBox({
     }
     const missing = held.files.find((file) => file.failed !== undefined);
     if (missing !== undefined) {
-      setProblem(`${missing.name} is not uploaded. ${asSentence(missing.failed)}`);
+      setProblem(`${missing.name} is not uploaded. ${asSentence(missing.failed ?? "")}`);
       return;
     }
     if (closed) return;

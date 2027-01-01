@@ -218,7 +218,7 @@ export function RoundQuestion({
         </div>
         {(refused !== null || problem !== null) && (
           <p role="alert" className="shrink-0 text-sm text-bad-ink">
-            {problem ?? `Could not send the answer. ${asSentence(refused)}`}
+            {problem ?? `Could not send the answer. ${asSentence(refused ?? "")}`}
           </p>
         )}
         <div className="shrink-0 text-lg leading-snug font-medium text-t1">

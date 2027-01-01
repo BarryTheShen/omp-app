@@ -70,7 +70,7 @@ function UploadLine({ row }: { readonly row: UploadRow }): ReactNode {
             ? `Uploaded to ${place}`
             : row.state === "cancelled"
               ? "Canceled"
-              : `Could not upload. ${asSentence(row.detail)}`
+              : `Could not upload. ${asSentence(row.detail ?? "")}`
       }
       failed={row.state === "failed"}
       onCancel={() => uploads.cancel(row.id)}

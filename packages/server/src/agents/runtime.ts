@@ -669,7 +669,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         const wake = agent.wakes.find((each) => each.kind === "program" && each.name === from);
         if (wake === undefined || !wake.on)
           throw new AgentRefused(
-            `"${from}" is not a trigger of ${agent.name}. ${wake === undefined ? "add the item" : "Turn it on"} under Triggers on its page.`,
+            `"${from}" is not a trigger of ${agent.name}. ${wake === undefined ? "Add it" : "Turn it on"} under Triggers on its page.`,
           );
         const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
         const job = await give(agent, {

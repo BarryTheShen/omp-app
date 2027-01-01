@@ -14,8 +14,8 @@
   if (problem) {
     document.getElementById("what").textContent = "Could not open omp app on";
     document.getElementById("why").textContent =
-      "This window opens the app's server on another computer. That computer answered, but the app " +
-      `did not open there (${problem}). The app's server on it may be stopped, or another program answers at that address.`;
+      `This window opens omp app on another computer. The computer responded, but the app did not open (${problem}). ` +
+      "The server may be stopped, or another program uses this address.";
   }
 
   const tauri = window.__TAURI_INTERNALS__;

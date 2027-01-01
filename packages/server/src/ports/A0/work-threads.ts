@@ -565,7 +565,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     await context.tell(chat, file === undefined ? notice : withFilePaths(notice, file), {
       ...extras,
       onFailed: (problem) => {
-        const who = chat === lead ? "Its chat" : "A chat that shares it";
+        const who = chat === lead ? "its chat" : "a chat that shares it";
         void store
           .post(
             summary.id,

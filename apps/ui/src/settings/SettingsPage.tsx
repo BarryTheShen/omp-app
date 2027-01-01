@@ -298,7 +298,7 @@ function SettingsSheet({
   );
   const unreadable = (problem ?? config.problem) !== null && (
     <p role="alert" className="pt-4 text-sm text-bad-ink">
-      {problem ?? `Could not load the settings. ${asSentence(config.problem)}`}
+      {problem ?? `Could not load the settings. ${asSentence(config.problem ?? "")}`}
     </p>
   );
   const results = data !== null && needle !== "" && (
