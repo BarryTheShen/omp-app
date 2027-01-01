@@ -2272,6 +2272,14 @@ await step(
 );
 
 await step(
+  "F24: a thread's id in a reply is the thread's name, which opens the thread",
+  async () => {
+    await threadThatAsks("The disk is almost full", []);
+    return flow("f24-thread-name");
+  },
+);
+
+await step(
   "F22: a job given on an agent's page works in a chat under it, and Stop ends it",
   async () => {
     await agentMade("board-keeper", "Board keeper");
