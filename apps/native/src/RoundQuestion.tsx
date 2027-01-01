@@ -244,13 +244,17 @@ function Reason({ text }: { text: string }) {
       {/* "scroll", which nothing here does, has its words measured in full. Under "hidden" they were measured at this
           height: the cut reason was short enough to be shown whole, the whole one long enough to be cut, and the two
           took turns as fast as the screen draws. */}
-      <View style={cut || height === 0 ? { maxHeight: most, overflow: "scroll" } : null}>
-        <View
-          style={styles.reason}
-          onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
-        >
-          <Md text={text} />
+      <View>
+        <View style={cut || height === 0 ? { maxHeight: most, overflow: "scroll" } : null}>
+          <View
+            style={styles.reason}
+            onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+          >
+            <Md text={text} />
+          </View>
         </View>
+        {/* The last line shown may be cut through its middle: it fades into the ground. */}
+        {cut ? <View pointerEvents="none" style={styles.fade} /> : null}
       </View>
       {cut ? (
         <Pressable
@@ -323,6 +327,14 @@ const styles = StyleSheet.create({
   refused: { color: colors.danger, fontSize: 15, lineHeight: 21 },
   question: { color: colors.text, fontSize: 23, lineHeight: 30, fontWeight: "600" },
   reason: { flexShrink: 0 },
+  fade: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: "35%",
+    backgroundImage: `linear-gradient(to bottom, ${translucent(colors.background, 0)}, ${colors.background})`,
+  },
   more: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", paddingRight: 20 },
   moreText: { color: colors.accent, fontSize: 16, fontWeight: "500" },
   answers: { gap: 10, marginTop: "auto", paddingTop: 12 },
