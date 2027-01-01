@@ -130,6 +130,18 @@ export abstract class Page extends Life<World> {
 
   /** Opens a chat, or a new one (null). */
   abstract opens(id: string | null): void;
+  /** An iPad: another of the windows side by side comes to the front; false: there is none. */
+  turns(_by: number): boolean {
+    return false;
+  }
+  /** An iPad: opens a chat in a window of its own, beside the one in front. */
+  opensBeside(_id: string): boolean {
+    return false;
+  }
+  /** An iPad: the boxes of the new chats in its other windows. */
+  get behind(): readonly Shown[] {
+    return [];
+  }
   /** Another drawing of it: it is looked at again. */
   abstract looksAway(hidden: boolean): void;
   /** It ends: the phone's app by iOS, a browser's tab as it is loaded again or closed for another. */
@@ -305,18 +317,22 @@ export class Phone extends Page {
   #panes: ChatPanes = NO_CHATS;
   /** The chats it opened again though nothing said that the server has them. */
   readonly #unlisted = new Set<string>();
-  #part: Part<Drawn> | null = null;
+  /** The chats' screens, by their windows. */
+  readonly #parts = new Map<string, Part<Drawn>>();
   #made = 0;
   #drafts = new Map<string, string>();
   #stopDelivering: Press = () => undefined;
   /** Whether the list has as many chats as it can: it may leave out one that is there. */
   readonly #isListFull: boolean;
+  /** Whether chats open side by side in it. */
+  readonly #isPad: boolean;
   /** What it opens on (`lastChat.ts`). */
   #saved: KeptChats | null = null;
 
-  constructor(world: World, name: string, isListFull: boolean) {
+  constructor(world: World, name: string, isListFull: boolean, isPad: boolean) {
     super(world, name);
     this.#isListFull = isListFull;
+    this.#isPad = isPad;
   }
 
   protected begins(): void {
@@ -336,8 +352,8 @@ export class Phone extends Page {
 
   protected closes(): void {
     this.#stopDelivering();
-    this.#part?.leaves();
-    this.#part = null;
+    for (const part of this.#parts.values()) part.leaves();
+    this.#parts.clear();
     this.#panes = NO_CHATS;
     this.#unlisted.clear();
     this.#drafts = new Map();
@@ -392,26 +408,56 @@ export class Phone extends Page {
     );
   }
 
+  override turns(by: number): boolean {
+    const front = frontPane(this.#panes)?.key;
+    const others = this.#panes.panes.filter(({ key }) => key !== front);
+    const other = others[Math.floor(by * others.length)];
+    if (other === undefined) return false;
+    this.as(() => this.#act({ type: "front", key: other.key }));
+    return true;
+  }
+  override opensBeside(id: string): boolean {
+    if (!this.#isPad) return false;
+    this.as(() => this.#act({ type: "beside", chat: this.#existing(id as ThreadId) }));
+    return true;
+  }
+
   /** The window goes on: a chat that comes into it is drawn before the one that was there lets go. */
   #act(action: PanesAction): void {
-    const was = frontPane(this.#panes);
+    const was = frontPane(this.#panes)?.key;
     this.#panes = chatPanes(this.#panes, action);
     this.#saved = keptOf(this.#panes) ?? this.#saved;
-    const now = frontPane(this.#panes);
-    if (now === null || now.key === was?.key) return;
-    const before = this.#part;
-    const host: Host = {
-      drafts: this.#drafts,
-      act: (action) => this.#act(action),
-      lost: (key) => this.#isLost(key),
-      gone: (key) => this.#isGone(key),
-      fieldHas: (field) => this.#fieldHas(field),
-    };
-    this.#field = { text: "", caret: 0, placed: undefined };
-    this.#part = new Part(
-      () => useScreen(this.client, now, host),
-      () => before?.leaves(),
+    const isFront = (key: string): boolean => frontPane(this.#panes)?.key === key;
+    if (was === undefined || !isFront(was)) this.#field = { text: "", caret: 0, placed: undefined };
+    const gone = [...this.#parts].filter(
+      ([key]) => !this.#panes.panes.some((pane) => pane.key === key),
     );
+    for (const [key] of gone) this.#parts.delete(key);
+    for (const pane of this.#panes.panes) {
+      if (this.#parts.has(pane.key)) continue;
+      const host: Host = {
+        drafts: this.#drafts,
+        act: (action) => this.#act(action),
+        lost: (key) => this.#isLost(key),
+        gone: (key) => this.#isGone(key),
+        fieldHas: (field) => {
+          if (isFront(pane.key)) this.#fieldHas(field);
+        },
+      };
+      this.#parts.set(
+        pane.key,
+        new Part(
+          () => useScreen(this.client, pane, host),
+          () => {
+            for (const [, part] of gone.splice(0)) part.leaves();
+          },
+        ),
+      );
+    }
+    for (const [, part] of gone) part.leaves();
+    const now = this.#now;
+    if (now === null || isFront(was ?? "")) return;
+    this.#fieldHas(this.#key("Message"));
   }
 
   /** The server lost a new chat with nothing in it. */
@@ -456,7 +502,7 @@ export class Phone extends Page {
   }
 
   get #now(): Drawn | null {
-    return this.#part?.now ?? null;
+    return this.#parts.get(frontPane(this.#panes)?.key ?? "")?.now ?? null;
   }
   get chatId(): ThreadId | null {
     return this.#now?.chat.threadId ?? null;
@@ -478,22 +524,37 @@ export class Phone extends Page {
   get box(): Shown | null {
     const now = this.#now;
     if (now === null) return null;
+    return this.#shownOf(
+      now,
+      this.isNew || now.chat.threadId === null ? newChatOf(this) : now.chat.threadId,
+    );
+  }
+  override get behind(): readonly Shown[] {
+    const front = frontPane(this.#panes)?.key;
+    return this.#panes.panes.flatMap(({ key, target }) => {
+      const drawn = this.#parts.get(key)?.now;
+      if (key === front || target.kind !== "new" || drawn === undefined) return [];
+      if (drawn.chat.store.hasMessages) return [];
+      return [this.#shownOf(drawn, `${newChatOf(this)}, window ${key}`)];
+    });
+  }
+  #shownOf(now: Drawn, of: string): Shown {
     const items = this.as(() => boxAttachments.of(now.chat.box));
     return {
-      of: this.isNew || now.chat.threadId === null ? newChatOf(this) : now.chat.threadId,
-      text: this.text,
+      of,
+      text: this.#textOf(now),
       pictures: items.flatMap((item) =>
         item.kind === "image" ? [nameOfPicture(item.picked.image.data)] : [],
       ),
       files: items.flatMap((item) => (item.kind === "file" ? [item.name] : [])),
     };
   }
-  get #handle(): Readonly<Record<string, (...of: unknown[]) => unknown>> | null {
-    const ref = this.#now?.given.ref as { current: never } | undefined;
-    return ref?.current ?? null;
+  #textOf({ given }: Drawn): string {
+    const { current } = given.ref as { current: { text(): string } | null };
+    return current?.text() ?? "";
   }
   get text(): string {
-    return String(this.#handle?.text?.() ?? "");
+    return this.#now === null ? "" : this.#textOf(this.#now);
   }
 
   /** The key with one of these labels, as it is drawn. */
@@ -644,7 +705,10 @@ export class Phone extends Page {
 
   looksAway(hidden: boolean): void {
     this.hidden = hidden;
-    if (hidden) this.as(() => this.#now?.chat.keepAsLeft());
+    if (hidden)
+      this.as(() => {
+        for (const { now } of this.#parts.values()) now.chat.keepAsLeft();
+      });
   }
 }
 
