@@ -8,6 +8,7 @@ import * as Haptics from "expo-haptics";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { type BtwRecord, type BtwTurn, copyText, latestTurn, turnsOf } from "../../ui/src/btw/btw";
+import { begun, moment } from "../../ui/src/clock";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { COPIED_FOR_MS, usePassing } from "../../ui/src/usePassing";
 import type { NativeChat } from "./chat";
@@ -19,16 +20,6 @@ import { colors } from "./theme";
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
-const clock = (ms: number): string =>
-  new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const day = (ms: number): string =>
-  new Date(ms).toLocaleString([], {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
 /** The latest turn's state, in the omp app's words; nothing once it is complete. */
 function statusWord(status: BtwTurn["status"]): string | null {
   switch (status) {
@@ -96,7 +87,7 @@ export function QuestionsTab({ chat }: { chat: NativeChat }) {
             <View style={styles.row}>
               {latest.status === "running" ? <View style={styles.dot} /> : null}
               <Text style={styles.muted}>
-                {clock(topic.createdAt)}
+                {begun(moment(topic.createdAt))}
                 {followUps === 0
                   ? ""
                   : ` · ${followUps} ${followUps === 1 ? "follow-up" : "follow-ups"}`}
@@ -171,7 +162,9 @@ function Topic({
             style={styles.turn}
           >
             <Text style={styles.muted}>
-              {index === 0 ? day(turn.createdAt) : `Follow-up · ${clock(turn.createdAt)}`}
+              {index === 0
+                ? begun(moment(turn.createdAt))
+                : `Follow-up · ${moment(turn.createdAt)}`}
               {word === null ? "" : ` · ${word}`}
             </Text>
             <View style={styles.question} accessibilityLabel="Your question">

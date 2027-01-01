@@ -5,6 +5,7 @@
  */
 import type { ThreadId } from "@omp-app/contracts";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { moment } from "../../ui/src/clock";
 import { INBOX_SAID, type InboxEntry, inbox, useInbox } from "../../ui/src/inbox/inbox";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
@@ -16,9 +17,6 @@ const DOT: Record<InboxEntry["state"], string> = {
   crashed: colors.danger,
   unstarted: colors.danger,
 };
-
-const time = (at: number): string =>
-  new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 export function InboxSheet({
   visible,
@@ -62,7 +60,7 @@ export function InboxSheet({
                 <Text style={styles.name} numberOfLines={1}>
                   {entry.title}
                 </Text>
-                <Text style={styles.when}>{time(entry.at)}</Text>
+                <Text style={styles.when}>{moment(entry.at)}</Text>
               </View>
               <Text style={styles.said}>{INBOX_SAID[entry.state]}</Text>
               {entry.reason === "" ? null : (

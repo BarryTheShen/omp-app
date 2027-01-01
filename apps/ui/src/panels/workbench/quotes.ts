@@ -1,19 +1,13 @@
 import type { WorkThreadEntry, WorkThreadQuote } from "@omp-app/contracts";
+import { moment } from "../../clock";
 
-const WHEN = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-/** Where and when the person said it, over their words: "You answered “Who may send one?” in “Broadcasts” · Dec 26, 07:02 PM". */
+/** Where and when the person said it, over their words: "You answered “Who may send one?” in “Broadcasts” · yesterday 7:02 PM". */
 export function quoteHead({ chat, title, at, question, later }: WorkThreadQuote): string {
   const said = question === undefined ? "You" : `You answered “${question}”`;
   const place = chat === undefined ? "a thread" : "a chat";
   return [
     `${said} in ${title === null ? place : `“${title}”`}`,
-    ...(at === null ? [] : [WHEN.format(at)]),
+    ...(at === null ? [] : [moment(at)]),
     ...(later === undefined ? [] : ["you answered anew since"]),
   ].join(" · ");
 }

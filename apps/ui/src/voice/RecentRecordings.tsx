@@ -11,20 +11,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { writeClipboard } from "../clipboard";
+import { begun, moment } from "../clock";
 import { afterOutage, follow } from "../follow";
 import { useGone } from "../useAtPress";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
-
-function when(startedAt: number): string {
-  return new Date(startedAt).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 function length(recording: SpeechRecording): string {
   const seconds = Math.round(recording.pieces.reduce((sum, piece) => sum + piece.ms, 0) / 1000);
@@ -222,7 +214,7 @@ export function RecentRecordings({
               return (
                 <li key={recording.id} className="rounded-lg border border-l2 p-3">
                   <div className="flex items-center gap-2 text-xs text-t3">
-                    <span>{when(recording.startedAt)}</span>
+                    <span>{begun(moment(recording.startedAt))}</span>
                     <span>·</span>
                     <span>{length(recording)}</span>
                     {writing > 0 && <span>· writing out {writing}…</span>}

@@ -22,6 +22,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { atMoment, moment } from "../../../ui/src/clock";
 import { useAddTodo } from "../../../ui/src/dashboard/addTodo";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
@@ -38,7 +39,6 @@ import {
   shows,
   TODOS_LATER,
   type TodoFields,
-  todoTime,
   useTodos,
   withEdited,
 } from "../../../ui/src/dashboard/todos";
@@ -238,8 +238,8 @@ export function TodoPart({
       {newest === undefined ? null : (
         <View style={styles.changes}>
           <Text style={kit.note}>
-            {authorWords(newest.author)} {changeWords(newest)} “{newest.title}” at{" "}
-            {todoTime.format(newest.at)}
+            {authorWords(newest.author)} {changeWords(newest)} “{newest.title}”{" "}
+            {atMoment(newest.at)}
           </Text>
           <View style={kit.row}>
             <Button
@@ -270,7 +270,7 @@ export function TodoPart({
                 >
                   <Text style={[kit.note, kit.grow]}>
                     {authorWords(change.author)} {changeWords(change)} “{change.title}” ·{" "}
-                    {todoTime.format(change.at)}
+                    {moment(change.at)}
                   </Text>
                   <Button
                     label="Undo"

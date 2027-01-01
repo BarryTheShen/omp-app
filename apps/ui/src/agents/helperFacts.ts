@@ -7,11 +7,12 @@ import type { AppClient } from "@omp-app/client";
 import { useEffect, useMemo, useState } from "react";
 import type { ChatModel } from "../chat/store";
 import { userText } from "../chat/userText";
+import { shortLength } from "../lengths";
 import { fmtCost, fmtTokens } from "../vendor/collab-web/lib/format";
 import { readBrief } from "./agentLog";
 import { agentRuns } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
-import { howLong, workedFor } from "./helpers";
+import { workedFor } from "./helpers";
 import { markRunTime, type RunTimeMark, runTimeAt } from "./runTime";
 
 export interface HelperBrief {
@@ -87,7 +88,7 @@ export function useHelperNumbers(agent: KnownAgent | undefined): readonly string
   const counted = useRunTime(p?.durationMs, running);
   const ran = counted ?? (agent === undefined ? null : workedFor(agent, Date.now()));
   return [
-    ...(ran === null ? [] : [howLong(ran)]),
+    ...(ran === null ? [] : [shortLength(ran)]),
     ...(p === undefined
       ? []
       : [

@@ -17,6 +17,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Rect } from "react-native-svg";
+import { begun, moment } from "../../ui/src/clock";
 import { follow } from "../../ui/src/follow";
 import { useGone } from "../../ui/src/useAtPress";
 import { useVoiceSettings } from "../../ui/src/voice/settings";
@@ -86,15 +87,6 @@ export function MicButton({
       <Icon name="mic" size={17} color={colors.text} />
     </Pressable>
   );
-}
-
-function when(startedAt: number): string {
-  return new Date(startedAt).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 function recordedLength(recording: SpeechRecording): string {
@@ -194,7 +186,7 @@ export function RecentRecordings({
             return (
               <View key={recording.id} style={styles.card}>
                 <Text style={styles.meta}>
-                  {when(recording.startedAt)} · {recordedLength(recording)}
+                  {begun(moment(recording.startedAt))} · {recordedLength(recording)}
                   {writing > 0 ? ` · writing out ${writing}…` : ""}
                   {failed.length > 0 ? (
                     <Text

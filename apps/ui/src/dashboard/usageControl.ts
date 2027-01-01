@@ -20,6 +20,7 @@ import {
   UsageRulesResult,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { atMoment, moment } from "../clock";
 import { afterOutage, keepReading } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
@@ -51,18 +52,6 @@ export function scopeWords(rule: UsageRule, scope: UsageRuleScope): string {
   return `${rule.chats.length === 1 ? "1 chat" : `${rule.chats.length} chats`}${on}`;
 }
 
-const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const dayTime = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-/** A moment as a clock time, with its day when it is more than a day away. */
-export function whenWords(at: number, now: number): string {
-  return Math.abs(at - now) < 24 * 3_600_000 ? time.format(at) : dayTime.format(at);
-}
-
 /** How often the pace, the rules and the held chats are read again while the page is open. */
 export const READ_EVERY_MS = 30_000;
 
@@ -73,7 +62,7 @@ export function paceWords(window: UsagePaceResult["windows"][number], now: numbe
     ? "not enough readings in the last hour for a pace yet"
     : `${window.perHour.toFixed(1)}% an hour${
         fullAt !== null && Number.isFinite(fullAt)
-          ? `: full at ${whenWords(fullAt, now)}`
+          ? `: full ${atMoment(fullAt, now)}`
           : window.atReset !== null
             ? `: about ${Math.round(window.atReset)}% at its reset`
             : ""
@@ -128,7 +117,7 @@ export function conditionWords(rule: UsageRule): string {
 /** Why a held chat waits, in words: what holds it, and until when. */
 export function holdWords(hold: UsagePauseHold, rules: readonly UsageRule[], now: number): string {
   const rule = rules.find((each) => each.id === hold.rule);
-  const until = hold.until === null ? "" : ` until ${whenWords(hold.until, now)}`;
+  const until = hold.until === null ? "" : ` until ${moment(hold.until, now)}`;
   const by =
     hold.rule === USAGE_BUDGET_HOLD_RULE
       ? "Its own budget"
@@ -153,7 +142,7 @@ const CACHE_WARM_MS = 5 * 60_000;
 /** Whether a held chat's prompt cache is likely still warm, from when its hold began. */
 export function cacheWords(since: number, now: number): string {
   if (now - since >= CACHE_WARM_MS)
-    return `Paused at ${whenWords(since, now)}: its prompt cache has likely expired, so continuing writes it again once.`;
+    return `Paused ${atMoment(since, now)}: its prompt cache has likely expired, so continuing writes it again once.`;
   const minutes = Math.floor((now - since) / 60_000);
   return minutes < 1
     ? "Paused just now: its prompt cache is likely still warm."

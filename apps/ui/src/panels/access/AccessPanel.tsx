@@ -12,13 +12,14 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../../chat/controller";
 import { useSavedTitle } from "../../chat/savedTitles";
+import { clock, moment } from "../../clock";
 import { afterOutage } from "../../follow";
 import { useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useGone } from "../../useAtPress";
 import { keptMachines, useWhatRan } from "./machines";
 import { ThisComputer } from "./ThisComputer";
-import { clock, timeLeft } from "./time";
+import { timeLeft } from "./time";
 
 type OpenChat = ((target: ChatTarget) => void) | undefined;
 
@@ -47,7 +48,7 @@ function stateText(machine: AccessMachine): string {
   if (machine.reviewPending) return "Off · review required on the computer";
   return machine.lastSeenAt === null
     ? "Off · never connected"
-    : `Off · last connected ${new Date(machine.lastSeenAt).toLocaleString()}`;
+    : `Off · last connected ${moment(machine.lastSeenAt)}`;
 }
 
 /** One thing that ran: its command line, where, when, how it ended, and whether the machine's signature checked out. */
@@ -81,7 +82,7 @@ function ActivityRow({
         {record.command}
       </code>
       <span className="text-xs text-t3">
-        {alias ?? "Unknown computer"} · {new Date(record.startedAt).toLocaleTimeString()} · {ended}
+        {alias ?? "Unknown computer"} · {moment(record.startedAt)} · {ended}
         {record.sudo ? " · sudo allowed" : ""}
         {activity.threadId === null
           ? " · not from a chat"

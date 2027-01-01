@@ -7,6 +7,7 @@ import type { AppClient } from "@omp-app/client";
 import type { MomentBlame, MomentTold } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { begun, moment } from "../../../ui/src/clock";
 import {
   amountWords,
   BLAMES,
@@ -19,7 +20,6 @@ import {
   speedHeadline,
   stepTime,
   stepWords,
-  timeWords,
   useRecentMoments,
   useSpeed,
   whyWords,
@@ -251,7 +251,7 @@ function Told({ told }: { told: MomentTold }) {
         style={styles.kind}
       >
         <View style={kit.row}>
-          <Text style={[kit.note, kit.grow]}>{timeWords(told.at)}</Text>
+          <Text style={[kit.note, kit.grow]}>{begun(moment(told.at))}</Text>
           <Text style={kit.text}>{amountWords(told.amount, told.unit)}</Text>
         </View>
         <Text style={kit.muted}>{whyWords(told.why)}</Text>

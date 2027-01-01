@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { atMoment } from "../clock";
 import { HourFace } from "../settings/HourDial";
-import { localInput, minutesToChoose, quickTimes, timeWords } from "./taskTime";
+import { localInput, minutesToChoose, quickTimes } from "./taskTime";
 
 const two = (value: number): string => String(value).padStart(2, "0");
 
@@ -59,7 +60,7 @@ export function WhenPicker({
         onChange={(nextHour, nextMinute) => set(day, nextHour, nextMinute)}
       />
       <p role="status" className="text-center text-xs text-t2">
-        {Number.isFinite(at) ? `Goes ${timeWords(at)}` : "Pick a day."}
+        {Number.isFinite(at) ? `Goes ${atMoment(at)}` : "Pick a day."}
       </p>
     </div>
   );

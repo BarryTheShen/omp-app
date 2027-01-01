@@ -9,7 +9,7 @@ import {
   isBroadcastOver,
 } from "@omp-app/contracts";
 import { newSendId } from "../chat/sendOnce";
-import { moment } from "../panels/workbench/etas";
+import { moment } from "../clock";
 
 export const TO_ALL = {
   title: "Message to all",

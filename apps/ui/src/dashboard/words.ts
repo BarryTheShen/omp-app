@@ -3,6 +3,7 @@
  * DOM, only `Intl`.
  */
 import type { RunningChat, StatsRange } from "@omp-app/contracts";
+import { clock } from "../clock";
 
 export const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -73,8 +74,8 @@ export function durationWords(ms: number | null): string {
  */
 export function bucketWords(at: number, range: StatsRange): string {
   return range === "24h"
-    ? new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : new Date(at).toLocaleDateString(undefined, {
+    ? clock(at)
+    : new Date(at).toLocaleDateString("en", {
         weekday: "short",
         day: "numeric",
         month: "short",

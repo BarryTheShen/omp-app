@@ -7,11 +7,11 @@ const at = (day: number, hour: number, minute = 0): number =>
   new Date(2026, 11, day, hour, minute).getTime();
 const NOW = at(24, 11);
 
-test("names the time with its day, unless it is today's; a week on only the day", () => {
+test("names the time with its day, unless it is today's; a week on with the date", () => {
   expect(dueWords({ at: at(24, 12, 30) }, NOW)).toEqual({ text: "by 12:30 PM", late: false });
   expect(dueWords({ at: at(25, 9) }, NOW).text).toBe("by tomorrow 9:00 AM");
   expect(dueWords({ at: at(26, 20) }, NOW).text).toBe("by Sat 8:00 PM");
-  expect(dueWords({ at: at(31, 9) }, NOW).text).toBe("by Dec 31");
+  expect(dueWords({ at: at(31, 9) }, NOW).text).toBe("by Dec 31, 9:00 AM");
 });
 
 test("says what was promised first once it moved", () => {

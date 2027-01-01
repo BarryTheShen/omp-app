@@ -2,6 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import { APP_RELEASES, AppPort, AppUpdates, isNewerRelease } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { day, moment } from "../clock";
 import { desktopBridge } from "../desktop/bridge";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { serverUpdate, versionWords } from "./appUpdates";
@@ -11,14 +12,6 @@ const FOLLOW_MS = 3_000;
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
-
-/** "Nov 20": a release's or an update's day, in this browser's time. */
-const dayOf = (at: string): string =>
-  new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-/** "3:45 PM": when the server last looked for a newer release, in this browser's time. */
-const timeOf = (at: string): string =>
-  new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 /** The release the server ran when this device last heard. */
 const keptServerVersion = lastSeen<string>("server-version", (stored) =>
@@ -187,7 +180,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
             <div className="flex items-center gap-4">
               <p className="min-w-0 flex-1 text-sm text-t1">
                 omp-app {newer} is out
-                {updates.latest === null ? "" : ` (${dayOf(updates.latest.at)})`}.
+                {updates.latest === null ? "" : ` (${day(updates.latest.at)})`}.
               </p>
               {can && (
                 <Button
@@ -213,7 +206,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           {newer === null && latest !== null && updates.checkProblem === undefined && (
             <p className="text-xs text-t3">
               This is the newest release
-              {updates.checkedAt === null ? "" : `, as of ${timeOf(updates.checkedAt)}`}.
+              {updates.checkedAt === null ? "" : `, as of ${moment(updates.checkedAt)}`}.
             </p>
           )}
           {updates.checkProblem !== undefined && (
@@ -265,7 +258,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           {last !== null && job === null && (
             <div className="flex items-center gap-4">
               <p className="min-w-0 flex-1 text-xs text-t3">
-                Updated from omp-app {last.from} on {dayOf(last.at)}.
+                Updated from omp-app {last.from} on {day(last.at)}.
               </p>
               {can && (
                 <Button

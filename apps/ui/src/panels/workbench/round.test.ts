@@ -283,7 +283,7 @@ describe("what the end says", () => {
       paper: true,
       title: "All done",
       line: "2 questions from 1 chat, in 6 minutes",
-      away: "2 come back tomorrow at 09:00",
+      away: "2 come back tomorrow 9:00 AM",
     });
   });
 
@@ -296,7 +296,7 @@ describe("what the end says", () => {
       paper: false,
       title: "Nothing left for now",
       line: null,
-      away: "2 come back, the first tonight at 20:00",
+      away: "2 come back, the first at 8:00 PM",
     });
   });
 
@@ -323,11 +323,11 @@ describe("what the end says", () => {
 describe("the times to put a question away until", () => {
   test("in the afternoon", () => {
     expect(reminders(NOW).map(({ label, when }) => `${label}: ${when}`)).toEqual([
-      "Tonight: Today 20:00",
-      "In a day: Tomorrow 15:30",
-      "Tomorrow morning: Tomorrow 09:00",
-      "In 3 days: Sun 27 Dec 15:30",
-      "In a week: Thu 31 Dec 15:30",
+      "Tonight: 8:00 PM",
+      "In a day: Tomorrow 3:30 PM",
+      "Tomorrow morning: Tomorrow 9:00 AM",
+      "In 3 days: Sun 3:30 PM",
+      "In a week: Dec 31, 3:30 PM",
     ]);
   });
 
@@ -335,7 +335,7 @@ describe("the times to put a question away until", () => {
     const late = new Date(2026, 11, 24, 22, 10).getTime();
     expect(reminders(late)[0]).toEqual({
       label: "In 3 hours",
-      when: "Tomorrow 01:10",
+      when: "Tomorrow 1:10 AM",
       until: late + 3 * 3_600_000,
     });
   });
@@ -345,10 +345,10 @@ describe("the times to put a question away until", () => {
     expect(days).toHaveLength(14);
     expect(days[0]).toEqual({
       label: "Fri",
-      when: "25 Dec",
+      when: "Dec 25",
       until: new Date(2026, 11, 25, 9).getTime(),
     });
-    expect(days[13]?.when).toBe("7 Jan");
+    expect(days[13]?.when).toBe("Jan 7");
   });
 
   test("the line that offers to take it back says when it is back", () => {
@@ -356,8 +356,8 @@ describe("the times to put a question away until", () => {
       const { held } = give(beginRound(items("a"), NOW), { kind: "away", until }, NOW);
       return held === null ? "" : heldWords(held, NOW);
     };
-    expect(away(new Date(2026, 11, 27, 9).getTime())).toBe("Back on Sunday at 09:00");
-    expect(away(new Date(2027, 0, 3, 9).getTime())).toBe("Back on 3 Jan at 09:00");
+    expect(away(new Date(2026, 11, 27, 9).getTime())).toBe("Back Sun 9:00 AM");
+    expect(away(new Date(2027, 0, 3, 9).getTime())).toBe("Back Jan 3, 9:00 AM");
   });
 });
 

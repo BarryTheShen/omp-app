@@ -1,14 +1,8 @@
 import type { AppClient } from "@omp-app/client";
 import { type AppEdition, type DeviceRuns, DevicesPort } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
+import { moment } from "../clock";
 import { checkedBy, lastSeen } from "../lastSeen";
-
-const PUBLISHED = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
 
 /** As this device read it last: the line each device has of it is there as the list opens. */
 const kept = lastSeen<{ devices: DeviceRuns[] }>(
@@ -51,7 +45,7 @@ const BRINGS: Record<NonNullable<DeviceRuns["newer"]>["by"], string> = {
 /** "omp-app 0.3.2503", or the phone's "Update of Dec 24, 12:30 PM". */
 const editionWords = (edition: AppEdition): string =>
   typeof edition === "number"
-    ? `Update of ${PUBLISHED.format(edition)}`
+    ? `Update of ${moment(edition)}`
     : `omp-app ${edition === "0.0.0" ? "dev" : edition}`;
 
 /** "omp-app 0.3.2503, the newest", or what it runs, what is out, and what brings it. */
@@ -59,8 +53,6 @@ export function runsWords({ runs, newer }: DeviceRuns): string {
   const has = runs === null ? "An older omp-app" : editionWords(runs);
   if (newer === null) return `${has}, the newest`;
   const out =
-    typeof newer.edition === "number"
-      ? `the one of ${PUBLISHED.format(newer.edition)}`
-      : newer.edition;
+    typeof newer.edition === "number" ? `the one of ${moment(newer.edition)}` : newer.edition;
   return `${has}; ${out} is out: ${BRINGS[newer.by]}`;
 }

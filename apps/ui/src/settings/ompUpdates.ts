@@ -4,20 +4,12 @@
  */
 
 import { OMP_UPDATE_HOURS } from "@omp-app/contracts";
+import { clockAt } from "../clock";
 
-/** "Nov 13": the day a night's run began, in this device's time. */
-export const dayOf = (at: string): string =>
-  new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-/** "2:14 PM": when Update now was asked, in this device's time. */
-export const timeOf = (at: string): string =>
-  new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-
-/** An hour of the day in words: "midnight", "3 a.m.", "noon", "9 p.m.". */
+/** An hour of the day in words: "midnight", "3:00 AM", "noon", "9:00 PM". */
 export function hourWords(hour: number): string {
   if (hour === 0 || hour === 24) return "midnight";
-  if (hour === 12) return "noon";
-  return hour < 12 ? `${hour} a.m.` : `${hour - 12} p.m.`;
+  return hour === 12 ? "noon" : clockAt(hour);
 }
 
 /**
@@ -60,16 +52,13 @@ export const hourHere = (hour: number, ahead: number | null): number =>
   (((hour + (ahead ?? 0)) % 24) + 24) % 24;
 
 /**
- * The install's two hours in words, on this device's clock: "between 3 and 5 a.m.", "between 11 a.m. and 1 p.m.". The
- * job itself says them the same way, on the server's clock.
+ * The install's two hours in words, on this device's clock: "between 3:00 AM and 5:00 AM", "between
+ * 11:00 AM and 1:00 PM".
  */
 export function windowWords(installHour: number, ahead: number | null = 0): string {
   const from = hourHere(installHour, ahead);
-  const end = from + 2;
-  const to = hourWords(end % 24);
+  const to = hourWords((from + 2) % 24);
   const whose = ahead === null ? " on the server's clock" : "";
-  if (from >= 1 && end < 12) return `between ${from} and ${to}${whose}`;
-  if (from >= 13 && end < 24) return `between ${from - 12} and ${to}${whose}`;
   return `between ${hourWords(from)} and ${to}${whose}`;
 }
 
@@ -92,9 +81,6 @@ export function everyWords(nights: number): string {
     ? `Every ${nights} nights`
     : `Every ${ordinal} night`;
 }
-
-/** A sentence's end: a full stop, unless the text already ends with one ("5 a.m."). */
-export const ended = (text: string): string => (text.endsWith(".") ? text : `${text}.`);
 
 /** A menu's row for a number of nights: "Every night", "Every 2 nights", "Every week", "Every 2 weeks". */
 export const nightsLabel = (nights: number): string =>

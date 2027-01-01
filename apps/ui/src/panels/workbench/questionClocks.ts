@@ -13,9 +13,9 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { atMoment } from "../../clock";
 import { Pressed } from "../../pressed";
 import { useStatusSection } from "../../status/useStatus";
-import { moment } from "./etas";
 import type { QuestionPlace } from "./questionTypes";
 
 const STOPS = new WeakMap<AppClient, Pressed<string, true>>();
@@ -83,9 +83,7 @@ export function useQuestionClocks(client: AppClient): ClockOf {
 
 /** "at 2:00 PM", "tomorrow 2:00 PM", "Sat 2:00 PM"; "now" once its time is over. */
 export function aheadAt({ at }: WorkThreadQuestionClock, now: number): string {
-  if (at <= now) return "now";
-  const when = moment(at, now);
-  return /^\d/.test(when) ? `at ${when}` : when;
+  return at <= now ? "now" : atMoment(at, now);
 }
 
 /** Under a question: when it goes ahead, and with what. */

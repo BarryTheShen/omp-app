@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { atMoment } from "../../ui/src/clock";
 import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
 import { chatFolder, threadOpened } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "../../ui/src/panels/workbench/outbox";
@@ -85,14 +86,6 @@ import { colors } from "./theme";
 import { DueText, KindMark, litTint, ProgressLine } from "./threadMarks";
 import { useToTop } from "./toTop";
 import { TourTarget } from "./tours/targets";
-
-const WHEN = new Intl.DateTimeFormat("en", {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
 
 /** All of Workbench's list. */
 const whole = <T,>(threads: T): T => threads;
@@ -765,7 +758,7 @@ function Briefing({
         </Text>
       ) : (
         <>
-          <Text style={styles.said}>Written {WHEN.format(briefing.at)}</Text>
+          <Text style={styles.said}>Written {atMoment(briefing.at)}</Text>
           <Md text={briefing.text} />
         </>
       )}
