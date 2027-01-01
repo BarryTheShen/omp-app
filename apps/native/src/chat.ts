@@ -72,7 +72,6 @@ import { readEnded, wakeFailure } from "../../ui/src/agents/endedRead";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { chatIsGone, lostWithTheLink } from "../../ui/src/chat/openFailure";
-import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import {
   MessageSender,
   OpensAgain,
@@ -935,11 +934,6 @@ export class NativeChat {
   /** Cancels one of the chat's own running background jobs; false when it no longer runs. */
   async cancelJob(jobId: string): Promise<boolean> {
     return (await this.#request("cancel_job", { jobId })).cancelled;
-  }
-
-  /** Pauses or resumes every chat the server runs (omp's `/pause` in each); says what came of it. */
-  pauseEveryChat(paused: boolean): Promise<string> {
-    return pauseAllChats(this.client, paused);
   }
 
   /**

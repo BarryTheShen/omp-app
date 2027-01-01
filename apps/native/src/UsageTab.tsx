@@ -1,14 +1,13 @@
 /**
  * The chat's usage, as the omp app's Usage tab shows it: this chat's numbers (how full its context is, the whole chat
  * from omp's statistics, what is in its context now, its tokens, the last reply's speed), its usage pause and its own
- * budget, and your accounts' limits (each provider's windows, with Pause chats and Continue chats; the dashboard shows
- * them too).
+ * budget, and your accounts' limits (each provider's windows; the dashboard shows them too, with a button over its
+ * chats).
  */
 
 import type { AppClient } from "@omp-app/client";
 import {
   asSentence,
-  ChatSessionPort,
   type StatsChat,
   USAGE_PAUSE_DEFAULT_PERCENT,
   type UsageLimitProvider,
@@ -536,8 +535,15 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
   );
 }
 
-/** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
-export function AccountsSection({ client }: { client: AppClient }) {
+/** Your accounts' usage windows, followed as omp reads them again. */
+export function AccountsSection({
+  client,
+  foot,
+}: {
+  client: AppClient;
+  /** What stands under each provider's bars: on the dashboard, the button over its running chats. */
+  foot?: (providerId: string) => ReactNode;
+}) {
   const { result, problem, now } = useLimits(client, "usage");
   if (result === null) return <Text style={styles.muted}>{problem ?? "Loading…"}</Text>;
   if (result.state === "unavailable") return <Text style={styles.muted}>{result.reason}</Text>;
@@ -550,7 +556,7 @@ export function AccountsSection({ client }: { client: AppClient }) {
       {result.providers.map((provider) => (
         <ProviderLimits
           key={provider.providerId}
-          client={client}
+          foot={foot?.(provider.providerId)}
           provider={provider}
           now={now}
           old={oldReadingAt(result, now)}
@@ -565,38 +571,18 @@ export function AccountsSection({ client }: { client: AppClient }) {
 }
 
 function ProviderLimits({
-  client,
+  foot,
   provider,
   now,
   old,
 }: {
-  client: AppClient;
+  foot: ReactNode;
   provider: UsageLimitProvider;
   now: Date;
   old: Date | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [pausing, setPausing] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
   const accounts = provider.accounts ?? [];
-  const pause = (paused: boolean) => {
-    setPausing(true);
-    setSaid(null);
-    client
-      .port(ChatSessionPort)
-      .pauseProvider({ providerId: provider.providerId, paused })
-      .then(
-        ({ chats }) =>
-          setSaid(
-            chats === 0
-              ? `No chats are running on ${provider.providerId}.`
-              : `${paused ? "Paused" : "Continued"} ${chats === 1 ? "1 chat" : `${chats} chats`}.`,
-          ),
-        (failure: unknown) =>
-          setSaid(`Could not pause or continue the chats. ${asSentence(say(failure))}`),
-      )
-      .finally(() => setPausing(false));
-  };
   return (
     <View style={styles.provider}>
       <View style={styles.figure}>
@@ -618,11 +604,7 @@ function ProviderLimits({
           old={old}
         />
       ))}
-      <View style={styles.buttons}>
-        <Button label="Pause chats" disabled={pausing} onPress={() => pause(true)} />
-        <Button label="Continue chats" disabled={pausing} onPress={() => pause(false)} />
-      </View>
-      {said === null ? null : <Text style={styles.note}>{said}</Text>}
+      {foot}
       {open
         ? accounts.map((account) => (
             <View key={account.label} style={styles.account}>
@@ -685,7 +667,7 @@ function LimitBar({
   );
 }
 
-function Button({
+function _Button({
   label,
   onPress,
   disabled,
@@ -747,7 +729,6 @@ const styles = StyleSheet.create({
   limit: { gap: 4 },
   account: { gap: 6, paddingLeft: 12, borderLeftWidth: 1, borderLeftColor: colors.border },
   accountName: { color: colors.muted, fontSize: 12, fontWeight: "600" },
-  buttons: { flexDirection: "row", gap: 8 },
   button: {
     paddingHorizontal: 12,
     paddingVertical: 7,

@@ -1,8 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
-  AppFailure,
   asSentence,
-  ChatSessionPort,
   type StatsChat,
   StatsPort,
   USAGE_PAUSE_DEFAULT_PERCENT,
@@ -485,37 +483,17 @@ function ProviderLimits({
   provider,
   now,
   old,
-  onPause,
+  foot,
 }: {
   readonly provider: UsageLimitProvider;
   readonly now: Date;
   readonly old: Date | null;
-  /** Pauses or continues every running chat on this provider by hand (#14): how many took it. */
-  readonly onPause?: (paused: boolean) => Promise<number>;
+  /** What stands under its bars. */
+  readonly foot?: ReactNode;
 }): ReactNode {
-  const phone = usePhone();
   const [open, setOpen] = useState(false);
-  const [pausing, setPausing] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
   const each = useId();
   const accounts = provider.accounts ?? [];
-  const pause = (paused: boolean): void => {
-    if (onPause === undefined) return;
-    setPausing(true);
-    setSaid(null);
-    onPause(paused)
-      .then(
-        (chats) =>
-          setSaid(
-            chats === 0
-              ? `No chats are running on ${provider.providerId}.`
-              : `${paused ? "Paused" : "Continued"} ${chats === 1 ? "1 chat" : `${chats} chats`}.`,
-          ),
-        (failure: unknown) =>
-          setSaid(`Could not pause or continue the chats. ${asSentence(failureText(failure))}`),
-      )
-      .finally(() => setPausing(false));
-  };
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center gap-2">
@@ -548,37 +526,7 @@ function ProviderLimits({
           old={old}
         />
       ))}
-      {onPause !== undefined && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="xs"
-            variant="secondary"
-            className={phone ? "h-11" : "tablet:h-11"}
-            aria-label={`Pause chats on ${provider.providerId}`}
-            disabled={pausing}
-            onClick={() => pause(true)}
-          >
-            Pause chats
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            className={phone ? "h-11" : "tablet:h-11"}
-            aria-label={`Continue chats on ${provider.providerId}`}
-            disabled={pausing}
-            onClick={() => pause(false)}
-          >
-            Continue chats
-          </Button>
-          {said !== null && (
-            <span role="status" className="text-xs text-t3">
-              {said}
-            </span>
-          )}
-        </div>
-      )}
+      {foot}
       {open && (
         <div id={each} className="flex flex-col gap-3 border-l border-l2 pl-3">
           {accounts.map((account) => (
@@ -609,7 +557,14 @@ function ProviderLimits({
  * The signed-in accounts' usage limits as omp reports them, read when the panel opens and every minute after; the
  * dashboard shows them too (#2836).
  */
-export function AccountsSection({ client }: { readonly client: AppClient }): ReactNode {
+export function AccountsSection({
+  client,
+  foot,
+}: {
+  readonly client: AppClient;
+  /** What stands under each provider's bars: on the dashboard, the button over its running chats. */
+  readonly foot?: (providerId: string) => ReactNode;
+}): ReactNode {
   const { result, problem, now } = useLimits(client, "usage");
   if (result === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
   if (result.state === "unavailable")
@@ -626,23 +581,7 @@ export function AccountsSection({ client }: { readonly client: AppClient }): Rea
           provider={provider}
           now={now}
           old={oldReadingAt(result, now)}
-          onPause={(paused) =>
-            client
-              .port(ChatSessionPort)
-              .pauseProvider({ providerId: provider.providerId, paused })
-              .then(
-                (done) => done.chats,
-                (failure: unknown) => {
-                  throw failure instanceof AppFailure &&
-                    failure.appError.code === "invalid_args" &&
-                    failure.appError.omp === undefined
-                    ? new Error(
-                        "This server cannot pause a provider's chats yet. Update the server.",
-                      )
-                    : failure;
-                },
-              )
-          }
+          foot={foot?.(provider.providerId)}
         />
       ))}
       {!Number.isNaN(fetched.getTime()) && (

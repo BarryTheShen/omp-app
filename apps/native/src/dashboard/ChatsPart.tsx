@@ -6,10 +6,40 @@
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath, RunningChat, ThreadId } from "@omp-app/contracts";
 import { Text, View } from "react-native";
+import { useHoldChats } from "../../../ui/src/chat/holdChats";
 import { useModels, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { useChatHold } from "../../../ui/src/dashboard/useChatHold";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
 import { Button, Dot, kit, STATE_COLOR } from "./kit";
+
+/**
+ * One button over several running chats, all of them or a provider's: it pauses them, or resumes them once all are
+ * paused, and offers Undo.
+ */
+export function HoldChats({
+  client,
+  chats,
+  provider,
+}: {
+  client: AppClient;
+  chats: readonly RunningChat[];
+  /** Whose chats they are; none for every chat. */
+  provider?: string;
+}) {
+  const { next, busy, problem, press } = useHoldChats(client, chats);
+  const verb = next === "pause" ? "Pause" : "Resume";
+  return (
+    <>
+      <Button
+        label={`${verb} ${provider === undefined ? "all" : "chats"}`}
+        {...(provider === undefined ? {} : { accessibilityLabel: `${verb} chats on ${provider}` })}
+        disabled={busy}
+        onPress={press}
+      />
+      {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
+    </>
+  );
+}
 
 export function ChatsPart({
   client,
@@ -26,7 +56,16 @@ export function ChatsPart({
 
   return (
     <View style={kit.part}>
-      {running.length === 0 ? <Text style={kit.muted}>No chats are running.</Text> : null}
+      {running.length === 0 ? (
+        <Text style={kit.muted}>No chats are running.</Text>
+      ) : (
+        <View style={[kit.row, kit.wrap]}>
+          <Text style={[kit.text, kit.grow]}>
+            {running.length} running {running.length === 1 ? "chat" : "chats"}
+          </Text>
+          <HoldChats client={client} chats={running} />
+        </View>
+      )}
       {running.map((chat) => {
         const model = models.get(chat.threadId);
         const window =

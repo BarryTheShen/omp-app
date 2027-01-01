@@ -52,7 +52,7 @@ export function Button({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={4}
+      hitSlop={{ top: 5, bottom: 5, left: 4, right: 4 }}
       style={({ pressed }) => [
         styles.button,
         primary && styles.primary,
@@ -81,6 +81,7 @@ export const kit = StyleSheet.create({
   problem: { color: colors.danger, fontSize: 13 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
+  wrap: { flexWrap: "wrap" },
   card: {
     gap: 8,
     padding: 12,

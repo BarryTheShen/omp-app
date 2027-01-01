@@ -1,6 +1,6 @@
 /**
  * The dashboard's Usage, as the web app's (`apps/ui/src/dashboard/DashboardPage.tsx`, `UsageCharts.tsx`): your
- * accounts' windows with Pause chats and Continue chats; each window's use over the day; each provider's 5-hour window
+ * accounts' windows, each with a button over its running chats; each window's use over the day; each provider's 5-hour window
  * split among the chats; the pace; the rules that pause chats while a condition holds (on or off, edit, remove, new);
  * the queue of held chats (move, Continue now, Skip); and what the rules did.
  */
@@ -19,7 +19,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { begun, clock, moment } from "../../../ui/src/clock";
-import { useHistory, useShares } from "../../../ui/src/dashboard/chatsUsage";
+import { useHistory, useModels, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   ACTIVITY_SHOWN,
@@ -44,6 +44,7 @@ import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
 import { AccountsSection } from "../UsageTab";
+import { HoldChats } from "./ChatsPart";
 import { Button, Heading, kit, seriesColor } from "./kit";
 
 /** The most readings a window's day shows as columns: the newest. */
@@ -67,10 +68,23 @@ export function UsagePart({
   running: readonly RunningChat[];
 }) {
   const control = useUsageControl(client, running);
+  const models = useModels(client, running);
   return (
     <View style={kit.part}>
       <Part title="Usage windows" hint="Your accounts' windows as omp reports them.">
-        <AccountsSection client={client} />
+        <AccountsSection
+          client={client}
+          foot={(provider) => {
+            const chats = running.filter(
+              (chat) => models.get(chat.threadId)?.provider === provider,
+            );
+            return chats.length === 0 ? null : (
+              <View style={[kit.row, kit.wrap]}>
+                <HoldChats client={client} chats={chats} provider={provider} />
+              </View>
+            );
+          }}
+        />
       </Part>
       <Part
         title="Last 24 hours"

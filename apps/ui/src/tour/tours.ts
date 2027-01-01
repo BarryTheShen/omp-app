@@ -1543,7 +1543,7 @@ const JOBS_TOUR: Tour = {
     {
       target: JOBS_PANEL,
       title: "What runs in the background",
-      text: "Commands and subagents that omp runs in the background, and those that ended a few minutes ago. Select a command to see its output. <b>Cancel job</b> stops a job of this chat. You can also open a subagent.",
+      text: "Commands and subagents that omp runs in the background, and those that ended a few minutes ago. Select a command to see its output. <b>Stop job</b> stops a job of this chat. You can also open a subagent.",
       action: next,
     },
   ],
@@ -1596,7 +1596,7 @@ const PAUSE_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "All chats at once",
-      text: "<b>Pause all chats</b> and <b>Resume all chats</b> are at the top of <b>Jobs</b> in the side panel, and in the palette ({palette}).",
+      text: "<b>Pause all</b> is on the dashboard, above the running chats. The palette ({palette}) has <b>Pause all chats</b> and <b>Resume all chats</b>. You can undo each for eight seconds.",
       action: next,
     },
   ],
@@ -2394,7 +2394,7 @@ const USAGE_BUDGET_TOUR: Tour = {
     {
       target: `${SIDE_PANEL} section[aria-label="Your accounts"]`,
       title: "A provider's chats",
-      text: "Under each provider, <b>Pause chats</b> and <b>Continue chats</b> apply to all its running chats. On the dashboard, a rule can pause all chats, or all chats of one provider, including new ones.",
+      text: "These are the limits of your accounts. On the dashboard, <b>Pause chats</b> under a provider pauses all its running chats, and a rule can pause all chats, or all chats of one provider, including new ones.",
       action: next,
     },
     {
@@ -2478,7 +2478,7 @@ const DASHBOARD_OVERVIEW_TOUR: Tour = {
     {
       target: `${DASHBOARD} [aria-label="Chats"]`,
       title: "All running chats",
-      text: "The status, model and cost of each chat, and its share of the provider's 5-hour window. <b>Pause</b> and <b>Continue</b> work like /pause in the chat.",
+      text: "The status, model and cost of each chat, and its share of the provider's 5-hour window. <b>Pause</b> and <b>Continue</b> work like /pause in the chat, and <b>Pause all</b> pauses all of them at once.",
       action: next,
     },
     {
@@ -7299,7 +7299,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-10-31-jobs",
     when: "2026-10-31T05:20:00-05:00",
     summary:
-      "A Jobs panel: the commands and subagents omp runs in the background, their output, and Cancel job.",
+      "A Jobs panel: the commands and subagents omp runs in the background, their output, and Stop job.",
     tours: [JOBS_TOUR],
   },
   {

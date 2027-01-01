@@ -80,7 +80,7 @@ export const PANELS: readonly Panel[] = [
     id: "jobs",
     title: "Jobs",
     icon: Layers,
-    render: ({ client, chat }) => <JobsPanel client={client} chat={chat} />,
+    render: ({ chat }) => <JobsPanel chat={chat} />,
   },
   {
     id: "workbench",

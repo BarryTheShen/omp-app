@@ -48,8 +48,10 @@ import {
 import { sortsQuestions } from "../panels/workbench/questionTypes";
 import { useShareLink } from "../shares/link";
 import { useRunningChats } from "../sidebar/useRunningChats";
+import { UndoLine } from "../UndoLine";
 import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
-import { ChatsSection } from "./ChatsSection";
+import { ChatsSection, HoldChats } from "./ChatsSection";
+import { useModels } from "./chatsUsage";
 import { Overview } from "./Overview";
 import { problemWords } from "./problems";
 import { QuestionsInThreads } from "./QuestionsInThreads";
@@ -854,6 +856,7 @@ export function DashboardBody({
   readonly onOpenChat?: (target: ChatTarget) => void;
 }): ReactNode {
   const running = useRunningChats(client);
+  const models = useModels(client, running);
   const { rules, held, activity, rulesProblem, heldProblem, activityProblem, reload } =
     useUsageControl(client, running);
   const ruleList = rules?.rules.map(({ rule }) => rule) ?? [];
@@ -1009,7 +1012,21 @@ export function DashboardBody({
           <div className="flex min-w-0 flex-col gap-4">
             <Part id="usage" drawn={drawn >= 5}>
               <Section title="Usage windows" hint="Your accounts' windows as omp reports them.">
-                <AccountsSection client={client} />
+                <AccountsSection
+                  client={client}
+                  foot={(provider) => {
+                    const chats = running.filter(
+                      (chat) => models.get(chat.threadId)?.provider === provider,
+                    );
+                    return (
+                      chats.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <HoldChats client={client} chats={chats} provider={provider} />
+                        </div>
+                      )
+                    );
+                  }}
+                />
               </Section>
               <Section
                 title="Last 24 hours"
@@ -1118,6 +1135,7 @@ export function DashboardPage({
               onOpenChat(target);
             }}
           />
+          <UndoLine />
         </DialogContent>
       )}
     </Dialog>

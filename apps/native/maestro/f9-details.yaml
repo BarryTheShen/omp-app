@@ -49,7 +49,6 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "No background jobs"
     timeout: 10000
-- assertVisible: "Pause all chats"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "No open thread in this chat."
