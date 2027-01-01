@@ -98,7 +98,9 @@ realTest.describe("new UI helpers in the chat list", () => {
       await helper(page, "SecondProbe").click();
       const second = view(page, "SecondProbe");
       await second.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(second.getByText("Stopped", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(second.locator("header").getByText("Stopped", { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
       await expect(second.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
       await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents$/, { timeout: 30_000 });
 
@@ -170,7 +172,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       await nav.getByRole("button", { name: "1 subagent", exact: true }).click({ timeout: 60_000 });
       await nav.getByRole("button", { name: /^NestedProbe, Finished/ }).click({ timeout: 30_000 });
       // Alone it has no row under it that leads to all of them.
-      await expect(nav.getByRole("button", { name: /^All / })).toHaveCount(0);
+      await expect(nav.getByRole("button", { name: /^All .*subagents of/ })).toHaveCount(0);
       const nested = view(again, "NestedProbe");
       await expect(nested.getByRole("region", { name: "NestedProbe's log" })).toContainText(
         "nested_probe_child",

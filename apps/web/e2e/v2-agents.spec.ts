@@ -53,7 +53,9 @@ realTest.describe("new UI subagents of a chat", () => {
       );
 
       await agent.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(agent.getByText("Stopped", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(agent.locator("header").getByText("Stopped", { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
       await expect(agent.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
 
       // Esc leads back, also after Stop went away, and the caret goes to the chat's message box.
