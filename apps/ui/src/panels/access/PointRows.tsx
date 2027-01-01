@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { longLength } from "../../lengths";
+import { REORDERING } from "./grants";
 import { type FolderPoint, JOB_LENGTHS, type Points, SUDO_LENGTHS } from "./points";
 
 /** The lengths offered, with the one that was asked for among them. */
@@ -150,7 +151,9 @@ export function PointRows({
           }
         >
           {write ? "Read and change" : "Read"}{" "}
-          <code className="block text-xs text-t2 [overflow-wrap:anywhere]">{path}</code>
+          <code className="block text-xs text-t2 [overflow-wrap:anywhere]">
+            {path.replace(REORDERING, "")}
+          </code>
         </Row>
       ))}
       {points.sudoMinutes !== null && (
