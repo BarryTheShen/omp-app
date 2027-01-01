@@ -24,11 +24,11 @@ command line, are in [apps/device/README.md](../apps/device/README.md).
 
 It needs Linux on the computer the agents are to reach, with [the desktop window](install.md#how-do-i-install-the-window-on-linux) installed there. On macOS and Windows the panel says that agent access is Linux's for now.
 
-1. **On the computer where the app's server runs,** [give the app its HTTPS address](devices.md#how-do-i-tell-the-app-its-address), if it has none yet. Then turn agent access on there, in a terminal:
+1. **On the computer where the app's server runs,** [give the app its HTTPS address](devices.md#how-do-i-tell-the-app-its-address), if it has none yet. Then turn agent access on there, in a terminal. The second setting runs each chat by itself, beside the server: access is given to one chat, and the server tells the chats apart by it.
 
    ```bash
    mkdir -p ~/.config/systemd/user/omp-app.service.d
-   printf '[Service]\nEnvironment=OMP_APP_DEVICE_ACCESS=1\n' > ~/.config/systemd/user/omp-app.service.d/agent-access.conf
+   printf '[Service]\nEnvironment=OMP_APP_DEVICE_ACCESS=1 OMP_APP_DETACHED_HOSTS=1\n' > ~/.config/systemd/user/omp-app.service.d/agent-access.conf
    systemctl --user daemon-reload
    systemctl --user restart omp-app
    ```
