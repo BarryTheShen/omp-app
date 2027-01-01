@@ -553,8 +553,11 @@ export class ChatDraft {
    * A new chat that has an id and a message in it: its text is no longer kept under the pane's key, and the copy there
    * goes. The phone shows every new chat under one key, so text left in this chat's box would otherwise come back in
    * the next new chat's (native CI, 2026-12-11). Before an id, or for a saved chat's draft, it does nothing.
+   *
+   * `isTaken`: the next new chat is there by now and reads the copy as its own. What stands under the pane's key is that
+   * one's, and nothing of it is this chat's.
    */
-  leaveNewChatKey(): void {
+  leaveNewChatKey(isTaken = false): void {
     if (!this.#isNew || this.#keys.length < 2 || this.#keys[0] !== this.#loadKey) return;
     const left = this.#loadKey;
     this.#keys.shift();
@@ -562,6 +565,10 @@ export class ChatDraft {
     this.#loadKey = this.#keys[0] ?? left;
     this.#loadScope = this.#scope;
     this.#isNew = false;
+    if (isTaken) {
+      if (this.#text) this.#set("", null);
+      return;
+    }
     const id = this.#keys[0];
     // Not read yet, after a relaunch: what stands there goes along, or it was in the next new chat's box as well.
     if (this.#text === null && id !== undefined)
