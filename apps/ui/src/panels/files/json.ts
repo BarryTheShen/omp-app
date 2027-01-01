@@ -55,6 +55,23 @@ export function jsonLines(text: string): readonly JsonLine[] | null {
   return lines;
 }
 
+/**
+ * A JSON text written without line breaks, as programs write it, laid out one value a line: as it stands there is
+ * nothing in it to fold. Null for one that has lines of its own, for a short one and for what is no JSON.
+ */
+export function laidOut(text: string): string | null {
+  const packed = text.trim();
+  if (packed.length < 80 || packed.includes("\n")) return null;
+  return (
+    jsonLines(packed)
+      ?.map(
+        ({ depth, name, value, comma }) =>
+          `${"  ".repeat(depth)}${name === null ? "" : `${name}: `}${value}${comma ? "," : ""}`,
+      )
+      .join("\n") ?? null
+  );
+}
+
 /** The lines of a text with a value on each of its own (`.jsonl`); one that is none, or was cut, stands as it is. */
 export function jsonlLines(text: string): readonly JsonLine[] {
   const all: JsonLine[] = [];

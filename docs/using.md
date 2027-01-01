@@ -246,7 +246,7 @@ A ZIP, TAR or TAR.GZ file (`.tgz` too) lists what is inside, with sizes and date
 
 A picture is shown as it is, HEIC and HEIF too, as a phone's camera takes them: where the browser draws none (all but Safari), the app reads it by itself, which takes a second or two for a photo.
 
-In a JSON file, a web page and code, the arrows beside the line numbers fold an object, a list or a block, and open it again; so do Ctrl+Shift+[ and Ctrl+Shift+].
+In a JSON file, a web page and code, the arrows beside the line numbers fold an object, a list or a block, and open it again; so do Ctrl+Shift+[ and Ctrl+Shift+]. A JSON file written on one line is laid out for that, a value a line; **Source** shows it as it is.
 
 **In the iPhone app** a file opens as what it is, too. iOS itself shows PDF, Word, PowerPoint, Excel, Pages, Numbers and Keynote, HEIC and TIFF pictures, sound and video; an OpenDocument file shows its pages as above. A CSV or TSV file is a table (a tap on a column's name sorts by it, a tap on a row shows all it holds), a notebook shows its cells, a ZIP or TAR what is inside, a web page and an SVG are drawn, and JSON is lines whose objects and lists fold with a tap; **Source** shows the text. A file that a message brought opens from its name under the message.
 

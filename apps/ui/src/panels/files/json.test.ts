@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldedAtFirst, jsonLines, jsonlLines, jsonRows } from "./json";
+import { foldedAtFirst, jsonLines, jsonlLines, jsonRows, laidOut } from "./json";
 
 /** The lines as they stand in the view. */
 const drawn = (text: string, folded: ReadonlySet<number> = new Set()): string[] | null => {
@@ -81,4 +81,21 @@ describe("a JSON text, a value a line", () => {
     const each = jsonlLines('{"a":1}\n'.repeat(200));
     expect(jsonRows(each, foldedAtFirst(each)).length).toBe(200);
   });
+});
+
+it("lays out a text without line breaks, its values as they are written; one with lines of its own stays", () => {
+  const value = {
+    name: "a, {b}: [c]",
+    list: [1, [], {}],
+    deep: { on: true, none: null },
+    more: "x".repeat(60),
+  };
+  const packed = JSON.stringify(value);
+  expect(laidOut(`${packed}\n`)).toBe(JSON.stringify(value, null, 2));
+  expect(laidOut(packed.replace("1,", "12345678901234567890.50,"))).toContain(
+    "12345678901234567890.50",
+  );
+  expect(laidOut(JSON.stringify(value, null, 2))).toBeNull();
+  expect(laidOut(packed.slice(1))).toBeNull();
+  expect(laidOut('{"short":1}')).toBeNull();
 });

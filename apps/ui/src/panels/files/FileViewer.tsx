@@ -29,6 +29,7 @@ import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown
 import { ArchiveView } from "./ArchiveView";
 import { HtmlPreview } from "./HtmlPreview";
 import { drawable } from "./heic";
+import { laidOut } from "./json";
 import { NotebookView } from "./NotebookView";
 import { NotShown } from "./NotShown";
 import { baseName } from "./names";
@@ -43,6 +44,7 @@ import {
   choosePanelViewer,
   decodeTable,
   decodeText,
+  isJson,
   isSheets,
   isTabbed,
   type PanelChoice,
@@ -73,6 +75,7 @@ const OTHER_VIEWS: Partial<Record<PanelChoice["kind"], string>> = {
   html: "Rendered",
   table: "Table",
   notebook: "Notebook",
+  json: "Folds",
 };
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
@@ -196,6 +199,8 @@ export function FileViewer({
           if (text === null) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
           } else {
+            if (choice.kind === "text" && complete && isJson(path) && laidOut(text) !== null)
+              choice = { ...choice, kind: "json" };
             if (foreign !== null) {
               choice = { ...choice, editable: false };
               setStatus(`This file is in ${foreign}, not UTF-8: it is shown, but not edited here.`);
@@ -464,6 +469,8 @@ export function FileViewer({
   const textual = kind === "text" || otherView !== undefined;
   const editable = ready?.choice.editable === true && ready.complete;
   const showsSource = kind === "text" || (textual && !rendered);
+  // Edited, it may be no JSON for the moment: it shows as it is then.
+  const lines = useMemo(() => (kind === "json" ? (laidOut(mine) ?? mine) : null), [kind, mine]);
 
   return (
     <section aria-label={`File ${name}`} className="flex h-full min-h-0 flex-col bg-panel">
@@ -616,6 +623,20 @@ export function FileViewer({
                 readOnly={!(editable && editing)}
                 wrap={wrap}
                 onChange={setMine}
+                onSave={() => void save()}
+              />
+            </Suspense>
+          </Boundary>
+        )}
+        {lines !== null && rendered && (
+          <Boundary>
+            <Suspense fallback={<p className="p-3 text-sm text-t3">Loading the editor…</p>}>
+              <CodeEditor
+                value={lines}
+                path={path}
+                readOnly
+                wrap
+                onChange={() => undefined}
                 onSave={() => void save()}
               />
             </Suspense>

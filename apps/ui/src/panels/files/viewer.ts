@@ -87,7 +87,8 @@ export function chooseViewer(mediaType: string, size: number): ViewerChoice {
 
 /** The web panel's own kinds, beside those it shares with the phone (which shows such files with iOS's viewers). */
 export interface PanelChoice extends Omit<ViewerChoice, "kind"> {
-  readonly kind: ViewerKind | "pages" | "archive" | "table" | "notebook";
+  /** `json`: a JSON text without line breaks, which is laid out to be read (`laidOut`). */
+  readonly kind: ViewerKind | "pages" | "archive" | "table" | "notebook" | "json";
 }
 
 /** The end of a file's name, in small letters: `docx`; "" for none. */
@@ -95,6 +96,7 @@ const endingOf = (path: string): string => /\.([^./]+)$/.exec(path)?.[1]?.toLowe
 const PAGES: readonly string[] = PAGES_ENDINGS;
 const SHEETS: readonly string[] = SHEET_ENDINGS;
 const TABLES: readonly string[] = ["csv", "tsv"];
+export const isJson = (path: string): boolean => endingOf(path) === "json";
 /** Whether a table's fields are apart by tabs, not commas. */
 export const isTabbed = (path: string): boolean => endingOf(path) === "tsv";
 /** Whether it is a workbook, whose pages are its sheets. */
