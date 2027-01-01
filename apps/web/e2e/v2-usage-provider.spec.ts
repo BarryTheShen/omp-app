@@ -97,7 +97,7 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
 
       // The chat says a usage rule holds it.
       await page.goBack();
-      await expect(paused(page)).toContainText("By a usage rule: fake's 5-hour window", {
+      await expect(paused(page)).toContainText("By a usage rule for fake's 5-hour window", {
         timeout: 30_000,
       });
 
