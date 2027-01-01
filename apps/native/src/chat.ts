@@ -532,6 +532,9 @@ export class NativeChat {
 
   async #open(): Promise<void> {
     const target = this.#asked;
+    if (target.kind === "existing")
+      for (const other of openChats(this.client))
+        if (other !== this && other.threadId === target.threadId) other.givesWay?.();
     noteStep("opens chat");
     notePlace({ chat: target.kind === "existing" ? target.threadId : null });
     if (this.#opens++ > 0) this.#openedAt = performance.now();
@@ -677,6 +680,7 @@ export class NativeChat {
     mode: "steer" | "followUp" = "steer",
     images: readonly ChatHostImage[] = [],
   ): Promise<void> {
+    this.#stopAsked = null;
     await this.#sender.send(text, mode === "followUp" ? "followUp" : "auto", images);
   }
 
@@ -854,8 +858,14 @@ export class NativeChat {
     this.#stopAsked = over;
     return this.#sender.afterStop(await asked);
   }
-  /** The last Stop, until it is answered. */
+  /** The last Stop, until it is answered or something is sent after it. */
   #stopAsked: Promise<unknown> | null = null;
+  /** Ends the wait for it, in a chat that was left. */
+  #givesWay: (() => void) | null = null;
+  /** Shown again meanwhile, the chat hears by itself what comes of its message: told here as well, it came back twice. */
+  givesWay(): void {
+    this.#givesWay?.();
+  }
 
   /**
    * A Stop is on its way, and the message it takes back before its turn began: the server tells only who has the chat
@@ -1758,7 +1768,12 @@ export class NativeChat {
     } else {
       if (this.#stopAsked !== null) {
         this.draft.dispose();
-        await this.#whenStopped();
+        await Promise.race([
+          this.#whenStopped(),
+          new Promise<void>((over) => {
+            this.#givesWay = over;
+          }),
+        ]);
       }
       if (this.store.showsMessage) this.#hasBegun();
     }
