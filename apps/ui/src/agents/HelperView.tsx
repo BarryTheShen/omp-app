@@ -26,7 +26,7 @@ import { useAgentLog } from "./agentLog";
 import { agentRuns } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
 import { modelOf, useBrief, useHelperNumbers, useModelName } from "./helperFacts";
-import { helperName, STATE_WORDS } from "./helpers";
+import { helperName, STATE_WORDS, wakeWords } from "./helpers";
 import { useAgentOpenTrace } from "./openTrace";
 import { agentBoxes, useAgentBox } from "./useAgentBox";
 
@@ -425,7 +425,7 @@ function Box({
             aria-label={`Message ${name}`}
             rows={1}
             value={draft}
-            placeholder={running ? `Message ${name}…` : "It has finished. A message wakes it up."}
+            placeholder={running ? `Message ${name}…` : wakeWords(agent.status)}
             className="field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-[0.8125rem] text-t1 outline-none placeholder:text-t3 max-sm:min-h-11 max-sm:py-3 max-sm:text-base"
             onChange={(event) => agentBoxes.change(boxKey, { draft: event.target.value })}
             onKeyDown={(event) => {
