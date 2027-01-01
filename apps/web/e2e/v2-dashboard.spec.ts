@@ -68,7 +68,7 @@ realTest.describe("new UI: the dashboard", () => {
       // The button gives the chat back, which says why it waits; pressed again, the dashboard as it was.
       await button(page).click();
       await expect(button(page)).toHaveAttribute("aria-pressed", "false");
-      await expect(paused(page)).toContainText("By a usage rule's hours · resumes", {
+      await expect(paused(page)).toContainText("By the schedule of a usage rule · resumes", {
         timeout: 30_000,
       });
       await openDashboard(page);
