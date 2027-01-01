@@ -18,6 +18,21 @@ describe("background job rows", () => {
 		]);
 	});
 
+	test("a subagent somebody stopped is no failure, though omp says so of its job", () => {
+		const job = (jobId: string) => ({ jobId, type: "task", status: "failed" });
+		const result = (id: string, status: string) =>
+			`── Job ${id} ──\n<task-result id="${id}" agent="task" status="${status}" duration="21s">\n<output>\n</output>\n</task-result>`;
+		expect(
+			jobRows(
+				{ jobs: [job("Reader"), job("Writer")] },
+				`<system-notice>\n2 background jobs have completed.\n\n${result("Reader", "cancelled")}\n\n${result("Writer", "failed (exit 1)")}\n</system-notice>`,
+			),
+		).toEqual([
+			{ tone: "muted", text: "Background job stopped", type: "task", jobId: "Reader" },
+			{ tone: "err", text: "Background job failed", type: "task", jobId: "Writer" },
+		]);
+	});
+
 	test("an older delivery's single job on the details, and details with nothing, still make one row", () => {
 		expect(jobRows({ jobId: "bg_1", type: "bash", durationMs: 2_000 })).toEqual([
 			{ tone: "ok", text: "Background job completed", type: "bash", jobId: "bg_1", duration: "2.0s" },

@@ -8,7 +8,7 @@ import { fmtDuration } from "./format";
  */
 export interface JobRow {
 	readonly tone: "ok" | "err" | "muted";
-	/** omp's words: "Background job completed", or "failed" / "cancelled" when the job says so. */
+	/** omp's words: "Background job completed", or "failed" / "cancelled" when the job says so; "stopped" for a subagent. */
 	readonly text: string;
 	readonly type: string;
 	readonly jobId: string;
@@ -28,9 +28,24 @@ const ENDED: Record<string, Pick<JobRow, "tone" | "text">> = {
 	failed: { tone: "err", text: "Background job failed" },
 	cancelled: { tone: "muted", text: "Background job cancelled" },
 };
+const STOPPED: Pick<JobRow, "tone" | "text"> = { tone: "muted", text: "Background job stopped" };
 
-/** One row per job: a batch lists them in `jobs`; an older delivery puts one job's fields on the details. */
-export function jobRows(details: unknown): JobRow[] {
+/**
+ * The subagents among them that were stopped: omp says "failed" of their jobs, and "cancelled" only in what it delivers
+ * (`<task-result id="…" status="cancelled">`, its `prompts/tools/task-summary.md`).
+ */
+const stoppedIn = (content: unknown): ReadonlySet<string> =>
+	new Set(
+		[...contentText(content).matchAll(/^<task-result id="([^"]*)"[^>]* status="cancelled"/gm)].flatMap(
+			([, id]) => id ?? [],
+		),
+	);
+
+/**
+ * One row per job: a batch lists them in `jobs`; an older delivery puts one job's fields on the details. `content` is the
+ * message's: a subagent somebody stopped is no failure.
+ */
+export function jobRows(details: unknown, content?: unknown): JobRow[] {
 	const record = asRecord(details);
 	const listed = Array.isArray(record?.jobs)
 		? record.jobs.flatMap(job => {
@@ -39,8 +54,11 @@ export function jobRows(details: unknown): JobRow[] {
 			})
 		: [];
 	const jobs = listed.length > 0 ? listed : [record ?? {}];
+	const stopped = stoppedIn(content);
 	return jobs.map(job => {
-		const said = ENDED[textOf(job.status) ?? ""] ?? { tone: "ok", text: "Background job completed" };
+		const said = stopped.has(textOf(job.jobId) ?? "")
+			? STOPPED
+			: (ENDED[textOf(job.status) ?? ""] ?? { tone: "ok", text: "Background job completed" });
 		const ms = job.durationMs;
 		return {
 			...said,
