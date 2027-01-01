@@ -51,7 +51,13 @@ export function BoxMenuPanel({
         </Pressable>
       </View>
       {rows.length === 0 && !loading ? (
-        <Text style={styles.empty}>{commands ? "No command matches." : "Nothing matches."}</Text>
+        <Text style={styles.empty}>
+          {commands
+            ? "No command matches."
+            : trigger.query === ""
+              ? "Type a part of a name."
+              : "Nothing matches."}
+        </Text>
       ) : (
         <ScrollView
           automaticallyAdjustsScrollIndicatorInsets={false}

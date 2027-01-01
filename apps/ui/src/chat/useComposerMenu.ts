@@ -312,11 +312,14 @@ export function useComposerMenu(
           ? controller === null
             ? "Searching the chats…"
             : "Searching the folder…"
-          : controller === null
-            ? "No chat matches."
-            : namesChats
-              ? "No chat or file matches."
-              : "No file matches.",
+          : trigger.query === "" && namesChats
+            ? // Chats are only found by their names, so a bare @ may have none to show.
+              "Type a part of a chat's name."
+            : controller === null
+              ? "No chat matches."
+              : namesChats
+                ? "No chat or file matches."
+                : "No file matches.",
     reading: trigger.kind === "command" && commands === null,
   };
   /** The box with a row put in, on the text as it is now. */
