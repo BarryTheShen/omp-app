@@ -31,6 +31,6 @@ appId: app.ompapp.native
     visible: "Files"
     timeout: 10000
 - takeScreenshot: f6-files
-- tapOn: "Close the files"
+- tapOn: "Close the list"
 - assertNotVisible: "Files"
 - eraseText: 20

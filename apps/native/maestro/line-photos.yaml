@@ -1,0 +1,52 @@
+# Over a bad line: a new chat begins with a message that has three photos. It is larger than the piece of a chat the phone
+# reads first, so what stands before it comes after it: the message stays where it is, and the reply comes under it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 60000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- inputText: "three photos for a new chat"
+- tapOn: "Attach"
+- tapOn:
+    text: "Allow Full Access"
+    optional: true
+- extendedWaitUntil:
+    visible: "Photo"
+    timeout: 30000
+- tapOn:
+    text: "Photo"
+    index: 0
+- extendedWaitUntil:
+    visible: "Photo, attached 1"
+    timeout: 45000
+- tapOn:
+    text: "Photo"
+    index: 0
+- extendedWaitUntil:
+    visible: "Photo, attached 2"
+    timeout: 45000
+- tapOn:
+    text: "Photo"
+    index: 0
+- extendedWaitUntil:
+    visible: "Photo, attached 3"
+    timeout: 45000
+- extendedWaitUntil:
+    visible: "Image 3"
+    timeout: 45000
+- takeScreenshot: line-photos-ready
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- waitForAnimationToEnd
+- takeScreenshot: line-photos-sent

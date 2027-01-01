@@ -1,0 +1,49 @@
+# Break it (2/2): opened again, the words are in the box. They and what is typed after them are still New chat's after
+# another chat was looked at, and once they were sent the next new chat's box is empty.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+      text: "words before it ended"
+    timeout: 30000
+- takeScreenshot: new-words-opened
+- tapOn:
+    id: "message-box"
+- inputText: " and after"
+- assertVisible:
+    id: "message-box"
+    text: "words before it ended and after"
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "somewhere else, .*"
+    timeout: 20000
+- tapOn: "somewhere else, .*"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 20000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+      text: "words before it ended and after"
+    timeout: 20000
+- takeScreenshot: new-words-back
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    notVisible: "Copy reply"
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 20000
+- assertNotVisible:
+    id: "message-box"
+    text: "words before.*"
+- takeScreenshot: new-words-next

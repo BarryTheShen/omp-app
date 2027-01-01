@@ -1,0 +1,41 @@
+# The line is gone, and nothing says so. What is typed in a chat then is in its box again after another chat was looked at.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
+    timeout: 20000
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- inputText: "typed while the line was gone"
+- assertVisible:
+    id: "message-box"
+    text: "typed while the line was gone"
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Long chat, .*"
+    timeout: 20000
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    notVisible: "Why does the build fail?"
+    timeout: 20000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
+    timeout: 20000
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+      text: "typed while the line was gone"
+    timeout: 20000
+- takeScreenshot: line-typed

@@ -1,0 +1,53 @@
+# A question and a thread's steps that say another thread's id show its name: in the question asked one at a time, in its
+# answers, and in the steps of the thread's details. A tap on the name opens that thread over the question, and the way
+# back leads to the question. sim-check.ts opens the thread ("Backups at night") and has it ask.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: ".*Backups at night.*"
+    timeout: 20000
+- tapOn: ".*Backups at night.*"
+- extendedWaitUntil:
+    visible: "1 question for you"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: "1 question for you"
+- extendedWaitUntil:
+    visible: "After The disk is almost full, recommended"
+    timeout: 20000
+# The name in the question, a link of its own.
+- assertVisible: "The disk is almost full"
+- waitForAnimationToEnd
+- takeScreenshot: f24-asked
+- tapOn: "The disk is almost full"
+- extendedWaitUntil:
+    visible: "Four things to decide"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f24-asked-thread
+- tapOn: "Questions|Back"
+- extendedWaitUntil:
+    visible: "After The disk is almost full, recommended"
+    timeout: 10000
+- tapOn: "Open the thread Backups at night"
+- extendedWaitUntil:
+    visible: "Backups at night: details.*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f24-asked-in-thread
+- tapOn: "Backups at night: details.*"
+- extendedWaitUntil:
+    visible: "Step 1 of 2: Wait for The disk is almost full"
+    timeout: 20000
+- tapOn: "Step 1 of 2: Wait for The disk is almost full"
+- extendedWaitUntil:
+    visible: "Say so"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: f24-steps

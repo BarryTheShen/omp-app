@@ -1,0 +1,56 @@
+# Another chat is named in a message with @: the persistent agent ("look after the boards", `f22-persistent.yaml`) stands
+# in the menu before anything is typed, goes into the box as a name, and the name in the sent message opens its chat
+# (sim-check.ts reads what the chat was told after).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Plan the trip, .*"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Plan the trip, .*"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Plan the trip, .*"
+- extendedWaitUntil:
+    visible: "Plan a weekend trip"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- inputText: "ask @"
+- extendedWaitUntil:
+    visible: "look after the boards, persistent agent"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f24-menu
+- tapOn: "look after the boards, persistent agent"
+- extendedWaitUntil:
+    notVisible: "look after the boards, persistent agent"
+    timeout: 5000
+- inputText: "how it goes"
+- assertVisible:
+    id: "message-box"
+    text: "ask @look after the boards how it goes"
+- takeScreenshot: f24-box
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- waitForAnimationToEnd
+# The words around the name, and the name as a link of its own.
+- assertVisible: "how it goes"
+- takeScreenshot: f24-sent
+- tapOn: "@look after the boards"
+- extendedWaitUntil:
+    notVisible: "how it goes"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "look after the boards, chat menu"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f24-opened

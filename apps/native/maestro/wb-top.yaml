@@ -1,0 +1,27 @@
+# A tap on the clock in the long thread `wb-question-up` left open, far from both its ends: it goes to its first entry, and
+# from there again to it (the video is `video-wb-top.mp4`).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Should it go out as it is\\?"
+    timeout: 20000
+- tapOn:
+    point: "70%,2%"
+- extendedWaitUntil:
+    visible: "(?s)Report 1\\..*"
+    timeout: 4000
+- swipe:
+    start: "50%,70%"
+    end: "50%,30%"
+    duration: 60
+- extendedWaitUntil:
+    notVisible: "(?s)Report 1\\..*"
+    timeout: 4000
+- tapOn:
+    point: "70%,2%"
+- extendedWaitUntil:
+    visible: "(?s)Report 1\\..*"
+    timeout: 4000
+- takeScreenshot: wb-top
