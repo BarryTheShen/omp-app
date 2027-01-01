@@ -33,5 +33,8 @@ export const CHAT_HOST_WALL_ARG = "__omp_app_wall";
  */
 export const CHAT_HOST_BROWSER_ARG = "__omp_app_browser";
 
+/** The variable that names the app's door to the person's own browser to a chat (`browser/door.ts` in the server). */
+export const BROWSER_DOOR_ENV = "OMP_APP_BROWSER_DOOR";
+
 /** The first argument that makes the chat host program print omp's extension for a browser (`BrowserExtension`). */
 export const CHAT_HOST_EXTENSION_ARG = "__omp_app_extension";

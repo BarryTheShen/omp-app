@@ -41,6 +41,7 @@ import {
   CHAT_HOST_PROTOCOL_VERSION,
   type SummariseWhenQuietParams,
 } from "@omp-app/contracts/chat-host";
+import { BROWSER_DOOR_ENV } from "@omp-app/contracts/chat-host/args";
 import serverPackage from "../package.json";
 import { ChatBook } from "../src/agents/chat-book";
 import { AgentsFence } from "../src/agents/fence";
@@ -92,7 +93,6 @@ import {
 } from "../src/capabilities/omp-version";
 import { ChatHelpersBook } from "../src/chat-helpers";
 import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-host/access-note";
-import { BROWSER_DOOR_ENV } from "../src/chat-host/own-browser";
 import {
   createMachineNames,
   DeviceVersions,

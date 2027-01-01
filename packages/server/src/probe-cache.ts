@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
+import { BROWSER_DOOR_ENV } from "@omp-app/contracts/chat-host/args";
 import { z } from "zod";
 import type { CapabilityProbeRawResult } from "./capabilities";
 import type { OmpDefaultsProbeResult } from "./modules/A1/config/omp-defaults";
@@ -54,11 +55,12 @@ const CacheFileSchema = z.object({
   registryKeys: z.array(z.string()),
 });
 
+/** Where this server's files and its door to the person's browser are: what omp answers does not turn on them. */
+const PLACES: ReadonlySet<string> = new Set(["OMP_APP_DATA_DIR", BROWSER_DOOR_ENV]);
+
 function probeEnvironmentHash(environment: Readonly<Record<string, string>>): string {
   const values = Object.entries(environment)
-    .filter(
-      ([key]) => (key.startsWith("PI_") || key.startsWith("OMP_")) && key !== "OMP_APP_DATA_DIR",
-    )
+    .filter(([key]) => (key.startsWith("PI_") || key.startsWith("OMP_")) && !PLACES.has(key))
     .sort(([left], [right]) => left.localeCompare(right));
   return createHash("sha256").update(JSON.stringify(values)).digest("hex");
 }

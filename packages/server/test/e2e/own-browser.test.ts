@@ -2,12 +2,13 @@
  * Chats in the person's own browser, with everything real but the person: two chats of omp, omp's extension in a Chrome of
  * its own with omp's native host, and between them a carrier as the desktop app is, and the app's relay, door and rules.
  */
-import { afterAll, beforeAll, expect } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ThreadId } from "@omp-app/contracts";
 import type { ApproveAnswer } from "@omp-app/contracts/chat-host";
+import { BROWSER_DOOR_ENV } from "@omp-app/contracts/chat-host/args";
 import { AppLine } from "../../src/browser/app-line";
 import { personsPage, until } from "../../src/browser/bar-rig";
 import { TabBars } from "../../src/browser/bars";
@@ -17,7 +18,6 @@ import { type CarriedLink, EdgeRelay } from "../../src/browser/edge-relay";
 import { OwnTabs } from "../../src/browser/own-tabs";
 import { ChatsInBrowser } from "../../src/browser/uses";
 import { UsesBook } from "../../src/browser/uses-book";
-import { BROWSER_DOOR_ENV } from "../../src/chat-host/own-browser";
 import { type PersonsBrowser, personsChrome, startPersonsBrowser } from "./persons-browser";
 import { type Chat, chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
 
@@ -187,7 +187,7 @@ async function chatOf(command: readonly string[]) {
 }
 
 for (const { name, command } of PROGRAMS) {
-  const run = command === undefined || chrome === null ? realTest.skip : realTest;
+  const run = command === undefined || chrome === null ? test.skip : realTest;
   run(
     `a chat asks for the person's browser once, leaves another chat's tab alone, gives way to the person, and goes on over a cut line (${name})`,
     async () => {

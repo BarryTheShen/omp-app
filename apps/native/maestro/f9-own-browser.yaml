@@ -22,7 +22,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Progress"
     timeout: 10000
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Browser"
 - extendedWaitUntil:
     visible: ".*look at my mail rules.* requests access to your browser"

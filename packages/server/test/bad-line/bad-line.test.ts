@@ -87,8 +87,12 @@ describe("a bad line", () => {
   test("lost packets cost time and never a byte, the same in every run", async () => {
     const weather = { delayMs: 20, jitterMs: 10, bytesPerSecond: 200_000, loss: 0.2 };
     const clean = await ask(await joined((await lined({ ...weather, loss: 0 })).port), 60_000);
-    const one = await ask(await joined((await lined(weather, 7)).port), 60_000);
-    const two = await ask(await joined((await lined(weather, 7)).port), 60_000);
+    // Beside each other: a busy computer moves the packets of both late, and not only those of one.
+    const sockets = [
+      await joined((await lined(weather, 7)).port),
+      await joined((await lined(weather, 7)).port),
+    ] as const;
+    const [one, two] = await Promise.all([ask(sockets[0], 60_000), ask(sockets[1], 60_000)]);
     expect(right(one.data)).toBe(true);
     expect(one.ms).toBeGreaterThan(clean.ms * 1.1);
     expect(Math.abs(one.ms - two.ms)).toBeLessThan(120);
