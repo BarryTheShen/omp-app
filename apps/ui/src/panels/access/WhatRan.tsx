@@ -48,7 +48,7 @@ function ActivityRow({
       {!activity.verified && (
         <span className="flex items-center gap-1 text-xs text-bad-ink">
           <CircleAlert aria-hidden className="size-3.5" />
-          The computer's signature could not be verified; this record may be inaccurate.
+          The computer's signature could not be verified. This record may be inaccurate.
         </span>
       )}
       {threadId !== null && openChat !== undefined && (

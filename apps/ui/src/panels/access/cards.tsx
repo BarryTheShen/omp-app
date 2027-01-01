@@ -6,17 +6,9 @@ import { clock } from "../../clock";
 import { longLength } from "../../lengths";
 import { REORDERING } from "./grants";
 import { Options } from "./MachineHead";
-import {
-  alreadyShared,
-  Choice,
-  folderName,
-  JOB_LENGTHS,
-  type Job,
-  PointRows,
-  type Points,
-  pointsOf,
-} from "./points";
-import { minutesLeft } from "./time";
+import { Choice, PointRows } from "./PointRows";
+import { alreadyShared, folderName, JOB_LENGTHS, type Job, type Points, pointsOf } from "./points";
+import { minutesLeft, timeLeft } from "./time";
 
 const CARD = "rounded-md border border-l2 border-l-4 px-3 pt-2.5 pb-3";
 const plain = (text: string): string => text.replace(REORDERING, "");
@@ -224,7 +216,7 @@ export function JobCard({
         <Options of={plain(chat)} menu={menu} disabled={disabled} />
       </Title>
       <p className="mb-2 text-xs text-t2 [overflow-wrap:anywhere]">
-        Commands, {longLength(left * 60_000)} left
+        Commands, {timeLeft(job.until)}
         {job.folders.map((folder) => (
           <span key={folder.path}>
             {" · "}
@@ -232,8 +224,7 @@ export function JobCard({
             {folder.write ? "" : " (read only)"}
           </span>
         ))}
-        {job.sudoUntil !== null &&
-          ` · sudo, ${longLength(minutesLeft(job.sudoUntil) * 60_000)} left`}
+        {job.sudoUntil !== null && ` · sudo, ${timeLeft(job.sudoUntil)}`}
       </p>
       {shown.length > 0 && (
         <ul aria-label={`Commands of ${plain(chat)}`}>

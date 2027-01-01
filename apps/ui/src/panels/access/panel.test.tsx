@@ -6,7 +6,7 @@ import { forgetLastSeen } from "../../lastSeen";
 import { testPage, typeInto } from "../../testPage";
 import { AccessPanel } from "./AccessPanel";
 import { alreadyShared, folderName, jobArgs, pointsOf } from "./points";
-import { useRequestNotifications } from "./work";
+import { useRequestNotifications } from "./requestNotifications";
 
 const LAPTOP = "aaaaaaaa-0000-4000-8000-000000000001";
 const SERVER = "aaaaaaaa-0000-4000-8000-000000000002";

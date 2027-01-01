@@ -11,7 +11,6 @@ import {
 } from "@omp-app/contracts";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { moment } from "../../clock";
 import { afterOutage } from "../../follow";
 import { useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
@@ -20,6 +19,7 @@ import { JobCard, RequestSummary } from "./cards";
 import { MachineHead } from "./MachineHead";
 import { keptMachines, oneRowPerRun, useWhatRan } from "./machines";
 import { ThisComputer } from "./ThisComputer";
+import { lastConnected } from "./time";
 import { useThisComputer } from "./useThisComputer";
 import { type OpenChat, type WhatRan, whatRan } from "./WhatRan";
 import { useAccessWork, useLastRuns } from "./work";
@@ -38,14 +38,6 @@ const isOff = (failure: unknown): boolean =>
 
 /** The most recent things that ran, as the panel keeps them while open. */
 const FEED_KEPT = 200;
-
-/** When the server last heard of a computer that is off. */
-const lastConnected = ({ state, lastSeenAt }: AccessMachine): string | null =>
-  state.on
-    ? null
-    : lastSeenAt === null
-      ? "Never connected"
-      : `Last connected ${moment(lastSeenAt)}`;
 
 /**
  * Agent access (#20): the computers agents may reach through the app, as each computer says it: what chats ask for

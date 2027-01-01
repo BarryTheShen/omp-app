@@ -8,8 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { longLength } from "../../lengths";
-import { minutesLeft } from "./time";
+import { shortState } from "./time";
 
 /** The ⋯ of a computer or a job. */
 export function Options({
@@ -46,15 +45,6 @@ export function Options({
     </DropdownMenu>
   );
 }
-
-const shortState = (state: AccessState, reviewPending: boolean): string =>
-  state.on
-    ? state.until === null
-      ? "On"
-      : `On, ${longLength(minutesLeft(state.until) * 60_000)} left`
-    : reviewPending
-      ? "Off, review required"
-      : "Off";
 
 /** A computer's name, whether agents can reach it and for how long, and its Turn off. */
 export function MachineHead({

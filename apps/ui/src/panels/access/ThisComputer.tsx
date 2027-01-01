@@ -63,6 +63,9 @@ export function ThisComputer({
   const reviewing = status?.review.pending === true;
   const shared = status?.folders?.shared ?? [];
   const granted = status?.chats?.granted ?? [];
+  // What the computer itself heard of: a chat of a server from before jobs, and a folder asked for from a session.
+  const chatRequests = status?.chats?.requests ?? [];
+  const folderAsks = status?.folders?.asks ?? [];
   const jobs = status?.jobs ?? null;
   // A request is answered on the server it was made on: a window on another one does not know of it.
   const asks =
@@ -182,8 +185,10 @@ export function ThisComputer({
           )}
         </ul>
       )}
-      <ChatRequests requests={status?.chats?.requests ?? []} act={act} waiting={waiting} />
-      <FolderRequests asks={status?.folders?.asks ?? []} act={act} waiting={waiting} />
+      {chatRequests.length > 0 && (
+        <ChatRequests requests={chatRequests} act={act} waiting={waiting} />
+      )}
+      {folderAsks.length > 0 && <FolderRequests asks={folderAsks} act={act} waiting={waiting} />}
       {jobs !== null && jobs.length > 0 && (
         <ul aria-label="Chats at work on this computer" className="mt-2 flex flex-col gap-2">
           {jobs.map((job) => (

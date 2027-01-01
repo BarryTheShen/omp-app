@@ -81,7 +81,7 @@ import { RequestPrompt } from "./pairing/RequestPrompt";
 import { WordsNotice } from "./pairing/WordsNotice";
 import { Palette } from "./palette/Palette";
 import { Shortcuts } from "./palette/Shortcuts";
-import { useRequestNotifications } from "./panels/access/work";
+import { useRequestNotifications } from "./panels/access/requestNotifications";
 import { ChatDetails } from "./panels/ChatDetails";
 import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";

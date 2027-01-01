@@ -3,7 +3,7 @@ import { type FolderPath, SessionFileStore, type ThreadId } from "@omp-app/contr
 import { type ReactNode, useEffect, useState } from "react";
 import { listArgs } from "../../sidebar/listArgs";
 import { titleOf } from "../../sidebar/title";
-import { Choice } from "./points";
+import { Choice } from "./PointRows";
 
 /** How many of the folder's recent chats the list offers. */
 const RECENT = 20;

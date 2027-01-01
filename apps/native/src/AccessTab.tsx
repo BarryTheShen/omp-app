@@ -1,7 +1,7 @@
 /**
- * Agent access, as the omp app's panel shows it: the computers agents may reach through the app, each one's state as the
- * computer says it, and what ran on them. The phone can turn a computer off or remove it; turning one on happens only at
- * that computer, with its owner's password. Command lines, results and times only.
+ * Agent access, as the omp app's panel shows it: the computers agents may reach through the app, as each computer says
+ * it, what chats ask for there, their access that runs, and what ran. The phone can deny, end, turn off and remove;
+ * access is allowed only at that computer, with its owner's password. Command lines, results and times only.
  */
 import type { AppClient } from "@omp-app/client";
 import {
@@ -12,11 +12,13 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { clock, moment } from "../../ui/src/clock";
+import { moment } from "../../ui/src/clock";
 import { useLastSeen } from "../../ui/src/lastSeen";
-import { keptMachines, useWhatRan } from "../../ui/src/panels/access/machines";
-import { timeLeft } from "../../ui/src/panels/access/time";
+import { keptMachines, oneRowPerRun, useWhatRan } from "../../ui/src/panels/access/machines";
+import { lastConnected, shortState } from "../../ui/src/panels/access/time";
+import { useAccessWork, useLastRuns } from "../../ui/src/panels/access/work";
 import { useGone } from "../../ui/src/useAtPress";
+import { JobCard, RequestCard } from "./AccessCards";
 import { Icon } from "./chrome";
 import { Button, Dot, kit } from "./dashboard/kit";
 import { isUnknownPort, sayFailure } from "./panelReads";
@@ -24,19 +26,6 @@ import { colors } from "./theme";
 
 /** The most recent things that ran, as the tab keeps them while open. */
 const FEED_KEPT = 200;
-
-function stateText(machine: AccessMachine): string {
-  if (machine.state.on) {
-    const sessions = machine.state.sessions;
-    const sudo =
-      machine.state.sudoUntil === null ? "" : ` · sudo until ${clock(machine.state.sudoUntil)}`;
-    return `On · ${timeLeft(machine.state.until)} · ${sessions} session${sessions === 1 ? "" : "s"}${sudo}`;
-  }
-  if (machine.reviewPending) return "Off · review required on the computer";
-  return machine.lastSeenAt === null
-    ? "Off · never connected"
-    : `Off · last connected ${moment(machine.lastSeenAt)}`;
-}
 
 export function AccessTab({
   client,
@@ -125,17 +114,35 @@ export function AccessTab({
     };
   }, [client, read, setListed]);
 
+  const { work, take } = useAccessWork(client);
+  const working = useMemo(
+    () => machines?.filter(({ id }) => work.jobs.some(({ machineId }) => machineId === id)) ?? [],
+    [machines, work],
+  );
+  const runs = useLastRuns(client, working, feed);
+
+  const failedTo = (failure: unknown): void => setSaid({ text: sayFailure(failure), failed: true });
+  const deny = (id: string): void => {
+    client.port(DeviceAccessPort).deny({ id }).then(take, failedTo);
+  };
+  const endJob = (machine: AccessMachine, threadId: string): void => {
+    setSaid({ text: `The access to ${machine.alias} is ending.`, failed: false });
+    client
+      .port(DeviceAccessPort)
+      .endJob({ machineId: machine.id, threadId })
+      .then(({ sent }) => {
+        setSaid(sent ? null : { text: `${machine.alias} is not connected.`, failed: false });
+      }, failedTo);
+  };
+
   const turnOff = (machine: AccessMachine): void => {
     setSaid({ text: `${machine.alias} is turning off.`, failed: false });
     client
       .port(DeviceAccessPort)
       .off({ machineId: machine.id })
-      .then(
-        ({ sent }) => {
-          if (!sent) setSaid({ text: `${machine.alias} is already off.`, failed: false });
-        },
-        (failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }),
-      );
+      .then(({ sent }) => {
+        setSaid(sent ? null : { text: `${machine.alias} is already off.`, failed: false });
+      }, failedTo);
   };
   const remove = (machine: AccessMachine): void => {
     setRemoving(null);
@@ -143,23 +150,27 @@ export function AccessTab({
       (left) => {
         setListed(left);
         setSaid({
-          text: `${machine.alias} was removed from this server; its keys no longer work.`,
+          text: `${machine.alias} was removed from this server. Its keys no longer work.`,
           failed: false,
         });
       },
-      (failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }),
+      failedTo,
     );
   };
 
   if (machines === null) return <Text style={kit.muted}>{problem ?? "Loading computers…"}</Text>;
-  const aliasOf = (machineId: string) => machines.find((each) => each.id === machineId)?.alias;
+  // What the tab heard since comes before what the server had kept.
+  const ran = (machineId: string): readonly AccessActivity[] =>
+    oneRowPerRun([
+      ...feed.filter(({ record }) => record.machineId === machineId),
+      ...(history ?? []),
+    ]);
   return (
     <View style={styles.tab}>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       <Text style={kit.note}>
-        Agents can reach a computer only while agent access is on. Access can be turned on only at
-        the computer itself, in its desktop app's Agent access panel or with omp-app-device on. It
-        can be turned off from any device.
+        Access is allowed only at the computer itself, in its desktop app. It can be ended from any
+        device.
       </Text>
       {said === null ? null : (
         <Text style={said.failed ? kit.problem : kit.note} accessibilityLiveRegion="polite">
@@ -168,7 +179,7 @@ export function AccessTab({
       )}
       {machines.length === 0 ? (
         <Text style={kit.muted}>
-          No computers are linked. On a computer with the desktop app, use Set up agent access in
+          No computers are linked. On a computer with the desktop app, select Set up agent access in
           its Agent access panel. On a server, run omp-app-device enroll with a one-time code from
           Settings → App → Devices.
         </Text>
@@ -178,7 +189,7 @@ export function AccessTab({
             <View style={kit.row}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`${machine.alias}: what ran`}
+                accessibilityLabel={`History of ${machine.alias}`}
                 accessibilityState={{ expanded: open === machine.id }}
                 onPress={() => toggle(machine.id)}
                 style={[kit.row, kit.grow, styles.name]}
@@ -188,7 +199,7 @@ export function AccessTab({
                   size={12}
                   color={colors.muted}
                 />
-                <Dot color={machine.state.on ? colors.danger : colors.border} />
+                <Dot color={machine.state.on ? colors.accent : colors.border} />
                 <Text style={[kit.text, kit.grow]} numberOfLines={1}>
                   {machine.alias}
                 </Text>
@@ -221,23 +232,45 @@ export function AccessTab({
                 </View>
               </View>
             ) : null}
-            <Text style={kit.note}>{stateText(machine)}</Text>
+            <Text style={kit.note}>
+              {[shortState(machine.state, machine.reviewPending), lastConnected(machine)]
+                .filter((each) => each !== null)
+                .join(" · ")}
+            </Text>
+            {work.asks
+              .filter(({ machineId }) => machineId === machine.id)
+              .map((ask) => (
+                <RequestCard
+                  key={ask.id}
+                  ask={ask}
+                  alias={machine.alias}
+                  onDeny={() => deny(ask.id)}
+                />
+              ))}
+            {work.jobs
+              .filter(({ machineId }) => machineId === machine.id)
+              .map((job) => (
+                <JobCard
+                  key={job.threadId}
+                  job={job}
+                  runs={runs.filter(({ record }) => record.machineId === machine.id)}
+                  onOpenChat={() => onOpenChat(job.threadId as ThreadId)}
+                  onEnd={() => endJob(machine, job.threadId)}
+                />
+              ))}
             {machine.state.on && machine.reach.length > 0 ? (
-              <Text style={kit.note}>Reachable from this computer: {machine.reach.join("; ")}</Text>
+              <Text style={kit.note}>Reachable from this computer: {machine.reach.join(", ")}</Text>
             ) : null}
             {open === machine.id ? (
-              history === null || history.length === 0 ? (
+              history === null || ran(machine.id).length === 0 ? (
                 <Text style={kit.note}>
-                  {history === null
-                    ? "Reading what ran…"
-                    : "No commands have run on this computer."}
+                  {history === null ? "Loading history…" : "No commands have run on this computer."}
                 </Text>
               ) : (
-                history.map((activity) => (
+                ran(machine.id).map((activity) => (
                   <ActivityRow
-                    key={`${activity.record.seq}-${activity.record.endedAt ?? "running"}`}
+                    key={activity.record.seq}
                     activity={activity}
-                    alias={machine.alias}
                     onOpenChat={onOpenChat}
                   />
                 ))
@@ -246,31 +279,16 @@ export function AccessTab({
           </View>
         ))
       )}
-      <Text style={styles.heading}>Recent activity</Text>
-      {feed.length === 0 ? (
-        <Text style={kit.note}>No activity since this tab was opened.</Text>
-      ) : (
-        feed.map((activity) => (
-          <ActivityRow
-            key={`${activity.record.machineId}-${activity.record.seq}`}
-            activity={activity}
-            alias={aliasOf(activity.record.machineId)}
-            onOpenChat={onOpenChat}
-          />
-        ))
-      )}
     </View>
   );
 }
 
-/** One thing that ran: its command line, where, when, how it ended, and whether the computer's signature checked out. */
+/** One thing that ran: its command line, when, how it ended, and whether the computer's signature checked out. */
 function ActivityRow({
   activity,
-  alias,
   onOpenChat,
 }: {
   activity: AccessActivity;
-  alias: string | undefined;
   onOpenChat: (threadId: ThreadId) => void;
 }) {
   const { record, threadId } = activity;
@@ -291,13 +309,13 @@ function ActivityRow({
         {record.command}
       </Text>
       <Text style={kit.note}>
-        {alias ?? "Unknown computer"} · {moment(record.startedAt)} · {ended}
+        {moment(record.startedAt)} · {ended}
         {record.sudo ? " · sudo allowed" : ""}
         {threadId === null ? " · not from a chat" : ""}
       </Text>
       {activity.verified ? null : (
         <Text style={kit.problem}>
-          The computer's signature could not be verified; this record may be inaccurate.
+          The computer's signature could not be verified. This record may be inaccurate.
         </Text>
       )}
       {threadId === null ? null : (
@@ -315,7 +333,6 @@ function ActivityRow({
 
 const styles = StyleSheet.create({
   tab: { gap: 10 },
-  heading: { color: colors.text, fontSize: 13, fontWeight: "600", marginTop: 8 },
   machine: {
     gap: 6,
     paddingVertical: 10,

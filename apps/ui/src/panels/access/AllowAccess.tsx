@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { type Others, Shared } from "./cards";
 import { type ChatPick, useChatChoice } from "./chatChoice";
-import { PointRows, type Points } from "./points";
+import { PointRows } from "./PointRows";
+import type { Points } from "./points";
 
 /** What the form begins with: commands for an hour, and nothing more. */
 const START: Points = { minutes: 60, folders: [], sudo: false, sudoMinutes: 15 };
