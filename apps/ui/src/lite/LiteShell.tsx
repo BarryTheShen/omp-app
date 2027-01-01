@@ -266,7 +266,8 @@ function LiteChat({
    * box, as both are kept under one name until then (`newChatName`). The press did nothing.
    */
   const [newWanted, setNewWanted] = useState(false);
-  const begins = !existing && snapshot.entries.length > 0 && !controller.store.hasMessages;
+  const { showsMessage, hasMessages } = controller.store;
+  const begins = !existing && showsMessage && !hasMessages;
   useEffect(() => {
     if (newWanted && !begins) onNew();
   }, [newWanted, begins, onNew]);
@@ -292,7 +293,7 @@ function LiteChat({
   // This page's address names the chat shown (`?chat=`), so loading the page again (the update's Reload, a reload of
   // the frame) opens it, not the chat the host's address named when it built the panel. A new chat with nothing in it
   // yet is named by none: loading again starts a new chat.
-  const named = threadId !== null && (existing || snapshot.entries.length > 0) ? threadId : null;
+  const named = threadId !== null && (existing || showsMessage) ? threadId : null;
   useEffect(() => {
     const address = new URL(window.location.href);
     if (address.searchParams.get("chat") === named) return;
