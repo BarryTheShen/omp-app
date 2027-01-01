@@ -19,8 +19,7 @@ async function openList(page: Page) {
 
 async function add(page: Page, title: string, listName?: string): Promise<void> {
   const list = todoList(page);
-  if (listName !== undefined)
-    await list.getByRole("textbox", { name: "List", exact: true }).fill(listName);
+  if (listName !== undefined) await list.getByLabel("List", { exact: true }).fill(listName);
   await list.getByLabel("New to-do").fill(title);
   await list.getByLabel("New to-do").press("Enter");
   await expect(list.getByRole("listitem", { name: title })).toBeVisible();
