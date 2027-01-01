@@ -28,9 +28,14 @@ const Since = z.object({ since: z.number() });
 
 /** The options of a plan, by how their words begin: those that let the chat build, and the two that do not. */
 const OPTIONS = [
-  { label: "Build it", stands: "yes", begins: /^build it\b/i },
-  { label: "Change it", stands: "changes", begins: /^change it\b/i },
-  { label: "Don't build it", stands: "no", begins: /^don['’]t build it\b/i },
+  { added: { label: "Build it" }, stands: "yes", begins: /^build it\b/i },
+  {
+    // The pick alone tells the chat nothing it could change.
+    added: { label: "Change it", description: "Say what, in a note or a reply" },
+    stands: "changes",
+    begins: /^change it\b/i,
+  },
+  { added: { label: "Don't build it" }, stands: "no", begins: /^don['’]t build it\b/i },
 ] as const;
 /** The entries after which a plan may stand otherwise. */
 const MOVES: ReadonlySet<string> = new Set(["answer", "kind", "owner", "state"]);
@@ -51,7 +56,7 @@ export function planOptions(given: readonly unknown[]): readonly unknown[] {
       `plan: each option begins with "Build it" (you may build then), "Change it" or "Don't build it"; "${other}" does not`,
     );
   const left = OPTIONS.filter(({ begins }) => !labels.some((label) => begins.test(label.trim())));
-  return [...given, ...left.map(({ label }) => ({ label }))];
+  return [...given, ...left.map(({ added }) => added)];
 }
 
 /** What an answer to a plan says; null for a skipped or withdrawn one, which is as no plan. */

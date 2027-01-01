@@ -37,7 +37,7 @@ appId: app.ompapp.native
 - tapOn: "Done"
 - waitForAnimationToEnd
 # The plan's three choices, two of them added by the app.
-- assertVisible: "Change it"
+- assertVisible: "Change it.*"
 - assertVisible: "Don't build it"
 - tapOn: "Build it.*"
 - tapOn: "Answer"
