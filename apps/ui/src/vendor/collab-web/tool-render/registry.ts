@@ -28,6 +28,7 @@ import { retainRenderer } from "./tools/memory-retain";
 import { readRenderer } from "./tools/read";
 import { reportToolIssueRenderer } from "./tools/report-tool-issue";
 import { resolveRenderer } from "./tools/resolve";
+import { subagentsRenderer } from "./tools/subagents";
 import { taskRenderer } from "./tools/task";
 import { threadsRenderer } from "./tools/threads";
 import { todoRenderer } from "./tools/todo";
@@ -74,6 +75,8 @@ const RENDERERS: Record<string, ToolRenderer> = {
 	propose: resolveRenderer,
 	grep: grepRenderer,
 	search: grepRenderer,
+	subagent_stop: subagentsRenderer,
+	subagent_tell: subagentsRenderer,
 	task: taskRenderer,
 	todo: todoRenderer,
 	web_search: webSearchRenderer,

@@ -211,7 +211,7 @@ otherTest(
       ["get_search_content", found, /^read what was found on the web/],
       ["thread_open", { title: "Look", kind: "task", text: "To do" }, /Opened thread/],
       ["shared_todos", { action: "add", title: "Buy milk" }, /Added "Buy milk" to the list/],
-      ["helper_stop", { id: "Nobody" }, /^helper_stop .*No helper is called "Nobody"/],
+      ["subagent_stop", { id: "Nobody" }, /^subagent_stop Nobody .*No subagent is called "Nobody"/],
     ];
     for (const [name, args] of tools) await useTool(page, name, args);
     // The model sees a picture, and has no words of the tool's to repeat.
@@ -365,13 +365,13 @@ otherTest(
     await said(page, /Background job cancelled\s*\[bash\]\s*Long job[\s\S]*pong\s*$/);
 
     const helper = (task: string, of: object = {}) => call("task", { tasks: [{ task, ...of }] });
-    const helpers = chatList(page).getByRole("list", { name: /^Helpers of/ });
+    const helpers = chatList(page).getByRole("list", { name: /^Subagents of/ });
     const log = page.getByRole("region", { name: /'s log$/ });
     await send(page, helper("slow_tool 9 and look", { agent: "looker" }));
     // The chat's turn is over while its helper works.
     await said(page, "tool said: Started SlowTool9And.");
     await chatList(page)
-      .getByRole("button", { name: /^\d+ helpers?(,|$)/ })
+      .getByRole("button", { name: /^\d+ subagents?(,|$)/ })
       .click({ timeout: MINUTE });
     await helpers.getByRole("button", { name: /^slow_tool 9/ }).click({ timeout: MINUTE });
     await expect(log).toContainText("sleep 9", { timeout: MINUTE });

@@ -10,6 +10,7 @@ import {
   formOutline,
   normalizeWs,
   shortenPath,
+  subagentLine,
   truncate,
 } from "../../ui/src/vendor/collab-web/tool-render/util";
 
@@ -43,6 +44,8 @@ export function callSummary(name: string, args: unknown, threads: ThreadNames | 
       return truncate(normalizeWs(first), 70) + (fields > 1 ? ` · ${fields} fields` : "");
   }
   if (name.startsWith("browser_") && record !== null) return browserLine(name, record);
+  if ((name === "subagent_tell" || name === "subagent_stop") && record !== null)
+    return subagentLine(record);
   for (const key of LEADS[name] ?? []) {
     const value = record?.[key];
     if (typeof value === "string" && value.trim() !== "") {

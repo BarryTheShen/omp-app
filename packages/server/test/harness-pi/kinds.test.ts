@@ -132,7 +132,7 @@ test("a helper of a kind has its instructions, model, level, tools, skills and s
       ? [`${event.payload.agent} ${event.payload.agentSource}`]
       : [],
   );
-  expect(started.sort()).toEqual(["banker user", "helper bundled", "reader project"]);
+  expect(started.sort()).toEqual(["banker user", "reader project", "task bundled"]);
   const progress = chat.events.flatMap((event) =>
     event.type === "subagent_progress" && event.payload.agent === "reader"
       ? [event.payload.progress.resolvedModel]
@@ -145,14 +145,14 @@ test("a helper of a kind has its instructions, model, level, tools, skills and s
     },
   });
   const { subagents } = await collectSubagentTranscripts(chat.file, async () => "free", cache);
-  expect(subagents.map(({ agent }) => agent).sort()).toEqual(["banker", "helper", "reader"]);
+  expect(subagents.map(({ agent }) => agent).sort()).toEqual(["banker", "reader", "task"]);
   const card = (await entriesOf(chat.file)).find(
     ({ message }) => message?.role === "toolResult" && message.toolName === "task",
   );
   expect(card.message.details.progress).toMatchObject([
     { agent: "reader", agentSource: "project" },
     { agent: "banker", agentSource: "user" },
-    { agent: "helper", agentSource: "bundled" },
+    { agent: "task", agentSource: "bundled" },
   ]);
 });
 
@@ -181,7 +181,7 @@ test("a kind that is not there, or that the settings turned off, begins no helpe
   });
   for (const agent of ["off", "nobody"])
     expect(await has({ task: "look here" }, { agent, task: "look there" })).toBe(
-      `tool There is no kind of helpers "${agent}". There are: on.`,
+      `tool There is no kind of subagents "${agent}". There are: on.`,
     );
   expect(of()).toEqual([]);
   await chat.end();
@@ -189,7 +189,7 @@ test("a kind that is not there, or that the settings turned off, begins no helpe
   const next = await start();
   await next.say("hello");
   const said = JSON.stringify(taskOf(at.model.asked.at(-1) as Asked));
-  expect(said).not.toContain("kinds of helpers");
+  expect(said).not.toContain("kinds of subagents");
   expect(said).not.toContain('"agent"');
 });
 
@@ -246,7 +246,7 @@ test("a helper is woken as the kind it was, also under the next program and afte
   const { length } = at.model.asked;
   await expect(
     fourth.ask("wake_subagent", { subagentId: "Reader", message: "once more" }),
-  ).rejects.toThrow('There is no kind of helpers "reader". There are: other.');
+  ).rejects.toThrow('There is no kind of subagents "reader". There are: other.');
   expect(at.model.asked).toHaveLength(length);
 });
 

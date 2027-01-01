@@ -32,8 +32,9 @@ const NAME_WORDS = 4;
 const NAME_CHARS = 40;
 const LINE_CHARS = 80;
 
-const CUT_OFF = "The chat's program ended while it worked. helper_tell wakes it, with all it knew.";
-const STOPPED = "The user stopped it. helper_tell wakes it, with all it knew.";
+const CUT_OFF =
+  "The chat's program ended while it worked. subagent_tell wakes it, with all it knew.";
+const STOPPED = "The user stopped it. subagent_tell wakes it, with all it knew.";
 
 /** A helper to start, as the agent asks for it. */
 export interface Task {
@@ -134,7 +135,7 @@ export class HelperChats {
     const taken = new Set([...names, ...this.#helpers.keys()].map((name) => name.toLowerCase()));
     const started = ready.map(({ task, name = "", kind, asks, without, folder }) => {
       const title = firstLine(task);
-      const id = unused(nameFrom(name) || nameFrom(title) || "Helper", taken);
+      const id = unused(nameFrom(name) || nameFrom(title) || "Subagent", taken);
       const file = chat.helper(id, folder);
       file.rename(title, "auto");
       // The task first: by its first line the user knows it.
@@ -155,7 +156,7 @@ export class HelperChats {
     if (kind !== undefined || name === HELPER) return kind;
     const there = kinds.map((each) => each.name).join(", ");
     throw new Error(
-      `There is no kind of helpers "${name}". ${there === "" ? "There is none." : `There are: ${there}.`}`,
+      `There is no kind of subagents "${name}". ${there === "" ? "There is none." : `There are: ${there}.`}`,
     );
   }
 
@@ -223,7 +224,7 @@ export class HelperChats {
     const names = await this.#names();
     if (names.includes(id)) return;
     const there = names.length === 0 ? "There is none." : `There are: ${names.join(", ")}.`;
-    throw new Error(`No helper is called "${id}". ${there}`);
+    throw new Error(`No subagent is called "${id}". ${there}`);
   }
 
   /** What the chat has now been told of those that ended since the last time, in the form of omp's jobs that ended. */
@@ -296,7 +297,7 @@ export class HelperChats {
       await this.known(id);
       const path = join(this.#of.chat.file().helpers, `${id}.jsonl`);
       if (subagentId === undefined && sessionFile !== path)
-        throw new Error("That is no transcript of this chat's helpers.");
+        throw new Error("That is no transcript of this chat's subagents.");
       const page = await readSubagentPage(path, fromByte);
       const messages = page.entries.flatMap(({ type, message }) =>
         type === "message" ? [message] : [],

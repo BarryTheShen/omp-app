@@ -222,6 +222,11 @@ export function argsDigest(args: unknown, maxLen = 96): string {
 	return truncate(normalizeWs(display(args)), maxLen);
 }
 
+/** Which subagent a call of `subagent_tell` or `subagent_stop` is for, and what it is told. */
+export function subagentLine(args: Record<string, unknown>): string {
+	return truncate(normalizeWs([str(args.id), str(args.message)].filter(Boolean).join(" · ")), 96);
+}
+
 /** What stands between what a step of `browser_do` does and the thing it does it to. */
 const STEP_WORDS: Record<string, string> = { type: "into", pick: "in", press: "in", upload: "to" };
 

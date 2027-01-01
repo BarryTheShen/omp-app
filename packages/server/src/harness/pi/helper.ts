@@ -25,8 +25,8 @@ import { hasTool } from "./kinds";
 import { McpTools } from "./mcp";
 import type { OfAHelper, PiSession } from "./session";
 
-/** The kind of a helper that is of none the person wrote, by the name the app shows. */
-export const HELPER = "helper";
+/** The kind of a helper that is of none the person wrote, by the name the app shows: omp's for the same. */
+export const HELPER = "task";
 /** The ends of its calls a report has. */
 const RECENT_CALLS = 5;
 /** What a run came to whose last reply ended so; with any other it finished. */

@@ -26,7 +26,7 @@ const tasks = (kinds: boolean) =>
         items: fields(
           {
             ...(kinds && {
-              agent: words("Its kind, by name; left out: a helper as described above"),
+              agent: words("Its kind, by name; left out: a subagent as described above"),
             }),
             task: words(
               "What it is to do. It knows nothing of this chat: say the goal, the paths, and what you want back. The user sees it by the first line",
@@ -46,17 +46,17 @@ const tasks = (kinds: boolean) =>
   );
 
 const START =
-  "Start helpers that work beside you, each on one task, in a chat of its own that the user can watch. A helper has your tools for files, commands, the web, the browser (in tabs of its own) and the user's MCP servers, and is told what the user wrote for their chats, skills too. The call answers at once with their ids. What each found comes to you by itself, as a message with a <task-result>: do not wait, sleep or look for it. Go on with other work, or end your turn when you have none.";
+  "Start subagents that work beside you, each on one task, in a chat of its own that the user can watch. A subagent has your tools for files, commands, the web, the browser (in tabs of its own) and the user's MCP servers, and is told what the user wrote for their chats, skills too. The call answers at once with their ids. What each found comes to you by itself, as a message with a <task-result>: do not wait, sleep or look for it. Go on with other work, or end your turn when you have none.";
 
 /** What the agent chooses a kind by. */
 const listed = (kinds: readonly HelperKind[]): string =>
   kinds.length === 0
     ? ""
-    : `\n\nThe user wrote kinds of helpers, each with instructions, a model and tools of its own. Name the one that fits as the task's \`agent\`:\n${kinds
+    : `\n\nThe user wrote kinds of subagents, each with instructions, a model and tools of its own. Name the one that fits as the task's \`agent\`:\n${kinds
         .map(({ name, description }) => `- ${name}: ${description}`)
         .join("\n")}`;
 
-const ID = words("The helper's id, as task gave it");
+const ID = words("The subagent's id, as task gave it");
 
 const said = (text: string, details: object = {}) => ({
   content: [{ type: "text" as const, text }],
@@ -103,10 +103,10 @@ export function registerHelperTools(
     },
   });
   pi.registerTool({
-    name: "helper_tell",
-    label: "Tell a helper",
+    name: "subagent_tell",
+    label: "Tell a subagent",
     description:
-      "Write to a helper. One that works reads it at its next step; one that has ended goes on with it, with all it knew, and what it comes to is told to you as before.",
+      "Write to a subagent. One that works reads it at its next step; one that has ended goes on with it, with all it knew, and what it comes to is told to you as before.",
     parameters: fields({ id: ID, message: words("What you say to it") }, ["id", "message"]),
     execute: async (_call, params) => {
       const { id, message } = params as { readonly id: string; readonly message: string };
@@ -115,9 +115,9 @@ export function registerHelperTools(
     },
   });
   pi.registerTool({
-    name: "helper_stop",
-    label: "Stop a helper",
-    description: "Stop a helper that works. helper_tell has it go on.",
+    name: "subagent_stop",
+    label: "Stop a subagent",
+    description: "Stop a subagent that works. subagent_tell has it go on.",
     parameters: fields({ id: ID }, ["id"]),
     execute: async (_call, params) => {
       const { id } = params as { readonly id: string };

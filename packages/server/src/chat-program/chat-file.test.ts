@@ -186,7 +186,7 @@ test("one that helps in the chat has its transcript beside it, which the app lis
     ChatFile,
   ];
   for (const helper of [done, left]) {
-    helper.append({ type: "session_init", agent: "helper" } as never);
+    helper.append({ type: "session_init", agent: "task" } as never);
     helper.append({ type: "message", message: asks("look around", picture(3000)) });
     helper.append({ type: "compaction", summary: "It looked.", tokensBefore: 9 });
     helper.append({ type: "message", message: says("all is well") });
@@ -195,8 +195,8 @@ test("one that helps in the chat has its transcript beside it, which the app lis
 
   const { transcripts } = await store.listSubagents(file.path);
   expect(transcripts).toMatchObject([
-    { agentId: "Helper-1", agent: "helper", status: "completed", entryCount: 5 },
-    { agentId: "Helper-2", agent: "helper", status: "stopped", entryCount: 4 },
+    { agentId: "Helper-1", agent: "task", status: "completed", entryCount: 5 },
+    { agentId: "Helper-2", agent: "task", status: "stopped", entryCount: 4 },
   ]);
   // Their pictures lie with the chat's, and each entry follows the one before.
   expect(await readdir(join(root, "..", "blobs"))).toHaveLength(1);

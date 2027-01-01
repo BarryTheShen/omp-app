@@ -129,7 +129,7 @@ test("a helper works on beside the chat, whose turn is over; what it found begin
   expect(subagents).toMatchObject([
     {
       id: "LookAround",
-      agent: "helper",
+      agent: "task",
       status: "running",
       description: "look around",
       sessionFile,
@@ -235,7 +235,7 @@ test("helpers stand among the chat's jobs: those that work or wait, then those t
   ]);
   expect((await chat.ask("get_jobs", { recentLimit: 1 })).jobs?.recent).toHaveLength(1);
   await chat.settled();
-  await calls("helper_tell", { id: "LookRight", message: "look on" });
+  await calls("subagent_tell", { id: "LookRight", message: "look on" });
   const again = await jobs();
   expect([...(again?.running ?? []), ...(again?.recent ?? [])].map(({ id }) => id).sort()).toEqual([
     "LookLeft",
@@ -287,7 +287,7 @@ test("a chat at work reads what its helpers found at its next step, those that e
 
 test("the chat writes to a helper that works, wakes one that is done, and stops one; from the app the same", async () => {
   const { at, chat, began, show, calls, own, of } = await chatOf();
-  const tell = (message: string) => calls("helper_tell", { id: "LookAround", message });
+  const tell = (message: string) => calls("subagent_tell", { id: "LookAround", message });
   await calls("task", tasks("look around"));
   await began("around");
   await tell("/and look up");
@@ -325,17 +325,17 @@ test("the chat writes to a helper that works, wakes one that is done, and stops 
   // One the chat stops itself: it knows, and hears no more of it.
   await tell("look right");
   await began("right");
-  await calls("helper_stop", { id: "LookAround" });
+  await calls("subagent_stop", { id: "LookAround" });
   expect(last(own().at(-1) as Asked)).toBe("tool LookAround is stopped.");
   const { length } = at.model.asked;
   await Bun.sleep(QUIET_MS);
   expect(at.model.asked).toHaveLength(length);
   expect(await chat.ask("get_state", {})).toMatchObject({ isSettled: true });
-  await calls("helper_stop", { id: "LookAround" });
+  await calls("subagent_stop", { id: "LookAround" });
   expect(last(own().at(-1) as Asked)).toBe("tool LookAround does not work any more.");
-  await calls("helper_tell", { id: "Nobody", message: "hey" });
+  await calls("subagent_tell", { id: "Nobody", message: "hey" });
   expect(last(own().at(-1) as Asked)).toBe(
-    'tool No helper is called "Nobody". There are: LookAround.',
+    'tool No subagent is called "Nobody". There are: LookAround.',
   );
 });
 
@@ -492,7 +492,7 @@ test("a helper has the tools for files, commands and the browser, none of the ap
     "TheBestOne2 completed",
   ]);
   const chats = namesOf(own()[0] as Asked);
-  expect(chats).toEqual(expect.arrayContaining(["task", "helper_tell", "helper_stop"]));
+  expect(chats).toEqual(expect.arrayContaining(["task", "subagent_tell", "subagent_stop"]));
   const files = ["read", "bash", "edit", "write", "ls", "grep", "find"];
   expect(namesOf(of()[0] as Asked).sort()).toEqual(
     [
