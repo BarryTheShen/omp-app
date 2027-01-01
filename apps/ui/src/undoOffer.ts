@@ -16,13 +16,16 @@ export interface UndoOffer {
 }
 
 let offer: UndoOffer | null = null;
+/** An undo that failed while a newer line was there: said once that one is gone, so that its Undo is not lost. */
+let failed: UndoOffer | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** The places that can draw the line now, the newest last: a page over the others draws it, those under it do not. */
 let places: readonly symbol[] = [];
 const listeners = new Set<() => void>();
 
 function show(next: UndoOffer | null): void {
-  offer = next;
+  offer = next ?? failed;
+  if (next === null) failed = null;
   keepUndo(false);
   for (const listener of listeners) listener();
 }
@@ -42,12 +45,14 @@ export function keepUndo(kept: boolean): void {
 export function pressUndo(): void {
   const undo = offer?.undo;
   show(null);
-  undo?.().catch((failure: unknown) =>
-    show({
+  undo?.().catch((failure: unknown) => {
+    const said: UndoOffer = {
       text: `Could not undo. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
       undo: null,
-    }),
-  );
+    };
+    if (offer === null) show(said);
+    else failed = said;
+  });
 }
 
 export const closeUndo = (): void => show(null);

@@ -187,7 +187,7 @@ export const DetailsPanel = memo(function DetailsPanel({
                   </Pressable>
                 )}
                 <FilesScreen
-                  key={dir}
+                  key={`${folder} ${dir}`}
                   client={client}
                   folder={folder}
                   dir={dir}

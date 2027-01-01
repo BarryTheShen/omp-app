@@ -33,6 +33,20 @@ it("an undo that fails says why, and has no second Undo", async () => {
   expect(button(page)).toBeNull();
 });
 
+it("an undo that fails late leaves the newer line its Undo, and says so after it", async () => {
+  const { page, now } = await testPage(<UndoLine />);
+  let fail: (why: Error) => void = () => undefined;
+  await now(() => offerUndo("Deleted a.txt", () => new Promise((_, no) => (fail = no))));
+  await now(() => button(page)?.click());
+  await now(() => offerUndo("Deleted b.txt", async () => undefined));
+  await now(() => fail(new Error("The disk is full")));
+  expect(page.textContent).toBe("Deleted b.txtUndo");
+  await now(() => vi.advanceTimersByTime(UNDO_MS));
+  expect(page.textContent).toBe("Could not undo. The disk is full.");
+  await now(() => vi.advanceTimersByTime(UNDO_MS));
+  expect(page.textContent).toBe("");
+});
+
 it("a page over the others draws the line, and they have it back once it closes", async () => {
   const Pages = ({ over }: { readonly over: boolean }) => (
     <>

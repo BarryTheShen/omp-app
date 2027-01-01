@@ -152,6 +152,9 @@ export interface FilesPanelProps {
   readonly openFileWide?: (path: WorkspaceRelativePath) => void;
 }
 
+/** One tree: the files of a folder, with or without those git ignores. */
+const treeOf = (folder: FolderPath, showIgnored: boolean): string => `${showIgnored} ${folder}`;
+
 /**
  * The Files panel (#2782): the chat folder's files as a tree, a preview below it, uploads, downloads, and changes that
  * never overwrite silently. Everything goes over the app's socket, so it works from a laptop or a phone on another
@@ -194,10 +197,13 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
   const treeRef = useRef<HTMLDivElement | null>(null);
   const typed = useRef({ text: "", at: 0 });
   const hub = useMemo(() => watchHub(client, folder), [client, folder]);
+  /** Whose listings the tree holds: an answer for the folder before, or for before ignored files showed, comes too late. */
+  const holds = useRef("");
 
   const list = useCallback(
     async (directory: string) => {
       const match = matchesRef.current.get(directory);
+      const late = (): boolean => holds.current !== treeOf(folder, showIgnored);
       try {
         const result = await files.list({
           folder,
@@ -206,11 +212,12 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
           ...(match === undefined ? {} : { match }),
         });
         // Asked again with another name to find since: the newer answer is the one to show.
-        if (matchesRef.current.get(directory) !== match) return;
+        if (late() || matchesRef.current.get(directory) !== match) return;
         setListings((now) => new Map(now).set(directory, result));
         // A listing narrowed to a name is not kept for the folder's next visit.
         if (match === undefined) keepListing(folder, showIgnored, directory, result);
       } catch (error) {
+        if (late()) return;
         if (failureCode(error) === "not_found" && directory !== "") {
           keepListing(folder, showIgnored, directory, undefined);
           setListings((now) => {
@@ -249,6 +256,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
   // A folder opens with the directories it had open last time.
   useEffect(() => {
     let active = true;
+    holds.current = treeOf(folder, showIgnored);
     setListings(lastListings(folder, showIgnored));
     // A name found in one folder's listing means nothing in another's (#2799).
     matchesRef.current = new Map();
