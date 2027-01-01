@@ -42,6 +42,12 @@ const SENT_MS = 1_000;
 const LEAST_PT = 8;
 /** The list's place follows rows that turned out shorter this soon. */
 const FOLLOWS_MS = 500;
+/**
+ * Lines that are back where they were this soon never showed lower: no picture is taken of them on any screen. As what
+ * stands over a chat's first message gets shorter, iOS takes the list back twice for it, and is then told to go to the end
+ * (film and trace of the simulator, Jan 1: 44 pt told, and nothing moved).
+ */
+const SEEN_MS = 8;
 /** At most this many are told in a minute. */
 const MOST_A_MINUTE = 10;
 
@@ -74,6 +80,8 @@ export class EndSpace {
   #wrappedAt = Number.NEGATIVE_INFINITY;
   #sentAt = Number.NEGATIVE_INFINITY;
   #told: readonly number[] = [];
+  /** How far lines went down just now, until it is told. */
+  #down: number | null = null;
 
   /** `box`: the message box's height. `tell` hears of lines that went down by themselves, and how far. */
   constructor(list: EndedList, box: number, tell: (px: number) => void) {
@@ -196,7 +204,21 @@ export class EndSpace {
       at: less > 0 ? now : this.#shorter.at,
     };
     const px = Math.round(back - shorter);
+    if (this.#down !== null) {
+      this.#down += px;
+      return;
+    }
     if (px < LEAST_PT || now - this.#movedAt < MOVED_MS) return;
+    this.#down = px;
+    setTimeout(() => this.#went(), SEEN_MS);
+  }
+
+  /** The lines went down, and stood there for as long as a picture of them takes. */
+  #went(): void {
+    const px = this.#down ?? 0;
+    this.#down = null;
+    if (px < LEAST_PT) return;
+    const now = Date.now();
     this.#told = this.#told.filter((at) => now - at < 60_000);
     if (this.#told.length >= MOST_A_MINUTE) return;
     this.#told = [...this.#told, now];

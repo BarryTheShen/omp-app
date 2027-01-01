@@ -61,7 +61,12 @@ function chat(box = 96) {
     contentSize: { height: all() + space.foot() },
     layoutMeasurement: { height: LIST },
   });
-  return { state, space, told, room, stands, draw, at };
+  /** What was told, once a picture may have been taken of it. */
+  const seen = () => {
+    jest.advanceTimersByTime(20);
+    return told;
+  };
+  return { state, space, seen, room, stands, draw, at };
 }
 
 test("a line stays where it is as the end loses a row, and goes up once the next ones filled the room", async () => {
@@ -215,65 +220,80 @@ test("rows that get their height for another size of type after the app heard of
 });
 
 test("lines that go down by themselves are told, the reader's own scroll and the box are not", async () => {
-  const { space, told, draw, at } = chat();
+  const { space, seen, draw, at } = chat();
   await draw({ question: 60, reply: 900 }, "reply");
   jest.advanceTimersByTime(5_000);
   space.scrolled(at(500), false);
   space.scrolled(at(540), false);
-  expect(told).toEqual([]);
+  expect(seen()).toEqual([]);
   space.scrolled(at(502), false);
-  expect(told).toEqual([38]);
+  expect(seen()).toEqual([38]);
   space.scrolled(at(300), true);
   space.scrolled(at(280), false);
-  expect(told).toEqual([38]);
+  expect(seen()).toEqual([38]);
   space.box(74);
   space.scrolled(at(258), false);
-  expect(told).toEqual([38]);
+  expect(seen()).toEqual([38]);
+});
+
+test("lines that are back before a picture may have been taken are not told", async () => {
+  const { state, space, seen, draw, at } = chat();
+  state.first = 88;
+  await draw({ question: 1100, reply: 120 }, "reply");
+  jest.advanceTimersByTime(5_000);
+  space.scrolled(at(716), false);
+  // The chat's beginning is read: what stands over it is shorter. iOS goes back by that twice, and then to the end.
+  state.first = 44;
+  space.scrolled(at(628), false);
+  space.scrolled(at(672), false);
+  expect(seen()).toEqual([]);
+  space.scrolled(at(628), false);
+  expect(seen()).toEqual([44]);
 });
 
 test("rows further up that turn out shorter move the list's place and no line", async () => {
-  const { space, told, draw, at } = chat();
+  const { space, seen, draw, at } = chat();
   // "Jump to latest" from far up: what lies between was reckoned, and is drawn 1,085 pt shorter.
   await draw({ above: 3000, reply: 900 }, "reply");
   space.scrolled(at(120), false);
   space.scrolled(at(3300), false);
   await draw({ above: 1915, reply: 900 }, "reply");
   space.scrolled(at(2215), false);
-  expect(told).toEqual([]);
+  expect(seen()).toEqual([]);
   // The list may say where it stands once more before it follows.
   await draw({ above: 1615, reply: 900 }, "reply");
   space.scrolled(at(2216), false);
   space.scrolled(at(1915), false);
-  expect(told).toEqual([]);
+  expect(seen()).toEqual([]);
   // What goes back further than the rows took less is a line that went down.
   await draw({ above: 1600, reply: 900 }, "reply");
   space.scrolled(at(1860), false);
-  expect(told).toEqual([40]);
+  expect(seen()).toEqual([40]);
   // And one that goes back later has nothing to do with them.
   await draw({ above: 1500, reply: 900 }, "reply");
   space.scrolled(at(1860), false);
   jest.advanceTimersByTime(600);
   space.scrolled(at(1760), false);
-  expect(told).toEqual([40, 100]);
+  expect(seen()).toEqual([40, 100]);
 });
 
 test("a figure over the text that turns out lower moves the list's place and no line", async () => {
-  const { space, told, draw, at } = chat();
+  const { space, seen, draw, at } = chat();
   await draw({ figure: 1500, reply: 300 }, "reply");
   space.scrolled(at(1200), false);
   space.scrolled(at(1208), false);
   space.grew(-80);
   await draw({ figure: 1420, reply: 300 }, "reply");
   space.scrolled(at(1128), false);
-  expect(told).toEqual([]);
+  expect(seen()).toEqual([]);
   // What goes back further than that is told.
   space.grew(-80);
   space.scrolled(at(1008), false);
-  expect(told).toEqual([40]);
+  expect(seen()).toEqual([40]);
 });
 
 test("a reply that takes the room over a chat of a few lines moves the list's place and no line", async () => {
-  const { state, space, told, draw, at } = chat();
+  const { state, space, seen, draw, at } = chat();
   state.first = 500;
   await draw({ question: 60, reply: 26 }, "question");
   jest.advanceTimersByTime(5_000);
@@ -282,8 +302,8 @@ test("a reply that takes the room over a chat of a few lines moves the list's pl
   state.first = 475;
   await draw({ question: 60, reply: 51 }, "question");
   space.scrolled(at(197), false);
-  expect(told).toEqual([]);
+  expect(seen()).toEqual([]);
   // The list alone going back is lines going down.
   space.scrolled(at(172), false);
-  expect(told).toEqual([25]);
+  expect(seen()).toEqual([25]);
 });
