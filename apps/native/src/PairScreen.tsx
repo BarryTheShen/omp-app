@@ -265,7 +265,7 @@ export function PairScreen({
             style={styles.digits}
             accessibilityLabel={`Pairing digits ${step.digits.split("").join(" ")}`}
           >
-            {step.digits}
+            {step.digits.slice(0, 3)} {step.digits.slice(3)}
           </Text>
           <ActivityIndicator color={colors.muted} />
           <Button label="Cancel" quiet onPress={() => setStep({ kind: "address" })} />

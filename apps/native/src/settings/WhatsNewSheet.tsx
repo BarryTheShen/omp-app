@@ -140,7 +140,8 @@ function TourButton({
     >
       <Text style={styles.tourTitle}>{title}</Text>
       <Text style={styles.small}>
-        {steps} steps{taken ? ", taken" : ""}
+        {steps} step{steps === 1 ? "" : "s"}
+        {taken ? ", taken" : ""}
       </Text>
     </Pressable>
   );
