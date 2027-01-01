@@ -2,7 +2,7 @@
 
 A desktop window for the omp app. It opens the app in a window on the app's own server: on the one that already runs, or, when none runs, on one it starts itself (inside the package, nothing else to install). The window opens at once on a starting page, and shows the app when the server answers. A second launch brings the open window forward.
 
-Closing the window leaves the server running, so chats keep going; stop it with `systemctl --user stop omp-app` when the user service runs it, else `kill $(jq .pid ~/.local/state/omp-app/instance.json)`.
+Closing the window leaves the server running, so chats keep going; stop it with `systemctl --user stop omp-app` when the user service runs it, else `pkill -u "$USER" -f omp-app-desktop-server`.
 
 The app can have several windows. Ctrl+Shift+N, or "New app window" in the command palette, opens another one on the same server (a window on a server on another computer opens its server again); so does "New Window" in the launcher's right-click menu, or `omp-app-desktop --new-window` while the app is open. The first window keeps its tabs and panes for the next start; the others start with one empty tab and keep theirs only until they close. Closing a window that is not the last closes it alone; closing the last one ends the app. A second launch brings forward the window that had the focus last.
 
@@ -78,7 +78,7 @@ CHAT_HOST_BUN=/path/to/bun-1.5.0/bun bash packaging/build-desktop-bundle.sh 0.1.
 
 The bundle lands in `dist/desktop/`, with `SHA256SUMS` next to it. The platforms workflow builds both on GitHub's runners, starts each window with `packaging/smoke-desktop.ts` (the window must start its server, whose page then loads), and keeps the bundles with the run for a week.
 
-The bundles are not signed yet, so the first start needs a confirmation: on macOS, right-click the app and choose Open; on Windows, choose "More info" and then "Run anyway" in SmartScreen's dialog.
+The bundles are not signed yet, so the first start needs a confirmation, which differs by system: [Can I use it on macOS or Windows?](../../docs/install.md#can-i-use-it-on-macos-or-windows)
 
 On these systems some parts are Linux's for now: agent access (its panel says so), "Update this app" (it names the release to download instead), a remote server's own error page when its page does not open (the webview shows its own), and pasting files a file manager copied (pictures paste as the page receives them).
 

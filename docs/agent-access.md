@@ -21,17 +21,23 @@ command line, are in [apps/device/README.md](../apps/device/README.md).
 
 ## How do I set it up?
 
-On Linux, with the desktop window installed on the computer the agents should reach:
+It needs Linux on the computer the agents shall reach, with [the desktop window](install.md#how-do-i-install-the-window-on-linux) installed there. On macOS and Windows the panel says that agent access is Linux's for now.
 
-1. Open the app in the window, then the **Agent access** panel in the right side bar.
-2. Click **Set up agent access** and give an administrator's password. The computer is linked to the server the
-   window shows.
-3. The server must offer agent access: it runs with `OMP_APP_DEVICE_ACCESS=1` and its HTTPS address
-   ([configuration.md](configuration.md#environment-variables)).
+1. **On the computer where the app's server runs,** [give the app its HTTPS address](devices.md#how-do-i-tell-the-app-its-address), if it has none yet. Then turn agent access on there, in a terminal:
+
+   ```bash
+   mkdir -p ~/.config/systemd/user/omp-app.service.d
+   printf '[Service]\nEnvironment=OMP_APP_DEVICE_ACCESS=1\n' > ~/.config/systemd/user/omp-app.service.d/agent-access.conf
+   systemctl --user daemon-reload
+   systemctl --user restart omp-app
+   ```
+
+   To undo it, delete `agent-access.conf` and type the last two lines again.
+2. **On the computer the agents shall reach,** open the window on that server, then the **Agent access** panel in the right side bar.
+3. Press **Set up agent access** and give an administrator's password. The computer is linked to the server the window shows.
 
 A computer without the desktop window, and the `ssh` setting on the app's server, are in
-[apps/device/README.md](../apps/device/README.md#install). On macOS and Windows the panel says agent access is Linux's
-for now.
+[apps/device/README.md](../apps/device/README.md#install).
 
 ## How do I use it?
 

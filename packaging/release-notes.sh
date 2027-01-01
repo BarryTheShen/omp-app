@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes a release's notes: how to install each of its two packages, then what changed since the last
+# Writes a release's notes: how to install its two Linux packages, with the guide first, then what changed since the last
 # release (or what is in it, for the first release). The release workflow calls it.
 #
 #   packaging/release-notes.sh <version> <last release tag, or empty> <notes file>
@@ -12,25 +12,28 @@ notes=${3:?usage: packaging/release-notes.sh <version> <last tag, or empty> <not
 {
   echo "## Install"
   echo
-  echo "Two packages of the same version. Take the one you want. Each brings the omp release the app runs, so omp needs no separate install. If omp has no model set up yet, open a chat, then sign in to a provider (or set an API key) under Settings → Providers → Sign-in and choose a model in the message box."
+  echo "**The [installation guide](https://github.com/BarryTheShen/omp-app/blob/main/docs/install.md#the-shortest-way) goes step by step from nothing to a first answer.** In short, on Ubuntu 24.04 or newer, or Debian 13 (Intel or AMD, 64-bit), in the folder with the file you downloaded below:"
   echo
-  echo "**The window** (\"omp app\" in the applications menu): \`omp-app-desktop_${version}_amd64.deb\`"
+  echo "- **The app in your browser,** on this computer or on a server, started at login, also for your phone. Take this one when you are not sure:"
   echo
-  echo '```'
-  echo "sudo apt install ./omp-app-desktop_${version}_amd64.deb"
-  echo '```'
+  echo '  ```'
+  echo "  sudo apt install ./omp-app_${version}_amd64.deb"
+  echo "  systemctl --user start omp-app"
+  echo '  ```'
   echo
-  echo 'Then open "omp app" from the applications menu. Remove it with `sudo apt remove omp-app-desktop`.'
+  echo '  Then type `omp-app`: your browser opens with it.'
   echo
-  echo "**The terminal command** (\`omp-app\`, which opens the app in your browser): \`omp-app_${version}_amd64.deb\`"
+  echo "- **The app in a window of its own:**"
   echo
-  echo '```'
-  echo "sudo apt install ./omp-app_${version}_amd64.deb"
-  echo '```'
+  echo '  ```'
+  echo "  sudo apt install ./omp-app-desktop_${version}_amd64.deb"
+  echo '  ```'
   echo
-  echo 'Then run `omp-app`. Remove it with `sudo apt remove omp-app`.'
+  echo '  Then open "omp app" from the applications menu.'
   echo
-  echo 'SHA256SUMS lists the checksum of both packages. More in the [installation guide](https://github.com/BarryTheShen/omp-app/blob/main/docs/install.md).'
+  echo "Everything the app runs is inside each package. The first time, sign in to a model under Settings → Providers. The Mac (\`.dmg\`), Windows (\`.exe\`) and iPhone (\`.ipa\`) files appear here about half an hour after the release."
+  echo
+  echo "[Which file is for whom](https://github.com/BarryTheShen/omp-app/blob/main/docs/install.md#which-file-is-for-whom) · [Update](https://github.com/BarryTheShen/omp-app/blob/main/docs/install.md#how-do-i-update-the-app-and-its-server) · [Remove](https://github.com/BarryTheShen/omp-app/blob/main/docs/install.md#how-do-i-uninstall-it)"
   echo
   if [[ -n $last ]]; then
     echo "## What changed since $last"

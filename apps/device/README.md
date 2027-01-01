@@ -59,10 +59,12 @@ own record of the window). Setup:
   ssh server of this computer's own that would let `omp-agent` log in past the guard (add `DenyUsers omp-agent` to its
   settings, or stop it), a missing polkit or gdbus. It changes none of these itself.
 
-**On a server** (no desktop app):
+**On a server** (no desktop app): releases do not carry this package yet, so build it from a checkout of the code with
+`bash packaging/build-device-deb.sh 0.3.1` ([building packages](../../docs/releasing.md)), which writes
+it to `dist/device`, and take it to the server. There:
 
 ```sh
-sudo apt install ./omp-app-device_<version>_amd64.deb
+sudo apt install ./omp-app-device_0.3.1_amd64.deb
 sudo omp-app-device setup                 # as you: sudo names you as the person
 sudo loginctl enable-linger "$USER"       # your agent runs while you are not logged in (undo: disable-linger)
 ```

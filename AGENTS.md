@@ -16,23 +16,26 @@ login service), or both. Linux amd64 only for the server packages; macOS and Win
 ### Linux (Ubuntu 24.04 or newer, amd64)
 
 ```bash
-gh release download --repo BarryTheShen/omp-app --pattern '*.deb' --pattern SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS            # every file must print OK; stop if one does not
-sudo apt install ./omp-app_*_amd64.deb              # server + `omp-app` command + user service
-sudo apt install ./omp-app-desktop_*_amd64.deb      # optional: the desktop window
-systemctl --user start omp-app                      # the service starts by itself from the next login
-omp-app --no-open                                   # prints the link: http://127.0.0.1:4317/#token=…
+site=https://github.com/BarryTheShen/omp-app/releases/latest/download
+wget -O SHA256SUMS $site/SHA256SUMS
+file=$(grep -o 'omp-app_[0-9.]*_amd64.deb' SHA256SUMS)    # the window: omp-app-desktop_[0-9.]*_amd64.deb
+wget -O $file $site/$file
+sha256sum -c --ignore-missing SHA256SUMS                  # must print OK; stop if it does not
+sudo apt install -y ./$file                               # server + `omp-app` command + user service
+systemctl --user start omp-app                            # the service starts by itself from the next login
+sudo loginctl enable-linger "$USER"                       # on a server: also when nobody logs in
+omp-app --no-open                                         # prints the link: http://127.0.0.1:4317/#token=…
 ```
 
-Without `gh`, download the same files from the [releases page](https://github.com/BarryTheShen/omp-app/releases).
+Run `omp-app --no-open` only once the service answers: with no server running it becomes one itself and holds the terminal.
 Check it worked: `systemctl --user is-active omp-app` prints `active`, and the link opens the app. Details, files and
 removal: [docs/install.md](docs/install.md).
 
 ### macOS (Apple silicon) and Windows (x64)
 
 From the same release: `omp-app-desktop_<version>_aarch64.dmg` or `omp-app-desktop_<version>_x64-setup.exe`, each with a
-`.sha256` file beside it (check it with `shasum -a 256` or `Get-FileHash`). They are not signed yet: macOS needs
-right-click → Open the first time, Windows "More info" → "Run anyway". The window starts its own server. Agent access
+`.sha256` file beside it (check it with `shasum -a 256` or `Get-FileHash`). They are not signed yet, so the
+person has to let each system open it the first time ([how](docs/install.md#can-i-use-it-on-macos-or-windows)). The window starts its own server. Agent access
 and "Update this app" are Linux-only there ([apps/desktop/README.md](apps/desktop/README.md#macos-and-windows)).
 
 ### After installing
@@ -46,8 +49,8 @@ and "Update this app" are Linux-only there ([apps/desktop/README.md](apps/deskto
   ([docs/integrations.md](docs/integrations.md)).
 - **Agent access** (agents running commands on another of the person's computers): [docs/agent-access.md](docs/agent-access.md).
   It asks for the person's password on that computer; set it up only when they ask for it.
-- **Updating later:** Settings → App → omp-app → Update server (or Update this app in the window), or install the new
-  `.deb` files the same way ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
+- **Updating later:** Settings → App → omp-app → Update server (or Update this app in the window), or install the
+  newest package the same way and restart the service ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
 
 Things that need the person, not you: their password for `sudo` and polkit dialogs, signing in to a model provider,
 pairing a device (a code shown on screen), and allowing agent access on a computer.

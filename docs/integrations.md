@@ -6,6 +6,32 @@ The lite view is one chat and its message box. Its header names the chat; a clic
 
 **Theme** (the sun or moon in the header) chooses the panel's look. **Match omp app** shows the theme of the app's look kept for every device (Settings → App → Look, on Every device), light, dark or the system's with the light and dark themes chosen there, and follows it: a change made in the full app on any device shows in every panel set this way at once. **Match <host>** (SiYuan, VS Code, Zen; "Match the system" where no app frames it) is the default: light or dark as the host asks, in its colours. **Light** and **Dark** use the app's own light or dark theme instead, without the host's colours (its font and text size stay), and the list under them picks which of the app's themes: the panel then keeps its own, whatever the app's look does. The choice is kept in the browser for every lite view, from its first paint, and never touches the full app's theme.
 
+## How do I get the chat into my browser or VS Code?
+
+The chat can sit beside what you look at: in the side bar of Firefox or Zen, in the side panel of Chrome or Edge, and in VS Code. Each needs two things: the extension, and omp app's address. The address is `http://127.0.0.1:4317` on the computer the app runs on, and [the HTTPS address you gave it](devices.md#how-do-i-tell-the-app-its-address) everywhere else. The files are on the [releases page](https://github.com/BarryTheShen/omp-app/releases/latest).
+
+**Chrome and Edge:**
+
+1. Download `omp-app-chrome_<version>.zip` and unpack it into a folder of its own. The browser reads the extension from that folder, so leave it there.
+2. Open `chrome://extensions` (in Edge `edge://extensions`), turn on "Developer mode", press **Load unpacked** and choose the folder.
+3. Press the extension's button in the toolbar (in Chrome first the puzzle piece, which lists the extensions). The panel opens at the side and asks for omp app's address.
+
+To update it, unpack the new version into the same folder and press the round arrow on the extension's card.
+
+**Firefox and Zen** (Firefox 140 or newer):
+
+1. Download `omp-app-zen_<version>.xpi`. Its version can be older than the app's: it is signed anew only when the extension changed.
+2. Open `about:addons`, press the gear, then "Install Add-on From File", and choose the file.
+3. Press the extension's button in the toolbar. The sidebar opens and asks for omp app's address.
+
+**VS Code** (1.106 or newer):
+
+1. Download `omp-app-vscode_<version>.vsix`, and type `code --install-extension omp-app-vscode_<version>.vsix` in that folder. Or, in VS Code: Extensions → ⋯ → "Install from VSIX".
+2. In VS Code's settings, search for `ompApp.address` and enter omp app's address.
+3. Press Ctrl+Alt+B for the side bar at the right, and open its **omp app** tab.
+
+**Then pair it, once.** The panel asks to be let in: in omp app, press **Allow**. Or type a one-time code into it ([pairing](devices.md#how-do-i-pair-a-device)). What each of them can do is [below](#hosts-in-this-repository).
+
 ## Which pages may show the app in a panel?
 
 The app runs commands on its computer, so it lets only some pages frame it, and never a page of the internet:
