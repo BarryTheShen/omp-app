@@ -9,6 +9,7 @@ import { useStats } from "./stats";
 import { useSeen } from "./useSeen";
 import {
   axisCost,
+  axisWords,
   bucketWords,
   compact,
   costWords,
@@ -115,7 +116,7 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
                   <CartesianGrid vertical={false} stroke="var(--l2)" />
                   <XAxis
                     dataKey="at"
-                    tickFormatter={(at: number) => bucketWords(at, range)}
+                    tickFormatter={(at: number, index: number) => axisWords(at, index, range)}
                     tickLine={false}
                     axisLine={false}
                     minTickGap={24}
