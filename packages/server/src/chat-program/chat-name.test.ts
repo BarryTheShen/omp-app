@@ -7,7 +7,7 @@ import { withAppNotice, withAttached } from "@omp-app/contracts";
 import type { ChatMessage } from "@omp-app/contracts/chat";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { ChatFile } from "./chat-file";
-import { nameAfterAnswer } from "./chat-name";
+import { NameToKeep, nameAfterAnswer, STAYS_AFTER_MS } from "./chat-name";
 
 let folder = "";
 beforeAll(async () => {
@@ -131,4 +131,80 @@ test("a paused chat asks once it goes on; one named or begun anew meanwhile keep
   });
   await anew.answered("the retry queue");
   expect(anew.file().title).toBe("");
+});
+
+/** A chat named by nobody, whose own model replies with `reply`. */
+function staying(reply: () => string = () => "<title>Message queue</title>") {
+  let file = ChatFile.begin(folder, "/work", () => undefined);
+  file.rename("Retry queue", "auto");
+  const [asked, kept]: [string[], string[]] = [[], []];
+  let now = Date.parse(file.startedAt) + STAYS_AFTER_MS;
+  const name = new NameToKeep(
+    {
+      file: () => file,
+      hold: async () => undefined,
+      ask: async (text) => {
+        asked.push(text);
+        return reply();
+      },
+      keep: (title) => {
+        kept.push(title);
+        file.rename(title, "user");
+      },
+      log: () => undefined,
+    },
+    () => now,
+  );
+  return {
+    asked,
+    kept,
+    file: () => file,
+    beginAnew: () => {
+      file = ChatFile.begin(folder, "/work", () => undefined);
+    },
+    earlier: (ms: number) => {
+      now -= ms;
+    },
+    answered: (usage = { cacheRead: 0, cacheWrite: 900 }) =>
+      name.answered(
+        [{ role: "assistant", content: [], stopReason: "stop", usage, timestamp: 0 }] as never,
+        new AbortController().signal,
+      ),
+  };
+}
+
+test("a chat that goes on another day gets the name it keeps, once", async () => {
+  const at = staying();
+  at.earlier(1);
+  await at.answered();
+  expect(at.asked).toEqual([]);
+  at.earlier(-1);
+  // The provider has nothing of the chat at hand: the question would cost all of it.
+  await at.answered({ cacheRead: 0, cacheWrite: 0 });
+  expect(at.asked).toEqual([]);
+  await at.answered();
+  await at.answered();
+  expect(at.asked).toEqual([expect.stringContaining('Its name now is "Retry queue"')]);
+  expect([at.kept, at.file().namedBy]).toEqual([["Message queue"], "user"]);
+});
+
+test("a name of the person's stays, and no name found or another chat begun changes nothing", async () => {
+  const theirs = staying();
+  theirs.file().rename("Mine");
+  await theirs.answered();
+  expect(theirs.asked).toEqual([]);
+  const meanwhile = staying(() => {
+    meanwhile.file().rename("Mine");
+    return "<title>Message queue</title>";
+  });
+  const anew = staying(() => {
+    anew.beginAnew();
+    return "<title>Message queue</title>";
+  });
+  const none = staying(() => "I'd call it Message queue");
+  for (const at of [meanwhile, anew, none]) {
+    await at.answered();
+    await at.answered();
+    expect([at.asked.length, at.kept]).toEqual([1, []]);
+  }
 });

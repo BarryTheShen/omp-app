@@ -1,7 +1,7 @@
 /** What pi's model is asked as a chat goes on from the app's own file, goes back, and tries again. */
 import { afterEach, expect } from "bun:test";
 import { isSummary, type Reply } from "./model";
-import { asksTheSame, endAll, entriesOf, place, test } from "./rig";
+import { asksTheSame, endAll, entriesOf, place, test, until } from "./rig";
 
 afterEach(endAll);
 
@@ -193,4 +193,43 @@ test("a chat that begins anew has nothing of the one before, and a file of its o
   expect(sessionFile).not.toBe(chat.file);
   const said = (await entriesOf(sessionFile as string)).filter(({ type }) => type === "message");
   expect(said.length).toBe(4);
+});
+
+test("a chat that goes on another day is asked beside it for the name it keeps, by its own model", async () => {
+  const at = await place(({ lines }) =>
+    lines.at(-1)?.includes("<title-request>") === true
+      ? { text: "<title>The notes</title>" }
+      : { text: "ok", tokens: 100, cached: 60 },
+  );
+  const chat = await at.start();
+  await chat.say("look at line 3");
+  await chat.end();
+  // As it stands there when it got its name on the day before.
+  const [title = "", head = "", ...rest] = (await Bun.file(chat.file).text()).split("\n");
+  const named = JSON.stringify({ ...JSON.parse(title), title: "Line 3", source: "auto", pad: "" });
+  const pad = " ".repeat(title.length - named.length);
+  const before = new Date(Date.now() - 24 * 60 * 60 * 1_000).toISOString();
+  await Bun.write(
+    chat.file,
+    [
+      named.replace('"pad":""', `"pad":"${pad}"`),
+      JSON.stringify({ ...JSON.parse(head), timestamp: before }),
+      ...rest,
+    ].join("\n"),
+  );
+  const next = await at.start({}, chat.file);
+  await next.say("and line 4");
+  await until(async () => (await next.ask("get_state", {})).sessionName === "The notes");
+  const asked = at.model.asked.at(-1)?.lines ?? [];
+  expect(asked.slice(0, -1)).toEqual([
+    "system",
+    "user look at line 3",
+    "assistant ok",
+    "user and line 4",
+    "assistant ok",
+  ]);
+  const requests = at.model.asked.length;
+  await next.say("and line 5");
+  expect(at.model.asked).toHaveLength(requests + 1);
+  expect((await entriesOf(chat.file))[0]).toMatchObject({ title: "The notes", source: "user" });
 });

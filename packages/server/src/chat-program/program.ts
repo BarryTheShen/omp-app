@@ -13,7 +13,7 @@ import { appTools } from "./app-tools";
 import { Browser } from "./browser/browser";
 import { browserTools } from "./browser/tools";
 import { ChatFile, type Counting } from "./chat-file";
-import { type AskAside, nameAfterAnswer } from "./chat-name";
+import { type AskAside, NameToKeep, nameAfterAnswer } from "./chat-name";
 import { withCommands } from "./commands";
 import { forModel } from "./for-model";
 import { ChatFrame, type ChatMethods } from "./frame";
@@ -153,6 +153,7 @@ export async function runProgram(
       givesBrowser && new Browser((signal) => frame.requests.ask("app.browser", null, signal));
     let harness: HarnessedChat | undefined;
     let sideQuestions: SideQuestions | undefined;
+    let nameToKeep: NameToKeep | undefined;
     const ends = new AbortController();
     const turns = new Turns({
       frame,
@@ -187,6 +188,7 @@ export async function runProgram(
           log: link.log,
         };
         void nameAfterAnswer(chat, messages, ends.signal);
+        void nameToKeep?.answered(messages, ends.signal);
       },
     });
     harness = await harnessed({
@@ -215,11 +217,23 @@ export async function runProgram(
       summedUpAt: (model) => summedUpAt(settings, model),
     });
     const { outsideTheOrder = [], state, beside, sumUpUnasked, close } = harness;
+    const askBeside =
+      beside &&
+      ((text: string, signal: AbortSignal): Promise<string> =>
+        beside({ text, signal, before: [], onText: () => {} }));
     if (beside !== undefined)
       sideQuestions = new SideQuestions(
         { file: () => turns.file, frame, hidden: secrets.hidden },
         beside,
       );
+    if (askBeside !== undefined)
+      nameToKeep = new NameToKeep({
+        file: () => turns.file,
+        hold: turns.hold,
+        ask: askBeside,
+        keep: (title) => turns.name(title, "user"),
+        log: link.log,
+      });
     const quiet =
       sumUpUnasked &&
       new QuietSummary({
@@ -234,12 +248,7 @@ export async function runProgram(
       });
     const forAnother = {
       sum_up_for_another: async () =>
-        secrets.hidden(
-          await sumUpForAnother(
-            turns.file.entries,
-            beside && ((text, signal) => beside({ text, signal, before: [], onText: () => {} })),
-          ),
-        ),
+        secrets.hidden(await sumUpForAnother(turns.file.entries, askBeside)),
     } satisfies ChatMethods;
     const methods = withCommands(
       {

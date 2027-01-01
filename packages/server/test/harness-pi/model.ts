@@ -9,6 +9,8 @@ export interface Reply {
   readonly calls?: readonly Call[];
   /** The tokens the request had, as the provider counts them. */
   readonly tokens?: number;
+  /** How many of them it had at hand from the request before. */
+  readonly cached?: number;
   /** It is refused with this. */
   readonly status?: number;
   readonly headers?: Readonly<Record<string, string>>;
@@ -125,7 +127,14 @@ export function startModel(
   };
 }
 
-async function* stream({ text = "", calls = [], tokens = 10, after = 0, each = 0 }: Reply) {
+async function* stream({
+  text = "",
+  calls = [],
+  tokens = 10,
+  cached = 0,
+  after = 0,
+  each = 0,
+}: Reply) {
   const chunk = (more: object): string =>
     `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", model: "m", created: 0, ...more })}\n\n`;
   const delta = (delta: object, finish_reason: string | null = null) =>
@@ -150,7 +159,12 @@ async function* stream({ text = "", calls = [], tokens = 10, after = 0, each = 0
   yield delta({}, calls.length > 0 ? "tool_calls" : "stop");
   yield chunk({
     choices: [],
-    usage: { prompt_tokens: tokens, completion_tokens: 1, total_tokens: tokens + 1 },
+    usage: {
+      prompt_tokens: tokens,
+      prompt_tokens_details: { cached_tokens: cached },
+      completion_tokens: 1,
+      total_tokens: tokens + 1,
+    },
   });
   yield "data: [DONE]\n\n";
 }

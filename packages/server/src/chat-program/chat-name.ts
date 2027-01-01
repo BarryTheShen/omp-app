@@ -2,7 +2,8 @@
  * A chat's name in the list says what the chat is about. omp gives its chats one with their first message, in the app's words
  * (`chat-host/title.ts`); a chat of another harness gets its own here, once its first message is answered: from the cheapest
  * model of its provider. One that began with a greeting says only later what it is about, and is asked about again with
- * its next answers. Without a name it stands in the list under its first message.
+ * its next answers. Without a name it stands in the list under its first message. One that turns out to stay is asked once
+ * for the name it keeps (`NameToKeep`), as omp's are.
  */
 import type { AssistantMessage, ChatMessage } from "@omp-app/contracts/chat";
 import type { ChatFile } from "./chat-file";
@@ -49,6 +50,20 @@ the export button in reports hangs on big tables, can you check
 
 Reply format, again: exactly one line, \`<title>2 to 5 words</title>\`, then stop.`;
 
+/** A chat that goes on this long after it was begun is one that stays: on another day, as a rule. */
+export const STAYS_AFTER_MS = 20 * 60 * 60 * 1_000;
+
+/** What the chat's own model is asked then, beside the chat. */
+export const askForLastingName = (name: string, begun: number): string => `<title-request>
+Session UI request, not from the user. NEVER go on with any work here, and call no tool.
+The user has kept this chat since ${new Date(begun).toISOString().slice(0, 10)} and goes on using it. Give it the name it keeps from now on: what the chat is for, not what it is doing at the moment.
+- 2 to 5 words, as the user would say it when telling somebody where to ask: an area, a subject or a thing.
+- It covers everything the user has asked for here, earlier parts that only a summary still tells of included. The latest request is one example of it, never the name.
+- A noun phrase in sentence case, in the language the user writes in: no verb at its head, no icon, code word, colon, quotes or full stop.
+- Its name now is "${name}". Give that again if it says all this already.
+Output exactly one line: \`<title>Network at home</title>\` (your own name).
+</title-request>`;
+
 /** Asks a model something beside the chat; fails once `signal` fires. */
 export type AskAside = (
   asked: { readonly instructions: string; readonly text: string },
@@ -89,6 +104,50 @@ export async function nameAfterAnswer(
     if (name !== null && file.title === "" && chat.file() === file) chat.name(name);
   } catch (error) {
     if (!ends.aborted) chat.log(`the chat got no name: ${(error as Error).message}`);
+  }
+}
+
+/** A chat that may have a name already. */
+export interface NamedChat extends Pick<UnnamedChat, "file" | "hold" | "log"> {
+  /** Has the chat's own model, which knows all of it, answer beside the chat. */
+  readonly ask: (text: string, signal: AbortSignal) => Promise<string>;
+  /** Names it as the person would: nothing changes that name but they. */
+  readonly keep: (title: string) => void;
+}
+
+/** Gives a chat that stays a name wide enough for all that was asked in it, unless the person named it. */
+export class NameToKeep {
+  readonly #chat: NamedChat;
+  readonly #now: () => number;
+  /** The one it asked for already: one try as long as the chat's program runs. */
+  #askedFor: ChatFile | undefined;
+
+  constructor(chat: NamedChat, now: () => number = Date.now) {
+    this.#chat = chat;
+    this.#now = now;
+  }
+
+  /** A run is over, with these messages. */
+  async answered(messages: readonly ChatMessage[], ends: AbortSignal): Promise<void> {
+    const file = this.#chat.file();
+    if (this.#askedFor === file || file.title === "" || file.namedBy !== "auto") return;
+    const begun = Date.parse(file.startedAt);
+    if (!(this.#now() - begun >= STAYS_AFTER_MS)) return;
+    // Where the provider has not kept what it just read, the question would cost the whole chat once more.
+    const usage = messages.findLast(isAnswer)?.usage;
+    if (usage === undefined || usage.cacheRead + usage.cacheWrite === 0) return;
+    this.#askedFor = file;
+    try {
+      await this.#chat.hold(ends);
+      const signal = AbortSignal.any([ends, AbortSignal.timeout(ASK_MS)]);
+      const name = nameIn(await this.#chat.ask(askForLastingName(file.title, begun), signal));
+      // The person may have named it meanwhile, or begun another in its place.
+      if (name !== null && file.namedBy === "auto" && this.#chat.file() === file)
+        this.#chat.keep(name);
+    } catch (error) {
+      if (!ends.aborted)
+        this.#chat.log(`the chat got no lasting name: ${(error as Error).message}`);
+    }
   }
 }
 

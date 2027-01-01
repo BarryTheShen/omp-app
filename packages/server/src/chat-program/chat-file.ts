@@ -182,6 +182,11 @@ export class ChatFile {
     return this.#title;
   }
 
+  /** Who named it; `auto`: nobody. */
+  get namedBy(): SessionTitleSource {
+    return this.#named;
+  }
+
   /** Those that count: once the chat was summed up, its harness says which. */
   get entries(): readonly SessionEntry[] {
     return this.#entries;
