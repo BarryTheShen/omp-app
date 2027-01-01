@@ -171,14 +171,16 @@ describe("the wall", () => {
     await mkdir(join(home, "photos"));
     await say(`ln -s ../.ssh ${home}/project/data`);
     const named = await walledIn(home, { writes: ["project"], reads: ["project/data"] });
-    expect(named.build).toThrow(`A link at ${join(home, "project/data")}`);
+    expect(named.build).toThrow(`${join(home, "project/data")} is a link on the way to`);
     // In its own home, where the person's programs stand: they are left out.
     await say(`mv ${home}/tool ${home}/old; ln -s /oldroot${home}/photos ${home}/tool`);
     expect(await say("echo it starts")).toBe("it starts");
     expect(await readdir(join(home, "photos"))).toEqual([]);
     // Nor a folder that is named later.
     await say(`ln -s /oldroot${home}/photos ${home}/notes`);
-    expect((await walledIn(home, { reads: ["notes"] })).build).toThrow("A link at");
+    expect((await walledIn(home, { reads: ["notes"] })).build).toThrow(
+      "is a link, but the app needs its own folder there.",
+    );
   });
 
   walled("a folder that became a link as the wall was built is noticed", async () => {
