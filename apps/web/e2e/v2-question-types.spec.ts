@@ -121,7 +121,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await expect(doing.getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
       await phone.screenshot({ path: join(screenshots, "question-types-phone.png") });
       await doing.getByRole("button", { name: "Required from you: Action" }).first().tap();
-      await phone.getByRole("menuitemradio", { name: /^Tell/ }).tap();
+      await phone.getByRole("menuitemradio", { name: /^Information/ }).tap();
       await expect(doing.getByRole("listitem")).toHaveCount(1);
       await expect(dashboard(page)).toHaveAccessibleName("Dashboard, 2 waiting for you");
       expect(realApp.problems).toEqual([]);
