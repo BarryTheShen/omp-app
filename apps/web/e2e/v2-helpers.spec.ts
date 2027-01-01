@@ -169,6 +169,8 @@ realTest.describe("new UI helpers in the chat list", () => {
       const nav = again.getByRole("navigation", { name: "Chats" });
       await nav.getByRole("button", { name: "1 helper", exact: true }).click({ timeout: 60_000 });
       await nav.getByRole("button", { name: /^NestedProbe, Finished/ }).click({ timeout: 30_000 });
+      // Alone it has no row under it that leads to all of them.
+      await expect(nav.getByRole("button", { name: /^All / })).toHaveCount(0);
       const nested = view(again, "NestedProbe");
       await expect(nested.getByRole("region", { name: "NestedProbe's log" })).toContainText(
         "nested_probe_child",

@@ -40,7 +40,8 @@ export function HelpersArrow({
 
 /**
  * A chat's helpers under it: `room` rows, those that work first, each with what it does and for how long, and a row that
- * leads to all of them. Nothing is followed or read for them while the list is out of sight.
+ * leads to all of them where there is room for more than one. Nothing is followed or read for them while the list is out
+ * of sight.
  */
 export function HelperLines({
   client,
@@ -110,16 +111,18 @@ export function HelperLines({
         );
       })}
       <View style={{ height: (room - shown.length) * row }} />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`All ${total ?? ""} subagents of ${title}`.replace("  ", " ")}
-        onPress={() => onAll({ chat, title, folder })}
-        style={({ pressed }) => [styles.row, { height: row }, pressed && styles.pressed]}
-      >
-        <Text style={[styles.words, styles.all]} numberOfLines={1}>
-          All{total === null || total === 0 ? "" : ` ${total}`}
-        </Text>
-      </Pressable>
+      {room > 1 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`All ${total ?? ""} subagents of ${title}`.replace("  ", " ")}
+          onPress={() => onAll({ chat, title, folder })}
+          style={({ pressed }) => [styles.row, { height: row }, pressed && styles.pressed]}
+        >
+          <Text style={[styles.words, styles.all]} numberOfLines={1}>
+            All{total === null || total === 0 ? "" : ` ${total}`}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

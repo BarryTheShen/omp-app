@@ -64,7 +64,8 @@ const ROW =
 
 /**
  * A chat's helpers under it: at most eight, those that work first, each with what it does and for how long. A click opens
- * one in the middle; the last row leads to all of them. While they are folded nothing of this is there.
+ * one in the middle; the last row leads to all of them, where there is more than one. That hangs on the rows, not
+ * on the number still to be read, so that nothing moves as it comes. While they are folded nothing of this is there.
  */
 export function HelperRows({
   host,
@@ -130,16 +131,18 @@ export function HelperRows({
           // biome-ignore lint/suspicious/noArrayIndexKey: empty room, one like the other
           <li key={at} aria-hidden="true" className="h-8 max-sm:h-11 tablet:h-11" />
         ))}
-        <li className="rounded-md hover:bg-l1">
-          <button
-            type="button"
-            className={cn(ROW, "pl-[38px] text-t3")}
-            aria-label={`All ${total ?? ""} subagents of ${title}`.replace("  ", " ")}
-            onClick={() => host.onAll(chat.threadId)}
-          >
-            All{total === null || total === 0 ? "" : ` ${total}`}
-          </button>
-        </li>
+        {rows.length + coming > 1 && (
+          <li className="rounded-md hover:bg-l1">
+            <button
+              type="button"
+              className={cn(ROW, "pl-[38px] text-t3")}
+              aria-label={`All ${total ?? ""} subagents of ${title}`.replace("  ", " ")}
+              onClick={() => host.onAll(chat.threadId)}
+            >
+              All{total === null || total === 0 ? "" : ` ${total}`}
+            </button>
+          </li>
+        )}
       </ul>
     </li>
   );
