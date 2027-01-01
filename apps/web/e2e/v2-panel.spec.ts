@@ -318,18 +318,7 @@ realTest.describe("new UI side panel", () => {
       await expect(details).toBeVisible();
       await expect(box).toBeHidden();
       const tabs = details.getByRole("tab");
-      await expect(tabs).toHaveText([
-        "Usage",
-        "Subagents",
-        "Progress",
-        "Jobs",
-        "Workbench",
-        "Questions",
-        "Files",
-        "Ports",
-        "Browser",
-        "Agent access",
-      ]);
+      await expect(tabs).toHaveText(["Workbench", "Progress", "Files", "Jobs"]);
       const heights = await tabs.evaluateAll((all) =>
         all.map((tab) => tab.getBoundingClientRect().height),
       );
@@ -337,6 +326,21 @@ realTest.describe("new UI side panel", () => {
       await expect(details.getByRole("region", { name: "Your accounts" })).toBeVisible();
       await details.getByRole("tab", { name: "Jobs" }).tap();
       await expect(details.getByRole("tabpanel", { name: "Jobs" })).toBeVisible();
+      // The rest are under More.
+      await details.getByRole("button", { name: "More" }).tap();
+      await expect(page.getByRole("menuitem")).toHaveText([
+        "Subagents",
+        "Usage",
+        "Side questions",
+        "Ports",
+        "Browser",
+        "Agent access",
+      ]);
+      await page.getByRole("menuitem", { name: "Side questions" }).tap();
+      await expect(details.getByRole("tabpanel", { name: "Side questions" })).toBeVisible();
+      await expect(
+        details.getByRole("textbox", { name: "Side question", exact: true }),
+      ).toBeVisible();
 
       await details.getByRole("button", { name: "Chat", exact: true }).tap();
       await expect(details).toHaveCount(0);

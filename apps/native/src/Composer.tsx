@@ -269,8 +269,8 @@ export const Composer = memo(function Composer({
         return;
       }
       try {
-        const record = await chat.askBtw(question);
-        chat.btw.reveal(record.id);
+        const record = await chat.btw.ask(chat.sendBtw, question);
+        chat.btw.reveal(record?.id);
         onBtw();
       } catch (error) {
         await backToBox(client, chat, [{ text: typed }]);

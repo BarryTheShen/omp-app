@@ -93,7 +93,7 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
       await editor.getByRole("combobox", { name: "Provider" }).click();
       await page.getByRole("option", { name: "fake", exact: true }).click();
       await editor.getByRole("button", { name: "Save rule" }).click();
-      await expect(rules).toContainText("Every chat on fake", { timeout: 30_000 });
+      await expect(rules).toContainText("All chats on fake", { timeout: 30_000 });
       await expect(rules).toContainText("1 paused now", { timeout: 60_000 });
 
       // The chat says a usage rule holds it.

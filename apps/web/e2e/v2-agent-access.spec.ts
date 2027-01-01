@@ -249,7 +249,8 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
       try {
         computer.sendState(true);
         await page.getByRole("button", { name: "Details" }).click();
-        await page.getByRole("tab", { name: "Agent access" }).click();
+        await page.getByRole("button", { name: "More" }).click();
+        await page.getByRole("menuitem", { name: "Agent access" }).click();
         const panel: Locator = page.getByRole("tabpanel", { name: "Agent access" });
         const turnOff = panel.getByRole("button", { name: "Turn off" });
         await expect(turnOff).toBeVisible({ timeout: 30_000 });

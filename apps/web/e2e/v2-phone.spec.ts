@@ -403,7 +403,7 @@ realTest.describe("new UI on a phone", () => {
         page.locator(".composer-foot").getByRole("button", { name: /running/ }),
       ).toHaveCount(0);
       await agents.tap();
-      await expect(page.getByRole("tab", { name: "Subagents", selected: true })).toBeVisible();
+      await expect(page.getByRole("tabpanel", { name: "Subagents" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
       await context.close();
     },

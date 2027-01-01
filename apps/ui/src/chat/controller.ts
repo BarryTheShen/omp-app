@@ -60,7 +60,7 @@ import {
   type ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
 import { readEnded, wakeFailure } from "../agents/endedRead";
-import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../btw/btw";
+import { BtwStore, keptBtw, type SendSideQuestion, withBtwCommand } from "../btw/btw";
 import { addTask } from "../dashboard/addTask";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
@@ -2135,22 +2135,21 @@ export class ChatController {
   }
 
   /**
-   * Asks a side question about the chat (or a follow-up in topic `recordId`), as omp's `/btw` does: answered beside the
-   * chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams into
-   * `btw`.
+   * Sends omp a side question about the chat (or a follow-up in topic `recordId`), as its `/btw` does: answered beside
+   * the chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams into
+   * `btw`, which asks (`ask`, `askLater`).
    */
-  async askBtw(question: string, recordId?: string): Promise<BtwRecord> {
+  readonly sendBtw: SendSideQuestion = async (question, recordId) => {
     try {
       const { record } = await this.#request("btw", {
         question,
         ...(recordId === undefined ? {} : { recordId }),
       });
-      this.btw.asked(record);
       return record;
     } catch (failure) {
       throw olderServer(failure, "answer side questions");
     }
-  }
+  };
 
   /** Stops the side question of topic `recordId` while it answers; false when it was not answering. */
   async cancelBtw(recordId: string): Promise<boolean> {

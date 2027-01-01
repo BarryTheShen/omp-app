@@ -55,7 +55,7 @@ appId: app.ompapp.native
     timeout: 15000
 - takeScreenshot: f9-workbench
 - tapOn: "More modules"
-- tapOn: "Questions"
+- tapOn: "Side questions"
 - extendedWaitUntil:
     visible: "No side questions yet"
     timeout: 15000

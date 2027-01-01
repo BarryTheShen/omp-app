@@ -263,10 +263,7 @@ realTest.describe("new UI subagents of a chat", () => {
 
       await detailsButton.tap();
       const details = page.getByRole("region", { name: "Chat details" });
-      await expect(details.getByRole("tab", { name: "Subagents" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      await expect(details.getByRole("tabpanel", { name: "Subagents" })).toBeVisible();
       await details.getByRole("button", { name: /^SteerProbe/ }).tap();
       await expect(details).toHaveCount(0);
       await expect(viewOf(page, "SteerProbe")).toBeVisible({ timeout: 30_000 });

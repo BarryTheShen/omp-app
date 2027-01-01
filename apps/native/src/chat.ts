@@ -69,7 +69,7 @@ import {
   ThinkingLevelParams,
 } from "@omp-app/contracts/chat-host";
 import { readEnded, wakeFailure } from "../../ui/src/agents/endedRead";
-import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
+import { BtwStore, keptBtw, type SendSideQuestion, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { chatIsGone, lostWithTheLink } from "../../ui/src/chat/openFailure";
 import {
@@ -937,18 +937,18 @@ export class NativeChat {
   }
 
   /**
-   * Asks a side question about the chat (or a follow-up in topic `recordId`), as omp's `/btw` does: answered beside the
-   * chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams in.
+   * Sends omp a side question about the chat (or a follow-up in topic `recordId`), as its `/btw` does: answered beside
+   * the chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams into
+   * `btw`, which asks (`ask`, `askLater`).
    */
-  async askBtw(question: string, recordId?: string): Promise<BtwRecord> {
+  readonly sendBtw: SendSideQuestion = async (question, recordId) => {
     await this.#whenOpen();
     const { record } = await this.#request("btw", {
       question,
       ...(recordId === undefined ? {} : { recordId }),
     });
-    this.btw.asked(record);
     return record;
-  }
+  };
 
   /** Stops the side question of topic `recordId` while it answers; false when it was not answering. */
   async cancelBtw(recordId: string): Promise<boolean> {

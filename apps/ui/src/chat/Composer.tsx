@@ -394,8 +394,7 @@ export const Composer = memo(function Composer({
   const submit = (out: Outgoing, mode: SendMode): void => {
     if (working) setJustQueued(true);
     setWentIn(working);
-    // omp's `/btw`: a side question, answered beside the chat on the Questions panel's Side questions tab; `/btw` alone
-    // opens that tab.
+    // omp's `/btw`: a side question, answered beside the chat in the Side questions panel; `/btw` alone opens it.
     const aside = btwQuestion(out.text);
     if (aside !== null) {
       if (aside === "") {
@@ -407,11 +406,11 @@ export const Composer = memo(function Composer({
       if (asking) return;
       setAsking(true);
       setProblem(null);
-      controller
-        .askBtw(aside)
+      controller.btw
+        .ask(controller.sendBtw, aside)
         .then((record) => {
           leaves(out.typed);
-          controller.btw.reveal(record.id);
+          controller.btw.reveal(record?.id);
           showPanel("btw");
         })
         .catch((failure: unknown) =>

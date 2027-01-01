@@ -19,8 +19,8 @@ import {
   CircleStop,
   Clock,
   Ellipsis,
-  Gauge,
   Keyboard,
+  LayoutDashboard,
   Lightbulb,
   ListPlus,
   type LucideIcon,
@@ -794,7 +794,7 @@ export function Sidebar({
             className="relative text-t2"
             onClick={onDashboard}
           >
-            <Gauge />
+            <LayoutDashboard />
             {dashboardWaiting > 0 && (
               <span
                 aria-hidden="true"

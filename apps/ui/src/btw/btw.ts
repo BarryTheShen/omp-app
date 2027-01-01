@@ -75,6 +75,20 @@ export const STILL_ANSWERING = "/btw is still answering in the background · /bt
 /** omp's words when such an answer ends while the BTW history is put away. */
 export const ANSWER_READY = "/btw answer ready · /btw to read it";
 
+/** Sends a side question, or a follow-up of topic `topic`; resolves once omp saved it as running. */
+export type SendSideQuestion = (question: string, topic?: string) => Promise<BtwRecord>;
+
+/** A side question written in the panel that omp does not have yet: omp answers one at a time. */
+export interface WaitingQuestion {
+  readonly key: number;
+  readonly question: string;
+  /** The topic it goes on in; none: a new one. */
+  readonly topic?: string;
+  /** `waits` for the answer that comes now, is `sent` now, or `failed`, with why. */
+  readonly state: "waits" | "sent" | "failed";
+  readonly problem?: string;
+}
+
 export interface BtwSnapshot {
   /** The chat's side questions, newest first; null until they are read. */
   readonly records: readonly BtwRecord[] | null;
@@ -84,11 +98,13 @@ export interface BtwSnapshot {
   readonly session: number;
   /** `/btw` asked for the side questions: the panel brings them forward, then says so (`revealed`). */
   readonly wanted: boolean;
+  /** Asked in the panel and not with omp yet, in the order they were asked. */
+  readonly waiting: readonly WaitingQuestion[];
 }
 
 /**
- * A chat pane's side questions (omp's `/btw`), shown on the Questions panel's Side questions tab (omp's BTW history).
- * Their answers stream into this store, not into the chat's: a piece of a side answer redraws that tab only.
+ * A chat pane's side questions (omp's `/btw`), shown in the Side questions panel (omp's BTW history). Their answers
+ * stream into this store, not into the chat's: a piece of a side answer redraws that panel only.
  */
 export class BtwStore {
   #records: readonly BtwRecord[] | null = null;
@@ -100,7 +116,17 @@ export class BtwStore {
   #wanted = false;
   /** Topics asked from this pane: an answer of theirs that ends while the history is put away is said, as omp does. */
   readonly #asked = new Set<string>();
-  #snapshot: BtwSnapshot = { records: null, selected: null, session: 0, wanted: false };
+  #waiting: readonly (WaitingQuestion & { readonly send: SendSideQuestion })[] = [];
+  #keys = 0;
+  /** A question is on its way to omp. */
+  #asking = false;
+  #snapshot: BtwSnapshot = {
+    records: null,
+    selected: null,
+    session: 0,
+    wanted: false,
+    waiting: [],
+  };
   readonly #listeners = new Set<() => void>();
   readonly #say: (text: string) => void;
 
@@ -135,6 +161,98 @@ export class BtwStore {
   setRecords(records: readonly BtwRecord[]): void {
     this.#records = [...records].sort(byNewest);
     this.#publish();
+    this.#askNext();
+  }
+
+  /**
+   * Asks `question` at once, as `/btw` does, and refuses with omp's reason. While omp answers another one it waits for
+   * that, and null is its answer.
+   */
+  async ask(send: SendSideQuestion, question: string, topic?: string): Promise<BtwRecord | null> {
+    if (this.#isBusy()) {
+      this.askLater(send, question, topic);
+      return null;
+    }
+    this.#asking = true;
+    try {
+      const record = await send(question, topic);
+      this.asked(record);
+      return record;
+    } finally {
+      this.#asking = false;
+      this.#askNext();
+    }
+  }
+
+  /** Asks `question` as soon as omp can take it: now, or after the answers before it. It is listed until omp has it. */
+  askLater(send: SendSideQuestion, question: string, topic?: string): void {
+    this.#keys += 1;
+    this.#waiting = [
+      ...this.#waiting,
+      {
+        key: this.#keys,
+        question,
+        ...(topic === undefined ? {} : { topic }),
+        state: "waits",
+        send,
+      },
+    ];
+    this.#publish();
+    this.#askNext(!this.#isBusy());
+  }
+
+  /** Asks one that failed again. */
+  askAgain(key: number): void {
+    this.#change(key, { state: "waits" });
+    this.#askNext(!this.#isBusy());
+  }
+
+  /** Takes one that waits, or failed, away. */
+  forget(key: number): void {
+    this.#waiting = this.#waiting.filter((each) => each.key !== key || each.state === "sent");
+    this.#publish();
+  }
+
+  #isBusy(): boolean {
+    return (
+      this.#asking ||
+      (this.#records ?? []).some((record) => latestTurn(record).status === "running")
+    );
+  }
+
+  #change(key: number, to: Pick<WaitingQuestion, "state" | "problem">): void {
+    this.#waiting = this.#waiting.map((each) => {
+      if (each.key !== key) return each;
+      const { problem: _, ...kept } = each;
+      return { ...kept, ...to };
+    });
+    this.#publish();
+  }
+
+  /** `shows`: nothing was being answered, so the panel goes to the question; else the answer on screen stays. */
+  #askNext(shows = false): void {
+    const next = this.#waiting.find((each) => each.state === "waits");
+    if (next === undefined || this.#isBusy()) return;
+    this.#asking = true;
+    this.#change(next.key, { state: "sent" });
+    next.send(next.question, next.topic).then(
+      (record) => {
+        this.#asking = false;
+        this.#waiting = this.#waiting.filter((each) => each.key !== next.key);
+        if (shows) this.#selected = record.id;
+        this.asked(record);
+        this.#publish();
+        this.#askNext();
+      },
+      (failure: unknown) => {
+        this.#asking = false;
+        this.#change(next.key, {
+          state: "failed",
+          problem: failure instanceof Error ? failure.message : String(failure),
+        });
+        this.#askNext();
+      },
+    );
   }
 
   /**
@@ -157,6 +275,7 @@ export class BtwStore {
     )
       this.#say(ANSWER_READY);
     this.#publish();
+    this.#askNext();
   }
 
   /**
@@ -212,6 +331,12 @@ export class BtwStore {
     this.#records = null;
     this.#selected = null;
     this.#asked.clear();
+    // What waited was about the other session: it is asked in this one only when its person says so.
+    this.#waiting = this.#waiting.map(({ topic: _, ...each }) => ({
+      ...each,
+      state: "failed",
+      problem: "The chat has started over since.",
+    }));
     this.#session += 1;
     this.#publish();
   }
@@ -235,6 +360,7 @@ export class BtwStore {
       selected: this.#selected,
       session: this.#session,
       wanted: this.#wanted,
+      waiting: this.#waiting,
     };
     for (const listener of [...this.#listeners]) listener();
   }

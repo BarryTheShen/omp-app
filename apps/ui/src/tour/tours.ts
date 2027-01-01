@@ -408,13 +408,13 @@ const SIDE_QUESTIONS: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Ask a side question",
-      text: "Enter <b>/btw</b>, select it in the menu with Enter, and press Enter again. The side panel opens <b>Questions</b> with the tab <b>Side questions</b>, where this chat's side questions are saved.",
+      text: "Enter <b>/btw</b>, select it in the menu with Enter, and press Enter again. The side panel opens <b>Side questions</b>, where this chat's side questions are saved.",
       action: { kind: "appears", selector: BTW_PANEL },
     },
     {
       target: BTW_PANEL,
       title: "Your side questions",
-      text: "<b>/btw</b> with a question asks omp about this chat, even while it works. The answer appears here and stays out of the chat. <b>Follow up</b> continues, and <b>Copy answer</b> copies it. You can close the panel while an answer is written. The chat tells you when it is ready.",
+      text: "Ask about this chat in the field below, even while omp works. The answer appears here and stays out of the chat. <b>Follow-up</b> continues the question shown, <b>New question</b> starts another, and <b>Copy answer</b> copies the answer. <b>/btw</b> with a question in the message box asks here too. You can close the panel while an answer is written. The chat tells you when it is ready.",
       action: next,
     },
     {
@@ -442,17 +442,17 @@ const ASYNC_QUESTIONS_TOUR: Tour = {
   ],
 };
 
-/** The side panel's BTW history became Questions. */
+/** The side panel's BTW history became Side questions. */
 const QUESTIONS_PANEL_TOUR: Tour = {
   id: "questions-panel-2026-11-07",
-  title: "The Questions panel",
+  title: "The Side questions panel",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Questions",
-      text: "<b>BTW history</b> in the side panel is now called <b>Questions</b>. It contains omp's questions under <b>Questions for you</b> and your <b>/btw</b> questions under <b>Side questions</b>. The button on this bar shows the number of waiting questions. <b>/btw</b> opens your side questions.",
+      title: "Side questions",
+      text: "<b>Side questions</b> contains what you asked about this chat on the side. <b>/btw</b> opens it. A question that stops a chat is at the top of its <b>Workbench</b>, and the Workbench button on this bar shows how many wait.",
       action: next,
     },
   ],
