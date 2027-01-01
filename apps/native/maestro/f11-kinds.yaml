@@ -77,7 +77,7 @@ appId: app.ompapp.native
 - takeScreenshot: f11-json-folded
 - tapOn: "Source"
 - extendedWaitUntil:
-    visible: "Folds"
+    visible: "Tree"
     timeout: 10000
 - swipe:
     start: "1%,50%"

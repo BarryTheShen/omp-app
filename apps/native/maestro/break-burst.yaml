@@ -128,6 +128,6 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     # With the keyboard up they are one pill. The first may be taken already on a busy runner: then nine wait (all ten
     # reaching omp is checked after).
-    visible: "(9|10) messages wait, show"
+    visible: "(9|10) messages queued, show"
     timeout: 15000
 - takeScreenshot: burst-queued
