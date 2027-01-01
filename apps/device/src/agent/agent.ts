@@ -495,7 +495,7 @@ export class Agent {
     return this.#folders;
   }
 
-  /** The jobs that run now; null while the guard's release knows none (then a chat is allowed step by step). */
+  /** The jobs that run now; null while the guard's version knows none (then a chat is allowed step by step). */
   get jobs(): readonly RunningJob[] | null {
     return this.#jobs;
   }
@@ -881,12 +881,12 @@ export class Agent {
       // Only the chats the person allowed may open sessions (PLAN §7f); the server checks the same list.
       grants: () => (this.#chats?.of(machine.serverOrigin) ?? []).map((grant) => grant.threadId),
       jobs: () =>
-        (this.#jobs ?? []).map(({ threadId, until, sudoUntil, folders }) => ({
+        this.#jobs?.map(({ threadId, until, sudoUntil, folders }) => ({
           threadId,
           until,
           sudoUntil,
           folders: folders.map(({ path, at, write }) => ({ path, at, write })),
-        })),
+        })) ?? null,
       onEndJob: (threadId) => void this.endJob(threadId),
       allowed: (threadId) => this.#mayReach(threadId),
       onAsk: (threadId, chat) => this.#chatAsked(threadId, chat),

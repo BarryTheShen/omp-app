@@ -6,16 +6,19 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  ACCESS_KNOWS_JOBS,
   type AccessActivity,
   AccessEnroll,
   type AccessEnrolled,
   type AccessMachine,
+  type AccessWork,
   DEVICE_ACCESS_PATHS,
 } from "@omp-app/contracts";
 import type { Logger } from "../../logging";
 import { callerOf } from "../machine";
 import type { PairingDesk } from "../pairing";
 import { ActivityLog } from "./activity";
+import { AccessAsks, type AccessQuestions } from "./asks";
 import { AccessHub } from "./hub";
 import { accessDataFolder, accessProxySocket, accessRuntimeFolder } from "./paths";
 import { listenAccessProxy, socketAnswers } from "./proxy";
@@ -32,6 +35,7 @@ export interface DeviceAccess extends DeviceAccessServer {
   readonly store: AccessStore;
   readonly activity: ActivityLog;
   readonly files: SshFiles;
+  readonly asks: AccessAsks;
   /** Stops the proxy socket. */
   stop(): void;
 }
@@ -52,6 +56,10 @@ export async function openDeviceAccess(options: {
   readonly chatName?: (threadId: string) => Promise<string | null>;
   readonly onMachinesChanged: (machines: AccessMachine[]) => void;
   readonly onActivity: (activity: AccessActivity) => void;
+  /** What chats ask for, or a job, changed. */
+  readonly onWorkChanged?: (work: AccessWork) => void;
+  /** The questions a request puts into a Workbench thread; without it, a request for one is refused. */
+  readonly questions?: AccessQuestions;
   /** Puts a notice into a chat (agent access given, taken away or denied; a folder request answered). */
   readonly notify?: (threadId: string, text: string) => void;
   readonly logger?: Logger;
@@ -75,7 +83,19 @@ export async function openDeviceAccess(options: {
     store.list().map((machine) => machine.id),
   );
   const files = new SshFiles(runtime, options.proxyCommand, options.sessionAccount);
-  const hub = await AccessHub.open({
+  const asks: AccessAsks = await AccessAsks.open({
+    folder: data,
+    machines: () => store.list(),
+    threadOfScope: options.threadOfScope,
+    chatName: options.chatName ?? (async () => null),
+    endJob: (machineId, threadId) => hub.endJob(machineId, threadId),
+    notify: (threadId, text) => options.notify?.(threadId, text),
+    changed: (work) => options.onWorkChanged?.(work),
+    ...(options.questions === undefined ? {} : { questions: options.questions }),
+    ...(options.logger === undefined ? {} : { logger: options.logger }),
+  });
+  const hub: AccessHub = await AccessHub.open({
+    asks,
     store,
     activity,
     files,
@@ -109,7 +129,11 @@ export async function openDeviceAccess(options: {
     options.logger?.info("device_access.enrolled", { machine: made.machine.alias });
     return { status: "enrolled", machineId: made.machine.id };
   };
-  return { hub, enroll, store, activity, files, stop: stopProxy };
+  const stop = () => {
+    asks.stop();
+    stopProxy();
+  };
+  return { hub, enroll, store, activity, files, asks, stop };
 }
 
 /**
@@ -141,14 +165,15 @@ export async function deviceAccessRoute(
   access: DeviceAccessServer,
   helpers: {
     readonly hostAllowed: (request: Request) => boolean;
-    readonly upgrade: (request: Request) => boolean;
+    /** `knowsJobs`: the machine's version knows jobs, as the link's address says. */
+    readonly upgrade: (request: Request, knowsJobs: boolean) => boolean;
   },
 ): Promise<Response | "upgraded" | undefined> {
   if (url.pathname !== DEVICE_ACCESS_PATHS.enroll && url.pathname !== DEVICE_ACCESS_PATHS.link)
     return undefined;
   if (!helpers.hostAllowed(request)) return new Response("Host not allowed", { status: 403 });
   if (url.pathname === DEVICE_ACCESS_PATHS.link) {
-    return helpers.upgrade(request)
+    return helpers.upgrade(request, url.searchParams.get("knows") === ACCESS_KNOWS_JOBS)
       ? "upgraded"
       : new Response("WebSocket upgrade required", { status: 426 });
   }

@@ -42,9 +42,10 @@ export interface LinkDeps {
    */
   readonly grants?: () => readonly string[];
   /**
-   * The jobs that run now. A server that does not know jobs hears their chats among the grants, so it lets them in too.
+   * The jobs that run now; null while this computer's guard knows none, and the server is then not told of any. A server
+   * that does not know jobs hears their chats among the grants, so it lets them in too.
    */
-  readonly jobs?: () => readonly AccessJob[];
+  readonly jobs?: () => readonly AccessJob[] | null;
   /** The server ends a chat's job (the chat is done, or a page ended it). */
   readonly onEndJob?: (threadId: string) => void;
   /** Whether a stream for this chat may open (null: an `ssh` outside the app's chats, never). */
@@ -93,7 +94,11 @@ export class MachineLink {
 
   constructor(deps: LinkDeps) {
     this.#deps = deps;
-    const url = `${deps.serverOrigin.replace(/^http/, "ws")}${accessLinkPath(DEVICE_ACCESS_PATHS.link)}`;
+    const url = `${deps.serverOrigin.replace(/^http/, "ws")}${
+      (deps.jobs?.() ?? null) === null
+        ? DEVICE_ACCESS_PATHS.link
+        : accessLinkPath(DEVICE_ACCESS_PATHS.link)
+    }`;
     this.#ws = deps.socket?.(url) ?? new WebSocket(url);
     this.#ws.addEventListener("message", (event) => {
       this.#heardAt = Date.now();

@@ -7,7 +7,13 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { delimiter, dirname, join } from "node:path";
-import { AccessAlias, LAUNCH_TICKET_PATH, LaunchTicket, SecretName } from "@omp-app/contracts";
+import {
+  ACCESS_JOB_LIMITS,
+  AccessAlias,
+  LAUNCH_TICKET_PATH,
+  LaunchTicket,
+  SecretName,
+} from "@omp-app/contracts";
 import { z } from "zod";
 import { stateDirectory } from "../logging";
 import { type MaintenanceCommand, parseMaintenance } from "./maintenance-cli";
@@ -24,6 +30,7 @@ export const USAGE = `Usage: omp-app [folder] [options]
        omp-app thread <thread id> [--step <step>] [--text <words>] [--kind <kind>] [--title <name>] [--eta <time>] [--close]
        omp-app agent wake <agent> --from <name> <text>
        omp-app watch add <name> --for "<what for>" [options] -- <command> | list | stop <name>
+       omp-app access ask <computer> --for <time> --why "<one line>" [options] | status | done | withdraw
        omp-app secret [add <name> [--replace] | remove <name>]
        omp-app logs [--lines <n>]
        omp-app debug-report
@@ -83,6 +90,24 @@ that starts it, and again after the computer or the app was restarted (Settings 
   watch list     the watches, each with what it does now
   watch stop <name>
                  stop one and take it off the list
+
+Access to a linked computer for the chat that runs it, asked once for a whole job (Agent access):
+  access ask <computer> --for <time> [--folder <path> [--write]]... [--sudo <time>]
+             --why "<one line>" [--thread <thread id>]
+                 asks the computer's owner for all of it at once: a time (30m, 1h, 8h at most), up to
+                 6 folders of theirs ('~/<folder>' or a full path, to read, or with --write after it
+                 to change too), and sudo (30m at most). Ends with 0 and prints where the folders are
+                 when all of it is allowed already; with 3 when the owner was asked: the answer comes
+                 into the chat as a notice. A new request takes the place of the chat's last one for
+                 that computer. --thread adds a question to that Workbench thread, which the app
+                 settles itself; for example: omp-app access ask laptop --for 1h --folder '~/app'
+                 --write --why "fix the build there"
+  access status [<computer>]
+                 what this chat may use, where and until when
+  access done [<computer>]
+                 ends this chat's access: its sessions, folders and sudo there end with it
+  access withdraw <computer>
+                 takes this chat's open request back
 
 Your own browser for the app's chats, from the computer it runs on (Browser panel → Your own
 browser, with omp's relay extension in that browser):
@@ -148,6 +173,7 @@ export type LauncherArgs = {
     | "guide"
     | "thread"
     | "watch"
+    | "access"
     | "agent";
   readonly folder: string | undefined;
   readonly port: number | undefined;
@@ -174,7 +200,91 @@ export type LauncherArgs = {
   readonly wake?: AgentWakeCommand;
   /** For `watch add|list|stop`: what the running app is asked (`WatchCommand`). */
   readonly watch?: WatchAsked;
+  /** For `access ask|status|done|withdraw`: what the running app is asked (`AccessCommand`), its chat aside. */
+  readonly access?: AccessAsked;
 };
+
+/** `omp-app access …` as the app takes it (`AccessCommand`), which checks what is in it. */
+export type AccessAsked =
+  | { readonly action: "status" | "done"; readonly computer?: string }
+  | { readonly action: "withdraw"; readonly computer: string }
+  | {
+      readonly action: "ask";
+      readonly computer: string;
+      readonly minutes: number;
+      readonly folders: readonly { readonly path: string; readonly write: boolean }[];
+      readonly sudoMinutes: number | null;
+      readonly why: string;
+      readonly thread?: string;
+    };
+
+const ACCESS_USE =
+  'Use omp-app access ask <computer> --for <time> [--folder <path> [--write]]... [--sudo <time>] --why "<one line>" [--thread <thread id>], omp-app access status [<computer>], omp-app access done [<computer>], or omp-app access withdraw <computer>.';
+
+/** `30m`, `1h`, `1h30m` as minutes; null when it is none of them. */
+function minutesOf(text: string): number | null {
+  const [, hours, minutes] = /^(?:([0-9]{1,3})h)?(?:([0-9]{1,3})m)?$/.exec(text) ?? [];
+  const all = Number(hours ?? 0) * 60 + Number(minutes ?? 0);
+  return all > 0 ? all : null;
+}
+
+/** `access`'s words after the command; a message when they ask for nothing it knows. */
+export function parseAccess(argv: readonly string[]): AccessAsked | string {
+  const [action = "status", computer, ...rest] = argv;
+  if (computer?.startsWith("-") === true) return ACCESS_USE;
+  if (action === "status" || action === "done")
+    return rest.length > 0
+      ? ACCESS_USE
+      : { action, ...(computer === undefined ? {} : { computer }) };
+  if (computer === undefined) return ACCESS_USE;
+  if (action === "withdraw") return rest.length > 0 ? ACCESS_USE : { action, computer };
+  if (action !== "ask") return ACCESS_USE;
+  const folders: { path: string; write: boolean }[] = [];
+  const said = new Map<string, string>();
+  for (let at = 0; at < rest.length; at += 1) {
+    const flag = rest[at] ?? "";
+    if (flag === "--write") {
+      const folder = folders.at(-1);
+      if (folder === undefined) return "--write goes after the --folder it is for.";
+      folder.write = true;
+    } else if (["--for", "--folder", "--sudo", "--why", "--thread"].includes(flag)) {
+      at += 1;
+      const value = rest[at] ?? "";
+      if (value.trim() === "") return `${flag} needs a value.`;
+      if (flag !== "--folder") said.set(flag.slice(2), value);
+      else if (/^~?\//.test(value)) folders.push({ path: value, write: false });
+      else
+        return `--folder takes a full path on that computer, or '~/<folder>' in quotes for one in its owner's home, not ${value}.`;
+    } else return `${flag} is no option of omp-app access ask. ${ACCESS_USE}`;
+  }
+  const {
+    minutes: longest,
+    sudoMinutes: longestSudo,
+    folders: most,
+    why: whyMost,
+  } = ACCESS_JOB_LIMITS;
+  const minutes = minutesOf(said.get("for") ?? "");
+  if (minutes === null || minutes > longest)
+    return `Say for how long: --for 30m, or --for 2h; ${longest / 60}h at most.`;
+  const sudo = said.get("sudo");
+  const sudoMinutes = sudo === undefined ? null : minutesOf(sudo);
+  if (sudo !== undefined && (sudoMinutes === null || sudoMinutes > longestSudo))
+    return `--sudo takes a time such as 10m, ${longestSudo}m at most.`;
+  if (folders.length > most) return `At most ${most} folders can be asked for at once.`;
+  const why = said.get("why")?.trim() ?? "";
+  if (why === "" || why.length > whyMost)
+    return `Say why in one line: --why "<one line>", ${whyMost} characters at most. The owner of the computer reads it.`;
+  const thread = said.get("thread");
+  return {
+    action,
+    computer,
+    minutes,
+    folders,
+    sudoMinutes,
+    why,
+    ...(thread === undefined ? {} : { thread }),
+  };
+}
 
 /** `omp-app watch …` as the app takes it (`WatchCommand`), which checks what is in it. */
 export type WatchAsked =
@@ -365,6 +475,12 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
     return typeof watch === "string"
       ? { ok: false, message: watch }
       : { ok: true, args: { ...NO_ARGS, command: "watch", watch } };
+  }
+  if (argv[0] === "access") {
+    const access = parseAccess(argv.slice(1));
+    return typeof access === "string"
+      ? { ok: false, message: access }
+      : { ok: true, args: { ...NO_ARGS, command: "access", access } };
   }
   if (argv[0] === "agent") {
     const wake = parseAgentWake(argv.slice(1));

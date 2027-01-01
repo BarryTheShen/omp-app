@@ -10,8 +10,8 @@
  *   its identity key and its sshd host key. It keeps the server's https address (the certificate is checked by TLS as
  *   any, not pinned); the server pins its keys.
  * - **The access link** (`DEVICE_ACCESS_PATHS.link`, WebSocket, `AccessFrame`): a challenge the machine signs, then
- *   streams. The server sends only `challenge`, `open`, `data`, `ack`, `close`, `ping` and `off`: no frame turns access
- *   on, extends it or grants sudo.
+ *   streams. The server sends only `challenge`, `open`, `ask`, `data`, `ack`, `close`, `ping`, `off` and `end-job`: no
+ *   frame turns access on, extends it or grants sudo.
  * - **The port** (`A0.deviceAccess`): what pages see. Command lines, results and times only: the live terminal stays on
  *   the machine.
  */
@@ -184,9 +184,9 @@ export const accessLinkPath = (path: string): string => `${path}?knows=${ACCESS_
 export const AccessJob = z.strictObject({
   threadId: z.string().min(1).max(200),
   /** ISO time it ends by itself. */
-  until: z.string(),
+  until: z.iso.datetime(),
   /** ISO time its sudo ends; null without sudo. */
-  sudoUntil: z.string().nullable(),
+  sudoUntil: z.iso.datetime().nullable(),
   /** Its folders on the machine, and where the chat reaches each. */
   folders: z
     .array(
@@ -199,6 +199,99 @@ export const AccessJob = z.strictObject({
     .max(50),
 });
 export type AccessJob = z.infer<typeof AccessJob>;
+
+/** The most one request may ask for; the machine's guard has the same limits and is the one that holds them. */
+export const ACCESS_JOB_LIMITS = {
+  minutes: 480,
+  sudoMinutes: 30,
+  folders: 6,
+  why: 300,
+} as const;
+
+/** A folder a chat asks for: `~/…` in the home of the machine's person, or a full path. The machine checks it. */
+export const AccessAskFolder = z.strictObject({
+  path: z
+    .string()
+    .max(4_096)
+    .regex(
+      /^(?:~\/|\/)[^/]/,
+      "A folder is a full path, or ~/… in the home of the computer's owner.",
+    ),
+  write: z.boolean(),
+});
+export type AccessAskFolder = z.infer<typeof AccessAskFolder>;
+
+const JobWish = {
+  minutes: z.number().int().min(1).max(ACCESS_JOB_LIMITS.minutes),
+  folders: z.array(AccessAskFolder).max(ACCESS_JOB_LIMITS.folders),
+  sudoMinutes: z.number().int().min(1).max(ACCESS_JOB_LIMITS.sudoMinutes).nullable(),
+  /** One line of the chat's own. */
+  why: z.string().trim().min(1).max(ACCESS_JOB_LIMITS.why),
+};
+
+/** What a chat asked for and nobody answered yet. It gives nothing: only the machine's guard does, with a password. */
+export const AccessAsk = z.strictObject({
+  id: z.string().min(1).max(64),
+  machineId: AccessMachineId,
+  threadId: z.string().min(1).max(200),
+  /** The chat's name when it asked. */
+  chat: z.string().max(120),
+  ...JobWish,
+  /** ISO time. */
+  askedAt: z.iso.datetime(),
+});
+export type AccessAsk = z.infer<typeof AccessAsk>;
+
+/** The open requests, and the jobs that run on the machines linked now. */
+export const AccessWork = z.strictObject({
+  asks: z.array(AccessAsk),
+  jobs: z.array(
+    AccessJob.extend({ machineId: AccessMachineId, chat: z.string().max(120) }).strict(),
+  ),
+});
+export type AccessWork = z.infer<typeof AccessWork>;
+
+/** Where `omp-app access` posts what a chat asks, on the server's own computer. */
+export const ACCESS_COMMAND_PATH = "/access/command";
+
+/** What `omp-app access` asks. `scope`: the chat process it ran in, by its systemd scope; null outside one. */
+const AccessScope = z
+  .string()
+  .regex(/^[0-9a-f-]{36}$/)
+  .nullable();
+export const AccessCommand = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("ask"),
+    scope: AccessScope,
+    computer: z.string().max(40),
+    ...JobWish,
+    /** The Workbench thread that gets a question for the person. */
+    thread: z.string().max(64).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("status"),
+    scope: AccessScope,
+    computer: z.string().max(40).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("done"),
+    scope: AccessScope,
+    computer: z.string().max(40).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("withdraw"),
+    scope: AccessScope,
+    computer: z.string().max(40),
+  }),
+]);
+export type AccessCommand = z.infer<typeof AccessCommand>;
+
+/** What the command prints and ends with: 3 when the person was asked and the answer comes later. */
+export const AccessCommandAnswer = z.strictObject({
+  said: z.string(),
+  exit: z.union([z.literal(0), z.literal(3)]),
+});
+export type AccessCommandAnswer = z.infer<typeof AccessCommandAnswer>;
 
 /** The frames the server sends the machine. None turns access on, extends it or grants sudo. */
 export const ServerAccessFrame = z.discriminatedUnion("type", [
@@ -337,7 +430,10 @@ export type AccessEnrolled = z.infer<typeof AccessEnrolled>;
 
 const MachineIdArgs = z.strictObject({ machineId: AccessMachineId });
 
-/** What pages see and may do: list, read what ran, turn off, forget a machine. Nothing here turns access on. */
+/**
+ * What pages see and may do: list, read what ran and what chats ask for, turn off, end a job, turn a request down, forget
+ * a machine. Nothing here gives access.
+ */
 export const DeviceAccessPort = definePort({
   name: "A0.deviceAccess",
   methods: {
@@ -358,10 +454,28 @@ export const DeviceAccessPort = definePort({
     off: { args: MachineIdArgs, result: z.strictObject({ sent: z.boolean() }) },
     /** Forgets the machine: its keys stop working, its link closes, its history stays readable until removed with it. */
     remove: { args: MachineIdArgs, result: z.strictObject({ machines: z.array(AccessMachine) }) },
+    /** The open requests and the running jobs. */
+    work: { args: z.strictObject({}), result: AccessWork, capability: "host.access-jobs" },
+    /** Turns a request down: its chat is told. Any paired page may, as it gives nothing. */
+    deny: {
+      args: z.strictObject({ id: z.string().min(1).max(64) }),
+      result: AccessWork,
+      capability: "host.access-jobs",
+    },
+    /** Ends a chat's job on a machine; `sent` is false when the machine has no link. Any paired page may. */
+    endJob: {
+      args: z.strictObject({
+        machineId: AccessMachineId,
+        threadId: z.string().min(1).max(200),
+      }),
+      result: z.strictObject({ sent: z.boolean() }),
+      capability: "host.access-jobs",
+    },
   },
   events: {
     changed: { payload: z.strictObject({ machines: z.array(AccessMachine) }) },
     activity: { payload: AccessActivity },
+    workChanged: { payload: AccessWork, capability: "host.access-jobs" },
   },
 });
 export type DeviceAccessPort = typeof DeviceAccessPort;

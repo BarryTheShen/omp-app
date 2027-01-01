@@ -237,5 +237,8 @@ describe("a chat's whole job through the person's agent", () => {
     );
     expect(h.asked.some((each) => each.op === "job")).toBe(false);
     expect(JSON.parse((await h.ask({ op: "status" })).slice(3))).toMatchObject({ jobs: null });
+    // The server hears that too, so its chats are allowed step by step.
+    expect(await h.ask({ op: "on", pid: 1, minutes: 30 })).toStartWith("ok");
+    expect(h.link().url).not.toContain("knows");
   });
 });
