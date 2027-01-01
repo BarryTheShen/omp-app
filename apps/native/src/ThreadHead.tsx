@@ -36,6 +36,7 @@ import { useThreads } from "./inView";
 import { openOutside } from "./outside";
 import { ThreadChats, useSharedWith } from "./ThreadChats";
 import { colors } from "./theme";
+import { useThreadsNamed } from "./threadIds";
 import type { ThreadToOpen } from "./threadLinks";
 import { DueText, KindMark, ProgressLine } from "./threadMarks";
 
@@ -317,6 +318,7 @@ function Steps({
   whose: (step: string) => string | null;
 }) {
   const [open, setOpen] = useState(false);
+  const named = useThreadsNamed();
   const steps = progress.steps ?? [];
   const all = progress.done >= progress.total;
   const next = steps[progress.done];
@@ -329,7 +331,7 @@ function Steps({
           {all
             ? `All ${progress.total} steps done`
             : `Step ${progress.done + 1} of ${progress.total}`}
-          {all || next === undefined ? "" : `: ${next}`}
+          {all || next === undefined ? "" : `: ${named(next)}`}
         </Text>
       </Pressable>
       <ProgressLine progress={progress} />
@@ -350,7 +352,7 @@ function Steps({
                 color={index === progress.done ? colors.accent : colors.muted}
               />
               <Text style={[styles.step, index < progress.done && styles.done]}>
-                {step}
+                {named(step)}
                 {whose(step) === null ? null : <Text style={styles.whose}> · {whose(step)}</Text>}
               </Text>
             </View>

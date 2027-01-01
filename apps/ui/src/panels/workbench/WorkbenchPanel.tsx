@@ -87,6 +87,7 @@ import {
   Markdown,
   ThreadLinkContext,
 } from "../../vendor/collab-web/components/transcript/Markdown";
+import { useThreadsNamed } from "../../vendor/collab-web/components/transcript/threadNames";
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
@@ -975,6 +976,7 @@ function Steps({
   /** Whose a step is, by name, in a thread chats share. */
   readonly whose: (step: string) => string | null;
 }): ReactNode {
+  const named = useThreadsNamed();
   const { done, total, steps } = progress;
   const next = steps?.[done];
   const line = (
@@ -982,7 +984,7 @@ function Steps({
       <span className="shrink-0 text-t2 tabular-nums">
         {done === total ? `All ${total} steps done` : `Step ${done + 1} of ${total}`}
       </span>
-      {next !== undefined && <span className="min-w-0 flex-1 truncate text-t1">{next}</span>}
+      {next !== undefined && <span className="min-w-0 flex-1 truncate text-t1">{named(next)}</span>}
     </span>
   );
   const bar = (
@@ -1034,7 +1036,7 @@ function Steps({
                 />
               )}
               <span className="min-w-0 break-words">
-                {step}
+                {named(step)}
                 {whose(step) !== null && (
                   <span className="font-normal text-t3"> · {whose(step)}</span>
                 )}
@@ -1950,6 +1952,7 @@ function Answered({
   readonly answers: ReadonlyMap<string, WorkThreadAnswer> | undefined;
   readonly children?: ReactNode;
 }): ReactNode {
+  const named = useThreadsNamed();
   const given = records.map((record) => ({ record, answer: answers?.get(record.questionId) }));
   const how = given.every(({ answer }) => withdrawnFor(answer) !== null)
     ? "Withdrawn"
@@ -1987,18 +1990,18 @@ function Answered({
               : answer.note;
         return (
           <div key={record.id} className="flex flex-col gap-0.5">
-            <span className="text-xs text-t3">{record.question}</span>
+            <span className="text-xs text-t3">{named(record.question)}</span>
             {/* The question's label and the answer, as the chat got them: "Order: After". */}
             <p className="text-sm break-words text-t1">
               {record.header !== undefined && (
                 <span className="sr-only">{`${record.header}: `}</span>
               )}
-              {said}
+              {named(said)}
             </p>
             {note !== undefined && (
               <p className="text-sm break-words whitespace-pre-wrap text-t2">
                 {!wentAhead(answer) && <span className="text-t3">Note: </span>}
-                {note}
+                {named(note)}
               </p>
             )}
           </div>

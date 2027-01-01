@@ -93,6 +93,60 @@ realTest.describe("new UI: a thread's id in a text", () => {
   );
 
   realTest(
+    "is its name in a thread's steps and questions, in the answers to choose and in the line that tells the chat",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      const { call, opened } = await toolsOf(page);
+      const disk = await opened("The disk is almost full");
+      const backups = await opened("Backups");
+      await call(
+        "thread_update",
+        {
+          id: backups,
+          text: "Two steps.",
+          progress: { done: 0, total: 2, steps: [`Wait for ${disk}`, "Say so"] },
+        },
+        /Posted/,
+      );
+      const question = {
+        id: "when",
+        type: "decide",
+        question: `Does it wait for ${disk}?`,
+        options: [
+          { label: `After ${disk}`, description: `When ${disk} is done` },
+          { label: "Now" },
+        ],
+      };
+      await call("thread_ask", { id: backups, questions: [question] }, /Asked in thread/);
+
+      await page.getByRole("button", { name: "1 question for you" }).click();
+      const round = page.getByRole("dialog", { name: "Questions, one at a time" });
+      await expect(round).toContainText("Does it wait for The disk is almost full?");
+      const after = round.getByRole("button", {
+        name: "After The disk is almost full",
+        exact: true,
+      });
+      await expect(after).toContainText("When The disk is almost full is done");
+      await page.keyboard.press("Escape");
+
+      await transcript(page).getByRole("link", { name: "Backups" }).last().click();
+      const thread = workbench(page).getByRole("region", { name: "Thread: Backups" });
+      await expect(thread).toContainText("Step 1 of 2Wait for The disk is almost full");
+      await thread.getByText("After The disk is almost full").click();
+      await thread.getByRole("button", { name: "Send answer" }).click();
+      await expect(thread.getByRole("region", { name: "Answered questions" })).toContainText(
+        "Does it wait for The disk is almost full?After The disk is almost full",
+      );
+      await expect(transcript(page).getByRole("button", { name: /^From Workbench/ })).toContainText(
+        "After The disk is almost full",
+        { timeout: 60_000 },
+      );
+      await expect(workbench(page)).not.toContainText(disk);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "is its name in the small view too, where it opens the thread in the full app",
     async ({ realApp, browser }) => {
       const context = await browser.newContext();

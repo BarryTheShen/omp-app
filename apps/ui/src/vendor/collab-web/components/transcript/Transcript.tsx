@@ -31,6 +31,7 @@ import type { ToolRenderHost } from "../../tool-render";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
 import "./transcript.css";
+import { useThreadsNamed } from "./threadNames";
 
 export interface TranscriptProps {
 	entries: readonly SessionEntry[];
@@ -492,6 +493,7 @@ function Note({
 	const note = describeNotice(customType, details, contentText(content));
 	const images = typeof content === "string" ? [] : content.filter(block => block.type === "image");
 	const folds = noticeFolds(note);
+	const named = useThreadsNamed();
 	return (
 		<div className="tr-custom" data-custom-type={customType}>
 			{!note.known && <span className="tr-chip">{customType}</span>}
@@ -499,7 +501,7 @@ function Note({
 				<button type="button" className="tr-note-toggle" aria-expanded={open} onClick={toggle}>
 					<ChevronRight size={11} className={`tr-chev${open ? " tr-chev--open" : ""}`} />
 					<span className="tr-note-head">{note.heading ?? "Message"}</span>
-					{!open && <span className="tr-note-start">{noticeStart(note.body)}</span>}
+					{!open && <span className="tr-note-start">{named(noticeStart(note.body))}</span>}
 				</button>
 			) : (
 				note.heading !== undefined && <span className="tr-note-head">{note.heading}</span>

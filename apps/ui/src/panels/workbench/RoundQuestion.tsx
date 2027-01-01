@@ -32,6 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isImeEnter } from "../../keys/ime";
 import { usePhone } from "../../phone";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
+import { useThreadsNamed } from "../../vendor/collab-web/components/transcript/threadNames";
 import { onScreenKeyboard } from "../../viewport";
 import { GoesAhead } from "./GoesAhead";
 import { isOtherLabel, withChoice, withOther } from "./keptForms";
@@ -424,12 +425,14 @@ function Choice({
   readonly at: number;
   readonly onPress: () => void;
 }): ReactNode {
-  const says = description?.trim() ?? "";
+  const named = useThreadsNamed();
+  const says = named(description?.trim() ?? "");
+  const words = named(label);
   return (
     <button
       type="button"
       aria-pressed={on}
-      aria-label={recommended ? `${label}, recommended` : label}
+      aria-label={recommended ? `${words}, recommended` : words}
       {...(says === "" ? {} : { "aria-description": says })}
       onClick={onPress}
       className={cn(
@@ -446,7 +449,7 @@ function Choice({
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className={cn("text-[0.9375rem] wrap-anywhere", quiet ? "text-t2" : "text-t1")}>
-          {label}
+          {words}
           {recommended && (
             <span className="ml-2 rounded-sm bg-l2 px-1.5 py-0.5 text-[11px] text-accent-ink">
               Recommended

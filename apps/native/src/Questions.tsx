@@ -45,6 +45,7 @@ import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
 import { SignInPage } from "./SignInPage";
 import { colors } from "./theme";
+import { useThreadsNamed } from "./threadIds";
 
 const spansText = (spans: readonly FormSpan[]): string => spans.map((span) => span.text).join("");
 
@@ -902,11 +903,14 @@ export function Choice({
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const named = useThreadsNamed();
+  const words = named(label);
+  const more = description === undefined ? undefined : named(description);
   return (
     <Pressable
       accessibilityRole={multi ? "checkbox" : "radio"}
-      accessibilityLabel={recommended ? `${label}, recommended` : label}
-      accessibilityHint={description}
+      accessibilityLabel={recommended ? `${words}, recommended` : words}
+      accessibilityHint={more}
       accessibilityState={{ checked: picked, disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -919,10 +923,10 @@ export function Choice({
       <Text style={styles.mark}>{multi ? (picked ? "☑" : "☐") : picked ? "●" : "○"}</Text>
       <View style={styles.choiceWords}>
         <Text style={styles.choiceText}>
-          {label}
+          {words}
           {recommended ? <Text style={styles.recommended}> Recommended</Text> : null}
         </Text>
-        {description === undefined ? null : <Text style={styles.description}>{description}</Text>}
+        {more === undefined ? null : <Text style={styles.description}>{more}</Text>}
       </View>
     </Pressable>
   );

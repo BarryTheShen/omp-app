@@ -11,7 +11,6 @@ import {
   splitHostContext,
   withChatLinks,
   withoutOpenThreadId,
-  withThreadNames,
 } from "@omp-app/contracts";
 import { signedOutOf } from "@omp-app/contracts/chat-host";
 import { useRecyclingState } from "@shopify/flash-list";
@@ -81,7 +80,7 @@ import { SentFiles } from "./SentFiles";
 import { styleLook, webLookOf } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
-import { nameThreadIds, ThreadNamesContext } from "./threadIds";
+import { nameThreadIds, ThreadNamesContext, useThreadsNamed } from "./threadIds";
 
 /**
  * A tap on a message puts the keyboard away, as one beside the messages does. A message takes the touch for its menu, so
@@ -833,6 +832,7 @@ function Notice({
                 .join(", "),
             }),
       }));
+  const named = useThreadsNamed();
   const heading = note.heading ?? (note.known ? undefined : customType);
   const folds = job ? note.body.trim() !== "" : noticeFolds(note);
   const words = wholeWords({ value: note.body, state });
@@ -886,7 +886,9 @@ function Notice({
           <Text style={styles.noticeHead} numberOfLines={open ? undefined : 1}>
             <Text style={styles.noticeChev}>{chevron}</Text>
             {heading}
-            {open ? null : <Text style={styles.noticeStart}>{`  ${noticeStart(note.body)}`}</Text>}
+            {open ? null : (
+              <Text style={styles.noticeStart}>{`  ${named(noticeStart(note.body))}`}</Text>
+            )}
           </Text>
         )}
       </Pressable>
@@ -978,6 +980,7 @@ function Group({
   const [open, setOpen] = useRecyclingState(false, [id]);
   const toggled = useContext(ReaderToggleContext);
   const threads = useContext(ThreadNamesContext);
+  const named = useThreadsNamed();
   const look = styleLook(useLookPrefs().style);
   const calls = items.filter((item) => item.kind === "call");
   const pending = calls.filter((call) => call.pending && !results.has(call.id));
@@ -988,7 +991,7 @@ function Group({
   const now = pending[pending.length - 1];
   const title =
     lastLead?.kind === "lead"
-      ? withThreadNames(leadTitle(lastLead.text), threads)
+      ? named(leadTitle(lastLead.text))
       : now !== undefined
         ? (now.intent ?? `${now.name} ${callSummary(now.name, now.args, threads)}`)
         : countsByTool(calls.map((call) => call.name));

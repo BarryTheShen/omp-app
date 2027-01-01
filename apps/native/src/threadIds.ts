@@ -10,13 +10,20 @@ import {
   type WorkThreadList,
   type WorkThreadSummary,
   withThreadIds,
+  withThreadNames,
 } from "@omp-app/contracts";
-import { createContext } from "react";
+import { createContext, useContext } from "react";
 import { threadNamesOf } from "../../ui/src/panels/workbench/threadNames";
 import { keepSameMap } from "../../ui/src/same";
 
 /** The threads the app knows, by id, for the texts inside; null: no ids are looked for. */
 export const ThreadNamesContext = createContext<ThreadNames | null>(null);
+
+/** The same for a line of plain text (a question, a step, an answer to choose), where nothing is a link. */
+export function useThreadsNamed(): (text: string) => string {
+  const names = useContext(ThreadNamesContext);
+  return (text) => withThreadNames(text, names);
+}
 
 /** The names of the threads the list knows, the same map for as long as they are the same (`keepSameMap`). */
 export function threadNames(): (list: WorkThreadList | null) => ThreadNames {

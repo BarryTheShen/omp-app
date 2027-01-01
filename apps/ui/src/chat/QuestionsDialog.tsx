@@ -11,6 +11,7 @@ import { KEYS, keycap } from "../keys/table";
 import { useSidewaysRow } from "../sidewaysRow";
 import { matchesHotkey } from "../tour/keys";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
+import { useThreadsNamed } from "../vendor/collab-web/components/transcript/threadNames";
 import {
   type AskQuestion,
   answerSummary,
@@ -653,10 +654,11 @@ export function OptionText({
   readonly description: string | undefined;
   readonly recommended: boolean;
 }): ReactNode {
+  const named = useThreadsNamed();
   return (
     <span className="flex min-w-0 flex-col">
       <span className="wrap-anywhere text-t1">
-        {label}
+        {named(label)}
         {recommended && (
           <span className="ml-2 rounded-sm bg-l2 px-1.5 py-0.5 text-[11px] text-accent-ink">
             Recommended
@@ -664,7 +666,7 @@ export function OptionText({
         )}
       </span>
       {description !== undefined && (
-        <span className="wrap-anywhere text-xs text-t3">{description}</span>
+        <span className="wrap-anywhere text-xs text-t3">{named(description)}</span>
       )}
     </span>
   );

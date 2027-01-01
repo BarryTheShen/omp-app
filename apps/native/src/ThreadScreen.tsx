@@ -94,7 +94,7 @@ import { useSharedWith } from "./ThreadChats";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { TypeMark } from "./TypeMark";
 import { colors } from "./theme";
-import { linkPieces, ThreadNamesContext } from "./threadIds";
+import { linkPieces, ThreadNamesContext, useThreadsNamed } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { useToTop } from "./toTop";
 import { WayToTop } from "./wayToTop";
@@ -862,6 +862,7 @@ function QuestionView({
   const { typed } = now;
   // With one answer to give, Other… is it: this app kept, and sent, the choice above it too until 2026-12-25.
   const picked = choices && !multi && typed !== undefined ? [] : now.picked;
+  const named = useThreadsNamed();
   const written = typed?.trim() ?? "";
   const undecided = picked.length === 0 && written === "";
   // Written in the web's card, which has a field for it.
@@ -903,8 +904,8 @@ function QuestionView({
       : [...answered.picked, ...(answered.typed === undefined ? [] : [answered.typed])].join(", ");
     return (
       <View style={styles.question}>
-        <Text style={styles.questionText}>{question.question}</Text>
-        <Text style={styles.answered}>{withdrawn === null ? said : "Withdrawn"}</Text>
+        <Text style={styles.questionText}>{named(question.question)}</Text>
+        <Text style={styles.answered}>{withdrawn === null ? named(said) : "Withdrawn"}</Text>
         {endedWithout(answered) ? (
           <Text style={styles.meta}>{withdrawn ?? answered.note}</Text>
         ) : null}
@@ -937,7 +938,7 @@ function QuestionView({
         </View>
       )}
       {question.context === undefined ? null : <Md text={question.context} selectable />}
-      <Text style={styles.questionText}>{question.question}</Text>
+      <Text style={styles.questionText}>{named(question.question)}</Text>
       <GoesAhead client={client} thread={threadId} ask={ask.id} question={question.id} />
       {question.options.map((option, at) =>
         isOtherLabel(option.label) ? null : (

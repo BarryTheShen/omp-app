@@ -9,6 +9,7 @@ import { TypeMark } from "../panels/workbench/TypeMark";
 import { sinceText, useMinute } from "../panels/workbench/threads";
 import { useWaitingItems } from "../panels/workbench/waitingQuestions";
 import { useWaitProbe } from "../perf/waits";
+import { useThreadsNamed } from "../vendor/collab-web/components/transcript/threadNames";
 import { failureText } from "./problems";
 import { useSeen } from "./useSeen";
 
@@ -96,6 +97,7 @@ function Group({
   readonly onMove: (item: ThreadItem, type: WorkThreadQuestionType) => void;
 }): ReactNode {
   const now = useMinute();
+  const named = useThreadsNamed();
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, SHOWN);
   return (
@@ -115,7 +117,7 @@ function Group({
                 className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:py-2.5"
               >
                 <span className="line-clamp-2 text-[0.8125rem] break-words text-t1">
-                  {question.question}
+                  {named(question.question)}
                 </span>
                 <span className="line-clamp-1 text-xs text-t3">
                   {[
