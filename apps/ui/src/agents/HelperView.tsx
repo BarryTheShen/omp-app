@@ -2,7 +2,15 @@ import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
 import type { SessionFilePath } from "@omp-app/contracts";
 import { ChevronLeft, ChevronRight, CircleStop, SendHorizontal } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
 import { transcriptOnly } from "../chat/store";
@@ -34,6 +42,9 @@ const READ_ONLY: RowActions = {
   onEdit: () => undefined,
   canEdit: false,
 };
+
+/** Between two facts: it stays with the one before it. */
+const DOT = "\u00a0· ";
 
 const NONE: readonly KnownAgent[] = [];
 const NO_AGENTS = (): readonly KnownAgent[] => NONE;
@@ -256,7 +267,8 @@ function Head({
           <h1 className="truncate text-sm font-medium text-t1" title={name}>
             {name}
           </h1>
-          <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-t3 tabular-nums">
+          {/* On a narrow screen the line breaks after a dot, never before one or within a number. */}
+          <p className="text-xs text-t3 tabular-nums">
             {agent !== undefined && (
               <span
                 className={
@@ -266,13 +278,19 @@ function Head({
                 {STATE_WORDS[agent.status]}
               </span>
             )}
-            {numbers.map((each) => (
-              <span key={each}>· {each}</span>
+            {numbers.map((each, index) => (
+              <Fragment key={each}>
+                {(index > 0 || agent !== undefined) && DOT}
+                <span className="whitespace-nowrap">{each}</span>
+              </Fragment>
             ))}
             {model !== null && controller !== null && (
-              <span className="min-w-0 truncate" title={model}>
-                · <ModelName controller={controller} resolved={model} />
-              </span>
+              <>
+                {agent !== undefined && DOT}
+                <span title={model}>
+                  <ModelName controller={controller} resolved={model} />
+                </span>
+              </>
             )}
           </p>
         </div>
