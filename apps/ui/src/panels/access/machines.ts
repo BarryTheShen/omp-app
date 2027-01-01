@@ -54,7 +54,11 @@ export function useWhatRan(
           setShown((now) =>
             now.open === machineId ? { ...now, history: oneRowPerRun(activity) } : now,
           ),
-        onFailure,
+        (failure: unknown) => {
+          // Left open, the row said "Reading…" for good beside why it was not read; folded, the next press tries again.
+          setShown((now) => (now.open === machineId ? { open: null, history: null } : now));
+          onFailure(failure);
+        },
       );
   };
   return { ...shown, toggle };

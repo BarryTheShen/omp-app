@@ -32,3 +32,30 @@ it("what ran on a computer is not said to be nothing while it is read, nor anoth
   await page.now(() => now.toggle("server"));
   expect(now.open).toBeNull();
 });
+
+it("a list that could not be read does not go on being read: its row folds, and the next press asks again", async () => {
+  let asked = 0;
+  const client = {
+    port: () => ({
+      history: () => {
+        asked += 1;
+        return asked === 1
+          ? Promise.reject(new Error("The line is gone."))
+          : Promise.resolve({ activity: [] });
+      },
+    }),
+  } as unknown as AppClient;
+  const failures: unknown[] = [];
+  let now = {} as ReturnType<typeof useWhatRan>;
+  function Panel() {
+    now = useWhatRan(client, (failure) => failures.push(failure));
+    return null;
+  }
+  const page = await testPage(<Panel />);
+  await page.now(() => now.toggle("laptop"));
+  expect(failures).toHaveLength(1);
+  expect(now.open).toBeNull();
+  await page.now(() => now.toggle("laptop"));
+  expect(now.open).toBe("laptop");
+  expect(now.history).toEqual([]);
+});
