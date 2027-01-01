@@ -14,11 +14,11 @@ const NAME_MAX = 60;
 const LINK = /@\[([^\]\n]+)\]\(omp-chat:([^)\s]+)\)/g;
 
 /** A chat's or a thread's name within a sentence: cut when it is long, never through an emoji. */
-export const shortName = (name: string): string =>
-  name.length <= NAME_MAX
+export const shortName = (name: string, most = NAME_MAX): string =>
+  name.length <= most
     ? name
     : `${name
-        .slice(0, NAME_MAX - 1)
+        .slice(0, most - 1)
         .replace(/[\ud800-\udbff]$/, "")
         .trimEnd()}…`;
 

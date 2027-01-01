@@ -2,6 +2,7 @@
  * Tool renderer registry. Keys are current wire tool names.
  * Unknown tools fall back to the generic JSON renderer.
  */
+import { isThreadTool } from "@omp-app/contracts";
 import { genericRenderer } from "./generic";
 import { askRenderer } from "./tools/ask";
 import { astEditRenderer } from "./tools/ast-edit";
@@ -26,6 +27,7 @@ import { readRenderer } from "./tools/read";
 import { reportToolIssueRenderer } from "./tools/report-tool-issue";
 import { resolveRenderer } from "./tools/resolve";
 import { taskRenderer } from "./tools/task";
+import { threadsRenderer } from "./tools/threads";
 import { todoRenderer } from "./tools/todo";
 import { webSearchRenderer } from "./tools/web-search";
 import { writeRenderer } from "./tools/write";
@@ -72,5 +74,6 @@ const RENDERERS: Record<string, ToolRenderer> = {
 };
 
 export function resolveToolRenderer(name: string): ToolRenderer {
-	return RENDERERS[name] ?? genericRenderer;
+	// omp-app: its chats have Workbench's tools beside omp's own.
+	return RENDERERS[name] ?? (isThreadTool(name) ? threadsRenderer : genericRenderer);
 }

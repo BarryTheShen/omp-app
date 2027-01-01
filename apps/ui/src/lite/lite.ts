@@ -24,9 +24,14 @@ export function liteChat(search: string): ThreadId | null {
   return /^[A-Za-z0-9._-]{1,128}$/.test(value) ? (value as ThreadId) : null;
 }
 
-/** The full app, showing the chat (`#chat=<id>`, `takeLinkChat`), or as it was left for a chat with no id yet. */
-export const fullAppAddress = (threadId: ThreadId | null): string =>
-  threadId === null ? "/" : `/#chat=${encodeURIComponent(threadId)}`;
+/**
+ * The full app, showing the chat (`#chat=<id>`, `takeLinkChat`) and the thread of its Workbench, when one is named; as it
+ * was left for a chat with no id yet.
+ */
+export const fullAppAddress = (threadId: ThreadId | null, thread?: string): string =>
+  threadId === null
+    ? "/"
+    : `/#${new URLSearchParams({ chat: threadId, ...(thread === undefined ? {} : { thread }) })}`;
 
 /**
  * The desktop app's link for the chat (`omp-app://chat/<id>?server=<origin>`), or for the server alone while the chat

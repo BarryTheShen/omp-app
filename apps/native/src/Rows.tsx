@@ -11,6 +11,7 @@ import {
   splitHostContext,
   withChatLinks,
   withoutOpenThreadId,
+  withThreadNames,
 } from "@omp-app/contracts";
 import { signedOutOf } from "@omp-app/contracts/chat-host";
 import { useRecyclingState } from "@shopify/flash-list";
@@ -386,6 +387,7 @@ function CallLine({
   const [height, setHeight] = useRecyclingState<number | null>(null, [id]);
   const toggled = useContext(ReaderToggleContext);
   const agents = useContext(AgentsContext);
+  const threads = useContext(ThreadNamesContext);
   const { style } = useLookPrefs();
   const look = styleLook(style);
   // A window brings a step as its closed line shows it (`lightEntry`); an opened card reads the whole of it, once.
@@ -438,7 +440,7 @@ function CallLine({
         )}
         <Text style={styles.cardName}>{name}</Text>
         <Text style={[styles.cardSum, failed && styles.failed]} numberOfLines={1}>
-          {intent ?? callSummary(name, args)}
+          {intent ?? callSummary(name, args, threads)}
         </Text>
         <Text style={styles.cardChev}>{open ? "⌄" : "›"}</Text>
       </Pressable>
@@ -975,6 +977,7 @@ function Group({
 }) {
   const [open, setOpen] = useRecyclingState(false, [id]);
   const toggled = useContext(ReaderToggleContext);
+  const threads = useContext(ThreadNamesContext);
   const look = styleLook(useLookPrefs().style);
   const calls = items.filter((item) => item.kind === "call");
   const pending = calls.filter((call) => call.pending && !results.has(call.id));
@@ -985,9 +988,9 @@ function Group({
   const now = pending[pending.length - 1];
   const title =
     lastLead?.kind === "lead"
-      ? leadTitle(lastLead.text)
+      ? withThreadNames(leadTitle(lastLead.text), (id) => threads?.get(id))
       : now !== undefined
-        ? (now.intent ?? `${now.name} ${callSummary(now.name, now.args)}`)
+        ? (now.intent ?? `${now.name} ${callSummary(now.name, now.args, threads)}`)
         : countsByTool(calls.map((call) => call.name));
   return (
     <View

@@ -94,6 +94,7 @@ import {
   useWorkbenchWaiting,
   useWorkThreadList,
 } from "./panels/workbench/threads";
+import { showThreadIn } from "./panels/workbench/WorkbenchPanel";
 import { traceDrags } from "./perf/dragTrace";
 import { traceFollow } from "./perf/followTrace";
 import { traceScrolling } from "./perf/scrollTrace";
@@ -130,8 +131,8 @@ import { WhatsNewList } from "./tour/WhatsNewList";
 import {
   ChatLinkContext,
   ThreadLinkContext,
-  ThreadNamesContext,
 } from "./vendor/collab-web/components/transcript/Markdown";
+import { ThreadNamesContext } from "./vendor/collab-web/components/transcript/threadNames";
 import { GoToVoiceContext } from "./voice/place";
 
 /** The settings sheet, loaded a little after the app is ready (`preloadPages`). */
@@ -416,9 +417,13 @@ let begun = false;
 function startPlaces(lists: ChatLists): PlaceStore {
   const places = new PlaceStore({ folder: lists.folder });
   const linked = takeLinkChat();
-  if (linked !== null)
-    places.go({ place: chatPlace({ threadId: linked, sessionFile: null }, lists) });
-  else if (isPhone() && !loadKeepsChat && !begun) {
+  if (linked !== null) {
+    places.go({ place: chatPlace({ threadId: linked.chat, sessionFile: null }, lists) });
+    if (linked.thread !== null) {
+      showThreadIn(linked.chat, linked.thread);
+      showPanel("workbench");
+    }
+  } else if (isPhone() && !loadKeepsChat && !begun) {
     places.freshIn(lists.folder);
     places.go({ place: NEW_CHAT });
   }

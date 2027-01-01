@@ -1,8 +1,9 @@
 /**
  * A tool call's one line after its name, as the web's tool cards head it (`tool-render`'s `Summary`): bash's command, the
- * path, pattern, query or address the common tools take, else the web's digest of the arguments. The web's summaries
- * are DOM components; this is their words for a native row.
+ * path, pattern, query or address the common tools take, the thread and what is said there for Workbench's tools, else
+ * the web's digest of the arguments. The web's summaries are DOM components; this is their words for a native row.
  */
+import { type ThreadNames, threadCallWords } from "@omp-app/contracts";
 import {
   argsDigest,
   formOutline,
@@ -27,7 +28,10 @@ const LEADS: Readonly<Record<string, readonly string[]>> = {
   lsp: ["action"],
 };
 
-export function callSummary(name: string, args: unknown): string {
+/** `threads`: the names of the threads the app knows. */
+export function callSummary(name: string, args: unknown, threads: ThreadNames | null): string {
+  const inThread = threadCallWords(name, args, threads);
+  if (inThread !== null) return [inThread.thread, inThread.says].filter((part) => part).join(" · ");
   const record =
     args !== null && typeof args === "object" ? (args as Record<string, unknown>) : null;
   // omp's `ask` sends an HTML form: its first question and how many fields, as the web's ask card heads it.

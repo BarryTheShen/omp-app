@@ -118,7 +118,7 @@ realTest.describe("Workbench", () => {
       ).toHaveAttribute("aria-expanded", "false");
       await expectInNotices(
         transcript(page),
-        `Thread ${id} "Slow new chat": the person's answers to your questions:`,
+        "Thread Slow new chat: the person's answers to your questions:",
       );
       await expectInNotices(transcript(page), "Keep it small");
       const answered = thread.getByRole("region", { name: "Answered questions" });
@@ -298,7 +298,7 @@ realTest.describe("Workbench", () => {
       await expect(transcript(page).getByText("From Workbench")).toBeVisible({ timeout: 60_000 });
       await expectInNotices(
         transcript(page),
-        '"Relay test" (feature), opened by the person for this chat:',
+        "Thread Relay test (feature), opened by the person for this chat:",
       );
 
       // Another page, in the same chat: its Workbench shows the thread.
@@ -322,7 +322,7 @@ realTest.describe("Workbench", () => {
       await expect(otherThread.getByRole("list", { name: "Timeline" })).toContainText("Any news?", {
         timeout: 10_000,
       });
-      await expectInNotices(transcript(page), '"Relay test": the person wrote:');
+      await expectInNotices(transcript(page), "Thread Relay test: the person wrote:");
       // Closing it on one page closes it on the other.
       await otherThread.getByRole("button", { name: "Close thread" }).click();
       await expect(thread.getByRole("button", { name: "Reopen" })).toBeVisible({
@@ -487,16 +487,13 @@ realTest.describe("Workbench", () => {
       // kind and a name first.
       await expectInNotices(
         transcript(page),
-        '"When is the job app done?" (no kind yet), opened by the person for this chat; the title is the whole message',
+        "Thread When is the job app done? (no kind yet), opened by the person for this chat; the title is the whole message",
       );
       await expectInNotices(
         transcript(page),
         "still has no kind, and its title is the start of the user's message",
       );
-      const id = /Thread (\w+) "When is the job app done\?"/.exec(
-        await transcript(page).innerText(),
-      )?.[1];
-      expect(id).toBeDefined();
+      const id = await threadNamedIn(transcript(page));
       await send(
         page,
         `call_tool thread_update {"id":"${id}","kind":"feature","title":"Job app ETA"}`,

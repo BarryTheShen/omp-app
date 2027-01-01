@@ -5,6 +5,7 @@ import { Check, ChevronDown, Moon, SquareArrowOutUpRight, SquarePen, Sun } from 
 import {
   type ReactNode,
   use,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -45,6 +46,8 @@ import { watchLink } from "../linkCheck";
 import { watchStuckLink } from "../linkRescue";
 import { LinkEngine, LinkPlace } from "../links/LinkEngine";
 import { followAppLook } from "../look/sync";
+import { useThreadNames } from "../panels/workbench/threadNames";
+import { useChatThreadList } from "../panels/workbench/threads";
 import { useOpenedChat } from "../place/useOpenedChat";
 import { titleOf } from "../sidebar/title";
 import { type ChatList, useChatList } from "../sidebar/useChatList";
@@ -60,7 +63,9 @@ import { THEMES } from "../theme/themes";
 import {
   ChatLinkContext,
   FileLinkContext,
+  ThreadLinkContext,
 } from "../vendor/collab-web/components/transcript/Markdown";
+import { ThreadNamesContext } from "../vendor/collab-web/components/transcript/threadNames";
 import { OpenImageContext } from "../vendor/collab-web/tool-render/parts";
 import type { ToolResultImage } from "../vendor/collab-web/tool-render/types";
 import { bindChat, embed, useEmbed } from "./embed";
@@ -374,25 +379,27 @@ function LiteChat({
       <LinkPlace folder={controller.folder} back="Chat">
         <HostFileLinks>
           <OpenImageContext value={setImage}>
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              <div
-                ref={pane}
-                className={cn("flex min-h-0 flex-1 flex-col", helper !== null && "invisible")}
-                inert={helper !== null}
-              >
-                <ChatPane controller={controller} />
+            <NamedThreads client={controller.client} chat={threadId}>
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  ref={pane}
+                  className={cn("flex min-h-0 flex-1 flex-col", helper !== null && "invisible")}
+                  inert={helper !== null}
+                >
+                  <ChatPane controller={controller} />
+                </div>
+                {helper !== null && (
+                  <HelperView
+                    key={helper.id}
+                    client={controller.client}
+                    controller={controller}
+                    id={helper.id}
+                    file={helper.file}
+                    onChat={backToChat}
+                  />
+                )}
               </div>
-              {helper !== null && (
-                <HelperView
-                  key={helper.id}
-                  client={controller.client}
-                  controller={controller}
-                  id={helper.id}
-                  file={helper.file}
-                  onChat={backToChat}
-                />
-              )}
-            </div>
+            </NamedThreads>
           </OpenImageContext>
         </HostFileLinks>
       </LinkPlace>
@@ -498,13 +505,19 @@ function pageStorage(): Storage | null {
   }
 }
 
-/** Where the full app has a chat, in the desktop app or in a browser tab. */
-const chatAddress = (threadId: ThreadId | null, where: FullAppPlace): string =>
-  where === "desktop" ? desktopAppLink(threadId, window.location.origin) : fullAppAddress(threadId);
+/** Where the full app has a chat, in the desktop app or in a browser tab, which can show a thread of it too. */
+const chatAddress = (threadId: ThreadId | null, where: FullAppPlace, thread?: string): string =>
+  where === "desktop"
+    ? desktopAppLink(threadId, window.location.origin)
+    : fullAppAddress(threadId, thread);
 
-async function openFullApp(threadId: ThreadId | null, where: FullAppPlace): Promise<void> {
+async function openFullApp(
+  threadId: ThreadId | null,
+  where: FullAppPlace,
+  thread?: string,
+): Promise<void> {
   // Whole, for the host: the full app's own address is relative to this page.
-  const url = new URL(chatAddress(threadId, where), window.location.href).href;
+  const url = new URL(chatAddress(threadId, where, thread), window.location.href).href;
   if (embed !== null && (await embed.open(url))) return;
   if (where === "desktop") window.location.assign(url);
   else window.open(url, "_blank", "noopener");
@@ -513,6 +526,31 @@ async function openFullApp(threadId: ThreadId | null, where: FullAppPlace): Prom
 /** A chat a message names opens in the full app: the panel shows the one it is in. */
 const openNamedChat = (threadId: ThreadId): void =>
   void openFullApp(threadId, fullAppPlace(pageStorage()));
+
+/**
+ * The ids of the chat's threads stand in the texts inside as the threads' names, as in the full app; a press opens the
+ * thread there, as the panel has no Workbench.
+ */
+function NamedThreads({
+  client,
+  chat,
+  children,
+}: {
+  readonly client: AppClient;
+  readonly chat: ThreadId | null;
+  readonly children: ReactNode;
+}): ReactNode {
+  const names = useThreadNames(useChatThreadList(client, chat).list);
+  const open = useCallback(
+    (thread: string): void => void openFullApp(chat, fullAppPlace(pageStorage()), thread),
+    [chat],
+  );
+  return (
+    <ThreadLinkContext value={open}>
+      <ThreadNamesContext value={names}>{children}</ThreadNamesContext>
+    </ThreadLinkContext>
+  );
+}
 
 /**
  * The arrow to the full app: it opens the chat where this panel chose last, a browser tab until it chooses. Its menu

@@ -1,8 +1,10 @@
 import type { ToolResultMessage } from "@oh-my-pi/pi-wire";
-import type { ReactNode } from "react";
+import { withThreadNames } from "@omp-app/contracts";
+import { type ReactNode, use } from "react";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
 import { ToolCard } from "../vendor/collab-web/components/transcript/ToolCard";
 import { ThinkingBlock } from "../vendor/collab-web/components/transcript/Transcript";
+import { ThreadNamesContext } from "../vendor/collab-web/components/transcript/threadNames";
 import { useFold } from "../vendor/collab-web/lib/fold";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import {
@@ -56,6 +58,7 @@ export function ToolGroup({
   readonly busy?: boolean;
 }): ReactNode {
   const [open, toggle] = useFold("tools", groupKey);
+  const threads = use(ThreadNamesContext);
 
   const calls = items.flatMap((item) => (item.kind === "call" ? [item] : []));
   const running = calls.filter(
@@ -66,7 +69,8 @@ export function ToolGroup({
   const status = now !== undefined || busy ? "run" : failed > 0 ? "err" : "ok";
   // The model's last lead-in ("Checking the queue:") says what the group is doing: its title, as plain words.
   const lead = items.findLast((item) => item.kind === "lead");
-  const title = lead?.kind === "lead" ? leadTitle(lead.text) : null;
+  const title =
+    lead?.kind === "lead" ? withThreadNames(leadTitle(lead.text), (id) => threads?.get(id)) : null;
 
   return (
     <div className={`tv-card tv-group${failed > 0 ? " tv-card--error" : ""}`}>

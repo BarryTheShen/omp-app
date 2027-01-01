@@ -31,6 +31,7 @@ import { highlightCode } from "../../tool-render/highlight";
 import { mathExtension } from "./math";
 import { withoutOpenFormula } from "./openFormula";
 import { secretPlaceholderExtension } from "./secretPlaceholders";
+import { ThreadNamesContext } from "./threadNames";
 
 /**
  * Opens a reply's link to a file (#17): the chat's pane gives it, and opens the file in the app's own viewer. Without
@@ -92,13 +93,6 @@ export const FigureContext = createContext<FigureDrawing | null>(null);
 
 /** omp-app: a Workbench thread's link, `omp-thread:<its id>`. */
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
-
-/**
- * omp-app: the Workbench threads the page knows, by id: a word, or a code span, that is one of their ids stands there as
- * that thread's name, a link to it (`omp-thread:<id>`), so a reply's "in thread mx7y5amsdbdvu2" says what it is about.
- * Any other word of letters and digits stays text. Null: no thread's id is looked for.
- */
-export const ThreadNamesContext = createContext<ThreadNames | null>(null);
 
 /** The threads `ThreadNamesContext` gave the render under way (marked's extensions see no context). */
 let knownThreads: ThreadNames | null = null;

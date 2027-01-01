@@ -93,7 +93,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
         .last()
         .click();
       await expect(transcript(page)).toContainText(
-        `Thread ${id} "Service setup": the person's answers to your questions:`,
+        "Thread Service setup: the person's answers to your questions:",
         { timeout: 60_000 },
       );
       await expect(transcript(page)).toContainText("Postgres");
