@@ -86,6 +86,9 @@ realTest.describe("new UI: a chat in your own browser", () => {
         "for (let turn = 0; turn < 12; turn += 1) { await tab.title(); await Bun.sleep(1000); }",
         `return await tab.evaluate(() => document.querySelector("input").value);`,
       ].join(" ");
+      // Its first message names the chat, on the card too.
+      await sendPrompt(box, "look at my mail rules");
+      await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
       await sendPrompt(
         box,
         `call_tool eval ${JSON.stringify({ language: "js", code, timeout: 90 })}`,
@@ -95,9 +98,12 @@ realTest.describe("new UI: a chat in your own browser", () => {
       const card = section
         .getByRole("list", { name: "Chats in your browser" })
         .getByRole("listitem");
-      await expect(card.getByRole("heading")).toContainText("requests access to your browser", {
-        timeout: 60_000,
-      });
+      await expect(card.getByRole("heading")).toHaveText(
+        "“look at my mail rules” requests access to your browser",
+        {
+          timeout: 60_000,
+        },
+      );
       const request = page.getByText("This chat requests access to your browser");
       await expect(request).toBeVisible();
       await page.screenshot({ path: join(screenshots, "own-browser-asks.png") });
@@ -119,7 +125,7 @@ realTest.describe("new UI: a chat in your own browser", () => {
       await expect(card.getByRole("button", { name: "Take over" })).toBeVisible();
 
       // Its turn is over: what it entered is there, its tab stays listed, and it may come back.
-      await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText("pong", { exact: true })).toHaveCount(2, { timeout: 60_000 });
       await page.getByRole("button", { name: /^eval const tab/ }).click();
       await expect(page.getByText(/^"?Internship replies"?$/)).toBeVisible();
       await expect(card.getByRole("button", { name: "Take over" })).toHaveCount(0);
