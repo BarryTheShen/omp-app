@@ -13,7 +13,7 @@ export const keptMachines = lastSeen<{ readonly machines: readonly AccessMachine
  * One row per run: the machine sends a record when a command starts and the same record (same `seq`) when it ends, and
  * the history keeps both. The finished one is shown, in the place of the first.
  */
-function oneRowPerRun(activity: readonly AccessActivity[]): AccessActivity[] {
+export function oneRowPerRun(activity: readonly AccessActivity[]): AccessActivity[] {
   const rows = new Map<string, AccessActivity>();
   for (const each of activity) {
     const key = `${each.record.machineId}-${each.record.seq}`;

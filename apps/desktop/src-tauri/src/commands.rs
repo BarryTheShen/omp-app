@@ -160,8 +160,8 @@ pub fn notify(app: AppHandle, summary: String, body: String) {
 }
 
 /// An agent's request (a chat or a folder asks to reach this computer): a notification that stays
-/// until it is clicked or dismissed, with the desktop's question sound, and no buttons. A click (the `default` action,
-/// see `on_notification_click`) opens the app's Agent access panel, where Allow asks the person's password; nothing
+/// until it is clicked or dismissed, with the desktop's question sound. A click or its one button, Review (see
+/// `on_notification_click`), opens the app's Agent access panel, where Allow asks the person's password; nothing
 /// here ever opens a password dialog. Returns the notification's id, to withdraw it once the request is answered. Asks
 /// the service on the calling thread: call it off the main thread. Never from a page.
 #[cfg(target_os = "linux")]
@@ -199,7 +199,8 @@ pub fn close_notification(id: u32) {
     });
 }
 
-/// Calls `clicked` with a notification's id whenever the person clicks a notification (its `default` action). Call it
+/// Calls `clicked` with a notification's id whenever the person clicks a notification (its `default` action) or its
+/// Review button. Call it
 /// on the main thread: the bus delivers the signal through the main loop that runs there.
 #[cfg(target_os = "linux")]
 pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
@@ -215,7 +216,7 @@ pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
                 gio::DBusSignalFlags::NONE,
                 move |_, _, _, _, _, parameters| {
                     if let Some((id, action)) = parameters.get::<(u32, String)>() {
-                        if action == "default" {
+                        if action == "default" || action == REVIEW {
                             clicked(id);
                         }
                     }
@@ -231,9 +232,13 @@ pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
 enum Style {
     /// Shown and gone, as the desktop decides.
     Plain,
-    /// Stays until clicked or dismissed, with a sound; a click is its `default` action.
+    /// Stays until clicked or dismissed, with a sound; a click is its `default` action, and Review does the same.
     Request,
 }
+
+/// The action of a request's Review button.
+#[cfg(target_os = "linux")]
+const REVIEW: &str = "review";
 
 /// The freedesktop notification service's `Notify`, on the session bus; returns the notification's id.
 #[cfg(target_os = "linux")]
@@ -249,7 +254,7 @@ fn send_notification(summary: &str, body: &str, style: Style) -> Result<u32, gtk
         // The specification's sound theme name for a question to the person.
         hints.insert("sound-name".to_owned(), "dialog-question".to_variant());
         // A `default` action is what a click on the notification itself invokes; it shows no button.
-        actions.extend(["default".to_owned(), "Open Agent access".to_owned()]);
+        actions.extend(["default", "Open Agent access", REVIEW, "Review"].map(str::to_owned));
     }
     // app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout (-1: the service decides).
     let message = (

@@ -5,6 +5,7 @@
  * dialog the guard asks for it.
  */
 import { chmod, rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { z } from "zod";
 import { LONGEST_ON_MINUTES } from "../guard/guard";
 import type { Agent } from "./agent";
@@ -105,6 +106,8 @@ export function agentStatus(agent: Agent): object {
     chats: agent.chats,
     /** Null: this computer's guard knows no jobs yet. */
     jobs: agent.jobs,
+    /** What `~/` stands for in a folder a chat asks for. */
+    home: homedir(),
   };
 }
 
