@@ -587,6 +587,47 @@ realTest.describe("a chat of another program than omp", () => {
     );
   });
 
+  echoTest.describe("beside an omp that has no model", () => {
+    echoTest.use({ noModel: true });
+
+    echoTest(
+      "words written for omp that come back to the box are still for omp, over a look elsewhere and a reload",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        await page.getByRole("button", { name: "Settings", exact: true }).click();
+        await page.getByRole("combobox", { name: "New chats run on" }).click();
+        await page.getByRole("option", { name: "Echo" }).click();
+        await page.keyboard.press("Escape");
+        await startNewChat(page);
+        await runOn(page, "omp");
+        await send(page, "hello there");
+        const still = async (): Promise<void> => {
+          await live(page);
+          await expect(messageBox(page)).toHaveValue("hello there", { timeout: MINUTE });
+          await expect(runsOn(page)).toHaveAccessibleName("Runs on: omp");
+        };
+        // omp refuses it: the box, empty since Enter, has it again.
+        await still();
+        await page.keyboard.press("Control+Shift+KeyD");
+        await expect(messageBox(page)).toHaveCount(0);
+        await startNewChat(page);
+        await still();
+        await page.reload();
+        await still();
+        // Refused once more, they can go to the other program.
+        await messageBox(page).press("Enter");
+        await still();
+        await runOn(page, "Echo");
+        await expect(messageBox(page)).toHaveValue("hello there");
+        await messageBox(page).press("Enter");
+        await expect(transcript(page).getByText("hello there", { exact: true })).toHaveCount(2, {
+          timeout: MINUTE,
+        });
+        nothingRefused(realApp);
+      },
+    );
+  });
+
   echoTest.describe("that wants a sign-in", () => {
     echoTest.use({ echo: { signIn: true } });
     const noModel = (page: Page) =>

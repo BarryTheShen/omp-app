@@ -1752,7 +1752,11 @@ describe("a chat that another program than omp runs", () => {
     await right.open();
     await right.whenSent();
     expect([texts(right), link.count("prompt")]).toEqual([["hello"], 1]);
-    // From its first message on it stays there, and the next new chat begins on the standard program.
+    // Stopped before its turn, that message is in the new chat's box again, for the same program, and another one can be
+    // chosen; once it is said the chat stays there, and the next new chat begins on the standard one.
+    expect([right.programOpen, programChosen("phone")]).toEqual([true, "echo"]);
+    const message = { role: "user", content: "hello", timestamp: Date.now() };
+    link.event({ type: "message_end", message, messageId: "m1" });
     expect([right.programOpen, programChosen("phone")]).toEqual([false, undefined]);
     noteHarnesses([{ id: "t-said" }]);
   });

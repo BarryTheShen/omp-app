@@ -193,8 +193,8 @@ export class PlaceStore {
   }
 
   /** The first message of the new chat `key` came back to its box. */
-  cameBack(key: string, id: ThreadId | null): void {
-    this.#write(cameBack(this.#places, key, id));
+  cameBack(key: string, id: ThreadId | null, program?: string): void {
+    this.#write(cameBack(this.#places, key, id, program));
   }
 
   /**

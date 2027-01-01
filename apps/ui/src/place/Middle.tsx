@@ -113,6 +113,10 @@ export function Middle({
   const latest = useRef({ main, chatShown, controllers });
   latest.current = { main, chatShown, controllers };
 
+  /** What a new chat of this program keeps to; nothing to keep to where the server has omp alone. */
+  const programNamed = (harness: string | undefined): string | undefined =>
+    harness ?? (newChatsOn(client).getSnapshot().programs.length > 0 ? OMP_ID : undefined);
+
   const [host] = useState<ChatHost>(() => ({
     client,
     caret,
@@ -139,11 +143,7 @@ export function Middle({
     onSent: (chat, made) => {
       if (made === null) {
         const { target } = chat;
-        const program = target.kind === "new" ? target.harness : undefined;
-        places.sent(
-          chat.box,
-          program ?? (newChatsOn(client).getSnapshot().programs.length > 0 ? OMP_ID : undefined),
-        );
+        places.sent(chat.box, programNamed(target.kind === "new" ? target.harness : undefined));
         void takeLeftOver(places);
         return;
       }
@@ -152,9 +152,9 @@ export function Middle({
       places.became(key, { id, file, folder: chat.folder }, was);
       void takeLeftOver(places);
     },
-    onBack: ({ newChatKey, threadId }) => {
+    onBack: ({ newChatKey, threadId, harness }) => {
       if (threadId !== null) begun.delete(threadId);
-      places.cameBack(newChatKey, threadId);
+      places.cameBack(newChatKey, threadId, programNamed(harness));
       void takeLeftOver(places);
     },
     onHelper: (chat, folder, { id, file }) => {

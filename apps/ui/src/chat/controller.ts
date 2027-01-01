@@ -483,7 +483,9 @@ export class ChatController {
     // Not with the message's first showing: one that comes back is in the box of a chat that no list has.
     if (target.kind === "new")
       this.store.subscribe(() => {
-        if (this.store.hasMessages) this.#draft.leaveNewChatKey();
+        if (!this.store.hasMessages) return;
+        this.#draft.leaveNewChatKey();
+        this.#program.fix();
       });
     this.store.onNoBox = (sent) => backToBox(this, [sent]);
     this.store.onSentFound = () => void this.#refreshState().catch(() => undefined);
@@ -1555,10 +1557,7 @@ export class ChatController {
         if (!this.store.hasMessages && this.#threadId !== null)
           noteFirstPrompt(this.#threadId, firstPromptTextOf(message.text));
         this.#becomesPersistent();
-        return this.#request("prompt", message, sendId).then((answer) => {
-          this.#program.fix();
-          return answer;
-        });
+        return this.#request("prompt", message, sendId);
       },
       bringBack: (failure) => this.#bringBack(failure).catch(() => false),
       readState: () => this.#refreshState().catch(() => undefined),

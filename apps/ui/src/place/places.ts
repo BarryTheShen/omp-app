@@ -264,14 +264,22 @@ export function lost(places: Places, key: string): Places {
 /**
  * The first message of the new chat `key`, which has the id `id` by now, came back to its box: omp refused it, or it was
  * stopped before its turn. Nothing was said, so no list has the chat, and it is the new chat again. Shown, it stays so,
- * and what was in New chat's box by then comes after it; else New chat finds its words by `left`.
+ * and what was in New chat's box by then comes after it; else New chat finds its words by `left`. `program`: what it
+ * runs on, which its words keep to: sent again on the standard one, they would go to another program's model and account.
  */
-export function cameBack(places: Places, key: string, id: ThreadId | null): Places {
+export function cameBack(
+  places: Places,
+  key: string,
+  id: ThreadId | null,
+  program?: string,
+): Places {
   if (places.fresh.key === key) return places;
   const next = nowKnown(places, key, NEW_CHAT, id);
-  if (!isStepTo(key, id)(now(places))) return leftOver(next, key);
   const left = [places.fresh.key, ...places.left.filter((each) => each !== key)];
-  return { ...next, fresh: { key, folder: places.fresh.folder }, left };
+  const back = isStepTo(key, id)(now(places))
+    ? { ...next, fresh: { key, folder: places.fresh.folder }, left }
+    : leftOver(next, key);
+  return program === undefined ? back : runOn(back, key, program);
 }
 
 /** No step leads to the new chat `key` any more: what stands in its box is found by `left`. */

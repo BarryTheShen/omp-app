@@ -29,8 +29,8 @@ export class RunsOn {
   }
 
   /**
-   * Whether the chat stays on it: from the first message the server took. An Edit of that one empties the chat again, and
-   * it still is that program's.
+   * Whether the chat stays on it: from the first message said in it. An Edit of that one empties the chat again, and it
+   * still is that program's. One that comes back was not said.
    */
   get fixed(): boolean {
     return this.#fixed;

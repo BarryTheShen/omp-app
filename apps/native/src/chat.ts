@@ -733,15 +733,18 @@ export class NativeChat {
   }
 
   /**
-   * Something was said: the chat is its own now, and the next new chat starts with an empty box. Not before: a first
-   * message that comes back (omp refused it, or it was stopped) is in the box of a chat that no list has.
+   * Something was said: the chat is its own now, and the next new chat starts with an empty box, on the program of the
+   * setting. Not before: a first message that comes back (omp refused it, or it was stopped) is in the box of a chat that
+   * no list has, and for the program it was written for.
    */
   #hasBegun(): void {
     if (this.#isBegun || this.target.kind !== "new") return;
     this.#isBegun = true;
+    this.#program.fix();
     this.draft.leaveNewChatKey(this.#isLeft);
     // (Left meanwhile, what is under the new chat's name is the next one's.)
     if (!this.#disposed && this.#threadId !== null) this.#keepBoxUnder(this.#threadId);
+    if (!this.#disposed && !this.#isLeft) chooseProgram(this.#newBox, null);
     for (const listener of [...this.#begun]) listener();
   }
 
@@ -812,12 +815,7 @@ export class NativeChat {
       whenTaken: () => this.#whenTaken(),
       prompt: (message, sendId) => {
         this.#becomesPersistent();
-        return this.#request("prompt", message, sendId).then((answer) => {
-          this.#program.fix();
-          // (Left meanwhile, what is under the new chat's name is the next one's.)
-          if (this.target.kind === "new" && !this.#disposed) chooseProgram(this.#newBox, null);
-          return answer;
-        });
+        return this.#request("prompt", message, sendId);
       },
       bringBack: (failure) => this.#bringBack(failure),
       readState: () => this.#readState().catch(() => undefined),

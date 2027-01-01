@@ -342,6 +342,23 @@ describe("ChatController", () => {
     await chat.dispose();
   });
 
+  test("a new chat whose first message came back can still run on another program; one that was said settles it", async () => {
+    const { controller, answers } = setUp();
+    answers.prompt = { resultFollows: true };
+    const folder = "/srv/project" as FolderPath;
+    const chat = new ChatController(controller.client, { kind: "new", folder }, folder, "pane-2");
+    const tell = (event: object): void => void chat.store.apply({ kind: "event", event } as never);
+    await chat.open();
+    await chat.send("look at the logs", "auto");
+    tell({ type: "prompt_result", status: "error", error: { message: "No model" } });
+    expect([chat.draft.shown, chat.programOpen]).toEqual(["look at the logs", true]);
+    await chat.send("look at the logs", "auto");
+    const message = { role: "user", content: "look at the logs", timestamp: Date.now() };
+    tell({ type: "message_end", message, messageId: "m1" });
+    expect(chat.programOpen).toBe(false);
+    await chat.dispose();
+  });
+
   test("a chat with hundreds of helpers reads the newest, says how many there are, and reads all once they are wanted", async () => {
     const { controller, file, count } = setUp(undefined, "/s/a.jsonl", ["host.helpers"]);
     file.helpers = Array.from({ length: 360 }, (_, at) => ({
