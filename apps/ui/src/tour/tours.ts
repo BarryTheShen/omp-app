@@ -5529,7 +5529,7 @@ const HELPERS_TOUR: Tour = {
 /** What the app cannot do yet is asked for by the chats, and built after the person's yes (2027-01-02). */
 const REQUESTS_TOUR: Tour = {
   id: "feature-requests",
-  title: "What the app cannot do yet",
+  title: "Ask for a missing feature",
   minutes: 1,
   sandbox: false,
   steps: [
@@ -5557,13 +5557,13 @@ const REQUESTS_TOUR: Tour = {
 /** The iPhone shows tables, notebooks, JSON, archives, web pages and SVG as what they are; the browser folds (2027-01-02). */
 const IPHONE_FILES_TOUR: Tour = {
   id: "iphone-files",
-  title: "More files to look at on the iPhone",
+  title: "More files on the iPhone",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "More files to look at on the iPhone",
+      title: "More files on the iPhone",
       text: "In the iPhone and iPad app, a file under <b>Details</b> → <b>Files</b> opens as what it is: a CSV file as a table (tap a column's name to sort by it, a row to see all of it), a notebook with its results, a ZIP or TAR with what is inside, a web page and an SVG as you would see them, and JSON as lines that fold with a tap. <b>Source</b> shows the text.",
       action: next,
     },
@@ -5619,7 +5619,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-feature-requests",
     when: "2026-12-30T22:45:00Z",
     summary:
-      "Ask any chat for something the app cannot do yet: it asks the agent that builds the app, in a thread, and goes on with what you wanted once it is there. Nothing is built before your yes: the plan comes as a question, and the thread says under its title how it stands. Takes feature requests, in an agent's menu, says which one gets them.",
+      "Ask any chat for something the app cannot do yet: it asks the agent that builds the app, in a thread, and goes on with what you wanted once it is there. Nothing is built before your yes: the plan comes as a question, and the thread says under its title how it stands. The agent they go to is the one with Takes feature requests in its menu switched on.",
     tours: [REQUESTS_TOUR],
   },
   {

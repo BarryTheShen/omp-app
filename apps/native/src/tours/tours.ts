@@ -155,7 +155,7 @@ export const HELPERS_TOUR: PhoneTour = {
 
 export const REQUESTS_TOUR: PhoneTour = {
   id: "phone-feature-requests",
-  title: "What the app cannot do yet",
+  title: "Ask for a missing feature",
   steps: [
     {
       target: null,
