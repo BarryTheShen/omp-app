@@ -25,7 +25,31 @@ export function caretAfterEdit(before: string, after: string): number {
 
 /** The edit with every pointer it touched in part taken whole; null when it left them whole or untouched. */
 export function keptEdit(before: string, after: string, known: Iterable<string>): KeptEdit | null {
-  return keepWhole(before, after, caretAfterEdit(before, after), tokensIn(before, [...known]));
+  const tokens = tokensIn(before, [...known]);
+  if (cutLeavesWhole(before, after, tokens)) return null;
+  return keepWhole(before, after, caretAfterEdit(before, after), tokens);
+}
+
+/**
+ * Whether `after` is `before` with one piece cut out that holds each pointer whole or not at all. The texts alone often
+ * fit more than one such piece: a pointer cut after a word that ends as it does ("menu @Birthday menu ") was read as one
+ * cut in part, and took the word's end along; of two pictures of one size, both markers went.
+ */
+function cutLeavesWhole(before: string, after: string, tokens: readonly BoxToken[]): boolean {
+  const cut = before.length - after.length;
+  if (cut <= 0) return false;
+  let last = 0;
+  while (last < after.length && before[last] === after[last]) last++;
+  let first = after.length;
+  while (first > 0 && before[first - 1 + cut] === after[first - 1]) first--;
+  for (let at = first; at <= last; at++)
+    if (
+      tokens.every(
+        ({ start, end }) => end <= at || start >= at + cut || (start >= at && end <= at + cut),
+      )
+    )
+      return true;
+  return false;
 }
 
 /** A selection kept off pointers' insides (`snapSelection`), `previous` being where the caret was. */
