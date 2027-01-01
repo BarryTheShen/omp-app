@@ -48,6 +48,7 @@ export function SettingsScreen({
       style={styles.screen}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
+      automaticallyAdjustKeyboardInsets
     >
       <SearchField words="Search the settings" style={styles.search} onQuery={setQuery} />
       <ScopeSwitch settings={settings} folder={folder} />

@@ -97,7 +97,7 @@ import { setFocusedChat } from "./focusedChat";
 import { Held } from "./held";
 import { HeldPlace } from "./heldPlace";
 import { SightContext, useChatPart, useInSight, useThreads } from "./inView";
-import { KeyboardKey } from "./KeyboardKey";
+import { KeyboardKey, KeyOverRow } from "./KeyboardKey";
 import { useKeyboardRoom } from "./keyboard";
 import { BoxEdgeContext } from "./keyboardPull";
 import { laidOutLately } from "./laidOut";
@@ -1172,8 +1172,18 @@ export const ChatScreen = memo(function ChatScreen({
   /** The panel in the keyboard's place, of that height, frame by frame; and the box's height without one. */
   const boxPanel = useSharedValue(0);
   const boxAlone = useSharedValue(BOX_HEIGHT);
+  /** The box's height, and the room over it that the key for the keyboard takes of an error's card. */
+  const over = useRef({ box: BOX_HEIGHT, key: 0 }).current;
+  const keyTakes = useCallback(
+    (px: number) => {
+      over.key = px;
+      end.box(over.box + px);
+    },
+    [end, over],
+  );
   const boxIs = (px: number) => {
-    end.box(px);
+    over.box = px;
+    end.box(px + over.key);
     setBoxHeight(px);
     if (boxPanel.value === 0) boxAlone.value = px;
   };
@@ -1807,6 +1817,9 @@ export const ChatScreen = memo(function ChatScreen({
                                       ) : null}
                                       {/* The details over the chat have their own. */}
                                       {details === null ? <KeyboardKey bottom={boxHeight} /> : null}
+                                      {details === null && rows.at(-1)?.kind === "failure" ? (
+                                        <KeyOverRow onRoom={keyTakes} />
+                                      ) : null}
                                       {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
               frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
                                       {several ? (
