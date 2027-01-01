@@ -126,13 +126,18 @@ export const BrowserUse = z
     /**
      * `asked`: the person has not answered yet. `works`: the chat is at work. `paused`: the person has taken the browser
      * over, and what the chat does there waits. `rests`: its turn is over. `finished`: it has rested for a while, and the
-     * tabs it opened are closed but those in `tabs`, which were kept for the person.
+     * tabs it opened are closed but those in `tabs`, which were kept for the person. `stopped`: a chat that is always
+     * allowed was stopped, and may go on once the person writes in it.
      */
-    state: z.enum(["asked", "works", "paused", "rests", "finished"]),
+    state: z.enum(["asked", "works", "paused", "rests", "finished", "stopped"]),
     /** Allowed until the person takes it back; otherwise for the chat's task. */
     always: z.boolean(),
-    /** The tab it is in, and what it does there ("Typing in “Rule name”"). */
+    /** The tab it is in. */
     at: TabId.nullable(),
+    /**
+     * What it does there ("Typing in “Rule name”"), null while it does something else. Of one that asks: what it was
+     * doing then, in its own words.
+     */
     doing: z.string().nullable(),
     tabs: z.array(BrowserTab),
     /** When it finished, and how many tabs were closed then. */
@@ -145,13 +150,27 @@ export const BrowserUses = z
   .object({
     /** The person's browser as they know it ("Edge on laptop"); null while none is connected. */
     where: z.string().nullable(),
+    /** The browser's computer, while it stays awake for the chats that work there. */
+    awake: z.string().nullable(),
     uses: z.array(BrowserUse),
   })
   .strict();
 export type BrowserUses = z.infer<typeof BrowserUses>;
 
-/** What the person does about a chat in their browser: take it over and give it back, end the chat's use, and close the tabs that were kept for them. */
-export const BrowserUseDoes = z.enum(["take", "give", "stop", "close"]);
+/**
+ * What the person does about a chat in their browser: answer it (for its task, always, or no), take the browser over and
+ * give it back, stop what it does there, take the permission back, and close the tabs that were kept for them.
+ */
+export const BrowserUseDoes = z.enum([
+  "allow",
+  "always",
+  "deny",
+  "take",
+  "give",
+  "stop",
+  "end",
+  "close",
+]);
 export type BrowserUseDoes = z.infer<typeof BrowserUseDoes>;
 
 /** The scope of `frame` for a small live picture of the tab a chat is in, in the person's own browser. */

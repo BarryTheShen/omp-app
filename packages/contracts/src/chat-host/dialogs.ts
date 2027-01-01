@@ -225,6 +225,8 @@ export interface FormDialog extends Timed {
 /** A tool approval with omp's own choices: `once` is always among them, so a host never matches labels to find it. */
 export interface ApproveDialog extends Timed {
   readonly prompt: ExtensionApprovalPrompt;
+  /** The app's own request for something of the person's (their browser), not a tool's: sentences, and its yes is Allow. */
+  readonly access?: boolean;
 }
 
 // UI events: no answer.

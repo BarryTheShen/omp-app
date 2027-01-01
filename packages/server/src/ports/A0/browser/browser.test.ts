@@ -75,7 +75,7 @@ function choiceStore(chosen: boolean): EdgeChoiceStore & { saved: () => boolean 
 /** The user's own browser with no chat in it. */
 const noChats = {
   chats: {
-    list: (): BrowserUses => ({ where: null, uses: [] }),
+    list: (): BrowserUses => ({ where: null, awake: null, uses: [] }),
     does: () => undefined,
     onChange: () => () => undefined,
   },
@@ -291,6 +291,7 @@ describe("the chats in the user's own browser", () => {
   const MAIL = ThreadId.parse("mail");
   const use = (at: string | null, doing: string | null): BrowserUses => ({
     where: "Edge on laptop",
+    awake: null,
     uses: [
       {
         chat: MAIL,

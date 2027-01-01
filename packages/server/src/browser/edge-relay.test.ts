@@ -103,6 +103,8 @@ test("the app's relay takes a browser from another computer only through a carri
 
   // A carrier the server let in: the extension's hello reaches the relay, and the browser shows as connected.
   const carrier = open(carrierUrl);
+  const heard: unknown[] = [];
+  carrier.onmessage = ({ data }) => heard.push(data);
   await new Promise((opened) => {
     carrier.onopen = opened;
   });
@@ -118,6 +120,10 @@ test("the app's relay takes a browser from another computer only through a carri
   await until("the browser connects", async () => (await relay.refresh()).connected);
   expect(relay.state()).toMatchObject({ running: true, connected: true, carried: true });
   await until("the chats find it", () => discovery.published.includes(door.port));
+  // An older carrier would give the browser's extension everything it hears: it is not asked to keep its computer awake.
+  relay.keepAwake(true);
+  await Bun.sleep(100);
+  expect(heard.filter((data) => String(data).includes("awake"))).toEqual([]);
 
   // The carrier gone, the browser is gone too, and the chats no longer find the relay.
   carrier.close();

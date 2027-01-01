@@ -11,6 +11,7 @@ import {
   BrowserPort,
   type BrowserStatus,
   type BrowserTarget,
+  type ThreadId,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -27,6 +28,7 @@ import {
   View,
 } from "react-native";
 import { InputLine } from "../../ui/src/panels/browser/inputLine";
+import { useChatsInOwnBrowser } from "../../ui/src/panels/browser/uses";
 import { useGone, usePresses } from "../../ui/src/useAtPress";
 import { useAddress } from "./addressTyped";
 import { Icon, type IconName } from "./chrome";
@@ -35,6 +37,7 @@ import { useWatched } from "./inView";
 import { useOwnKeyboardKey } from "./KeyboardKey";
 import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
 import { colors } from "./theme";
+import { FoldedTabs, UseCards } from "./UseCards";
 
 const TARGETS: readonly {
   readonly id: BrowserTarget;
@@ -58,8 +61,18 @@ const TARGETS: readonly {
   },
 ];
 
-export function BrowserTab({ client }: { client: AppClient }) {
+export function BrowserTab({
+  client,
+  current,
+  onOpenChat,
+}: {
+  client: AppClient;
+  /** The chat the panel belongs to. */
+  current: ThreadId | null;
+  onOpenChat: (chat: ThreadId) => void;
+}) {
   const [status, setStatus] = useState<BrowserStatus | null>(null);
+  const chats = useChatsInOwnBrowser(client);
   const [problem, setProblem] = useState<string | null>(null);
   const [choosing, setChoosing] = useState<BrowserTarget | null>(null);
   const [starting, setStarting] = useState(false);
@@ -129,6 +142,8 @@ export function BrowserTab({ client }: { client: AppClient }) {
   // The page in front is the one that draws and takes input, or the one just picked; none known: the first.
   const front = picks.at(-1)?.on ?? app.front;
   const shown = tabs.find((each) => each.id === front) ?? tabs[0] ?? null;
+  const own = target === "edge";
+  const showOwn = (id: string): void => void browser.showOwn({ id }).catch(fail);
   return (
     <View style={styles.tab}>
       <View style={styles.pad}>
@@ -159,17 +174,44 @@ export function BrowserTab({ client }: { client: AppClient }) {
           ))}
         </View>
         <Text style={kit.note}>{TARGETS.find((each) => each.id === target)?.said}</Text>
-        {target === "edge" || edge.problem !== null ? (
+        {own || edge.problem !== null ? (
           <Text style={edge.problem === null ? kit.note : kit.problem}>
             {edge.problem ??
               (edge.connected
-                ? `Your browser is connected${edge.browser === null ? "" : ` (${edge.browser})`}: ${edge.tabs.length} tab${edge.tabs.length === 1 ? "" : "s"}.`
+                ? chats?.where
+                  ? `Connected: ${chats.where}. Each chat asks you before it uses it.`
+                  : `Your browser is connected${edge.browser === null ? "" : ` (${edge.browser})`}.`
                 : edge.carried
                   ? "Waiting for the browser's relay extension to connect."
                   : "Waiting for your computer: its desktop app carries its browser here, or run omp-app relay with this server's address there.")}
           </Text>
         ) : null}
       </View>
+      {own ? (
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          style={styles.own}
+          contentContainerStyle={styles.pad}
+        >
+          {chats === null ? null : (
+            <UseCards
+              client={client}
+              chats={chats}
+              current={current}
+              onOpenChat={onOpenChat}
+              onShow={showOwn}
+              onFail={fail}
+            />
+          )}
+          {edge.connected && edge.tabs.length > 0 ? (
+            <FoldedTabs
+              title={`All tabs (${edge.tabs.length})`}
+              tabs={edge.tabs}
+              onShow={showOwn}
+            />
+          ) : null}
+        </ScrollView>
+      ) : null}
       {!app.running ? (
         <View style={styles.pad}>
           <Text style={kit.muted}>
@@ -255,13 +297,16 @@ export function BrowserTab({ client }: { client: AppClient }) {
           {shown === null ? (
             <Text style={[kit.muted, styles.pad]}>No page is open.</Text>
           ) : (
-            <LiveView
-              key={shown.id}
-              client={client}
-              id={shown.id}
-              title={shown.title}
-              onFail={fail}
-            />
+            // Beside your own browser's chats, which scroll then, it keeps a height to work in.
+            <View style={[styles.shownPage, own && styles.beside]}>
+              <LiveView
+                key={shown.id}
+                client={client}
+                id={shown.id}
+                title={shown.title}
+                onFail={fail}
+              />
+            </View>
           )}
         </>
       )}
@@ -618,6 +663,9 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 13,
   },
+  own: { flexGrow: 0, flexShrink: 1 },
+  shownPage: { flex: 1 },
+  beside: { minHeight: 240 },
   live: { flex: 1, gap: 6 },
   screen: {
     flex: 1,

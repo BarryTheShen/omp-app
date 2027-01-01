@@ -3,39 +3,33 @@
  * its own with omp's native host, and between them a carrier as the desktop app is, and the app's relay, door and rules.
  */
 import { afterAll, beforeAll, expect } from "bun:test";
-import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
-import { VERSION } from "@oh-my-pi/pi-utils/dirs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ThreadId } from "@omp-app/contracts";
 import type { ApproveAnswer } from "@omp-app/contracts/chat-host";
 import { AppLine } from "../../src/browser/app-line";
 import { personsPage, until } from "../../src/browser/bar-rig";
 import { TabBars } from "../../src/browser/bars";
-import { CdpConnection } from "../../src/browser/cdp";
+import type { CdpConnection } from "../../src/browser/cdp";
 import { BrowserDoor } from "../../src/browser/door";
 import { type CarriedLink, EdgeRelay } from "../../src/browser/edge-relay";
 import { OwnTabs } from "../../src/browser/own-tabs";
-import { findChrome, ServerBrowser } from "../../src/browser/server-browser";
 import { ChatsInBrowser } from "../../src/browser/uses";
 import { UsesBook } from "../../src/browser/uses-book";
 import { BROWSER_DOOR_ENV } from "../../src/chat-host/own-browser";
+import { type PersonsBrowser, personsChrome, startPersonsBrowser } from "./persons-browser";
 import { type Chat, chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
 
-const RELAY = resolve(
-  import.meta.dir,
-  "../../node_modules/@oh-my-pi/pi-coding-agent/src/tools/browser/relay",
-);
 /** How long a call waits at the door here. */
 const HOLD_MS = 5_000;
 
-const chrome = findChrome(process.env);
+const chrome = personsChrome();
 const chats = chatHostChats();
 const asked: { chat: ThreadId; answer: (said: ApproveAnswer) => void }[] = [];
 const notices: string[] = [];
 let folder: string;
-let browser: ServerBrowser;
+let browser: PersonsBrowser;
 let door: BrowserDoor;
 let uses: ChatsInBrowser;
 let relay: EdgeRelay;
@@ -123,6 +117,7 @@ beforeAll(async () => {
     bars,
     tabs: new OwnTabs(line),
     where: () => relay.who()?.name ?? null,
+    awake: () => null,
     busy: () => working,
     doing: () => null,
     titleOf: async (chat) => `Chat ${chat}`,
@@ -143,57 +138,13 @@ beforeAll(async () => {
   });
   await relay.ensure();
 
-  // A Chrome that takes an extension from a folder, and omp's native host for it, led to the carrier.
-  const wrapper = join(folder, "chrome");
-  await Bun.write(wrapper, `#!/bin/sh\nexec ${chrome} --enable-unsafe-extension-debugging "$@"\n`);
-  await chmod(wrapper, 0o755);
-  const profileDir = join(folder, "profile");
-  browser = new ServerBrowser({
-    chrome: wrapper,
-    profileDir,
-    downloadsDir: join(folder, "downloads"),
-    port: 0,
-    noSandbox: true,
-  });
-  const { relayExtensionFiles } = (await import(join(RELAY, "extension-files.ts"))) as {
-    relayExtensionFiles: (version: string) => Promise<Record<string, string | Buffer>>;
-  };
-  const extension = join(folder, "extension");
-  for (const [name, content] of Object.entries(await relayExtensionFiles(VERSION)))
-    await Bun.write(join(extension, name), content);
-  await Bun.write(
-    join(folder, "host.ts"),
-    `import { runNativeHost } from ${JSON.stringify(join(RELAY, "native-host.ts"))};\nawait runNativeHost(${carrier.port});\n`,
-  );
-  const host = join(folder, "host.sh");
-  await Bun.write(host, `#!/bin/sh\nexec ${process.execPath} ${join(folder, "host.ts")}\n`);
-  await chmod(host, 0o755);
-  const manifest = JSON.stringify({
-    name: "sh.omp.browser",
-    description: "omp",
-    path: host,
-    type: "stdio",
-    allowed_origins: [`chrome-extension://${extensionIdForPath(extension)}/`],
-  });
-  // Chrome reads it from the profile's folder when that is not its usual one.
-  const config = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
-  for (const at of [profileDir, join(config, "google-chrome"), join(config, "chromium")]) {
-    const file = join(at, "NativeMessagingHosts", "sh.omp.browser.json");
-    if (at !== profileDir && (await Bun.file(file).exists())) continue;
-    await mkdir(join(at, "NativeMessagingHosts"), { recursive: true });
-    await Bun.write(file, manifest);
-  }
-  await browser.start();
-  const about = await fetch(`${browser.address()}/json/version`);
-  const { webSocketDebuggerUrl } = (await about.json()) as { webSocketDebuggerUrl: string };
-  person = await CdpConnection.open(webSocketDebuggerUrl);
-  await person.send("Extensions.loadUnpacked", { path: extension });
+  browser = await startPersonsBrowser(folder, carrier.port as number);
+  person = browser.person;
   await linked();
 }, 120_000);
 
 afterAll(async () => {
   await chats.stopAll();
-  person?.close();
   await browser?.stop();
   uses?.close();
   bars?.close();

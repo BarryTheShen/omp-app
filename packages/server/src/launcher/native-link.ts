@@ -8,6 +8,7 @@
  * a socket on the relay. No `Origin` goes to the relay: omp's relay takes its CDP clients only without one.
  */
 import { discoverRelayEndpoints } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/discovery";
+import { awakeOf } from "../browser/awake";
 
 /** How often the published relays are read; a browser that starts is linked within this time. */
 const LOOK_MS = 2_000;
@@ -28,6 +29,8 @@ export interface NativeLinkOptions {
   readonly say: (line: string) => void;
   /** The app answered 4401: this computer's device was removed. */
   readonly unpaired: () => void;
+  /** The app wants this computer awake, or no longer does, over this link. */
+  readonly awake: (link: WebSocket, on: boolean) => void;
   readonly silentMs?: number;
 }
 
@@ -66,7 +69,7 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
   let retryAt = 0;
 
   const link = (relay: string): void => {
-    const control = options.connect(`${options.upstreamUrl}?link=relay`);
+    const control = options.connect(`${options.upstreamUrl}?link=relay&awake=1`);
     const channels = new Set<WebSocket>();
     linked = { relay, control };
     // The app says every 15 s that it is there. A laptop that slept or changed networks hears nothing more, and nothing
@@ -90,6 +93,8 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
       options.say("This computer's browser is linked to the app.");
     };
     control.onmessage = (event) => {
+      const awake = awakeOf(event.data);
+      if (awake !== null) return options.awake(control, awake);
       let message: unknown;
       try {
         message = JSON.parse(String(event.data));
@@ -105,6 +110,7 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
     };
     control.onclose = (event) => {
       gone();
+      options.awake(control, false);
       if (event.code !== 1000) retryAt = Date.now() + RETRY_MS;
       for (const channel of channels) channel.close(1000);
       if (event.code === 4401) options.unpaired();

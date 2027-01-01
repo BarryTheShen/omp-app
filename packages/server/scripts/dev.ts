@@ -1775,15 +1775,21 @@ export async function createCompositionServer(
     changed: () => browserDoor.changed(),
     logger,
   });
+  /** The other computer the person's browser is on, by the name of its carrier. */
+  const browsersComputer = (): string | null => {
+    const device = edgeRelay.who()?.device;
+    return devices.store.list().find(({ id }) => id === device)?.name ?? null;
+  };
   const uses: ChatsInBrowser = new ChatsInBrowser({
     book: await UsesBook.open(appDataDir, logger),
     bars,
     tabs: ownTabs,
     where: () => {
       const browser = edgeRelay.who();
-      const computer = devices.store.list().find(({ id }) => id === browser?.device)?.name;
-      return browser && (computer === undefined ? browser.name : `${browser.name} on ${computer}`);
+      const computer = browsersComputer();
+      return browser && (computer === null ? browser.name : `${browser.name} on ${computer}`);
     },
+    awake: () => (edgeRelay.awake ? browsersComputer() : null),
     busy: (chat) => processRegistry.busyOf(chat) === true,
     doing: a0Runtime.own.doing,
     titleOf: async (chat) => (await chatTitle(chat)) ?? "New chat",
@@ -1796,6 +1802,7 @@ export async function createCompositionServer(
   browserUses = uses;
   a0Runtime.tasks.onTurnEnd((threadId) => uses.rested(threadId));
   const edgeRelay = new EdgeRelay({ port: EDGE_RELAY_PORT, door: browserDoor, uses, logger });
+  uses.onChange(() => edgeRelay.keepAwake(uses.needsComputer()));
   uses.start();
   if (chrome !== null)
     ownBrowser = new ServerBrowser({

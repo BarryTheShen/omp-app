@@ -19,6 +19,7 @@ import {
   SOCKET_PROTOCOL,
 } from "@omp-app/contracts";
 import { z } from "zod";
+import { Awake, awakeOf, awakeWord } from "../browser/awake";
 import { startNativeLink } from "./native-link";
 
 /** Each app address this computer's carrier paired with, and its key there. */
@@ -82,6 +83,8 @@ export interface RelayCarrierOptions {
   readonly say: (line: string) => void;
   /** The relays omp's native hosts published on this computer, newest first (omp's discovery unless given). */
   readonly endpoints?: () => Promise<string[]>;
+  /** Keeps this computer awake while a chat works in its browser (the system's own way unless given). */
+  readonly awake?: Pick<Awake, "want">;
 }
 
 /** A running carrier: `done` settles when it stops for good (its key removed, or `stop`). */
@@ -122,6 +125,11 @@ export async function startRelayCarrier(
     socket.binaryType = "arraybuffer";
     return socket;
   };
+  const keeper = options.awake ?? new Awake();
+  const keepAwake = async (link: WebSocket, on: boolean): Promise<void> => {
+    const stays = await keeper.want(link, on);
+    if (link.readyState === WebSocket.OPEN) link.send(awakeWord(stays));
+  };
   let finish: (why: string) => void = () => undefined;
   const done = new Promise<string>((resolve) => {
     finish = resolve;
@@ -149,19 +157,24 @@ export async function startRelayCarrier(
       },
       websocket: {
         open(socket) {
-          const upstream = connect(upstreamUrl);
+          const upstream = connect(`${upstreamUrl}?awake=1`);
           socket.data.upstream = upstream;
           upstream.onopen = () => {
             for (const data of socket.data.waiting.splice(0)) upstream.send(data);
             options.say("The browser's extension is connected to the app.");
           };
-          upstream.onmessage = (event) =>
-            socket.send(
-              typeof event.data === "string"
-                ? event.data
-                : new Uint8Array(event.data as ArrayBuffer),
-            );
+          upstream.onmessage = (event) => {
+            const awake = awakeOf(event.data);
+            if (awake !== null) void keepAwake(upstream, awake);
+            else
+              socket.send(
+                typeof event.data === "string"
+                  ? event.data
+                  : new Uint8Array(event.data as ArrayBuffer),
+              );
+          };
           upstream.onclose = (event) => {
+            void keepAwake(upstream, false);
             if (event.code === 4401) {
               unpaired();
             } else if (event.code === 4409) {
@@ -195,6 +208,7 @@ export async function startRelayCarrier(
     ...(options.endpoints === undefined ? {} : { endpoints: options.endpoints }),
     say: options.say,
     unpaired,
+    awake: (link, on) => void keepAwake(link, on),
   });
   done.then(async (why) => {
     listener?.stop(true);

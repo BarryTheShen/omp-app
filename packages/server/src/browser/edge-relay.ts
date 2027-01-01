@@ -8,6 +8,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
 import { closeCode } from "../connection-rules";
 import type { Logger } from "../logging";
+import { awakeOf, awakeWord } from "./awake";
 import { type Answered, type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
 import type { BrowserDoor, DoorKeeper } from "./door";
 import { addressSide, bridgeSide, type ListedTab, type RelaySide } from "./relay-side";
@@ -55,11 +56,14 @@ export interface CarriedLink {
  * What a carrier's socket brings (`/browser-relay`): its browser's extension (an extension that connects to
  * 127.0.0.1:9224 itself, up to omp 19.0); the control link of the relay omp's native host serves on its computer (omp
  * 19.1 and later, `?link=relay`); or a channel it opened for one of that relay's sockets (`?channel=<id>`). `device` is
- * the paired device the socket signed in as.
+ * the paired device the socket signed in as; `awake`: the carrier can keep its computer awake (`awake.ts`, `?awake=1`).
  */
 export type CarryLink =
-  | { readonly kind: "extension"; readonly device: string | null }
-  | { readonly kind: "relay"; readonly device: string | null }
+  | {
+      readonly kind: "extension" | "relay";
+      readonly device: string | null;
+      readonly awake?: boolean;
+    }
   | { readonly kind: "channel"; readonly id: string; readonly device: string | null };
 
 /** What the Browser port needs of the relay; `EdgeRelay` is the real one. */
@@ -137,6 +141,9 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   #carriers = 0;
   /** The computer whose extension was brought last, by the device its carrier signed in as. */
   #carrier: string | null = null;
+  /** The links whose computers can be kept awake, and whether each says that it is. */
+  readonly #sleepers = new Map<CarrierEnd, boolean>();
+  #keepsAwake = false;
   /** What the person calls the browser. */
   #name = "Chrome";
   #problem: string | null = null;
@@ -237,7 +244,40 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     }
   }
 
-  carry(carrier: CarrierEnd, link: CarryLink): CarriedLink | string {
+  /** Keeps the computer of a carried browser awake while `on`, where its carrier can. */
+  keepAwake(on: boolean): void {
+    if (on === this.#keepsAwake) return;
+    this.#keepsAwake = on;
+    for (const end of this.#sleepers.keys()) end.send(awakeWord(on));
+  }
+
+  /** That computer says that it stays awake. */
+  get awake(): boolean {
+    return [...this.#sleepers.values()].includes(true);
+  }
+
+  carry(end: CarrierEnd, link: CarryLink): CarriedLink | string {
+    const joined = this.#join(end, link);
+    if (typeof joined === "string" || link.kind === "channel" || !link.awake) return joined;
+    this.#sleepers.set(end, false);
+    if (this.#keepsAwake) end.send(awakeWord(true));
+    return {
+      receive: (data) => {
+        const awake = awakeOf(data);
+        if (awake === null) joined.receive(data);
+        else {
+          this.#sleepers.set(end, awake);
+          this.#uses?.listed();
+        }
+      },
+      close: () => {
+        this.#sleepers.delete(end);
+        joined.close();
+      },
+    };
+  }
+
+  #join(carrier: CarrierEnd, link: CarryLink): CarriedLink | string {
     if (!this.#wanted) return "Your own browser is not chosen in the Browser panel.";
     if (link.kind === "relay") return this.#carryRelay(carrier, link.device);
     if (link.kind === "channel") {

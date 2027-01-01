@@ -7,6 +7,7 @@ import {
   BrowserStatus,
   type BrowserTarget,
   DevicesPort,
+  type ThreadId,
 } from "@omp-app/contracts";
 import { ArrowLeft, ArrowRight, Copy, Plus, RotateCw, X } from "lucide-react";
 import {
@@ -23,6 +24,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { ChatTarget } from "../../chat/controller";
 import { writeClipboard } from "../../clipboard";
 import { desktopBridge } from "../../desktop/bridge";
 import { keepReading } from "../../follow";
@@ -31,6 +33,8 @@ import { useWaitProbe } from "../../perf/waits";
 import { useSidewaysRow } from "../../sidewaysRow";
 import { useGone } from "../../useAtPress";
 import { InputLine } from "./inputLine";
+import { FoldedTabs, UseCards } from "./UseCards";
+import { type ChatsInOwnBrowser, useChatsInOwnBrowser } from "./uses";
 
 const failureText = (failure: unknown): string =>
   failure instanceof AppFailure
@@ -103,12 +107,23 @@ export function keyInput(
 const KEPT = lastSeen<BrowserStatus>("browser", checkedBy(BrowserStatus));
 
 /**
- * The app's own browser (Browser and relay control, B3): a Chrome on the server's machine, its tabs, an address bar and
- * the shown page, live. A click, a tap, the wheel, a swipe and the keys go to the page as its own input; a phone types
- * through the field under the page. The page is drawn at the panel's size while the panel is open.
+ * The browser chats use. The app's own (Browser and relay control, B3): a Chrome on the server's machine, its tabs, an
+ * address bar and the shown page, live. A click, a tap, the wheel, a swipe and the keys go to the page as its own input; a
+ * phone types through the field under the page. The page is drawn at the panel's size while the panel is open. Or the
+ * person's own: the chats in it, each on a card (`UseCards`).
  */
-export function BrowserPanel({ client }: { readonly client: AppClient }): ReactNode {
+export function BrowserPanel({
+  client,
+  current = null,
+  openChat,
+}: {
+  readonly client: AppClient;
+  /** The chat open beside the panel. */
+  readonly current?: ThreadId | null;
+  readonly openChat?: ((target: ChatTarget) => void) | undefined;
+}): ReactNode {
   const [status, setStatus] = useLastSeen(KEPT);
+  const chats = useChatsInOwnBrowser(client);
   const [problem, setProblem] = useState<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const shownRef = useRef(shown);
@@ -285,6 +300,10 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
         <EdgeSection
           client={client}
           edge={status.edge}
+          chats={chats}
+          current={current}
+          openChat={openChat}
+          onFail={(failure) => setProblem(failureText(failure))}
           chosen={target === "edge"}
           onChoose={() => choose("edge")}
           onStop={() => {
@@ -390,7 +409,10 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
             onFail={setProblem}
           />
           {tab !== null ? (
-            <LiveView client={client} id={tab.id} title={tab.title} onFail={setProblem} />
+            // Beside your own browser's chats, which scroll then, it keeps a height to work in.
+            <div className={`flex flex-1 flex-col ${target === "edge" ? "min-h-60" : "min-h-0"}`}>
+              <LiveView client={client} id={tab.id} title={tab.title} onFail={setProblem} />
+            </div>
           ) : (
             tabs.length === 0 && (
               <p className="px-4 py-3 text-[0.8125rem] text-t3">No page is open.</p>
@@ -418,27 +440,37 @@ function stopCarrying(): void {
     })
     .catch(() => undefined);
 }
+
 /**
- * "Your own browser": the relay's state (none running yet, waiting for the browser, or connected with its tabs). On
- * the app's own computer the extension connects to the relay there with the relay's token; from another computer a
+ * "Your own browser": the relay's state (none running yet, waiting for the browser, or connected), the chats in it, and
+ * its tabs. On the app's own computer the extension connects to the relay there with the relay's token; from another computer a
  * carrier brings its connection: the desktop app there, or `omp-app relay <this address>`. Chosen, it stays until
  * another browser is chosen here, or until **Stop using your browser**, which also ends this desktop app's carrying.
  */
 function EdgeSection({
   client,
   edge,
+  chats,
+  current,
+  openChat,
   chosen,
   onChoose,
   onStop,
+  onFail,
 }: {
   readonly client: AppClient;
   readonly edge: BrowserStatus["edge"];
+  readonly chats: ChatsInOwnBrowser | null;
+  readonly current: ThreadId | null;
+  readonly openChat: ((target: ChatTarget) => void) | undefined;
   readonly chosen: boolean;
   /** Chooses your own browser again: starts the relay. */
   readonly onChoose: () => void;
   /** Chats stop using your browser (omp's hidden one instead), and this desktop app stops carrying it. */
   readonly onStop: () => void;
+  readonly onFail: (failure: unknown) => void;
 }): ReactNode {
+  const show = (id: string): void => void client.port(BrowserPort).showOwn({ id }).catch(onFail);
   const [copied, setCopied] = useState<string | null>(null);
   const [carrying, setCarrying] = useState<"idle" | "starting" | "on">("idle");
   const [carryFailed, setCarryFailed] = useState<string | null>(null);
@@ -477,30 +509,17 @@ function EdgeSection({
   return (
     <section
       aria-label="Your own browser"
-      className="flex flex-col gap-2 border-b border-l2 px-4 py-3 text-[0.8125rem]"
+      className="flex min-h-0 flex-col gap-2 overflow-y-auto border-b border-l2 px-4 py-3 text-[0.8125rem]"
     >
       {edge.problem !== null ? (
         <p role="alert" className="text-bad-ink">
           {edge.problem}
         </p>
       ) : edge.connected ? (
-        <>
-          <p className="text-t1">
-            Connected: {browserName(edge.browser)}
-            {edge.carried ? ", from another computer" : ""}. Chats drive its tabs; the ones they
-            open are grouped as "omp".
-          </p>
-          <ul aria-label="Its tabs" className="flex flex-col gap-1">
-            {edge.tabs.map((tab) => (
-              <li key={tab.id} className="min-w-0">
-                <span className={`block truncate ${tab.active ? "text-t1" : "text-t2"}`}>
-                  {tab.title || tab.url}
-                </span>
-                <span className="block truncate text-xs text-t3">{tab.url}</span>
-              </li>
-            ))}
-          </ul>
-        </>
+        <p className="text-t1">
+          Connected: {chats?.where ?? browserName(edge.browser)}. Each chat asks you before it uses
+          it.
+        </p>
       ) : !edge.running ? (
         <div className="flex items-center gap-2">
           <p className="min-w-0 flex-1 text-t2">No relay is running.</p>
@@ -558,6 +577,19 @@ function EdgeSection({
             </Button>
           </div>
         </>
+      )}
+      {chats !== null && (
+        <UseCards
+          client={client}
+          chats={chats}
+          current={current}
+          openChat={openChat}
+          onShow={show}
+          onFail={onFail}
+        />
+      )}
+      {edge.connected && edge.tabs.length > 0 && (
+        <FoldedTabs title={`All tabs (${edge.tabs.length})`} tabs={edge.tabs} onShow={show} />
       )}
       {!edge.connected && edge.running && (
         <p className="text-xs text-t3">

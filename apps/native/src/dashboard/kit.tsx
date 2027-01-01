@@ -37,12 +37,15 @@ export function Button({
   onPress,
   disabled = false,
   primary = false,
+  danger = false,
   accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
+  /** It ends or removes something. */
+  danger?: boolean;
   accessibilityLabel?: string;
 }) {
   return (
@@ -59,7 +62,9 @@ export function Button({
         (pressed || disabled) && styles.dim,
       ]}
     >
-      <Text style={[styles.buttonText, primary && styles.primaryText]}>{label}</Text>
+      <Text style={[styles.buttonText, primary && styles.primaryText, danger && styles.dangerText]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -108,6 +113,7 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.55 },
   buttonText: { color: colors.text, fontSize: 14, fontWeight: "500", textAlign: "center" },
   primaryText: { color: colors.onAccent, fontWeight: "600" },
+  dangerText: { color: colors.danger },
   heading: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
   headingText: { flex: 1, color: colors.text, fontSize: 17, fontWeight: "700" },
 });

@@ -111,8 +111,11 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       await page.screenshot({ path: join(screenshots, "browser-edge-waiting.png") });
 
       extension = await standInExtension();
-      await expect(section).toContainText("Connected: Edge 151.", { timeout: 30_000 });
-      await expect(section.getByRole("list", { name: "Its tabs" })).toContainText("Edge page");
+      await expect(section).toContainText("Connected: Edge. Each chat asks you", {
+        timeout: 30_000,
+      });
+      await section.getByRole("button", { name: "All tabs (1)" }).click();
+      await expect(section.getByRole("button", { name: /Edge page/ })).toBeVisible();
       await page.screenshot({ path: join(screenshots, "browser-edge-connected.png") });
 
       // Another choice ends it: the relay stops, and the setting goes.

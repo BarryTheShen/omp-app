@@ -49,6 +49,7 @@ async function rules(folder?: string) {
       filled: async (tab) => filled.has(tab),
     },
     where: () => at.where,
+    awake: () => null,
     busy: (chat) => busy.has(chat),
     doing: () => "Filling the form",
     titleOf: async (chat) => `The ${chat}`,
@@ -139,11 +140,50 @@ test("after a no, or a Stop, the chat is refused and does not ask again until th
   uses.heard(MAIL);
   call("mail");
   expect(asked).toHaveLength(2);
-  await says("session");
+  await says("once");
   expect(call("mail")).toBe("go");
   uses.stop(MAIL);
   at.now += 600 * MINUTE;
   expect(no(call("mail"))).toContain("stopped this chat's use of their browser");
+  expect(asked).toHaveLength(2);
+  uses.heard(MAIL);
+  call("mail");
+  expect(asked).toHaveLength(3);
+});
+
+test("a chat that is always allowed goes on after a Stop once the person writes in it, until they take that back", async () => {
+  const { call, uses, says, asked } = await rules();
+  call("mail");
+  await says("session");
+  uses.does(MAIL, "stop");
+  expect(uses.list().uses).toMatchObject([{ state: "stopped", always: true }]);
+  expect(no(call("mail"))).toContain("stopped this chat's use of their browser");
+  uses.heard(MAIL);
+  expect(call("mail")).toBe("go");
+  uses.does(MAIL, "end");
+  expect(uses.list().uses).toEqual([]);
+  expect(no(call("mail"))).toContain("stopped this chat's use of their browser");
+  uses.heard(MAIL);
+  call("mail");
+  expect(asked).toHaveLength(2);
+});
+
+test("the person answers from a page of the app too, and the question in the chat goes", async () => {
+  const { call, uses, asked, withdrawn, says } = await rules();
+  for (const chat of ["mail", "forms"]) call(chat);
+  expect(uses.list().uses).toMatchObject([
+    { chat: MAIL, state: "asked", doing: "Filling the form" },
+    { chat: FORMS, state: "asked" },
+  ]);
+  uses.does(MAIL, "allow");
+  uses.does(FORMS, "deny");
+  expect(withdrawn).toEqual([MAIL, FORMS]);
+  expect(call("mail")).toBe("go");
+  expect(no(call("forms"))).toContain("did not let this chat use their browser");
+  // Answered already, on another device: nothing changes.
+  uses.does(MAIL, "deny");
+  await says(null);
+  expect(call("mail")).toBe("go");
   expect(asked).toHaveLength(2);
 });
 
@@ -363,11 +403,48 @@ test("once a chat has rested for ten minutes its tabs close, but those that hold
   expect(uses.list().uses).toMatchObject([{ state: "rests", tabs: [], finished: null }]);
 });
 
+test("what was kept for the person is listed for two hours", async () => {
+  const { at, call, uses, says, opens, open, busy } = await rules();
+  call("mail");
+  await says("session");
+  opens(MAIL, "kept", "read");
+  call("mail", "kept", "Page.bringToFront");
+  busy.delete(MAIL);
+  uses.rested(MAIL);
+  at.now += 11 * MINUTE;
+  await uses.look();
+  expect(uses.list().uses).toMatchObject([{ state: "finished", tabs: [{ title: "kept" }] }]);
+  at.now += 110 * MINUTE;
+  await uses.look();
+  expect(uses.list().uses).toMatchObject([{ state: "rests", tabs: [], finished: null }]);
+  expect([...open.keys()]).toEqual(["kept"]);
+});
+
+test("the browser's computer is needed while a chat works there and until its tabs are closed, and not while the person has it", async () => {
+  const { at, busy, call, uses, says, opens } = await rules();
+  call("mail");
+  expect(uses.needsComputer()).toBe(false);
+  await says("once");
+  opens(MAIL, "one");
+  expect(uses.needsComputer()).toBe(true);
+  uses.does(MAIL, "take");
+  expect(uses.needsComputer()).toBe(false);
+  uses.does(MAIL, "give");
+  expect(uses.needsComputer()).toBe(true);
+  // The turn is over: its tab is still to be closed.
+  busy.delete(MAIL);
+  uses.rested(MAIL);
+  expect(uses.needsComputer()).toBe(true);
+  at.now += 11 * MINUTE;
+  await uses.look();
+  expect(uses.needsComputer()).toBe(false);
+});
+
 test("Stop closes what the chat opened once the chat knows, and it is in the person's list no more", async () => {
   const { call, uses, says, opens, open } = await rules();
-  expect(uses.list()).toEqual({ where: "Edge on laptop", uses: [] });
+  expect(uses.list()).toEqual({ where: "Edge on laptop", awake: null, uses: [] });
   call("mail");
-  expect(uses.list().uses).toMatchObject([{ state: "asked", tabs: [], doing: null }]);
+  expect(uses.list().uses).toMatchObject([{ state: "asked", tabs: [] }]);
   await says("once");
   opens(MAIL, "one", "two");
   uses.usedByPerson("two");

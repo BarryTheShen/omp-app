@@ -73,7 +73,7 @@ describe("asks", () => {
         },
       ],
     };
-    expect(approvalChoices(prompt).map((choice) => [choice.label, choice.kind])).toEqual([
+    expect(approvalChoices({ prompt }).map((choice) => [choice.label, choice.kind])).toEqual([
       ["Allow in this folder", "other"],
       ["Always allow in this folder", "other"],
       ["Approve Once", "once"],
@@ -81,7 +81,9 @@ describe("asks", () => {
       ["Deny", "deny"],
     ]);
     expect(
-      approvalChoices({ ...prompt, grants: [], session: undefined }).map((choice) => choice.label),
+      approvalChoices({ prompt: { ...prompt, grants: [], session: undefined } }).map(
+        (choice) => choice.label,
+      ),
     ).toEqual(["Approve", "Deny"]);
   });
 });

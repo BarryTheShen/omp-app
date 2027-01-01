@@ -24,8 +24,11 @@ export type KeptTab = z.infer<typeof KeptTab>;
 
 const KeptUse = z.object({
   chat: ThreadId,
-  /** What the person said: for its task, always, or no; that they stopped it; null while they have not answered. */
-  answer: z.enum(["task", "always", "no", "stopped"]).nullable(),
+  /**
+   * What the person said: for its task, always, or no; that they stopped it, for good or (`halted`, one that is always
+   * allowed) until they write in the chat; null while they have not answered.
+   */
+  answer: z.enum(["task", "always", "no", "stopped", "halted"]).nullable(),
   /** When they said so, or were asked. */
   since: z.number(),
   /** When the chat last did something there. */

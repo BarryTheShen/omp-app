@@ -221,7 +221,7 @@ export const DetailsPanel = memo(function DetailsPanel({
           />
         );
       case "browser":
-        return <BrowserTab client={client} />;
+        return <BrowserTab client={client} current={threadId} onOpenChat={onOpenChat} />;
       case "progress":
         return body(id, <Progress chat={chat} />);
       case "jobs":

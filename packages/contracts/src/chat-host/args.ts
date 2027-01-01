@@ -26,3 +26,9 @@ export const CHAT_HOST_LEASES_ARG = "__omp_app_leases";
  * server): the wall's file follows, then the whole command of the chat that runs behind it.
  */
 export const CHAT_HOST_WALL_ARG = "__omp_app_wall";
+
+/**
+ * The first argument that makes the chat host program the native host of omp's extension in a browser (the browser starts
+ * it): it brings the extension's connection to what listens on the port that follows, on this computer.
+ */
+export const CHAT_HOST_BROWSER_ARG = "__omp_app_browser";

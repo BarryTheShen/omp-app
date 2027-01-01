@@ -67,6 +67,9 @@ const enters = ({ method, params }: CdpCall): boolean =>
   (method === "Input.dispatchKeyEvent" && Boolean(params?.text)) ||
   (method === "Runtime.callFunctionOn" &&
     String(params?.functionDeclaration).includes("dispatchEvent("));
+const isStopped = ({ answer }: KeptUse): boolean => answer === "stopped" || answer === "halted";
+/** The person's answers from a page of the app, as the question in the chat has them. */
+const ANSWERS = { allow: "once", always: "session", deny: "deny" } as const;
 /** The calls by which a chat puts a tab before the person. */
 const FRONTS: ReadonlySet<string> = new Set(["Page.bringToFront", "Target.activateTarget"]);
 
@@ -77,6 +80,8 @@ export interface ChatsInBrowserOptions {
   readonly tabs: Pick<OwnTabs, "close" | "filled">;
   /** The person's browser as they know it: what it is called and where it is ("Edge on laptop"); null while it is away. */
   readonly where: () => string | null;
+  /** The computer of the browser while it says that it stays awake (`needsComputer`). */
+  readonly awake: () => string | null;
   /** Whether a chat is at work now. */
   readonly busy: (chat: ThreadId) => boolean;
   /** What a chat does now, in its own words. */
@@ -142,6 +147,7 @@ export class ChatsInBrowser {
   list(): BrowserUses {
     const uses = this.#options.book.list().flatMap((use): BrowserUse[] => {
       if (use.answer === "no" || use.answer === "stopped") return [];
+      const asked = use.answer === null;
       const tabs = use.tabs.flatMap(({ id }) => this.#open.get(id) ?? []);
       const last = use.tabs.at(-1);
       const at = last && this.#open.get(last.id);
@@ -151,9 +157,10 @@ export class ChatsInBrowser {
         {
           chat: use.chat,
           title: this.#titleOf(use.chat),
-          state:
-            use.answer === null
-              ? "asked"
+          state: asked
+            ? "asked"
+            : use.answer === "halted"
+              ? "stopped"
               : use.paused
                 ? "paused"
                 : busy
@@ -161,22 +168,39 @@ export class ChatsInBrowser {
                   : use.finished === null
                     ? "rests"
                     : "finished",
-          always: use.answer === "always",
+          always: use.answer === "always" || use.answer === "halted",
           at: at?.id ?? null,
-          doing: works && last ? this.#options.bars.says(last.id) : null,
+          doing: asked ? use.reason : works && last ? this.#options.bars.says(last.id) : null,
           tabs: tabs.map(({ id, url, title }) => ({ id, url, title })),
           finished: use.finished,
         },
       ];
     });
-    return { where: this.#options.where(), uses };
+    return { where: this.#options.where(), awake: this.#options.awake(), uses };
   }
 
+  /** Whether a chat is at work in the browser, or left tabs there that close soon: its computer must not fall asleep. */
+  needsComputer(): boolean {
+    return this.#options.book.list().some((use) => {
+      const last = use.tabs.at(-1);
+      if (last === undefined || use.paused || use.finished !== null || isStopped(use)) return false;
+      if (this.#options.busy(use.chat)) return this.#options.bars.says(last.id) !== null;
+      return use.tabs.some(({ opened }) => opened);
+    });
+  }
+
+  /** What the person decides about a chat on a page of the app; nothing where it is settled already. */
   does(chat: ThreadId, does: BrowserUseDoes): void {
-    if (does !== "close") {
-      this[does](chat);
-      return;
-    }
+    if (does === "allow" || does === "always" || does === "deny") {
+      const withdraw = this.#asking.get(chat);
+      if (withdraw === undefined) return;
+      this.#answered(chat, withdraw, ANSWERS[does]);
+      withdraw();
+    } else if (does === "close") this.#closeKept(chat);
+    else this[does](chat);
+  }
+
+  #closeKept(chat: ThreadId): void {
     const use = this.#options.book.get(chat);
     if (use === undefined || this.#options.busy(chat)) return;
     this.#put({ ...use, tabs: [], finished: null });
@@ -190,7 +214,7 @@ export class ChatsInBrowser {
     const id = ThreadId.safeParse(chat).data;
     if (id === undefined) return { no: NO_CHAT };
     const use = this.#options.book.get(id);
-    if (use?.answer === "stopped") {
+    if (use !== undefined && isStopped(use)) {
       // Now it knows, and would read of a tab that closed by itself otherwise.
       this.#clear(use);
       return { no: STOPPED };
@@ -294,14 +318,23 @@ export class ChatsInBrowser {
     else if (!this.#options.busy(chat)) this.#options.bars.end(chat);
   }
 
-  /** The person ends a chat's use, from a page or from the bar in the tab. */
+  /** The person stops what a chat does in the browser. One that is always allowed may go on once they write in it. */
   stop(chat: ThreadId): void {
+    this.#stop(chat, this.#options.book.get(chat)?.answer === "always" ? "halted" : "stopped");
+  }
+
+  /** The person takes a chat's permission back. */
+  end(chat: ThreadId): void {
+    this.#stop(chat, "stopped");
+  }
+
+  #stop(chat: ThreadId, answer: "stopped" | "halted"): void {
     const use = this.#options.book.get(chat);
     if (use === undefined) return;
     this.#withdraw(chat);
     this.#put({
       ...use,
-      answer: "stopped",
+      answer,
       since: this.#now(),
       paused: false,
       waits: null,
@@ -309,15 +342,17 @@ export class ChatsInBrowser {
     });
     this.#options.bars.end(chat);
     if (!this.#options.busy(chat)) this.#clear(use);
-    this.#options.logger?.info("browser_uses.stopped", { chat });
+    this.#options.logger?.info("browser_uses.stopped", { chat, answer });
     this.#options.changed();
   }
 
-  /** The person wrote in the chat: it may ask again after a "no" or a Stop. */
+  /** The person wrote in the chat: after a "no" or a Stop it may ask again, or go on if it is always allowed. */
   heard(chat: ThreadId): void {
     const use = this.#options.book.get(chat);
-    if (use?.answer === "stopped") this.#clear(use);
-    if (use?.answer === "no" || use?.answer === "stopped") this.#remove(chat);
+    if (use === undefined) return;
+    if (isStopped(use)) this.#clear(use);
+    if (use.answer === "halted") this.#put({ ...use, answer: "always", tabs: [] });
+    else if (use.answer === "no" || use.answer === "stopped") this.#remove(chat);
   }
 
   /** The chat's turn ended. */
@@ -327,7 +362,7 @@ export class ChatsInBrowser {
     this.#restedAt.set(chat, this.#now());
     this.listed();
     if (!use.paused) this.#options.bars.end(chat);
-    if (use.answer === "stopped") this.#clear(use);
+    if (isStopped(use)) this.#clear(use);
     // A turn that was stopped while the person was asked: nothing waits for the answer.
     if (use.answer === null && use.waits === null) {
       this.#withdraw(chat);
@@ -388,7 +423,12 @@ export class ChatsInBrowser {
       if (this.#there && use.finished === null && !use.paused && quiet > FINISH_MS)
         if (use.tabs.length > 0) await this.#finish(use);
       const unused = now - Math.max(usedAt, since) > UNUSED_MS;
-      if (answer === "always" || !(unused || now - since > TASK_MS)) continue;
+      if (answer === "always") {
+        // What was kept for the person is theirs, and no news any more.
+        if (unused && use.finished !== null) this.#put({ ...use, tabs: [], finished: null });
+        continue;
+      }
+      if (!unused && now - since <= TASK_MS) continue;
       this.#options.logger?.info("browser_uses.over", { chat });
       this.#options.bars.end(chat);
       this.#remove(chat);
@@ -403,7 +443,7 @@ export class ChatsInBrowser {
 
   #holder(tab: string, chat: string | null): KeptUse | undefined {
     return this.#options.book.list().find((use) => {
-      if (use.chat === chat || use.answer === "stopped") return false;
+      if (use.chat === chat || isStopped(use)) return false;
       const held = use.tabs.find(({ id }) => id === tab);
       if (held === undefined) return false;
       return this.#now() - held.at < TAB_FREE_MS || this.#options.busy(use.chat);
@@ -606,8 +646,8 @@ function questionOf(where: string | null, reason: string | null): ApproveDialog 
     where === null
       ? `Your browser is not connected now. The chat continues when you open it.${why}`
       : `${where}.${why}`,
-    "The chat can use every open tab that no other chat uses, with your sign-ins. Access ends when its task is finished, after 8 hours at the latest.",
+    "It can use every open tab that no other chat uses, with your sign-ins. Allow is for this task, 8 hours at most.",
   ];
   const text = lines.join("\n");
-  return { prompt: { full: text, compact: text, session: "Always allow this chat" } };
+  return { prompt: { full: text, compact: text, session: "Always allow this chat" }, access: true };
 }
