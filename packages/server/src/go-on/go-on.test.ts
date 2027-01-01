@@ -79,7 +79,7 @@ function rig(
     },
     queue: {
       waitingFor: () => is.later ?? [],
-      goOver: (from, to, goes) =>
+      goOver: async (from, to, goes) =>
         doing(`later from ${from} to ${to}: ${(is.later ?? []).filter(goes).join(", ")}`),
     },
     threads: {

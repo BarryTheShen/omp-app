@@ -511,6 +511,36 @@ describe("the task queue (#14)", () => {
     expect(queue.list()).toHaveLength(1);
   });
 
+  test("what waits for one chat goes over to another; one on its way to the first just then is not said in both", async () => {
+    const { promise: taken, resolve: take } = Promise.withResolvers<void>();
+    const heard: string[] = [];
+    const { queue, timer } = setup({
+      deliver: async (target, text) => {
+        const chat = target.kind === "chat" ? target.threadId : A;
+        if (chat === A && text === "later") return { outcome: "busy" };
+        if (chat === A) await taken;
+        heard.push(`${chat}: ${text}`);
+        return { outcome: "sent", threadId: chat };
+      },
+    });
+    await queue.add({ text: "on its way", target: toChat(A), when: free });
+    await settle();
+    const over = queue.goOver(A, B, () => true);
+    await settle();
+    take();
+    await over;
+    await settle();
+    expect(heard).toEqual(["chat-a: on its way"]);
+
+    queue.onTurnEnd(A);
+    await queue.add({ text: "later", target: toChat(A), when: free });
+    await settle();
+    await queue.goOver(A, B, () => true);
+    await settle();
+    await timer.advance(TASKS_TICK_MS);
+    expect(heard).toEqual(["chat-a: on its way", "chat-b: later"]);
+  });
+
   test("a moved task goes before the one it was put before, and the waiting tasks outlive a restart", async () => {
     const dir = await mkdtemp(join(tmpdir(), "omp-app-tasks-"));
     try {

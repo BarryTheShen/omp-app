@@ -61,7 +61,7 @@ export interface GoOnContext {
   /** What the server keeps for a chat until it is free, or until its time comes. */
   readonly queue: {
     waitingFor(chat: ThreadId): readonly string[];
-    goOver(from: ThreadId, to: ThreadId, goes: (text: string) => boolean): void;
+    goOver(from: ThreadId, to: ThreadId, goes: (text: string) => boolean): Promise<void>;
   };
   readonly threads: {
     /** The open ones it works in: its own, and those another chat shares with it. */
@@ -196,7 +196,7 @@ export function createGoOn(context: GoOnContext): PortRegistration {
       for (const { text, images = [] } of await chats.takeWaiting(chat, goes))
         await chats.tell(next, text, images);
     });
-    queue.goOver(chat, next, goes);
+    await attempt("queue", () => queue.goOver(chat, next, goes));
     chats.leave(chat, laterWords({ id: next, title, on: context.nameOf(harness) }, led));
     return { chat: next };
   };

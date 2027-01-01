@@ -297,8 +297,19 @@ export class TaskQueue {
       .map(({ text }) => text);
   }
 
-  /** What waits for one chat goes into another instead, each at its own time: those whose text `goes`. */
-  goOver(from: ThreadId, to: ThreadId, goes: (text: string) => boolean): void {
+  /**
+   * What waits for one chat goes into another instead, each at its own time: those whose text `goes`. One on its way is
+   * waited for: the first chat may take it.
+   */
+  async goOver(from: ThreadId, to: ThreadId, goes: (text: string) => boolean): Promise<void> {
+    for (;;) {
+      const onItsWay = this.#tasks.find(
+        ({ id, target, text }) =>
+          this.#going.has(id) && target.kind === "chat" && target.threadId === from && goes(text),
+      );
+      if (onItsWay === undefined) break;
+      await this.#going.get(onItsWay.id);
+    }
     const [over, rest]: [QueuedTask[], QueuedTask[]] = [[], []];
     for (const task of this.#tasks) {
       const { state, target, text } = task;
