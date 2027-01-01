@@ -161,6 +161,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `model-preferences.json` | The models you starred and hid. |
 | `app-look.json` | The app's look for every device: light or dark, the themes, the style and tool groups ([Using the app](using.md#settings)). |
 | `new-chats.json` | The program your new chats run on, once you chose one, on a server that has more than omp. |
+| `chats/` | Your [chats on pi](using.md#chats-on-pi), each a file under `chats/pi/sessions`. They are nowhere else. |
 | `checkpoints/`, `plans/`, `background-job-stops/` | Per-chat records of checkpoints, plan documents and background jobs you stopped. |
 | `workspace-files/` | What the Files panel keeps: uploads in progress, deleted files that can still be undone, and the pages made of Office files (300 MB at most, gone 30 days after they were last looked at). |
 | `helpers.json` | Which subagents each chat had in the last day, for the count on its row. |
@@ -199,9 +200,9 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `speech-to-text.json` | Voice input's settings: the transcription servers with their keys (readable by your account only; keys are never sent to a page), the language, the words to recognise and how long recordings are kept. |
 | `voice/<id>/` | One recording of voice input: `audio.wav` (the whole recording, once every part is in), `transcript.md` (its text, when it was made and how long it is), each part as `<n>.wav`, and `recording.json` (each part's state). Removed after the days Settings keeps them (14 by default), or by **Delete** in Recent recordings. |
 
-Chats themselves are not here. omp keeps them in its own session files under `~/.omp/agent/sessions`, with the chats you pinned in `~/.omp/agent/session-pins.json`, and the app keeps no copy of them, only the caches above.
+Chats on omp are not here. omp keeps them in its own session files under `~/.omp/agent/sessions`, with the chats you pinned in `~/.omp/agent/session-pins.json`, and the app keeps no copy of them, only the caches above.
 
-**To back up your chats** and everything above, stop the app (`systemctl --user stop omp-app` when the service runs it) and copy the folder `~/.omp/agent`: that copy is your backup. It holds your sign-ins and keys too, so keep the copy to yourself. To go back to it, stop the app and put the folder in its place.
+**To back up your chats** and everything above, stop the app (`systemctl --user stop omp-app` when the service runs it) and copy the folder `~/.omp/agent`: that copy is your backup. Copy the folder that `OMP_APP_DATA_DIR` names as well, if you set it. The copy holds your sign-ins and keys too (not pi's own sign-ins, which are in `~/.pi/agent`), so keep it to yourself. To go back to it, stop the app and put the folder in its place.
 
 ### The desktop window's files
 

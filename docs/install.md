@@ -188,14 +188,14 @@ sudo apt remove omp-app-desktop
 
 If you typed `sudo loginctl enable-linger "$USER"` for the app alone, `sudo loginctl disable-linger "$USER"` undoes it.
 
-Your chats and settings stay in your home folder: install the app again, and everything is there as before. To delete what the app itself kept (Workbench's threads, the to-do list, wake-ups, the paired devices, unsent texts, the window's settings) and what you set for its service, remove its folders. Nothing brings these back. Your chats stay, as they belong to omp:
+Your chats and settings stay in your home folder: install the app again, and everything is there as before. To delete what the app itself kept (Workbench's threads, the to-do list, wake-ups, the paired devices, unsent texts, the window's settings) and what you set for its service, remove its folders. Nothing brings these back. Your chats stay, as they belong to omp. Only [chats on pi](using.md#chats-on-pi) are the app's own and go with its folder: to keep them, copy `~/.omp/agent/app/chats` to another place first.
 
 <!-- guide-check: folders -->
 ```bash
 rm -rf ~/.local/state/omp-app ~/.omp/agent/app ~/.config/omp-app ~/.local/share/omp-app ~/.config/systemd/user/omp-app.service.d
 ```
 
-What is left then is `~/.omp`, omp's own folder: its settings, its sign-ins and all your chats. Remove it only if you want to lose those too. `pgrep -fa omp-app` shows whether anything of the app still runs: it prints nothing then.
+What is left then is `~/.omp`, omp's own folder: its settings, its sign-ins and your chats on it. Remove it only if you want to lose those too. `pgrep -fa omp-app` shows whether anything of the app still runs: it prints nothing then.
 
 ## How do I check who made a download?
 
@@ -217,9 +217,9 @@ You should see `Signature Verified Successfully`.
 |---|---|
 | `/usr/bin`, `/usr/lib/omp-app`, `/usr/lib/omp-app-desktop`, `/usr/share/omp-app`, `/usr/lib/systemd/user` | What the packages install: the commands, the chat host, the web app and the service file. `apt remove` takes them away. |
 | `~/.local/state/omp-app` | The app's log, the launch token and the record of the running server. |
-| `~/.omp/agent/app` | The app's own data: Workbench's threads, the to-do list, drafts, the paired devices and more. |
+| `~/.omp/agent/app` | The app's own data: Workbench's threads, the to-do list, drafts, the paired devices and more; also your [chats on pi](using.md#chats-on-pi), under `chats/`. |
 | `~/.config/omp-app` | The server addresses the window keeps. |
 | `~/.local/share/omp-app/desktop-window` | The window's own web data, such as its pairing key and its page settings. |
-| `~/.omp/agent` | Not the app's: omp's own folder, with its settings file (`config.yml`) and every chat. The app's chats run omp on it, so omp's terminal uses the same files. |
+| `~/.omp/agent` | Not the app's: omp's own folder, with its settings file (`config.yml`) and every chat on omp. omp's terminal uses the same files. |
 
 [Configuration](configuration.md#where-does-the-app-keep-its-data) says what each of the app's folders holds, and which variables move them.
