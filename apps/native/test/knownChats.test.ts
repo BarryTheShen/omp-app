@@ -5,7 +5,7 @@ import "./fakeFiles";
 import "./fakeReactNative";
 
 const { isToldByPush, keepKnownChats, readKnownChats } = await import("../src/knownChats");
-const { feedInbox } = await import("../src/inboxFeed");
+const { feedInbox, NOTHING_IN_FRONT } = await import("../src/inboxFeed");
 
 const running = (state: RunningChat["state"]) =>
   [{ threadId: "c1", sessionFile: "/s/c1.jsonl", title: "Build", state }] as never as RunningChat[];
@@ -14,7 +14,7 @@ const nothing = { setWaiting: () => undefined, add: () => undefined };
 function look(state: RunningChat["state"]): string[] {
   const news: string[] = [];
   keepKnownChats(
-    feedInbox(nothing, readKnownChats() ?? new Map(), running(state), null, (item) =>
+    feedInbox(nothing, readKnownChats() ?? new Map(), running(state), NOTHING_IN_FRONT, (item) =>
       news.push(item.state),
     ),
   );
