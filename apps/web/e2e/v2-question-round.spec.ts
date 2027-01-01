@@ -197,7 +197,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
         .click();
       const panel = chat.getByRole("complementary", { name: "Side panel" });
       await panel.getByRole("button", { name: /^Plan/ }).click();
-      const thread = panel.getByRole("region", { name: "Thread: The plan" });
+      const thread = panel.getByRole("region", { name: "Thread: Plan" });
       await expect(thread).toContainText("Atlas, as the old one was", { timeout: 30_000 });
       await thread.getByRole("textbox", { name: "Your answer" }).fill("Half a na");
       await call("thread_resolve", back, /Withdrew/);
@@ -242,7 +242,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
 
       // Its thread opens in the window, at the question; Esc comes back to the same question, and once more closes.
       await asked(page, "Three")
-        .getByRole("button", { name: "Open thread Three to answer" })
+        .getByRole("button", { name: "Open the thread Three to answer" })
         .click();
       const thread = round(page).getByRole("region", { name: "Thread: Three to answer" });
       await expect(thread).toBeVisible({ timeout: 30_000 });

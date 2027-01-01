@@ -74,7 +74,7 @@ realTest.describe("new UI agents", () => {
       await box.fill(`call_tool agent_notes ${JSON.stringify(note)}`);
       await box.press("Enter");
       await expect(notes.locator("strong")).toHaveText("north", { timeout: 120_000 });
-      await expect(notes.getByRole("button", { name: /^Noted .* · call/ })).toBeVisible();
+      await expect(notes.getByRole("button", { name: /^Written .* · call/ })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );
