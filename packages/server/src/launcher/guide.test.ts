@@ -58,6 +58,14 @@ describe("omp-app guide", () => {
     expect(findPlaces([page], ["reminders"])).toEqual([]);
   });
 
+  test("a theme is not looked for as them", () => {
+    const look = pageOf("# Look\n\nKeep them.\n\nChoose a theme among many others here.\n");
+    for (const word of ["theme", "themes"])
+      expect(findPlaces([look], [word]).map(({ text }) => text)).toEqual([
+        "Choose a theme among many others here.",
+      ]);
+  });
+
   test("words it does not have say what it covers instead, and so do none", () => {
     expect(guideText(["microwave"], [page])).toBe(
       "Nothing in the guide has “microwave”. Other words may find it; this is what it covers:\n\nUsing the app: Chats · Files",

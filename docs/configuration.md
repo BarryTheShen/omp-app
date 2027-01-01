@@ -175,7 +175,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `tasks.json` | The queue of messages for chats (the Tasks list): scheduled messages and notices from programs, each sent when its chat is free. |
 | `persistent-chats.json` | Which chats are persistent agents, since when, which one takes the feature requests, and what waits for their next turn. |
 | `agents/` | The agents made with a form: each one's folder with its settings, its notes, what its jobs used and its own home folder (`<id>/`); their jobs (`jobs.json`) and what last woke them. |
-| `broadcasts.json` | The [messages to all](using.md#agents): what was sent, how long it counts, and who has read it. |
+| `broadcasts.json` | The [messages to all](using.md#a-message-to-all): what was sent, how long it counts, and who has read it. |
 | `wake-ups.json` | The chats' [wake-ups](using.md#wake-ups): when each comes, what the chat is told, and when it came last. |
 | `watches.json`, `watches/` | The programs `omp-app watch` keeps running, and what each wrote and how it ended last. |
 | `threads/` | Workbench: each thread as `<id>.jsonl` (its entries, oldest first), its pictures in `<id>.files/`; `shared.json`, the chats each shared thread is shared with; `quotes.json`, where your own words stand that chats quoted; `plans.json`, which questions are the plans of [features that wait for your yes](using.md#workbench), and since when threads wait for one; what you have read, pinned and put away until later, what each question needs of you and when it goes ahead, and when each thread's work is there, each in a small `.json` file; and `briefing.json`, the day's briefing the server writes at 09:00. |

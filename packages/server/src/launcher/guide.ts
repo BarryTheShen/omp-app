@@ -32,7 +32,7 @@ const PLACE_MAX = 1_200;
 
 /** Words that say nothing of what is looked for. */
 const COMMON: ReadonlySet<string> = new Set(
-  "a an and any are as at be by can do does for from get has have how i in is it its me my of on or set so that the this to up use when with you your".split(
+  "a an and any are as at be by can do does for from get has have how i in is it its me my of on or set so that the them this to up use when with you your".split(
     " ",
   ),
 );
@@ -88,8 +88,12 @@ export function pageOf(markdown: string): Page {
 
 /** A word's beginning that its other forms share: "reminders" and "reminder", "scheduled" and "schedule". */
 const stemOf = (word: string): string => {
-  const stem = word.replace(/(?:ing|ed|es|e|s)$/, "");
-  return stem.length >= 4 ? stem : word;
+  for (const ending of [/(?:ing|ed|es|e|s)$/, /s$/]) {
+    const stem = word.replace(ending, "");
+    // Not "them" for "themes": it stands everywhere.
+    if (stem.length >= 4 && !COMMON.has(stem)) return stem;
+  }
+  return word;
 };
 
 /** What to look for: each word's beginning, once, without the ones that say nothing unless there are no others. */
