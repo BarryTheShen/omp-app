@@ -859,6 +859,17 @@ describe("NativeChat", () => {
     expect(await new NativeChat(link.client, target).draft.load()).toBe("hello");
   });
 
+  test("words typed before the server answered are in the box of the chat left with them, not in the next new chat's too", async () => {
+    keepInMemory();
+    const { client } = fakeLink({ opens: [] });
+    const left = ChatDraft.forNewChat(client, "phone");
+    left.keepFor("t-1" as never);
+    await left.rewriteHere(() => "typed on a slow line");
+    left.leaveNewChatKey();
+    expect(await ChatDraft.forNewChat(client, "phone").load()).toBe("");
+    expect(await new ChatDraft(client, "t-1" as never).load()).toBe("typed on a slow line");
+  });
+
   test("a refused first message is in the new chat's box again when its chat's file has the line of its model", async () => {
     keepInMemory();
     const target = { kind: "new", folder: "/work" as never } as const;
