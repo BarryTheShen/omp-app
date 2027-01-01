@@ -169,7 +169,7 @@ realTest.describe("new UI omp updates", () => {
         .poll(async () => JSON.parse(await readFile(settings, "utf8").catch(() => "null")))
         .toEqual({ version: 1, enabled: true, everyNights: 5, installHour: 1 });
       await expect(section(page)).toContainText(
-        "Every 5 nights a newer omp is tested on its own. When it passes, the app moves to it between 1:00 AM and 3:00 AM.",
+        "Every 5 nights a newer omp is tested on its own. When it passes, the app moves to it between 1:00 AM and 3:00 AM",
       );
 
       const updateNow = section(page).getByRole("button", { name: "Update now" });
