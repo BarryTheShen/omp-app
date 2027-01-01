@@ -198,7 +198,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 
 Chats themselves are not here. omp keeps them in its own session files under `~/.omp/agent/sessions`, with the chats you pinned in `~/.omp/agent/session-pins.json`, and the app keeps no copy of them, only the caches above.
 
-**To back up your chats** and everything above, stop the app (`systemctl --user stop omp-app` when the service runs it) and copy the folder `~/.omp/agent`. It holds your sign-ins and keys too, so keep the copy to yourself. To go back to it, stop the app and put the folder in its place.
+**To back up your chats** and everything above, stop the app (`systemctl --user stop omp-app` when the service runs it) and copy the folder `~/.omp/agent`: that copy is your backup. It holds your sign-ins and keys too, so keep the copy to yourself. To go back to it, stop the app and put the folder in its place.
 
 ### The desktop window's files
 
