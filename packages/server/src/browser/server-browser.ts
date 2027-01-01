@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import type { Logger } from "../logging";
 import { CdpConnection, type CdpEvent } from "./cdp";
@@ -63,7 +63,10 @@ export interface ServerBrowserOptions {
   readonly profileDir: string;
   /** Where what a page saves goes (`browserDownloads`); Chrome makes it with the first file. */
   readonly downloadsDir: string;
-  /** Its DevTools port on 127.0.0.1, which omp's browser tool attaches to (`browser.cdpUrl`); 0 lets Chrome choose one. */
+  /**
+   * The DevTools port it asks for on 127.0.0.1, which omp's browser tool attaches to (`browser.cdpUrl`); 0 lets Chrome
+   * choose one, as it does where another program has this one.
+   */
   readonly port: number;
   /**
    * Runs Chrome without its sandbox: only where the sandbox cannot start (a container without user namespaces, as the
@@ -92,8 +95,12 @@ export function browserDownloads(
   return join(home, named, "omp-app browser");
 }
 
-/** The DevTools port the app's browser uses unless told another. */
+/** The DevTools port the app's browser asks for unless told another. */
 export const SERVER_BROWSER_PORT = 9333;
+/** In its profile: where its DevTools listened the last time, which omp's settings name while chats use it. */
+const ADDRESS_FILE = "omp-app-devtools";
+/** How long a Chrome has to end by itself. */
+const END_MS = 3_000;
 /** How often Chrome's tab list is read again for new titles. */
 const TAB_SYNC_MS = 1_000;
 /**
@@ -245,8 +252,8 @@ export class ServerBrowser {
   #child: ChildProcess | null = null;
   #cdp: CdpConnection | null = null;
   #starting: Promise<void> | null = null;
-  /** The DevTools port Chrome listens on, as it wrote it. */
-  #port: number | null = null;
+  /** Where its DevTools listen, as Chrome said it, or listened the last time it ran. */
+  #address: string | null;
   readonly #tabs = new Map<string, BrowserTab>();
   readonly #sessions = new Map<string, Promise<string>>();
   readonly #tabListeners = new Set<(tabs: readonly BrowserTab[]) => void>();
@@ -265,6 +272,7 @@ export class ServerBrowser {
 
   constructor(options: ServerBrowserOptions) {
     this.#options = options;
+    this.#address = addressKept(options.profileDir);
   }
 
   get running(): boolean {
@@ -273,16 +281,16 @@ export class ServerBrowser {
 
   /** The address omp's browser tool attaches to; null while the browser is not running. */
   cdpUrl(): string | null {
-    return this.running && this.#port !== null ? `http://127.0.0.1:${this.#port}` : null;
+    return this.running ? this.#address : null;
   }
 
   /**
-   * The address omp's settings name for this browser, running or not: its port as configured, or the one Chrome chose
-   * once it runs; null for a chosen port before the first start.
+   * The address omp's settings name for this browser, running or not: the one it has, or had the last time it ran; before
+   * its first start the port as configured, and null where Chrome chooses that.
    */
   address(): string | null {
-    const port = this.#port ?? (this.#options.port > 0 ? this.#options.port : null);
-    return port === null ? null : `http://127.0.0.1:${port}`;
+    const { port } = this.#options;
+    return this.#address ?? (port > 0 ? `http://127.0.0.1:${port}` : null);
   }
 
   tabs(): readonly BrowserTab[] {
@@ -313,12 +321,34 @@ export class ServerBrowser {
     return this.#starting;
   }
 
+  /** Started, or nothing of it left: a Chrome that stayed would keep its profile from every later start. */
   async #start(): Promise<void> {
-    const { chrome, profileDir, downloadsDir, port, logger, noSandbox } = this.#options;
+    try {
+      await this.#launch();
+    } catch (error) {
+      await this.stop();
+      this.#child = null;
+      throw error;
+    }
+  }
+
+  /**
+   * The port to ask Chrome for: the configured one, else the one it had last, where no other program has it; else 0, for
+   * one it chooses itself. Chrome says nothing of a port that is taken: it listens on the same one of ::1 then.
+   */
+  #portToAsk(): number {
+    const last = Number(URL.parse(this.#address ?? "")?.port ?? 0);
+    return [this.#options.port, last].find((port) => port > 0 && isFree(port)) ?? 0;
+  }
+
+  async #launch(): Promise<void> {
+    const { chrome, profileDir, downloadsDir, logger, noSandbox } = this.#options;
     await mkdir(profileDir, { recursive: true });
+    await endHolderOf(profileDir);
     const portFile = join(profileDir, "DevToolsActivePort");
     await rm(portFile, { force: true });
     const userAgent = chromeUserAgent(await chromeVersion(chrome));
+    const port = this.#portToAsk();
     const child = spawn(
       chrome,
       [
@@ -362,17 +392,16 @@ export class ServerBrowser {
       });
     });
     const active = await waitForDevTools(() => listening, portFile, exited);
-    if (active === null) {
-      child.kill("SIGKILL");
-      this.#child = null;
+    if (active === null)
       throw new Error(`The app's browser did not start. ${lastLine(stderr)}`.trim());
-    }
-    this.#port = active.port;
-    const cdp = await CdpConnection.open(`ws://127.0.0.1:${active.port}${active.path}`);
+    // At the address it said: on another, a browser of another program may answer.
+    const cdp = await CdpConnection.open(`ws://${active.host}${active.path}`);
+    this.#address = `http://${active.host}`;
     this.#cdp = cdp;
     cdp.on((event) => this.#onEvent(event));
     cdp.onClose(() => this.#onClosed());
     child.once("exit", () => cdp.close());
+    await writeFile(join(profileDir, ADDRESS_FILE), this.#address);
     await cdp.send("Browser.setDownloadBehavior", {
       behavior: "allow",
       downloadPath: downloadsDir,
@@ -385,7 +414,7 @@ export class ServerBrowser {
     // Chrome starts with one tab, in front; of several, which is in front is not known until one is shown.
     this.#front = this.#tabs.size === 1 ? ([...this.#tabs.keys()][0] ?? null) : null;
     this.#sync = setInterval(() => void this.#syncTabs(cdp), TAB_SYNC_MS);
-    logger?.info("browser.started", { port: active.port, pid: child.pid ?? 0 });
+    logger?.info("browser.started", { address: active.host, pid: child.pid ?? 0 });
     this.#tellTabs();
     for (const listener of this.#stateListeners) listener(true);
   }
@@ -542,10 +571,11 @@ export class ServerBrowser {
   async stop(): Promise<void> {
     const child = this.#child;
     this.#cdp?.close();
-    if (child === null || child.exitCode !== null) return;
+    // One without a pid never ran.
+    if (child?.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
     child.kill("SIGTERM");
-    const killer = setTimeout(() => child.kill("SIGKILL"), 3_000);
+    const killer = setTimeout(() => child.kill("SIGKILL"), END_MS);
     await exited;
     clearTimeout(killer);
   }
@@ -662,9 +692,9 @@ interface TargetInfo {
   readonly title: string;
 }
 
-/** Where Chrome's DevTools listen: the port and the browser's own path. */
+/** Where Chrome's DevTools listen: its address with the port (`127.0.0.1:9333`), and the browser's own path. */
 export interface DevToolsAddress {
-  readonly port: number;
+  readonly host: string;
   readonly path: string;
 }
 
@@ -673,11 +703,8 @@ export function devToolsAddress(output: string): DevToolsAddress | null {
   const url = /DevTools listening on (ws:\/\/\S+)/.exec(output)?.[1];
   if (url === undefined) return null;
   try {
-    const parsed = new URL(url);
-    const port = Number(parsed.port);
-    return Number.isInteger(port) && port > 0 && parsed.pathname.length > 1
-      ? { port, path: parsed.pathname }
-      : null;
+    const { host, port, pathname } = new URL(url);
+    return Number(port) > 0 && pathname.length > 1 ? { host, path: pathname } : null;
   } catch {
     return null;
   }
@@ -704,10 +731,53 @@ async function waitForDevTools(
     const port = Number(lines[0]?.trim());
     const path = lines[1]?.trim();
     if (Number.isInteger(port) && port > 0 && path !== undefined && path !== "")
-      return { port, path };
+      return { host: `127.0.0.1:${port}`, path };
     await Bun.sleep(100);
   }
   return null;
+}
+
+/** Whether no program listens on this port of 127.0.0.1. */
+function isFree(port: number): boolean {
+  try {
+    Bun.listen({ hostname: "127.0.0.1", port, socket: { data: () => undefined } }).stop(true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Where the browser's DevTools listened the last time it ran with this profile; null before the first. */
+function addressKept(profileDir: string): string | null {
+  try {
+    return readFileSync(join(profileDir, ADDRESS_FILE), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ends a Chrome that still runs with this profile, which two cannot share: the app's own, left by a server that was
+ * killed. Chrome names it in the profile (`SingletonLock`, a link to `<computer>-<pid>`).
+ */
+async function endHolderOf(profileDir: string): Promise<void> {
+  const holder = await readlink(join(profileDir, "SingletonLock")).catch(() => "");
+  const pid = Number(/-(\d+)$/.exec(holder)?.[1]);
+  const holds = async (): Promise<boolean> => {
+    const run = Bun.spawn(["ps", "-o", "args=", "-p", `${pid}`], {
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    return (await new Response(run.stdout).text()).includes(`--user-data-dir=${profileDir} `);
+  };
+  if (!Number.isInteger(pid) || !(await holds())) return;
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    process.kill(pid, signal);
+    for (const until = Date.now() + END_MS; Date.now() < until; ) {
+      await Bun.sleep(100);
+      if (!(await holds())) return;
+    }
+  }
 }
 
 const lastLine = (text: string): string =>

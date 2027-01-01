@@ -120,7 +120,7 @@ A related message, "This chat is finishing a reply it started before the app was
 
 Two more messages come from the same part:
 
-- "The app's browser did not start." followed by the last line Chrome printed: press **Start the browser** again after fixing what that line says. Where Chrome's sandbox cannot start, such as a container without user namespaces, `OMP_APP_BROWSER_NO_SANDBOX=1` runs Chrome without it, which weakens Chrome against a hostile page. If another program holds Chrome's debugging port (9333), set `OMP_APP_BROWSER_PORT` to another port.
+- "The app's browser did not start." followed by the last line Chrome printed: press **Start the browser** again after fixing what that line says. Where Chrome's sandbox cannot start, such as a container without user namespaces, `OMP_APP_BROWSER_NO_SANDBOX=1` runs Chrome without it, which weakens Chrome against a hostile page.
 - "No relay could listen on port 9224: another program holds it." The relay for "Your own browser" could not start. Stop the program that holds the port.
 
 ## A port is already in use

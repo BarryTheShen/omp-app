@@ -1,8 +1,14 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CdpEvent } from "./cdp";
-import { browserDownloads, chromeUserAgent, devToolsAddress, streamPage } from "./server-browser";
+import {
+  browserDownloads,
+  chromeUserAgent,
+  devToolsAddress,
+  ServerBrowser,
+  streamPage,
+} from "./server-browser";
 
 const soon = (ms = 20) => new Promise((done) => setTimeout(done, ms));
 
@@ -120,8 +126,15 @@ describe("devToolsAddress: where Chrome's DevTools listen, from its output", () 
       "Created TensorFlow Lite XNNPACK delegate for CPU.",
     ].join("\n");
     expect(devToolsAddress(output)).toEqual({
-      port: 9333,
+      host: "127.0.0.1:9333",
       path: "/devtools/browser/340aecf5-905f-466a-ad67-f826d18ea967",
+    });
+  });
+
+  test("on ::1, where another program has the port on 127.0.0.1", () => {
+    expect(devToolsAddress("DevTools listening on ws://[::1]:9333/devtools/browser/a")).toEqual({
+      host: "[::1]:9333",
+      path: "/devtools/browser/a",
     });
   });
 
@@ -160,5 +173,119 @@ describe("chromeUserAgent: what the app's browser tells websites it is", () => {
   test("none when the version cannot be read, so the browser says what it says itself", () => {
     expect(chromeUserAgent("")).toBeNull();
     expect(chromeUserAgent("not a browser")).toBeNull();
+  });
+});
+
+describe("ServerBrowser: how it is started, over a stand-in for Chrome", () => {
+  const chrome = join(import.meta.dir, "../../test/fixtures/fake-chrome.ts");
+  let home: string;
+  /** Another program's, as a browser of its own: what was asked of it. */
+  let others: string[];
+  let other: ReturnType<typeof Bun.serve>;
+  const browsers: ServerBrowser[] = [];
+  beforeEach(async () => {
+    home = await mkdtemp(join(import.meta.dir, "../../../../.data/browser-"));
+    others = [];
+    other = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ url }) => {
+        others.push(url);
+        return new Response(null, { status: 404 });
+      },
+    });
+  });
+  afterEach(async () => {
+    for (const browser of browsers.splice(0)) await browser.stop();
+    await other.stop(true);
+    await rm(home, { recursive: true });
+  });
+  const browserOn = (port: number | undefined): ServerBrowser => {
+    const browser = new ServerBrowser({
+      chrome,
+      profileDir: join(home, "profile"),
+      downloadsDir: join(home, "downloads"),
+      port: port ?? 0,
+    });
+    browsers.push(browser);
+    return browser;
+  };
+  test("where another program has its port it takes another, keeps to that, and leaves the program alone", async () => {
+    const { port } = other;
+    const taken = `http://127.0.0.1:${port}`;
+    const first = browserOn(port);
+    expect(first.address()).toBe(taken);
+    await first.start();
+    const address = first.address();
+    expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(address).not.toBe(taken);
+    expect(first.tabs()).toHaveLength(1);
+    await first.stop();
+
+    // The server started again: omp's settings still name that address.
+    const second = browserOn(port);
+    expect(second.address()).toBe(address);
+    await second.start();
+    expect(second.address()).toBe(address);
+    expect(others).toEqual([]);
+    await second.stop();
+
+    // Its own port is free again.
+    await other.stop(true);
+    const third = browserOn(port);
+    await third.start();
+    expect(third.address()).toBe(taken);
+  });
+
+  test("a start that failed leaves no Chrome that would keep the next one from starting", async () => {
+    const browser = browserOn(0);
+    process.env.FAKE_CHROME_REFUSES = "1";
+    try {
+      await expect(browser.start()).rejects.toThrow("The browser refused its DevTools connection.");
+    } finally {
+      delete process.env.FAKE_CHROME_REFUSES;
+    }
+    expect(browser.running).toBe(false);
+    await browser.start();
+    expect(browser.running).toBe(true);
+  });
+
+  test("a Chrome left with its profile by a server that was killed is ended; one with another profile stays", async () => {
+    const left = (profile: string) => {
+      const child = Bun.spawn(
+        [
+          chrome,
+          "--remote-debugging-port=0",
+          `--user-data-dir=${join(home, profile)}`,
+          "about:blank",
+        ],
+        { stdout: "ignore", stderr: "pipe" },
+      );
+      return { child, listens: child.stderr.getReader().read() };
+    };
+    await mkdir(join(home, "profile"));
+    await mkdir(join(home, "profile-2"));
+    const [ours, theirs] = [left("profile"), left("profile-2")];
+    await Promise.all([ours.listens, theirs.listens]);
+    try {
+      const browser = browserOn(0);
+      await browser.start();
+      expect(browser.running).toBe(true);
+      expect(await ours.child.exited).toBe(0);
+      expect(theirs.child.exitCode).toBeNull();
+    } finally {
+      theirs.child.kill();
+      await theirs.child.exited;
+    }
+  });
+
+  test("a program that cannot run says why, and nothing is waited for", async () => {
+    const browser = new ServerBrowser({
+      chrome: join(home, "no-chrome"),
+      profileDir: join(home, "profile"),
+      downloadsDir: join(home, "downloads"),
+      port: 0,
+    });
+    await expect(browser.start()).rejects.toThrow(/did not start\..*ENOENT/);
   });
 });

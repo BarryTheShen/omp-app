@@ -183,12 +183,11 @@ realTest.describe("new UI: the app's own browser", () => {
 
       // A page a chat opens (here through the browser's own DevTools address, as omp's browser tool does) comes to the
       // front, and the panel follows it.
-      const devtools = /browser\.started port=(\d+)/.exec(realApp.log())?.[1];
+      const devtools = /browser\.started address=(\S+)/.exec(realApp.log())?.[1];
       if (devtools === undefined) throw new Error("the server logged no started browser");
-      const opened = await fetch(
-        `http://127.0.0.1:${devtools}/json/new?http://127.0.0.1:${port}/three`,
-        { method: "PUT" },
-      );
+      const opened = await fetch(`http://${devtools}/json/new?http://127.0.0.1:${port}/three`, {
+        method: "PUT",
+      });
       expect(opened.ok).toBe(true);
       await expect(shown).toHaveAccessibleName("Page three", { timeout: 30_000 });
       await expect(view.locator("img")).toBeVisible({ timeout: 30_000 });
