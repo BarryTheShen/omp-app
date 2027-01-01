@@ -90,7 +90,7 @@ const NOT_ON_SCREEN: ReadonlySet<string> = new Set(
       "Find in",
       "N questions",
       "Answer N questions",
-      "N actions for you",
+      "N things for you to do",
       "Match <host>",
       "Go back",
     ],

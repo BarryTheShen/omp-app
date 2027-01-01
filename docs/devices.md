@@ -183,7 +183,7 @@ On this computer, `omp-app devices` lists the same devices, with the start of ea
 
 Chats can pass on what you said, and the app vouches for it ([Your own words, quoted](using.md#workbench)). It does so for what comes from your devices: every device paired before this version, the first one paired on a new server, and each one that such a device let in. A device let in by `omp-app pair`, or on a page opened with the app's own link on its computer, does not count by itself, as any program there could do the same. **Settings → App → Devices** says so under it, and **Confirm as mine**, pressed on a device that counts, makes it count.
 
-While devices are paired, what is written on a page opened with the app's own link reaches the chats with a line that says it did not come from one of your devices. Such a page can change neither what an [agent](using.md#agents) may do nor the [list of the actions that need approval](#what-needs-your-yes).
+While devices are paired, what is written on a page opened with the app's own link reaches the chats with a line that says it did not come from one of your devices. Such a page can change neither what an [agent](using.md#agents) may do nor the [list of the actions that need approval](#actions-that-need-approval).
 
 "What tells your own words from others' was replaced on the app's computer" means that the key the app checks your words with is another than this device saw before. That is so after the app was set up anew there, or after every device was removed; press **Confirm new setup** then. If neither happened, a program on that computer replaced it: do not trust what is quoted as yours, and look at the computer.
 
