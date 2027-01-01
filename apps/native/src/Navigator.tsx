@@ -83,7 +83,7 @@ import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
 import { goInFiles } from "./filesPlace";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
-import { showsChat, useInboxFeed } from "./inboxFeed";
+import { inFront, type PageOver, useInboxFeed } from "./inboxFeed";
 import { KeyboardArea } from "./KeyboardArea";
 import { KeyboardFollowed } from "./KeyboardNow";
 import { keepLayout, keptLayout, listOpen, withList, withPanel } from "./keptLayout";
@@ -298,13 +298,22 @@ export function Navigator({
   // The side panel's tab, the one it was left on.
   const [panelTab, setPanelTab] = useState<DetailsTab>(() => lastDetailsTab() ?? "progress");
   useWaitProbe(client, "app: the first chat", current === null && list.problem === null, "chat");
-  // The inbox follows every running chat; the one in front is the one being looked at, unless another page lies over it.
+  // The inbox follows every running chat; what is in front of the person is not told (`inFront`).
   // Another chat that starts waiting for you, or ends its turn, also shows a banner while the app is open.
   const banner = useBannerNews();
   const running = useRunningChats(client);
-  const [chatSeen, setChatSeen] = useState(true);
+  const [stack, setStack] = useState<readonly PageOver[]>([]);
   useReadElsewhere(client);
-  useInboxFeed(client, running, chatSeen ? (current?.threadId ?? null) : null, banner.tell);
+  const currentId = current?.threadId ?? null;
+  // In a wide window the other chats stand beside it.
+  const besideIds = (wide ? chats.panes : [])
+    .flatMap(({ threadId }) => (threadId === null || threadId === currentId ? [] : threadId))
+    .join(" ");
+  const front = useMemo(
+    () => inFront(stack, currentId, besideIds.split(" ").filter(Boolean) as ThreadId[]),
+    [stack, currentId, besideIds],
+  );
+  useInboxFeed(client, running, front, banner.tell);
   // The chats shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
   const [saved] = useState(lastChats);
   // Those of them that were opened again though nothing said that the server still has them.
@@ -975,7 +984,7 @@ export function Navigator({
                   // The flight recorder's line: where the app is (a crash report says what it was doing last).
                   const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
                   setOnChats(route?.name === "Chat");
-                  setChatSeen(showsChat(route?.name));
+                  setStack(chatsRoute.current?.getState().routes ?? []);
                   setSettingsOpen(chatsRoute.current?.getState().routes.some(isSettings) ?? false);
                   const shown = `${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`;
                   crumb(`screen ${shown}`);

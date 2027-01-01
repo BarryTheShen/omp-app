@@ -17,7 +17,7 @@ import { chatCache } from "./chatCache";
 import { chatLink } from "./chatLink";
 import { refreshChats } from "./chatRefresh";
 import { connect } from "./connection";
-import { feedInbox, type News } from "./inboxFeed";
+import { feedInbox, type News, NOTHING_IN_FRONT } from "./inboxFeed";
 import { keptFolder } from "./keptFolder";
 import { isToldByPush, keepKnownChats, readKnownChats } from "./knownChats";
 import { loadServer } from "./saved";
@@ -65,7 +65,7 @@ export async function checkOnce(): Promise<void> {
     { setWaiting: () => {}, add: () => {} },
     was ?? new Map(),
     answer.running,
-    null,
+    NOTHING_IN_FRONT,
     (item) => news.push(item),
   );
   keepKnownChats(now);
