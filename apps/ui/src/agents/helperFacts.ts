@@ -155,5 +155,5 @@ export function useModelName(
       alive = false;
     };
   }, [chat, id, provider]);
-  return `${name ?? id}${level === null ? "" : ` · ${level}`}`;
+  return `${name ?? id}${level === null ? "" : `\u00a0· ${level}`}`;
 }

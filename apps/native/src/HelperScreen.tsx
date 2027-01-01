@@ -288,6 +288,9 @@ function useChatHeader(chatName: string, onChat: () => void): void {
   }, [navigation, chatName, toChat, maxWidth]);
 }
 
+/** Between two facts: it stays with the one before it, so that no line begins with it. */
+const DOT = "\u00a0· ";
+
 /** Its state and numbers on a line or two: "Working · 12 min · 31 tools · 48k tokens · $0.21 · Sonnet 5 · high". */
 function Facts({
   chat,
@@ -308,7 +311,7 @@ function Facts({
       >
         {STATE_WORDS[agent.status]}
       </Text>
-      {numbers.map((each) => ` · ${each}`).join("")}
+      {numbers.map((each) => `${DOT}${each}`).join("")}
       {model === null ? null : <ModelName chat={chat} resolved={model} />}
     </Text>
   );
@@ -320,7 +323,7 @@ function ModelName({ chat, resolved }: { chat: NativeChat; resolved: string }) {
     models: async () =>
       modelCache(serverOrigin()).menu()?.models ?? (await chat.modelMenu()).models,
   }));
-  return ` · ${useModelName(known, resolved)}`;
+  return `${DOT}${useModelName(known, resolved)}`;
 }
 
 function Stop({ chat, id, boxKey }: { chat: NativeChat; id: string; boxKey: string }) {
