@@ -1,7 +1,7 @@
 /**
  * Every chat running now (`apps/ui/src/dashboard/ChatsSection.tsx`): what it does, the model it answers with, its part
- * of its provider's 5-hour window and what it spent there; Pause or Continue it (as `/pause` does: the chat is opened
- * for the call and let go after), or Open it.
+ * of its provider's 5-hour window and what it spent there. The row opens it; the button beside it pauses or resumes
+ * it, as `/pause` does (the chat is opened for the call and let go after).
  */
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath, RunningChat, ThreadId } from "@omp-app/contracts";
@@ -10,7 +10,7 @@ import { useHoldChats } from "../../../ui/src/chat/holdChats";
 import { useModels, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { useChatHold } from "../../../ui/src/dashboard/useChatHold";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
-import { Button, Dot, kit, STATE_COLOR } from "./kit";
+import { Button, Heading, kit, Row, STATE_COLOR } from "./kit";
 
 /**
  * One button over several running chats, all of them or a provider's: it pauses them, or resumes them once all are
@@ -55,17 +55,11 @@ export function ChatsPart({
   const { now, hold, problem } = useChatHold(client);
 
   return (
-    <View style={kit.part}>
-      {running.length === 0 ? (
-        <Text style={kit.muted}>No chats are running.</Text>
-      ) : (
-        <View style={[kit.row, kit.wrap]}>
-          <Text style={[kit.text, kit.grow]}>
-            {running.length} running {running.length === 1 ? "chat" : "chats"}
-          </Text>
-          <HoldChats client={client} chats={running} />
-        </View>
-      )}
+    <>
+      <Heading right={running.length === 0 ? null : <HoldChats client={client} chats={running} />}>
+        Running
+      </Heading>
+      {running.length === 0 ? <Text style={kit.muted}>No chats are running.</Text> : null}
       {running.map((chat) => {
         const model = models.get(chat.threadId);
         const window =
@@ -80,39 +74,26 @@ export function ChatsPart({
             ? ""
             : ` · ${partWords(part.share)} of ${model.provider}'s 5-hour window, ${spendWords(part.cost)}`
         }`;
+        const paused = state === "paused";
         return (
-          <View key={chat.threadId} style={kit.card}>
-            <View style={kit.row}>
-              <Dot color={STATE_COLOR[state]} />
-              <Text style={[kit.text, kit.grow]} numberOfLines={1}>
-                {name}
-              </Text>
-            </View>
-            <Text style={kit.note}>{words}</Text>
-            <View style={kit.row}>
-              {state === "paused" ? (
-                <Button
-                  label="Continue"
-                  accessibilityLabel={`Continue ${name}`}
-                  onPress={() => hold(chat.threadId, "working")}
-                />
-              ) : (
-                <Button
-                  label="Pause"
-                  accessibilityLabel={`Pause ${name}`}
-                  onPress={() => hold(chat.threadId, "paused")}
-                />
-              )}
-              <Button
-                label="Open"
-                accessibilityLabel={`Open ${name}`}
-                onPress={() => onOpenChat(chat.threadId, chat.folder)}
-              />
-            </View>
+          <View key={chat.threadId} style={kit.row}>
+            <Row
+              color={STATE_COLOR[state]}
+              title={name}
+              under={words}
+              label={`Open ${name}`}
+              onPress={() => onOpenChat(chat.threadId, chat.folder)}
+            />
+            <Button
+              tall
+              label={paused ? "Resume" : "Pause"}
+              accessibilityLabel={`${paused ? "Resume" : "Pause"} ${name}`}
+              onPress={() => hold(chat.threadId, paused ? "working" : "paused")}
+            />
           </View>
         );
       })}
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
-    </View>
+    </>
   );
 }

@@ -25,7 +25,7 @@ const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 
 async function send(page: Page, text: string): Promise<void> {
   await box(page).fill(text);
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 }
 
 realTest.describe("new UI lite view, with no model to ask", () => {
@@ -133,7 +133,7 @@ realTest.describe("new UI lite view", () => {
       const context = await browser.newContext({ viewport: { width: 420, height: 700 } });
       const page = await realApp.open({ path: "/lite", context });
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      const sendButton = page.getByRole("button", { name: "Send" });
+      const sendButton = page.getByRole("button", { name: "Send", exact: true });
       const modelButton = page.getByRole("button", { name: /^Model: Fake Model/ });
       const thinking = page.getByRole("button", { name: /^Thinking: / });
       // The bar shows Plan only while it is on: on by Alt+Shift+P, once the chat knows plan mode.
@@ -297,7 +297,7 @@ realTest.describe("new UI lite view", () => {
           );
           await expect(framed.getByRole("link", { name: "Open in the full app" })).toBeVisible();
           await framed.getByRole("textbox", { name: "Message" }).fill("count_reply framed");
-          await framed.getByRole("button", { name: "Send" }).click();
+          await framed.getByRole("button", { name: "Send", exact: true }).click();
           await expect(framed.getByText(/count-\d+ framed/)).toBeVisible({ timeout: 60_000 });
 
           // A page no one named: the browser refuses the frame. The page's load waits for its frame, and the app's

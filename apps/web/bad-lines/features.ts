@@ -206,11 +206,11 @@ const dashboardPart = (title: string, words: RegExp): Feature =>
   );
 
 const DASHBOARD: readonly Feature[] = [
-  dashboardPart("Overview", /Spent in 24 hours[\s\S]*Running chats/),
+  dashboardPart("Limits", /./),
   dashboardPart("Briefing", /./),
   dashboardPart("Workbench", new RegExp(THREAD)),
-  dashboardPart("Questions", /./),
-  dashboardPart("Chats", /busy/),
+  dashboardPart("Running", /busy/),
+  dashboardPart("Spending", /Spent in 24 hours/),
 ];
 
 const transcript = (page: Page): Locator => page.getByRole("region", { name: "Transcript" }).last();

@@ -71,7 +71,7 @@ appId: app.ompapp.native
     point: "50%,10%"
 - tapOn: "Dashboard.*"
 - extendedWaitUntil:
-    visible: "Spent in 24 hours.*"
+    visible: "Limits"
     timeout: 20000
 - assertVisible: "Plan the trip, .*"
 - waitForAnimationToEnd

@@ -65,10 +65,10 @@ realTest.describe("new UI: what each question needs of the person", () => {
       const workbench = board(page, "Workbench");
       const row = (name: string) => workbench.getByRole("button", { name });
       await expect(
-        row("Phone check, Open, waiting on you: 1 question, 1 to do yourself"),
+        row("Phone check, Open, waiting for you: 1 question, 1 for you to do"),
       ).toBeVisible({ timeout: 30_000 });
 
-      const sorted = board(page, "Questions in threads");
+      const sorted = board(page, "Waiting for you");
       await sorted.scrollIntoViewIfNeeded();
       const group = (name: string) => sorted.getByRole("region", { name, exact: true });
       await expect(group("Decision").getByRole("listitem")).toHaveCount(5, { timeout: 30_000 });
@@ -97,7 +97,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       // Nothing in it is left to answer here: the thread is out of the number, and its row says why it still waits.
       await expect(mark("Name")).toHaveAccessibleName("Required from you: Action");
       await expect(dashboard(page)).toHaveAccessibleName("Dashboard, 1 waiting for you");
-      await expect(row("Phone check, Open, waiting on you: 2 to do yourself")).toBeVisible();
+      await expect(row("Phone check, Open, waiting for you: 2 for you to do")).toBeVisible();
       await expect(group("Action").getByRole("listitem")).toHaveCount(2);
       await expect(group("Information")).toHaveCount(0);
 
@@ -113,13 +113,13 @@ realTest.describe("new UI: what each question needs of the person", () => {
         timeout: 60_000,
       });
       await dashboard(phone).tap();
-      const small = board(phone, "Questions in threads");
+      const small = board(phone, "Waiting for you");
       await small.scrollIntoViewIfNeeded();
       const doing = small.getByRole("region", { name: "Action", exact: true });
       await expect(doing.getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
       await phone.screenshot({ path: join(screenshots, "question-types-phone.png") });
       await doing.getByRole("button", { name: "Required from you: Action" }).first().tap();
-      await phone.getByRole("menuitemradio", { name: /^Tell/ }).tap();
+      await phone.getByRole("menuitemradio", { name: /^Information/ }).tap();
       await expect(doing.getByRole("listitem")).toHaveCount(1);
       await expect(dashboard(page)).toHaveAccessibleName("Dashboard, 2 waiting for you");
       expect(realApp.problems).toEqual([]);
@@ -147,7 +147,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await call("thread_ask", two, /logs goes ahead with "Move them"/);
 
       const onDashboard = async (from: Page) => {
-        const sorted = board(from, "Questions in threads");
+        const sorted = board(from, "Waiting for you");
         await sorted.scrollIntoViewIfNeeded();
         const rows = sorted.getByRole("listitem");
         const thread = board(from, "Workbench").getByRole("region", { name: "Thread: Tidy up" });

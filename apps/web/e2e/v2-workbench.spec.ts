@@ -74,7 +74,7 @@ realTest.describe("Workbench", () => {
         "true",
       );
       await panel
-        .getByRole("button", { name: "Slow new chat, Open, waiting on you: 2 questions" })
+        .getByRole("button", { name: "Slow new chat, Open, waiting for you: 2 questions" })
         .click();
       const thread = panel.getByRole("region", { name: "Thread: Slow new chat" });
       await expect(thread.getByRole("list", { name: "Timeline" })).toContainText(
@@ -639,7 +639,7 @@ realTest.describe("Workbench", () => {
 
       await rail(page).getByRole("button", { name: "Workbench, 1 waiting for you" }).click();
       const panel = workbench(page);
-      await panel.getByRole("button", { name: /^New config, Open, waiting on you/ }).click();
+      await panel.getByRole("button", { name: /^New config, Open, waiting for you/ }).click();
       const thread = panel.getByRole("region", { name: "Thread: New config" });
       const timeline = thread.getByRole("list", { name: "Timeline" });
       const question = thread.getByRole("region", { name: "Question: Does it open now?" });
@@ -790,7 +790,7 @@ realTest.describe("Workbench", () => {
       await rail(page).getByRole("button", { name: "Workbench, 1 waiting for you" }).click();
       const panel = workbench(page);
       await expect(
-        panel.getByRole("button", { name: "Recall limit, Open, waiting on you: 1 question" }),
+        panel.getByRole("button", { name: "Recall limit, Open, waiting for you: 1 question" }),
       ).toBeVisible();
 
       // The person answers in the chat; the chat records it in the thread.

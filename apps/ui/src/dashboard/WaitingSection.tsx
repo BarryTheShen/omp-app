@@ -6,33 +6,50 @@ import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../chat/controller";
 import { OmpQuestionCard } from "../chat/HostRequests";
 import { LinkPlace } from "../links/LinkEngine";
+import { sortsQuestions } from "../panels/workbench/questionTypes";
+import type { ThreadItem } from "../panels/workbench/round";
+import { useWaitingItems } from "../panels/workbench/waitingQuestions";
+import { useWaitProbe } from "../perf/waits";
 import { folderName, useOpenQuestions } from "./openQuestions";
+import { QuestionsInThreads } from "./QuestionsInThreads";
 
 /**
- * omp's questions that stop a chat until you answer, in every chat, each chat's under its name, as above the chat's
- * message box. Answered here, a question leaves once omp has its answer; Open chat goes to it. Questions asked in
- * threads are in the Workbench beside this.
+ * What waits for the person, in every chat: first omp's questions that stop a chat until they are answered, each chat's
+ * under its name, as above the chat's message box (answered here, a question leaves once omp has its answer); then
+ * those asked in Workbench's threads, by what they need. Nothing waits: nothing shows.
  */
-export function QuestionsSection({
+export function WaitingSection({
   client,
   onOpenChat,
+  onOpenThread,
 }: {
   readonly client: AppClient;
   readonly onOpenChat?: (target: ChatTarget) => void;
+  /** Opens a question's thread at the entry that asks it. */
+  readonly onOpenThread: (thread: string, ask: string) => void;
 }): ReactNode {
   const { chats, problem } = useOpenQuestions(client);
+  const waiting = useWaitingItems(client);
+  useWaitProbe(client, "dashboard: what waits", waiting === null, "dashboard");
   const session = useMemo(() => client.port(ChatSessionPort), [client]);
+  // Sorted by what they need; an older server does not sort them, and the Workbench below has them.
+  const inThreads =
+    waiting === null || !sortsQuestions(client)
+      ? []
+      : [
+          ...waiting.answer.filter((item): item is ThreadItem => item.kind === "thread"),
+          ...waiting.toDo,
+        ];
+  if (problem === null && (chats ?? []).length === 0 && inThreads.length === 0) return null;
   return (
-    <div className="flex flex-col gap-4">
+    <section
+      aria-label="Waiting for you"
+      className="flex flex-col gap-4 rounded-lg border border-l2 bg-panel p-4"
+    >
+      <h3 className="text-sm font-medium text-t1">Waiting for you</h3>
       {problem !== null && (
         <p role="alert" className="text-xs text-bad-ink">
           {problem}
-        </p>
-      )}
-      {chats !== null && chats.length === 0 && (
-        <p className="text-sm text-t3">
-          No chats are waiting for your answer. When omp asks you a question, it appears here and
-          above the chat's message box.
         </p>
       )}
       {(chats ?? []).map((chat) => {
@@ -81,6 +98,9 @@ export function QuestionsSection({
           </section>
         );
       })}
-    </div>
+      {inThreads.length > 0 && (
+        <QuestionsInThreads client={client} items={inThreads} onOpen={onOpenThread} />
+      )}
+    </section>
   );
 }

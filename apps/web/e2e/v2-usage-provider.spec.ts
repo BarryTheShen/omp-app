@@ -64,12 +64,12 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
 
       // By hand, from the dashboard: the provider's running chat pauses, and Undo lets it go on. Then pause and resume.
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-      const windows = dashboard(page).getByRole("region", { name: "Usage windows" });
+      const windows = dashboard(page).getByRole("region", { name: "Limits" });
       await windows.getByRole("button", { name: "Pause chats on fake" }).click({ timeout: 30_000 });
       await expect(page.getByText("1 chat paused")).toBeVisible({ timeout: 30_000 });
       await page.getByRole("button", { name: "Undo" }).click();
       await windows.getByRole("button", { name: "Pause chats on fake" }).click({ timeout: 30_000 });
-      const chats = dashboard(page).getByRole("region", { name: "Chats", exact: true });
+      const chats = dashboard(page).getByRole("region", { name: "Running", exact: true });
       await chats.getByRole("button", { name: "Resume all" }).click({ timeout: 30_000 });
       await expect(page.getByText("1 chat resumed")).toBeVisible({ timeout: 30_000 });
       await expect(chats.getByRole("button", { name: "Pause all" })).toBeVisible();
@@ -98,7 +98,7 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
 
       // The chat says a usage rule holds it.
       await page.goBack();
-      await expect(paused(page)).toContainText("By a usage rule: fake's 5-hour window", {
+      await expect(paused(page)).toContainText("By a usage rule for fake's 5-hour window", {
         timeout: 30_000,
       });
 

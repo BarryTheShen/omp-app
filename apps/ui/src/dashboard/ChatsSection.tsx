@@ -50,7 +50,7 @@ export function HoldChats({
 
 /**
  * Every chat running now (#15): what it does, the model it answers with, its part of its provider's 5-hour window and
- * what it spent there; open it, or pause and continue it, as `/pause` does, from here, or all of them at once.
+ * what it spent there. The row opens it; the button beside it pauses or resumes it, as `/pause` does.
  */
 export function ChatsSection({
   client,
@@ -70,12 +70,6 @@ export function ChatsSection({
   }
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-[0.8125rem] text-t2">
-          {running.length} running {running.length === 1 ? "chat" : "chats"}
-        </p>
-        <HoldChats client={client} chats={running} />
-      </div>
       <ul aria-label="Running chats" className="flex flex-col">
         {running.map((chat) => {
           const model = models.get(chat.threadId);
@@ -89,67 +83,47 @@ export function ChatsSection({
           return (
             <li
               key={chat.threadId}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-l2 py-2 last:border-b-0"
+              className="flex items-center gap-1 border-b border-l2 py-1 last:border-b-0"
             >
-              <div className="flex min-w-0 flex-1 basis-56 flex-col">
-                <span className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                aria-label={`Open ${name}`}
+                disabled={onOpenChat === undefined}
+                className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:hover:bg-l1"
+                onClick={() =>
+                  onOpenChat?.({
+                    kind: "existing",
+                    threadId: chat.threadId,
+                    sessionFile: chat.sessionFile,
+                    folder: chat.folder,
+                  })
+                }
+              >
+                <span className="flex max-w-full min-w-0 items-center gap-2">
                   <span
                     aria-hidden
                     className={`size-2 shrink-0 rounded-full ${STATE_DOT[state]}`}
                   />
                   <span className="truncate text-[0.8125rem] font-medium text-t1">{name}</span>
                 </span>
-                <span className="truncate pl-4 text-xs text-t3">
+                <span className="max-w-full truncate pl-4 text-xs text-t3">
                   {words}
                   {model === undefined ? "" : ` · ${model.name}`}
                   {part === undefined
                     ? ""
                     : ` · ${partWords(part.share)} of ${model?.provider ?? ""}'s 5-hour window, ${spendWords(part.cost)}`}
                 </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {state === "paused" ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="max-sm:h-11"
-                    aria-label={`Continue ${name}`}
-                    onClick={() => hold(chat.threadId, "working")}
-                  >
-                    <Play />
-                    Continue
-                  </Button>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="max-sm:h-11"
-                    aria-label={`Pause ${name}`}
-                    onClick={() => hold(chat.threadId, "paused")}
-                  >
-                    <Pause />
-                    Pause
-                  </Button>
-                )}
-                {onOpenChat !== undefined && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="max-sm:h-11"
-                    aria-label={`Open ${name}`}
-                    onClick={() =>
-                      onOpenChat({
-                        kind: "existing",
-                        threadId: chat.threadId,
-                        sessionFile: chat.sessionFile,
-                        folder: chat.folder,
-                      })
-                    }
-                  >
-                    Open
-                  </Button>
-                )}
-              </div>
+              </button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="shrink-0 max-sm:h-11 tablet:h-11"
+                aria-label={`${state === "paused" ? "Resume" : "Pause"} ${name}`}
+                onClick={() => hold(chat.threadId, state === "paused" ? "working" : "paused")}
+              >
+                {state === "paused" ? <Play /> : <Pause />}
+                {state === "paused" ? "Resume" : "Pause"}
+              </Button>
             </li>
           );
         })}

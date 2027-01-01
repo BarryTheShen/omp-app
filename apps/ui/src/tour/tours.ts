@@ -570,7 +570,7 @@ const DASHBOARD_PARTS_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Questions"]`,
+      target: `${DASHBOARD} #dashboard-now`,
       title: "Questions from all chats",
       text: "Questions that any chat asked while it continued to work appear here, under the chat's name. An answer waits until all questions of its chat are answered. The answers are then sent to the chat as your message.",
       action: next,
@@ -2171,7 +2171,7 @@ const ACTIVITY_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Activity"]`,
+      target: `${DASHBOARD} [aria-label="Rules"]`,
       title: "Activity",
       text: "<b>Activity</b> lists the actions of your rules, newest first. Each entry shows the chat, the time, the rule and the condition. <b>Paused by rules</b> shows if a chat's prompt cache is probably still valid or must be written again. It is valid for about 5 minutes after the pause.",
       action: next,
@@ -2199,7 +2199,7 @@ const DASHBOARD_TOUR: Tour = {
       action: next,
     },
     {
-      target: `${DASHBOARD} [aria-label="Paused by rules"]`,
+      target: `${DASHBOARD} [aria-label="Rules"]`,
       title: "Paused by rules",
       text: "The chats that your rules paused, with the reason and the end of the pause. They continue together when no condition applies. <b>Continue now</b> continues a chat immediately. <b>Skip</b> keeps it paused until you resume it.",
       action: next,
@@ -2470,15 +2470,15 @@ const DASHBOARD_OVERVIEW_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Overview"]`,
-      title: "Overview",
-      text: "Your costs in the last 24 hours and 7 days, recent tokens and failures, and the status of your chats. Each usage window is a half ring, with a warning color from 75% and a danger color from 90%.",
+      target: `${DASHBOARD} [aria-label="Limits"]`,
+      title: "Limits",
+      text: "The usage windows of your accounts, with a warning color from 75% and a danger color from 90%. <b>Usage</b> below shows your costs in the last 24 hours and 7 days.",
       action: next,
     },
     {
-      target: `${DASHBOARD} [aria-label="Chats"]`,
+      target: `${DASHBOARD} [aria-label="Running"]`,
       title: "All running chats",
-      text: "The status, model and cost of each chat, and its share of the provider's 5-hour window. <b>Pause</b> and <b>Continue</b> work like /pause in the chat, and <b>Pause all</b> pauses all of them at once.",
+      text: "The status, model and cost of each chat, and its share of the provider's 5-hour window. Select a chat to open it. <b>Pause</b> and <b>Resume</b> work like /pause in the chat, and <b>Pause all</b> pauses all of them at once.",
       action: next,
     },
     {
@@ -5139,7 +5139,7 @@ const HELD_TOGETHER_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Paused by rules"]`,
+      target: `${DASHBOARD} [aria-label="Rules"]`,
       title: "Paused by rules",
       text: "Each chat shows why it is paused and until when. When the usage window resets, all of them continue at the same time. <b>Continue now</b> continues a chat earlier. <b>Skip</b> keeps it paused until you resume it.",
       action: next,
@@ -5177,7 +5177,7 @@ const QUESTION_TYPES_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Questions in threads"]`,
+      target: `${DASHBOARD} #dashboard-now`,
       title: "Decision, Information, Action",
       text: "Every question is sorted by what is required from you. This is a decision, information that only you have, or an action. Select a question to open its thread, or select its label to change the type. The iPhone asks the first two types one at a time and lists the third separately.",
       action: next,
@@ -5304,7 +5304,7 @@ const QUESTION_CLOCKS_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Questions in threads"]`,
+      target: `${DASHBOARD} #dashboard-now`,
       title: "Minor questions do not stop the work",
       text: "A question whose answer can be undone may have a time limit. It shows when the chat continues and with which answer. The thread explains how to undo that choice. <b>Wait for my answer</b> keeps the question open.",
       action: next,

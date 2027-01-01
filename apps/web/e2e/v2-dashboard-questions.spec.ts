@@ -9,12 +9,14 @@ import { LateAnswers } from "./slow-link";
  * What waits for you on the dashboard (D7) on real omp: a chat asks in a Workbench thread (`thread_ask`); the dashboard
  * counts the thread, and its Workbench lists every chat's threads under the chat's name, the thread picked shown beside
  * the list, its questions answered there; the answers reach the chat from the thread. omp's own question that stops a
- * chat waits in the dashboard's Questions, under the chat's name.
+ * chat waits first on the dashboard, under the chat's name.
  */
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
 const questions = (page: Page) =>
-  page.locator('[data-tour="dashboard"]').getByRole("region", { name: "Questions", exact: true });
+  page
+    .locator('[data-tour="dashboard"]')
+    .getByRole("region", { name: "Waiting for you", exact: true });
 const workbench = (page: Page) =>
   page.locator('[data-tour="dashboard"]').getByRole("region", { name: "Workbench", exact: true });
 
@@ -68,7 +70,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       // Under its chat's name (the chat is named by its first message).
       const group = board.getByRole("region", { name: /^Threads of call_tool thread_open/ });
       await group
-        .getByRole("button", { name: /^Service setup, Open, waiting on you: 2 questions/ })
+        .getByRole("button", { name: /^Service setup, Open, waiting for you: 2 questions/ })
         .click();
       const thread = board.getByRole("region", { name: "Thread: Service setup" });
       const card = thread.getByRole("region", { name: "Questions: Database, Name" });
