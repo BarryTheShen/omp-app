@@ -23,6 +23,7 @@ it("queues a message once, however often a choice is pressed while it is on its 
   await now(() => named(page, "When this chat is idle")?.click());
   await now(() => named(page, "When this chat is idle")?.click());
   expect(onSend.mock.calls).toEqual([[{ kind: "free" }]]);
+  expect(named(page, "When this chat is idle")?.textContent).toContain("Sending…");
 });
 
 it("says why a message could not be queued, and can be pressed again", async () => {

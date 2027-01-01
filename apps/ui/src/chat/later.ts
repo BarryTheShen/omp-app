@@ -1,7 +1,7 @@
 /** What Send later offers, on the web and on the phone: no DOM, React's hooks only. */
 import type { AppClient } from "@omp-app/client";
 import type { TaskWhen, UsageLimitsResult } from "@omp-app/contracts";
-import { clock, clockAt } from "../clock";
+import { clock, clockAt, weekday } from "../clock";
 import { useLimits } from "../dashboard/limits";
 
 export interface LaterChoice {
@@ -48,7 +48,8 @@ export function laterChoices({
           } as const,
           {
             label: "Tomorrow",
-            detail: clockAt(9),
+            // With its day: after midnight "tomorrow" is read either way.
+            detail: `${weekday(tomorrow.getTime())} ${clockAt(9)}`,
             when: { kind: "at", at: tomorrow.getTime() },
           } as const,
         ]

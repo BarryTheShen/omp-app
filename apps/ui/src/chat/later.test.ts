@@ -21,7 +21,7 @@ test("the times stand beside their choices, and Tomorrow is at nine", () => {
     ["When this chat is idle", null],
     ["When the limit resets", "6:40 PM"],
     ["In 1 hour", "4:10 PM"],
-    ["Tomorrow", "9:00 AM"],
+    ["Tomorrow", "Tue 9:00 AM"],
   ]);
   expect(choices.at(-1)?.when).toEqual({
     kind: "at",

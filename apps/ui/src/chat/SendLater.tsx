@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { arrowKeys } from "../keys/arrows";
@@ -107,19 +107,16 @@ export function Choices({
   /** The person's own time, as `WhenPicker` takes it; null while the choices show. */
   const [at, setAt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  // A second press on a slow line sent the message twice.
-  const going = useRef(false);
-  const send = (when: LaterChoice["when"]): void => {
-    if (going.current) return;
-    going.current = true;
+  /** The choice that was pressed, until the server has the message: a second press on a slow line sent it twice. */
+  const [sending, setSending] = useState<string | null>(null);
+  const send = (label: string, when: LaterChoice["when"]): void => {
+    setSending(label);
     setProblem(null);
     onSend(when)
       .catch((failure: unknown) =>
         setProblem(failure instanceof Error ? failure.message : String(failure)),
       )
-      .finally(() => {
-        going.current = false;
-      });
+      .finally(() => setSending(null));
   };
   const row = phone ? SHEET_ROW : `${CHOICE} tablet:h-11`;
   const ms = at === null ? null : fromLocalInput(at);
@@ -134,11 +131,14 @@ export function Choices({
               type="button"
               variant="ghost"
               className={row}
-              onClick={() => send(choice.when)}
+              disabled={sending !== null}
+              onClick={() => send(choice.label, choice.when)}
             >
               <span className="flex-1 text-left">{choice.label}</span>
-              {choice.detail !== null && (
-                <span className="text-t3 tabular-nums">{choice.detail}</span>
+              {(sending === choice.label || choice.detail !== null) && (
+                <span className="text-t3 tabular-nums">
+                  {sending === choice.label ? "Sending…" : choice.detail}
+                </span>
               )}
             </Button>
           ))}
@@ -147,6 +147,7 @@ export function Choices({
               type="button"
               variant="ghost"
               className={row}
+              disabled={sending !== null}
               onClick={() => setAt(localInput(inAnHour(Date.now())))}
             >
               <span className="flex-1 text-left">Select a time…</span>
@@ -174,8 +175,8 @@ export function Choices({
             <Button
               type="button"
               className={phone ? "h-11" : ""}
-              disabled={ms === null || ms <= Date.now()}
-              onClick={() => ms !== null && send({ kind: "at", at: ms })}
+              disabled={sending !== null || ms === null || ms <= Date.now()}
+              onClick={() => ms !== null && send("Send at this time", { kind: "at", at: ms })}
             >
               Send at this time
             </Button>
