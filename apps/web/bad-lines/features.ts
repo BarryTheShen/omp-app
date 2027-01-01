@@ -347,13 +347,25 @@ async function toList(page: Page): Promise<void> {
   if (await there(back)) await back.click();
 }
 
+/** The chat's own box: a thread open beside the chat has one too, further down the page. */
+const formOf = (page: Page): Locator =>
+  page
+    .locator("form")
+    .filter({ has: messageBox(page) })
+    .last();
 async function attach({ page }: App, text: string, buffer: Buffer): Promise<void> {
-  await page
+  await formOf(page)
     .getByLabel("Files to attach")
-    .last()
     .setInputFiles({ name: `${text}.png`, mimeType: "image/png", buffer });
-  await page.getByRole("list", { name: "Attachments" }).last().waitFor({ timeout: 10_000 });
+  await formOf(page).getByRole("list", { name: "Attachments" }).waitFor({ timeout: 10_000 });
 }
+/** The picture of the message that says `text`, in the chat or, as queued, over the box. */
+const pictureOf = (page: Page, text: string): Locator =>
+  transcript(page)
+    .locator(".tr-row")
+    .or(page.getByRole("list", { name: "Queued messages" }).last().getByRole("listitem"))
+    .filter({ hasText: text })
+    .getByRole("img", { name: "Image 1", exact: true });
 /** Words behind the picture's marker, sent. */
 const withPicture: Pick<Sent, "act" | "reacts" | "done" | "arrived"> = {
   act: async ({ page }, text) => {
@@ -361,13 +373,15 @@ const withPicture: Pick<Sent, "act" | "reacts" | "done" | "arrived"> = {
     await boxOf(page).pressSequentially(` ${text}`);
     await boxOf(page).press("Enter");
   },
-  reacts: async ({ page }, text) => (await empty(boxOf(page))) && (await said(page, text)),
+  reacts: async ({ page }, text) =>
+    (await empty(boxOf(page))) &&
+    (await said(page, text)) &&
+    (await there(pictureOf(page, text).first())),
   done: answered,
   arrived: async ({ near }, text) => {
     await chatRow(near, "hello").click();
-    const said = near.getByRole("region", { name: "Transcript" }).last().getByText(text);
-    await said.first().waitFor({ timeout: 60_000 });
-    return said.count();
+    await pictureOf(near, text).first().waitFor({ timeout: 60_000 });
+    return pictureOf(near, text).count();
   },
 };
 
