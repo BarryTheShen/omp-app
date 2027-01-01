@@ -9,9 +9,10 @@ const say = (failure: unknown): string =>
 
 /**
  * A request that failed, as one strip (Tern's error frame): what omp said, once, and what to do about it. Retry and
- * Switch model are offered on the chat's last word only. When the app continues the chat by itself (#2781), the strip
- * says when, and no reason: the last failure may be another than the limit it waits for. Retry becomes Continue now
- * then, and Don't continue leaves the chat stopped. `tries`: how often it failed, one try after the other.
+ * Switch model are offered on the chat's last word only, and where they do something: a subagent's log has neither.
+ * When the app continues the chat by itself (#2781), the strip says when, and no reason: the last failure may be another
+ * than the limit it waits for. Retry becomes Continue now then, and Don't continue leaves the chat stopped. `tries`: how
+ * often it failed, one try after the other.
  */
 export function FailureRow({
   error,
@@ -27,8 +28,8 @@ export function FailureRow({
   readonly tries: number;
   /** When the app continues the chat by itself (epoch ms); null when it will not. */
   readonly continuesAt: number | null;
-  readonly onRetry: () => Promise<void>;
-  readonly onSwitchModel: () => void;
+  readonly onRetry: (() => Promise<void>) | undefined;
+  readonly onSwitchModel: (() => void) | undefined;
   readonly onDontContinue: () => Promise<void>;
 }): ReactNode {
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
@@ -73,7 +74,7 @@ export function FailureRow({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {latest && (
+        {latest && onRetry !== undefined && (
           <Button
             size="sm"
             variant="secondary"
@@ -103,7 +104,7 @@ export function FailureRow({
           <Copy />
           {copied === "copied" ? "Copied" : copied === "failed" ? "Could not copy" : "Copy error"}
         </Button>
-        {latest && (
+        {latest && onSwitchModel !== undefined && (
           <Button size="sm" variant="ghost" className="text-t2" onClick={onSwitchModel}>
             <Replace />
             Switch model

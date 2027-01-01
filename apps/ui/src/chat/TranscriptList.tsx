@@ -1536,12 +1536,13 @@ function LiteWelcome({
  * command, dismissing a notice, and Edit on your messages (only while omp is idle).
  */
 export interface RowActions {
-  readonly onRetry: () => Promise<void>;
+  /** With Switch model, absent where no chat runs (a subagent's transcript): a failed request then only tells. */
+  readonly onRetry?: () => Promise<void>;
   /** When the app continues the chat by itself after a usage limit (#2781); null when it will not. */
   readonly continuesAt: number | null;
   /** "Don't continue": the chat stays stopped after its usage limit. */
   readonly onDontContinue: () => Promise<void>;
-  readonly onSwitchModel: () => void;
+  readonly onSwitchModel?: () => void;
   /** Signs in to a provider the chat says is signed out, by its name; absent where no chat runs (a subagent's transcript). */
   readonly onSignIn?: (name: string) => Promise<boolean>;
   /** Whether a sign-in the chat says is missing still is. */
