@@ -63,3 +63,19 @@ test("so does the to-do card in the chat: its line, the change and the list afte
   expect(card).not.toContain(DISK);
   expect(words(card).split("The disk is almost full").length - 1).toBe(3);
 });
+
+test("a group that names a thread by its id says its name too, in the list and on the card", () => {
+  const grouped = [{ ...phases[0], name: `For ${DISK}` }] as TodoPhases;
+  const List = () => createElement(TodoList, { phases: useNamedTodos(grouped) });
+  const props = {
+    name: "todo",
+    args: {},
+    result: { content: [], details: { phases: grouped } },
+  } as never;
+  const list = words(drawn(names, createElement(List)));
+  const card = words(drawn(names, createElement(todoRenderer.Body ?? "div", props)));
+  for (const shown of [list, card]) {
+    expect(shown).toContain("For The disk is almost full");
+    expect(shown).not.toContain(DISK);
+  }
+});

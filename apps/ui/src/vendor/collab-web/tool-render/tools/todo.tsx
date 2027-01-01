@@ -120,7 +120,7 @@ function Board({ phases }: { phases: unknown[] }): ReactNode {
 		if (!isRecord(phase)) continue;
 		rendered.push(
 			<div key={`p${i}`} className="tv-todo-phase">
-				{roman(i + 1)}. {str(phase.name) ?? ""}
+				{roman(i + 1)}. {withThreadNames(str(phase.name) ?? "", threads)}
 			</div>,
 		);
 		if (!Array.isArray(phase.tasks)) continue;
