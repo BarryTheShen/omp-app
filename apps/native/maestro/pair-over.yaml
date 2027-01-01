@@ -1,0 +1,14 @@
+# The sheet of the device that asks comes over what covers the app. Once it is denied, that is there as before.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "A device wants to pair"
+    timeout: 20000
+- assertVisible: "${DIGITS}"
+- waitForAnimationToEnd
+- takeScreenshot: pair-over-${OVER}
+- tapOn: "Deny"
+- extendedWaitUntil:
+    notVisible: "A device wants to pair"
+    timeout: 10000
+- assertVisible: "${STAYS}"

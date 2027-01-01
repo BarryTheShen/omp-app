@@ -30,7 +30,6 @@ import { SightContext } from "./inView";
 import { KeyboardArea } from "./KeyboardArea";
 import { KeyboardKeyPlace } from "./KeyboardKey";
 import { gutterOf, READING_WIDTH } from "./layout";
-import { PairPrompt } from "./PairPrompt";
 import { type PanePlace, PanePlaceContext } from "./panePlace";
 import { QuestionRound } from "./QuestionRound";
 import { SettingsScreen } from "./SettingsScreen";
@@ -369,7 +368,6 @@ export const Pages = memo(function Pages({
       >
         {({ route, navigation }) => (
           <PanePlaceContext.Provider value={null}>
-            <PairPrompt client={client} />
             <QuestionRound
               client={client}
               chat={route.params?.chat}
