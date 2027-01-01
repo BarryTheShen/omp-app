@@ -1,17 +1,60 @@
 import type { AppClient } from "@omp-app/client";
 import { ChatSessionPort } from "@omp-app/contracts";
-import { isOmpQuestion } from "@omp-app/contracts/chat-host";
-import { type ReactNode, useMemo } from "react";
+import { isOmpQuestion, type OmpQuestionRequest } from "@omp-app/contracts/chat-host";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../chat/controller";
 import { OmpQuestionCard } from "../chat/HostRequests";
 import { LinkPlace } from "../links/LinkEngine";
 import { sortsQuestions } from "../panels/workbench/questionTypes";
-import type { ThreadItem } from "../panels/workbench/round";
+import { ompCount, ompWords, type ThreadItem } from "../panels/workbench/round";
 import { useWaitingItems } from "../panels/workbench/waitingQuestions";
 import { useWaitProbe } from "../perf/waits";
 import { folderName, useOpenQuestions } from "./openQuestions";
 import { QuestionsInThreads } from "./QuestionsInThreads";
+
+/**
+ * A card of several questions is as long as the page: it stands as a row, its first question and how many there are,
+ * and opens on the card. What was filled in stays while it is closed. One question is answered right there.
+ */
+function Folded({
+  request,
+  children,
+}: {
+  readonly request: OmpQuestionRequest;
+  readonly children: ReactNode;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const inside = useId();
+  const many = ompCount(request);
+  if (many === 1) return children;
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={opened ? inside : undefined}
+        className="flex min-h-11 w-full items-center gap-3 rounded-md border border-l2 px-3 py-1.5 text-left text-sm text-t1 outline-none hover:bg-l1/50 focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => {
+          setOpen(!open);
+          setOpened(true);
+        }}
+      >
+        <span className="min-w-0 flex-1 truncate">{ompWords(request)}</span>
+        <span className="shrink-0 text-xs text-t3">{many} questions</span>
+        <Chevron aria-hidden="true" className="size-4 shrink-0 text-t3" />
+      </button>
+      {opened && (
+        <div id={inside} hidden={!open}>
+          {children}
+        </div>
+      )}
+    </>
+  );
+}
 
 /**
  * What waits for the person, in every chat: first omp's questions that stop a chat until they are answered, each chat's
@@ -85,14 +128,15 @@ export function WaitingSection({
             {/* Its questions' file links start in its own folder, as in the chat (the app's link engine). */}
             <LinkPlace folder={chat.folder}>
               {chat.requests.filter(isOmpQuestion).map((request) => (
-                <OmpQuestionCard
-                  key={request.id}
-                  request={request}
-                  client={client}
-                  answerWith={(answer) =>
-                    session.answer({ threadId: chat.threadId, id: request.id, answer })
-                  }
-                />
+                <Folded key={request.id} request={request}>
+                  <OmpQuestionCard
+                    request={request}
+                    client={client}
+                    answerWith={(answer) =>
+                      session.answer({ threadId: chat.threadId, id: request.id, answer })
+                    }
+                  />
+                </Folded>
               ))}
             </LinkPlace>
           </section>

@@ -224,4 +224,30 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest(
+    "a card of several questions stands on the dashboard as one row, which opens on the card and keeps what was filled in",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box(page).fill("ask_six");
+      await box(page).press("Enter");
+      await expect(page.getByRole("dialog", { name: "Questions from omp" })).toBeVisible({
+        timeout: 60_000,
+      });
+      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const row = questions(page).getByRole("button", { name: /6 questions$/ });
+      await expect(row).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
+      const card = questions(page).getByRole("region", { name: "Questions from omp" });
+      await expect(card).toHaveCount(0);
+      await row.click();
+      await card.getByRole("radio", { name: "That way" }).first().click();
+      await row.click();
+      await expect(card).toBeHidden();
+      await row.click();
+      await expect(card.getByRole("radio", { name: "That way" }).first()).toBeChecked();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });
