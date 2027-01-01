@@ -261,16 +261,25 @@ function LiteChat({
   const snapshot = useSyncExternalStore(controller.store.subscribe, controller.store.getSnapshot);
   const title = useChatTitle(controller, snapshot.entries);
   const threadId = controller.threadId;
+  const { showsMessage } = controller.store;
+  const begins = !existing && showsMessage;
   /**
-   * New chat pressed while this one's first message is on its way: the next one comes once that is said, or back in the
-   * box, as both are kept under one name until then (`newChatName`). The press did nothing.
+   * Another chat comes in this one's place. With a first message on its way, the next new chat's box starts empty. (Not
+   * as the message shows: one that omp refuses comes back to the box of a chat that no list has.)
+   */
+  const leave = (): void => {
+    if (begins) controller.draft.leaveNewChatKey();
+  };
+  /**
+   * New chat pressed while this one's first message waits for the chat to open: the next one comes once it has, as both
+   * are kept under one name until then (`newChatName`). The press did nothing.
    */
   const [newWanted, setNewWanted] = useState(false);
-  const { showsMessage, hasMessages } = controller.store;
-  const begins = !existing && showsMessage && !hasMessages;
   useEffect(() => {
-    if (newWanted && !begins) onNew();
-  }, [newWanted, begins, onNew]);
+    if (!newWanted || threadId === null) return;
+    if (begins) controller.draft.leaveNewChatKey();
+    onNew();
+  }, [newWanted, threadId, begins, controller, onNew]);
   const [switching, setSwitching] = useState(false);
   const [query, setQuery] = useState("");
   const listed = switcherChats(chats, query);
@@ -343,6 +352,7 @@ function LiteChat({
                           onSelect={() => {
                             setSwitching(false);
                             setQuery("");
+                            leave();
                             onOpen(chat);
                           }}
                         >
@@ -364,8 +374,11 @@ function LiteChat({
           aria-label="New chat"
           title="New chat"
           onClick={() => {
-            if (begins) setNewWanted(true);
-            else onNew();
+            if (threadId === null && showsMessage) setNewWanted(true);
+            else {
+              leave();
+              onNew();
+            }
           }}
         >
           <SquarePen className={HEADER_ICON} />
