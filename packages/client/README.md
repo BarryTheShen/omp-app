@@ -6,7 +6,7 @@ It uses no DOM, Bun or Node type (`"types": []`), so it can run in a page or in 
 
 ## Entry points
 
-`src/index.ts` re-exports `src/client.ts`, which holds everything:
+`src/index.ts` exports it all. The client is `src/client.ts`:
 
 - `createAppClient({ url, token })` returns an `AppClient`. The `token` is the launch link's secret; a paired device omits it and signs in with its cookie.
 - `client.port(Port)` returns a typed proxy of a port from `@omp-app/contracts`: one async function per method, each taking an optional `{ signal }` whose abort sends a `cancel` frame.
@@ -15,7 +15,12 @@ It uses no DOM, Bun or Node type (`"types": []`), so it can run in a page or in 
 - `client.reconnectNow`, `nudge` and `checkLink` let the page speed up or test the link. `apps/ui/src/linkCheck.ts` uses them.
 - `client.dispose()` ends the client.
 
-It reconnects by itself (a first try after 100 ms, then doubling up to 5 seconds), drops a try that is not welcomed within 8 seconds, and resubscribes every stream with the last `seq` it saw, so the server replays what was missed or answers `conflict` and the page reads its state again.
+Beside it:
+
+- `pictures.ts` sends a picture ahead of its message, in parts; `tries.ts` and `oneAtATime.ts` ask again for what the link lost, and do one thing after another.
+- `recorder.ts`, `pings.ts`, `smoothness.ts`, `times.ts` and `linkTrace.ts` keep what the person could have noticed (a wait, a hitch, an outage) and tell the server ([Logging and traces](../../docs/architecture.md#logging-and-traces)).
+
+It reconnects by itself (a first try after 100 ms, then doubling up to 5 seconds), drops a try that is not welcomed within 8 seconds, opens a spare connection beside a slow try or a silent link, and resubscribes every stream with the last `seq` it saw, so the server replays what was missed or answers `conflict` and the page reads its state again.
 
 ## Scripts
 
@@ -28,7 +33,7 @@ Run them from the root with `bun run --cwd packages/client <script>`.
 
 ## Testing
 
-`test/client.test.ts` runs the client against an in-process server, with injected timers and WebSockets, so reconnects, resumed streams, cancellation and the link check are tested without a network:
+`test/client.test.ts` runs the client against an in-process server, with injected timers and WebSockets, so reconnects, resumed streams, cancellation and the link check are tested without a network; the smaller files have their tests beside them in `src`:
 
 ```bash
 bun run --cwd packages/client test

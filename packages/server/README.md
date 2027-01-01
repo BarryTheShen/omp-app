@@ -9,7 +9,7 @@ The package is private and has no build step: scripts and sources run on Bun. Ho
 | Path | What it is |
 |---|---|
 | `scripts/dev.ts` | The composition root (`createCompositionServer`): asks omp for its version, capabilities and setting defaults, then builds the process registry, the stores and the port registry. Run directly (`bun run dev` at the root), it starts a server and prints its link. |
-| `scripts/omp-app.ts` | The installed `omp-app` command: one instance per user, the kept launch token, the debug log, and `tui`, `pair`, `devices`, `logs` and `debug-report` |
+| `scripts/omp-app.ts` | The installed `omp-app` command: one instance per user, the kept launch token, the debug log, and the [subcommands](../../docs/configuration.md#subcommands) |
 | `scripts/build-chat-host.ts` | Compiles the chat host from the pinned omp package, on the Bun omp's release is built with (`scripts/chat-host-bun.ts`) |
 | `scripts/omp-settings-ui.ts` | Rewrites the UI's copy of omp's settings definitions from the pinned omp |
 | `src/server.ts` | `createAppServer`: HTTP, the `/ws` WebSocket, the Host, Origin and token checks, static files |
@@ -19,6 +19,8 @@ The package is private and has no build step: scripts and sources run on Bun. Ho
 | `src/process/` | Starting chat hosts, one per chat (`registry.ts`), and hosts that outlive the server (`detached-process.ts`) |
 | `src/ports/A0/` | The handlers of the server's live ports: chats, running chats, devices, shares, the app's browser, app info |
 | `src/modules/A1/` | The stores and gateways behind the `A1` ports: session files, config, drafts, checkpoints, rules, and more |
+| `src/threads/`, `src/agents/`, `src/persistent/`, `src/broadcasts/`, `src/wake-ups/`, `src/watches/` | Workbench threads, agents and their wall, messages to all, wake-ups and watches ([how they work](../../docs/architecture.md#threads-agents-wake-ups-and-watches)) |
+| `src/authority/`, `src/push/` | The seal on the person's own words, and notifications |
 | `src/capabilities/` | The start-up checks of omp and the capability map |
 | `src/devices/`, `src/launcher/`, `src/logging/`, `src/browser/` | Device pairing, the command's subcommands, the debug log, and the app's browser and the relay |
 

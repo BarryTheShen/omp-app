@@ -1,6 +1,6 @@
 # @omp-app/contracts
 
-The shared contracts of the omp app: the types, zod schemas and tables that the Bun server and the browser both use. The package ships TypeScript source with no build step; its runtime dependency is `zod` 4, and omp's own packages (`@oh-my-pi/*`, at the version the app pins) are type-only dependencies for omp's objects. The omp floor is the release the app pins, 19.3.0 (`OMP_FLOOR_VERSION`).
+The shared contracts of the omp app: the types, zod schemas and tables that the Bun server and the browser both use. The package ships TypeScript source with no build step; its runtime dependency is `zod` 4, and omp's own packages (`@oh-my-pi/*`, at the version the app pins) are type-only dependencies for omp's objects. The omp floor is the release the app pins (`OMP_FLOOR_VERSION` in `src/core/omp.ts`).
 
 ## Using it
 
@@ -12,7 +12,7 @@ import type { Omp, OmpEvent } from "@omp-app/contracts";
 import { CHAT_HOST_METHODS, type ChatHostMethodMap } from "@omp-app/contracts/chat-host";
 ```
 
-`src/index.ts` exports the core and the ports (`src/ports/A0/`, `src/ports/A1/`); `@omp-app/contracts/chat-host` is the chat host's protocol, `@omp-app/contracts/chat-host/args` its launch arguments, and `@omp-app/contracts/ids` the branded ids on their own (`src/core/ids.ts`).
+`src/index.ts` exports the core and the ports (`src/ports/A0/`, `src/ports/A1/`); `@omp-app/contracts/chat-host` is the chat host's protocol, `@omp-app/contracts/chat-host/args` its launch arguments, `@omp-app/contracts/app-notice` the block a program's words in a chat go in (`withAppNotice`), and `@omp-app/contracts/ids` the branded ids on their own (`src/core/ids.ts`).
 
 ## Files
 
@@ -27,8 +27,11 @@ import { CHAT_HOST_METHODS, type ChatHostMethodMap } from "@omp-app/contracts/ch
 | `src/core/provenance.ts` | `SettingSource` (omp's real settings layers), `Provenance`, `Sourced<T>`, `sourcedSchema` and `overridesFollowPrecedence`. |
 | `src/core/fixtures.ts` | The privacy check for committed fixtures and recordings: `checkScrubbed` and its `PRIVATE_PATH_ROOTS`. |
 | `src/core/attached-files.ts`, `src/core/pasted-block.ts` | How a message carries attached files and pasted text, so the composer, the transcript and the server read them the same way. |
+| `src/core/app-notice.ts` | What a program puts into a chat: a tagged block, shown as a notice and never as the person's words. |
+| `src/core/chat-mentions.ts`, `src/core/mentions.ts`, `src/core/image-markers.ts` | The mentions of chats and files, and `[Image #1]`, in a message's text. |
+| `src/core/embed.ts`, `src/core/frame-context.ts`, `src/core/host-context.ts` | What a panel in another app and its host say to each other, and how the page or folder that is open there goes with a message. |
 | `src/core/message-host.ts` | The pattern the name of the app a message was sent from must match (`MESSAGE_HOST_PATTERN`). |
-| `src/ports/A0/`, `src/ports/A1/` | The ports, one file each: `definePort` declarations with their argument, result and event schemas. `A0` is the server's live state (chat sessions, running chats, devices, shares, the app's browser, app info); `A1` is its stores and gateways. |
+| `src/ports/A0/`, `src/ports/A1/` | The ports, one file each: `definePort` declarations with their argument, result and event schemas. `A0` is the server's live state (chat sessions, running chats, Workbench threads, agents, wake-ups, watches, devices, shares, the app's browser, app info); `A1` is its stores and gateways. |
 | `test/` | `bun test`: the envelope and its rejected frames, the capability keys, the privacy check, the chat host's protocol, the attached-file and pasted-text blocks, device pairing and the ports. |
 
 Scripts: `bun run typecheck` checks `src/` alone with `tsconfig.json`, then the tests with `tsconfig.test.json`; `bun test` runs the tests.
@@ -52,7 +55,7 @@ The exact rule, with omp source citations, is the comment at the top of `ids.ts`
 
 **App wire** (`envelope.ts`). Every `call`, `subscribe` and `unsubscribe` gets exactly one `result`. Events carry a per-stream `seq` starting at 1. A reconnecting client resubscribes with `afterSeq`. Seqs are comparable only within one server `instanceId`; a stale resume fails with `conflict`, and the client then refetches state. Every `PortClient` method takes an optional `{ signal }`. Aborting the signal sends a `cancel` frame, and the call's promise rejects at once with an `AppError` of code `cancelled`. Cancelling does not undo work the server already finished.
 
-**Settings layers** (`provenance.ts`), highest first: `env` (unless the variable is declared a fallback), `runtime` (session overrides, CLI flags, the protocol defaults omp applies to a chat the app runs), `overlay` (`PI_CONFIG_FILES`, then `--config`), `project` (`.omp/config.yml`, `.omp/settings.json` and other agents' project files), `global` (`~/.omp/agent/config.yml`), `default`. omp 18.12.6 has no managed or system layer, and it reports the layer but never the file. In a `Sourced<T>` value, `overrides` lists only layers below `source`, each once, highest first; a fallback `env` ranks just above `default`.
+**Settings layers** (`provenance.ts`), highest first: `env` (unless the variable is declared a fallback), `runtime` (session overrides, CLI flags, the protocol defaults omp applies to a chat the app runs), `overlay` (`PI_CONFIG_FILES`, then `--config`), `project` (`.omp/config.yml`, `.omp/settings.json` and other agents' project files), `global` (`~/.omp/agent/config.yml`), `default`. omp has no managed or system layer, and it reports the layer but never the file. In a `Sourced<T>` value, `overrides` lists only layers below `source`, each once, highest first; a fallback `env` ranks just above `default`.
 
 **The privacy check** (`fixtures.ts`). Fixtures and recordings are recorded from scripted scenarios against the fake provider. Before one is committed, keys, tokens and auth headers become `<REDACTED:<kind>>`, e-mail addresses `<EMAIL>`, and absolute paths under a private root `<WORKSPACE>`, `<HOME>`, `<TMP>` or `<WORKSPACE_BUCKET>`. `checkScrubbed` reports, by line and column and never with the matched text:
 - absolute paths under a private root, whether the root alone or a path below it: `/home`, `/Users`, `/root`, `/tmp`, `/var/tmp`, `/var/folders`, `/var/home`, `/private/tmp`, `/private/var/tmp`, `/private/var/folders`, `/srv`, `/mnt`, `/media`, `/Volumes`, `/opt`, `/run/user`;

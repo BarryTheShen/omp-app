@@ -13,6 +13,8 @@ The omp app's web UI: a React 19 app built with Vite 8 and styled with Tailwind 
 | `src/place/` | What the middle of the window shows, and the way back and forward |
 | `src/panels/` | The side panels, each one file registered in `registry.tsx` |
 | `src/settings/` | The settings sheet; `omp-settings.json` is generated from the pinned omp by `packages/server/scripts/omp-settings-ui.ts` |
+| `src/standing/`, `src/wakeUps/`, `src/watches/` | Agents and their pages, messages to all, wake-ups and watches |
+| `src/visuals/` | The figures in replies; `scripts/widget-libs.ts` writes the libraries in `libs/`, which Biome skips |
 | `src/styles/`, `src/theme/` | The design tokens and the themes ([docs/development.md](../../docs/development.md#design-tokens)) |
 | `src/vendor/collab-web/` | Code copied from omp's `collab-web`; its `ORIGIN.md` records the source and every local change. Biome skips it. |
 

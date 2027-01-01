@@ -13,6 +13,8 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 - **Chats keep running.** Each open chat runs in its own process on the server, so it keeps working when every window closes, for as long as the server runs. A restart stops the chats unless the server is set to keep them ([docs/architecture.md](docs/architecture.md#chats-that-outlive-the-server)).
 - **One chat at a time.** The middle of the window shows one chat or page, Back and Forward go through what you looked at, and every other chat goes on working behind it. Runs of tool calls fold into one card, so a long turn stays readable.
 - **A message box that speaks omp.** `/` lists omp's commands, `@` mentions a file or another chat, `!` runs a shell command and `$` runs Python. Attach pictures and files, and while omp works, steer it, queue a follow-up, pause it or stop it.
+- **Voice input.** Speak a message, and your own transcription server writes it down.
+- **Search.** The chat list finds chats by their names, and with an embedding service you set also by what was said in them, in whatever words.
 - **Models and roles.** A model menu with Favorites, Recent and each provider's models, a thinking-level menu, and omp's roles, each with its own model.
 - **Plan mode.** omp plans first and changes nothing until you approve the plan.
 - **Usage limits.** See your accounts' usage and pace on the dashboard. Rules pause the chats you pick while a condition holds and continue them in turn afterwards, and a chat that a limit stopped continues by itself once the limit resets.
@@ -21,6 +23,8 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 ### Work and questions wait for you
 
 - **Workbench threads.** Each chat keeps its work in threads, one per bug, feature, task or question, with its updates, steps, links and questions, kept on the server. A thread is open while there is work on it, and closed once it is done.
+- **Agents.** A chat can be a persistent agent, which stays and keeps its own work in order, or you make one with a form: it gets jobs at set times, from GitHub issues or from you, and works each in a chat of its own, in the folders you allow it.
+- **Wake-ups and watches.** A wake-up tells a chat something at a set time. A watch keeps a program going for hours or days, and its thread hears how it ended.
 - **Questions.** omp's questions come in one card above the message box, sent with **Submit** or left with **Skip**. A question that a thread asks waits there while the chat keeps working. The answers you pick wait too, until you send them; they then reach the chat as one notice, also while it works.
 - **Side questions.** The Questions panel holds your `/btw` side questions, which are answered beside the chat without joining it.
 - **Notifications.** A device that turns them on gets one when a chat starts waiting for you or a reply ends ([docs/devices.md](docs/devices.md#how-do-i-get-notifications-on-a-device)).
@@ -106,7 +110,7 @@ Each release also carries `omp-app_*.ipa`, the native iPhone app, unsigned: it i
 
 ## Project status
 
-The app runs the omp release it pins, omp **19.8.9** (the `@oh-my-pi/pi-coding-agent` package in [`packages/server/package.json`](packages/server/package.json)), and no other. Features are switched on by the capabilities omp reports when a session starts, not by version numbers.
+The app runs the omp release it pins (the version of `@oh-my-pi/pi-coding-agent` in [`packages/server/package.json`](packages/server/package.json)), and no other. Features are switched on by the capabilities omp reports when a session starts, not by version numbers.
 
 It is a personal project, used and tested on Ubuntu (GNOME) and, as a Home Screen app over [Tailscale](https://tailscale.com), on iPhone and iPad; the macOS and Windows windows are built and started on every release but not used day to day. Issues and pull requests are open to collaborators only. Report a security problem through [SECURITY.md](SECURITY.md), not in an issue.
 
