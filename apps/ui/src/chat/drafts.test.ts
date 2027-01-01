@@ -726,6 +726,25 @@ describe("this device's copy of a draft", () => {
     expect(await ChatDraft.forNewChat(copy.client, "new").load()).toBe("still being written");
   });
 
+  test("a new chat that had its id before its words were read keeps them once a quick prompt begins it", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    ChatDraft.forNewChat(copy.client, "phone").change("typed the day before");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    reading.until = promise;
+    const draft = ChatDraft.forNewChat(copy.client, "phone");
+    const read = draft.load();
+    draft.keepFor(threadId);
+    resolve();
+    expect(await read).toBe("typed the day before");
+    draft.leaveNewChatKey();
+    draft.dispose();
+    await vi.runAllTimersAsync();
+    expect(copy.text).toBe("typed the day before");
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("typed the day before");
+    expect(await ChatDraft.forNewChat(copy.client, "phone").load()).toBe("");
+  });
+
   test("a message sent just as its copy here is marked written comes back in no box", async () => {
     const copy = appCopy("");
     const draft = ChatDraft.forNewChat(copy.client, "phone");
