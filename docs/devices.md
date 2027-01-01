@@ -185,7 +185,7 @@ omp-app-desktop --remote 'https://omp.example.com'   # keeps the address and ope
 omp-app-desktop --local                              # back to this computer's own server
 ```
 
-You can do the same inside the window. In **Settings → App → Server**, type the address in "Connect to another server" and press **Connect**; the list above it shows "This computer" and each server the window opened before, with an **Open** button. The palette (Ctrl+K) has "Connect to another server…", "Use this computer's server" and "Open the server on <computer>".
+You can do the same inside the window. In **Settings → App → Server**, type the address in "Connect to another server" and press **Connect**; the list above it shows "This computer" and each server the window opened before, with an **Open** button. The palette (Ctrl+K) has "Add a server…", "Use this computer's server" and "Open the server on <computer>".
 
 The window keeps the address in `~/.config/omp-app/desktop-server` (under `$XDG_CONFIG_HOME` when that is an absolute path), a file only your account can read, and opens that server at every launch, starting nothing on this computer. The first time, it pairs with that server like any other device. Only an `https://` address is accepted.
 
