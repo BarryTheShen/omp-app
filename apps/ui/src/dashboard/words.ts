@@ -2,8 +2,10 @@
  * The dashboard's words and numbers, shared by the web dashboard and the iPhone app's (`apps/native`): no React, no
  * DOM, only `Intl`.
  */
-import type { RunningChat, StatsRange } from "@omp-app/contracts";
+import type { HarnessInfo, RunningChat, StatsRange } from "@omp-app/contracts";
+import { OMP_ID } from "../chat/newChatsOn";
 import { begun, clock, moment } from "../clock";
+import { OMP } from "../ompName";
 
 export const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -22,6 +24,14 @@ export const percent = new Intl.NumberFormat("en-US", {
 
 export const requestWords = (count: number): string =>
   count === 1 ? "1 request" : `${whole.format(count)} requests`;
+
+/** Whose chats the statistics count, where chats run on other programs too; null: everyone's. */
+export function countedOnly(programs: readonly HarnessInfo[]): string | null {
+  const others = programs.filter(({ id }) => id !== OMP_ID).map(({ name }) => name);
+  return others.length === 0
+    ? null
+    : `What was spent counts the chats on ${OMP} alone: the Usage panel of a chat on ${others.join(" or ")} says what that one spent.`;
+}
 
 /** What a running chat does, as the dashboard's chat list says it. */
 export const STATE_WORDS: Record<RunningChat["state"], string> = {

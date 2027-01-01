@@ -15,6 +15,7 @@ import {
   bucketWords,
   compact,
   costWords,
+  countedOnly,
   durationWords,
   percent,
   requestWords,
@@ -49,6 +50,7 @@ export function OverviewPart({
     ),
   ];
   const failed = today?.totals.errorRate ?? 0;
+  const only = countedOnly(client.harnesses);
   const byState = (state: RunningChat["state"]) =>
     running.filter((chat) => chat.state === state).length;
   return (
@@ -89,6 +91,7 @@ export function OverviewPart({
           color={failed >= 0.05 ? colors.danger : failed > 0 ? colors.warning : colors.text}
         />
       </View>
+      {only === null ? null : <Text style={kit.note}>{only}</Text>}
       <View style={kit.card} accessibilityLabel="Chats by what they do">
         <Text style={styles.tileName}>Chats running</Text>
         <Text style={styles.tileValue}>{running.length}</Text>

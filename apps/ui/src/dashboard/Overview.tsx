@@ -7,7 +7,7 @@ import { combinedShare, limitTone, resetsInWords } from "../panels/usage/usage-w
 import { useLimits, useOtherAccounts } from "./limits";
 import { STATE_DOT, toneColor } from "./palette";
 import { useStats } from "./stats";
-import { compact, costWords, percent, requestWords, whole } from "./words";
+import { compact, costWords, countedOnly, percent, requestWords, whole } from "./words";
 
 type Tone = "accent" | "warn" | "bad" | "plain";
 const TONE_TEXT: Record<Tone, string> = {
@@ -117,6 +117,7 @@ export function Overview({
     idle: running.filter((chat) => chat.state === "idle").length,
   };
   const failed = today?.totals.errorRate ?? 0;
+  const only = countedOnly(client.harnesses);
   const accounts = [
     ...(limits?.state === "ready"
       ? limits.providers.map(({ providerId, windows }) => ({ name: providerId, windows }))
@@ -195,6 +196,7 @@ export function Overview({
           </ul>
         </div>
       </div>
+      {only !== null && <p className="text-xs text-t3">{only}</p>}
       {gauges.length > 0 && (
         <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4 @5xl:grid-cols-6">
           {gauges.map(({ key, ...gauge }) => (
