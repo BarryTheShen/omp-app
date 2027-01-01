@@ -113,9 +113,11 @@ To check a download, compare what `shasum -a 256 <file>` prints on a Mac, or `Ge
 
 The link, `http://127.0.0.1:4317/#token=…`, stays the same when the app or the computer starts again, so you can keep it as a bookmark. It works on the app's own computer only. What stands after `#token=` signs your browser in, so give it to nobody; the page takes it out of the address bar. Every other device [pairs once](devices.md) instead. When port 4317 is taken, the link has another number: then use that one wherever this guide says 4317.
 
-## How does the user service work?
+## How do I start the app at login?
 
-The `omp-app` package brings the user service `omp-app.service`, which runs the app's server in the background on your home folder, with no window or browser open. It is turned on for every user of the computer: it starts when you log in, and after a failure it starts again. Three commands more are good to know; type them as your own user, without `sudo` but for the last:
+The app starts at login by itself, as a user service.
+
+The service is called `omp-app.service`. The `omp-app` package brings it, and it runs the app's server in the background on your home folder, with no window or browser open. It is turned on for every user of the computer, and starts again after a failure. Three commands more are good to know; type them as your own user, without `sudo` but for the last:
 
 ```bash
 systemctl --user status omp-app       # is it running, and since when?
@@ -130,7 +132,9 @@ sudo loginctl enable-linger "$USER"   # start it with the computer, before anybo
 
 To give the service environment variables, see [Configuration](configuration.md#how-do-i-set-variables-for-the-user-service).
 
-## How do I update it?
+## How do I update the app and its server?
+
+Update the server to the newer version in Settings → App, with **Update server**.
 
 **In the app.** When a newer version is out, a card in the app says so, with **Update** when the app can do it itself, and **Later**. Settings → App → omp-app says the same, and **Look for a newer release** looks now.
 
@@ -144,11 +148,7 @@ systemctl --user restart omp-app
 ```
 
 - **You started the server in a terminal with `omp-app`:** press Ctrl+C there, and type `omp-app` again.
-- **The window started it** (you have only the window's package): end it, and open the window again.
-
-  ```bash
-  pkill -u "$USER" -f omp-app-desktop-server
-  ```
+- **The window started it** (you have only the window's package): end it with `pkill -u "$USER" -f omp-app-desktop-server`, and open the window again.
 
 `omp-app --version` prints the version that is installed, and `omp-app --no-open` the version of the server that runs: after the restart both are the new one. Settings, chats, paired devices and sign-ins stay. Each version of omp-app brings the omp that it is built for, so your chats' omp is updated with it.
 
@@ -158,7 +158,7 @@ A page that was open during the update may say "The app was updated. Reload to u
 
 ## How do I uninstall it?
 
-Stop the server first, as removing the package does not stop it, then remove the package:
+To uninstall the app, stop its server (`systemctl --user stop omp-app`), which goes on running otherwise, and remove its package (`sudo apt remove omp-app`):
 
 ```bash
 systemctl --user stop omp-app

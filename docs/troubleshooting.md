@@ -36,7 +36,7 @@ In a chat that cannot open, the page says "Could not open this chat:" and one of
 
 **Why.** The app accepts only an HTTPS address for the first, and for the second only HTTPS addresses, loopback addresses with a port, and extension or editor panels, separated by spaces. A wrong value stops the start, so that the app never listens for an address it cannot check.
 
-**What to do.** Correct the value (see [Other devices](devices.md#how-do-i-open-the-app-from-other-devices) and [Configuration](configuration.md#environment-variables)) or remove it, then start the app again. Under the user service, the message is in `journalctl --user -u omp-app`; fix the value with `systemctl --user edit omp-app`, then run `systemctl --user restart omp-app`.
+**What to do.** Correct the value (see [Other devices](devices.md#how-do-i-open-the-app-from-another-computer-or-device) and [Configuration](configuration.md#environment-variables)) or remove it, then start the app again. Under the user service, the message is in `journalctl --user -u omp-app`; fix the value with `systemctl --user edit omp-app`, then run `systemctl --user restart omp-app`.
 
 ## A link is refused
 
@@ -62,7 +62,7 @@ The pairing page may add "The link this page was opened with no longer works." a
 
 - Wait: the page reconnects by itself and resumes its streams where they left off. A link can die without closing, after a phone sleeps for example. The page asks the server every 30 seconds, and at once when you come back to it; when no answer comes, it drops the link and opens a new one.
 - Press **Reconnect now**, or click the connection line, to try at once.
-- Check that the server runs, on the computer that hosts it: `systemctl --user status omp-app`, and `omp-app logs`. If another device cannot reach it, see [Other devices](devices.md#how-do-i-open-the-app-from-other-devices).
+- Check that the server runs, on the computer that hosts it: `systemctl --user status omp-app`, and `omp-app logs`. If another device cannot reach it, see [Other devices](devices.md#how-do-i-open-the-app-from-another-computer-or-device).
 - What you typed is not lost. Drafts are saved continuously, and a send that fails keeps its text in the box.
 
 ## "The app was updated. Reload to use the new version."
@@ -92,7 +92,7 @@ The pairing page may add "The link this page was opened with no longer works." a
 
 **Why.** The page is newer than the server it is talking to. Installing a new package replaces the app's files, but a server that was already running keeps running the old release until it restarts, and it serves the new web app.
 
-**What to do.** Restart the server so the server and the page are the same release: [How do I update it?](install.md#how-do-i-update-it). Then reload the page.
+**What to do.** Restart the server so the server and the page are the same release: [How do I update the app and its server?](install.md#how-do-i-update-the-app-and-its-server). Then reload the page.
 
 ## "This chat is open in another omp"
 
@@ -135,7 +135,7 @@ Two more messages come from the same part:
 
 **Why.** Something else listens on the port. Usually it is the app itself, already running, in which case `omp-app` does not start a second one: it prints "omp app <version> is already running." and its link.
 
-**What to do.** Stop the program that holds the port, or choose another with `--port` or `OMP_APP_PORT`. A page keeps its settings (theme, sidebar, last chat) per address, so on a new port they start afresh; keep one port to keep them. For other devices, serve the port the app really uses (see [Other devices](devices.md#how-do-i-open-the-app-from-other-devices)).
+**What to do.** Stop the program that holds the port, or choose another with `--port` or `OMP_APP_PORT`. A page keeps its settings (theme, sidebar, last chat) per address, so on a new port they start afresh; keep one port to keep them. For other devices, serve the port the app really uses (see [Other devices](devices.md#how-do-i-open-the-app-from-another-computer-or-device)).
 
 ## The window says "omp app could not start"
 

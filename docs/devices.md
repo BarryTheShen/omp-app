@@ -6,7 +6,9 @@ In this page "the app's computer" is the one that `omp-app` runs on: the compute
 
 ## The shortest way: your phone, with Tailscale
 
-[Tailscale](https://tailscale.com) joins your own devices to a private network, your tailnet. It is free for one person, and nobody but you reaches the app through it. You need the app running as in [Install](install.md#the-shortest-way), and a Tailscale account (signing in the first time makes one). The same steps serve a tablet or another computer.
+To connect your phone to the app, follow these five steps. A tablet or another computer goes the same way.
+
+[Tailscale](https://tailscale.com) joins your own devices to a private network, your tailnet. It is free for one person, and nobody but you reaches the app through it. You need the app running as in [Install](install.md#the-shortest-way), and a Tailscale account (signing in the first time makes one).
 
 **Step 1. Put the app's computer into your tailnet.** In a terminal there (on a server: in your `ssh` session). The first line is for Ubuntu and Debian, which may lack `curl`:
 
@@ -50,9 +52,11 @@ It prints a pairing code of 8 letters and digits, like `ABCD-2345`. On the phone
 
 **Next:** on an iPhone or iPad, [put it on the Home Screen](#how-do-i-put-the-app-on-an-iphone-or-ipad-home-screen), or install [the iPhone app](ios.md).
 
-## How do I open the app from other devices?
+## How do I open the app from another computer or device?
 
-Your other devices reach the app at an HTTPS address. Something on the app's computer serves that address and passes it on to the app's port, 4317 unless `omp-app` prints another. It takes three things: an address, telling the app about it, and pairing each device once. With Tailscale all three are in [the shortest way](#the-shortest-way-your-phone-with-tailscale) above. The other ways differ only in the first.
+To open the app from another computer, give it an HTTPS address.
+
+Something on the app's computer serves that address and passes it on to the app's port, 4317 unless `omp-app` prints another. It takes three things: an address, telling the app about it, and pairing each device once. With Tailscale all three are in [the shortest way](#the-shortest-way-your-phone-with-tailscale) above. The other ways differ only in the first.
 
 **With a name of your own and Caddy.** For a name that leads to this computer (here `omp.example.com`), when the internet reaches the computer at ports 80 and 443. [Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy) gets the certificate for the name by itself. Put your own name into the first line:
 
