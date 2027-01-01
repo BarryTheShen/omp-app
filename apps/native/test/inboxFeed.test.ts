@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { RunningChat, SessionFilePath, ThreadId } from "@omp-app/contracts";
 import { Inbox } from "../../ui/src/inbox/inbox";
 import { lastSeen } from "../../ui/src/lastSeen";
-import type { Known } from "../src/inboxFeed";
+import type { Known, PageOver } from "../src/inboxFeed";
 import "./fakeFiles";
 import "./fakeReactNative";
 
-const { feedInbox, showsChat } = await import("../src/inboxFeed");
+const { feedInbox, inFront, NOTHING_IN_FRONT } = await import("../src/inboxFeed");
 
 const chat = (
   id: string,
@@ -25,7 +25,8 @@ const chat = (
 function run(lists: readonly (readonly RunningChat[])[], currentId: string | null = null) {
   const inbox = new Inbox();
   let known: Known = new Map();
-  for (const list of lists) known = feedInbox(inbox, known, list, currentId as ThreadId | null);
+  for (const list of lists)
+    known = feedInbox(inbox, known, list, { chat: currentId as ThreadId | null, near: [] });
   return inbox.getSnapshot().map((entry) => `${entry.threadId}:${entry.state}`);
 }
 
@@ -68,8 +69,12 @@ function news(lists: readonly (readonly RunningChat[])[], currentId: string | nu
   const told: string[] = [];
   let known: Known = new Map();
   for (const list of lists)
-    known = feedInbox(new Inbox(), known, list, currentId as ThreadId | null, (item) =>
-      told.push(`${item.chat.threadId}:${item.state}`),
+    known = feedInbox(
+      new Inbox(),
+      known,
+      list,
+      { chat: currentId as ThreadId | null, near: [] },
+      (item) => told.push(`${item.chat.threadId}:${item.state}`),
     );
   return told;
 }
@@ -94,19 +99,44 @@ describe("the banner's news of other chats", () => {
     ).toEqual([]);
   });
 
-  test("the chat under another page is not looked at: what it asks is told", () => {
-    const id = "a" as ThreadId;
-    const told = (page: string) => {
-      const news: string[] = [];
-      const inbox = new Inbox();
-      const known = feedInbox(inbox, new Map(), [chat("a", "working")], id);
-      feedInbox(inbox, known, [chat("a", "waiting")], showsChat(page) ? id : null, ({ state }) =>
-        news.push(state),
+  /** What is told of a chat that is open under `pages` as it asks something, and as its turn ends. */
+  const toldUnder = (...pages: readonly (string | PageOver)[]) => {
+    const over = pages.map((page) => (typeof page === "string" ? { name: page } : page));
+    const inbox = new Inbox();
+    const told: string[] = [];
+    for (const state of ["waiting", "idle"] as const) {
+      const known = feedInbox(inbox, new Map(), [chat("a", "working")], NOTHING_IN_FRONT);
+      feedInbox(inbox, known, [chat("a", state)], inFront(over, "a" as ThreadId, []), (item) =>
+        told.push(item.state),
       );
-      return news;
-    };
-    expect(told("Chat")).toEqual([]);
-    expect(told("Questions")).toEqual([]);
-    expect(told("Dashboard")).toEqual(["waiting"]);
+    }
+    expect(inbox.getSnapshot().some(({ state }) => state === "done")).toBe(told.includes("done"));
+    return told;
+  };
+  const thread = (chatId: string | null) => ({ name: "Thread", params: { chatId } });
+
+  test("the chat on show, or asking over itself, is not told of", () => {
+    expect(toldUnder("Chat")).toEqual([]);
+    expect(toldUnder("Chat", "Questions")).toEqual([]);
+    expect(toldUnder("Chat", thread("a"), "Questions")).toEqual([]);
+  });
+
+  test("under a page of its own it is told that it waits, and not that its turn ended", () => {
+    expect(toldUnder("Chat", thread("a"))).toEqual(["waiting"]);
+    expect(toldUnder("Chat", { name: "Helper", params: { chat: "a" } })).toEqual(["waiting"]);
+    expect(toldUnder("Chat", "Files", "File")).toEqual(["waiting"]);
+    expect(toldUnder("Chat", thread("a"), "File")).toEqual(["waiting"]);
+  });
+
+  test("under any other page both are told", () => {
+    expect(toldUnder("Chat", "Dashboard")).toEqual(["waiting", "done"]);
+    expect(toldUnder("Chat", "Dashboard", thread(null), "File")).toEqual(["waiting", "done"]);
+    expect(toldUnder("Chat", thread("b"))).toEqual(["waiting", "done"]);
+    expect(toldUnder("Chat", "Settings")).toEqual(["waiting", "done"]);
+  });
+
+  test("a chat beside the one in use is told as it waits, not as it ends", () => {
+    const front = inFront([{ name: "Chat" }], "b" as ThreadId, ["a" as ThreadId]);
+    expect(front).toEqual({ chat: "b" as ThreadId, near: ["a" as ThreadId] });
   });
 });

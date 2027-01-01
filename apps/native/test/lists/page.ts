@@ -547,7 +547,9 @@ export class Phone extends Page {
     const running = useRunningChats(client);
     const counts = useHelperCounts(client);
     const front = this.inView;
-    useInboxFeed(client, running, front, () => undefined);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: another chat in front is another front, as the screen's is.
+    const inFront = useMemo(() => ({ chat: front, near: [] }), [front]);
+    useInboxFeed(client, running, inFront, () => undefined);
     const waiting = useDashboardWaiting(client);
     // biome-ignore lint/correctness/useExhaustiveDependencies: another chat in front makes another set, as the screen does.
     const open = useMemo(() => new Set(front === null ? [] : [front as string]), [front]);

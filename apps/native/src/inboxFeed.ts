@@ -22,15 +22,24 @@ export type Known = ReadonlyMap<
 /** What a banner says of another chat: it waits for you now, or its turn just ended. */
 export type News = { readonly chat: InboxChat; readonly state: "waiting" | "done" };
 
+/** What the person has in front of them. */
+export interface Front {
+  /** The chat that is looked at: nothing is told of it. */
+  readonly chat: ThreadId | null;
+  /** Those beside it, or right behind a page of their own: that their turn ended is seen without being told. */
+  readonly near: readonly ThreadId[];
+}
+export const NOTHING_IN_FRONT: Front = { chat: null, near: [] };
+
 /**
  * Tells the inbox what changed between the last running list (`was`) and this one; returns what it knows now. `tell`
- * hears of each chat other than the one on screen that starts waiting for you or ends its turn: the banner's news.
+ * hears of each chat not in front (`front`) that starts waiting for you or ends its turn: the banner's news.
  */
 export function feedInbox(
   target: Pick<Inbox, "setWaiting" | "add">,
   was: Known,
   running: readonly RunningChat[],
-  currentId: ThreadId | null,
+  front: Front,
   tell: (news: News) => void = () => {},
 ): Known {
   const now = new Map<ThreadId, { state: RunningChat["state"]; chat: InboxChat }>();
@@ -44,9 +53,9 @@ export function feedInbox(
     now.set(each.threadId, { state: each.state, chat });
     target.setWaiting(chat, each.state === "waiting");
     const before = was.get(each.threadId)?.state;
-    if (each.threadId === currentId) continue;
+    if (each.threadId === front.chat) continue;
     if (before === "working" && each.state === "idle") {
-      if (isAgentFolder(each.folder)) continue;
+      if (isAgentFolder(each.folder) || front.near.includes(each.threadId)) continue;
       target.add(chat, { kind: "done" });
       tell({ chat, state: "done" });
     } else if (before !== "waiting" && each.state === "waiting") tell({ chat, state: "waiting" });
@@ -56,13 +65,34 @@ export function feedInbox(
   return now;
 }
 
+/** A page over the chats, as the navigator holds it. */
+export interface PageOver {
+  readonly name: string;
+  readonly params?: object | undefined;
+}
+
 /**
- * Whether the chat in front is looked at while this page is on show: its own, or its questions over it. Under another one
- * (the dashboard, settings, a file) nobody sees it, and what it asked was told nowhere: as it is open here, the server
- * does not push it.
+ * What is in front with these pages over each other, `current` the open chat and `beside` the others on show with it. The
+ * chat is looked at on its own page and in the questions over it. A page that belongs to a chat (a thread, a subagent,
+ * what it has to do) has it right behind; a file belongs to the page it was opened from. Under any other page (the
+ * dashboard, settings) nobody sees the chat, and what it asked was told nowhere: as it is open here, the server does not
+ * push it.
  */
-export const showsChat = (page: string | undefined): boolean =>
-  page === "Chat" || page === "Questions";
+export function inFront(
+  pages: readonly PageOver[],
+  current: ThreadId | null,
+  beside: readonly ThreadId[],
+): Front {
+  const page = pages.findLast(({ name }) => name !== "File" && name !== "Files");
+  if (page === undefined || page.name === "Chat") {
+    if (page === pages.at(-1)) return { chat: current, near: beside };
+    return { chat: null, near: current === null ? beside : [current, ...beside] };
+  }
+  if (page.name === "Questions") return { chat: current, near: [] };
+  const of = page.params as { chat?: ThreadId; chatId?: ThreadId | null } | undefined;
+  const chat = of?.chatId ?? of?.chat;
+  return { chat: null, near: chat === undefined ? [] : [chat] };
+}
 
 /**
  * Feeds the inbox from the running chats; `tell` hears the news for the banner. The first list after the app opens is
@@ -71,7 +101,7 @@ export const showsChat = (page: string | undefined): boolean =>
 export function useInboxFeed(
   client: AppClient | null,
   running: readonly RunningChat[],
-  currentId: ThreadId | null,
+  front: Front,
   tell: (news: News) => void,
 ): void {
   const was = useRef<Known | null>(null);
@@ -80,18 +110,18 @@ export function useInboxFeed(
   useEffect(() => {
     const before = was.current;
     const banner = new Set<ThreadId>();
-    was.current = feedInbox(inbox, before ?? new Map(), running, currentId, (news) => {
+    was.current = feedInbox(inbox, before ?? new Map(), running, front, (news) => {
       if (before === null) return;
       banner.add(news.chat.threadId);
       told.current(news);
     });
     if (AppState.currentState === "active") keepKnownChats(was.current);
-    if (client !== null) traceChanges(client, before, was.current, currentId, banner);
-  }, [client, running, currentId]);
+    if (client !== null) traceChanges(client, before, was.current, front.chat, banner);
+  }, [client, running, front]);
   // Looking at a chat clears what it finished with.
   useEffect(() => {
-    inbox.seen(currentId);
-  }, [currentId]);
+    inbox.seen(front.chat);
+  }, [front.chat]);
 }
 
 const traced: number[] = [];
