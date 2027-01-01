@@ -25,7 +25,8 @@ export function openWaysOut(env: Readonly<Record<string, string | undefined>>): 
   if (run === undefined || run === "") return;
   const meant: Meant = JSON.parse(readFileSync(join(run, MEANT_FILE), "utf8"));
   const wrong = notAsMeant(meant, readFileSync("/proc/self/mountinfo", "utf8"));
-  if (wrong !== null) throw new Error(`Something else came to stand at ${wrong} behind the wall.`);
+  if (wrong !== null)
+    throw new Error(`${wrong} changed while the agent was starting. Start it again.`);
   const open = (port: number, socket: string) =>
     lead({ hostname: "127.0.0.1", port }, { unix: join(run, socket) });
   open(LOGIN_PORT, LOGIN_SOCKET);

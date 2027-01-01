@@ -188,7 +188,9 @@ export function wallArguments(wall: Wall): BuiltWall {
   const mount = (how: "--bind" | "--ro-bind", from: string, to: string) => {
     const link = linkBefore(to, changeable);
     if (link !== null)
-      throw new Error(`A link at ${link} stands where the wall needs a place of its own.`);
+      throw new Error(
+        `${link} is a link, but the app needs its own folder there. Remove the link.`,
+      );
     args.push(how, from, to);
     if (how === "--bind") changeable.push([to, from]);
     // It covers what was there.
@@ -209,7 +211,9 @@ export function wallArguments(wall: Wall): BuiltWall {
     if (linkBefore(folder, changeable) === null) see(folder);
   if (aside) {
     if (linkBefore(temporary, changeable) !== null)
-      throw new Error(`A link stands where the wall needs its temporary folder, ${temporary}.`);
+      throw new Error(
+        `${temporary} is a link, but the app needs its own folder there. Remove the link.`,
+      );
     args.push("--tmpfs", temporary);
     changeable.push([temporary, null]);
   }
