@@ -2313,6 +2313,31 @@ await step(
 );
 
 await step(
+  "a device that asks to pair while a question stands alone on the screen is shown over it (screenshot pair-over-question)",
+  async () => {
+    const door = await threadThatAsks("A colour for the door", [
+      {
+        id: "colour",
+        type: "decide",
+        question: "Which colour first?",
+        options: [{ label: "Green" }, { label: "Blue" }],
+        multi: false,
+      },
+    ]);
+    try {
+      const opened = flow("pair-over-question-1");
+      const { code } = await pairing<PairingAsked>("/pair/ask", { name: "Check", kind: "browser" });
+      const shown = flow("pair-over-question-2", {
+        DIGITS: `${code.slice(0, 3)} ${code.slice(3)}`,
+      });
+      return opened + shown;
+    } finally {
+      await port("WorkThreadsPort").setState?.({ id: door, state: "closed" });
+    }
+  },
+);
+
+await step(
   "F22: a job given on an agent's page works in a chat under it, and Stop ends it",
   async () => {
     await agentMade("board-keeper", "Board keeper");
