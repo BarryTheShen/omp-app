@@ -111,6 +111,8 @@ import { keptEdit, snappedSelection } from "./wholePointers";
 /** The input's height: one line at least, about seven at most (then it scrolls). */
 const INPUT_MIN = 24;
 const INPUT_MAX = 160;
+/** How far up the box the page stands behind it: half of one with a single line, and past its round corners. */
+const FOOT_IN_BOX = 32;
 /** A panel opens and closes in about the keyboard's time, easing out as it does. */
 const PANEL_TIMING = { duration: 250, easing: Easing.bezier(0.2, 0.8, 0.2, 1) } as const;
 /** How long a panel that closed waits for the keyboard that is to take its place: for its first word, and from then on. */
@@ -548,6 +550,15 @@ export function MessageBox({
       panelHeight.value = height;
     },
   );
+  // A chat's text goes on under its box: from the lower part of the box down the page stands before it, or halves of
+  // lines showed between the box and the keyboard, and at the screen's foot.
+  const footStyle = useAnimatedStyle(() => ({
+    height:
+      FOOT_IN_BOX +
+      panelHeight.value +
+      Math.max(bottomInset - (below?.value ?? 0) - room.height.value, 0) +
+      UNDER,
+  }));
   // The panel is solid, as the keyboard it stands for: it spans the screen's width and reaches its bottom edge, over
   // the room the box keeps under itself for the home indicator, so nothing of the chat shows through (2026-12-07: the
   // ＋ panel's rows were drawn over the transcript).
@@ -721,6 +732,12 @@ export function MessageBox({
 
   return (
     <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
+      {kind === "chat" ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.foot, { left: -gutter, right: -gutter }, footStyle]}
+        />
+      ) : null}
       {/* A chat's stands over its cards, too (`ChatScreen`). */}
       {kind === "chat" ? null : <KeyboardKey bottom="100%" />}
       <InKeyboardsPlace.Provider value={panel !== null}>{top}</InKeyboardsPlace.Provider>
@@ -1063,6 +1080,7 @@ export const boxKey = StyleSheet.create({
 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: BOX_SIDE, paddingTop: 6, gap: ROW_GAP },
+  foot: { position: "absolute", bottom: 0, backgroundColor: colors.background },
   // No gap above the panel: the keyboard has none, so with it the box sat 4 pt higher than with the keyboard (test
   // iPhone, 2026-12-09).
   panel: {
