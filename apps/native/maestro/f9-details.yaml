@@ -27,17 +27,17 @@ appId: app.ompapp.native
 - takeScreenshot: f9-progress
 - tapOn: "More modules"
 - tapOn: "Usage"
-# The tab opens on this chat's figures; the accounts' windows are further down.
+# The tab opens on the accounts' limits; this chat's figures are further down.
 - extendedWaitUntil:
-    visible: "In its context now"
+    visible: "Limits"
     timeout: 30000
 # Each swipe and look takes some 5 s on a busy runner: 20 s, Maestro's own limit, was over with the words on the screen.
 - scrollUntilVisible:
-    element: "Your accounts"
+    element: "Tokens and messages"
     direction: DOWN
     timeout: 90000
 - scrollUntilVisible:
-    element: "This chat"
+    element: "Limits"
     direction: UP
     timeout: 90000
 - takeScreenshot: f9-usage

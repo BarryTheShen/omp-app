@@ -2326,13 +2326,13 @@ const USAGE_PAUSE_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Select <b>Usage</b>, the first button on this bar.",
+      text: "Select <b>Usage</b> on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
       target: part("usage-pause"),
-      title: "Pause at the limit",
-      text: "Turn this on to pause the chat when its provider's 5-hour window reaches this percentage. The default is 95. The chat continues automatically when the window resets. Each chat has its own percentage, and a paused chat shows the reason and the time.",
+      title: "Pause this chat at",
+      text: "<b>Limit</b> pauses the chat when its provider's 5-hour window reaches this percentage. The default is 95. The chat resumes automatically when the window resets. Each chat has its own percentage, and a paused chat shows the reason and the time.",
       action: next,
     },
     {
@@ -2354,11 +2354,11 @@ const USAGE_ACCOUNTS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Select <b>Usage</b>, the first button on this bar.",
+      text: "Select <b>Usage</b> on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
-      target: `${SIDE_PANEL} section[aria-label="Your accounts"]`,
+      target: `${SIDE_PANEL} section[aria-label="Limits"]`,
       title: "By account",
       text: "If a provider has two or more accounts, each line shows their total use. It also shows when the most used account resets. <b>By account</b> shows the limits of each account under its email address, as in <b>omp usage</b>.",
       action: next,
@@ -2382,17 +2382,17 @@ const USAGE_BUDGET_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Select <b>Usage</b>, the first button on this bar.",
+      text: "Select <b>Usage</b> on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
-      target: `${SIDE_PANEL} [data-tour="usage-budget"]`,
-      title: "Chat budget",
-      text: "After the first reply, this shows the chat's share of its provider's 5-hour window. The share is estimated from the growth of the window and the spending of each chat. <b>Pause this chat at its own share</b> pauses only this chat until the window resets.",
+      target: `${SIDE_PANEL} [data-tour="usage-pause"]`,
+      title: "Chat share",
+      text: "After the first reply, this shows the chat's share of its provider's 5-hour window. The share is estimated from the growth of the window and the spending of each chat. <b>Chat share</b> pauses only this chat at this percentage until the window resets.",
       action: next,
     },
     {
-      target: `${SIDE_PANEL} section[aria-label="Your accounts"]`,
+      target: `${SIDE_PANEL} section[aria-label="Limits"]`,
       title: "A provider's chats",
       text: "These are the limits of your accounts. On the dashboard, <b>Pause chats</b> under a provider pauses all its running chats, and a rule can pause all chats, or all chats of one provider, including new ones.",
       action: next,
@@ -2416,13 +2416,13 @@ const USAGE_THIS_CHAT_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Select <b>Usage</b>, the first button on this bar.",
+      text: "Select <b>Usage</b> on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
-      target: `${SIDE_PANEL} section[aria-label="This chat"]`,
-      title: "This chat",
-      text: "After the first reply, <b>Entire chat</b> shows the cost, replies, tool calls, subagents and tokens of the whole history. <b>Current context</b> shows the figures of omp's /session. After omp compacts a chat, these include only the messages since then.",
+      target: `${SIDE_PANEL} [data-tour="usage-numbers"]`,
+      title: "Tokens and messages",
+      text: "Open this after the first reply. <b>Entire chat</b> shows the cost, replies, tool calls, subagents and tokens of the whole history. <b>Current context</b> shows the figures of omp's /session. After omp compacts a chat, these include only the messages since then.",
       action: next,
     },
     {

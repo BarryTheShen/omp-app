@@ -61,7 +61,7 @@ const sidePanel = (name: string, words: RegExp): Feature =>
   );
 
 const PANELS: readonly Feature[] = [
-  sidePanel("Usage", /This chat[\s\S]*Your accounts/),
+  sidePanel("Usage", /Limits[\s\S]*This chat/),
   sidePanel("Subagents", /No subagents in this chat yet/),
   sidePanel("Progress", /Goal[\s\S]*Todos/),
   sidePanel("Jobs", /No background jobs/),
