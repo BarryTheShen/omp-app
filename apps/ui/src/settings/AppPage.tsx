@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { ChevronRight, Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Switch } from "@/components/ui/switch";
 import { setGroupTools, useGroupTools } from "../chat/groupTools";
 import { ServerSection } from "../desktop/ServerSection";
@@ -20,6 +20,7 @@ import { LookScopeSwitch } from "./LookScope";
 import { OmpSection } from "./OmpSection";
 import { QuickPromptsSection } from "./QuickPromptsSection";
 import { SearchSection } from "./SearchSection";
+import type { SettingsPlace } from "./SettingsPage";
 import { SetupSection } from "./SetupSection";
 import { SharingSection } from "./SharingSection";
 import { VoiceSection } from "./VoiceSection";
@@ -31,15 +32,15 @@ import { YourYesSection } from "./YourYesSection";
  * The app's own settings, before omp's tabs: how it looks, a phone's quick prompts, the server it is connected to, the
  * omp it runs (and its automatic updates, where a job beside the app makes them), the devices paired with it, its debug
  * log, and its keys; on a phone also What's new, which a desktop has at the list's foot.
- * `focusServerLink` puts the cursor in the desktop window's field for another server's link.
+ * It opens at its `place`: at the server, with the cursor in the desktop window's field for another server's link.
  */
 export function AppPage({
   client,
-  focusServerLink,
+  place,
   onWhatsNew,
 }: {
   readonly client: AppClient;
-  readonly focusServerLink: boolean;
+  readonly place: SettingsPlace;
   readonly onWhatsNew: () => void;
 }): ReactNode {
   const phone = usePhone();
@@ -118,10 +119,10 @@ export function AppPage({
       {phone && <Anchor id="quick-prompts" />}
       {phone && <QuickPromptsSection />}
       <Anchor id="server" />
-      <ServerSection focusLink={focusServerLink} />
+      <ServerSection focusLink={place === "server"} />
       <Anchor id="omp" />
       <OmpSection client={client} />
-      <Anchor id="search" />
+      <Anchor id="search" opensHere={place === "search"} />
       <SearchSection client={client} />
       <Anchor id="devices" />
       <Devices client={client} />
@@ -141,6 +142,22 @@ export function AppPage({
 }
 
 /** Where a section starts, for Settings search to open the page there (`appSections.ts`). */
-function Anchor({ id }: { readonly id: string }): ReactNode {
-  return <span id={appSectionAnchor(id)} aria-hidden="true" className="block scroll-mt-4" />;
+function Anchor({
+  id,
+  opensHere = false,
+}: {
+  readonly id: string;
+  /** The page was opened for this section. */
+  readonly opensHere?: boolean;
+}): ReactNode {
+  const at = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!opensHere) return;
+    // After the page's own start at its top.
+    const frame = requestAnimationFrame(() => at.current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [opensHere]);
+  return (
+    <span ref={at} id={appSectionAnchor(id)} aria-hidden="true" className="block scroll-mt-4" />
+  );
 }

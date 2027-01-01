@@ -53,7 +53,7 @@ const APP_TAB = "app";
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** Where the settings open: the app's tab, or its Server section with the cursor in the link field. */
+/** Where the settings open: the app's tab, its Server section with the cursor in the link field, or its search by meaning. */
 export type SettingsPlace = "app" | "server" | "search";
 
 /**
@@ -145,8 +145,8 @@ function SettingsSheet({
   useEffect(() => {
     pageRef.current?.scrollTo({ top: 0 });
   }, [tabId, searching]);
-  /** An App section a search result opened, or a link of another page: after the scroll to the top above, the page goes to it. */
-  const [goTo, setGoTo] = useState<string | null>(place === "search" ? place : null);
+  /** An App section a search result opened: after the scroll to the top above, the page goes to it. */
+  const [goTo, setGoTo] = useState<string | null>(null);
   useEffect(() => {
     if (goTo === null) return;
     document.getElementById(appSectionAnchor(goTo))?.scrollIntoView({ block: "start" });
@@ -402,13 +402,7 @@ function SettingsSheet({
           >
             {unreadable}
             {!phone && results}
-            {appOpen && (
-              <AppPage
-                client={client}
-                focusServerLink={place === "server"}
-                onWhatsNew={onWhatsNew}
-              />
-            )}
+            {appOpen && <AppPage client={client} place={place} onWhatsNew={onWhatsNew} />}
             {data !== null && needle === "" && tab !== null && (
               <TabPage
                 tab={tab}
