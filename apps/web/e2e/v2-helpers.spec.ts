@@ -15,8 +15,8 @@ realTest.describe("new UI helpers in the chat list", () => {
   const list = (page: Page) => page.getByRole("navigation", { name: "Chats" });
   const chatRow = (page: Page) =>
     list(page).getByRole("button", { name: new RegExp(`^${CHAT}(,|$)`) });
-  const arrow = (page: Page) => list(page).getByRole("button", { name: /^\d+ helpers?(,|$)/ });
-  const rows = (page: Page) => list(page).getByRole("list", { name: `Helpers of ${CHAT}` });
+  const arrow = (page: Page) => list(page).getByRole("button", { name: /^\d+ subagents?(,|$)/ });
+  const rows = (page: Page) => list(page).getByRole("list", { name: `Subagents of ${CHAT}` });
   const helper = (page: Page, name: string) =>
     rows(page).getByRole("button", { name: new RegExp(`^${name}, `) });
   const view = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -44,7 +44,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       const height = await heightOf(chatRow(page));
       await startNewChat(page);
 
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 helpers, 2 working$/, {
+      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents, 2 working$/, {
         timeout: 60_000,
       });
       expect(await heightOf(chatRow(page))).toBe(height);
@@ -93,14 +93,14 @@ realTest.describe("new UI helpers in the chat list", () => {
       await expect
         .poll(async () => (await order()).map((text) => text.split("\n")[0]).slice(0, 2))
         .toEqual(["SecondProbe", "FirstProbe"]);
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 helpers, 1 working$/);
+      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents, 1 working$/);
 
       await helper(page, "SecondProbe").click();
       const second = view(page, "SecondProbe");
       await second.getByRole("button", { name: "Stop", exact: true }).click();
       await expect(second.getByText("Stopped", { exact: true })).toBeVisible({ timeout: 30_000 });
       await expect(second.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 helpers$/, { timeout: 30_000 });
+      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents$/, { timeout: 30_000 });
 
       // Its chat's name leads back, and the chat's box has the caret.
       await second.getByRole("button", { name: `Back to ${CHAT}` }).click();
@@ -142,7 +142,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       // Esc is the way back too, and stops nothing.
       await page.keyboard.press("Escape");
       await expect(second).toHaveCount(0);
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 helpers, 2 working$/);
+      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents, 2 working$/);
     },
   );
 
@@ -155,7 +155,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       const context = page.context();
       await begin(page, "spawn_subagent");
       const one = page.getByRole("navigation", { name: "Chats" });
-      await expect(one.getByRole("button", { name: "1 helper", exact: true })).toBeVisible({
+      await expect(one.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
         timeout: 90_000,
       });
       await expect(page.getByRole("button", { name: /^Background job completed/ })).toBeVisible({
@@ -167,7 +167,7 @@ realTest.describe("new UI helpers in the chat list", () => {
 
       const again = await realApp.open({ path: "/", context });
       const nav = again.getByRole("navigation", { name: "Chats" });
-      await nav.getByRole("button", { name: "1 helper", exact: true }).click({ timeout: 60_000 });
+      await nav.getByRole("button", { name: "1 subagent", exact: true }).click({ timeout: 60_000 });
       await nav.getByRole("button", { name: /^NestedProbe, Finished/ }).click({ timeout: 30_000 });
       // Alone it has no row under it that leads to all of them.
       await expect(nav.getByRole("button", { name: /^All / })).toHaveCount(0);
@@ -203,7 +203,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       await box(page).fill(CHAT);
       await page.getByRole("button", { name: "Send" }).tap();
       await page.getByRole("button", { name: /^Chats/ }).tap();
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 helpers, 2 working$/, {
+      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents, 2 working$/, {
         timeout: 60_000,
       });
       const size = await arrow(page).boundingBox();

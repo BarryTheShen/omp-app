@@ -15,7 +15,7 @@ import { colors } from "./theme";
 /** A row's height, which grows with the phone's text size: each has the same, as a chat's block is as high as its room (`helperRooms`). */
 const ROW = 44;
 
-/** The arrow which unfolds a chat's helpers. `said`: "3 helpers, 2 working". */
+/** The arrow which unfolds a chat's helpers. `said`: "3 subagents, 2 working". */
 export function HelpersArrow({
   said,
   open,

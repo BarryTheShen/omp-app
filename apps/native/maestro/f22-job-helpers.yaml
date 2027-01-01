@@ -26,9 +26,9 @@ appId: app.ompapp.native
 - tapOn: "Chat"
 - tapOn: "Chats"
 - extendedWaitUntil:
-    visible: "spawn_two_steerable for the crew, .*2 helpers, 2 working"
+    visible: "spawn_two_steerable for the crew, .*2 subagents, 2 working"
     timeout: 120000
-- tapOn: "2 helpers, 2 working"
+- tapOn: "2 subagents, 2 working"
 - extendedWaitUntil:
     visible: "All 2 subagents of spawn_two_steerable for the crew"
     timeout: 60000

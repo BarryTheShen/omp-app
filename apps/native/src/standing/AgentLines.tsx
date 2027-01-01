@@ -66,7 +66,7 @@ export const JobLine = memo(function JobLine({
 }: JobChat & {
   /** The chat in front. */
   current: boolean;
-  /** "3 helpers, 2 working"; null: it had none lately. */
+  /** "3 subagents, 2 working"; null: it had none lately. */
   helpers: string | null;
   /** They show under it. */
   unfolded: boolean;

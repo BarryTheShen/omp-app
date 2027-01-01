@@ -167,7 +167,7 @@ export function HelperScreen({
         <View style={styles.log}>
           {from === undefined ? (
             missing && unread === 0 ? (
-              <Text style={styles.muted}>This helper is not there any more.</Text>
+              <Text style={styles.muted}>This subagent is not there any more.</Text>
             ) : agent !== undefined ? (
               <Text style={styles.muted}>It has written nothing yet.</Text>
             ) : closed === null ? (

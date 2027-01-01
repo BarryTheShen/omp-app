@@ -5493,14 +5493,14 @@ const WAKE_UPS_TOUR: Tour = {
 
 const HELPERS_TOUR: Tour = {
   id: "helpers-in-the-list",
-  title: "A chat's helpers",
+  title: "A chat's subagents",
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: CHAT_LIST,
-      title: "Helpers stand under their chat",
-      text: "A chat that had helpers (omp's subagents) at work in the last day says how many: “3 helpers, 2 working”. The arrow at the end of its row shows them, each with what it does and for how long.",
+      title: "Subagents stand under their chat",
+      text: "A chat that had subagents at work in the last day says how many: “3 subagents, 2 working”. The arrow at the end of its row shows them, each with what it does and for how long.",
       action: next,
     },
     {
@@ -5514,7 +5514,7 @@ const HELPERS_TOUR: Tour = {
       target: MIDDLE,
       centred: true,
       title: "Write to it",
-      text: "The box at the bottom goes to that helper alone. One that has finished wakes up with your message and goes on.",
+      text: "The box at the bottom goes to that subagent alone. One that has finished wakes up with your message and goes on.",
       action: next,
     },
     {
@@ -5633,7 +5633,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-helpers-in-the-list",
     when: "2026-12-30T22:20:00Z",
     summary:
-      "A chat's helpers (its subagents) stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. Open one like a chat: read along, write to it, stop it, or wake a finished one with a message. And a chat is named after what it is about, and keeps its name while the work in it changes.",
+      "A chat's subagents stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. Open one like a chat: read along, write to it, stop it, or wake a finished one with a message. And a chat is named after what it is about, and keeps its name while the work in it changes.",
     tours: [HELPERS_TOUR],
   },
   {

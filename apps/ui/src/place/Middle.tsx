@@ -229,7 +229,7 @@ export function Middle({
             />
             {here.place.kind === "helper" && here.file === undefined && (
               <Boundary key={`${here.place.chat.id} ${here.place.id}`}>
-                <LinkPlace folder={here.place.chat.folder} back="Helper">
+                <LinkPlace folder={here.place.chat.folder} back="Subagent">
                   <HelperView
                     client={client}
                     controller={controller}
