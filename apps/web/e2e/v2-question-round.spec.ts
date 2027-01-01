@@ -250,9 +250,9 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await thread.getByRole("button", { name: "Questions", exact: true }).click();
       await comes(page, "Three");
       await asked(page, "Three")
-        .getByRole("button", { name: /^Needs of you: / })
+        .getByRole("button", { name: /^Required from you: / })
         .click();
-      await page.getByRole("menuitemradio", { name: /^Do yourself/ }).click();
+      await page.getByRole("menuitemradio", { name: /^Action/ }).click();
       await comes(page, "One");
       await round(page).getByRole("button", { name: "Skip", exact: true }).click();
       await expect(round(page).getByRole("heading", { name: "All done" })).toBeVisible();

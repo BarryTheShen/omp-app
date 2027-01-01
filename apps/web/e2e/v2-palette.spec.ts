@@ -126,7 +126,7 @@ realTest.describe("new UI palette", () => {
   realTest("Ctrl+/ shows every key", async ({ realApp }) => {
     const page = await realApp.open({ path: "/" });
     await page.keyboard.press("Control+Slash");
-    const sheet = page.getByRole("dialog", { name: "Keys" });
+    const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("region", { name: "App", exact: true })).toContainText("New chat");
     await expect(sheet.getByRole("region", { name: "App", exact: true })).toContainText("Ctrl+O");

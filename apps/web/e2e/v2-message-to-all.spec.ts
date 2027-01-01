@@ -57,7 +57,7 @@ realTest.describe("a message to all", () => {
       await expect(sent(page)).toContainText("Not read yet", { timeout: 30_000 });
       await expect(sent(page)).toHaveCount(1);
       await expect(sent(page)).toContainText(/^You to all agents and chats · \d/);
-      await expect(sent(page)).toContainText(/Counts until \w{3} \d/);
+      await expect(sent(page)).toContainText(/Valid until \w{3} \d/);
       await expect(sent(page).locator("strong")).toHaveText("closed");
       await page.screenshot({ path: join(screenshots, "to-all.png") });
       await page.keyboard.press("Escape");
@@ -80,7 +80,7 @@ realTest.describe("a message to all", () => {
       await palette.getByRole("option", { name: /^Message to all/ }).click();
       await expect(sent(page)).toContainText("Read by 1 chat");
       await sent(page).getByRole("button", { name: "Undo" }).click();
-      await expect(sent(page)).toContainText("Taken back");
+      await expect(sent(page)).toContainText("Withdrawn");
       await expect(sent(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },

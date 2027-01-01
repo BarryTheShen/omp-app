@@ -123,10 +123,10 @@ realTest.describe("your own words, quoted", () => {
       await expect(other.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
 
       const row = (page: Page) => devices(page).getByRole("listitem", { name: "Second laptop" });
-      const notYet = "What is written on it does not count as your word yet";
+      const notYet = "Messages from this device are not verified as yours yet";
       await openDevices(other);
       await expect(row(other)).toContainText(
-        `${notYet}. Say that it is yours on a device that counts.`,
+        `${notYet}. Confirm the device on one that is verified.`,
       );
       await expect(row(other).getByRole("button", { name: "Confirm as mine" })).toHaveCount(0);
       await openDevices(own);
@@ -149,7 +149,7 @@ realTest.describe("your own words, quoted", () => {
       await own.evaluate((name) => localStorage.setItem(name, JSON.stringify("another")), key);
       await own.reload();
       const notice = own.getByRole("alert", { name: "Your messages" });
-      await expect(notice).toContainText("was replaced on the app's computer", { timeout: 60_000 });
+      await expect(notice).toContainText("was replaced on the server", { timeout: 60_000 });
       await page(own, "quotes-replaced.png");
       await notice.getByRole("button", { name: "Confirm new setup" }).click();
       await expect(notice).toHaveCount(0);

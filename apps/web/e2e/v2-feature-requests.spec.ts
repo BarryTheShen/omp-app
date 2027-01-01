@@ -176,7 +176,7 @@ realTest.describe("feature requests", () => {
       await expect(card.getByRole("radio", { name: "Don't build it" })).toBeVisible();
       await card.getByRole("radio", { name: /^Build it/ }).click();
       await card.getByRole("button", { name: /^Send/ }).click();
-      await expect(thread.getByText(/^You said yes, /)).toBeVisible({ timeout: 30_000 });
+      await expect(thread.getByText(/^You approved, /)).toBeVisible({ timeout: 30_000 });
       await expectInNotices(transcript(page), "The user said yes: build it.");
       await atRest(page);
       await page.screenshot({ path: join(screenshots, "requests-yes.png") });

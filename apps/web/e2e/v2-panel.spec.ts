@@ -153,7 +153,7 @@ realTest.describe("new UI side panel", () => {
       // The fullest account resets 3 h after the spec started: "3 h" until a minute has gone, "2 h 59 min" after.
       await expect(
         accounts(page).getByText(
-          /^0\.85× quota left · resets in (?:3 h|2 h \d+ min) for the fullest$/,
+          /^0\.85× quota left · resets in (?:3 h|2 h \d+ min) for the most used account$/,
         ),
       ).toBeVisible();
       await accounts(page).getByRole("button", { name: "By account" }).click();
@@ -271,7 +271,7 @@ realTest.describe("new UI side panel", () => {
       await expect(goal).toContainText("Active");
       await goal.getByRole("button", { name: "Pause" }).click();
       await expect(goal).toContainText("Paused");
-      await goal.getByRole("button", { name: "Drop" }).click();
+      await goal.getByRole("button", { name: "Cancel goal" }).click();
       await expect(progress).toContainText("No goal in this chat.");
 
       // Plan mode (omp offers it here: the box shows its chip) turns on and off from the panel.

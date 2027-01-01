@@ -295,7 +295,7 @@ realTest.describe("new UI: the VS Code extension in a real VS Code", () => {
         ).toHaveCount(1);
         await window.keyboard.press("Enter");
         const late = page.getByText(
-          `omp app at ${app} answers, but its page didn't open in this panel.`,
+          `omp app at ${app} responds, but its page did not open in this panel.`,
         );
         await expect(late).toBeVisible({ timeout: 30_000 });
         expect(delayed).toBeGreaterThan(0);

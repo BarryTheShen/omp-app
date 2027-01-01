@@ -1216,7 +1216,7 @@ realTest.describe("new UI on a phone", () => {
       // The app finds the link dead and opens another; the setup's read goes again on it.
       await expect.poll(() => links[1]?.asked ?? 0, { timeout: 15_000 }).toBe(1);
       await page.waitForTimeout(1_000);
-      await expect(page.getByText(/subagents are not shown/)).toHaveCount(0);
+      await expect(page.getByText(/Could not show this chat's subagents/)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
       await context.close();
     },

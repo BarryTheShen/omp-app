@@ -172,7 +172,7 @@ realTest.describe("new UI voice input", () => {
         await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
         await page.waitForTimeout(2_500);
         await bar(page).getByRole("button", { name: "Pause" }).click();
-        await expect(bar(page).getByText(/^Paused: the microphone is off/)).toBeVisible();
+        await expect(bar(page).getByText(/^Paused\. The microphone is off/)).toBeVisible();
         // What was said before Pause is written out while paused, and the clock holds still.
         await expect(bar(page).getByText(TEXT)).toBeVisible({ timeout: 60_000 });
         const clock = bar(page).locator("time");
@@ -213,7 +213,7 @@ realTest.describe("new UI voice input", () => {
         await bar(page).getByRole("button", { name: /^Done/ }).click();
         // Three tries, 2 s and 8 s apart, then the part shows as failed, the bar still up.
         await expect(bar(page).getByText(/Could not transcribe/)).toBeVisible({ timeout: 60_000 });
-        await expect(bar(page).getByText(/Retry it, or press Done/)).toBeVisible();
+        await expect(bar(page).getByText(/Retry, or select Done/)).toBeVisible();
         asr.set(false);
         await bar(page).getByRole("button", { name: "Retry" }).click();
         await expect(bar(page).getByText(TEXT)).toBeVisible({ timeout: 60_000 });
@@ -264,7 +264,7 @@ realTest.describe("new UI voice input", () => {
         // The piece in the making is saved on the device every 5 s.
         await page.waitForTimeout(6_500);
         await page.reload();
-        const notice = page.getByText(/A recording cut off by a reload was kept/);
+        const notice = page.getByText(/A recording interrupted by a reload was saved/);
         await expect(notice).toBeVisible({ timeout: 120_000 });
         await page.getByRole("button", { name: "Open", exact: true }).click();
         const recent = page.getByRole("dialog", { name: "Recent recordings" });
@@ -343,7 +343,9 @@ realTest.describe("new UI voice input", () => {
         const second = await realApp.open({ path: "/", context });
         await expect(box(second)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await second.waitForTimeout(3_000);
-        await expect(second.getByText(/A recording cut off by a reload was kept/)).toHaveCount(0);
+        await expect(second.getByText(/A recording interrupted by a reload was saved/)).toHaveCount(
+          0,
+        );
         await second.close();
         await page.bringToFront();
         await bar(page).getByRole("button", { name: /^Done/ }).click();

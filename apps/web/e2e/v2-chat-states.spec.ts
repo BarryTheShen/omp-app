@@ -118,7 +118,7 @@ realTest.describe("new UI chat states", () => {
           exact: true,
         }),
       ).toBeVisible({ timeout: 30_000 });
-      await expect(wrong.getByText("Could not reach the app")).toHaveCount(0);
+      await expect(wrong.getByText("Could not reach the server")).toHaveCount(0);
       // All it logs is the refused connection.
       expect(wrongProblems.filter((text) => !/WebSocket|401|403/i.test(text))).toEqual([]);
       await wrong.context().close();

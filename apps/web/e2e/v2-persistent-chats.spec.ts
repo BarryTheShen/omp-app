@@ -52,7 +52,7 @@ realTest.describe("persistent agents", () => {
       const before = await messageBox(page).boundingBox();
       await agent.click();
       await expect(agent).toHaveAttribute("aria-pressed", "true");
-      await expect(page.getByText("Its work goes on for good")).toBeVisible();
+      await expect(page.getByText("A permanent chat, listed under Agents.")).toBeVisible();
       // What it says of the choice moves nothing.
       expect(await messageBox(page).boundingBox()).toEqual(before);
       await page.screenshot({ path: join(screenshots, "persistent-new.png") });

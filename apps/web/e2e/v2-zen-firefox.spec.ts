@@ -389,7 +389,7 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         );
         await firefox.click(await firefox.waitFor("Save", () => firefox.button("Save")));
         // The app's page has 10 s to say it listens (`NO_ANSWER_MS`), then the panel asks the address why.
-        await firefox.waitForText(`omp app can't be reached at ${app} (`, 30_000);
+        await firefox.waitForText(`Could not reach omp app at ${app} (`, 30_000);
         const said = await firefox.bodyText();
         expect(said).toContain("Could not open omp app");
         expect(said).toContain("Check that omp app is running");
@@ -407,7 +407,7 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         await firefox.waitFor("the panel loading again", async () =>
           (await firefox.run<boolean>("return window.beforeTryAgain === true;")) ? null : true,
         );
-        await firefox.waitForText(`omp app can't be reached at ${app} (`, 30_000);
+        await firefox.waitForText(`Could not reach omp app at ${app} (`, 30_000);
       } finally {
         await firefox.close();
       }

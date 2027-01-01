@@ -213,7 +213,9 @@ realTest.describe("new UI: previews in the Files panel", () => {
         await expect(shown.getByRole("cell", { name: first, exact: true })).toBeVisible({
           timeout: 30_000,
         });
-        await expect(shown.getByRole("status")).toContainText(`This file is in ${encoding}`);
+        await expect(shown.getByRole("status")).toContainText(
+          `This file is encoded in ${encoding}`,
+        );
         await shown.getByRole("button", { name: "Source" }).click();
         await expect(shown.locator(".cm-content")).toContainText(source);
         await expect(shown.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
@@ -291,7 +293,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await expect(page.locator(".cm-content")).toContainText('"nbformat":4');
       await row(page, "broken.ipynb").click();
       await expect(viewer(page, "broken.ipynb").getByRole("alert")).toContainText(
-        "This is not a notebook the app can read.",
+        "Could not read this notebook.",
       );
     },
   );
@@ -380,7 +382,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
 
       await row(page, "torn.heic").click();
       await expect(viewer(page, "torn.heic").getByRole("status")).toContainText(
-        "This picture can't be drawn here",
+        "Could not display this image.",
       );
       expect(realApp.problems).toEqual([]);
     },

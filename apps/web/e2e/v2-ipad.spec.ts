@@ -176,7 +176,7 @@ realTest.describe("new UI on a tablet", () => {
       await page.keyboard.press("Meta+o");
       await expect(welcome(page)).toBeVisible();
       await page.keyboard.press("Meta+Slash");
-      const sheet = page.getByRole("dialog", { name: "Keys" });
+      const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
       await expect(sheet.getByText("⌘O", { exact: true })).toBeVisible();
       await context.close();
 

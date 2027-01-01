@@ -307,7 +307,7 @@ realTest.describe("new UI in the desktop window", () => {
       // Only the window's server options: a tour's title can name a server ("Tour: Signing in to an MCP server").
       await expect(
         browser.getByRole("dialog", { name: "Palette" }).getByRole("option", {
-          name: /^(Add a server|Use this computer's server|Open the server on )/,
+          name: /^(Add server|Use this computer's server|Open the server on )/,
         }),
       ).toHaveCount(0);
       await browser.keyboard.press("Escape");
@@ -369,7 +369,7 @@ realTest.describe("new UI in the desktop window", () => {
         .poll(() => windowCalls(page))
         .toContainEqual(["open_server_window", { host: "lab.tail1234.ts.net" }]);
       await expect(manage).toBeVisible();
-      const forgets = manage.getByRole("button", { name: "Forget" });
+      const forgets = manage.getByRole("button", { name: "Remove" });
       await expect(forgets.first()).toBeDisabled();
       await forgets.nth(2).click();
       await expect
@@ -418,7 +418,7 @@ realTest.describe("new UI in the desktop window", () => {
       await expect.poll(asked).toBe(2);
 
       await page.keyboard.press("Control+/");
-      const keys = page.getByRole("dialog", { name: "Keys" });
+      const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
       await expect(keys.getByText("New app window")).toBeVisible();
 
       // A browser keeps Ctrl+Shift+N for itself: no row in the palette, no line in the keys.
@@ -430,7 +430,7 @@ realTest.describe("new UI in the desktop window", () => {
       await expect(browserPalette.getByRole("option", { name: "New app window" })).toHaveCount(0);
       await browser.keyboard.press("Escape");
       await browser.keyboard.press("Control+/");
-      const browserKeys = browser.getByRole("dialog", { name: "Keys" });
+      const browserKeys = browser.getByRole("dialog", { name: "Keyboard shortcuts" });
       await expect(browserKeys).toBeVisible();
       await expect(browserKeys.getByText("New app window")).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
@@ -569,7 +569,7 @@ realTest.describe("new UI in the desktop window", () => {
       });
       const title = (await chatList(page).locator('[aria-current="true"]').innerText()).trim();
       await turn("back");
-      await expect.poll(notices).toEqual([["notify", { summary: title, body: "Complete" }]]);
+      await expect.poll(notices).toEqual([["notify", { summary: title, body: "Completed" }]]);
 
       // completion.notify off: a turn done raises nothing.
       await settings("completion.notify: off");
@@ -584,7 +584,7 @@ realTest.describe("new UI in the desktop window", () => {
       await box.fill("provider_failure_long");
       await box.press("Enter");
       await expect.poll(notices, { timeout: 90_000 }).toEqual([
-        ["notify", { summary: title, body: "Complete" }],
+        ["notify", { summary: title, body: "Completed" }],
         ["notify", { summary: title, body: "Stopped with an error" }],
       ]);
       expect(realApp.problems).toEqual([]);

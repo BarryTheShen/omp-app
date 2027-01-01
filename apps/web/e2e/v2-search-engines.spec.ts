@@ -55,7 +55,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
       // Saved, then checked with a real search, whatever that search answers here.
       await expect(engine(page, "tinyfish").getByRole("status")).toHaveText(/^Key saved\./);
       await expect(row(page, "tinyfish")).toHaveAccessibleName(/^TinyFish: Key saved/);
-      await expect(engine(page, "tinyfish").getByRole("status")).not.toHaveText(/Checking it/, {
+      await expect(engine(page, "tinyfish").getByRole("status")).not.toHaveText(/Testing it/, {
         timeout: 60_000,
       });
       await page.screenshot({ path: testInfo.outputPath("2-saved.png") });

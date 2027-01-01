@@ -71,35 +71,35 @@ realTest.describe("new UI: what each question needs of the person", () => {
       const sorted = board(page, "Questions in threads");
       await sorted.scrollIntoViewIfNeeded();
       const group = (name: string) => sorted.getByRole("region", { name, exact: true });
-      await expect(group("Decide").getByRole("listitem")).toHaveCount(5, { timeout: 30_000 });
-      await expect(group("Tell").getByRole("listitem")).toHaveCount(1);
-      await expect(group("Do yourself").getByRole("listitem")).toHaveCount(1);
+      await expect(group("Decision").getByRole("listitem")).toHaveCount(5, { timeout: 30_000 });
+      await expect(group("Information").getByRole("listitem")).toHaveCount(1);
+      await expect(group("Action").getByRole("listitem")).toHaveCount(1);
       await page.screenshot({ path: join(screenshots, "question-types-dashboard.png") });
-      await group("Decide").getByRole("button", { name: "Show 2 more" }).click();
-      await expect(group("Decide").getByRole("listitem")).toHaveCount(7);
+      await group("Decision").getByRole("button", { name: "Show 2 more" }).click();
+      await expect(group("Decision").getByRole("listitem")).toHaveCount(7);
 
       // A click opens its thread at the question, though much was written after it.
-      await group("Do yourself")
+      await group("Action")
         .getByRole("button", { name: /^Does it ring on your own phone\?/ })
         .click();
       const thread = workbench.getByRole("region", { name: "Thread: Phone check" });
       const question = (name: string) => thread.getByRole("region", { name: `Question: ${name}` });
       await expect(question("Name")).toBeInViewport({ timeout: 30_000 });
       const mark = (name: string) =>
-        question(name).getByRole("button", { name: /^Needs of you: / });
-      await expect(mark("Ring")).toHaveAccessibleName("Needs of you: Do yourself");
+        question(name).getByRole("button", { name: /^Required from you: / });
+      await expect(mark("Ring")).toHaveAccessibleName("Required from you: Action");
       await mark("Name").click();
       const menu = page.getByRole("menu");
       await expect(menu).toContainText("You have to do something first. Not asked one by one.");
       await page.screenshot({ path: join(screenshots, "question-types-card.png") });
-      await menu.getByRole("menuitemradio", { name: /^Do yourself/ }).click();
+      await menu.getByRole("menuitemradio", { name: /^Action/ }).click();
 
       // Nothing in it is left to answer here: the thread is out of the number, and its row says why it still waits.
-      await expect(mark("Name")).toHaveAccessibleName("Needs of you: Do yourself");
+      await expect(mark("Name")).toHaveAccessibleName("Required from you: Action");
       await expect(dashboard(page)).toHaveAccessibleName("Dashboard, 1 waiting for you");
       await expect(row("Phone check, Open, waiting on you: 2 to do yourself")).toBeVisible();
-      await expect(group("Do yourself").getByRole("listitem")).toHaveCount(2);
-      await expect(group("Tell")).toHaveCount(0);
+      await expect(group("Action").getByRole("listitem")).toHaveCount(2);
+      await expect(group("Information")).toHaveCount(0);
 
       // On the server too: another window has it, at a phone's width.
       const context = await browser.newContext({
@@ -115,10 +115,10 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await dashboard(phone).tap();
       const small = board(phone, "Questions in threads");
       await small.scrollIntoViewIfNeeded();
-      const doing = small.getByRole("region", { name: "Do yourself", exact: true });
+      const doing = small.getByRole("region", { name: "Action", exact: true });
       await expect(doing.getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
       await phone.screenshot({ path: join(screenshots, "question-types-phone.png") });
-      await doing.getByRole("button", { name: "Needs of you: Do yourself" }).first().tap();
+      await doing.getByRole("button", { name: "Required from you: Action" }).first().tap();
       await phone.getByRole("menuitemradio", { name: /^Tell/ }).tap();
       await expect(doing.getByRole("listitem")).toHaveCount(1);
       await expect(dashboard(page)).toHaveAccessibleName("Dashboard, 2 waiting for you");
@@ -189,7 +189,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       // It opens where the last page was: on the dashboard.
       const after = await onDashboard(later);
       await expect(after.rows).toHaveCount(1, { timeout: 60_000 });
-      await expect(after.rows.first()).not.toContainText("goes ahead");
+      await expect(after.rows.first()).not.toContainText("Continues with");
       await after.rows.first().getByRole("button").first().click();
       const gone = after.thread.getByRole("region", { name: "Answered questions" });
       await expect(gone).toContainText("Continued without answer", { timeout: 30_000 });

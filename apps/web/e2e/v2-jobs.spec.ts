@@ -47,7 +47,7 @@ realTest.describe("new UI Jobs panel", () => {
 
       await job(page).getByRole("button", { name: "Cancel job" }).click();
       // omp marks the job cancelled at once; a cancelled job offers no Cancel.
-      await expect(job(page)).toContainText("Cancelled", { timeout: 15_000 });
+      await expect(job(page)).toContainText("Canceled", { timeout: 15_000 });
       await expect(job(page).getByRole("button", { name: "Cancel job" })).toHaveCount(0);
       await job(page).getByRole("button", { name: "All jobs" }).click();
       await expect(

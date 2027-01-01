@@ -259,8 +259,8 @@ realTest.describe("new UI tours", () => {
       // A tour's own row, inside its update.
       const tourRow = (title: string) =>
         list(page).getByRole("region").getByRole("listitem").filter({ hasText: title });
-      await expect(tourRow("Your inbox")).toContainText("Taken");
-      await expect(tourRow("Your model menu")).not.toContainText("Taken");
+      await expect(tourRow("Your inbox")).toContainText("Completed");
+      await expect(tourRow("Your model menu")).not.toContainText("Completed");
 
       expect(realApp.problems).toEqual([]);
     },

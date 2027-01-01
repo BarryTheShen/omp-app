@@ -310,7 +310,7 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
       await page.screenshot({ path: join(screenshots, "sign-in-soon-settings.png") });
       await provider.getByRole("button", { name: "Sign in again" }).click();
       await signInWith(
-        sheet.getByRole("textbox", { name: "Paste its address here" }),
+        sheet.getByRole("textbox", { name: "Paste the address of that page here" }),
         sheet.getByRole("link", { name: "Open the sign-in page" }),
         "good-code",
       );

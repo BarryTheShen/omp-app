@@ -44,7 +44,7 @@ realTest.describe("new UI: queued tasks", () => {
       // The dashboard lists it as sent.
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
       const tasks = dashboard(page).getByRole("region", { name: "Tasks" });
-      await expect(tasks).toContainText("No task waits", { timeout: 30_000 });
+      await expect(tasks).toContainText("No tasks yet", { timeout: 30_000 });
       await tasks.getByText(/^Sent and failed \(1\)$/).click();
       await expect(tasks.getByRole("list", { name: "Done tasks" })).toContainText(
         "queued while free",

@@ -66,7 +66,7 @@ realTest.describe("new UI watches", () => {
 
       await settings(page).click();
       const row = (about: string) => watches(page).getByRole("listitem").filter({ hasText: about });
-      await expect(row("The page stays up")).toContainText("Runs since");
+      await expect(row("The page stays up")).toContainText("Running since");
       // The server looks at its watches every 15 seconds.
       await expect(row("The new certificate")).toContainText("Ended with an error", {
         timeout: 40_000,
@@ -77,7 +77,7 @@ realTest.describe("new UI watches", () => {
         .click();
       await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
       const workbench = page.getByRole("tabpanel", { name: "Workbench" });
-      await expect(workbench).toContainText("has ended with an error");
+      await expect(workbench).toContainText("ended with an error");
       await expect(workbench).toContainText("no answer from there");
 
       await settings(page).click();

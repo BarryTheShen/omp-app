@@ -206,7 +206,7 @@ const dashboardPart = (title: string, words: RegExp): Feature =>
   );
 
 const DASHBOARD: readonly Feature[] = [
-  dashboardPart("Overview", /Spent in 24 hours[\s\S]*Chats running/),
+  dashboardPart("Overview", /Spent in 24 hours[\s\S]*Running chats/),
   dashboardPart("Briefing", /./),
   dashboardPart("Workbench", new RegExp(THREAD)),
   dashboardPart("Questions", /./),

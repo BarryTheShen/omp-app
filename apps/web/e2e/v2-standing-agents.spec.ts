@@ -144,7 +144,7 @@ realTest.describe("new UI agents", () => {
       const repository = page.getByRole("dialog", { name: "Repository" });
       const path = repository.getByRole("textbox", { name: "Folder path" });
       await path.fill("/");
-      await repository.getByRole("button", { name: /^Choose/ }).click();
+      await repository.getByRole("button", { name: /^Select/ }).click();
       await expect(repository.getByText("There is no git repository in /.")).toBeVisible();
       const project = join(realApp.otherFolder, "project");
       mkdirSync(project);
@@ -155,10 +155,10 @@ realTest.describe("new UI agents", () => {
       git("init", "-q");
       git("commit", "-q", "--allow-empty", "-m", "One");
       await path.fill(project);
-      await repository.getByRole("button", { name: /^Choose/ }).click();
+      await repository.getByRole("button", { name: /^Select/ }).click();
       await expect(repository).toBeHidden();
       await expect(uses.getByText(project)).toBeVisible();
-      await expect(uses.getByText(/^Each job works in a copy of its own/)).toBeVisible();
+      await expect(uses.getByText(/^Each job works in its own copy/)).toBeVisible();
       const deep = join(
         realApp.otherFolder,
         "a-folder-with-a-rather-long-name-of-its-own",

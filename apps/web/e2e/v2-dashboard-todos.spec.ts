@@ -33,7 +33,7 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
     async ({ realApp, browserName }) => {
       const page = await realApp.open({ path: "/" });
       const list = await openList(page);
-      await expect(list).toContainText("Nothing to do.");
+      await expect(list).toContainText("No open items.");
       await add(page, "Write the plan");
       await add(page, "Send the report");
       await add(page, "Call the bank");
@@ -209,7 +209,7 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
         const form = copy.getByRole("form", { name: "The copy in SiYuan" });
         await form.getByLabel("SiYuan's address").fill(`http://127.0.0.1:${port}`);
         await form.getByLabel("API token").fill("token-123");
-        await form.getByLabel("The page's id").fill("20240101120000-abcdefg");
+        await form.getByLabel("Page ID").fill("20240101120000-abcdefg");
         await form.getByRole("button", { name: "Save and copy" }).click();
         await expect(copy).toContainText("Written at", { timeout: 30_000 });
         expect(tokens).toEqual(["Token token-123"]);
@@ -223,7 +223,7 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
         expect(blocks.size).toBe(1);
 
         // The token is never shown again: the field says it is saved.
-        await copy.getByRole("button", { name: "Change" }).click();
+        await copy.getByRole("button", { name: "Edit" }).click();
         await expect(form.getByLabel("API token")).toHaveValue("");
         await expect(form.getByLabel("API token")).toHaveAttribute(
           "placeholder",

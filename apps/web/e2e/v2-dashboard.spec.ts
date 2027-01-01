@@ -49,9 +49,9 @@ realTest.describe("new UI: the dashboard", () => {
       const rules = dashboard(page).getByRole("region", { name: "Rules" });
       const held = dashboard(page).getByRole("region", { name: "Paused by rules" });
       await expect(rules).toContainText("No rules yet", { timeout: 30_000 });
-      await expect(held).toContainText("No chat is held");
+      await expect(held).toContainText("No chats are paused by rules");
       // Hours that hold now, from two minutes ago to an hour from now, on the server's clock.
-      const zoneLine = await rules.getByText(/Hours are the server's time/).textContent();
+      const zoneLine = await rules.getByText(/Times are in the server's time zone/).textContent();
       const zone = /\((.+)\)/.exec(zoneLine ?? "")?.[1] ?? "UTC";
       await rules.getByRole("button", { name: "New rule" }).click();
       const editor = rules.getByRole("form", { name: "Edit rule" });
@@ -80,7 +80,7 @@ realTest.describe("new UI: the dashboard", () => {
 
       // Continue now: the chat goes on, and none is held.
       await held.getByRole("button", { name: "Continue now" }).click();
-      await expect(held).toContainText("No chat is held", { timeout: 30_000 });
+      await expect(held).toContainText("No chats are paused by rules", { timeout: 30_000 });
 
       // The activity says what happened, newest first.
       const done = dashboard(page).getByRole("region", { name: "Activity" }).getByRole("listitem");

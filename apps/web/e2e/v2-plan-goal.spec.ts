@@ -267,7 +267,7 @@ realTest.describe("new UI plan mode and goal mode", () => {
     await expect(chip("Paused")).toBeVisible();
     await goal.getByRole("button", { name: "Resume" }).click();
     await expect(chip("Active")).toBeVisible();
-    await goal.getByRole("button", { name: "Drop" }).click();
+    await goal.getByRole("button", { name: "Cancel goal" }).click();
     await expect(page.getByRole("button", { name: /^Goal: / })).toHaveCount(0);
     expect(realApp.problems).toEqual([]);
   });
