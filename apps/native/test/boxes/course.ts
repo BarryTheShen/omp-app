@@ -80,6 +80,8 @@ export interface Step {
 export interface Plan {
   readonly seed: number;
   readonly phone: boolean;
+  /** The phone is an iPad: chats stand side by side in it. */
+  readonly isPad: boolean;
   readonly browser: boolean;
   /** Another window of the same browser. */
   readonly window: boolean;
@@ -108,6 +110,7 @@ export function planOf(seed: number): Plan {
   return {
     seed,
     phone: pages < 0.9,
+    isPad: seed % 4 === 3 || process.env.PAD !== undefined,
     browser: pages > 0.3,
     window: pages > 0.75,
     chats: Math.floor(next() * 3),
@@ -256,7 +259,8 @@ export class Course {
       await this.clock.passes(1_000);
     }
     await world.serves();
-    if (this.plan.phone) this.#pages.push(new Phone(world, "phone", this.plan.isListFull));
+    if (this.plan.phone)
+      this.#pages.push(new Phone(world, "phone", this.plan.isListFull, this.plan.isPad));
     if (this.plan.browser) this.#pages.push(new Browser(world, "browser"));
     if (this.plan.window) this.#pages.push(new Browser(world, "window", "browser"));
     for (const page of this.#pages) page.starts();
@@ -888,14 +892,21 @@ export class Course {
           [...world.chats.values()].filter(({ id, isThere }) => isThere && id !== page.chatId),
           by,
         );
-        if (chat === undefined || page.hidden) return;
+        if (page.hidden) return;
+        if (more < 0.35 && page.turns(by)) {
+          this.#goesOn(page);
+          this.#tells(`${page.name} turns to its window with ${page.chatId}`);
+          return;
+        }
+        if (chat === undefined) return;
         this.#tells(`${page.name} goes to ${chat.id}`);
         this.#goesOn(page);
-        page.opens(chat.id);
+        if (more > 0.65 || !page.opensBeside(chat.id)) page.opens(chat.id);
         return;
       }
       case "begins a new chat":
         if (page.hidden) return;
+        if (more < 0.5 && page.turns(by)) this.#tells(`${page.name} turns to another window`);
         this.#tells(`${page.name} begins a new chat`);
         this.#goesOn(page);
         page.opens(null);
@@ -1003,6 +1014,7 @@ export class Course {
           );
         reads(id ?? `new chat of ${page.device}`);
       }
+      for (const shown of page.behind) boxes.push({ page, chat: shown.of, shown });
     }
     if (process.env.TRACE !== undefined)
       this.#tells(`the server has ${JSON.stringify([...this.drafts.texts])}`);
@@ -1142,6 +1154,7 @@ export async function shortest(
   }
   for (const less of [
     { ...least, phone: false },
+    { ...least, isPad: false },
     { ...least, browser: false },
     { ...least, window: false },
     { ...least, chats: 0 },
