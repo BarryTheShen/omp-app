@@ -216,6 +216,30 @@ describe("the subagent roster", () => {
     ).toEqual([1, 2, "completed"]);
   });
 
+  test("one that is woken goes on counting from what it had come to; another of its name begins at nothing", () => {
+    const { bus, events, roster: subagents } = roster();
+    subagents.setLevel("progress");
+    const numbers = (toolCount: number, tokens: number, cost: number, durationMs: number) => ({
+      toolCount,
+      requests: toolCount,
+      tokens,
+      cost,
+      durationMs,
+    });
+    const run = (file: string, ...reports: Record<string, unknown>[]) => {
+      bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("a", file));
+      for (const report of reports)
+        bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, progress("a", report, "completed"));
+      bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, ended("a", file));
+    };
+    run("/sessions/a.jsonl", numbers(3, 90, 0.5, 4_000), numbers(15, 240, 2, 16_000));
+    run("/sessions/a.jsonl", numbers(0, 0, 0, 0), numbers(1, 15, 0.25, 1_000));
+    run("/sessions/a.jsonl", numbers(2, 10, 0.25, 500));
+    expect(progressOut(events).at(-1)).toMatchObject(numbers(18, 265, 2.5, 17_500));
+    run("/sessions/other/a.jsonl", numbers(1, 5, 0.5, 100));
+    expect(progressOut(events).at(-1)).toMatchObject(numbers(1, 5, 0.5, 100));
+  });
+
   test("at the events level a subagent's own session events go out too", () => {
     const { bus, events, roster: subagents } = roster();
     subagents.setLevel("events");

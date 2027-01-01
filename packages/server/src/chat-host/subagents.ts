@@ -60,6 +60,17 @@ const cut = (text: string): string =>
 
 type Progress = SubagentProgressPayload["progress"];
 
+/** What omp counts of a subagent's run. It begins anew as a finished one is woken. */
+type Counts = Pick<Progress, "toolCount" | "requests" | "tokens" | "cost" | "durationMs">;
+const NOTHING: Counts = { toolCount: 0, requests: 0, tokens: 0, cost: 0, durationMs: 0 };
+const sum = (a: Counts, b: Counts): Counts => ({
+  toolCount: a.toolCount + b.toolCount,
+  requests: a.requests + b.requests,
+  tokens: a.tokens + b.tokens,
+  cost: a.cost + b.cost,
+  durationMs: a.durationMs + b.durationMs,
+});
+
 /**
  * A subagent's progress as viewers get it. The views read its numbers (tokens, cost, context, tools, time, model), the
  * call it runs with its intent and start, and its last intent; the brief and each call's arguments are a line there at
@@ -179,6 +190,8 @@ export class SubagentRoster {
   readonly #running = new Map<string, SubagentSnapshot>();
   /** Transcript files by subagent id, finished ones included, newest last. */
   readonly #transcripts = new Map<string, string>();
+  /** What each came to by its last report, and by the end of its run before this one: the views show all of it. */
+  readonly #counts = new Map<string, { readonly before: Counts; readonly all: Counts }>();
   /** Subagents of an earlier session: their late reports are dropped. */
   readonly #stale = new Set<string>();
   readonly #unsubscribe: (() => void)[];
@@ -265,6 +278,7 @@ export class SubagentRoster {
     }
     this.#running.clear();
     this.#transcripts.clear();
+    this.#counts.clear();
     this.#ended.clear();
     this.#dropHeld();
     if (working) this.#tellHelpers([]);
@@ -277,6 +291,7 @@ export class SubagentRoster {
     this.#bus = undefined;
     this.#running.clear();
     this.#transcripts.clear();
+    this.#counts.clear();
     this.#stale.clear();
     this.#dropHeld();
   }
@@ -351,6 +366,7 @@ export class SubagentRoster {
       const oldest = this.#transcripts.keys().next();
       if (oldest.done) break;
       this.#transcripts.delete(oldest.value);
+      this.#counts.delete(oldest.value);
     }
   }
 
@@ -360,6 +376,13 @@ export class SubagentRoster {
     if (!existing && payload.status !== "started") return;
     if (payload.status === "started") this.#stale.delete(payload.id);
     const sessionFile = payload.sessionFile ?? existing?.sessionFile;
+    const counts = this.#counts.get(payload.id);
+    if (existing === undefined && counts !== undefined) {
+      // Another task's subagent of the same name has a transcript of its own.
+      if (sessionFile === this.#transcripts.get(payload.id))
+        this.#counts.set(payload.id, { before: counts.all, all: counts.all });
+      else this.#counts.delete(payload.id);
+    }
     this.#rememberTranscript(payload.id, sessionFile);
     if (payload.status === "started") {
       // One that is woken comes without its description.
@@ -403,11 +426,16 @@ export class SubagentRoster {
   }
 
   #progress(report: SubagentProgressPayload): void {
-    const payload = lightProgress(report);
-    const { progress } = payload;
-    if (this.#stale.has(progress.id)) return;
-    const existing = this.#running.get(progress.id);
-    if (!existing || !sameRun(payload, existing)) return;
+    const { id } = report.progress;
+    if (this.#stale.has(id)) return;
+    const existing = this.#running.get(id);
+    if (!existing || !sameRun(report, existing)) return;
+    const light = lightProgress(report);
+    const before = this.#counts.get(id)?.before ?? NOTHING;
+    const all = sum(before, light.progress);
+    this.#counts.set(id, { before, all });
+    const progress = { ...light.progress, ...all };
+    const payload = { ...light, progress };
     const sessionFile = payload.sessionFile ?? existing.sessionFile;
     this.#rememberTranscript(progress.id, sessionFile);
     const description = progress.description ?? existing.description;
