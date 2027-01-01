@@ -178,11 +178,15 @@ export function shownPanes(state: ChatPanes, count: number): readonly ChatPane[]
 /** The names new chats keep their text under until they have an id (`ChatTarget`'s `home`): the phone's one first. */
 const NEW_CHAT_HOMES = ["phone", "phone-2", "phone-3", "phone-4"] as const;
 
-/** The name for a new chat's text that no other open new chat uses; `instead` is the window the chat takes over. */
+/**
+ * The name for a new chat's text that no other open new chat uses; `instead` is the window the chat takes over. One that
+ * was begun uses none any more: beside it, words typed in a new chat went under the second name, and once the begun one
+ * was closed New chat's box came without them.
+ */
 export function freeHome(state: ChatPanes, instead: string | null): string {
   const taken = new Set(
     state.panes.flatMap((pane) =>
-      pane.target.kind === "new" && pane.key !== instead
+      pane.target.kind === "new" && pane.isBegun !== true && pane.key !== instead
         ? [pane.target.home ?? NEW_CHAT_HOMES[0]]
         : [],
     ),

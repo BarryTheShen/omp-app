@@ -545,7 +545,7 @@ export function Navigator({
       act({ type: "close", key });
       drafts.delete(key);
       // As on the web: a new chat's text (and what is attached) goes with its window, kept only for a start that opens the same one.
-      if (pane?.target.kind === "new" && pane.target.home !== undefined) {
+      if (pane?.target.kind === "new" && pane.isBegun !== true && pane.target.home !== undefined) {
         void forgetNewChatDraft(pane.target.home);
         boxAttachments.change(pane.target.home, () => []);
       }
