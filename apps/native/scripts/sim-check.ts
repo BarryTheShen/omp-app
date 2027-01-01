@@ -2278,7 +2278,8 @@ await step(
     const hung = flow("f24-thread-name");
     const backups = await threadThatAsks("Backups at night", []);
     await inThread(backups, "thread_update", {
-      text: `The disk has no room for them, see ${disk}.`,
+      // On one line in the question too: the middle of a link over two lines lies beside it.
+      text: `Not before ${disk}.`,
       progress: { done: 0, total: 2, steps: [`Wait for ${disk}`, "Say so"] },
     });
     await inThread(backups, "thread_ask", {
@@ -2295,10 +2296,12 @@ await step(
         },
       ],
     });
-    const more = hung + flow("f24-thread-asked");
-    // Its question waits for nobody: the flows after this count theirs.
-    await port("WorkThreadsPort").setState?.({ id: backups, state: "closed" });
-    return more;
+    try {
+      return hung + flow("f24-thread-asked");
+    } finally {
+      // Its question waits for nobody: the flows after this count theirs.
+      await port("WorkThreadsPort").setState?.({ id: backups, state: "closed" });
+    }
   },
 );
 
