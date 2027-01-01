@@ -26,6 +26,8 @@ const KeptUse = z.object({
   since: z.number(),
   /** When the chat last did something there. */
   usedAt: z.number(),
+  /** The person has taken the browser over from it: what it calls there waits. */
+  paused: z.boolean(),
   /** What the chat was told to wait for, and is told of once it is there. */
   waits: z.enum(["answer", "browser", "tab"]).nullable(),
   /** What the chat was doing when it asked, in its own words. */

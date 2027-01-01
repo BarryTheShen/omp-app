@@ -50,7 +50,7 @@ interface Reply {
 function door(options: {
   side: () => RelaySide | null;
   judge?: (chat: string | null, asked: Asked) => Verdict;
-  /** What the door tells: each tab a chat opened, and what a call waited for in vain. */
+  /** What the door tells: the answer of a call that opens a tab, and what a call waited for in vain. */
   told?: (string | Wait)[];
   tabs?: string;
   holdMs?: number;
@@ -64,7 +64,10 @@ function door(options: {
     judge: options.judge ?? (() => "go"),
     tabs: async () => options.tabs ?? (await options.side()?.tabs()) ?? [],
     gaveUp: (_chat, wait) => void options.told?.push(wait),
-    opened: (_chat, tab) => void options.told?.push(tab),
+    went: (_chat, { call }) =>
+      call.method === "Target.createTarget"
+        ? (read) => void options.told?.push(String(read().result?.targetId))
+        : undefined,
   });
   cleanup.push(() => made.stop());
   return made;
@@ -182,7 +185,7 @@ test("a call that waited long is refused with the reason, as is one that may not
   expect(await read("/json")).toMatchObject([{ type: "page", title: "not yet" }]);
 });
 
-test("a call is known by the tab its page, or a frame in it, is in, and a tab the chat opens is told", async () => {
+test("a call is known by the tab its page, or a frame in it, is in, and who stands behind the door reads its answer", async () => {
   const { side, lines } = relay();
   const tabs: (string | null)[] = [];
   const told: (string | Wait)[] = [];
@@ -213,7 +216,7 @@ test("a call is known by the tab its page, or a frame in it, is in, and a tab th
 
   chat.call(9, "Target.createTarget");
   await until("its answer", () => chat.answers.some(({ id }) => id === 9));
-  expect(told).toEqual(["one.8"]);
+  expect(told).toEqual(["PAGEone.8"]);
 });
 
 test("the chat's connection ends with the relay's, and when another browser came in its place", async () => {

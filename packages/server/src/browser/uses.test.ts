@@ -28,8 +28,17 @@ async function rules(folder?: string) {
     [];
   const withdrawn: ThreadId[] = [];
   const book = await UsesBook.open(dir);
+  const bars: string[] = [];
   const uses = new BrowserUses({
     book,
+    bars: {
+      at: (tab, { chat }, { method }) => void bars.push(`${chat} ${method} in ${tab}`),
+      lets: () => true,
+      show: (tab, { chat, paused }) =>
+        void bars.push(`${chat} ${paused ? "waits" : "works"} in ${tab}`) as never,
+      pause: (chat, paused) => void bars.push(`${chat} ${paused ? "waits" : "goes on"}`),
+      end: (chat, tab) => void bars.push(`${chat} leaves ${tab ?? "all"}`),
+    },
     where: () => at.where,
     busy: (chat) => busy.has(chat),
     doing: () => "Filling the form",
@@ -48,7 +57,7 @@ async function rules(folder?: string) {
   cleanup.push(() => uses.close());
   const asks = (chat: string | null, asked: Asked): Verdict => {
     const verdict = uses.judge(chat, asked);
-    if (verdict === "go") uses.used(chat, asked);
+    if (verdict === "go") void uses.used(chat, asked);
     return verdict;
   };
   const call = (chat: string | null, tab: string | null = null, method = "Page.navigate") =>
@@ -58,7 +67,7 @@ async function rules(folder?: string) {
     asked.at(-1)?.answer(said);
     await Bun.sleep(0);
   };
-  return { dir, at, busy, notices, asked, withdrawn, book, uses, asks, call, says };
+  return { dir, at, busy, bars, notices, asked, withdrawn, book, uses, asks, call, says };
 }
 
 const no = (verdict: Verdict): string =>
@@ -175,7 +184,7 @@ test("what the person said, whose tab is whose and an open question outlive the 
   first.call("mail");
   await first.says("once");
   first.call("mail", "one.1");
-  first.uses.opened("mail", "one.2");
+  first.uses.opened(MAIL, "one.2");
   first.call("forms");
   await first.book.settled();
   first.uses.close();
@@ -215,6 +224,47 @@ test("a chat that gave up on a browser that was away hears once it is back, afte
   expect(notices).toHaveLength(1);
   uses.rested(MAIL);
   expect(notices.map(([chat]) => chat)).toEqual([FORMS, MAIL]);
+});
+
+test("a chat's call waits while the person has taken the browser over, over a restart too, and the chat is told once it has it back", async () => {
+  const first = await rules();
+  first.call("mail");
+  await first.says("session");
+  first.call("mail", "one.1");
+  first.uses.take(MAIL);
+  await first.book.settled();
+  first.uses.close();
+
+  const { call, uses, notices, bars, busy } = await rules(first.dir);
+  const over = { wait: expect.stringContaining("taken over the browser"), for: "tab" as const };
+  expect(call("mail", "one.1")).toEqual(over);
+  // The bar in the page is how the person gives it back.
+  uses.linked(true);
+  expect(bars).toEqual(["mail waits in one.1"]);
+  uses.rested(MAIL);
+  expect(bars).toHaveLength(1);
+  uses.gaveUp("mail", { wait: "…", for: "tab" });
+  uses.give(MAIL);
+  expect(notices).toEqual([[MAIL, expect.stringContaining("Look at the page again")]]);
+  expect(call("mail", "one.1")).toBe("go");
+  // Given back while the chat's call waits, or while it rests, it needs no notice.
+  uses.take(MAIL);
+  busy.delete(MAIL);
+  uses.give(MAIL);
+  expect(notices).toHaveLength(1);
+  expect(bars.slice(-2)).toEqual(["mail goes on", "mail leaves all"]);
+});
+
+test("a tab shows its chat's bar while the chat works in it, and no longer than its turn", async () => {
+  const { call, uses, says, bars, busy } = await rules();
+  call("mail");
+  await says("session");
+  call("mail", "one.1");
+  call("mail", "one.1", "Target.closeTarget");
+  uses.rested(MAIL);
+  busy.delete(MAIL);
+  call("mail", "one.2");
+  expect(bars).toEqual(["mail Page.navigate in one.1", "mail leaves one.1", "mail leaves all"]);
 });
 
 test("a question goes with the turn that was stopped, with its chat, and follows a chat to its new id", async () => {

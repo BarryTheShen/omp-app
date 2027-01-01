@@ -10,6 +10,8 @@ import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/rela
 import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import { ThreadId } from "@omp-app/contracts";
 import type { ApproveAnswer } from "@omp-app/contracts/chat-host";
+import { personsPage, until } from "../../src/browser/bar-rig";
+import { TabBars } from "../../src/browser/bars";
 import { CdpConnection } from "../../src/browser/cdp";
 import { BrowserDoor } from "../../src/browser/door";
 import { type CarriedLink, EdgeRelay } from "../../src/browser/edge-relay";
@@ -35,6 +37,11 @@ let browser: ServerBrowser;
 let door: BrowserDoor;
 let uses: BrowserUses;
 let relay: EdgeRelay;
+let bars: TabBars;
+/** The person at their browser. */
+let person: CdpConnection;
+/** The chats count as at work. */
+let working = false;
 /** The carrier's sockets of the extension now; none gets in while the line is cut. */
 const lines = new Set<Bun.ServerWebSocket<{ link: CarriedLink | null }>>();
 let cut = false;
@@ -99,10 +106,17 @@ beforeAll(async () => {
   const port = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
   const relayPort = port.port as number;
   await port.stop(true);
+  bars = new TabBars({
+    side: () => relay.side(),
+    pressed: (chat, press) => uses[press](chat),
+    used: () => undefined,
+    changed: () => door.changed(),
+  });
   uses = new BrowserUses({
     book: await UsesBook.open(folder),
+    bars,
     where: () => relay.who()?.name ?? null,
-    busy: () => false,
+    busy: () => working,
     doing: () => null,
     titleOf: async (chat) => `Chat ${chat}`,
     ask: (chat) => {
@@ -165,16 +179,17 @@ beforeAll(async () => {
   await browser.start();
   const about = await fetch(`${browser.address()}/json/version`);
   const { webSocketDebuggerUrl } = (await about.json()) as { webSocketDebuggerUrl: string };
-  const line = await CdpConnection.open(webSocketDebuggerUrl);
-  await line.send("Extensions.loadUnpacked", { path: extension });
-  line.close();
+  person = await CdpConnection.open(webSocketDebuggerUrl);
+  await person.send("Extensions.loadUnpacked", { path: extension });
   await linked();
 }, 120_000);
 
 afterAll(async () => {
   await chats.stopAll();
+  person?.close();
   await browser?.stop();
   uses?.close();
+  bars?.close();
   relay?.stop();
   door?.stop();
   await carrier.stop(true);
@@ -215,7 +230,7 @@ async function chatOf(command: readonly string[]) {
 for (const { name, command } of PROGRAMS) {
   const run = command === undefined || chrome === null ? realTest.skip : realTest;
   run(
-    `a chat asks for the person's browser once, leaves another chat's tab alone, and goes on over a cut line (${name})`,
+    `a chat asks for the person's browser once, leaves another chat's tab alone, gives way to the person, and goes on over a cut line (${name})`,
     async () => {
       const mail = await chatOf(command as readonly string[]);
       asked.length = 0;
@@ -246,6 +261,27 @@ for (const { name, command } of PROGRAMS) {
       const listed = await forms.runs("print(JSON.stringify(await browser.targets()))");
       expect(listed).toContain(url("/two"));
       expect(listed).not.toContain(url("/one"));
+
+      // While the chat works, its tab shows its bar. The person takes over there, and gives the browser back.
+      working = true;
+      await mail.runs("print(await first.title())");
+      const targets = await person.send<{ targetInfos: { targetId: string; url: string }[] }>(
+        "Target.getTargets",
+      );
+      const { targetId = "" } =
+        targets.targetInfos.find((target) => target.url === url("/one")) ?? {};
+      const page = await personsPage(person, targetId);
+      await page.shows(`“Chat ${mail.id}”`);
+      await page.press(await page.shows("Take over"));
+      await page.shows("Paused. You have control.");
+      expect(await mail.runs("print(await first.title())")).toContain("has taken over the browser");
+      await page.press(await page.shows("Continue"));
+      await until("given back", () => notices.length === 2);
+      expect(notices[1]).toContain("gave the browser back");
+      expect(await mail.runs("print(await first.title())")).toContain("/one");
+      uses.rested(mail.id);
+      await until("no bar", async () => (await page.bar()).size === 0);
+      working = false;
 
       // The line is cut for a moment: the call waits, and goes on in the same tab.
       cutLine();

@@ -13,7 +13,7 @@ import { DISCARDED_TABS_PROTOCOL_VERSION } from "@oh-my-pi/pi-coding-agent/tools
 import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import type { Logger } from "../logging";
 import { accountAt } from "../ports/A0/shares/listening";
-import { type Asked, ChatLine, type Verdict, type Wait } from "./chat-line";
+import { type Answered, type Asked, ChatLine, type Verdict, type Wait } from "./chat-line";
 import type { ListedTab, RelaySide } from "./relay-side";
 
 /** As omp's relay: what goes through carries pictures. */
@@ -30,8 +30,8 @@ export interface DoorKeeper {
   tabs(chat: string | null): Promise<readonly ListedTab[] | string>;
   /** A call of the chat waited long and was refused. */
   gaveUp(chat: string | null, wait: Wait): void;
-  /** The chat opened this tab. */
-  opened(chat: string | null, tab: string): void;
+  /** A call of the chat goes to the browser now; what comes back is called with its answer. */
+  went(chat: string | null, asked: Asked): Answered | undefined;
 }
 
 interface DoorSocket {
@@ -183,7 +183,7 @@ export class BrowserDoor {
           for: "browser",
         },
       gaveUp: (wait) => this.#keeper?.gaveUp(chat, wait),
-      opened: (tab) => this.#keeper?.opened(chat, tab),
+      went: (asked) => this.#keeper?.went(chat, asked),
       isOwnPage: this.isOwnPage,
       toChat: (data) => void socket.send(data),
       end: () => socket.close(1001, "the browser left"),

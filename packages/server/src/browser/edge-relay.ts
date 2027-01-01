@@ -8,7 +8,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
 import { closeCode } from "../connection-rules";
 import type { Logger } from "../logging";
-import { type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
+import { type Answered, type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
 import type { BrowserDoor, DoorKeeper } from "./door";
 import { addressSide, bridgeSide, type ListedTab, type RelaySide } from "./relay-side";
 import { RemoteRelay } from "./remote-relay";
@@ -175,10 +175,12 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     if (!this.#wanted) return { no: NOT_CHOSEN };
     const verdict = this.#uses?.judge(chat, asked) ?? "go";
     if (verdict !== "go") return verdict;
-    if (this.side() === null) return { wait: AWAY, for: "browser" };
+    return this.side() === null ? { wait: AWAY, for: "browser" } : "go";
+  }
+
+  went(chat: string | null, asked: Asked): Answered | undefined {
     this.#uses?.linked(true);
-    this.#uses?.used(chat, asked);
-    return "go";
+    return this.#uses?.used(chat, asked);
   }
 
   async tabs(chat: string | null): Promise<readonly ListedTab[] | string> {
@@ -197,10 +199,6 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
 
   gaveUp(chat: string | null, wait: Wait): void {
     this.#uses?.gaveUp(chat, wait);
-  }
-
-  opened(chat: string | null, tab: string): void {
-    this.#uses?.opened(chat, tab);
   }
 
   /** The browser linked now: what it is called, and the device that brings it (null for one on this computer). */

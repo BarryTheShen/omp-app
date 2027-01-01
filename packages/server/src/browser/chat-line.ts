@@ -29,6 +29,9 @@ export interface Wait {
 /** Whether a chat's call goes on now, later or not at all; the chat reads why as the error of its call. */
 export type Verdict = "go" | Wait | { readonly no: string };
 
+/** Called with the answer of a call that went on; `read` parses it, which a picture's is too big for unasked. */
+export type Answered = (read: () => { readonly result?: Record<string, unknown> }) => void;
+
 export interface ChatLineOptions {
   /** As the chat asked for the connection (`?claim=<tab>`). */
   readonly query: string;
@@ -41,8 +44,8 @@ export interface ChatLineOptions {
   readonly end: () => void;
   /** A call waited long and was refused: the chat knows by now what for. */
   readonly gaveUp?: (wait: Wait) => void;
-  /** The chat opened this tab. */
-  readonly opened?: (tab: string) => void;
+  /** A call goes to the browser now. */
+  readonly went?: (asked: Asked) => Answered | undefined;
   /** A call was refused, for the log. */
   readonly refused?: (call: CdpCall, why: string) => void;
   readonly holdMs?: number;
@@ -68,8 +71,10 @@ const CONNECTING: ReadonlySet<string> = new Set([
   "Runtime.runIfWaitingForDebugger",
   "OMP.armDownloads",
 ]);
-/** An answer of the relay, by its number. */
+/** An answer of the relay, by its number, which comes first. */
 const ANSWER = /^\{"id":(\d+)/;
+const numberOf = (answer: Data): number =>
+  Number(ANSWER.exec(textOf(answer.slice(0, 24) as Data))?.[1]);
 
 /** A tab's own part of the relay's names for it: the tab and its page are two targets of one tab. */
 export const tabOf = (target: unknown): string | null =>
@@ -95,8 +100,8 @@ export class ChatLine {
   #relay: RelayLine | null = null;
   #pages: OwnPages | null = null;
   #held: Held[] = [];
-  /** The calls under way that open a tab. */
-  readonly #opening = new Set<number>();
+  /** The calls under way whose answer somebody waits for besides the chat. */
+  readonly #followed = new Map<number, Answered>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
@@ -112,9 +117,10 @@ export class ChatLine {
       return;
     }
     if (!this.#held.some((held) => held.call.sessionId === call.sessionId)) {
-      const verdict = this.#judge(call, false);
+      const asked = this.#asked(call, false);
+      const verdict = this.#options.judge(asked);
       if (verdict === "go") {
-        this.#pass(data, call);
+        this.#pass(data, asked);
         return;
       }
       if ("no" in verdict) {
@@ -137,8 +143,9 @@ export class ChatLine {
         this.#held.push(each);
         continue;
       }
-      const verdict = this.#judge(call, true);
-      if (verdict === "go") this.#pass(data, call);
+      const asked = this.#asked(call, true);
+      const verdict = this.#options.judge(asked);
+      if (verdict === "go") this.#pass(data, asked);
       else if ("no" in verdict) this.#refuse(call, verdict.no);
       else if (Date.now() >= until) {
         this.#refuse(call, verdict.wait);
@@ -161,14 +168,13 @@ export class ChatLine {
       this.#timer = setTimeout(() => this.look(), LOOK_AGAIN_MS);
   }
 
-  #judge(call: CdpCall, waited: boolean): Verdict {
+  #asked(call: CdpCall, waited: boolean): Asked {
     const { method, params, sessionId } = call;
     const target = sessionId === undefined ? params?.targetId : this.#pages?.tabOf(sessionId);
-    const connects = CONNECTING.has(method);
-    return this.#options.judge({ call, tab: tabOf(target), connects, waited });
+    return { call, tab: tabOf(target), connects: CONNECTING.has(method), waited };
   }
 
-  #pass(data: Data, call: CdpCall): void {
+  #pass(data: Data, asked: Asked): void {
     const side = this.#options.side();
     if (side !== null && side !== this.#side) {
       // Another browser than the one its tabs are in.
@@ -180,7 +186,7 @@ export class ChatLine {
       const relay = side.open(this.#options.query, {
         receive: (answer) => {
           if (this.#closed) return;
-          if (this.#opening.size > 0) this.#answered(answer);
+          if (this.#followed.size > 0) this.#answered(answer);
           this.#pages?.fromRelay(answer);
         },
         ended: () => {
@@ -194,16 +200,17 @@ export class ChatLine {
         toRelay: (message) => relay.send(message),
       });
     }
-    if (call.method === "Target.createTarget" && call.id !== undefined) this.#opening.add(call.id);
+    const answered = this.#options.went?.(asked);
+    if (answered !== undefined && asked.call.id !== undefined)
+      this.#followed.set(asked.call.id, answered);
     this.#pages?.fromChat(data);
   }
 
   #answered(data: Data): void {
-    const id = Number(ANSWER.exec(textOf(data))?.[1]);
-    if (!this.#opening.delete(id)) return;
-    const { result } = JSON.parse(textOf(data)) as { result?: { targetId?: unknown } };
-    const tab = tabOf(result?.targetId);
-    if (tab !== null) this.#options.opened?.(tab);
+    const id = numberOf(data);
+    const answered = this.#followed.get(id);
+    this.#followed.delete(id);
+    answered?.(() => JSON.parse(textOf(data)));
   }
 
   #refuse(call: CdpCall, why: string): void {

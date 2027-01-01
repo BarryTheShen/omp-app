@@ -61,6 +61,7 @@ import { YourYesList } from "../src/authority/your-yes";
 import { BroadcastBook } from "../src/broadcasts/book";
 import { answerAgentSends } from "../src/broadcasts/by-agent";
 import { createBroadcasts } from "../src/broadcasts/runtime";
+import { TabBars } from "../src/browser/bars";
 import { BrowserDoor } from "../src/browser/door";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import {
@@ -1761,8 +1762,16 @@ export async function createCompositionServer(
   // profile, shown in the Browser panel; none when no Chrome is found) or the user's Edge through omp's relay, run here
   // while chosen. Chosen in the panel: omp's `browser.cdpUrl` or `browser.relay`, every folder.
   const chrome = findChrome(env);
-  const uses = new BrowserUses({
+  const bars = new TabBars({
+    side: () => edgeRelay.side(),
+    pressed: (chat, press) => uses[press](chat),
+    used: () => undefined,
+    changed: () => browserDoor.changed(),
+    logger,
+  });
+  const uses: BrowserUses = new BrowserUses({
     book: await UsesBook.open(appDataDir, logger),
+    bars,
     where: () => {
       const browser = edgeRelay.who();
       const computer = devices.store.list().find(({ id }) => id === browser?.device)?.name;
@@ -2145,6 +2154,7 @@ export async function createCompositionServer(
           speechRecordings.stop();
           questions.stop();
           uses.close();
+          bars.close();
           await browserRuntime.stop();
           browserDoor.stop();
           await writesDone(WRITES_WITHIN_MS);

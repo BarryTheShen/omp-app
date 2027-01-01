@@ -2,13 +2,16 @@
  * Who may use the person's own browser, and whose tab each is. A chat's first call asks the person, on all their devices:
  * for its task, always, or no. What they said holds over a cut line, a closed browser and a restart, and ends with the
  * task, with Stop, or with the chat. An allowed chat may use every tab no other chat is using; a tab is one chat's at a
- * time. What a chat reads here are the errors of its calls and the notices that end its waiting, so it goes on by itself.
+ * time, and shows a bar with its name while it works there (`bars.ts`). The person may take the browser over from it and
+ * give it back. What a chat reads here are the errors of its calls and the notices that end its waiting, so it goes on by
+ * itself.
  */
 
 import { ThreadId } from "@omp-app/contracts";
 import type { ApproveAnswer, ApproveDialog } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../logging";
-import type { Asked, Verdict, Wait } from "./chat-line";
+import type { BarOf, TabBars } from "./bars";
+import { type Answered, type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
 import type { KeptTab, KeptUse, UsesBook } from "./uses-book";
 
 const HOUR = 3_600_000;
@@ -29,6 +32,12 @@ const NO =
   "The user did not let this chat use their browser. Do not ask for it again unless they say so: work without it, or ask them what to do.";
 const STOPPED =
   "The user stopped this chat's use of their browser. Do not use it or ask for it again unless they say so.";
+const TAKEN_OVER =
+  "The user has taken over the browser and works in it now. A notice comes into this chat once they give it back. Do not try again until then: go on with what does not need the browser, or end your turn.";
+const GIVEN_BACK =
+  "The user gave the browser back. Look at the page again before you go on: they may have changed it.";
+const BUSY_PAGE =
+  "The page does not answer: it is busy, or shows a dialog that waits for an answer. Look at the tab before you go on.";
 const NO_CHAT =
   "The user's browser is there for the chats of the omp app only, each after the user allowed it.";
 const takenBy = (title: string) =>
@@ -39,6 +48,8 @@ export type Where = () => string | null;
 
 export interface BrowserUsesOptions {
   readonly book: UsesBook;
+  /** The bars in the tabs. */
+  readonly bars: Pick<TabBars, "at" | "lets" | "show" | "pause" | "end">;
   readonly where: Where;
   /** Whether a chat is at work now. */
   readonly busy: (chat: ThreadId) => boolean;
@@ -87,7 +98,7 @@ export class BrowserUses {
   }
 
   /** Whether a call may go on, as far as the person and the other chats decide it. */
-  judge(chat: string | null, { tab, connects }: Asked): Verdict {
+  judge(chat: string | null, { call, tab, connects }: Asked): Verdict {
     if (chat === null) return this.#options.olderChats?.() ? "go" : { no: NO_CHAT };
     const id = ThreadId.safeParse(chat).data;
     if (id === undefined) return { no: NO_CHAT };
@@ -98,19 +109,33 @@ export class BrowserUses {
       this.#ask(id);
       return { wait: ASKED, for: "answer" };
     }
-    const other = connects || tab === null ? undefined : this.#holder(tab, id);
-    return other === undefined
-      ? "go"
-      : { no: takenBy(this.#titles.get(other.chat) ?? "another chat") };
+    if (connects) return "go";
+    if (use.paused) return { wait: TAKEN_OVER, for: "tab" };
+    if (tab === null) return "go";
+    const other = this.#holder(tab, id);
+    if (other !== undefined) return { no: takenBy(this.#titleOf(other.chat)) };
+    return this.#options.bars.lets(tab, call) ? "go" : { wait: BUSY_PAGE, for: "tab" };
   }
 
-  /** A call goes on to the browser: its tab is the chat's now, and the task goes on. */
-  used(chat: string | null, { call, tab, connects, waited }: Asked): void {
+  /** A call goes on to the browser: its tab is the chat's now, shows its bar, and the task goes on. */
+  used(chat: string | null, { call, tab, connects, waited }: Asked): Answered | undefined {
     const use = connects || chat === null ? undefined : this.#options.book.get(chat as ThreadId);
-    if (use === undefined) return;
+    if (use === undefined) return undefined;
+    const closes = call.method === "Target.closeTarget";
     // One that waited may be omp's own after a call that gave up: the chat itself knows of nothing yet.
     const waits = waited ? use.waits : null;
-    this.#touch({ ...use, waits }, tab, call.method === "Target.closeTarget", waits !== use.waits);
+    this.#touch({ ...use, waits }, tab, closes, waits !== use.waits);
+    if (call.method === "Target.createTarget")
+      return (read) => {
+        const opened = tabOf(read().result?.targetId);
+        if (opened !== null) this.opened(use.chat, opened);
+      };
+    if (tab === null) return undefined;
+    if (closes) this.#options.bars.end(use.chat, tab);
+    // What omp does between the chat's turns is not the chat at work.
+    else if (this.#options.busy(use.chat))
+      return this.#options.bars.at(tab, this.#barOf(use), call);
+    return undefined;
   }
 
   /** A call gave up waiting: the chat was told why, and is told once that is over. */
@@ -122,8 +147,8 @@ export class BrowserUses {
   }
 
   /** The chat opened this tab. */
-  opened(chat: string | null, tab: string): void {
-    const use = chat === null ? undefined : this.#options.book.get(chat as ThreadId);
+  opened(chat: ThreadId, tab: string): void {
+    const use = this.#options.book.get(chat);
     if (use === undefined) return;
     const tabs = use.tabs.filter(({ id }) => id !== tab);
     this.#options.book.put({ ...use, tabs: [...tabs, { id: tab, opened: true, at: this.#now() }] });
@@ -148,6 +173,25 @@ export class BrowserUses {
     return verdict.wait;
   }
 
+  /** The person takes the browser over from the chat: what it calls there waits until they give it back. */
+  take(chat: ThreadId): void {
+    const use = this.#options.book.get(chat);
+    if (use === undefined || use.paused) return;
+    this.#options.book.put({ ...use, paused: true });
+    this.#options.bars.pause(chat, true);
+  }
+
+  give(chat: ThreadId): void {
+    const use = this.#options.book.get(chat);
+    if (!use?.paused) return;
+    const told = use.waits === "tab";
+    this.#options.book.put({ ...use, paused: false, waits: told ? null : use.waits });
+    this.#options.bars.pause(chat, false);
+    this.#options.changed();
+    if (told) this.#options.tell(chat, GIVEN_BACK);
+    else if (!this.#options.busy(chat)) this.#options.bars.end(chat);
+  }
+
   /** The person ends a chat's use, from a page or from the bar in the tab. */
   stop(chat: ThreadId): void {
     const use = this.#options.book.get(chat);
@@ -157,9 +201,11 @@ export class BrowserUses {
       ...use,
       answer: "stopped",
       since: this.#now(),
+      paused: false,
       waits: null,
       tabs: [],
     });
+    this.#options.bars.end(chat);
     this.#options.logger?.info("browser_uses.stopped", { chat });
     this.#options.changed();
   }
@@ -174,6 +220,7 @@ export class BrowserUses {
   rested(chat: ThreadId): void {
     const use = this.#options.book.get(chat);
     if (use === undefined) return;
+    if (!use.paused) this.#options.bars.end(chat);
     // A turn that was stopped while the person was asked: nothing waits for the answer.
     if (use.answer === null && use.waits === null) {
       this.#withdraw(chat);
@@ -185,6 +232,7 @@ export class BrowserUses {
     const use = this.#options.book.get(from);
     if (use === undefined) return;
     this.#withdraw(from);
+    this.#options.bars.end(from);
     this.#options.book.remove(from);
     this.#options.book.put({ ...use, chat: to });
     if (use.answer === null) this.#ask(to);
@@ -192,6 +240,7 @@ export class BrowserUses {
 
   forgotten(chat: ThreadId): void {
     this.#withdraw(chat);
+    this.#options.bars.end(chat);
     this.#options.book.remove(chat);
     this.#options.changed();
   }
@@ -201,8 +250,12 @@ export class BrowserUses {
     if (there === this.#there) return;
     this.#there = there;
     if (!there) return;
-    for (const use of this.#options.book.list())
+    for (const use of this.#options.book.list()) {
       if (use.waits === "browser" && !this.#options.busy(use.chat)) this.#tellBack(use);
+      // Only the bar in the page gives the browser back there.
+      if (use.paused)
+        for (const { id } of use.tabs.slice(-1)) this.#options.bars.show(id, this.#barOf(use));
+    }
   }
 
   /** What time ends: a task that is over, tabs nobody came back to. */
@@ -213,6 +266,7 @@ export class BrowserUses {
         const over = now - Math.max(use.usedAt, use.since) > UNUSED_MS || now - use.since > TASK_MS;
         if (over) {
           this.#options.logger?.info("browser_uses.over", { chat: use.chat });
+          this.#options.bars.end(use.chat);
           this.#options.book.remove(use.chat);
         }
       }
@@ -234,6 +288,7 @@ export class BrowserUses {
     });
   }
 
+  /** Writes down that the chat used the browser, and the tab, unless that was written a moment ago. */
   #touch(use: KeptUse, tab: string | null, closes: boolean, changed: boolean): void {
     const now = this.#now();
     const held = tab === null ? undefined : use.tabs.find(({ id }) => id === tab);
@@ -243,6 +298,7 @@ export class BrowserUses {
       closes ||
       (tab !== null && (held === undefined || now - held.at > NOTE_MS));
     if (!stale) return;
+    void this.#name(use.chat);
     const others = use.tabs.filter(({ id }) => id !== tab);
     const touched: KeptTab[] =
       tab === null || closes ? [] : [{ id: tab, opened: held?.opened ?? false, at: now }];
@@ -272,6 +328,7 @@ export class BrowserUses {
         answer: null,
         since: this.#now(),
         usedAt: 0,
+        paused: false,
         waits: null,
         reason,
         tabs: [],
@@ -312,6 +369,14 @@ export class BrowserUses {
       use.chat,
       "The user's browser is connected to the omp app again. Go on with what you wanted to do there. The tabs of before are still yours.",
     );
+  }
+
+  #barOf({ chat, paused }: KeptUse): BarOf {
+    return { chat, title: this.#titleOf(chat), paused };
+  }
+
+  #titleOf(chat: ThreadId): string {
+    return this.#titles.get(chat) ?? "A chat";
   }
 
   async #name(chat: ThreadId): Promise<void> {
