@@ -2272,10 +2272,33 @@ await step(
 );
 
 await step(
-  "F24: a thread's id in a reply is the thread's name, which opens the thread",
+  "F24: a thread's id in a reply, a question and a thread's steps is the thread's name, which opens the thread",
   async () => {
-    await threadThatAsks("The disk is almost full", []);
-    return flow("f24-thread-name");
+    const disk = await threadThatAsks("The disk is almost full", []);
+    const hung = flow("f24-thread-name");
+    const backups = await threadThatAsks("Backups at night", []);
+    await inThread(backups, "thread_update", {
+      text: `The disk has no room for them, see ${disk}.`,
+      progress: { done: 0, total: 2, steps: [`Wait for ${disk}`, "Say so"] },
+    });
+    await inThread(backups, "thread_ask", {
+      questions: [
+        {
+          id: "when",
+          type: "decide",
+          question: `Do the backups wait for ${disk}?`,
+          options: [
+            { label: `After ${disk}`, description: `As soon as ${disk} is done` },
+            { label: "Now", description: "They may not all fit" },
+          ],
+          recommended: 0,
+        },
+      ],
+    });
+    const more = hung + flow("f24-thread-asked");
+    // Its question waits for nobody: the flows after this count theirs.
+    await port("WorkThreadsPort").setState?.({ id: backups, state: "closed" });
+    return more;
   },
 );
 
