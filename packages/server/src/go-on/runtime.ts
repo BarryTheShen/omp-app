@@ -68,6 +68,8 @@ export interface GoOnContext {
     openIn(chat: ThreadId): readonly WorkThreadSummary[];
     goOver(thread: WorkThreadId, from: ThreadId, to: ThreadId): Promise<void>;
   };
+  /** How many wake-ups a chat has: they stay with it. */
+  readonly wakeUpsOf: (chat: ThreadId) => number;
   /** Has the chats the person named to this one with @ count as named to the new one. */
   readonly keepNamed: (from: ThreadId, to: ThreadId) => Promise<void>;
   /** Makes the new chat a persistent agent where this one is. */
@@ -129,6 +131,7 @@ export function createGoOn(context: GoOnContext): PortRegistration {
       waiting: [...steering, ...followUp, ...queue.waitingFor(chat)],
       working: state?.isStreaming === true,
       jobs: jobs?.jobs?.running.length ?? 0,
+      wakeUps: context.wakeUpsOf(chat),
     };
   };
 
@@ -154,7 +157,7 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     if (written.last === "") throw refused("Nothing was said in this chat yet.");
     press.begun = true;
 
-    const { waiting, working, jobs } = await at(chat);
+    const { waiting, working, jobs, wakeUps } = await at(chat);
     const goes = goesAlong(args);
     const led = args.threads ? work.openIn(chat) : [];
     const words = earlierWords({
@@ -166,6 +169,7 @@ export function createGoOn(context: GoOnContext): PortRegistration {
       stays: [
         ...(working ? ["a reply"] : []),
         ...(jobs === 0 ? [] : [`${jobs} ${jobs === 1 ? "job" : "jobs"} in the background`]),
+        ...(wakeUps === 0 ? [] : [`${wakeUps} ${wakeUps === 1 ? "wake-up" : "wake-ups"}`]),
       ],
     });
     const sent = await chats.start(cwd, harness, withAppNotice(EARLIER_CHAT, words));

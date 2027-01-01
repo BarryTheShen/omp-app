@@ -633,7 +633,13 @@ test(
     await marks.set({ chat, persistent: true });
     await app.request(chat, "prompt", { text: "dig" });
     await app.request(chat, "prompt", { text: "and water it", streamingBehavior: "followUp" });
-    expect(await goOn.look({ chat })).toEqual({ threads: 1, messages: 1, working: true, jobs: 0 });
+    expect(await goOn.look({ chat })).toEqual({
+      threads: 1,
+      messages: 1,
+      working: true,
+      jobs: 0,
+      wakeUps: 0,
+    });
 
     const press = { id: "press", chat, harness: "pi", threads: true, messages: true };
     const [{ chat: next }, again] = await Promise.all([goOn.begin(press), goOn.begin(press)]);

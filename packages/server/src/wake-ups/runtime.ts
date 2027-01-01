@@ -68,6 +68,8 @@ export interface WakeUpsContext {
 export interface WakeUps {
   readonly registration: PortRegistration;
   readonly ofChat: NonNullable<A0PortContext["wakeUps"]>;
+  /** How many wake a chat: those that are on. */
+  readonly waking: (chat: ThreadId) => number;
   /** Rings what has come and waits for the next; the queue has to know by now what waits in it. */
   readonly look: () => Promise<void>;
   /** The queue changed: a notice may have reached its chat. */
@@ -315,6 +317,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
         );
       },
     },
+    waking: (chat) => book.of(chat).filter(({ on }) => on).length,
     look,
     queueChanged: () => {
       if (waitingNow() !== waiting) changed();

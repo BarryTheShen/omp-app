@@ -17,6 +17,8 @@ export const GoOnLook = z.object({
   working: z.boolean(),
   /** Those in the background. */
   jobs: z.int().nonnegative(),
+  /** Those that are on: each goes on waking this chat. */
+  wakeUps: z.int().nonnegative(),
 });
 export type GoOnLook = z.infer<typeof GoOnLook>;
 

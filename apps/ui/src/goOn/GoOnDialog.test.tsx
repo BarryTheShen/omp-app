@@ -16,7 +16,7 @@ async function hidden(canToast: boolean) {
     hasCapability: () => true,
     noteEvent: () => undefined,
     port: () => ({
-      look: async () => ({ threads: 0, messages: 0, working: false, jobs: 0 }),
+      look: async () => ({ threads: 0, messages: 0, working: false, jobs: 0, wakeUps: 0 }),
       begin: () =>
         new Promise((_done, no) => {
           fail = no;

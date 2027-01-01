@@ -7,7 +7,7 @@ import { GoOn, stays } from "./goOn";
 const chat = (id: string) => id as ThreadId;
 const program = (id: string): HarnessInfo => ({ id, name: id, version: null });
 const [OMP, PI] = [program("omp"), program("pi")];
-const LOOK: GoOnLook = { threads: 3, messages: 1, working: false, jobs: 0 };
+const LOOK: GoOnLook = { threads: 3, messages: 1, working: false, jobs: 0, wakeUps: 0 };
 
 /** A server that says what could go along, and answers a press when the test lets it. */
 function rig({ look = async () => LOOK, can = true } = {}) {
@@ -186,5 +186,9 @@ test("what goes on in the chat is said in a sentence", () => {
   expect(stays({ ...LOOK, working: true })).toBe("What runs there goes on there: its reply.");
   expect(stays({ ...LOOK, working: true, jobs: 2 })).toBe(
     "What runs there goes on there: its reply and 2 background jobs.",
+  );
+  expect(stays({ ...LOOK, wakeUps: 1 })).toBe("Its wake-up stays there.");
+  expect(stays({ ...LOOK, jobs: 1, wakeUps: 2 })).toBe(
+    "What runs there goes on there: 1 background job. Its 2 wake-ups stay there.",
   );
 });

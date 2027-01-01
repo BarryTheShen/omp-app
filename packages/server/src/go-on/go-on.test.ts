@@ -86,6 +86,7 @@ function rig(
       openIn: () => [thread("nails1", "Buy nails"), thread("tiles2", 'The "old" tiles')],
       goOver: async (id, from, to) => doing(`${id} from ${from} to ${to}`),
     },
+    wakeUpsOf: () => (working ? 1 : 0),
     keepNamed: async (from, to) => doing(`named to ${from}: ${to}`),
     keepPersistent: (from, to) => doing(`persistent as ${from}: ${to}`),
   });
@@ -109,6 +110,7 @@ test("a chat goes on in another program: told what it is about, with its threads
     messages: 2,
     working: true,
     jobs: 2,
+    wakeUps: 1,
   });
   expect(await at.begin()).toEqual({ chat: NEXT });
   expect(at.did).toEqual([
@@ -132,7 +134,7 @@ test("a chat goes on in another program: told what it is about, with its threads
   expect(first).toContain("Which nails?");
   expect(first).toContain("/s/chat-roof.jsonl");
   expect(first).toContain('- tiles2: "The \\"old\\" tiles" (task)');
-  expect(first).toContain("reporting there\n\na reply, 2 jobs in the background.");
+  expect(first).toContain("reporting there\n\na reply, 2 jobs in the background, 1 wake-up.");
   expect(first).toContain("follows as the next message here");
   expect(at.left()).toContain('"The roof" (chat-next), which runs on pi.');
   expect(at.left()).toContain('- nails1: "Buy nails" (task)');

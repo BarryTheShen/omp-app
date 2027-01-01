@@ -31,10 +31,16 @@ export const GO_ON = {
 
 const jobsIn = count("1 background job", "# background jobs");
 
-/** What is at work in the chat and goes on there, in a sentence; null: nothing. */
-export function stays({ working, jobs }: GoOnLook): string | null {
+const wakeUpsOf = count("Its wake-up stays there.", "Its # wake-ups stay there.");
+
+/** What is at work in the chat and goes on there, and what wakes it, in a sentence each; null: nothing. */
+export function stays({ working, jobs, wakeUps }: GoOnLook): string | null {
   const parts = [...(working ? ["its reply"] : []), ...(jobs === 0 ? [] : [jobsIn(jobs)])];
-  return parts.length === 0 ? null : `What runs there goes on there: ${parts.join(" and ")}.`;
+  const said = [
+    ...(parts.length === 0 ? [] : [`What runs there goes on there: ${parts.join(" and ")}.`]),
+    ...(wakeUps === 0 ? [] : [wakeUpsOf(wakeUps)]),
+  ];
+  return said.length === 0 ? null : said.join(" ");
 }
 
 export type Takes = Readonly<Record<"threads" | "messages", boolean>>;
