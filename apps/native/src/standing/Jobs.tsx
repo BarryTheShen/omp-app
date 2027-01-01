@@ -49,14 +49,16 @@ export const Jobs = memo(function Jobs({
             accessibilityLabel={`${title}, on its way`}
             style={styles.line}
           >
-            <Sign>
-              <AgentSign mark="waiting" />
-            </Sign>
-            <View style={styles.words}>
-              <Text style={[styles.title, styles.muted]} numberOfLines={1}>
-                {title}
-              </Text>
-              <Text style={styles.state}>On its way</Text>
+            <View style={styles.job}>
+              <Sign>
+                <AgentSign mark="waiting" />
+              </Sign>
+              <View style={styles.words}>
+                <Text style={[styles.title, styles.muted]} numberOfLines={1}>
+                  {title}
+                </Text>
+                <Text style={styles.state}>On its way</Text>
+              </View>
             </View>
           </View>
         ))}
