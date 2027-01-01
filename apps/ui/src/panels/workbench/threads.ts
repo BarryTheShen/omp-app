@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
+import { day } from "../../clock";
 import { afterOutage, follow, ReadAgain } from "../../follow";
 import { checkedBy, lastSeen } from "../../lastSeen";
 import { whenLinkQuiet, whenNoneWaits } from "../../linkQuiet";
@@ -191,8 +192,6 @@ export function leftOf(list: WorkThreadList, owner?: ThreadId | null): number {
     .reduce((sum, group) => sum + group.ids.length, 0);
 }
 
-const DAY_MONTH = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
-
 /** How long ago something moved, as a list row says it: "now", "5m", "3h", "2d", then the day ("Nov 3"). */
 export function sinceText(at: number, now: number = Date.now()): string {
   const minutes = Math.floor((now - at) / 60_000);
@@ -201,7 +200,7 @@ export function sinceText(at: number, now: number = Date.now()): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
-  return days < 7 ? `${days}d` : DAY_MONTH.format(at);
+  return days < 7 ? `${days}d` : day(at, now);
 }
 
 /** The time, again each minute: rows that say how long ago something moved stay right while the list sits open. */

@@ -9,8 +9,8 @@ import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { createContext, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { continueTime } from "../../ui/src/chat/continueTime";
 import { useStillSignedOut } from "../../ui/src/chat/useStillSignedOut";
+import { atMoment } from "../../ui/src/clock";
 import { Icon, type IconName } from "./chrome";
 import { colors } from "./theme";
 
@@ -166,7 +166,7 @@ function Failure({ error, latest, tries }: FailureStripProps) {
       {continuing ? (
         <View style={styles.continues}>
           <Icon name="clock" size={13} color={colors.muted} />
-          <Text style={styles.note}>Continues by itself at {continueTime(continuesAt)}.</Text>
+          <Text style={styles.note}>Continues by itself {atMoment(continuesAt)}.</Text>
         </View>
       ) : null}
       <View style={styles.buttons}>

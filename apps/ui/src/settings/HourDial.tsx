@@ -3,12 +3,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { usePhone } from "@/phone";
-
-/** An hour in words, as the dial reads it out: "12 a.m.", "3 a.m.", "12 p.m.", "9 p.m.". */
-export function dialHourWords(hour: number): string {
-  const twelve = hour % 12 === 0 ? 12 : hour % 12;
-  return `${twelve} ${hour < 12 ? "a.m." : "p.m."}`;
-}
+import { clockAt } from "../clock";
 
 /** The dial's size and its two rings, a.m. hours outside and p.m. hours inside; larger on a phone, for a finger. */
 interface Dial {
@@ -109,7 +104,7 @@ export function HourFace(props: {
               type="button"
               data-hour={hour}
               aria-pressed={hour === props.value}
-              aria-label={dialHourWords(hour)}
+              aria-label={clockAt(hour)}
               disabled={!allowed(hour)}
               tabIndex={hour === focus ? 0 : -1}
               onClick={() => choose(hour)}
@@ -142,7 +137,7 @@ export function HourFace(props: {
       </fieldset>
       {(props.length ?? 0) > 0 && (
         <p className="mt-2 text-center text-xs text-t2">
-          From {dialHourWords(focus)} to {dialHourWords((focus + (props.length ?? 0)) % 24)}
+          From {clockAt(focus)} to {clockAt((focus + (props.length ?? 0)) % 24)}
         </p>
       )}
       <p className="text-center text-[11px] text-t3">a.m. on the outer ring, p.m. on the inner</p>
@@ -173,13 +168,12 @@ export function HourDial(props: {
             variant="outline"
             size="sm"
             className="min-w-36 justify-between tabular-nums dark:bg-transparent"
-            aria-label={`${props.label}: ${dialHourWords(props.value)}`}
+            aria-label={`${props.label}: ${clockAt(props.value)}`}
             disabled={props.disabled}
           />
         }
       >
-        {`${String(props.value).padStart(2, "0")}:00`}
-        <span className="text-xs text-t3">{dialHourWords(props.value)}</span>
+        {clockAt(props.value)}
       </PopoverTrigger>
       <PopoverContent aria-label={props.label} className="w-auto p-3">
         <HourFace

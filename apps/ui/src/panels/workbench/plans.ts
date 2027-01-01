@@ -10,8 +10,8 @@ import {
   WorkThreadPlans,
 } from "@omp-app/contracts";
 import { useMemo } from "react";
+import { moment } from "../../clock";
 import { useStatusSection } from "../../status/useStatus";
-import { moment } from "./etas";
 
 /** "The plan waits for your yes", "You said yes, tomorrow 9:00 AM". */
 export function planWords({ stands, at }: WorkThreadPlan, now: number): string {

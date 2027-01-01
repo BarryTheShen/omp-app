@@ -8,6 +8,8 @@ import "./src/backgroundCheck";
 import "./src/themeBoot";
 // Unsent texts are kept in the phone's files (the web app keeps them in IndexedDB), named before any chat opens.
 import "./src/draftFiles";
+// How this iPhone writes the time of day, before anything says one.
+import "./src/deviceClock";
 import App from "./App";
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

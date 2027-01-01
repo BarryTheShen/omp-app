@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import type { ChatTarget } from "../chat/controller";
+import { moment } from "../clock";
 import {
   type InboxEntry,
   inbox,
@@ -20,9 +21,6 @@ const DOT: Record<InboxEntry["state"], string> = {
   crashed: "bg-bad",
   unstarted: "bg-bad",
 };
-
-const time = (at: number): string =>
-  new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /**
  * The bell in the sidebar, with how many chats need a look, and the inbox it opens (Tern's): the chats waiting for
@@ -107,7 +105,9 @@ export function InboxButton({
                       className={cn("size-1.5 shrink-0 rounded-full", DOT[entry.state])}
                     />
                     <span className="min-w-0 flex-1 truncate text-sm text-t1">{entry.title}</span>
-                    <span className="shrink-0 text-xs text-t3 tabular-nums">{time(entry.at)}</span>
+                    <span className="shrink-0 text-xs text-t3 tabular-nums">
+                      {moment(entry.at)}
+                    </span>
                   </span>
                   <span className="pl-3.5 text-xs text-t2">{SAID[entry.state]}</span>
                   {entry.reason !== "" && (

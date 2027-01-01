@@ -12,7 +12,8 @@ import type {
   FolderPath,
   ThreadId,
 } from "@omp-app/contracts";
-import { moment, TIME } from "../panels/workbench/etas";
+import { clockAt, moment } from "../clock";
+import { longLength } from "../lengths";
 
 /** A row's mark: it asks, it works, its jobs only wait, it is off, or nothing is open. */
 export type AgentMark = "asks" | "working" | "waiting" | "off" | null;
@@ -118,7 +119,7 @@ export function daysWords(days: readonly number[]): string {
 /** "09:00" as the reader's clock says it. */
 export function clockWords(at: string): string {
   const [hour = 0, minute = 0] = at.split(":").map(Number);
-  return TIME.format(new Date(2_000, 0, 1, hour, minute));
+  return clockAt(hour, minute);
 }
 
 /** The reader's own time zone. */
@@ -152,15 +153,6 @@ export const WAKE_KINDS: readonly { readonly kind: AgentWakeKind; readonly label
   { kind: "chat", label: "Another chat" },
 ];
 
-/** How long something has gone on: "less than a minute", "4 min", "2 h 10 min". */
-export function spanWords(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "less than a minute";
-  if (minutes < 60) return `${minutes} min`;
-  const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${rest === 0 ? "" : ` ${rest} min`}`;
-}
-
 /** Whether a job is still open: it waits, works or asks. */
 export const isOpen = ({ state }: Pick<AgentJob, "state">): boolean =>
   state === "waiting" || state === "working" || state === "asks";
@@ -178,7 +170,7 @@ export function stateWords(job: AgentJob, now: number): string {
     case "waiting":
       return job.problem ?? "Waits for its turn";
     case "working":
-      return `Working for ${spanWords(now - (job.startedAt ?? now))}`;
+      return `Working for ${longLength(now - (job.startedAt ?? now))}`;
     case "asks":
       return "Asks you";
     case "done":

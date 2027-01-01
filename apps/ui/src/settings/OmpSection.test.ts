@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { dialHourWords } from "./HourDial";
 import {
   everyWords,
   hoursAhead,
@@ -21,12 +20,12 @@ describe("Settings → App → omp's words for the update schedule", () => {
   });
 
   test("the install's two hours, as the night job says them, across noon and midnight", () => {
-    expect(windowWords(3)).toBe("between 3 and 5 a.m.");
-    expect(windowWords(0)).toBe("between midnight and 2 a.m.");
-    expect(windowWords(10)).toBe("between 10 a.m. and noon");
-    expect(windowWords(11)).toBe("between 11 a.m. and 1 p.m.");
-    expect(windowWords(12)).toBe("between noon and 2 p.m.");
-    expect(windowWords(21)).toBe("between 9 and 11 p.m.");
+    expect(windowWords(3)).toBe("between 3:00 AM and 5:00 AM");
+    expect(windowWords(0)).toBe("between midnight and 2:00 AM");
+    expect(windowWords(10)).toBe("between 10:00 AM and noon");
+    expect(windowWords(11)).toBe("between 11:00 AM and 1:00 PM");
+    expect(windowWords(12)).toBe("between noon and 2:00 PM");
+    expect(windowWords(21)).toBe("between 9:00 PM and 11:00 PM");
   });
 
   test("an hour of the server's clock is said on the reader's: Chicago's 13:00 is 3 a.m. in China", () => {
@@ -38,16 +37,16 @@ describe("Settings → App → omp's words for the update schedule", () => {
     expect(hoursAhead("America/Chicago", new Date("2026-12-25T06:00:00Z"), china)).toBe(14);
     expect(hoursAhead("Asia/Shanghai", winter, chicago)).toBe(-14);
     expect(hoursAhead("America/Chicago", winter, chicago)).toBe(0);
-    expect(windowWords(13, 14)).toBe("between 3 and 5 a.m.");
-    expect(windowWords(8, 14)).toBe("between 10 p.m. and midnight");
-    expect(windowWords(9, 14)).toBe("between 11 p.m. and 1 a.m.");
-    expect(windowWords(3, -14)).toBe("between 1 and 3 p.m.");
+    expect(windowWords(13, 14)).toBe("between 3:00 AM and 5:00 AM");
+    expect(windowWords(8, 14)).toBe("between 10:00 PM and midnight");
+    expect(windowWords(9, 14)).toBe("between 11:00 PM and 1:00 AM");
+    expect(windowWords(3, -14)).toBe("between 1:00 PM and 3:00 PM");
     // The day's order here, without the two hours that would end past the server's 11 p.m.
     const hours = installHours(14);
     expect(hours).toHaveLength(22);
-    expect(hours[0]).toEqual({ value: 10, label: "between midnight and 2 a.m." });
-    expect(hours[3]).toEqual({ value: 13, label: "between 3 and 5 a.m." });
-    expect(hours.at(-1)).toEqual({ value: 9, label: "between 11 p.m. and 1 a.m." });
+    expect(hours[0]).toEqual({ value: 10, label: "between midnight and 2:00 AM" });
+    expect(hours[3]).toEqual({ value: 13, label: "between 3:00 AM and 5:00 AM" });
+    expect(hours.at(-1)).toEqual({ value: 9, label: "between 11:00 PM and 1:00 AM" });
   });
 
   test("a zone that is half an hour off, or not known here, leaves the hours on the server's clock and says so", () => {
@@ -55,22 +54,11 @@ describe("Settings → App → omp's words for the update schedule", () => {
     expect(hoursAhead("Asia/Kolkata", now, 8 * 60)).toBeNull();
     expect(hoursAhead("Mars/Olympus", now, 8 * 60)).toBeNull();
     expect(hoursAhead(null)).toBeNull();
-    expect(windowWords(3, null)).toBe("between 3 and 5 a.m. on the server's clock");
+    expect(windowWords(3, null)).toBe("between 3:00 AM and 5:00 AM on the server's clock");
     expect(installHours(null)[0]).toEqual({
       value: 0,
-      label: "between midnight and 2 a.m. on the server's clock",
+      label: "between midnight and 2:00 AM on the server's clock",
     });
-  });
-
-  test("the dial reads each hour out on a 12-hour clock", () => {
-    expect([0, 1, 11, 12, 13, 21].map(dialHourWords)).toEqual([
-      "12 a.m.",
-      "1 a.m.",
-      "11 a.m.",
-      "12 p.m.",
-      "1 p.m.",
-      "9 p.m.",
-    ]);
   });
 });
 

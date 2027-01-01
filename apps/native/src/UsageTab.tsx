@@ -16,6 +16,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
+import { atMoment } from "../../ui/src/clock";
 import { oldReadingAt, useLimits } from "../../ui/src/dashboard/limits";
 import { percentOf } from "../../ui/src/dashboard/usageControl";
 import { ownLastSeenOf } from "../../ui/src/lastSeen";
@@ -543,9 +544,6 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
   );
 }
 
-const clockWords = (at: Date): string =>
-  at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
 /** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
 export function AccountsSection({ client }: { client: AppClient }) {
   const { result, problem, now } = useLimits(client, "usage");
@@ -567,7 +565,7 @@ export function AccountsSection({ client }: { client: AppClient }) {
         />
       ))}
       {Number.isNaN(fetched.getTime()) ? null : (
-        <Text style={styles.note}>Updated {clockWords(fetched)}</Text>
+        <Text style={styles.note}>Updated {atMoment(fetched)}</Text>
       )}
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </>
@@ -669,7 +667,7 @@ function LimitBar({
   const percent = combined?.percent ?? window.usedPercent;
   const known = Number.isFinite(percent);
   const used = !known ? "usage unknown" : (combined?.used ?? `${Math.round(percent)}% used`);
-  const percentText = old === null ? used : `${used} at ${clockWords(old)}`;
+  const percentText = old === null ? used : `${used} ${atMoment(old)}`;
   const reset = resetsInWords(window.resetsAt, now);
   const below =
     combined !== null

@@ -7,6 +7,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { begun, moment } from "../../../ui/src/clock";
 import { UPDATES } from "../../../ui/src/tour/tours";
 import { Sheet, SheetHead } from "../Sheet";
 import { colors } from "../theme";
@@ -14,14 +15,6 @@ import { shownAtLaunch } from "../tours/launch";
 import { readSeen, writeSeen } from "../tours/seen";
 import { useTour } from "../tours/TourOverlay";
 import { PHONE_TOURS, phoneTour, UPDATE_TOURS } from "../tours/tours";
-
-/** An update's time in this phone's time zone: "Oct 30, 9:47 PM". */
-const TIME = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
 
 /** How long a tour waits for the sheet to slide away: iOS shows one sheet at a time. */
 const SHEET_GONE_MS = 600;
@@ -92,7 +85,7 @@ export function WhatsNewSheet({
         renderItem={({ item }) => (
           <View style={styles.row}>
             <View style={styles.rowHead}>
-              <Text style={styles.when}>{TIME.format(new Date(item.when))}</Text>
+              <Text style={styles.when}>{begun(moment(item.when))}</Text>
               {fresh.has(item.id) ? <Text style={styles.fresh}>New</Text> : null}
             </View>
             <Text style={styles.summary}>{item.summary}</Text>

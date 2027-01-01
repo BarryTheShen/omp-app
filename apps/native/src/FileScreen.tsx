@@ -34,6 +34,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { begun, moment } from "../../ui/src/clock";
 import { baseName, childPath, conflictCopyName, parentOf } from "../../ui/src/panels/files/names";
 import { isWhole, openedFiles } from "../../ui/src/panels/files/openedFiles";
 import { chooseViewer, isTabbed, TEXT_EDIT_BYTES } from "../../ui/src/panels/files/viewer";
@@ -216,9 +217,7 @@ export function FileContent({
     setDraft(kept.text);
     setBase(kept.base);
     setChangedOnDisk(kept.base !== onDisk);
-    setStatus(
-      `Your changes of ${new Date(kept.at).toLocaleString()} are here again, not saved yet.`,
-    );
+    setStatus(`Your changes of ${moment(kept.at)} are here again, not saved yet.`);
   }, []);
   const load = useCallback(
     async (all = false, first = false): Promise<void> => {
@@ -678,7 +677,7 @@ export function FileContent({
         <View style={styles.page}>
           <Fact label="Name" value={name} />
           <Fact label="Size" value={sizeText(stat.size)} />
-          <Fact label="Changed" value={new Date(stat.modifiedMs).toLocaleString()} />
+          <Fact label="Changed" value={begun(moment(stat.modifiedMs))} />
           {shown.preview === null ? (
             <Text style={styles.muted}>
               This file is not shown in the app. Share opens it in another app or saves it to Files.

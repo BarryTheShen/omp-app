@@ -17,6 +17,7 @@ import {
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { atMoment } from "../../ui/src/clock";
 import type { Due } from "../../ui/src/panels/workbench/etas";
 import { isStandIn } from "../../ui/src/panels/workbench/outbox";
 import { chatName, hereOf } from "../../ui/src/panels/workbench/shares";
@@ -42,13 +43,6 @@ import { DueText, KindMark, ProgressLine } from "./threadMarks";
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
-const WHEN = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
 const NO_THREADS: readonly WorkThreadSummary[] = [];
 
 export function ThreadHead({
@@ -193,7 +187,7 @@ export function ThreadHead({
       </View>
       {created === undefined ? null : (
         <Text style={styles.meta}>
-          opened {WHEN.format(created.at)} by{" "}
+          opened {atMoment(created.at)} by{" "}
           {authorName(created.by, hereOf(summary.owner, shared, chatId))}
         </Text>
       )}

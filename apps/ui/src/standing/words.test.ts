@@ -7,7 +7,6 @@ import {
   noteWords,
   rowLabel,
   rowLine,
-  spanWords,
   stateWords,
   wakeWords,
   weekWords,
@@ -76,9 +75,6 @@ describe("the agents' words", () => {
   });
 
   it("says how long a job works, and why one waits or failed", () => {
-    expect(spanWords(59_000)).toBe("less than a minute");
-    expect(spanWords(130 * 60_000)).toBe("2 h 10 min");
-    expect(spanWords(120 * 60_000)).toBe("2 h");
     expect(stateWords(job("waiting", { problem: "Claude is at 63 %" }), NOW)).toBe(
       "Claude is at 63 %",
     );

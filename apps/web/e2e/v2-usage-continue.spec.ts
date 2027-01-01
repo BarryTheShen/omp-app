@@ -26,7 +26,7 @@ realTest.describe("new UI: continuing after a usage limit", () => {
       // The job ends after two seconds; the turn its result starts is refused.
       const failure = page.getByRole("alert").filter({ hasText: "The request failed" });
       await expect(failure).toHaveCount(1, { timeout: 60_000 });
-      await expect(failure.getByText(/Continues by itself at /)).toBeVisible({ timeout: 30_000 });
+      await expect(failure.getByText(/Continues by itself /)).toBeVisible({ timeout: 30_000 });
       await expect(failure.getByRole("button", { name: "Continue now" })).toBeVisible();
       await expect(failure.getByRole("button", { name: "Don't continue" })).toBeVisible();
       const marked = list.getByRole("button", { name: /continues after its usage limit/ });
@@ -36,7 +36,7 @@ realTest.describe("new UI: continuing after a usage limit", () => {
       await expect(page.getByText("Answered after the usage limit reset.")).toBeVisible({
         timeout: 200_000,
       });
-      await expect(page.getByText(/Continues by itself at /)).toHaveCount(0);
+      await expect(page.getByText(/Continues by itself /)).toHaveCount(0);
       await expect(marked).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
@@ -56,7 +56,7 @@ realTest.describe("new UI: continuing after a usage limit", () => {
       // (5 s). The continue kept from the first stays, shown on the newest failure.
       const failure = page.getByRole("alert").filter({ hasText: "The request failed" });
       await expect(failure).toHaveCount(2, { timeout: 60_000 });
-      await expect(failure.last().getByText(/Continues by itself at /)).toBeVisible({
+      await expect(failure.last().getByText(/Continues by itself /)).toBeVisible({
         timeout: 30_000,
       });
 
@@ -64,7 +64,7 @@ realTest.describe("new UI: continuing after a usage limit", () => {
       await expect(page.getByText("Answered after the usage limit reset.")).toBeVisible({
         timeout: 200_000,
       });
-      await expect(page.getByText(/Continues by itself at /)).toHaveCount(0);
+      await expect(page.getByText(/Continues by itself /)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -82,13 +82,13 @@ realTest.describe("new UI: continuing after a usage limit", () => {
       // Two jobs start; the short one's result starts a turn, refused (61 s), while the long one runs on.
       const failure = page.getByRole("alert").filter({ hasText: "The request failed" });
       await expect(failure).toHaveCount(1, { timeout: 60_000 });
-      await expect(failure.getByText(/Continues by itself at /)).toBeVisible({ timeout: 30_000 });
+      await expect(failure.getByText(/Continues by itself /)).toBeVisible({ timeout: 30_000 });
 
       // A minute after the wait the chat goes on by itself, the long job still running.
       await expect(page.getByText("Answered after the usage limit reset.")).toBeVisible({
         timeout: 200_000,
       });
-      await expect(page.getByText(/Continues by itself at /)).toHaveCount(0);
+      await expect(page.getByText(/Continues by itself /)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );

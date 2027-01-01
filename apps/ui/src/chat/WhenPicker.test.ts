@@ -9,14 +9,14 @@ describe("the quick times above the picker", () => {
   test("in an hour goes to the next quarter; tonight at 11 and tomorrow at 9", () => {
     expect(quickTimes(local(16, 14, 5))).toEqual([
       { label: "In an hour", at: local(16, 15, 15) },
-      { label: "Tonight, 11 p.m.", at: local(16, 23, 0) },
-      { label: "Tomorrow, 9 a.m.", at: local(17, 9, 0) },
+      { label: "Tonight, 11:00 PM", at: local(16, 23, 0) },
+      { label: "Tomorrow, 9:00 AM", at: local(17, 9, 0) },
     ]);
   });
 
   test("after 11 p.m., tonight is tomorrow night", () => {
     expect(quickTimes(local(16, 23, 30))[1]).toEqual({
-      label: "Tomorrow night, 11 p.m.",
+      label: "Tomorrow night, 11:00 PM",
       at: local(17, 23, 0),
     });
   });

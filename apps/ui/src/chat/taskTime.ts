@@ -1,4 +1,5 @@
 /** A time as a `datetime-local` field takes it, in this browser's time zone (#14: a task's time). */
+import { clockAt } from "../clock";
 export function localInput(ms: number): string {
   const at = new Date(ms);
   const two = (value: number): string => String(value).padStart(2, "0");
@@ -30,21 +31,10 @@ export function quickTimes(now: number): { readonly label: string; readonly at: 
   return [
     { label: "In an hour", at: inAnHour(now) },
     tonight > now
-      ? { label: "Tonight, 11 p.m.", at: tonight }
-      : { label: "Tomorrow night, 11 p.m.", at: at(1, 23) },
-    { label: "Tomorrow, 9 a.m.", at: at(1, 9) },
+      ? { label: `Tonight, ${clockAt(23)}`, at: tonight }
+      : { label: `Tomorrow night, ${clockAt(23)}`, at: at(1, 23) },
+    { label: `Tomorrow, ${clockAt(9)}`, at: at(1, 9) },
   ];
-}
-
-/** When a time set in the picker goes, in words: "Mon, Nov 16, 9:15 PM". */
-export function timeWords(ms: number): string {
-  return new Date(ms).toLocaleString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 /** The minutes a time can be set to, with the one it has. */

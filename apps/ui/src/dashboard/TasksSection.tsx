@@ -22,12 +22,12 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ChatTarget } from "../chat/controller";
 import { fromLocalInput, inAnHour, localInput } from "../chat/taskTime";
 import { WhenPicker } from "../chat/WhenPicker";
+import { moment } from "../clock";
 import { usePhone } from "../phone";
 import { useTyped } from "../standing/typed";
 import { addTask } from "./addTask";
 import { problemWords } from "./problems";
 import {
-  taskClock as clock,
   TASKS_LATER as LATER,
   leftWords,
   savedText,
@@ -426,7 +426,7 @@ export function TasksSection({
                   >
                     {task.state === "failed"
                       ? `Not sent: ${task.problem ?? "the chat could not take it"}`
-                      : `Sent to ${targetWords(task, running)}${task.sentAt === null ? "" : ` · ${clock.format(task.sentAt)}`}`}
+                      : `Sent to ${targetWords(task, running)}${task.sentAt === null ? "" : ` · ${moment(task.sentAt)}`}`}
                   </span>
                 </div>
                 {task.state === "sent" && task.sentTo !== null && onOpenChat !== undefined && (

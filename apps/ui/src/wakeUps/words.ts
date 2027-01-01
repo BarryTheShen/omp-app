@@ -1,6 +1,6 @@
 /** What a chat's wake-ups say, and what their form makes of what is typed: for the web and the iPhone app, no DOM. */
 import type { SetWakeUpArgs, ThreadId, WakeUp } from "@omp-app/contracts";
-import { moment } from "../panels/workbench/etas";
+import { moment } from "../clock";
 import { wakeWords, zoneHere } from "../standing/words";
 
 export const WAKE_UPS = {

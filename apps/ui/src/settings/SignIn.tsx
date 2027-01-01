@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/select";
 import type { ChatController } from "../chat/controller";
 import { useSignInEnds } from "../chat/signInSoon";
-import { timeWords } from "../chat/taskTime";
+import { moment } from "../clock";
 import { ownLastSeen } from "../lastSeen";
 import { SignInProgress } from "./SignInProgress";
 
@@ -283,7 +283,7 @@ function ProviderAccountsRow({
       </div>
       {endsAt !== undefined && (
         <p className={`mt-0.5 text-xs text-pretty ${soon ? "text-warn-ink" : "text-t3"}`}>
-          {`Signed in until ${timeWords(endsAt)}.`}
+          {`Signed in until ${moment(endsAt)}.`}
           {soon && " Its chats stop then."}
         </p>
       )}

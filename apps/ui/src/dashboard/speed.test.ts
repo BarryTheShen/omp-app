@@ -17,7 +17,6 @@ import {
   stepTime,
   stepWords,
   together,
-  usedWords,
   versionWords,
   whyWords,
 } from "./speed";
@@ -62,11 +61,6 @@ describe("slow moments in a minute of use", () => {
       "Old desktop app",
       "Browser",
     ]);
-    expect([20_000, 23 * 60_000, 65 * 60_000].map(usedWords)).toEqual([
-      "under a minute",
-      "23 min",
-      "1 h 5 min",
-    ]);
     expect([amountWords(240, "ms"), amountWords(2_900, "ms"), amountWords(340, "pt")]).toEqual([
       "240 ms",
       "2.9 s",
@@ -96,7 +90,7 @@ describe("slow moments in a minute of use", () => {
     expect(days.map((bar) => bar.rateWords).slice(-3)).toEqual(["2.0", "", "0.4"]);
     expect(days.at(-2)?.words).toBe("Dec 21: not used.");
     expect(speedBars(summary, "version", now).map((bar) => bar.words)).toEqual([
-      "Version 0.3.1: 2.0 a minute, 120 slow moments in 1 h 0 min of use. Network 120.",
+      "Version 0.3.1: 2.0 a minute, 120 slow moments in 1 h of use. Network 120.",
       "Version 0.3.2: 0.4 a minute, 8 slow moments in 20 min of use, better than the version before. Network 8.",
     ]);
     expect(speedHeadline(summary, now)).toEqual({
@@ -104,7 +98,7 @@ describe("slow moments in a minute of use", () => {
       words: "slow moments a minute today, in 20 min of use; 2.0 in the days before.",
     });
     expect(speedHeadline({ ...summary, days: summary.days.slice(0, 1) }, now).words).toBe(
-      "slow moments a minute on Dec 20, in 1 h 0 min of use.",
+      "slow moments a minute on Dec 20, in 1 h of use.",
     );
   });
 

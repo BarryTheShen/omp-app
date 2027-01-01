@@ -1,15 +1,7 @@
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { expect, test } from "vitest";
 import type { KnownAgent } from "./endedAgent";
-import {
-  helperName,
-  helperRows,
-  helpersSaid,
-  howLong,
-  inPlace,
-  wakeWords,
-  workedFor,
-} from "./helpers";
+import { helperName, helperRows, helpersSaid, inPlace, wakeWords, workedFor } from "./helpers";
 
 const NOW = 100 * 60 * 60_000;
 const MINUTE = 60_000;
@@ -62,14 +54,8 @@ test("a helper goes by what it is for, and a helper's own helper has its name be
   expect(helperName("Other", [])).toBe("Other");
 });
 
-test("how many and how long are said in words", () => {
+test("how many are said in words", () => {
   expect([helpersSaid(0, 1), helpersSaid(2, 3)]).toEqual(["1 subagent", "3 subagents, 2 working"]);
-  expect([30_000, 12 * MINUTE, 60 * MINUTE, 65 * MINUTE].map(howLong)).toEqual([
-    "<1 min",
-    "12 min",
-    "1 h",
-    "1 h 5 min",
-  ]);
   expect(workedFor(works("A", 9), NOW)).toBe(9 * MINUTE);
   expect(workedFor({ ...over("A", 5), startedAt: NOW - 20 * MINUTE }, NOW)).toBe(15 * MINUTE);
   expect(workedFor(over("A", 5), NOW)).toBeNull();

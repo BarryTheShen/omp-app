@@ -1,6 +1,6 @@
 /** What a watch's row says, on the web and in the iPhone app: no DOM. */
 import { WATCH_BAD_TOLD, type Watch } from "@omp-app/contracts";
-import { moment } from "../panels/workbench/etas";
+import { moment } from "../clock";
 
 export const WATCHES = {
   about:

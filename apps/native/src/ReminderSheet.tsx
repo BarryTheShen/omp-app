@@ -3,6 +3,7 @@ import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from "react-native-reanimated";
+import { clockAt } from "../../ui/src/clock";
 import { reminderDays, reminders } from "../../ui/src/panels/workbench/round";
 import { colors } from "./theme";
 
@@ -71,7 +72,7 @@ export function ReminderSheet({
               <Pressable
                 key={until}
                 accessibilityRole="button"
-                accessibilityLabel={`${label} ${when} at 09:00`}
+                accessibilityLabel={`${label} ${when} at ${clockAt(9)}`}
                 onPress={() => pick(until)}
                 style={({ pressed }) => [styles.day, pressed && styles.pressed]}
               >

@@ -10,11 +10,10 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
+import { clock, moment } from "../clock";
 import { partWords, spendWords } from "../panels/usage/usage-words";
 import { useHistory, useShares } from "./chatsUsage";
 import { seriesColor } from "./palette";
-
-const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /**
  * Each window's use over the last day (#15), from the server's readings: one line a window, its percent at each
@@ -68,7 +67,7 @@ export function WindowsOverTheDay({ client }: { readonly client: AppClient }): R
           type="number"
           scale="time"
           domain={["dataMin", "dataMax"]}
-          tickFormatter={(at: number) => clock.format(at)}
+          tickFormatter={(at: number) => clock(at)}
           tickLine={false}
           axisLine={false}
           minTickGap={40}
@@ -86,7 +85,7 @@ export function WindowsOverTheDay({ client }: { readonly client: AppClient }): R
             <ChartTooltipContent
               labelFormatter={(_, payload) => {
                 const at = payload?.[0]?.payload?.at;
-                return typeof at === "number" ? clock.format(at) : "";
+                return typeof at === "number" ? clock(at) : "";
               }}
               formatter={(value, name) => (
                 <span className="flex w-full justify-between gap-3">
@@ -190,7 +189,7 @@ export function ChatParts({
               <li className="flex items-center gap-2">
                 <span aria-hidden className="size-2 shrink-0 rounded-sm bg-t4" />
                 <span className="min-w-0 flex-1 truncate text-t3">
-                  Outside the app, or before {clock.format(provider.since)}
+                  Outside the app, or before {moment(provider.since)}
                 </span>
                 <span className="text-t3 tabular-nums">{partWords(provider.outside)}</span>
                 <span className="w-16" />

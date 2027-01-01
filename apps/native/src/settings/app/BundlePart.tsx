@@ -8,13 +8,14 @@
 import * as Updates from "expo-updates";
 import { useState } from "react";
 import { Text, View } from "react-native";
+import { moment } from "../../../../ui/src/clock";
 import { UpdateSource } from "../../../modules/update-source";
 import { AppSwitch } from "../../AppSwitch";
 import { fetchBundleUpdate, restartIntoUpdate } from "../../bundleUpdates";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
 import { setAutoDownloadUpdates, useAutoDownloadUpdates } from "../../updatePrefs";
-import { failureWords, Line, timeOf } from "./kit";
+import { failureWords, Line } from "./kit";
 
 export function BundlePart() {
   const { currentlyRunning, isUpdatePending, isChecking, isDownloading } = Updates.useUpdates();
@@ -39,7 +40,7 @@ export function BundlePart() {
   const running =
     currentlyRunning.isEmbeddedLaunch || currentlyRunning.createdAt === undefined
       ? "Runs the version it was installed with."
-      : `Runs the update of ${timeOf(currentlyRunning.createdAt.toISOString())}${
+      : `Runs the update of ${moment(currentlyRunning.createdAt.toISOString())}${
           currentlyRunning.updateId === undefined
             ? ""
             : ` (${currentlyRunning.updateId.slice(0, 8)})`

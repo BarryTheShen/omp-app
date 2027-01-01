@@ -2,19 +2,14 @@ import { Check } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { begun, moment } from "../clock";
 import type { PlaceStore } from "../place/placeStore";
 import { useTours } from "./data";
 import { startTour } from "./runner";
 import { isDone } from "./seen";
 
-/** An update's time in the reader's own time zone: "Oct 30, 9:47 PM". One formatter for all: `toLocaleString` makes one a call. */
-const TIME = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
-const timeOf = (when: string): string => TIME.format(new Date(when));
+/** An update's time, where the reader is. */
+const timeOf = (when: string): string => begun(moment(when));
 
 /**
  * Every update of the app, newest first: when it came, what it added, and its tours, each of which can be taken

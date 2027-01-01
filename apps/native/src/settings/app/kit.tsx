@@ -8,14 +8,6 @@ import { colors } from "../../theme";
 export const failureWords = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** "Nov 20": a day, in this phone's time. */
-export const dayOf = (at: string): string =>
-  new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-/** "3:45 PM": a time of day, in this phone's time. */
-export const timeOf = (at: string): string =>
-  new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-
 /**
  * A setting's line: its name and its control, and under them what it does, over the whole width. Beside the control the
  * words stood in a column of two or three words a line.

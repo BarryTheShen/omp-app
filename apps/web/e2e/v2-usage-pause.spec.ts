@@ -89,7 +89,7 @@ realTest.describe("new UI: pausing a chat at its usage limit", () => {
 
       // 50%: the window's 60% is past it, so the chat pauses at once, and both the chat and Usage say why.
       await setPercent(page, "50");
-      await expect(paused(page)).toContainText(/At 50% of fake's 5-hour limit · resumes at \d/, {
+      await expect(paused(page)).toContainText(/At 50% of fake's 5-hour limit · resumes .*\d/, {
         timeout: 30_000,
       });
       await expect(section(page).getByRole("status")).toContainText(

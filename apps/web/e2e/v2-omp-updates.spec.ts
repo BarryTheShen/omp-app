@@ -74,7 +74,7 @@ realTest.describe("new UI omp updates", () => {
         "Last run, Nov 13: No new omp to try yet: omp 18.20.0 came out less than a day ago.",
       );
       await expect(section(page)).toContainText(
-        "omp 18.18.9 is ready: the app moves to it between 3 and 5 a.m.",
+        "omp 18.18.9 is ready: the app moves to it between 3:00 AM and 5:00 AM.",
       );
 
       await toggle(page).click();
@@ -126,7 +126,7 @@ realTest.describe("new UI omp updates", () => {
       const page = await realApp.open({ path: "/" });
       await openOmp(page);
       await expect(section(page)).toContainText(
-        "Every third night a newer omp is tested on its own. When it passes, the app moves to it between 3 and 5 a.m., with every chat paused across the move.",
+        "Every third night a newer omp is tested on its own. When it passes, the app moves to it between 3:00 AM and 5:00 AM, with every chat paused across the move.",
       );
 
       // A few usual choices and Custom… at the foot, nothing more.
@@ -158,18 +158,18 @@ realTest.describe("new UI omp updates", () => {
         section(page).getByRole("combobox", { name: "Look for a new omp" }),
       ).toContainText("Every 5 nights");
 
-      // The install hour on a clock: an hour's button sets it; one whose window would run past 11 p.m. is greyed.
-      await section(page).getByRole("button", { name: "Install from: 3 a.m." }).click();
+      // The install hour on a clock: an hour's button sets it; one whose window would run past 11:00 PM is greyed.
+      await section(page).getByRole("button", { name: "Install from: 3:00 AM" }).click();
       const dial = page.getByRole("group", { name: "Install from" });
       const hour = (name: string) => dial.getByRole("button", { name, exact: true });
-      await expect(hour("3 a.m.")).toHaveAttribute("aria-pressed", "true");
-      await expect(hour("10 p.m.")).toBeDisabled();
-      await hour("1 a.m.").click();
+      await expect(hour("3:00 AM")).toHaveAttribute("aria-pressed", "true");
+      await expect(hour("10:00 PM")).toBeDisabled();
+      await hour("1:00 AM").click();
       await expect
         .poll(async () => JSON.parse(await readFile(settings, "utf8").catch(() => "null")))
         .toEqual({ version: 1, enabled: true, everyNights: 5, installHour: 1 });
       await expect(section(page)).toContainText(
-        "Every 5 nights a newer omp is tested on its own. When it passes, the app moves to it between 1 and 3 a.m.",
+        "Every 5 nights a newer omp is tested on its own. When it passes, the app moves to it between 1:00 AM and 3:00 AM.",
       );
 
       const updateNow = section(page).getByRole("button", { name: "Update now" });
@@ -182,7 +182,7 @@ realTest.describe("new UI omp updates", () => {
       // The job takes the request and says what it does; the section follows it without a reload.
       await rename(request, `${request}.taken`);
       const running =
-        "Update now: looking for a new omp and testing it, since 2:14 PM. One that passes installs between 1 and 3 a.m.";
+        "Update now: looking for a new omp and testing it, since 2:14 PM. One that passes installs between 1:00 AM and 3:00 AM.";
       await writeFile(status, JSON.stringify({ version: 1, lastNight, running }));
       await expect(section(page).getByRole("status")).toHaveText(running, { timeout: 30_000 });
       await expect(updateNow).toBeDisabled();
@@ -193,7 +193,8 @@ realTest.describe("new UI omp updates", () => {
           version: 1,
           lastNight: {
             at: "2026-11-15T21:00:00.000Z",
-            result: "omp 18.21.0 is ready; the app moves to it the next night between 1 and 3 a.m.",
+            result:
+              "omp 18.21.0 is ready; the app moves to it the next night between 1:00 AM and 3:00 AM.",
           },
           pending: "18.21.0",
           byRequest: true,
@@ -204,7 +205,7 @@ realTest.describe("new UI omp updates", () => {
       await toggle(page).click();
       await expect(toggle(page)).not.toBeChecked();
       await expect(section(page)).toContainText(
-        "omp 18.21.0 is ready: the app moves to it between 1 and 3 a.m.",
+        "omp 18.21.0 is ready: the app moves to it between 1:00 AM and 3:00 AM.",
       );
     },
   );
@@ -214,7 +215,7 @@ realTest.describe("new UI omp updates", () => {
     async ({ realApp, browser }) => {
       const settings = join(realApp.appDataDir, "omp-update-settings.json");
       const saved = async () => JSON.parse(await readFile(settings, "utf8").catch(() => "null"));
-      // The hour of this computer, which is the server's, at which it is 3 a.m. in Shanghai.
+      // The hour of this computer, which is the server's, at which it is 3:00 AM in Shanghai.
       const three = (3 - 8 - new Date().getTimezoneOffset() / 60 + 48) % 24;
       const schedule = { version: 1, enabled: true, everyNights: 3 };
       await writeFile(settings, JSON.stringify({ ...schedule, installHour: three }));
@@ -228,13 +229,15 @@ realTest.describe("new UI omp updates", () => {
         const page = await realApp.open({ path: "/", context });
         await openOmp(page);
         await expect(section(page)).toContainText(
-          "A new omp that passed installs between 3 and 5 a.m. Every chat is paused",
+          "A new omp that passed installs between 3:00 AM and 5:00 AM. Every chat is paused",
         );
-        await section(page).getByRole("button", { name: "Install from: 3 a.m." }).click();
+        await section(page).getByRole("button", { name: "Install from: 3:00 AM" }).click();
         const dial = page.getByRole("group", { name: "Install from" });
-        await dial.getByRole("button", { name: "4 a.m.", exact: true }).click();
+        await dial.getByRole("button", { name: "4:00 AM", exact: true }).click();
         await expect.poll(saved).toEqual({ ...schedule, installHour: three + 1 });
-        await expect(section(page)).toContainText("installs between 4 and 6 a.m. Every chat");
+        await expect(section(page)).toContainText(
+          "installs between 4:00 AM and 6:00 AM. Every chat",
+        );
       } finally {
         await context.close();
       }

@@ -48,15 +48,6 @@ export function helperName(
     .join(" › ");
 }
 
-/** How long: "<1 min", "12 min", "1 h 5 min". */
-export function howLong(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "<1 min";
-  if (minutes < 60) return `${minutes} min`;
-  const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${rest === 0 ? "" : ` ${rest} min`}`;
-}
-
 /** How long it has worked, or did; null when nothing says when it started. */
 export function workedFor(agent: KnownAgent, now: number): number | null {
   const reported = agent.progress?.durationMs;

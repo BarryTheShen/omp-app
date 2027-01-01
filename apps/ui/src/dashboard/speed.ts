@@ -13,7 +13,9 @@ import {
   type MomentTold,
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
+import { day, moment } from "../clock";
 import { checkedBy, lastSeen } from "../lastSeen";
+import { longLength } from "../lengths";
 import { useWaitProbe } from "../perf/waits";
 import { problemWords } from "./problems";
 
@@ -117,19 +119,13 @@ export function against(before: Used | undefined, now: Used): "worse" | "better"
   return is <= was / 1.5 ? "better" : null;
 }
 
-const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const dayByName = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
   timeZone: "UTC",
 });
-const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
-
 /** `2026-12-22` as `Dec 22`. */
 export const dayWords = (name: string): string => dayByName.format(new Date(`${name}T00:00:00Z`));
-
-/** `Dec 22, 5:18 PM`, here. */
-export const timeWords = (at: number): string => `${day.format(at)}, ${clock.format(at)}`;
 
 /**
  * A version as its person knows it: the iPhone app names the update it runs by the time it was made, a page only by its
@@ -143,7 +139,7 @@ export function versionWords({
   readonly server: string | null;
 }): string {
   const update = /^\S+ (\d{13})$/.exec(app)?.[1];
-  if (update !== undefined) return `Update of ${timeWords(Number(update))}`;
+  if (update !== undefined) return `Update of ${moment(Number(update))}`;
   // The desktop app has versions of its own.
   if (/^\d+\.\d+\.\d+$/.test(app)) return `Version ${app}`;
   return server === null ? "An older version" : `Version ${server}`;
@@ -154,14 +150,6 @@ export function amountWords(amount: number, unit: "ms" | "pt"): string {
   if (unit === "pt") return `${Math.round(amount)} pt`;
   if (amount < 1_000) return `${Math.round(amount)} ms`;
   return `${(amount / 1_000).toFixed(amount < 9_950 ? 1 : 0)} s`;
-}
-
-/** How long the app was used: `under a minute`, `23 min`, `1 h 5 min`. */
-export function usedWords(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return "under a minute";
-  const hours = Math.floor(minutes / 60);
-  return hours === 0 ? `${minutes} min` : `${hours} h ${minutes % 60} min`;
 }
 
 /** One bar of the graph: a day or a version. */
@@ -224,7 +212,7 @@ function barOf(
     words:
       used.useMs === 0 && used.moments === 0
         ? `${name}: not used.`
-        : `${name}: ${rate === null ? "" : `${rateWords(rate)} a minute, `}${moments} in ${usedWords(used.useMs)} of use${compared === null ? "" : `, ${compared} than the version before`}.${most.length === 0 ? "" : ` ${most.join(", ")}.`}`,
+        : `${name}: ${rate === null ? "" : `${rateWords(rate)} a minute, `}${moments} in ${longLength(used.useMs)} of use${compared === null ? "" : `, ${compared} than the version before`}.${most.length === 0 ? "" : ` ${most.join(", ")}.`}`,
   };
 }
 
@@ -241,13 +229,7 @@ export function speedBars(
     );
   }
   return summary.versions.map((version, at) =>
-    barOf(
-      version.app,
-      day.format(version.from),
-      versionWords(version),
-      version,
-      summary.versions[at - 1],
-    ),
+    barOf(version.app, day(version.from), versionWords(version), version, summary.versions[at - 1]),
   );
 }
 
@@ -265,11 +247,11 @@ export function speedHeadline(
   if (rate === null)
     return {
       rate: String(last.moments),
-      words: `slow ${last.moments === 1 ? "moment" : "moments"} ${when}, in ${usedWords(last.useMs)} of use${was === "" ? "" : `${was} a minute`}.`,
+      words: `slow ${last.moments === 1 ? "moment" : "moments"} ${when}, in ${longLength(last.useMs)} of use${was === "" ? "" : `${was} a minute`}.`,
     };
   return {
     rate: rateWords(rate),
-    words: `slow moments a minute ${when}, in ${usedWords(last.useMs)} of use${was}.`,
+    words: `slow moments a minute ${when}, in ${longLength(last.useMs)} of use${was}.`,
   };
 }
 

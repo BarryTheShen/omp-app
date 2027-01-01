@@ -89,7 +89,7 @@ appId: app.ompapp.native
     timeout: 10000
 - takeScreenshot: round-done
 - assertVisible: "3 questions from 1 chat, in .*"
-- assertVisible: "1 comes back tomorrow at 09:00"
+- assertVisible: "1 comes back tomorrow 9:00 AM"
 - tapOn: "1 thing to do yourself"
 - extendedWaitUntil:
     visible: "Ask these one at a time too"

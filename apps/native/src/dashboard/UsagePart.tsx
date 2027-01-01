@@ -18,6 +18,7 @@ import {
 } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { begun, clock, moment } from "../../../ui/src/clock";
 import { useHistory, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
@@ -37,7 +38,6 @@ import {
   useHeldPresses,
   usePace,
   useUsageControl,
-  whenWords,
 } from "../../../ui/src/dashboard/usageControl";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
 import { AppSwitch } from "../AppSwitch";
@@ -46,7 +46,6 @@ import { colors } from "../theme";
 import { AccountsSection } from "../UsageTab";
 import { Button, Heading, kit, seriesColor } from "./kit";
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 /** The most readings a window's day shows as columns: the newest. */
 const COLUMNS = 72;
 
@@ -136,7 +135,7 @@ function OverTheDay({ client }: { client: AppClient }) {
           <View
             key={`${window.providerId}-${window.label}`}
             style={kit.card}
-            accessibilityLabel={`${window.providerId} ${window.label} now ${now}%, from ${clock.format(first)} to ${clock.format(last)}`}
+            accessibilityLabel={`${window.providerId} ${window.label} now ${now}%, from ${clock(first)} to ${clock(last)}`}
           >
             <View style={kit.row}>
               <Text style={[kit.text, kit.grow]} numberOfLines={1}>
@@ -159,8 +158,8 @@ function OverTheDay({ client }: { client: AppClient }) {
               ))}
             </View>
             <View style={kit.row}>
-              <Text style={[kit.note, kit.grow]}>{clock.format(first)}</Text>
-              <Text style={kit.note}>{clock.format(last)}</Text>
+              <Text style={[kit.note, kit.grow]}>{clock(first)}</Text>
+              <Text style={kit.note}>{clock(last)}</Text>
             </View>
           </View>
         );
@@ -226,7 +225,7 @@ function ChatParts({ client, running }: { client: AppClient; running: readonly R
             <View style={kit.row}>
               <View style={[styles.swatch, { backgroundColor: colors.muted }]} />
               <Text style={[kit.note, kit.grow]} numberOfLines={1}>
-                Outside the app, or before {clock.format(provider.since)}
+                Outside the app, or before {moment(provider.since)}
               </Text>
               <Text style={kit.note}>{partWords(provider.outside)}</Text>
               <View style={styles.spend} />
@@ -746,7 +745,7 @@ function Activity({ running, control }: { running: readonly RunningChat[]; contr
               {chatName(entry.id, running)} · {ACTIVITY_WORDS[entry.action]}
             </Text>
             <Text style={kit.note}>
-              {whenWords(entry.at, now)} · {by}
+              {begun(moment(entry.at, now))} · {by}
               {reason}
             </Text>
           </View>

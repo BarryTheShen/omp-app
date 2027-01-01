@@ -17,6 +17,7 @@ import {
   withNamesAlone,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { atMoment, begun } from "../clock";
 import { keepReading } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
@@ -145,12 +146,6 @@ export function useTasks(client: AppClient): {
   return { tasks: shown, problem, edit };
 }
 
-export const taskClock = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
 const folderName = (folder: string): string =>
   folder
     .split("/")
@@ -177,9 +172,9 @@ export function whenWords(task: Pick<QueuedTask, "when" | "after">): string {
     case "reset":
       return task.after === null
         ? "After its window resets"
-        : `After its window resets, at ${taskClock.format(task.after)}`;
+        : `After its window resets, ${atMoment(task.after)}`;
     case "at":
-      return `At ${taskClock.format(task.when.at)}`;
+      return begun(atMoment(task.when.at));
   }
 }
 
