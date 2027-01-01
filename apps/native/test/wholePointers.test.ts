@@ -19,6 +19,14 @@ describe("pointers in the phone's boxes", () => {
     expect(keptEdit(text, after, [])?.text).toBe(" happened again");
   });
 
+  test("one cut with its space takes nothing of what stands in front of it, though that ends the same", () => {
+    const edited = (before: string, after: string, known: string[] = []) =>
+      keptEdit(before, after, known)?.text ?? after;
+    expect(edited("the menu @Birthday menu ", "the menu ", ["@Birthday menu"])).toBe("the menu ");
+    const second = marker.replace("#1", "#2");
+    expect(edited(`${marker} ${second} `, `${marker} `)).toBe(`${marker} `);
+  });
+
   test("an edit away from any pointer is left as it is", () => {
     expect(keptEdit(text, `${text}!`, [])).toBeNull();
   });
