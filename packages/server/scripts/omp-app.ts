@@ -53,7 +53,7 @@ import {
   USAGE,
 } from "../src/launcher/launcher";
 import { runMaintenance } from "../src/launcher/maintenance-cli";
-import { startRelayCarrier } from "../src/launcher/relay-carrier";
+import { carrierName, startRelayCarrier } from "../src/launcher/relay-carrier";
 import { readSecretValue, runSecretCommand } from "../src/launcher/secrets-cli";
 import { holdServerLock } from "../src/launcher/server-lock";
 import { serviceRunsOn } from "../src/launcher/service";
@@ -350,7 +350,7 @@ if (args.command === "relay" && args.relay !== undefined) {
     server: relay.server,
     port: relay.port,
     keysFile: join(logDir, "relay-keys.json"),
-    name: `Browser relay on ${hostname()}`.slice(0, 60),
+    name: carrierName(hostname()),
     code: relay.code,
     askCode: async () => {
       process.stdout.write(

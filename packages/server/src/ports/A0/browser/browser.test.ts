@@ -80,6 +80,7 @@ const noChats = {
     onChange: () => () => undefined,
   },
   ownTabs: { show: async () => undefined, watch: () => () => undefined },
+  extension: async () => null,
 };
 
 const runtimes: BrowserRuntime[] = [];
@@ -334,6 +335,7 @@ describe("the chats in the user's own browser", () => {
           return () => void watched.push(`no more ${tab}`);
         },
       },
+      extension: async () => null,
       publish: () => undefined,
       publishLive: (stream, payload) => void sent.push([stream, payload]),
       watchStreams: (_prefix, listener) => {

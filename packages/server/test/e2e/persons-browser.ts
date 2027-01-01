@@ -8,9 +8,9 @@ import { chmod, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
-import { installRelayExtension } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/installs";
 import { CHAT_HOST_BROWSER_ARG } from "@omp-app/contracts/chat-host/args";
 import { CdpConnection } from "../../src/browser/cdp";
+import { readExtension } from "../../src/browser/extension";
 import { findChrome, ServerBrowser } from "../../src/browser/server-browser";
 
 const CHAT_HOST = resolve(import.meta.dir, "../../src/chat-host/main.ts");
@@ -44,13 +44,19 @@ export async function startPersonsBrowser(
     port: 0,
     noSandbox: true,
   });
-  const extension = await installRelayExtension(join(folder, "extension"), {
-    registryFile: join(home, ".omp", "browser-relay", "installs.json"),
-    relayUrl: null,
-  });
-  const program = process.env.OMP_APP_CHAT_HOST_BIN ?? `${process.execPath} ${CHAT_HOST}`;
+  const built = process.env.OMP_APP_CHAT_HOST_BIN;
+  const program = built ? [built] : [process.execPath, CHAT_HOST];
+  const extension = join(folder, "extension");
+  const { version, files } = await readExtension(program);
+  for (const { name, data } of files)
+    await Bun.write(join(extension, name), Buffer.from(data, "base64"));
+  await Bun.write(
+    join(home, ".omp", "browser-relay", "installs.json"),
+    JSON.stringify({ installs: [{ dir: extension, ompVersion: version, writtenAt: Date.now() }] }),
+  );
   const host = join(folder, "host.sh");
-  await Bun.write(host, `#!/bin/sh\nexec ${program} ${CHAT_HOST_BROWSER_ARG} ${port}\n`);
+  const command = [...program, CHAT_HOST_BROWSER_ARG, port].join(" ");
+  await Bun.write(host, `#!/bin/sh\nexec ${command}\n`);
   await chmod(host, 0o755);
   const manifest = JSON.stringify({
     name: "sh.omp.browser",

@@ -173,6 +173,15 @@ export const BrowserUseDoes = z.enum([
 ]);
 export type BrowserUseDoes = z.infer<typeof BrowserUseDoes>;
 
+/** omp's extension for the person's own browser: its files, each in base64, and the version of the omp they are of. */
+export const BrowserExtension = z
+  .object({
+    version: z.string(),
+    files: z.array(z.object({ name: z.string(), data: z.string() }).strict()),
+  })
+  .strict();
+export type BrowserExtension = z.infer<typeof BrowserExtension>;
+
 /** The scope of `frame` for a small live picture of the tab a chat is in, in the person's own browser. */
 export const pictureOfChat = (chat: ThreadId): string => `chat:${chat}`;
 
@@ -222,6 +231,14 @@ export const BrowserPort = definePort({
     },
     /** Brings a tab of the person's own browser to the front there. */
     showOwn: { args: IdArgs, result: z.null() },
+    /**
+     * The extension for the person's own browser, which the desktop app puts on the browser's computer; null when the
+     * version it has there is the chats' own.
+     */
+    extension: {
+      args: z.object({ have: z.string().nullable() }).strict(),
+      result: BrowserExtension.nullable(),
+    },
   },
   events: {
     /** The browser started or stopped, or its tabs changed. */

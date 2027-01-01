@@ -32,3 +32,6 @@ export const CHAT_HOST_WALL_ARG = "__omp_app_wall";
  * it): it brings the extension's connection to what listens on the port that follows, on this computer.
  */
 export const CHAT_HOST_BROWSER_ARG = "__omp_app_browser";
+
+/** The first argument that makes the chat host program print omp's extension for a browser (`BrowserExtension`). */
+export const CHAT_HOST_EXTENSION_ARG = "__omp_app_extension";

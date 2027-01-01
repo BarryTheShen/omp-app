@@ -22,6 +22,13 @@ import { z } from "zod";
 import { Awake, awakeOf, awakeWord } from "../browser/awake";
 import { startNativeLink } from "./native-link";
 
+const NAMED = "Browser relay on ";
+/** What a carrier's device is called, until the person gives it a name of their own. */
+export const carrierName = (computer: string): string => `${NAMED}${computer}`.slice(0, 60);
+/** The computer a carrier's device stands for, by the device's name. */
+export const carriersComputer = (name: string): string =>
+  name.startsWith(NAMED) ? name.slice(NAMED.length) : name;
+
 /** Each app address this computer's carrier paired with, and its key there. */
 const Keys = z.record(z.string(), z.strictObject({ deviceId: z.string(), key: z.string() }));
 type Keys = z.infer<typeof Keys>;

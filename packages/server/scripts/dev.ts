@@ -65,6 +65,7 @@ import { AppLine } from "../src/browser/app-line";
 import { TabBars } from "../src/browser/bars";
 import { BrowserDoor } from "../src/browser/door";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
+import { readExtension } from "../src/browser/extension";
 import { OwnTabs } from "../src/browser/own-tabs";
 import {
   browserDownloads,
@@ -107,6 +108,7 @@ import {
   parseFrameAncestors,
 } from "../src/frame-ancestors";
 import { openLaunchHistory } from "../src/launch-history";
+import { carriersComputer } from "../src/launcher/relay-carrier";
 import {
   buildDebugReport,
   createNullLogger,
@@ -1778,7 +1780,8 @@ export async function createCompositionServer(
   /** The other computer the person's browser is on, by the name of its carrier. */
   const browsersComputer = (): string | null => {
     const device = edgeRelay.who()?.device;
-    return devices.store.list().find(({ id }) => id === device)?.name ?? null;
+    const carrier = devices.store.list().find(({ id }) => id === device);
+    return carrier === undefined ? null : carriersComputer(carrier.name);
   };
   const uses: ChatsInBrowser = new ChatsInBrowser({
     book: await UsesBook.open(appDataDir, logger),
@@ -1819,6 +1822,8 @@ export async function createCompositionServer(
     edge: edgeRelay,
     chats: uses,
     ownTabs,
+    extension: async (have) =>
+      have === OMP_VERSION ? null : readExtension(chatHostProgram({ binary: chatHostBinary })),
     // Whether "Your own browser" was chosen in the panel: kept across restarts in the app's data folder. A file from when
     // the choice had an end (`until`) is a choice still on.
     edgeChoice: {

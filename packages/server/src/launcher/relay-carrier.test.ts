@@ -10,7 +10,7 @@ import { EdgeRelay } from "../browser/edge-relay";
 import { openDevicePairing } from "../devices";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createAppServer } from "../server";
-import { startRelayCarrier } from "./relay-carrier";
+import { carrierName, carriersComputer, startRelayCarrier } from "./relay-carrier";
 
 const OMP_VERSION = (
   (await Bun.file(
@@ -59,6 +59,11 @@ function chatsDoor(): BrowserDoor {
   cleanup.push(() => door.stop());
   return door;
 }
+
+test("the chats' question names the computer, not its carrier, and keeps a name the person gave", () => {
+  expect(carriersComputer(carrierName("laptop"))).toBe("laptop");
+  expect(carriersComputer("Work laptop")).toBe("Work laptop");
+});
 
 test("omp-app relay pairs once with a code, carries the browser's extension to the app's relay, refuses web pages, and stops when its device is removed", async () => {
   const folder = await mkdtemp(join(tmpdir(), "omp-app-relay-"));

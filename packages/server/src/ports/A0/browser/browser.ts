@@ -1,5 +1,6 @@
 import {
   AppFailure,
+  type BrowserExtension,
   type BrowserGo,
   type BrowserInput,
   BrowserPort,
@@ -45,6 +46,8 @@ export interface BrowserPortContext {
   /** The chats in the user's own browser, and the app's own way into its tabs. */
   readonly chats: Pick<ChatsInBrowser, "list" | "does" | "onChange">;
   readonly ownTabs: Pick<OwnTabs, "show" | "watch">;
+  /** omp's extension for that browser, unless `have` is its version. */
+  readonly extension: (have: string | null) => Promise<BrowserExtension | null>;
   readonly edgeChoice: EdgeChoiceStore;
   readonly settings: BrowserSettings;
   /** Publishes an event into the replay hub. */
@@ -365,6 +368,8 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
       if (tab !== null) await context.ownTabs.show(tab);
       return null;
     },
+    extension: (args: unknown): Promise<BrowserExtension | null> =>
+      context.extension((args as { have: string | null }).have),
     view: async (args: unknown): Promise<null> => {
       const { id, width, height } = args as { id: string; width: number; height: number };
       const before = sizes.get(id);
