@@ -72,6 +72,20 @@ export function QuestionFields({
   const otherOn = typed !== undefined;
   /** What Other… held last: turned off by a choice pressed by mistake, it comes back with its words. */
   const words = useRef("");
+  /** A press opened a field here. One that is there as the card opens takes no focus. */
+  const opening = useRef(false);
+  const opened = (field: HTMLTextAreaElement | null): void => {
+    if (field === null || !opening.current) return;
+    opening.current = false;
+    // The arrow keys go on among the choices.
+    if (!document.activeElement?.matches("[role=radio]:focus-visible"))
+      field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: "nearest" });
+  };
+  const open = (next: Draft): void => {
+    opening.current = true;
+    onChange(next);
+  };
   if (choices && typed !== undefined) words.current = typed;
   const clamp = onReadAll !== undefined;
   const otherRow = (
@@ -169,7 +183,9 @@ export function QuestionFields({
                   aria-label="Other…"
                   checked={otherOn}
                   onCheckedChange={(checked) =>
-                    onChange(withOther(draft, checked === true ? words.current : undefined, true))
+                    checked === true
+                      ? open(withOther(draft, words.current, true))
+                      : onChange(withOther(draft, undefined, true))
                   }
                 />
                 {otherRow}
@@ -181,7 +197,7 @@ export function QuestionFields({
               aria-label={record.question}
               value={otherOn ? OTHER : (picked[0] ?? null)}
               onValueChange={(value) => {
-                if (value === OTHER) onChange(withOther(draft, words.current, false));
+                if (value === OTHER) open(withOther(draft, words.current, false));
                 else if (typeof value === "string") onChange(withChoice(draft, value, false));
               }}
             >
@@ -212,9 +228,11 @@ export function QuestionFields({
           {choices && otherOn && (
             // Several lines, as the written answer above: Enter moves on, Shift+Enter starts a line, Ctrl+Enter sends.
             <Textarea
+              ref={opened}
               aria-label={`Your own answer: ${record.question}`}
               rows={2}
-              className="max-h-[40dvh] resize-none"
+              // Scrolled to, it shows with what stands under it: a note and the button that sends.
+              className="scroll-mb-20 max-h-[40dvh] resize-none"
               placeholder="Write your own answer"
               value={typed ?? ""}
               onChange={(event) => onChange({ ...draft, typed: event.target.value })}
@@ -227,15 +245,16 @@ export function QuestionFields({
               size="sm"
               variant="ghost"
               className="self-start"
-              onClick={() => onChange({ ...draft, note: "" })}
+              onClick={() => open({ ...draft, note: "" })}
             >
               Add a note
             </Button>
           ) : (
             <Textarea
+              ref={opened}
               aria-label="Note on your answer"
               placeholder="A note omp gets with your answer"
-              className="max-h-[40dvh] min-h-16 resize-none"
+              className="scroll-mb-12 max-h-[40dvh] min-h-16 resize-none"
               value={note}
               onChange={(event) => onChange({ ...draft, note: event.target.value })}
             />
