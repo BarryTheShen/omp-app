@@ -21,6 +21,9 @@ export const USAGE = `Usage: omp-app [folder] [options]
        omp-app devices [remove <device>]
        omp-app relay <app address> [--code <code>] [--port <n>]
        omp-app guide [<words>]
+       omp-app thread <thread id> [--step <step>] [--text <words>] [--kind <kind>] [--title <name>] [--eta <time>] [--close]
+       omp-app agent wake <agent> --from <name> <text>
+       omp-app watch add <name> --for "<what for>" [options] -- <command> | list | stop <name>
        omp-app secret [add <name> [--replace] | remove <name>]
        omp-app logs [--lines <n>]
        omp-app debug-report
