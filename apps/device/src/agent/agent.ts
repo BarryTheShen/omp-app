@@ -13,6 +13,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { join } from "node:path";
 import {
   AccessEnrolled,
+  type AccessJob,
   type AccessRecord,
   type AccessState,
   accessRecordSigningText,
@@ -91,7 +92,37 @@ const GuardStateBody = z.object({
       }),
     )
     .default([]),
+  /** The jobs that run; a guard before jobs has no such list, and cannot be asked for one. */
+  jobs: z
+    .array(
+      z.object({
+        thread: z.string(),
+        chat: z.string(),
+        startedAt: z.string(),
+        until: z.string(),
+        folders: z.array(z.object({ path: z.string(), at: z.string(), write: z.boolean() })),
+        sudoUntil: z.string().nullable(),
+      }),
+    )
+    .nullable()
+    .default(null),
 });
+
+/** A job that runs, as the window shows it. */
+export interface RunningJob extends AccessJob {
+  readonly chat: string;
+  readonly startedAt: string;
+}
+
+/** What a chat is given with one password. */
+export interface JobAsk {
+  readonly threadId: string;
+  /** The chat's name, as the window shows it. */
+  readonly chat: string;
+  readonly minutes: number;
+  readonly folders: readonly { readonly path: string; readonly write: boolean }[];
+  readonly sudoMinutes: number | null;
+}
 
 /** Agents' folder requests waiting for the person (each named by the chat that asked), and the folders shared. */
 export interface Folders {
@@ -164,7 +195,8 @@ export type AgentEvent =
    */
   | { readonly type: "notice"; readonly text: string; readonly kind?: "request" }
   | { readonly type: "folders"; readonly folders: Folders }
-  | { readonly type: "chats"; readonly chats: Chats };
+  | { readonly type: "chats"; readonly chats: Chats }
+  | { readonly type: "jobs"; readonly jobs: readonly RunningJob[] };
 
 /** Chats asking to reach this computer, and the chats allowed to (PLAN §7f), for the linked server. */
 export interface Chats {
@@ -223,6 +255,8 @@ export class Agent {
   /** What this computer can reach, read when access turned on; empty while off. */
   #reach: readonly string[] = [];
   #folders: Folders = { asks: [], shared: [] };
+  /** The running jobs as the guard last said; null while its release knows none. */
+  #jobs: readonly RunningJob[] | null = null;
   /** Folder requests already told about. */
   #asksTold = new Set<string>();
   /** The chat each session stream was opened for, by stream (the last 500): what a session runs or asks is named by it. */
@@ -364,13 +398,54 @@ export class Agent {
     }
   }
 
-  async #turnOn(callerPid: number, minutes: number): Promise<string | null> {
+  #turnOn(callerPid: number, minutes: number): Promise<string | null> {
+    return this.#askOn({ op: "on", pid: callerPid, minutes });
+  }
+
+  /**
+   * Gives a chat a whole job with one password: access for a time, its folders and maybe sudo, turned on when it is off.
+   * The guard checks it, asks (`callerPid`) and does it, all or nothing. Returns why not, or null.
+   */
+  async job(callerPid: number, asked: JobAsk): Promise<string | null> {
+    if (this.#machine === null || this.#identity === null) return "this machine is not enrolled";
+    if (this.#jobs === null)
+      return "this computer's guard is of an older release: install the update, then try again";
+    this.#turningOn += 1;
+    try {
+      return await this.#askOn({
+        op: "job",
+        pid: callerPid,
+        thread: asked.threadId,
+        chat: chatName(asked.chat),
+        minutes: asked.minutes,
+        folders: asked.folders,
+        sudoMinutes: asked.sudoMinutes,
+        others: this.chats.granted
+          .filter((each) => each.threadId !== asked.threadId)
+          .map((each) => each.chat),
+      });
+    } finally {
+      this.#turningOn -= 1;
+    }
+  }
+
+  /** Ends a chat's job: everything it had goes (no password: it only takes away). Returns why not, or null. */
+  async endJob(threadId: string): Promise<string | null> {
+    const answer = await guardRequest(this.#options.guardSocket, {
+      op: "end-job",
+      thread: threadId,
+    });
+    return answer.ok ? null : answer.reason;
+  }
+
+  /** Asks the guard for something that turns access on, or keeps it on, and follows it: the state, and the link. */
+  async #askOn(request: object): Promise<string | null> {
     const key = this.#sessionKey === null ? await newSessionKey(this.#options.runtimeDir) : null;
     const publicKey = key?.publicKey ?? this.#publicOfSession;
     if (publicKey === null) return "no session key";
     const answer = await guardRequest(
       this.#options.guardSocket,
-      { op: "on", pid: callerPid, minutes, publicKey, ...this.#server() },
+      { ...request, publicKey, ...this.#server() },
       PASSWORD_WAIT_MS,
     );
     if (!answer.ok) return answer.reason;
@@ -379,11 +454,12 @@ export class Agent {
       this.#publicOfSession = key.publicKey;
     }
     const guard = GuardStateBody.parse(answer.body);
+    this.#takeJobs(guard.jobs);
     this.#setState({
       on: true,
       until: guard.until ?? new Date().toISOString(),
       sessions: guard.sessions,
-      sudoUntil: null,
+      sudoUntil: guard.sudoUntil,
     });
     this.#connect();
     return null;
@@ -417,6 +493,35 @@ export class Agent {
   /** Agents' folder requests waiting for the person, and the shared folders, as the guard last said. */
   get folders(): Folders {
     return this.#folders;
+  }
+
+  /** The jobs that run now; null while the guard's release knows none (then a chat is allowed step by step). */
+  get jobs(): readonly RunningJob[] | null {
+    return this.#jobs;
+  }
+
+  /** The guard's jobs: watchers hear a change, and the sessions of a chat whose job ended are over. */
+  #takeJobs(said: z.infer<typeof GuardStateBody>["jobs"]): void {
+    const jobs =
+      said === null ? null : said.map(({ thread, ...job }) => ({ threadId: thread, ...job }));
+    const before = this.#jobs;
+    if (JSON.stringify(jobs) === JSON.stringify(before)) return;
+    this.#jobs = jobs;
+    for (const { threadId } of before ?? [])
+      if (!this.#mayReach(threadId)) this.#link?.endChat(threadId);
+    this.#tell({ type: "jobs", jobs: jobs ?? [] });
+  }
+
+  /** Whether a chat may open sessions: allowed until removed, or for a job that runs. */
+  #mayReach(threadId: string | null): boolean {
+    return (
+      this.#jobOf(threadId) !== undefined ||
+      (this.#chats?.allowed(this.#machine?.serverOrigin ?? "", threadId) ?? false)
+    );
+  }
+
+  #jobOf(threadId: string | null): RunningJob | undefined {
+    return this.#jobs?.find((job) => job.threadId === threadId);
   }
 
   /** Chats asking to reach this computer, and the chats allowed to, for the server it is linked to. */
@@ -761,8 +866,8 @@ export class Agent {
         ...(this.#state.on && this.#sessionKey !== null ? { sessionKey: this.#sessionKey } : {}),
         reach: this.#reach,
       }),
-      openStream: (stream, handlers) =>
-        guardOpen(this.#options.guardSocket, stream, {
+      openStream: (stream, threadId, handlers) =>
+        guardOpen(this.#options.guardSocket, stream, this.#onlyByJob(threadId), {
           ...handlers,
           close: (reason) => {
             handlers.close(reason);
@@ -775,7 +880,15 @@ export class Agent {
         }),
       // Only the chats the person allowed may open sessions (PLAN §7f); the server checks the same list.
       grants: () => (this.#chats?.of(machine.serverOrigin) ?? []).map((grant) => grant.threadId),
-      allowed: (threadId) => this.#chats?.allowed(machine.serverOrigin, threadId) ?? false,
+      jobs: () =>
+        (this.#jobs ?? []).map(({ threadId, until, sudoUntil, folders }) => ({
+          threadId,
+          until,
+          sudoUntil,
+          folders: folders.map(({ path, at, write }) => ({ path, at, write })),
+        })),
+      onEndJob: (threadId) => void this.endJob(threadId),
+      allowed: (threadId) => this.#mayReach(threadId),
       onAsk: (threadId, chat) => this.#chatAsked(threadId, chat),
       onOpen: (stream, threadId, chat) => {
         this.#sessionChats.delete(stream);
@@ -815,6 +928,12 @@ export class Agent {
     this.#retryMs = 1_000;
   }
 
+  /** The chat, when its job alone lets it in: its sessions then end with the job. */
+  #onlyByJob(threadId: string | null): string | undefined {
+    const lasting = this.#chats?.allowed(this.#machine?.serverOrigin ?? "", threadId) ?? false;
+    return lasting ? undefined : this.#jobOf(threadId)?.threadId;
+  }
+
   #fromGuard(raw: unknown): void {
     const message = raw as { type?: string; state?: unknown; event?: unknown };
     if (message.type === "state") {
@@ -830,6 +949,7 @@ export class Agent {
         }),
         shared: state.data.shared,
       });
+      this.#takeJobs(state.data.jobs);
       if (!state.data.on) this.#stopping = false;
       // On at the guard, but neither on here nor being turned on or off here: this agent restarted while access was on.
       // Nothing here shows or controls that access any more, so it goes off.

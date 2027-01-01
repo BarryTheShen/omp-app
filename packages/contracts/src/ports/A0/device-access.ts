@@ -168,10 +168,47 @@ const StreamId = z
   .min(1)
   .max(2 ** 31 - 1);
 
+/**
+ * What a side of the link may say besides the frames every release knows. Frames are strict, so a side sends a new one
+ * only to a side that said it knows it: the machine in the link's address (`accessLinkPath`), which older servers do not
+ * read, and the server in its challenge, only to such a machine.
+ */
+export const ACCESS_KNOWS_JOBS = "jobs";
+/** The link's path as a machine that knows jobs asks for it. */
+export const accessLinkPath = (path: string): string => `${path}?knows=${ACCESS_KNOWS_JOBS}`;
+
+/**
+ * A job that runs on the machine: one chat's access for a time, with its folders and maybe sudo, allowed with one
+ * password there. The machine's guard holds it and ends it.
+ */
+export const AccessJob = z.strictObject({
+  threadId: z.string().min(1).max(200),
+  /** ISO time it ends by itself. */
+  until: z.string(),
+  /** ISO time its sudo ends; null without sudo. */
+  sudoUntil: z.string().nullable(),
+  /** Its folders on the machine, and where the chat reaches each. */
+  folders: z
+    .array(
+      z.strictObject({
+        path: z.string().max(4_096),
+        at: z.string().max(4_096),
+        write: z.boolean(),
+      }),
+    )
+    .max(50),
+});
+export type AccessJob = z.infer<typeof AccessJob>;
+
 /** The frames the server sends the machine. None turns access on, extends it or grants sudo. */
 export const ServerAccessFrame = z.discriminatedUnion("type", [
   /** First, on every link: the machine signs `accessChallengeSigningText` with this nonce. */
-  z.strictObject({ type: z.literal("challenge"), nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
+  z.strictObject({
+    type: z.literal("challenge"),
+    nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    /** What this server knows, sent only to a machine whose link said the same. */
+    knows: z.array(z.literal(ACCESS_KNOWS_JOBS)).max(1).optional(),
+  }),
   /**
    * Open a session stream for a chat (null: an `ssh` run outside the app's chats). `chat` is the chat's name, sent only
    * to a machine that keeps chat grants (its state carries `grants`).
@@ -198,6 +235,8 @@ export const ServerAccessFrame = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ping"), n: z.number().int().min(0) }),
   /** Turn access off now: sessions end, the link closes. Any paired page may ask it. */
   z.strictObject({ type: z.literal("off") }),
+  /** Ends a chat's job (the chat is done, or a page ended it). Only to a machine that knows jobs. */
+  z.strictObject({ type: z.literal("end-job"), threadId: z.string().min(1).max(200) }),
 ]);
 export type ServerAccessFrame = z.infer<typeof ServerAccessFrame>;
 
@@ -227,6 +266,11 @@ export const MachineAccessFrame = z.discriminatedUnion("type", [
      * server then opens streams only for these chats and asks the machine for the others.
      */
     grants: z.array(z.string().max(200)).max(500).optional(),
+    /**
+     * The jobs that run, sent to a server that knows them; `grants` then holds only the chats allowed until their
+     * removal. To an older server a job's chat is one of `grants` while it runs.
+     */
+    jobs: z.array(AccessJob).max(50).optional(),
   }),
   /** The stream is open: its sshd runs. */
   z.strictObject({ type: z.literal("opened"), stream: StreamId }),

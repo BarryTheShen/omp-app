@@ -41,7 +41,7 @@ export class SliceLauncher implements SessionLauncher {
   start(configPath: string): Started {
     // A name of its own: a process's cgroup, which it cannot leave, then says whose session it is in.
     const unit = `omp-agent-session-${crypto.randomUUID()}.service`;
-    return wrap(
+    const session = wrap(
       Bun.spawn(
         [
           "systemd-run",
@@ -63,6 +63,17 @@ export class SliceLauncher implements SessionLauncher {
       ),
       (pid) => ofProcess(pid, "cgroup").includes(`/${unit}`),
     );
+    return {
+      ...session,
+      // The unit's processes at once: a session that stopped its sshd would outlive the end of `systemd-run`.
+      kill: () => {
+        Bun.spawn(["systemctl", "kill", "--signal=SIGKILL", "--kill-whom=all", unit], {
+          stdout: "ignore",
+          stderr: "ignore",
+        });
+        session.kill();
+      },
+    };
   }
 
   /** Every process in the slice gets SIGKILL at once (one that ignores SIGTERM may not wait out a stop), then the stop. */

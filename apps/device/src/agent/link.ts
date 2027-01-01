@@ -4,10 +4,13 @@
  * stream between the server and the guard within each stream's window. A frame the contract refuses ends the link.
  */
 import {
+  ACCESS_KNOWS_JOBS,
   ACCESS_LIMITS,
+  type AccessJob,
   type AccessRecord,
   type AccessState,
   accessChallengeSigningText,
+  accessLinkPath,
   DEVICE_ACCESS_PATHS,
   type MachineAccessFrame,
   ServerAccessFrame,
@@ -27,9 +30,10 @@ export interface LinkDeps {
     sessionKey?: string;
     reach?: readonly string[];
   };
-  /** Opens a session stream on the guard. */
+  /** Opens a session stream on the guard, for this chat. */
   readonly openStream: (
     stream: number,
+    threadId: string | null,
     handlers: { data(bytes: Uint8Array): void; close(reason: string): void },
   ) => Promise<GuardStream | string>;
   /**
@@ -37,6 +41,12 @@ export interface LinkDeps {
    * for a link that carries no sessions (a leave).
    */
   readonly grants?: () => readonly string[];
+  /**
+   * The jobs that run now. A server that does not know jobs hears their chats among the grants, so it lets them in too.
+   */
+  readonly jobs?: () => readonly AccessJob[];
+  /** The server ends a chat's job (the chat is done, or a page ended it). */
+  readonly onEndJob?: (threadId: string) => void;
   /** Whether a stream for this chat may open (null: an `ssh` outside the app's chats, never). */
   readonly allowed?: (threadId: string | null) => boolean;
   /** A chat without a grant tried to reach the machine: its person is asked. */
@@ -71,6 +81,8 @@ export class MachineLink {
   readonly #deps: LinkDeps;
   readonly #ws: WebSocket;
   #authed = false;
+  /** The server said that it knows jobs. */
+  #knowsJobs = false;
   readonly #streams = new Map<number, Stream>();
   #closed = false;
   /** Streams opened this minute: each starts an sshd as root's child, so a server may not open them without end. */
@@ -81,7 +93,7 @@ export class MachineLink {
 
   constructor(deps: LinkDeps) {
     this.#deps = deps;
-    const url = `${deps.serverOrigin.replace(/^http/, "ws")}${DEVICE_ACCESS_PATHS.link}`;
+    const url = `${deps.serverOrigin.replace(/^http/, "ws")}${accessLinkPath(DEVICE_ACCESS_PATHS.link)}`;
     this.#ws = deps.socket?.(url) ?? new WebSocket(url);
     this.#ws.addEventListener("message", (event) => {
       this.#heardAt = Date.now();
@@ -102,7 +114,12 @@ export class MachineLink {
   sendState(): void {
     if (!this.#authed) return;
     const { state, reviewPending, sessionKey, reach } = this.#deps.state();
-    const grants = this.#deps.grants?.();
+    const jobs = state.on ? (this.#deps.jobs?.() ?? []) : [];
+    const allowed = this.#deps.grants?.();
+    const grants =
+      allowed === undefined || this.#knowsJobs
+        ? allowed
+        : [...new Set([...allowed, ...jobs.map((job) => job.threadId)])];
     this.#send({
       type: "state",
       state,
@@ -110,6 +127,7 @@ export class MachineLink {
       ...(sessionKey === undefined ? {} : { sessionKey }),
       ...(state.on && reach !== undefined ? { reach: [...reach] } : {}),
       ...(grants === undefined ? {} : { grants: [...grants] }),
+      ...(this.#knowsJobs ? { jobs: [...jobs] } : {}),
     });
   }
 
@@ -194,6 +212,7 @@ export class MachineLink {
           ),
         });
         this.#authed = true;
+        this.#knowsJobs = frame.knows?.includes(ACCESS_KNOWS_JOBS) === true;
         this.sendState();
         this.#deps.onAuthenticated?.();
         return;
@@ -244,6 +263,9 @@ export class MachineLink {
       case "off":
         this.#deps.onOff();
         return;
+      case "end-job":
+        this.#deps.onEndJob?.(frame.threadId);
+        return;
     }
   }
 
@@ -289,7 +311,7 @@ export class MachineLink {
       writing: Promise.resolve(),
     };
     this.#streams.set(id, stream);
-    const guard = await this.#deps.openStream(id, {
+    const guard = await this.#deps.openStream(id, threadId, {
       data: (bytes) => {
         stream.queue.push(bytes.slice());
         this.#flush(id, stream);

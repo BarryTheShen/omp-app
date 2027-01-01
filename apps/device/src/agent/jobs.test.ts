@@ -1,0 +1,239 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MachineAccessFrame } from "@omp-app/contracts";
+import { Agent, type AgentEvent } from "./agent";
+import { serveControl } from "./control";
+
+const SERVER = "https://server.example";
+const stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0).reverse()) await stop();
+});
+
+/** A server's side of the link: what the machine sent, each checked as the server checks it, and frames to send it. */
+class FakeLink {
+  readonly sent: Record<string, unknown>[] = [];
+  readyState = 1;
+  readonly #listeners: ((event: { data: string }) => void)[] = [];
+  constructor(readonly url: string) {}
+  addEventListener(type: string, listener: (event: { data: string }) => void): void {
+    if (type === "message") this.#listeners.push(listener);
+  }
+  send(text: string): void {
+    const frame = JSON.parse(text) as Record<string, unknown>;
+    if (frame.type !== "auth") MachineAccessFrame.parse(frame);
+    this.sent.push(frame);
+  }
+  close(): void {
+    this.readyState = 3;
+  }
+  async frame(frame: object): Promise<void> {
+    for (const listener of this.#listeners) listener({ data: JSON.stringify(frame) });
+    await Bun.sleep(50);
+  }
+  last(type: string): Record<string, unknown> | undefined {
+    return this.sent.filter((each) => each.type === type).at(-1);
+  }
+}
+
+const RUNNING = {
+  thread: "t-1",
+  chat: "Fix the build",
+  server: "server.example",
+  startedAt: new Date().toISOString(),
+  until: new Date(Date.now() + 3_600_000).toISOString(),
+  folders: [{ path: "/home/p/x", at: "/run/shared/x", write: true }],
+  sudoUntil: null,
+};
+
+/** An agent linked to a server, and a guard that says yes to everything; `old`: a guard of before jobs. */
+async function setUp(old = false) {
+  const dir = await mkdtemp(join(tmpdir(), "omp-agent-jobs-"));
+  stops.push(() => rm(dir, { recursive: true, force: true }));
+  const data = join(dir, "data");
+  await mkdir(data);
+  await writeFile(
+    join(data, "machine.json"),
+    JSON.stringify({ serverOrigin: SERVER, machineId: "m-1", alias: "laptop" }),
+  );
+  const { privateKey } = generateKeyPairSync("ed25519");
+  await writeFile(join(data, "identity.pem"), privateKey.export({ format: "pem", type: "pkcs8" }));
+  const asked: Record<string, unknown>[] = [];
+  const guard = { on: false, jobs: [] as object[], watcher: null as Bun.Socket<unknown> | null };
+  const state = () => ({
+    on: guard.on,
+    until: guard.on ? RUNNING.until : null,
+    sessions: 0,
+    hostKey: "/x",
+    reviewPending: false,
+    changed: [],
+    sudoUntil: null,
+    ...(old ? {} : { jobs: guard.jobs }),
+  });
+  const tell = async () => {
+    guard.watcher?.write(`${JSON.stringify({ type: "state", state: state() })}\n`);
+    await Bun.sleep(50);
+  };
+  const listener = Bun.listen<{ buffer: string }>({
+    unix: join(dir, "guard.sock"),
+    socket: {
+      open: (socket) => {
+        socket.data = { buffer: "" };
+      },
+      data: (socket, chunk) => {
+        socket.data.buffer += chunk.toString();
+        const at = socket.data.buffer.indexOf("\n");
+        if (at === -1) return;
+        const request = JSON.parse(socket.data.buffer.slice(0, at)) as Record<string, unknown>;
+        asked.push(request);
+        if (request.op === "watch") {
+          guard.watcher = socket;
+          return void tell();
+        }
+        if (request.op === "open") return void socket.write("ok\n");
+        if (request.op === "on" || request.op === "job") guard.on = true;
+        if (request.op === "job") guard.jobs = [RUNNING];
+        if (request.op === "end-job") guard.jobs = [];
+        socket.end(`ok ${JSON.stringify(state())}\n`);
+        void tell();
+      },
+    },
+  });
+  stops.push(() => listener.stop(true));
+  const links: FakeLink[] = [];
+  const agent = await Agent.open({
+    dataDir: data,
+    runtimeDir: join(dir, "run"),
+    guardSocket: join(dir, "guard.sock"),
+    tellTerminals: async () => undefined,
+    readReach: async () => [],
+    socket: (url) => {
+      const link = new FakeLink(url);
+      links.push(link);
+      return link as unknown as WebSocket;
+    },
+  });
+  await agent.start();
+  stops.push(() => agent.stop());
+  const control = join(dir, "agent.sock");
+  const stopControl = await serveControl(control, agent);
+  stops.push(stopControl);
+  await Bun.sleep(100);
+  /** One request on the agent's control socket, as the window makes it. */
+  const ask = async (request: object) => {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    let text = "";
+    const socket = await Bun.connect({
+      unix: control,
+      socket: {
+        data: (_socket, chunk) => {
+          text += chunk.toString();
+        },
+        close: () => resolve(text.trimEnd()),
+      },
+    });
+    socket.write(`${JSON.stringify(request)}\n`);
+    return promise;
+  };
+  const link = () => {
+    const last = links.at(-1);
+    if (last === undefined) throw new Error("no link opened");
+    return last;
+  };
+  return { agent, asked, guard, tell, ask, link };
+}
+
+const WANTED = {
+  op: "job",
+  pid: 4242,
+  threadId: "t-1",
+  chat: "Fix the\u0007 build",
+  minutes: 60,
+  folders: [{ path: "~/x", write: true }],
+  sudoMinutes: 10,
+};
+
+describe("a chat's whole job through the person's agent", () => {
+  test("the window's one request turns access on for the chat; the server hears the job, and ends it when the chat is done", async () => {
+    const h = await setUp();
+    const events: AgentEvent[] = [];
+    h.agent.watch((event) => events.push(event));
+    expect(await h.ask(WANTED)).toStartWith("ok ");
+    expect(h.asked.find((each) => each.op === "job")).toEqual({
+      op: "job",
+      pid: 4242,
+      thread: "t-1",
+      chat: "Fix the  build",
+      minutes: 60,
+      folders: [{ path: "~/x", write: true }],
+      sudoMinutes: 10,
+      others: [],
+      publicKey: expect.stringMatching(/^ssh-ed25519 /),
+      server: "server.example",
+    });
+    expect(h.agent.state.on).toBe(true);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "jobs",
+        jobs: [expect.objectContaining({ threadId: "t-1" })],
+      }),
+    );
+    expect(h.link().url).toEndWith("?knows=jobs");
+    await h.link().frame({ type: "challenge", nonce: "n".repeat(43), knows: ["jobs"] });
+    expect(h.link().last("state")).toMatchObject({
+      grants: [],
+      jobs: [{ threadId: "t-1", until: RUNNING.until, folders: RUNNING.folders, sudoUntil: null }],
+    });
+    // The chat's session is one of its job: the guard ends it with the job.
+    await h.link().frame({ type: "open", stream: 1, threadId: "t-1", chat: "Fix the build" });
+    expect(h.asked.at(-1)).toEqual({ op: "open", stream: 1, job: "t-1" });
+    expect(h.link().last("opened")).toEqual({ type: "opened", stream: 1 });
+
+    await h.link().frame({ type: "end-job", threadId: "t-1" });
+    await Bun.sleep(50);
+    expect(h.asked.find((each) => each.op === "end-job")).toEqual({ op: "end-job", thread: "t-1" });
+    expect(h.link().last("close")).toEqual({ type: "close", stream: 1 });
+    expect(h.link().last("state")).toMatchObject({ jobs: [] });
+    await h.link().frame({ type: "open", stream: 2, threadId: "t-1", chat: "Fix the build" });
+    expect(h.link().last("refused")).toMatchObject({ stream: 2 });
+  });
+
+  test("a server of before jobs lets the chat in all the same, and gets no frame it does not know", async () => {
+    const h = await setUp();
+    expect(await h.ask(WANTED)).toStartWith("ok ");
+    await h.link().frame({ type: "challenge", nonce: "n".repeat(43) });
+    expect(h.link().last("state")).toMatchObject({ grants: ["t-1"] });
+    expect(h.link().last("state")).not.toHaveProperty("jobs");
+    h.guard.jobs = [];
+    await h.tell();
+    expect(h.link().last("state")).toMatchObject({ grants: [] });
+  });
+
+  test("a chat allowed until its removal keeps its sessions past a job; the others with access are named to the guard", async () => {
+    const h = await setUp();
+    expect(await h.ask({ op: "add-chat", pid: 1, threadId: "t-1", chat: "Mine" })).toStartWith(
+      "ok",
+    );
+    expect(await h.ask({ op: "add-chat", pid: 1, threadId: "t-2", chat: "Other" })).toStartWith(
+      "ok",
+    );
+    expect(await h.ask(WANTED)).toStartWith("ok ");
+    expect(h.asked.find((each) => each.op === "job")).toMatchObject({ others: ["Other"] });
+    await h.link().frame({ type: "challenge", nonce: "n".repeat(43), knows: ["jobs"] });
+    await h.link().frame({ type: "open", stream: 1, threadId: "t-1", chat: "Mine" });
+    expect(h.asked.at(-1)).toEqual({ op: "open", stream: 1 });
+    h.guard.jobs = [];
+    await h.tell();
+    expect(h.link().last("close")).toBeUndefined();
+  });
+
+  test("a guard of before jobs is not asked for one: the window hears that it goes step by step", async () => {
+    const h = await setUp(true);
+    expect(await h.ask(WANTED)).toContain("error this computer's guard is of an older release");
+    expect(h.asked.some((each) => each.op === "job")).toBe(false);
+    expect(JSON.parse((await h.ask({ op: "status" })).slice(3))).toMatchObject({ jobs: null });
+  });
+});
