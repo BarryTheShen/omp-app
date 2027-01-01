@@ -181,8 +181,8 @@ export const ALERT_LIMITS: AlertLimits = {
 };
 
 /**
- * Calls that wait by design (a shell command, a side question, a compaction, a live session's start), or carry no
- * load of their own (`prompt` answers once queued): never an alert.
+ * Calls that wait by design (a shell command, a side question, a compaction, a live session's start, a sign-in, which
+ * waits for the person), or carry no load of their own (`prompt` answers once queued): never an alert.
  */
 const WAITS_BY_DESIGN = new Set([
   "A0.chatSession.request:bash",
@@ -191,6 +191,7 @@ const WAITS_BY_DESIGN = new Set([
   "A0.chatSession.request:compact",
   "A0.chatSession.request:handoff",
   "A0.chatSession.request:live_start",
+  "A0.chatSession.request:login",
   "A0.chatSession.request:prompt",
   "A0.app.reportTimes",
   "A0.app.reportEvents",
