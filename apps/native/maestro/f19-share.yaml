@@ -36,7 +36,7 @@ appId: app.ompapp.native
 - assertVisible: "Not opened yet."
 - tapOn: "Copy link"
 - extendedWaitUntil:
-    visible: "Copied: it works once, within a minute."
+    visible: "Copied. Use once, within a minute."
     timeout: 20000
 - takeScreenshot: f19-page-shared
 - tapOn: "Open in browser"

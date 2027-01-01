@@ -17,9 +17,9 @@ appId: app.ompapp.native
 - tapOn: "${THREAD}.*"
 - tapOn: "${THREAD}: details"
 - extendedWaitUntil:
-    visible: "Share with a chat"
+    visible: "Share with another chat"
     timeout: 20000
-- tapOn: "Share with a chat"
+- tapOn: "Share with another chat"
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 20000

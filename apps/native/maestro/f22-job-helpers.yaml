@@ -19,7 +19,7 @@ appId: app.ompapp.native
 - tapOn:
     id: "agent-job"
 - inputText: "spawn_two_steerable for the crew"
-- tapOn: "Give it the job"
+- tapOn: "Assign job"
 - extendedWaitUntil:
     visible: "spawn_two_steerable for the crew, .*from you.*"
     timeout: 120000

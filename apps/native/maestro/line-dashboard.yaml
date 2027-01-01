@@ -33,13 +33,13 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Questions"
 - extendedWaitUntil:
-    visible: "No chat is stopped waiting for you.*|Questions from .*"
+    visible: "No chats are waiting for your answer.*|Questions from .*"
     timeout: 60000
 - tapOn:
     text: "Chats"
     index: 0
 - extendedWaitUntil:
-    visible: "(Pause|Continue|Open) .*|No chat is running now."
+    visible: "(Pause|Continue|Open) .*|No chats are running."
     timeout: 60000
 - tapOn: "Tasks"
 - extendedWaitUntil:

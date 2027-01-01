@@ -20,7 +20,7 @@ appId: app.ompapp.native
 - tapOn:
     id: "agent-job"
 - inputText: "job ${ROUND} over the line"
-- tapOn: "Give it the job"
+- tapOn: "Assign job"
 - extendedWaitUntil:
     visible: "job ${ROUND} over the line, .*"
     timeout: 5000

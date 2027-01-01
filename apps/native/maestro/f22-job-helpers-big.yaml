@@ -30,7 +30,7 @@ appId: app.ompapp.native
     below: "Search chats"
     index: 0
 - extendedWaitUntil:
-    visible: "Its brief.*"
+    visible: "Instructions.*"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: f22-job-helper-big

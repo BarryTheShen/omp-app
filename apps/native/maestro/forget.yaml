@@ -2,13 +2,13 @@
 # pairing on the server too, so it says nothing of a server it could not reach, and is back at pairing.
 appId: app.ompapp.native
 ---
-- tapOn: "Forget server"
+- tapOn: "Remove server"
 - extendedWaitUntil:
-    visible: "Forget this server.*"
+    visible: "Remove this server.*"
     timeout: 10000
 - tapOn:
     text: "Forget"
-    below: "Forget this server.*"
+    below: "Remove this server.*"
 - extendedWaitUntil:
     visible: "Server address"
     timeout: 15000
