@@ -15,24 +15,30 @@ export interface AppSection {
 }
 
 export const APP_SECTIONS: readonly AppSection[] = [
-  { id: "version", title: "Version and updates", words: "omp-app release update newer what's new" },
+  {
+    id: "version",
+    title: "Version and updates",
+    words: "omp-app release update newer newest look for check what's new",
+  },
   { id: "setup", title: "Set up omp-app", words: "questions settings that fit setup wizard" },
   {
     id: "look",
     title: "Appearance",
-    words: "theme style light dark system every device this device appearance",
+    words: "theme style look light dark system every device all devices this device",
   },
   { id: "group-tools", title: "Group tool calls", words: "tool calls in a row one line" },
   { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
   {
     id: "your-yes",
     title: "Actions that need approval",
-    words: "permission approve allow ask first authority money delete list chats agents",
+    words:
+      "what needs your yes permission approve allow ask first authority money delete list chats agents",
   },
   {
     id: "wake-ups",
     title: "Wake-ups",
-    words: "wake up every day daily morning schedule set time repeat alarm chat by itself",
+    words:
+      "wake up every day daily morning schedule set time repeat alarm chat by itself automatically",
   },
   {
     id: "watches",
@@ -55,7 +61,7 @@ export const APP_SECTIONS: readonly AppSection[] = [
   {
     id: "keys",
     title: "Keyboard shortcuts",
-    words: "keyboard shortcuts hotkeys keys",
+    words: "keys hotkeys",
     notOnPhone: true,
   },
 ];
