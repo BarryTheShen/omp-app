@@ -48,7 +48,7 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - takeScreenshot: thread-box-prompts
 - tapOn: "Sent"
-- assertVisible: "Tap to put it in the box"
+- assertVisible: "Select to insert in the message box"
 - takeScreenshot: thread-box-sent
 - tapOn:
     id: "thread-reply"

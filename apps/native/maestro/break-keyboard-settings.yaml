@@ -13,9 +13,9 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Tools.*"
 - extendedWaitUntil:
-    visible: "Add a server"
+    visible: "Add server"
     timeout: 20000
-- tapOn: "Add a server"
+- tapOn: "Add server"
 - tapOn:
     id: "mcp-name"
 - extendedWaitUntil:

@@ -23,9 +23,9 @@ appId: app.ompapp.native
           timeout: 20000
       - tapOn: "Attach"
       - extendedWaitUntil:
-          visible: "Close attach"
+          visible: "Close attachments"
           timeout: 20000
-      - tapOn: "Close attach"
+      - tapOn: "Close attachments"
       - extendedWaitUntil:
           visible: "Hide keyboard"
           timeout: 20000

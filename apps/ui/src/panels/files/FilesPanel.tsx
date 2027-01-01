@@ -685,7 +685,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
                 setOpen(next);
               }}
             >
-              Close
+              Close without saving
             </Button>
           </DialogFooter>
         </DialogContent>

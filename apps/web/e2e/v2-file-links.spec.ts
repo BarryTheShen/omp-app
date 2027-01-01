@@ -61,7 +61,7 @@ realTest.describe("new UI: a reply's links to files", () => {
       await asks.getByRole("button", { name: "Keep editing" }).click();
       await expect(file).toContainText("More. ");
       await close.click();
-      await asks.getByRole("button", { name: "Close" }).click();
+      await asks.getByRole("button", { name: "Close without saving" }).click();
       await expect(file).toHaveCount(0);
 
       await transcript(page).getByRole("link", { name: "Compact CSV" }).click();
@@ -258,7 +258,7 @@ realTest.describe("new UI: a reply's links to files", () => {
       // A link to a file the folder does not have (a path from the wrong folder) says which path and which folder.
       await thread.getByRole("link", { name: "The guide" }).click();
       await expect(page.getByRole("region", { name: "File guide.md" })).toContainText(
-        `Could not open it. docs/guide.md is not in ${realApp.folder}.`,
+        `Could not open the file. docs/guide.md is not in ${realApp.folder}.`,
         { timeout: 30_000 },
       );
       expect(realApp.problems).toEqual([]);

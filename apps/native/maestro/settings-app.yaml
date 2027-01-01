@@ -50,7 +50,7 @@ appId: app.ompapp.native
 - tapOn: "Chats"
 - tapOn: "Settings"
 - tapOn: "App"
-- tapOn: "Look"
+- tapOn: "Appearance"
 - scrollUntilVisible:
     element: "Dark themes.*"
     direction: DOWN

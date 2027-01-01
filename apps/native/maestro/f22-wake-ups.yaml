@@ -23,16 +23,16 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "None yet."
     timeout: 10000
-- tapOn: "Add a wake-up"
+- tapOn: "Add wake-up"
 - extendedWaitUntil:
-    visible: "What it does then"
+    visible: "Instructions"
     timeout: 10000
 - tapOn: "Saturday"
 - tapOn: "Sunday"
 - tapOn: "30 minutes"
 - tapOn: "Add"
 - extendedWaitUntil:
-    visible: "Write what it does then."
+    visible: "Enter the instructions."
     timeout: 5000
 - takeScreenshot: f22-wake-up-form
 - tapOn:
@@ -61,7 +61,7 @@ appId: app.ompapp.native
 - takeScreenshot: f22-wake-ups-settings
 - tapOn: "Weekdays at 9:30.AM, Look at the boards, Off"
 - extendedWaitUntil:
-    visible: "Change the wake-up"
+    visible: "Edit wake-up"
     timeout: 10000
 - tapOn:
     id: "wake-up-text"
@@ -74,7 +74,7 @@ appId: app.ompapp.native
 - takeScreenshot: f22-wake-up-changed
 - tapOn: "Weekdays at 9:30.AM, Look at the boards first, Next: .*"
 - extendedWaitUntil:
-    visible: "Change the wake-up"
+    visible: "Edit wake-up"
     timeout: 10000
 - scrollUntilVisible:
     element: "Remove"

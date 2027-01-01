@@ -16,7 +16,7 @@ appId: app.ompapp.native
     visible: "The request failed"
     timeout: 120000
 - extendedWaitUntil:
-    visible: "Show all of it"
+    visible: "Show all"
     timeout: 30000
 - extendedWaitUntil:
     visible: "Retry"

@@ -18,14 +18,14 @@ appId: app.ompapp.native
 - tapOn:
     id: "message-box"
 - extendedWaitUntil:
-    visible: "1 message waits, show"
+    visible: "1 message queued, show"
     timeout: 10000
 - assertNotVisible: "Edit queued message: And then say what you found"
 - assertVisible: "Paused"
 - assertVisible: "Todos: 0 of 3 done, now: Read the log of the night"
 - waitForAnimationToEnd
 - takeScreenshot: f7-above-keys
-- tapOn: "1 message waits, show"
+- tapOn: "1 message queued, show"
 - extendedWaitUntil:
     visible: "Edit queued message: And then say what you found"
     timeout: 10000

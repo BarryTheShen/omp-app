@@ -26,7 +26,7 @@ appId: app.ompapp.native
     id: "agent-job"
 - inputText: "slow_tool 240 look at the boards"
 - takeScreenshot: f22-typing
-- tapOn: "Give it the job"
+- tapOn: "Assign job"
 - extendedWaitUntil:
     visible: "slow_tool 240 look at the boards, Working for .*from you.*"
     timeout: 120000

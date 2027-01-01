@@ -88,13 +88,13 @@ realTest.describe("new UI before its link is up", () => {
       await expect(said(page, "hello")).toBeVisible({ timeout: 1_000 });
       // Under the message, where the reply will be, and over the box.
       await expect(page.getByText(/^Sending/)).toHaveCount(2, { timeout: 3_000 });
-      await expect(page.getByText("Connecting to the app…")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText("Connecting to the server…")).toBeVisible({ timeout: 10_000 });
 
       link.dead = false;
       await expect(said(page, "pong")).toBeVisible({ timeout: 60_000 });
       await expect(said(page, "hello")).toHaveCount(1);
       await expect(page.getByText(/^Sending/)).toHaveCount(0);
-      await expect(page.getByText("Connecting to the app…")).toHaveCount(0);
+      await expect(page.getByText("Connecting to the server…")).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );

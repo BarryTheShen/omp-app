@@ -28,7 +28,7 @@ appId: app.ompapp.native
     text: "Plan mode"
     rightOf: "Plan mode"
 - extendedWaitUntil:
-    visible: "Plan mode on; turn it off"
+    visible: "Plan mode is on. Turn off plan mode"
     timeout: 20000
 - tapOn:
     id: "message-box"

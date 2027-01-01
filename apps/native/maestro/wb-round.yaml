@@ -20,7 +20,7 @@ appId: app.ompapp.native
     visible: "Answer 4 questions"
     timeout: 20000
 # What they are ("3 to decide, 1 to tell, from 1 chat") is the button's hint, which stands only in the picture.
-- assertVisible: "1 thing to do yourself.*"
+- assertVisible: "1 thing for you to do.*"
 - waitForAnimationToEnd
 - takeScreenshot: round-dashboard
 - tapOn: "Answer 4 questions"
@@ -28,7 +28,7 @@ appId: app.ompapp.native
     visible: "Which way first\\?"
     timeout: 20000
 - assertVisible: "1 of 4"
-- assertVisible: "Needs of you: Decide"
+- assertVisible: "Required from you: Decision"
 - waitForAnimationToEnd
 - takeScreenshot: round-first
 - tapOn: "Left, recommended"
@@ -41,7 +41,7 @@ appId: app.ompapp.native
     waitToSettleTimeoutMs: 400
 - takeScreenshot: round-taken
 - tapOn:
-    text: "Take back"
+    text: "Undo"
     optional: true
     waitToSettleTimeoutMs: 400
 - tapOn:
@@ -51,7 +51,7 @@ appId: app.ompapp.native
     visible: "Which of them\\?"
     timeout: 10000
 - assertVisible: "2 of 4"
-- tapOn: "At the end"
+- tapOn: "Ask at the end"
 - extendedWaitUntil:
     visible: "Ship it today\\?"
     timeout: 10000
@@ -73,7 +73,7 @@ appId: app.ompapp.native
     visible: "Which of them\\?"
     timeout: 10000
 - assertVisible: "4 of 4"
-- assertNotVisible: "At the end"
+- assertNotVisible: "Ask at the end"
 - tapOn: "One"
 - tapOn: "Three"
 - assertVisible: "Send"
@@ -90,7 +90,7 @@ appId: app.ompapp.native
 - takeScreenshot: round-done
 - assertVisible: "3 questions from 1 chat, in .*"
 - assertVisible: "1 comes back tomorrow 9:00 AM"
-- tapOn: "1 thing to do yourself"
+- tapOn: "1 thing for you to do"
 - extendedWaitUntil:
     visible: "Ask these one at a time too"
     timeout: 10000
@@ -101,19 +101,19 @@ appId: app.ompapp.native
     visible: "1 of 1"
     timeout: 10000
 - waitForAnimationToEnd
-- tapOn: "Needs of you: Do yourself"
+- tapOn: "Required from you: Action"
 - extendedWaitUntil:
-    visible: "What this needs of you"
+    visible: "Required from you"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: round-type
-- tapOn: "Tell"
+- tapOn: "Information"
 - extendedWaitUntil:
-    visible: "Nothing left for now"
+    visible: "No more questions for now"
     timeout: 10000
 - tapOn: "Done"
 - extendedWaitUntil:
-    visible: "Nothing here needs your hands."
+    visible: "No actions for you right now."
     timeout: 20000
 - takeScreenshot: round-to-do-none
 - tapOn: "Dashboard"
@@ -123,5 +123,5 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Answer 1 question"
     timeout: 20000
-- assertNotVisible: "1 thing to do yourself.*"
+- assertNotVisible: "1 thing for you to do.*"
 - takeScreenshot: round-over

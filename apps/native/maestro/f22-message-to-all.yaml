@@ -20,27 +20,27 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible: "Write what they should know."
+    visible: "Enter a message."
     timeout: 5000
 - tapOn:
     id: "to-all-text"
 - inputText: "The office is **closed** on Friday."
-- assertNotVisible: "Write what they should know."
+- assertNotVisible: "Enter a message."
 - takeScreenshot: f22-to-all
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "You to all agents and chats · .*"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "Counts until .* · Nobody has read it yet"
+    visible: "Valid until .* · Nobody has read it yet"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: f22-to-all-sent
-- tapOn: "Take back"
+- tapOn: "Withdraw"
 - extendedWaitUntil:
-    visible: "Taken back .*"
+    visible: "Withdrawn .*"
     timeout: 20000
-- assertNotVisible: "Take back"
+- assertNotVisible: "Withdraw"
 - takeScreenshot: f22-to-all-taken-back
 - tapOn: "Cancel"
 - extendedWaitUntil:
@@ -49,7 +49,7 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - tapOn: "Town crier, .*"
 - extendedWaitUntil:
-    visible: "Something may wake it"
+    visible: "Allow triggers"
     timeout: 20000
 - scrollUntilVisible:
     element: "Send a message to all agents and chats"

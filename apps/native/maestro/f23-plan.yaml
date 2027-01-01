@@ -29,9 +29,9 @@ appId: app.ompapp.native
 - takeScreenshot: f23-plan-waits
 - tapOn: "${THREAD}: details.*"
 - extendedWaitUntil:
-    visible: "Share with a chat"
+    visible: "Share with another chat"
     timeout: 20000
-- assertVisible: "The plan waits for your yes"
+- assertVisible: "The plan is waiting for your approval"
 - waitForAnimationToEnd
 - takeScreenshot: f23-plan-details
 - tapOn: "Done"

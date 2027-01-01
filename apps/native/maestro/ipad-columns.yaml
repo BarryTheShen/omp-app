@@ -31,7 +31,7 @@ appId: app.ompapp.native
     duration: 800
 - waitForAnimationToEnd
 - takeScreenshot: ipad-panel-wider
-- tapOn: "More modules"
+- tapOn: "More panels"
 - waitForAnimationToEnd
 - takeScreenshot: ipad-panel-more
 - tapOn: "Close More"
@@ -48,11 +48,11 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: "Attach"
 - extendedWaitUntil:
-    visible: "Close attach"
+    visible: "Close attachments"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-attach
-- tapOn: "Close attach"
+- tapOn: "Close attachments"
 # The keyboard is back with the box: a tap in the empty room beside the rows puts it away.
 - tapOn:
     point: "8%,40%"

@@ -52,7 +52,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await models(page)
           .getByRole("option", { name: /^Claude Fable 5, fake\/claude-fable-5/ })
           .click();
-        await expect(status(page)).toHaveText("SMOL model: fake/claude-fable-5");
+        await expect(status(page)).toHaveText("SMOL model fake/claude-fable-5");
         await expect(smol).toHaveAccessibleName("SMOL Fast: fake/claude-fable-5");
         // A model that reasons offers its levels; a level is the role's own, saved with it.
         await hub(page)
@@ -90,7 +90,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await models(page)
           .getByRole("option", { name: /^Claude Fable 5, fake\/claude-fable-5/ })
           .click();
-        await expect(status(page)).toHaveText("Default model: fake/claude-fable-5");
+        await expect(status(page)).toHaveText("Default model fake/claude-fable-5");
         await expect(
           models(page).getByRole("option", { name: "Claude Fable 5, fake/claude-fable-5, in use" }),
         ).toBeVisible();
@@ -124,19 +124,19 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await defaultRole.click();
         const fallbacks = hub(page).getByRole("group", { name: "Fallbacks" });
         const rows = fallbacks.getByRole("listitem");
-        await expect(fallbacks).toContainText("No fallbacks: when DEFAULT's model fails");
+        await expect(fallbacks).toContainText("No fallbacks. If DEFAULT's model fails");
 
         const add = fallbacks.getByRole("combobox", { name: "Add fallback" });
         await add.selectOption("fake/claude-3-haiku-20240307");
-        await expect(status(page)).toHaveText("DEFAULT fallbacks: fake/claude-3-haiku-20240307");
+        await expect(status(page)).toHaveText("DEFAULT fallbacks fake/claude-3-haiku-20240307");
         await add.selectOption("fake/claude-fable-5");
         await expect(status(page)).toHaveText(
-          "DEFAULT fallbacks: fake/claude-3-haiku-20240307 → fake/claude-fable-5",
+          "DEFAULT fallbacks fake/claude-3-haiku-20240307 → fake/claude-fable-5",
         );
         await expect(rows).toHaveText([/Claude Haiku 3/, /Claude Fable 5/]);
-        await fallbacks.getByRole("button", { name: "Claude Fable 5 earlier" }).click();
+        await fallbacks.getByRole("button", { name: "Move Claude Fable 5 up" }).click();
         await expect(status(page)).toHaveText(
-          "DEFAULT fallbacks: fake/claude-fable-5 → fake/claude-3-haiku-20240307",
+          "DEFAULT fallbacks fake/claude-fable-5 → fake/claude-3-haiku-20240307",
         );
         await expect(rows).toHaveText([/Claude Fable 5/, /Claude Haiku 3/]);
 
@@ -150,7 +150,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await expect(rows).toHaveText([/Claude Fable 5/, /Claude Haiku 3/], { timeout: 30_000 });
 
         await fallbacks.getByRole("button", { name: "Remove Claude Fable 5" }).click();
-        await expect(status(page)).toHaveText("DEFAULT fallbacks: fake/claude-3-haiku-20240307");
+        await expect(status(page)).toHaveText("DEFAULT fallbacks fake/claude-3-haiku-20240307");
         await fallbacks.getByRole("button", { name: "Remove Claude Haiku 3" }).click();
         await expect(status(page)).toHaveText("DEFAULT fallbacks cleared");
         await expect(fallbacks).toContainText("No fallbacks");
@@ -248,7 +248,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
           /^Compaction limit for fake\/claude-3-haiku-20240307, fixed at 150,000 tokens/,
         );
         await expect(field).toBeHidden();
-        await expect(limit).toContainText("(its own limit)");
+        await expect(limit).toContainText("(this model's own limit)");
 
         // K on the role opens the field with the model's own entry; a fixed point past the window is refused beside it.
         await smol.click();
@@ -262,7 +262,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await field.press("Escape");
         await expect(field).toBeHidden();
         await expect(hub(page)).toBeVisible();
-        await expect(limit).toContainText("(its own limit)");
+        await expect(limit).toContainText("(this model's own limit)");
 
         // Empty removes the model's own limit: omp's default again.
         await limit.getByRole("button", { name: "Compaction limit…" }).click();
@@ -307,7 +307,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         const smol = chips.getByRole("button", { name: "SMOL" });
         await expect(smol).toHaveAttribute("aria-pressed", "false");
         await smol.click();
-        await expect(status(page)).toHaveText("SMOL model: fake/claude-3-haiku-20240307");
+        await expect(status(page)).toHaveText("SMOL model fake/claude-3-haiku-20240307");
         await expect(smol).toHaveAttribute("aria-pressed", "true");
         await expect(haiku).toContainText("SMOL");
         // Pressed again, it clears the role: omp's auto-selection again.

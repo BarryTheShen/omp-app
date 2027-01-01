@@ -25,7 +25,7 @@ appId: app.ompapp.native
 - tapOn: "Progress"
 - assertVisible: "Set a goal…"
 - takeScreenshot: f9-progress
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Usage"
 # The tab opens on the accounts' limits; this chat's figures are further down.
 - extendedWaitUntil:
@@ -42,16 +42,16 @@ appId: app.ompapp.native
     timeout: 90000
 - takeScreenshot: f9-usage
 - tapOn: "Subagents"
-- assertVisible: "No subagents in this chat yet. omp starts them with its task tool."
+- assertVisible: "No subagents in this chat yet. The agent starts them with the task tool."
 # The bar holds Progress, Workbench, Subagents and Files; the rest are under More modules (PanelTabBar's sheet).
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Jobs"
 - extendedWaitUntil:
     visible: "No background jobs"
     timeout: 10000
 - tapOn: "Workbench"
 - extendedWaitUntil:
-    visible: "No open thread in this chat."
+    visible: "No open threads in this chat."
     timeout: 15000
 - takeScreenshot: f9-workbench
 - tapOn: "More modules"
@@ -65,19 +65,19 @@ appId: app.ompapp.native
     visible: "Folder actions"
     timeout: 15000
 - takeScreenshot: f9-files
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Ports"
 - extendedWaitUntil:
-    visible: "(Started by your chats, or shared|This server can't share pages yet.*)"
+    visible: "(Started by your chats, or shared|This server cannot share pages yet.*)"
     timeout: 15000
 - takeScreenshot: f9-ports
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Browser"
 - extendedWaitUntil:
     visible: "(Chats use|This server has no browser yet.*|Could not reach the app's browser.*)"
     timeout: 15000
 - takeScreenshot: f9-browser
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Agent access"
 - extendedWaitUntil:
     visible: "(Recent activity|Agent access is not enabled on this server.)"

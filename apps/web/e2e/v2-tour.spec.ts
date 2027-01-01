@@ -131,7 +131,7 @@ realTest.describe("new UI tours", () => {
 
     await expect(heading(page)).toHaveText("Write here");
     await popover(page).getByRole("button", { name: "Next" }).click();
-    await expect(heading(page)).toHaveText("omp commands");
+    await expect(heading(page)).toHaveText("omp's commands");
     await popover(page).getByRole("button", { name: "Skip" }).click();
     await expect(heading(page)).toHaveText("Mention a file");
 
