@@ -124,7 +124,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await defaultRole.click();
         const fallbacks = hub(page).getByRole("group", { name: "Fallbacks" });
         const rows = fallbacks.getByRole("listitem");
-        await expect(fallbacks).toContainText("No fallbacks when DEFAULT's model fails");
+        await expect(fallbacks).toContainText("No fallbacks. If DEFAULT's model fails");
 
         const add = fallbacks.getByRole("combobox", { name: "Add fallback" });
         await add.selectOption("fake/claude-3-haiku-20240307");

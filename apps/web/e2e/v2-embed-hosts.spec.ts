@@ -211,7 +211,9 @@ realTest.describe("new UI lite view in another site's panel, its key kept by its
         await expect(asking).toBeVisible({ timeout: 60_000 });
         await asking.click();
         await expect(prompt).toContainText(inside);
-        await expect(prompt).toContainText(/The same app paired before as testhost panel on .+\./);
+        await expect(prompt).toContainText(
+          /The same app was paired before as testhost panel on .+\./,
+        );
         await prompt.getByRole("button", { name: "Deny" }).click();
         await host.context().close();
       } finally {
