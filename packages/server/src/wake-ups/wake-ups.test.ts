@@ -324,6 +324,52 @@ test("a chat that goes on under another id keeps its own; one that is gone switc
   close();
 });
 
+test("as the person goes on with its chat in another one, what is due meanwhile rings once, in the one that has them then", async () => {
+  const { set, after, look, told, hold, goOver, of, list, close } = await rig();
+  await set(PULL);
+  const letGo = hold(jobs);
+  await after(HOUR);
+  expect(told).toEqual([]);
+  await goOver(jobs, other);
+  letGo();
+  await look();
+  expect(told.map(({ chat }) => chat)).toEqual([other]);
+  expect(splitAppNotice(told[0]?.text ?? "")?.text).toContain("09:00, Asia/Shanghai");
+  const { chat: _, ...same } = PULL;
+  expect(await list()).toMatchObject([{ ...same, chat: other, by: "user" }]);
+  expect([of(jobs).length, of(other).length]).toEqual([0, 1]);
+
+  // It came to nothing: the first chat has them still.
+  const again = hold(other);
+  await after(DAY);
+  expect(told).toHaveLength(1);
+  again();
+  await look();
+  expect(told.map(({ chat }) => chat)).toEqual([other, other]);
+  close();
+});
+
+test("held just as it is due, it waits for the other chat too; on its way to the first already, it is not the other's as well", async () => {
+  const { set, after, look, told, hold, goOver, meanwhile, failing, close } = await rig();
+  await set(PULL);
+  let letGo = (): void => undefined;
+  meanwhile.push(() => {
+    letGo = hold(jobs);
+  });
+  await after(HOUR);
+  expect(told).toEqual([]);
+  // Asked for while the first one is being told.
+  letGo();
+  const over = goOver(jobs, other);
+  await over;
+  await look();
+  expect(told.map(({ chat }) => chat)).toEqual([jobs]);
+  expect(failing).toHaveLength(1);
+  await after(DAY);
+  expect(told.map(({ chat }) => chat)).toEqual([jobs, other]);
+  close();
+});
+
 test("one that cannot be handed over is tried again, and one that never reached its chat says why", async () => {
   const { set, after, told, cannot, problems, failing, list, close } = await rig();
   await set(PULL);

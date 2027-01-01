@@ -16,11 +16,11 @@ export const GoOnLook = z.object({
   requests: z.boolean(),
   /** The messages that wait here and have not gone yet. */
   messages: z.int().nonnegative(),
+  /** Those it has, also the ones that are off. */
+  wakeUps: z.int().nonnegative(),
   working: z.boolean(),
   /** Those in the background. */
   jobs: z.int().nonnegative(),
-  /** Those that are on: each goes on waking this chat. */
-  wakeUps: z.int().nonnegative(),
 });
 export type GoOnLook = z.infer<typeof GoOnLook>;
 
@@ -35,6 +35,7 @@ export const GoOnArgs = z.strictObject({
   harness: HarnessId.optional(),
   threads: z.boolean(),
   messages: z.boolean(),
+  wakeUps: z.boolean(),
 });
 export type GoOnArgs = z.infer<typeof GoOnArgs>;
 

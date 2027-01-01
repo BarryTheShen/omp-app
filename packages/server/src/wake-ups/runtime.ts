@@ -68,8 +68,15 @@ export interface WakeUpsContext {
 export interface WakeUps {
   readonly registration: PortRegistration;
   readonly ofChat: NonNullable<A0PortContext["wakeUps"]>;
-  /** How many wake a chat: those that are on. */
-  readonly waking: (chat: ThreadId) => number;
+  /** A chat's, each in a line for an agent (`lineOf`). */
+  readonly of: (chat: ThreadId) => readonly { readonly on: boolean; readonly line: string }[];
+  /**
+   * None of a chat's rings until the returned function is called: the person goes on with it in another one, and what is due
+   * meanwhile rings in the one that has them then.
+   */
+  readonly hold: (chat: ThreadId) => () => void;
+  /** Another chat has them from now on, as they are. */
+  readonly goOver: (from: ThreadId, to: ThreadId) => Promise<void>;
   /** Rings what has come and waits for the next; the queue has to know by now what waits in it. */
   readonly look: () => Promise<void>;
   /** The queue changed: a notice may have reached its chat. */
@@ -102,6 +109,8 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
   let waiting = "";
   /** Since when the clock is that far behind what was looked at; null: it is not. */
   let behind: number | null = null;
+  /** A chat as often as it is held. */
+  const held: ThreadId[] = [];
 
   /**
    * Until when its times were looked at. By a clock that was wrong they begin where that is noticed; what is kept stays as
@@ -130,7 +139,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
     if (!waits(wakeUp)) {
       const known = await context.known(chat);
       // Changed, taken away or moved with its chat while that was read: it is looked at again as it is now.
-      if (closed || book.get(id) !== wakeUp) return;
+      if (closed || book.get(id) !== wakeUp || held.includes(chat)) return;
       if (!known) {
         await book.note(id, { on: false, seen: now(), problem: NO_CHAT });
         return;
@@ -161,7 +170,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
       // As it is now: one before it in the list took a while to ring.
       const wakeUp = book.get(id);
       const at = wakeUp === undefined ? null : rungAt({ ...wakeUp, seen: seenOf(wakeUp) }, now());
-      if (wakeUp === undefined || at === null) continue;
+      if (wakeUp === undefined || at === null || held.includes(wakeUp.chat)) continue;
       rang = true;
       await ring(wakeUp, at).catch((error: unknown) => {
         soonest = AGAIN_MS;
@@ -317,7 +326,21 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
         );
       },
     },
-    waking: (chat) => book.of(chat).filter(({ on }) => on).length,
+    of: (chat) =>
+      book.of(chat).map((wakeUp) => ({ on: wakeUp.on, line: lineOf(wakeUp, nextOf(wakeUp)) })),
+    hold: (chat) => {
+      held.push(chat);
+      return () => {
+        held.splice(held.indexOf(chat), 1);
+        void look();
+      };
+    },
+    goOver: (from, to) => {
+      // Not between a ring and the note of it: that one is the first chat's.
+      const over = looking.then(() => book.move(from, to));
+      looking = over;
+      return over.then(changed);
+    },
     look,
     queueChanged: () => {
       if (waitingNow() !== waiting) changed();

@@ -35,6 +35,8 @@ function rig(
     readonly fails?: string;
     /** The feature requests come to it. */
     readonly requests?: boolean;
+    /** For each wake-up whether it is on. */
+    readonly wakeUps?: readonly boolean[];
   } = {},
 ) {
   const did: string[] = [];
@@ -88,7 +90,15 @@ function rig(
       openIn: () => [thread("nails1", "Buy nails"), thread("tiles2", 'The "old" tiles')],
       goOver: async (id, from, to) => doing(`${id} from ${from} to ${to}`),
     },
-    wakeUpsOf: () => (working ? 1 : 0),
+    wakeUps: {
+      of: () =>
+        (is.wakeUps ?? []).map((on) => ({ on, line: `- pull1: every day, ${on ? "on" : "off"}` })),
+      hold: (id) => {
+        did.push(`holds the wake-ups of ${id}`);
+        return () => did.push("lets them ring");
+      },
+      goOver: async (from, to) => doing(`wake-ups from ${from} to ${to}`),
+    },
     keepNamed: async (from, to) => doing(`named to ${from}: ${to}`),
     keepPersistent: (from, to) => doing(`persistent as ${from}: ${to}`),
     requests: {
@@ -104,7 +114,15 @@ function rig(
   const begin = (args: Partial<GoOnArgs> = {}, connection?: string) =>
     call(
       "begin",
-      { id: "p1", chat: ROOF, harness: PI, threads: true, messages: true, ...args },
+      {
+        id: "p1",
+        chat: ROOF,
+        harness: PI,
+        threads: true,
+        messages: true,
+        wakeUps: false,
+        ...args,
+      },
       connection,
     );
   return { did, begin, call, first: () => first, left: () => left };
@@ -117,14 +135,15 @@ test("a chat goes on in another program: told what it is about, with its threads
     waiting: [{ text: mark }, { text: "Copper ones" }, { text: answer }],
     later: ["At noon", mark],
     working: true,
+    wakeUps: [true, false],
   });
   expect(await at.call("look", { chat: ROOF })).toEqual({
     threads: 2,
     requests: false,
     messages: 2,
+    wakeUps: 2,
     working: true,
     jobs: 2,
-    wakeUps: 1,
   });
   expect(await at.begin()).toEqual({ chat: NEXT });
   expect(at.did).toEqual([
@@ -198,6 +217,32 @@ test("the feature requests go along with its threads, by the person's word alone
     expect(first()).not.toContain("# Feature requests");
     expect(left()).not.toContain("feature requests");
   }
+});
+
+test("its wake-ups go along where the person wants it, with one that waits; none rings until the new chat has them", async () => {
+  const rang = withAppNotice("wake-up", "This chat's wake-up for Thu, Dec 31, 09:00.");
+  const has = { wakeUps: [true, false], later: [rang] };
+  const at = rig(has);
+  await at.begin({ wakeUps: true });
+  expect(at.did[0]).toBe("holds the wake-ups of chat-roof");
+  expect(at.did.slice(-4)).toEqual([
+    "wake-ups from chat-roof to chat-next",
+    `later from chat-roof to chat-next: ${rang}`,
+    "leaves later-chat in chat-roof",
+    "lets them ring",
+  ]);
+  for (const words of [at.first(), at.left()])
+    expect(words).toContain("- pull1: every day, on\n- pull1: every day, off");
+  expect(at.first()).not.toContain("reporting there");
+
+  // Without a new chat the first has them still, and what was due meanwhile.
+  const failing = rig({ ...has, begins: { outcome: "gone", problem: "pi is not installed." } });
+  await failing.begin({ wakeUps: true }).catch(() => undefined);
+  expect(failing.did).toEqual([
+    "holds the wake-ups of chat-roof",
+    "starts in /house on pi",
+    "lets them ring",
+  ]);
 });
 
 test("no summary: the new chat hears why, and what there is", async () => {

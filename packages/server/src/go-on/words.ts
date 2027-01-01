@@ -23,6 +23,8 @@ export interface GoesOver {
   readonly threads: readonly Pick<WorkThreadSummary, "id" | "title" | "kind">[];
   /** The feature requests for the app. */
   readonly requests: boolean;
+  /** A line for each. */
+  readonly wakeUps: readonly string[];
 }
 
 export interface Earlier extends GoesOver {
@@ -43,7 +45,7 @@ const threadsNamed = (threads: GoesOver["threads"]): string =>
 
 /** The first message of the chat that goes on. Only the app's own lines begin at the margin. */
 export function earlierWords(earlier: Earlier): string {
-  const { chat, file, written, threads, requests, more, stays } = earlier;
+  const { chat, file, written, threads, requests, wakeUps, more, stays } = earlier;
   const { summary, problem, last } = written;
   const parts = [
     `The user goes on here with the work of the chat ${named(chat)}. You know nothing of it but what stands here.`,
@@ -70,6 +72,11 @@ export function earlierWords(earlier: Earlier): string {
       "# Feature requests",
       "What the other chats ask of the app itself comes to this chat from now on, in place of that one: each in a Workbench thread.",
     );
+  if (wakeUps.length > 0)
+    parts.push(
+      "# Wake-ups",
+      `These wake this chat from now on, in place of that one (the wake_up tool changes them):\n${wakeUps.join("\n")}`,
+    );
   if (stays.length > 0)
     parts.push("# Still at work in that chat, and reporting there", `${stays.join(", ")}.`);
   parts.push(
@@ -84,7 +91,7 @@ export function earlierWords(earlier: Earlier): string {
 /** What the chat it goes on from is told, for its next turn. */
 export function laterWords(
   chat: NamedChat,
-  { threads, requests }: GoesOver,
+  { threads, requests, wakeUps }: GoesOver,
 ): Pick<LeaveNoticeParams, "source" | "text"> {
   const text = [
     `The user went on with this chat's work in a new one, ${named(chat)}. It has a summary of this chat and its last messages. Leave the work to it; what the user asks here is still for this chat.`,
@@ -92,6 +99,9 @@ export function laterWords(
       ? []
       : [`These Workbench threads are that chat's from now on:\n${threadsNamed(threads)}`]),
     ...(requests ? ["The feature requests for the app come to that chat from now on."] : []),
+    ...(wakeUps.length === 0
+      ? []
+      : [`These wake-ups wake that chat from now on:\n${wakeUps.join("\n")}`]),
   ].join("\n\n");
   return { source: LATER_CHAT, text };
 }

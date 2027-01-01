@@ -11,9 +11,9 @@ const LOOK: GoOnLook = {
   threads: 3,
   requests: false,
   messages: 1,
+  wakeUps: 0,
   working: false,
   jobs: 0,
-  wakeUps: 0,
 };
 
 /** A server that says what could go along, and answers a press when the test lets it. */
@@ -90,6 +90,7 @@ test("asked, it says what could go along; the new chat opens as soon as it is th
       harness: "pi",
       threads: true,
       messages: false,
+      wakeUps: true,
     },
   ]);
   at.ok("next");
@@ -199,6 +200,11 @@ test("each thing that could go along has a switch; the feature requests are name
   expect(offers({ ...LOOK, threads: 0, requests: true, messages: 0 })).toEqual([
     { what: "threads", label: "Take the feature requests along" },
   ]);
+  const wakes = { threads: 0, messages: 0, wakeUps: 1 };
+  expect(offers({ ...LOOK, ...wakes })).toEqual([
+    { what: "wakeUps", label: "Take its wake-up along" },
+  ]);
+  expect(labels({ ...wakes, wakeUps: 2 })).toEqual(["Take its 2 wake-ups along"]);
 });
 
 test("what goes on in the chat is said in a sentence", () => {
@@ -206,9 +212,5 @@ test("what goes on in the chat is said in a sentence", () => {
   expect(stays({ ...LOOK, working: true })).toBe("What runs there goes on there: its reply.");
   expect(stays({ ...LOOK, working: true, jobs: 2 })).toBe(
     "What runs there goes on there: its reply and 2 background jobs.",
-  );
-  expect(stays({ ...LOOK, wakeUps: 1 })).toBe("Its wake-up stays there.");
-  expect(stays({ ...LOOK, jobs: 1, wakeUps: 2 })).toBe(
-    "What runs there goes on there: 1 background job. Its 2 wake-ups stay there.",
   );
 });

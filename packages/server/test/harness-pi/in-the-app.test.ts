@@ -632,18 +632,22 @@ test(
     await until(async () => (await app.listed())[0]?.displayTitle === "The garden", 5_000);
     await marks.set({ chat, persistent: true });
     await marks.takeRequests({ chat, requests: true });
+    const wakeUps = server.client.port(WakeUpsPort);
+    const daily = { days: [1, 5], at: "09:00", zone: "Asia/Shanghai", text: "Look for snails." };
+    await wakeUps.set({ id: "snails", chat, on: true, ...daily });
     await app.request(chat, "prompt", { text: "dig" });
     await app.request(chat, "prompt", { text: "and water it", streamingBehavior: "followUp" });
     expect(await goOn.look({ chat })).toEqual({
       threads: 1,
       requests: true,
       messages: 1,
+      wakeUps: 1,
       working: true,
       jobs: 0,
-      wakeUps: 0,
     });
 
-    const press = { id: "press", chat, harness: "pi", threads: true, messages: true };
+    const along = { threads: true, messages: true, wakeUps: true };
+    const press = { id: "press", chat, harness: "pi", ...along };
     const [{ chat: next }, again] = await Promise.all([goOn.begin(press), goOn.begin(press)]);
     expect(again.chat).toBe(next);
     expect(next).not.toBe(chat);
@@ -660,6 +664,7 @@ test(
 
     const { threads } = await server.client.port(WorkThreadsPort).list({});
     expect(threads.map(({ owner }) => owner)).toEqual([next]);
+    expect((await wakeUps.list({})).wakeUps).toMatchObject([{ chat: next, on: true, ...daily }]);
     const { chats } = await marks.list({});
     expect(chats.map(({ chat, harness, requests }) => [chat, harness, requests])).toEqual([
       [chat, "pi", false],

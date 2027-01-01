@@ -1,7 +1,7 @@
 /**
  * Going on with a chat in another program (`A0.goOn`): a new chat there begins with what this one's model writes for it
  * and with its last messages, has its name, and takes its open threads (with the feature requests, where those come to it)
- * and waiting messages along if the person wants that. This one stays as it is. Once the new chat is there nothing undoes it: what of the rest does not come about is
+ * and waiting messages along, and its wake-ups, if the person wants that. This one stays as it is. Once the new chat is there nothing undoes it: what of the rest does not come about is
  * logged, and stays with this one.
  */
 import {
@@ -29,6 +29,8 @@ import type { TaskDelivery } from "../ports/A0/tasks";
 import { THREAD_NOTICE_SOURCE } from "../ports/A0/work-threads";
 import type { PortHandlerContext, PortRegistration } from "../registry/ports";
 import { CHAT_THREAD_NOTICE_SOURCE } from "../threads/agent";
+import type { WakeUps } from "../wake-ups/runtime";
+import { WAKE_UP_NOTICE_SOURCE } from "../wake-ups/words";
 import { EARLIER_CHAT, earlierWords, laterWords } from "./words";
 
 export interface GoOnContext {
@@ -68,8 +70,7 @@ export interface GoOnContext {
     openIn(chat: ThreadId): readonly WorkThreadSummary[];
     goOver(thread: WorkThreadId, from: ThreadId, to: ThreadId): Promise<void>;
   };
-  /** How many wake-ups a chat has: they stay with it. */
-  readonly wakeUpsOf: (chat: ThreadId) => number;
+  readonly wakeUps: Pick<WakeUps, "of" | "hold" | "goOver">;
   /** Has the chats the person named to this one with @ count as named to the new one. */
   readonly keepNamed: (from: ThreadId, to: ThreadId) => Promise<void>;
   /** Makes the new chat a persistent agent where this one is. */
@@ -99,14 +100,16 @@ const PRESSES_KEPT = 50;
 const OF_A_THREAD: ReadonlySet<string> = new Set([THREAD_NOTICE_SOURCE, CHAT_THREAD_NOTICE_SOURCE]);
 
 /**
- * What of what waits goes along: the person's messages, and with the threads what was written in those. Any other notice
- * is for the chat it waits in.
+ * What of what waits goes along: the person's messages, with the threads what was written in those, and with the wake-ups
+ * one that rang already. Any other notice is for the chat it waits in.
  */
 const goesAlong =
-  ({ threads, messages }: Pick<GoOnArgs, "threads" | "messages">) =>
+  ({ threads, messages, wakeUps }: Pick<GoOnArgs, "threads" | "messages" | "wakeUps">) =>
   (text: string): boolean => {
     const notice = splitAppNotice(text);
-    return notice === null ? messages : threads && OF_A_THREAD.has(notice.source);
+    if (notice === null) return messages;
+    if (notice.source === WAKE_UP_NOTICE_SOURCE) return wakeUps;
+    return threads && OF_A_THREAD.has(notice.source);
   };
 
 const refused = (message: string): AppFailure =>
@@ -139,7 +142,6 @@ export function createGoOn(context: GoOnContext): PortRegistration {
       waiting: [...steering, ...followUp, ...queue.waitingFor(chat)],
       working: state?.isStreaming === true,
       jobs: jobs?.jobs?.running.length ?? 0,
-      wakeUps: context.wakeUpsOf(chat),
     };
   };
 
@@ -173,7 +175,10 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     if (written.last === "") throw refused("Nothing was said in this chat yet.");
     press.begun = true;
 
-    const { waiting, working, jobs, wakeUps } = await at(chat);
+    const { waiting, working, jobs } = await at(chat);
+    const waking = context.wakeUps.of(chat);
+    const wakeUps = args.wakeUps ? waking.map(({ line }) => line) : [];
+    const stillWake = args.wakeUps ? 0 : waking.filter(({ on }) => on).length;
     const goes = goesAlong(args);
     const led = args.threads ? work.openIn(chat) : [];
     const requests = args.threads && hasRequests(chat, connectionId);
@@ -183,11 +188,12 @@ export function createGoOn(context: GoOnContext): PortRegistration {
       written,
       threads: led,
       requests,
+      wakeUps,
       more: waiting.some(goes),
       stays: [
         ...(working ? ["a reply"] : []),
         ...(jobs === 0 ? [] : [`${jobs} ${jobs === 1 ? "job" : "jobs"} in the background`]),
-        ...(wakeUps === 0 ? [] : [`${wakeUps} ${wakeUps === 1 ? "wake-up" : "wake-ups"}`]),
+        ...(stillWake === 0 ? [] : [`${stillWake} ${stillWake === 1 ? "wake-up" : "wake-ups"}`]),
       ],
     });
     const sent = await chats.start(cwd, harness, withAppNotice(EARLIER_CHAT, words));
@@ -211,13 +217,14 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     await attempt("persistent", () => context.keepPersistent(chat, next));
     if (requests) await attempt("requests", () => context.requests.goOver(chat, next));
     for (const { id } of led) await attempt(`thread ${id}`, () => work.goOver(id, chat, next));
+    if (wakeUps.length > 0) await attempt("wake-ups", () => context.wakeUps.goOver(chat, next));
     await attempt("messages", async () => {
       for (const { text, images = [] } of await chats.takeWaiting(chat, goes))
         await chats.tell(next, text, images);
     });
     await attempt("queue", () => queue.goOver(chat, next, goes));
     const later = { id: next, title, on: context.nameOf(harness) };
-    chats.leave(chat, laterWords(later, { threads: led, requests }));
+    chats.leave(chat, laterWords(later, { threads: led, requests, wakeUps }));
     return { chat: next };
   };
 
@@ -228,7 +235,8 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     const press: Press = { done: promise, begun: false, cancelled: false };
     presses.set(args.id, press);
     for (const id of [...presses.keys()].slice(0, -PRESSES_KEPT)) presses.delete(id);
-    begin(args, connectionId, press).then(resolve, reject);
+    const letRing = args.wakeUps ? context.wakeUps.hold(args.chat) : () => undefined;
+    begin(args, connectionId, press).finally(letRing).then(resolve, reject);
     return press;
   };
 
@@ -240,9 +248,12 @@ export function createGoOn(context: GoOnContext): PortRegistration {
         const { chat } = args as { readonly chat: ThreadId };
         await saved(chat);
         const { waiting, ...rest } = await at(chat);
-        const messages = waiting.filter(goesAlong({ threads: false, messages: true })).length;
+        const messages = waiting.filter(
+          goesAlong({ threads: false, messages: true, wakeUps: false }),
+        ).length;
         const requests = hasRequests(chat, connectionId);
-        return { threads: work.openIn(chat).length, requests, messages, ...rest };
+        const wakeUps = context.wakeUps.of(chat).length;
+        return { threads: work.openIn(chat).length, requests, messages, wakeUps, ...rest };
       },
       begin: (args: unknown, { connectionId }: PortHandlerContext) =>
         pressed(args as GoOnArgs, connectionId).done,

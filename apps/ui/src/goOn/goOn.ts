@@ -37,12 +37,14 @@ const threadsAndRequests = along(
   "Take its # open threads and the feature requests along",
 );
 const messagesAlong = along("Take the waiting message along", "Take the # waiting messages along");
+const wakeUpsAlong = along("Take its wake-up along", "Take its # wake-ups along");
 
 /** What could go along, each under a switch of its own; the feature requests go with the threads they come in. */
 export function offers({
   threads,
   requests,
   messages,
+  wakeUps,
 }: GoOnLook): readonly { readonly what: keyof Takes; readonly label: string }[] {
   const labels = [
     [
@@ -52,25 +54,20 @@ export function offers({
         : threadsAlong(threads),
     ],
     ["messages", messagesAlong(messages)],
+    ["wakeUps", wakeUpsAlong(wakeUps)],
   ] as const;
   return labels.flatMap(([what, label]) => (label === null ? [] : [{ what, label }]));
 }
 
 const jobsIn = count("1 background job", "# background jobs");
 
-const wakeUpsOf = count("Its wake-up stays there.", "Its # wake-ups stay there.");
-
-/** What is at work in the chat and goes on there, and what wakes it, in a sentence each; null: nothing. */
-export function stays({ working, jobs, wakeUps }: GoOnLook): string | null {
+/** What is at work in the chat and goes on there, in a sentence; null: nothing. */
+export function stays({ working, jobs }: GoOnLook): string | null {
   const parts = [...(working ? ["its reply"] : []), ...(jobs === 0 ? [] : [jobsIn(jobs)])];
-  const said = [
-    ...(parts.length === 0 ? [] : [`What runs there goes on there: ${parts.join(" and ")}.`]),
-    ...(wakeUps === 0 ? [] : [wakeUpsOf(wakeUps)]),
-  ];
-  return said.length === 0 ? null : said.join(" ");
+  return parts.length === 0 ? null : `What runs there goes on there: ${parts.join(" and ")}.`;
 }
 
-export type Takes = Readonly<Record<"threads" | "messages", boolean>>;
+export type Takes = Readonly<Record<"threads" | "messages" | "wakeUps", boolean>>;
 
 /** One that is asked about, or whose summary is written. */
 export interface GoingOn {
@@ -132,7 +129,7 @@ export class GoOn {
 
   /** Asks the person about a chat. */
   ask(chat: ThreadId, title: string, to: HarnessInfo): void {
-    const takes = { threads: true, messages: true };
+    const takes = { threads: true, messages: true, wakeUps: true };
     const asked: GoingOn = { chat, title, to, look: null, takes, press: null, problem: null };
     this.#show(asked);
     this.#wait = waitOnShow(this.#client, "go on: what goes along");
