@@ -28,7 +28,7 @@ appId: app.ompapp.native
     visible: "Which way first\\?"
     timeout: 20000
 - assertVisible: "1 of 4"
-- assertVisible: "Required from you: Decide"
+- assertVisible: "Required from you: Decision"
 - waitForAnimationToEnd
 - takeScreenshot: round-first
 - tapOn: "Left, recommended"
@@ -101,13 +101,13 @@ appId: app.ompapp.native
     visible: "1 of 1"
     timeout: 10000
 - waitForAnimationToEnd
-- tapOn: "Required from you: Do yourself"
+- tapOn: "Required from you: Action"
 - extendedWaitUntil:
     visible: "Required from you"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: round-type
-- tapOn: "Tell"
+- tapOn: "Information"
 - extendedWaitUntil:
     visible: "No more questions for now"
     timeout: 10000
