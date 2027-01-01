@@ -2,7 +2,7 @@ import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { lightEntry } from "@omp-app/contracts";
 import { expect, test } from "vitest";
 import type { KnownAgent } from "./endedAgent";
-import { modelOf } from "./helperFacts";
+import { modelOf, withoutBrief } from "./helperFacts";
 
 test("a helper's model is omp's word, else the last one its log names, else unknown", () => {
   const change = (id: string, model: string) => ({ type: "model_change", id, model });
@@ -19,4 +19,25 @@ test("a helper's model is omp's word, else the last one its log names, else unkn
   expect(modelOf(undefined, log.slice(2))).toBeNull();
   const works = { id: "A", progress: { resolvedModel: "b/three" } } as KnownAgent;
   expect(modelOf(works, log)).toBe("b/three");
+});
+
+const message = (id: string, role: string, content: unknown) =>
+  ({ type: "message", id, message: { role, content } }) as unknown as SessionEntry;
+const words = (text: string) => [{ type: "text", text }];
+const ids = (entries: readonly SessionEntry[]) => withoutBrief(entries).map(({ id }) => id);
+
+test("a log goes on without what the subagent was told first; what it was told later stays", () => {
+  const model = { type: "model_change", id: "m", model: "x/y" } as unknown as SessionEntry;
+  const brief = message("b", "user", words("Read the logs"));
+  const reply = message("r", "assistant", words("Done"));
+  const more = message("s", "user", words("Read the logs"));
+  expect(ids([model, brief, reply, more])).toEqual(["m", "r", "s"]);
+  expect(ids([model, reply])).toEqual(["m", "r"]);
+  expect(ids([])).toEqual([]);
+});
+
+test("a picture it was given with its brief stays in the log", () => {
+  const picture = { type: "image", data: "", mimeType: "image/png" };
+  const brief = message("b", "user", [...words("Look at this"), picture]);
+  expect(ids([brief])).toEqual(["b"]);
 });

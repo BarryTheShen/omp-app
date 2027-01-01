@@ -24,7 +24,13 @@ import { unread as notRead } from "../../ui/src/agents/agentBox";
 import { useAgentLog } from "../../ui/src/agents/agentLog";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import type { KnownAgent } from "../../ui/src/agents/endedAgent";
-import { modelOf, useBrief, useHelperNumbers, useModelName } from "../../ui/src/agents/helperFacts";
+import {
+  modelOf,
+  useBrief,
+  useHelperNumbers,
+  useModelName,
+  withoutBrief,
+} from "../../ui/src/agents/helperFacts";
 import { helperName, STATE_WORDS, wakeWords } from "../../ui/src/agents/helpers";
 import { agentBoxes, useAgentBox } from "../../ui/src/agents/useAgentBox";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
@@ -44,7 +50,7 @@ import { useLatest } from "./latest";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { modelCache } from "./modelCache";
 import { useTitleRoom } from "./panePlace";
-import { RowView } from "./Rows";
+import { Md, RowView } from "./Rows";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useToTop } from "./toTop";
@@ -107,7 +113,8 @@ export function HelperScreen({
   const { entries, error, hasOlder, olderLoad } = log;
   const [transcript] = useState(() => new TranscriptRows());
   const snapshot = useMemo(
-    () => transcriptOnly(entries, running, { hasOlder, olderLoad }),
+    () =>
+      transcriptOnly(hasOlder ? entries : withoutBrief(entries), running, { hasOlder, olderLoad }),
     [entries, running, hasOlder, olderLoad],
   );
   const rows = useMemo(() => transcript.update(snapshot, true), [snapshot, transcript]);
@@ -381,9 +388,7 @@ function Brief(props: {
           style={styles.briefWhole}
           contentContainerStyle={styles.briefBody}
         >
-          <Text selectable style={styles.briefText}>
-            {words}
-          </Text>
+          <Md text={words} selectable />
         </ScrollView>
       ) : null}
     </View>
@@ -424,7 +429,6 @@ const styles = StyleSheet.create({
   briefLine: { flex: 1, color: colors.muted, fontSize: 13 },
   briefWhole: { maxHeight: 260, flexGrow: 0 },
   briefBody: { paddingBottom: 10 },
-  briefText: { color: colors.text, fontSize: 14, lineHeight: 20 },
   // With the keyboard up on a small phone the log gives way, not the box.
   log: { flex: 1, minHeight: 0, overflow: "hidden" },
   wait: { paddingVertical: 12 },

@@ -64,8 +64,9 @@ realTest.describe("new UI helpers in the chat list", () => {
       await expect(first.getByRole("region", { name: "FirstProbe's log" })).toContainText(STEPS, {
         timeout: 30_000,
       });
+      // What it was told stands over its log, and not in it once more.
       await first.getByRole("button", { name: "Its brief" }).click();
-      await expect(first.getByText(/nested_steer_child: keep taking steps/).first()).toBeVisible();
+      await expect(first.getByText(/nested_steer_child: keep taking steps/)).toHaveCount(1);
       await first.getByRole("button", { name: "Its brief" }).click();
 
       // The rows stand still for as long as the mouse moves over the list, and say what is so.
@@ -175,7 +176,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       await expect(nav.getByRole("button", { name: /^All .*subagents of/ })).toHaveCount(0);
       const nested = view(again, "NestedProbe");
       await expect(nested.getByRole("region", { name: "NestedProbe's log" })).toContainText(
-        "nested_probe_child",
+        "Nested probe completed",
         { timeout: 30_000 },
       );
       const message = nested.getByRole("textbox", { name: "Message NestedProbe" });
