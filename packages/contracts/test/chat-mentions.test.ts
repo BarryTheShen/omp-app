@@ -75,6 +75,9 @@ test("a thread's text keeps the links: they are drawn as the name, and its title
 
 test("a name stands on one line, without the brackets its link ends at, and is cut when it is long", () => {
   expect(mentionName("  Fix\n[ios] the   list ")).toBe("Fix (ios) the list");
+  expect(chatMention(HOME, mentionName("@Home servers what is left"))).toContain(
+    "@[Home servers what is left]",
+  );
   const long = mentionName("word ".repeat(40));
   expect(long.length).toBeLessThanOrEqual(60);
   expect(long.endsWith("…")).toBe(true);
