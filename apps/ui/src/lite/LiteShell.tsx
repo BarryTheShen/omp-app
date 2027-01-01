@@ -261,19 +261,15 @@ function LiteChat({
   const snapshot = useSyncExternalStore(controller.store.subscribe, controller.store.getSnapshot);
   const title = useChatTitle(controller, snapshot.entries);
   const threadId = controller.threadId;
-  const begun = !existing && threadId !== null && snapshot.entries.length > 0;
-  // The next new chat's box starts empty.
-  useEffect(() => {
-    if (begun) controller.draft.leaveNewChatKey();
-  }, [controller, begun]);
   /**
-   * New chat pressed while this one's first message waits for the chat to open: the next one comes once it has, as both
-   * are kept under one name until then (`newChatName`). The press did nothing.
+   * New chat pressed while this one's first message is on its way: the next one comes once that is said, or back in the
+   * box, as both are kept under one name until then (`newChatName`). The press did nothing.
    */
   const [newWanted, setNewWanted] = useState(false);
+  const begins = !existing && snapshot.entries.length > 0 && !controller.store.hasMessages;
   useEffect(() => {
-    if (newWanted && begun) onNew();
-  }, [newWanted, begun, onNew]);
+    if (newWanted && !begins) onNew();
+  }, [newWanted, begins, onNew]);
   const [switching, setSwitching] = useState(false);
   const [query, setQuery] = useState("");
   const listed = switcherChats(chats, query);
@@ -367,7 +363,7 @@ function LiteChat({
           aria-label="New chat"
           title="New chat"
           onClick={() => {
-            if (threadId === null && snapshot.entries.length > 0) setNewWanted(true);
+            if (begins) setNewWanted(true);
             else onNew();
           }}
         >
