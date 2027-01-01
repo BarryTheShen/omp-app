@@ -129,7 +129,10 @@ Two more messages come from the same part:
 
 - "Port 4317 is in use; using a free one." The default port, or the one `OMP_APP_PORT` names, is held by another program. The app starts on a free port, and the link it prints has that port.
 - "port N is in use. Pick another with --port." You gave `--port`, and that port is held. The app does not start.
+- "port N is in use, and the app's address outside this computer leads there." `OMP_APP_REMOTE_ORIGIN` is set, so the app does not go to another port, where your other devices would not find it. It does not start until the port is free.
 - "port N was taken while omp app was starting. Start it again." Another start took the port in the moment between the check and the start.
+
+- "omp app runs already, but it does not answer. Restart it with: systemctl --user restart omp-app.service" A server of yours has the app's data folder and has not answered for 30 seconds. Restart it as the message says, or end the `omp-app` you started by hand, then start it again.
 
 **Why.** Something else listens on the port. Usually it is the app itself, already running, in which case `omp-app` does not start a second one: it prints "omp app <version> is already running." and its link.
 
