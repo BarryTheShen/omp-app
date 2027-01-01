@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createAppServer } from "../server";
+import { BrowserDoor } from "./door";
 import { EdgeRelay, type RelayDiscovery } from "./edge-relay";
 
 /** A port nothing listens on now. */
@@ -51,6 +52,13 @@ afterEach(async () => {
   for (const each of cleanup.splice(0).reverse()) await each();
 });
 
+/** The chats' door to it. */
+function chatsDoor(): BrowserDoor {
+  const door = new BrowserDoor();
+  cleanup.push(() => door.stop());
+  return door;
+}
+
 /** omp's discovery as the chats read it, in memory: the published ports, the newest first. */
 function memoryDiscovery(): RelayDiscovery & { readonly published: number[] } {
   const published: number[] = [];
@@ -69,7 +77,8 @@ function memoryDiscovery(): RelayDiscovery & { readonly published: number[] } {
 test("the app's relay takes a browser from another computer only through a carrier the app's server let in, and lists itself for the chats only while one is joined", async () => {
   const port = freePort();
   const discovery = memoryDiscovery();
-  const relay = new EdgeRelay({ port, discovery });
+  const door = chatsDoor();
+  const relay = new EdgeRelay({ port, door, discovery });
   cleanup.push(() => relay.stop());
   const app = createAppServer({
     port: 0,
@@ -108,13 +117,13 @@ test("the app's relay takes a browser from another computer only through a carri
   );
   await until("the browser connects", async () => (await relay.refresh()).connected);
   expect(relay.state()).toMatchObject({ running: true, connected: true, carried: true });
-  await until("the chats find it", () => discovery.published.includes(port));
+  await until("the chats find it", () => discovery.published.includes(door.port));
 
   // The carrier gone, the browser is gone too, and the chats no longer find the relay.
   carrier.close();
   await until("the browser leaves", async () => !(await relay.refresh()).connected);
   expect(relay.state().carried).toBe(false);
-  await until("the chats lose it", () => !discovery.published.includes(port));
+  await until("the chats lose it", () => !discovery.published.includes(door.port));
 });
 
 test("a carried browser is joined to the app's own relay only, never to whatever holds its port", async () => {
@@ -129,7 +138,7 @@ test("a carried browser is joined to the app's own relay only, never to whatever
     },
   });
   cleanup.push(() => other.stop(true));
-  const relay = new EdgeRelay({ port, discovery: memoryDiscovery() });
+  const relay = new EdgeRelay({ port, door: chatsDoor(), discovery: memoryDiscovery() });
   cleanup.push(() => relay.stop());
   await relay.ensure();
   const asked = reached;
@@ -157,7 +166,8 @@ test("with no browser carried, the state is the relay a browser on this computer
   });
   cleanup.push(() => native.stop(true));
   await discovery.publish(local);
-  const relay = new EdgeRelay({ port: own, discovery });
+  const door = chatsDoor();
+  const relay = new EdgeRelay({ port: own, door, discovery });
   cleanup.push(() => relay.stop());
   await relay.ensure();
   expect(await relay.refresh()).toMatchObject({

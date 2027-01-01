@@ -61,6 +61,7 @@ import { YourYesList } from "../src/authority/your-yes";
 import { BroadcastBook } from "../src/broadcasts/book";
 import { answerAgentSends } from "../src/broadcasts/by-agent";
 import { createBroadcasts } from "../src/broadcasts/runtime";
+import { BrowserDoor } from "../src/browser/door";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import {
   browserDownloads,
@@ -85,6 +86,7 @@ import {
 } from "../src/capabilities/omp-version";
 import { ChatHelpersBook } from "../src/chat-helpers";
 import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-host/access-note";
+import { BROWSER_DOOR_ENV } from "../src/chat-host/own-browser";
 import {
   createMachineNames,
   DeviceVersions,
@@ -569,8 +571,33 @@ export async function createCompositionServer(
   const browserPort = Number(env.OMP_APP_BROWSER_PORT ?? SERVER_BROWSER_PORT);
   // The app's own browser, made below: where another program has its port, it listens on another.
   let ownBrowser: ServerBrowser | null = null;
+  // The chats' door to the person's own browser. Chats that outlive this server know its address: it keeps its port.
+  const doorFile = join(appDataDir, "browser-door.json");
+  const doorPort = await Bun.file(doorFile)
+    .json()
+    .then((saved) => Number(saved?.port) || 0)
+    .catch(() => 0);
+  const browserDoor = new BrowserDoor({
+    port: doorPort,
+    logger,
+    // The person's browser is signed in to the app as them: a chat that drove its page would write as them.
+    isOwnPage: (url) => {
+      const { origin, hostname, port } = URL.parse(url) ?? {};
+      const here = ["127.0.0.1", "localhost"].includes(hostname ?? "") && port === `${appPort}`;
+      return here || (origin !== undefined && origin === remote?.origin);
+    },
+  });
+  if (browserDoor.port !== doorPort)
+    await Bun.write(doorFile, JSON.stringify({ port: browserDoor.port }));
+  Bun.env[BROWSER_DOOR_ENV] = browserDoor.address;
   const agentStore = await AgentStore.open(join(appDataDir, "agents"), {
-    appPorts: () => [EDGE_RELAY_PORT, browserPort, ownBrowser?.port ?? 0, options.port ?? 0],
+    appPorts: () => [
+      EDGE_RELAY_PORT,
+      browserDoor.port,
+      browserPort,
+      ownBrowser?.port ?? 0,
+      options.port ?? 0,
+    ],
     onUnreadable: (folder, reason) => logger.warn("agents.unreadable", { folder, reason }),
   });
   const agentChats = await ChatBook.open(join(agentStore.folder, "chats.txt"), (problem) =>
@@ -1722,12 +1749,7 @@ export async function createCompositionServer(
   // profile, shown in the Browser panel; none when no Chrome is found) or the user's Edge through omp's relay, run here
   // while chosen. Chosen in the panel: omp's `browser.cdpUrl` or `browser.relay`, every folder.
   const chrome = findChrome(env);
-  const edgeRelay = new EdgeRelay({
-    port: EDGE_RELAY_PORT,
-    logger,
-    // The person's browser is signed in to the app as them: a chat that drove its page would write as them.
-    isOwnPage: (url) => URL.canParse(url) && new URL(url).origin === remote?.origin,
-  });
+  const edgeRelay = new EdgeRelay({ port: EDGE_RELAY_PORT, door: browserDoor, logger });
   if (chrome !== null)
     ownBrowser = new ServerBrowser({
       chrome,
@@ -2092,6 +2114,7 @@ export async function createCompositionServer(
           speechRecordings.stop();
           questions.stop();
           await browserRuntime.stop();
+          browserDoor.stop();
           await writesDone(WRITES_WITHIN_MS);
         }
       }

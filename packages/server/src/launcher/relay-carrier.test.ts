@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
 import { installRelayExtension } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/installs";
 import { startRelayServer } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
+import { BrowserDoor } from "../browser/door";
 import { EdgeRelay } from "../browser/edge-relay";
 import { openDevicePairing } from "../devices";
 import { removeTree } from "../modules/A1/fs/remove-tree";
@@ -39,6 +40,13 @@ afterEach(async () => {
   for (const each of cleanup.splice(0).reverse()) await each();
 });
 
+/** The chats' door to the browser, on the app's computer. */
+function chatsDoor(): BrowserDoor {
+  const door = new BrowserDoor();
+  cleanup.push(() => door.stop());
+  return door;
+}
+
 test("omp-app relay pairs once with a code, carries the browser's extension to the app's relay, refuses web pages, and stops when its device is removed", async () => {
   const folder = await mkdtemp(join(tmpdir(), "omp-app-relay-"));
   cleanup.push(() => removeTree(folder));
@@ -46,6 +54,7 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
   // omp's discovery in memory: the real one writes under the user's `~/.omp`.
   const relay = new EdgeRelay({
     port: freePort(),
+    door: chatsDoor(),
     discovery: { publish: async () => async () => undefined, endpoints: async () => [] },
   });
   cleanup.push(() => relay.stop());
@@ -132,6 +141,7 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
   const published: number[] = [];
   const relay = new EdgeRelay({
     port: freePort(),
+    door: chatsDoor(),
     discovery: {
       publish: async (port) => {
         published.unshift(port);
