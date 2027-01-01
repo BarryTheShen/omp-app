@@ -507,8 +507,8 @@ export interface ThreadCallContext {
   readonly quotes?: Pick<Quotes, "find" | "keep" | "of">;
   /** The chat that takes the feature requests for the app; null: none does. */
   readonly takesRequests?: () => ThreadId | null;
-  /** Whether this chat brings that one into a thread, which wakes it: a persistent agent does not wake a normal chat. */
-  readonly mayWake?: (other: ThreadId) => boolean;
+  /** Whether this chat brings that one into a thread, which wakes it: a persistent agent wakes no normal chat by itself. */
+  readonly mayWake?: (other: ThreadId) => boolean | Promise<boolean>;
 }
 
 /** How much of what a chat asked for it is told again as its thread closes, when it gave no words of the user's. */
@@ -558,7 +558,7 @@ const OWN_CHAT_ONLY =
 
 /** What a persistent agent is told that would bring a normal chat into a thread. */
 const AGENTS_ONLY =
-  "This chat is a persistent agent and that one is a normal chat: an agent opens threads for other persistent agents only, and shares them with those, as a thread wakes a chat the user may have left weeks ago. If that chat opened a thread with this one, write there. Else keep to a thread of your own, and say in it what that chat should know: the user takes it there if they want to.";
+  "This chat is a persistent agent and that one is a normal chat: an agent opens threads for other persistent agents, and shares them with those, as a thread wakes a chat the user may have left weeks ago. A normal chat it brings in only once the user has named that chat to it with @, in a message here or in one of its threads, in the last seven days. If that chat opened a thread with this one, write there. Else keep to a thread of your own, and say in it what that chat should know: the user takes it there, or names that chat to you, if they want to.";
 
 /** A step's name that ends in whose it is: ` @me`, ` @<chat id>`. */
 const STEP_OF = /\s+@(\S+)$/;
@@ -696,7 +696,7 @@ export async function answerThreadCall(
     if (!isIn && (of !== "state" || asker === null)) return asleep;
     const self = namedChat(chat.threadId, chat.title);
     for (const to of all) {
-      if (joined && NEWS.has(of) && to !== lead && !mayWake(to)) continue;
+      if (joined && NEWS.has(of) && to !== lead && !(await mayWake(to))) continue;
       const role =
         to === asker
           ? `this chat opened for ${lead === chat.threadId ? self : namedChat(lead, await relay.titleOf(lead))}`
@@ -731,7 +731,7 @@ export async function answerThreadCall(
       throw new WorkThreadRefused(
         `There is no chat ${other}; thread_read lists the chats with their ids.`,
       );
-    if (!chatsOf(summary).includes(other) && !mayWake(other))
+    if (!chatsOf(summary).includes(other) && !(await mayWake(other)))
       throw new WorkThreadRefused(AGENTS_ONLY);
     const title = await relay.titleOf(other);
     const asked = part("update:share");
@@ -927,7 +927,7 @@ export async function answerThreadCall(
           return refused(
             `There is no chat ${sharing}; thread_read lists the chats with their ids.`,
           );
-        if (sharing !== undefined && !mayWake(sharing)) return refused(AGENTS_ONLY);
+        if (sharing !== undefined && !(await mayWake(sharing))) return refused(AGENTS_ONLY);
         // As a split is refused: a part of what waits for a yes would be this chat's own thread, which waits for nobody.
         if (opening.parent !== undefined) notHeld(thread(opening.parent));
         const at = etaIn(eta);
@@ -941,7 +941,7 @@ export async function answerThreadCall(
           return refused("A thread for another chat stands on its own: leave `parent` out.");
         if (other !== null && !(await relay?.known(other)))
           return refused(`There is no chat ${other}; thread_read lists the chats with their ids.`);
-        if (other !== null && !mayWake(other)) return refused(AGENTS_ONLY);
+        if (other !== null && !(await mayWake(other))) return refused(AGENTS_ONLY);
         const owner = other ?? chat.threadId;
         const opened = part("open");
         const summary = await store
@@ -1018,7 +1018,7 @@ export async function answerThreadCall(
             for (const summary of store.list()) {
               if (summary.owner === null || seen.has(summary.owner)) continue;
               seen.add(summary.owner);
-              if (!mayWake(summary.owner)) continue;
+              if (!(await mayWake(summary.owner))) continue;
               chats.push(`- ${namedChat(summary.owner, await relay.titleOf(summary.owner))}`);
               if (chats.length === 20) break;
             }

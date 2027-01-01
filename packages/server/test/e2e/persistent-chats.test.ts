@@ -8,11 +8,13 @@ import { join } from "node:path";
 import {
   BroadcastsPort,
   ChatSessionPort,
+  chatMention,
   FolderPath,
   PersistentChatsPort,
   type ThreadId,
   WorkThreadId,
   WorkThreadsPort,
+  withChatsNamed,
 } from "@omp-app/contracts";
 import { tool } from "./agents-rig";
 import { endServers, type RunningServer, setup, until } from "./whole-server";
@@ -136,7 +138,7 @@ describe("persistent agents, on real omp", () => {
   );
 
   realTest(
-    "one of them brings no normal chat into a thread; a normal chat brings it into one",
+    "one of them brings a normal chat into a thread only once the person named it; a normal chat brings it into one",
     async () => {
       const { start, folder, requests } = await setup("60000");
       const running = await start();
@@ -152,15 +154,25 @@ describe("persistent agents, on real omp", () => {
         await says(agent, opens(way));
         // The last of what the model reads is what the call came back with.
         expect((await asked(requests, "Mend it")).at(-1)).toContain(
-          "opens threads for other persistent agents only",
+          "only once the user has named that chat to it with @",
         );
       }
       expect((await threads.list({})).threads).toEqual([]);
 
       await says(normal, opens({ share_with: agent }));
       expect((await threads.list({})).threads).toMatchObject([{ owner: normal }]);
-      expect((await asked(requests, "is shared with this chat by")).join("\n")).toContain(
-        "agent-1",
+      const SHARED = "is shared with this chat by";
+      expect((await asked(requests, SHARED)).join("\n")).toContain("agent-1");
+
+      await says(agent, withChatsNamed(`count_reply agent-2 ${chatMention(normal, "The trip")}`));
+      await says(agent, opens({ share_with: normal }));
+      expect((await threads.list({})).threads).toMatchObject([{ owner: agent }, { owner: normal }]);
+      await until(
+        async () =>
+          (await requests())
+            .split("\n")
+            .some((line) => line.includes("normal-1") && line.includes(SHARED)),
+        STEP_MS,
       );
     },
     180_000,

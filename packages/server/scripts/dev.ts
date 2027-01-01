@@ -158,6 +158,7 @@ import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
 import { PersistentBook } from "../src/persistent/book";
 import { createPersistentChats } from "../src/persistent/runtime";
+import { createWakes } from "../src/persistent/wakes";
 import { PicturesAhead } from "../src/pictures/ahead";
 import {
   type A0PortContext,
@@ -711,6 +712,12 @@ export async function createCompositionServer(
   /** Whether a thread is one of this agent's: it quotes from no other. */
   const isAgentsThread = (agent: AgentId, thread: WorkThreadSummary): boolean =>
     sharedThreads.chatsOf(thread).some((each) => agentChats.agentOf(each) === agent);
+  const wakes = createWakes({
+    isPersistent: (threadId) => persistentBook.has(threadId),
+    words: usersWords,
+    threads: workThreadStore,
+    chatsOf: (thread) => sharedThreads.chatsOf(thread),
+  });
   // One message to all agents and chats: the chats are told here what they have not read yet.
   const broadcasts = createBroadcasts({
     book: broadcastBook,
@@ -931,7 +938,7 @@ export async function createCompositionServer(
             plans: threadPlans,
             quotes,
             takesRequests: () => persistentBook.takesRequests(),
-            mayWake: (other) => !persistentBook.has(chat.threadId) || persistentBook.has(other),
+            mayWake: wakes(chat.threadId),
             agents: {
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),

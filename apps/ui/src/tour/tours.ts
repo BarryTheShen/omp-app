@@ -5619,7 +5619,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-feature-requests",
     when: "2026-12-30T22:45:00Z",
     summary:
-      "Ask any chat for something the app cannot do yet: it asks the agent that builds the app, in a thread, and goes on with what you wanted once it is there. Nothing is built before your yes: the plan comes as a question, and the thread says under its title how it stands. The agent they go to is the one with Takes feature requests in its menu switched on. And an agent starts threads with other persistent agents only, so it wakes no chat you left long ago.",
+      "Ask any chat for something the app cannot do yet: it asks the agent that builds the app, in a thread, and goes on with what you wanted once it is there. Nothing is built before your yes: the plan comes as a question, and the thread says under its title how it stands. The agent they go to is the one with Takes feature requests in its menu switched on. And an agent starts threads with other persistent agents, and with any other chat only after you named that one to it with @: it wakes none you left long ago.",
     tours: [REQUESTS_TOUR],
   },
   {

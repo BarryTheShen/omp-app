@@ -7,8 +7,10 @@
 import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  chatOfAddress,
+  chatsNamedIn,
   splitHostContext,
-  type ThreadId,
+  ThreadId,
   type WorkThreadEntry,
   type WorkThreadId,
 } from "@omp-app/contracts";
@@ -21,13 +23,20 @@ import type { Seal } from "./seal";
 const MOST_BYTES = 5 * 1024 * 1024;
 
 const SealedEntry = z.object({ id: z.string(), seal: z.string() });
-const SaidLine = z.object({ at: z.number(), words: z.string(), seal: z.string() });
+const SaidLine = z.object({
+  at: z.number(),
+  words: z.string(),
+  chats: z.array(ThreadId).optional(),
+  seal: z.string(),
+});
 type SaidLine = z.infer<typeof SaidLine>;
 
 /** Something the user wrote in a chat. */
 export interface Said {
   readonly at: number;
   readonly words: string;
+  /** The chats it names with @; left out when there are none. */
+  readonly chats?: readonly ThreadId[] | undefined;
 }
 
 /** What the user said in a chat, as far as it carries the seal. */
@@ -49,8 +58,8 @@ function stable(value: unknown): unknown {
 }
 const entryText = (thread: WorkThreadId, entry: WorkThreadEntry): string =>
   JSON.stringify(stable(["thread", thread, entry]));
-const saidText = (chat: ThreadId, { at, words }: Said): string =>
-  JSON.stringify(["chat", chat, at, words]);
+const saidText = (chat: ThreadId, { at, words, chats }: Said): string =>
+  JSON.stringify(["chat", chat, at, words, ...(chats === undefined ? [] : [chats])]);
 
 /** Whether an entry holds words of the user's: what they wrote or answered, not a question they skipped. */
 export const isUsersWords = (entry: WorkThreadEntry): boolean =>
@@ -121,9 +130,15 @@ export class UsersWords {
 
   /** A message sent in a chat over a device: what was typed, without what the app put in beside it. */
   sent(chat: ThreadId, message: string, deviceId: string | null): void {
-    const words = splitHostContext(message).text.trim();
+    const { text, mentions } = splitHostContext(message);
+    const words = text.trim();
     if (words === "" || !this.#seal.counts(deviceId)) return;
-    this.#keepOnceOpen(chat, [{ at: this.#now(), words }]);
+    // A command keeps the links in its line; any other message has them in the block after it.
+    const chats = [
+      ...chatsNamedIn(words).map((named) => named.chat),
+      ...(mentions?.items ?? []).flatMap(({ uri = "" }) => chatOfAddress(uri) ?? []),
+    ];
+    this.#keepOnceOpen(chat, [{ at: this.#now(), words, ...(chats.length > 0 && { chats }) }]);
   }
 
   /** Whether the entry carries the seal, as it stands there now. */
@@ -146,6 +161,15 @@ export class UsersWords {
       // The seal last: a look at one takes 0.05 ms, the server does nothing else meanwhile, and a chat holds thousands.
       newest: (fits) => lines.findLast((line) => fits(line) && this.#holdsIn(chat, line)),
     };
+  }
+
+  /** The chats the user named with @ in this chat since then. */
+  async namedIn(chat: ThreadId, since: number): Promise<readonly ThreadId[]> {
+    await this.#writing;
+    const lines = await linesOf(this.#saidPath(chat), SaidLine);
+    return lines.flatMap((line) =>
+      line.chats !== undefined && line.at >= since && this.#holdsIn(chat, line) ? line.chats : [],
+    );
   }
 
   /** A chat got its lasting id. */
