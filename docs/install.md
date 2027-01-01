@@ -51,7 +51,7 @@ ssh -N -L 4317:127.0.0.1:4317 you@your-server
 
 Then open the whole link in the browser of the computer you sit at.
 
-**Step 4. Sign in to a model.** The app opens on a new chat. Press **Settings** at the foot of the chat list, then **Providers**. Under "Sign-in" choose your provider in the list "Sign in to a provider" and press **Sign in**. What the provider needs shows below it: **Open the sign-in page** leads to its page, and the key or the code from there goes into the field. Press **Finish sign-in** and wait a few seconds, until your provider stands in the list with your account. (If you use omp on this computer already, its sign-ins are there, and you can skip this step.)
+**Step 4. Sign in to a model.** The app opens on a new chat. Press **Settings** at the foot of the chat list, then **Providers**. Under "Sign-in" choose your provider in the list "Sign in to a provider" (type a part of its name to find it) and press **Sign in**. What the provider needs shows below it: **Open the sign-in page** leads to its page, and the key or the code from there goes into the field. Press **Finish sign-in** and wait a few seconds, until your provider stands in the list with your account. (If you use omp on this computer already, its sign-ins are there, and you can skip this step.)
 
 **Step 5. Say hello.** Press Escape to close the settings. Press **Choose a model** under the message box and pick one; any will do. Type `Hello` into the message box and press Enter. After a few seconds the model's answer stands under your message: the app is set up. The chat list now has this chat, under a name that the app gives it by itself.
 
@@ -195,7 +195,7 @@ Your chats and settings stay in your home folder: install the app again, and eve
 rm -rf ~/.local/state/omp-app ~/.omp/agent/app ~/.config/omp-app ~/.local/share/omp-app ~/.config/systemd/user/omp-app.service.d
 ```
 
-What is left then is `~/.omp`, omp's own folder: its settings, its sign-ins and all your chats. Remove it only if you want to lose those too.
+What is left then is `~/.omp`, omp's own folder: its settings, its sign-ins and all your chats. Remove it only if you want to lose those too. `pgrep -fa omp-app` shows whether anything of the app still runs: it prints nothing then.
 
 ## How do I check who made a download?
 

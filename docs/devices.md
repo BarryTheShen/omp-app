@@ -111,7 +111,7 @@ This is for the app running as the user service, as in [Install](install.md#the-
 **1. Stop serving it.** What to type depends on what serves it:
 
 - Tailscale: `sudo tailscale serve --https=443 off`
-- Caddy, installed for the app alone: `sudo apt remove caddy`
+- Caddy, installed for the app alone (`cat /etc/caddy/Caddyfile` shows no other name): `sudo apt remove caddy`
 - Caddy that serves other sites too: delete the lines for the app's name from `/etc/caddy/Caddyfile`, then `sudo systemctl restart caddy`
 - nginx: delete the `location` block you added, then `sudo systemctl reload nginx`
 
