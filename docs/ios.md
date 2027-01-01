@@ -9,7 +9,7 @@ It is not in the App Store. Apple lets you put an app like this on your own phon
 - omp app running on your computer or server, and an HTTPS address for it that the phone reaches ([Other devices](devices.md#the-shortest-way-your-phone-with-tailscale), steps 1 to 3).
 - An iPhone or iPad with iOS 16.4 or newer and a passcode, on Wi-Fi.
 - A computer with Linux or Windows (64-bit), and a USB cable. Only the first time.
-- An Apple ID. One of its own, made for this alone, is best: a free one signs at most 3 apps on a phone, SideStore included.
+- An Apple ID. The one you have will do; one made for this alone is safer. Use the same one in every step. A free one signs at most 3 apps on a phone, SideStore included.
 
 ## How do I install it the first time?
 
@@ -43,7 +43,7 @@ On Windows, install [iTunes from Apple](https://www.apple.com/itunes/download/wi
 
 1. Install [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) from the App Store.
 2. Open [this file](https://github.com/SideStore/SideStore/releases/download/0.3.1/SideStore.conf) in Safari on the phone and tap Download.
-3. In WireGuard tap +, then "Create from file or archive", and choose `SideStore.conf` in Downloads. Allow the VPN configuration.
+3. In WireGuard tap +, then "Create from file or archive", and choose `SideStore.conf`. (Files you download in Safari lie under Browse → Downloads, in iCloud Drive or On My iPhone.) Allow the VPN configuration.
 4. Turn the switch beside SideStore on, and leave it on until step 9 is done. Tailscale goes off by itself meanwhile.
 
 The file is the one that [SideStore's own guide](https://docs.sidestore.io/docs/installation/prerequisites) gives; the number in its address need not be that of your SideStore.
@@ -52,7 +52,7 @@ The file is the one that [SideStore's own guide](https://docs.sidestore.io/docs/
 
 **Step 7. Let SideStore use it.** Open SideStore, and allow it the local network when it asks. Tap Settings at the foot of SideStore, scroll to User Customizations, turn on "EMProxy (WireGuard) Server", tap "Restart Now", and open SideStore again.
 
-**Step 8. Sign in to SideStore.** That is in its Settings too, with the same Apple ID as in step 3; your address then stands there. Then open My Apps, at the foot, and tap the button beside SideStore that says how many days are left ("7 DAYS"). If it asks about a certificate, tap "Yes" or "Refresh Now". The phone goes to the Home Screen by itself: that means it worked. Do this before you install anything else.
+**Step 8. Sign in to SideStore.** That is in its Settings too, with the same Apple ID as in step 3; the Apple ID's e-mail address then stands there. Then open My Apps, at the foot, and tap the button beside SideStore that says how many days are left ("7 DAYS"). If it asks about a certificate, tap "Yes" or "Refresh Now". The phone goes to the Home Screen by itself: that means it worked. Do this before you install anything else.
 
 **Step 9. Install omp app.** In Safari on the phone open the [newest version](https://github.com/BarryTheShen/omp-app-iphone/releases/latest), tap `omp-app_<version>.ipa` (not the one with `watch` in its name) and then Download. In SideStore open My Apps, tap + and choose the file in Downloads. After a minute **omp app** is on the Home Screen.
 
@@ -183,7 +183,7 @@ On the phone, on Wi-Fi:
 2. Open SideStore → My Apps → **Refresh All**, and wait until each app shows 7 days again.
 3. Turn WireGuard off, and Tailscale on again when you use it.
 
-Do it before the 7 days are over, best with a weekly reminder; My Apps shows how many are left. When you forgot, do the same: nothing in the app is lost. SideStore can also do it in the background, but do not rely on that.
+Do it before the 7 days are over, best with a weekly reminder; My Apps shows how many are left. When you forgot, the app does not open any more; do the same then, and nothing in it is lost. SideStore can also do it in the background, but do not rely on that.
 
 It renews the apps that were installed with SideStore (step 9). If omp app is missing in My Apps, do step 9 again: it goes over the installed one and keeps its pairing.
 
