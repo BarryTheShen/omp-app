@@ -33,6 +33,8 @@ mock.module("expo-updates", () => ({
   },
 }));
 mock.module("../src/diagnostics", () => ({
+  // Not used here; a test file that runs after this one in the same process may read it.
+  forgetReports: () => undefined,
   reportProblem: (message: string) => reported.push(message),
   restarting: () => undefined,
 }));
