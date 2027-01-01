@@ -418,7 +418,7 @@ export class ServerBrowser {
     // Chrome starts with one tab, in front; of several, which is in front is not known until one is shown.
     this.#front = this.#tabs.size === 1 ? ([...this.#tabs.keys()][0] ?? null) : null;
     this.#sync = setInterval(() => void this.#syncTabs(cdp), TAB_SYNC_MS);
-    logger?.info("browser.started", { address: active.host, pid: child.pid ?? 0 });
+    logger?.info("browser.started", { port: this.port, address: active.host, pid: child.pid ?? 0 });
     this.#tellTabs();
     for (const listener of this.#stateListeners) listener(true);
   }
