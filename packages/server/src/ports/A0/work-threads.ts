@@ -460,6 +460,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   let briefingAt = 0;
   const changedAt = new Map<WorkThreadId, number>();
   let aside: Set<WorkThreadId> = new Set();
+  const titles = { get: (id: string) => store.titleOf(id) };
   /**
    * A thread as the apps get it: one whose questions are set aside has none that waits, and a question the person put
    * away does not wait before its time. Its count says it, as a field of its own would make every app from before refuse
@@ -468,7 +469,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   const shown = (summary: WorkThreadSummary): WorkThreadSummary => {
     const waiting = aside.has(summary.id) ? 0 : (away?.waitingIn(summary) ?? summary.unanswered);
     const { last } = summary;
-    const text = last === null ? "" : withThreadNames(last.text, (id) => store.titleOf(id));
+    const text = last === null ? "" : withThreadNames(last.text, titles);
     return waiting === summary.unanswered && text === (last?.text ?? "")
       ? summary
       : { ...summary, unanswered: waiting, last: last === null ? null : { ...last, text } };

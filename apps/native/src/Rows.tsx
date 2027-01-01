@@ -988,7 +988,7 @@ function Group({
   const now = pending[pending.length - 1];
   const title =
     lastLead?.kind === "lead"
-      ? withThreadNames(leadTitle(lastLead.text), (id) => threads?.get(id))
+      ? withThreadNames(leadTitle(lastLead.text), threads)
       : now !== undefined
         ? (now.intent ?? `${now.name} ${callSummary(now.name, now.args, threads)}`)
         : countsByTool(calls.map((call) => call.name));

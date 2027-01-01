@@ -1,10 +1,10 @@
 /**
  * The day's briefing at the top of the dashboard's Overview, as the web's (`DashboardBriefing`): written by the server
- * each morning at 9:00, in tiers (what needs you, in progress, done, quiet); a tap on a thread's title opens the thread.
+ * each morning at 9:00, in tiers (what needs you, in progress, done, quiet); a tap on a thread's title opens the thread
+ * (`NamedThreads`).
  */
-import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
+import type { WorkThreadList } from "@omp-app/contracts";
 import { StyleSheet, Text, View } from "react-native";
-import { ThreadLinks } from "../links";
 import { Md } from "../Rows";
 import { colors } from "../theme";
 
@@ -16,13 +16,7 @@ const WHEN = new Intl.DateTimeFormat("en", {
   minute: "2-digit",
 });
 
-export function BriefingPart({
-  list,
-  onOpenThread,
-}: {
-  list: WorkThreadList | null;
-  onOpenThread: (thread: WorkThreadSummary) => void;
-}) {
+export function BriefingPart({ list }: { list: WorkThreadList | null }) {
   const briefing = list?.briefing ?? null;
   if (list === null) return null;
   return (
@@ -35,14 +29,7 @@ export function BriefingPart({
       ) : (
         <>
           <Text style={styles.muted}>Written {WHEN.format(briefing.at)}</Text>
-          <ThreadLinks
-            onOpenThread={(id) => {
-              const thread = list.threads.find((each) => each.id === id);
-              if (thread !== undefined) onOpenThread(thread);
-            }}
-          >
-            <Md text={briefing.text} />
-          </ThreadLinks>
+          <Md text={briefing.text} />
         </>
       )}
     </View>

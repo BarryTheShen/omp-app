@@ -69,8 +69,7 @@ export function ToolGroup({
   const status = now !== undefined || busy ? "run" : failed > 0 ? "err" : "ok";
   // The model's last lead-in ("Checking the queue:") says what the group is doing: its title, as plain words.
   const lead = items.findLast((item) => item.kind === "lead");
-  const title =
-    lead?.kind === "lead" ? withThreadNames(leadTitle(lead.text), (id) => threads?.get(id)) : null;
+  const title = lead?.kind === "lead" ? withThreadNames(leadTitle(lead.text), threads) : null;
 
   return (
     <div className={`tv-card tv-group${failed > 0 ? " tv-card--error" : ""}`}>

@@ -66,8 +66,13 @@ realTest.describe("new UI: a thread's id in a text", () => {
       // Under its new name also where it was named before.
       await expect(transcript(page).getByText(/to thread The disk is full/)).toBeVisible();
       await expect(card).toContainText("Backups · The steps are in The disk is full.");
+      // A task of the chat's to-do list, over the message box and on its card.
+      await call("todo", { op: "init", items: [`Clean up for ${disk}`] }, /Remaining items/);
+      await expect(page.locator('[data-tour="todos"]')).toContainText(
+        "Clean up for The disk is full",
+      );
 
-      await reply.getByRole("link", { name: "Backups" }).click();
+      await reply.getByRole("link", { name: "Backups" }).first().click();
       const thread = workbench(page).getByRole("region", { name: "Thread: Backups" });
       await expect(thread).toContainText("The steps are in The disk is full.", { timeout: 30_000 });
       await expect(thread.getByRole("cell", { name: "The disk is full" })).toBeVisible();
@@ -101,7 +106,7 @@ realTest.describe("new UI: a thread's id in a text", () => {
       );
       await page.screenshot({ path: "test-results/zz-thread-names-small.png" });
       const full = page.context().waitForEvent("page");
-      await reply.getByRole("link", { name: "The disk is almost full" }).click();
+      await reply.getByRole("link", { name: "The disk is almost full" }).first().click();
       const thread = workbench(await full).getByRole("region", {
         name: "Thread: The disk is almost full",
       });

@@ -5,6 +5,7 @@ import { GoalDetails } from "../../goal/GoalDetails";
 import { KEYS, keycap } from "../../keys/table";
 import { currentTask, finished } from "../../todos/progress";
 import { TodoList } from "../../todos/TodoList";
+import { useNamedTodos } from "../../todos/useNamedTodos";
 
 function Section({
   title,
@@ -52,7 +53,9 @@ function ChatProgress({
   readonly openGoal: (chat: ChatController) => void;
 }): ReactNode {
   const goal = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().goal);
-  const todos = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().todos);
+  const todos = useNamedTodos(
+    useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().todos),
+  );
   const plan = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().planMode);
   const tasks = todos.flatMap((phase) => phase.tasks);
   const done = tasks.filter(finished).length;

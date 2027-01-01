@@ -7,7 +7,7 @@
 import { WORK_THREAD_TOOLS, type WorkThreadTool } from "../chat-host/work-threads";
 import { shortName } from "./chat-mentions";
 import { plainLine } from "./plain-line";
-import { type ThreadNames, withThreadNames } from "./thread-names";
+import { type ThreadNames, withoutOpenThreadId, withThreadNames } from "./thread-names";
 
 /** What a call's row says. `thread`: null for a call about no thread of its own; its id where no name is known. */
 export interface ThreadCallWords {
@@ -34,7 +34,8 @@ const listOf = (value: unknown): readonly Args[] =>
 
 /** What an update changes when it has no words: the steps done, the name or the kind it gives, when it will be ready. */
 function changes({ progress, title, kind, eta, tags }: Args, thread: string): string {
-  if (isArgs(progress)) return `${progress.done} of ${progress.total} steps done`;
+  if (isArgs(progress) && Number.isInteger(progress.done) && Number.isInteger(progress.total))
+    return `${progress.done} of ${progress.total} steps done`;
   // The row begins with the thread's name as it is now, most often this one.
   if (textOf(title) !== "") return title === thread ? "new name" : `new name: ${textOf(title)}`;
   if (textOf(eta) !== "") return eta === "none" ? "no time any more" : `ready: ${textOf(eta)}`;
@@ -89,8 +90,11 @@ export function threadCallWords(
     for (const known of names?.keys() ?? []) if (known.startsWith(id)) return "";
     return id;
   };
-  const plain = (markdown: string): string =>
-    withThreadNames(plainLine(markdown), (id) => names?.get(id));
+  const plain = (markdown: string): string => {
+    // A chat read later has a long text cut (`light-entries.ts`), and the cut may go through an id.
+    const whole = markdown.length < SAYS_MAX ? markdown : withoutOpenThreadId(markdown, names);
+    return withThreadNames(plainLine(whole), names);
+  };
   const id = textOf(given.id);
   const thread = tool === "thread_open" ? plain(textOf(given.title)) : nameOf(id);
   return {

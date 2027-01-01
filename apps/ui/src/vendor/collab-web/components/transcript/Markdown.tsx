@@ -272,7 +272,7 @@ const openTables = new WeakSet<object>();
 function tableChartHtml(token: Tokens.Table): string {
 	if (token.raw.length > 64_000) return "";
 	// A thread's id stands in the chart as in its table: by its name.
-	const words = (cell: Tokens.TableCell): string => withThreadNames(cell.text, (id) => knownThreads?.get(id));
+	const words = (cell: Tokens.TableCell): string => withThreadNames(cell.text, knownThreads);
 	const chart = tableChart(
 		token.header.map(words),
 		token.rows.map((row) => row.map(words)),

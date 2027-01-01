@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button";
 import { agentRuns } from "../agents/agentOrder";
 import { agentsSaid } from "../agents/agentsSaid";
 import { litColor, litOf } from "../panels/workbench/threads";
-import { currentTask, finished } from "../todos/progress";
+import { currentTask, finished, type TodoPhases } from "../todos/progress";
+import { useNamedTodos } from "../todos/useNamedTodos";
 import type { ChatController } from "./controller";
 
 type Snapshot = ReturnType<ChatController["store"]["getSnapshot"]>;
 
+const NO_TODOS: TodoPhases = [];
 const NO_CHAT = {
   subscribe: () => () => {},
   getSnapshot: (): Snapshot | null => null,
@@ -35,7 +37,7 @@ export function PhoneDetailsButton({
 }): ReactNode {
   const store = chat?.store ?? NO_CHAT;
   const snapshot = useSyncExternalStore<Snapshot | null>(store.subscribe, store.getSnapshot);
-  const phases = snapshot?.todos ?? [];
+  const phases = useNamedTodos(snapshot?.todos ?? NO_TODOS);
   const tasks = phases.flatMap((phase) => phase.tasks);
   const agents = snapshot?.agents ?? [];
   const agentsTotal = agents.length + (snapshot?.agentsUnread ?? 0);

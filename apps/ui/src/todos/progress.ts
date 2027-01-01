@@ -1,3 +1,4 @@
+import { type ThreadNames, withThreadNames } from "@omp-app/contracts";
 import type { ChatHostState } from "@omp-app/contracts/chat-host";
 
 export type TodoPhases = ChatHostState["todoPhases"];
@@ -15,3 +16,13 @@ export function currentTask(phases: TodoPhases): TodoTask | null {
     null
   );
 }
+
+/** The list as the person reads it: a thread that a task names by its id is named by its name. */
+export const namedTodos = (phases: TodoPhases, threads: ThreadNames | null): TodoPhases =>
+  phases.map((phase) => ({
+    ...phase,
+    tasks: phase.tasks.map((task) => ({
+      ...task,
+      content: withThreadNames(task.content, threads),
+    })),
+  }));

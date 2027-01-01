@@ -49,14 +49,13 @@ test("a name that follows its id stands for both", () => {
 });
 
 test("a line of plain text names its threads, and leaves paths and other words", () => {
-  const nameOf = (id: string) => known.get(id);
-  expect(withThreadNames(`The steps are in ${DISK}, as is mx1111aaaa2222`, nameOf)).toBe(
+  expect(withThreadNames(`The steps are in ${DISK}, as is mx1111aaaa2222`, known)).toBe(
     "The steps are in The disk is almost full, as is mx1111aaaa2222",
   );
   for (const text of [`threads/${DISK}.files/a.jpg`, `id=${DISK}`, `${DISK}.jsonl`, "no one here"])
-    expect(withThreadNames(text, nameOf)).toBe(text);
-  expect(withThreadNames(`It is in ${DISK}.`, nameOf)).toBe("It is in The disk is almost full.");
-  expect(withThreadNames(`Closed ${DISK} ("The disk is almost full"). See ${DISK}`, nameOf)).toBe(
+    expect(withThreadNames(text, known)).toBe(text);
+  expect(withThreadNames(`It is in ${DISK}.`, known)).toBe("It is in The disk is almost full.");
+  expect(withThreadNames(`Closed ${DISK} ("The disk is almost full"). See ${DISK}`, known)).toBe(
     "Closed The disk is almost full. See thread",
   );
 });
