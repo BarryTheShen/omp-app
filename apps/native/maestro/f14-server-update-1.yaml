@@ -12,12 +12,12 @@ appId: app.ompapp.native
 - tapOn: "Settings"
 - tapOn: "App"
 - extendedWaitUntil:
-    visible: "Version and updates, 0.4.1 is out"
+    visible: "Version and updates, 0.4.1 is available"
     timeout: 20000
 - takeScreenshot: f14-server-list
-- tapOn: "Version and updates, 0.4.1 is out"
+- tapOn: "Version and updates, 0.4.1 is available"
 - extendedWaitUntil:
-    visible: "omp-app 0.4.1 is out.*"
+    visible: "omp-app 0.4.1 is available.*"
     timeout: 20000
 - tapOn: "Update server"
 - tapOn: "Install omp-app 0.4.1"

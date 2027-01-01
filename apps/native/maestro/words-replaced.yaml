@@ -9,9 +9,9 @@ appId: app.ompapp.native
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: words-replaced
-- tapOn: "I set it up anew"
+- tapOn: "Confirm new setup"
 - extendedWaitUntil:
-    notVisible: "I set it up anew"
+    notVisible: "Confirm new setup"
     timeout: 10000
 - launchApp:
     stopApp: true
@@ -20,7 +20,7 @@ appId: app.ompapp.native
     timeout: 30000
 # It looks once the start is through: some seconds, and longer on a busy Mac.
 - extendedWaitUntil:
-    visible: "I set it up anew"
+    visible: "Confirm new setup"
     timeout: 20000
     optional: true
-- assertNotVisible: "I set it up anew"
+- assertNotVisible: "Confirm new setup"

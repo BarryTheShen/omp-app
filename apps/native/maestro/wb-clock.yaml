@@ -44,5 +44,5 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - takeScreenshot: clock-answered
 - extendedWaitUntil:
-    notVisible: "Take back"
+    notVisible: "Undo"
     timeout: 15000

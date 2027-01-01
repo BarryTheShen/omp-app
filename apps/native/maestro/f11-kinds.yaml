@@ -104,7 +104,7 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "letter.odt"
 - extendedWaitUntil:
-    visible: "Could not get it: Files of this kind are shown .*"
+    visible: "Could not load the preview. Files of this kind are shown .*"
     timeout: 30000
 - takeScreenshot: f11-letter
 - swipe:

@@ -43,7 +43,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Kind: Bug"
     timeout: 20000
-- tapOn: "Add a tag"
+- tapOn: "Add tag"
 # A tag in use already (a try before this one made it) is offered in a menu first.
 - runFlow:
     when:
@@ -94,7 +94,7 @@ appId: app.ompapp.native
 - tapOn:
     id: "workbench-message"
 - inputText: "Check the sign-in page"
-- tapOn: "Open a thread for it"
+- tapOn: "Create thread"
 # The new thread opens over the chat (its kind, New, is in the header's details); back from it lands on the details'
 # Workbench, or on the chat.
 # On a busy runner it does not open by itself, and stands under Open, not under Closed, which shows.

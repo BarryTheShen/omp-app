@@ -30,7 +30,7 @@ appId: app.ompapp.native
     id: "mcp-command"
 - inputText: "true"
 - takeScreenshot: f14-mcp-editor
-- tapOn: "Add the server"
+- tapOn: "Add server"
 - extendedWaitUntil:
     visible: "probe added.*"
     timeout: 20000

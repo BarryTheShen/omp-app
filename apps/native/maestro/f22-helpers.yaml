@@ -51,12 +51,12 @@ appId: app.ompapp.native
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: f22-helper
-- tapOn: "Its brief"
+- tapOn: "Instructions"
 - extendedWaitUntil:
     visible: "(?s).*nested_steer_child: keep taking steps.*"
     timeout: 30000
 - takeScreenshot: f22-helper-brief
-- tapOn: "Its brief"
+- tapOn: "Instructions"
 - tapOn:
     id: "agent-message"
 - inputText: "steer_probe: wrap up"

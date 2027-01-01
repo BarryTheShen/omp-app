@@ -31,7 +31,7 @@ appId: app.ompapp.native
     duration: 800
 - waitForAnimationToEnd
 - takeScreenshot: ipad-panel-wider
-- tapOn: "More modules"
+- tapOn: "More panels"
 - waitForAnimationToEnd
 - takeScreenshot: ipad-panel-more
 - tapOn: "Close More"
