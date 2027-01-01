@@ -28,6 +28,27 @@ async function send(page: Page, text: string): Promise<void> {
   await page.getByRole("button", { name: "Send" }).click();
 }
 
+realTest.describe("new UI lite view, with no model to ask", () => {
+  realTest.use({ noModel: true, seedSessions: 1 });
+
+  realTest(
+    "a first message omp refused is in New chat's box again after a look at another chat",
+    async ({ realApp }) => {
+      realApp.allowProblem(/./);
+      const page = await realApp.open({ path: "/lite" });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(page, "nobody to ask");
+      await expect(page.getByText(/No model/).first()).toBeVisible({ timeout: 60_000 });
+      await expect(box(page)).toHaveValue("nobody to ask");
+      await page.getByTitle("Recent chats").click();
+      await page.getByRole("option", { name: /Seeded chat 1/ }).click();
+      await expect(box(page)).toHaveValue("");
+      await page.getByRole("button", { name: "New chat" }).click();
+      await expect(box(page)).toHaveValue("nobody to ask", { timeout: 30_000 });
+    },
+  );
+});
+
 realTest.describe("new UI lite view", () => {
   realTest(
     "text typed in a new chat is there again after a reload, and gone from the next new chat once sent",
