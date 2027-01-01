@@ -1705,7 +1705,7 @@ export class NativeChat {
           () => this.whenSent(),
           () => undefined,
         );
-    } else if (this.store.getSnapshot().entries.length > 0) this.#hasBegun();
+    } else if (this.store.showsMessage) this.#hasBegun();
     await this.dispose();
   }
 

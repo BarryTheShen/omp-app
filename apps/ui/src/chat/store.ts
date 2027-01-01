@@ -986,6 +986,14 @@ export class ChatStore {
     );
   }
 
+  /**
+   * Whether a message is shown, said or on its way. Its rows do not say so: the file of a new chat whose first message
+   * omp refused may have a line of its model, and nothing else.
+   */
+  get showsMessage(): boolean {
+    return this.#snapshot.entries.some(({ type }) => type === "message");
+  }
+
   /** Whether the result of the call `toolCallId` is among what is shown, from the file or by an event. */
   hasResult(toolCallId: string): boolean {
     return this.#entries.some(

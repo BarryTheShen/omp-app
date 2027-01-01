@@ -15,6 +15,7 @@ import { useChatTitle } from "../chat/chatTitle";
 import type { ChatController } from "../chat/controller";
 import { LinkPlace } from "../links/LinkEngine";
 import type { Caret } from "./caret";
+import { watchFirst } from "./firstMessage";
 import { type ChatToOpen, useOpenedChat } from "./useOpenedChat";
 
 /** A chat the page draws. `id` is its own for as long as the page is open: a new chat keeps it when it gets the chat's. */
@@ -133,22 +134,6 @@ export function ShownChat({
   );
 }
 
-const watched = new WeakSet<ChatController>();
-/** Tells when a new chat's first message comes back. It may do so with another chat shown by then: it is watched on. */
-function watchFirst(controller: ChatController, onBack: ChatHost["onBack"]): void {
-  if (watched.has(controller)) return;
-  watched.add(controller);
-  const { store } = controller;
-  let goes = store.getSnapshot().entries.length > 0;
-  const stop = store.subscribe(() => {
-    if (store.hasMessages) return stop();
-    const isThere = store.getSnapshot().entries.length > 0;
-    // Once its words are in the box again.
-    if (goes && !isThere) setTimeout(onBack, 0, controller);
-    goes = isThere;
-  });
-}
-
 /**
  * Tells the page of a new chat's first message, of the chat it became once omp has opened it, and of a message that came
  * back.
@@ -164,7 +149,7 @@ function Beginning({
 }): ReactNode {
   /** Null before the first message; then the chat's id once it is known, else "". */
   const begun = useSyncExternalStore(controller.store.subscribe, () => {
-    if (controller.store.getSnapshot().entries.length === 0) return null;
+    if (!controller.store.showsMessage) return null;
     return (controller.sessionFile !== null && controller.threadId) || "";
   });
   const latest = useRef(chat);

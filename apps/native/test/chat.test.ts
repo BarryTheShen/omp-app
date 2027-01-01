@@ -54,6 +54,14 @@ interface Call {
 let deliver: (payload: unknown, seq: number) => void = () => {};
 let seq = 0;
 
+const MODEL_LINE = {
+  type: "model_change",
+  id: "e-1",
+  parentId: null,
+  timestamp: "2026-11-18T00:00:00.000Z",
+  model: "fake/one",
+} as const;
+
 /**
  * A link whose `open` answers `opens` in turn; the first `windowFailures` file reads fail (the link dropping in the middle
  * of an open). Every call is recorded.
@@ -845,6 +853,24 @@ describe("NativeChat", () => {
     const chat = new NativeChat(link.client, target);
     await chat.open();
     await chat.send("hello").catch(() => chat.draft.change("hello"));
+    await settle();
+    await chat.leaves();
+    expect(await new NativeChat(link.client, target).draft.load()).toBe("hello");
+  });
+
+  test("a refused first message is in the new chat's box again when its chat's file has the line of its model", async () => {
+    keepInMemory();
+    const target = { kind: "new", folder: "/work" as never } as const;
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      prompt: async () => {
+        throw new AppFailure({ code: "internal", message: "No model", retryable: false });
+      },
+    });
+    const chat = new NativeChat(link.client, target);
+    await chat.open();
+    await chat.send("hello").catch(() => chat.draft.change("hello"));
+    chat.store.setWindow([MODEL_LINE], false, true);
     await settle();
     await chat.leaves();
     expect(await new NativeChat(link.client, target).draft.load()).toBe("hello");
