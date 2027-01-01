@@ -29,6 +29,7 @@ import {
   type FirstPromptsArgs,
   type FirstPromptsResult,
   FolderPath,
+  firstLetters,
   firstPromptTextOf,
   isUiStateEvent,
   lightEntry,
@@ -305,7 +306,7 @@ const FIRST_PROMPT_CHARS = 200;
 function noteFirstPrompt(entry: ChatEntry, sent: string): void {
   if (entry.firstPrompt !== undefined) return;
   const text = firstPromptTextOf(sent).replace(/\s+/g, " ").trim();
-  if (text !== "") entry.firstPrompt = text.slice(0, FIRST_PROMPT_CHARS);
+  if (text !== "") entry.firstPrompt = firstLetters(text, FIRST_PROMPT_CHARS);
 }
 /** The connection a queued task opens a chat for (#14): no page has it, so the task lets its view go once it has sent. */
 const TASK_CONNECTION = "app:tasks";

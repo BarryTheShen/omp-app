@@ -1,6 +1,7 @@
 import {
   type AddTaskArgs,
   AppFailure,
+  firstLetters,
   type MoveTaskArgs,
   QueuedTask,
   type StreamKey,
@@ -152,7 +153,7 @@ export class TaskQueue {
       .map((task) =>
         task.text.length <= TASK_TEXT_MAX
           ? task
-          : { ...task, text: task.text.slice(0, TASK_TEXT_MAX) },
+          : { ...task, text: firstLetters(task.text, TASK_TEXT_MAX) },
       );
   }
 

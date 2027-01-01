@@ -1,6 +1,6 @@
 //! Agent access on this computer (#20), as the desktop app shows it: the commands behind the side bar's Agent access
-//! panel, the red tray icon while access is on, a notification that stays while an agent session runs, and one that
-//! stays for each agent's request until it is answered (a click opens the panel).
+//! panel, the red tray icon while access is on, and a notification that stays for each agent's request until it is
+//! answered (a click opens the panel).
 //!
 //! The app talks to this computer's agent (`omp-app-device run`, a user service) over its control socket,
 //! `$XDG_RUNTIME_DIR/omp-app-device/agent.sock`. The panel controls this computer's agent access from a window on any
@@ -676,9 +676,9 @@ fn show_app(app: &AppHandle) {
     }
 }
 
-/// Follows the agent: keeps its events for the panel, shows the tray while access is on, when a session starts says so
-/// in a notification that stays, and keeps one notification for each request waiting for the person (a click opens the
-/// Agent access panel). Waits for an agent that is not running yet.
+/// Follows the agent: keeps its events for the panel, shows the tray while access is on, and keeps one notification for
+/// each request waiting for the person (a click opens the Agent access panel). Waits for an agent that is not running
+/// yet.
 pub fn watch(app: AppHandle) {
     let _ = started().set(Instant::now());
     let clicks = app.clone();
@@ -755,19 +755,6 @@ fn take(app: &AppHandle, event: Value) {
                     *left_item().lock().expect("the tray line lock") = None;
                 }
             });
-        }
-        Some("wrapper") if event["event"]["type"].as_str() == Some("start") => {
-            // A lasting notification and the red tray icon say an agent is at work; what it runs shows in the panel. The
-            // chat the session is for names it, when the server said.
-            let command = notification_text(event["event"]["command"].as_str().unwrap_or(""), 200);
-            let body = match event["chat"].as_str() {
-                Some(chat) => format!(
-                    "\u{201c}{}\u{201d}: {command}",
-                    notification_text(chat, 120)
-                ),
-                None => command,
-            };
-            commands::notify_lasting("omp agent is controlling this computer", &body);
         }
         // A request's own notification comes from the `chats` and `folders` events below, so its notice is not shown.
         Some("notice") if event["kind"].as_str() == Some("request") => {}

@@ -6,6 +6,7 @@
  *   `mentions.ts`): the chat's name made of its first words, a notice on a phone and a search show the text as it is.
  */
 import { ThreadId } from "./ids";
+import { firstLetters } from "./letters";
 import { expandMentions, type SentMentions, withMentions } from "./mentions";
 
 const SCHEME = "omp-chat:";
@@ -15,12 +16,7 @@ const LINK = /@\[([^\]\n]+)\]\(omp-chat:([^)\s]+)\)/g;
 
 /** A chat's or a thread's name within a sentence: cut when it is long, never through an emoji. */
 export const shortName = (name: string, most = NAME_MAX): string =>
-  name.length <= most
-    ? name
-    : `${name
-        .slice(0, most - 1)
-        .replace(/[\ud800-\udbff]$/, "")
-        .trimEnd()}…`;
+  name.length <= most ? name : `${firstLetters(name, most - 1).trimEnd()}…`;
 
 /**
  * A chat's name as a mention has it: on one line, no brackets (its link ends at them), not too long. One named after a
