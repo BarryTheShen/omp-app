@@ -42,7 +42,7 @@ export function RoundEnd({
   useEffect(() => {
     if (!cheer) return;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    ring.value = withSpring(1, { damping: 9, stiffness: 140 });
+    ring.value = withSpring(1, { damping: 9, stiffness: 140, mass: 1 });
   }, [cheer, ring]);
   const ringStyle = useAnimatedStyle(() => ({ transform: [{ scale: ring.value }] }));
   return (

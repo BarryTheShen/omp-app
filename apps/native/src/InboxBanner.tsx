@@ -67,7 +67,8 @@ export function InboxBanner({
   const shown = useRef<News | null>(null);
   if (news !== null) shown.current = news;
   useEffect(() => {
-    drop.value = withSpring(news === null ? -160 : 0, { damping: 20, stiffness: 220 });
+    // Reanimated's own mass is 4: the banner fell 50 pt too low, over what stands under the title, and bounced back.
+    drop.value = withSpring(news === null ? -160 : 0, { damping: 20, stiffness: 220, mass: 1 });
   }, [news, drop]);
   const swipe = useRef(
     PanResponder.create({
