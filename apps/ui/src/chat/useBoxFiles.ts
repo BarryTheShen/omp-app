@@ -15,10 +15,19 @@ const MB = 1024 * 1024;
 export const tooLargeText = (name: string, size: number): string =>
   `${name} is not attached: a file can be up to ${MAX_FILE_BYTES / MB} MB, and this one is ${(size / MB).toFixed(1)} MB.`;
 
+/** How long a message waits for what this device keeps of its box: a browser may not answer at all. */
+const KEPT_WAIT_MS = 1_500;
+
 /** What a message box holds beside its text: the pictures and files of the next message. */
 export interface BoxFiles extends KeptBox {
   /** A picture is still being read, or a file still on its way up: a message sent now waits for it. */
   readonly busy: boolean;
+  /**
+   * What is kept of the box while that is still being read, for a moment after it opened: its text, which names the
+   * pictures, stands there already, and a message sent then went without them. Null once they are in the box; it ends
+   * with whether that box is still the one shown.
+   */
+  readonly coming: () => Promise<boolean> | null;
   /** What it holds now, for what comes seconds later. */
   readonly now: () => KeptBox & { readonly reading: boolean };
   readonly change: (next: (held: KeptBox) => KeptBox) => void;
@@ -88,8 +97,20 @@ export function useBoxFiles({
   /** Done once what was kept of the box is in it again; only then is it written. */
   const back = useRef<Promise<void>>(Promise.resolve());
   const isBack = useRef(false);
+  const isLate = useRef(false);
+  const isShown = useRef(false);
   /** How many boxes it was before this one. */
   const before = useRef(0);
+
+  const coming = (): Promise<boolean> | null => {
+    if (isBack.current || isLate.current) return null;
+    const own = namesNow.current();
+    const late = new Promise<void>((done) => setTimeout(done, KEPT_WAIT_MS));
+    return Promise.race([back.current, late]).then(() => {
+      isLate.current = true;
+      return isShown.current && namesNow.current().some((name) => own.includes(name));
+    });
+  };
 
   const change = (next: (held: KeptBox) => KeptBox): void => {
     const before = held.current;
@@ -120,6 +141,7 @@ export function useBoxFiles({
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for the box, as it shows
   useEffect(() => {
     let active = true;
+    isShown.current = true;
     back.current = keptBoxes()
       .load(names())
       .then((kept) => {
@@ -135,6 +157,7 @@ export function useBoxFiles({
     });
     return () => {
       active = false;
+      isShown.current = false;
       before.current += 1;
       gone();
       for (const file of held.current.files) uploadOf(file.id)?.follow(null);
@@ -215,6 +238,7 @@ export function useBoxFiles({
     busy:
       reading > 0 ||
       shown.files.some((file) => file.progress !== null && file.failed === undefined),
+    coming,
     now: () => ({ ...held.current, reading: readingNow.current > 0 }),
     change,
     add,

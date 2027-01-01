@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { expandMentions, withAttached } from "@omp-app/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AttachedFile } from "./attachedFiles";
 import type { Attachment } from "./attachments";
 import type { BoxFolder } from "./boxUploads";
@@ -139,6 +139,11 @@ export function useMessageBox({
   );
 
   const send = (mode: SendMode): void => {
+    const coming = text.now().trim() === "" ? null : files.coming();
+    if (coming !== null) {
+      void coming.then((isThere) => isThere && sendNow.current(mode));
+      return;
+    }
     const typed = text.now();
     const held = files.now();
     const compacted = compactImageMarkers(
@@ -146,8 +151,16 @@ export function useMessageBox({
       held.pictures.length,
     );
     const pictures = compacted.keep.flatMap((place) => held.pictures[place] ?? []);
-    if (compacted.text === "" && pictures.length === 0 && held.files.length === 0 && !held.reading)
+    if (
+      compacted.text === "" &&
+      pictures.length === 0 &&
+      held.files.length === 0 &&
+      !held.reading
+    ) {
+      // Emptied while it waited: what is added next does not go by itself.
+      setWaiting(null);
       return;
+    }
     const missing = held.files.find((file) => file.failed !== undefined);
     if (missing !== undefined) {
       setProblem(`${missing.name} is not uploaded: ${missing.failed}`);
@@ -191,6 +204,8 @@ export function useMessageBox({
       mode,
     );
   };
+  const sendNow = useRef(send);
+  sendNow.current = send;
   // biome-ignore lint/correctness/useExhaustiveDependencies: sends once, when the chat is ready and the files are up
   useEffect(() => {
     if (!starting && !files.busy && waiting !== null) send(waiting);
