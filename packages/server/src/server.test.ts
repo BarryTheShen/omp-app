@@ -993,6 +993,39 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   });
+  test("sends no half of an emoji: a reader that is not JavaScript refuses the whole frame it stands in", async () => {
+    const serverVersion = `1.0 ${"🕵️".slice(0, 1)}… 🕵️`;
+    const app = createAppServer({
+      port: 0,
+      token: "right",
+      origins: ["http://allowed.test"],
+      serverVersion,
+    });
+    try {
+      const welcome = await new Promise<string>((resolve, reject) => {
+        const socket = new WebSocket(`${app.url.replace("http", "ws")}/ws?token=right`, {
+          headers: { origin: "http://allowed.test" },
+        });
+        socket.onopen = () =>
+          socket.send(
+            JSON.stringify({
+              type: "hello",
+              protocols: ["omp-app/1"],
+              client: { name: "test-client", version: "1.0.0" },
+            }),
+          );
+        socket.onmessage = (event) => {
+          socket.close();
+          resolve(String(event.data));
+        };
+        socket.onerror = () => reject(new Error("WebSocket upgrade failed"));
+      });
+      expect(welcome).not.toContain("\\ud83d");
+      expect(JSON.parse(welcome)).toMatchObject({ type: "welcome", serverVersion: "1.0 … 🕵️" });
+    } finally {
+      await app.stop();
+    }
+  });
   test("packs each frame against the ones before it for a client that keeps them: nearly the same again takes a tenth", async () => {
     const serverVersion = `0.0.0-${"long".repeat(200)}`;
     const app = createAppServer({

@@ -2,6 +2,7 @@ import { appendFile, mkdir, readdir, readFile, stat, truncate, writeFile } from 
 import { join } from "node:path";
 import {
   attachedSummary,
+  firstLetters,
   type OpenWorkThreadArgs,
   plainLine,
   ThreadId,
@@ -119,7 +120,9 @@ const defaultId = (): string =>
 /** An entry's words as the list's row and the briefing (which shows them inside its own list) have them: one line, cut. */
 const cut = (markdown: string): string => {
   const text = plainLine(markdown);
-  return text.length <= LAST_TEXT_MAX ? text : `${text.slice(0, LAST_TEXT_MAX - 1).trimEnd()}…`;
+  return text.length <= LAST_TEXT_MAX
+    ? text
+    : `${firstLetters(text, LAST_TEXT_MAX - 1).trimEnd()}…`;
 };
 
 /**

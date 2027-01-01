@@ -5,6 +5,7 @@
  */
 import { join } from "node:path";
 import {
+  firstLetters,
   ThreadId,
   type WorkThreadAnswer,
   type WorkThreadEntry,
@@ -87,7 +88,7 @@ export function quoted(message: string, piece: string): string {
   );
 }
 
-const cut = (text: string): string => (text.length <= MOST ? text : `${text.slice(0, MOST)}…`);
+const cut = (text: string): string => (text.length <= MOST ? text : `${firstLetters(text, MOST)}…`);
 
 /** What an answer says: the choices, the written answer, the note. */
 function answerWords(answer: WorkThreadAnswer): string {

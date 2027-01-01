@@ -9,6 +9,7 @@ import {
   type AgentsResult,
   AppFailure,
   FolderPath,
+  firstLetters,
   type StreamKey,
   streamKey,
   type ThreadId,
@@ -317,7 +318,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       await chats.tell(chat, withAppNotice("thread", notice));
     }
     void Promise.all([
-      chats.name(chat, `${agent.name}: ${job.title}`.slice(0, NAME_MAX)),
+      chats.name(chat, firstLetters(`${agent.name}: ${job.title}`, NAME_MAX)),
       chats.pauseAt(chat, AGENTS_UP_TO_PERCENT),
     ]).catch((error: unknown) =>
       logger?.warn("agents.chat_not_set_up", { chat, error: String(error) }),

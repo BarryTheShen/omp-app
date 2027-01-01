@@ -3,9 +3,11 @@
  * the server restarts, and writes down how it ended for the server that comes. Elsewhere it is a child of the server, which
  * ends with it.
  */
+
 import { closeSync, openSync } from "node:fs";
 import { mkdir, open, readFile, rm, stat, truncate } from "node:fs/promises";
 import { join } from "node:path";
+import { firstLetters } from "@omp-app/contracts";
 import { stopProcessTree } from "../process/process-tree";
 
 /** What starting a watch's program takes. */
@@ -138,7 +140,9 @@ class RunFiles {
       .trimEnd()
       .split("\n")
       .slice(-SAID_LINES)
-      .map((line) => (line.length <= SAID_LINE_MAX ? line : `${line.slice(0, SAID_LINE_MAX - 1)}…`))
+      .map((line) =>
+        line.length <= SAID_LINE_MAX ? line : `${firstLetters(line, SAID_LINE_MAX - 1)}…`,
+      )
       .join("\n");
   }
 

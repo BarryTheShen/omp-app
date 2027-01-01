@@ -34,7 +34,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import type { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { isEnoent } from "@oh-my-pi/pi-utils";
-import { HELPERS_RECENT_MS } from "@omp-app/contracts";
+import { firstLetters, HELPERS_RECENT_MS } from "@omp-app/contracts";
 import {
   HELPER_NAME_MAX,
   HELPERS_MAX,
@@ -56,7 +56,7 @@ export const PROGRESS_EVERY_MS = 1_000;
 export const PROGRESS_TEXT_CHARS = 200;
 
 const cut = (text: string): string =>
-  text.length > PROGRESS_TEXT_CHARS ? `${text.slice(0, PROGRESS_TEXT_CHARS)}…` : text;
+  text.length > PROGRESS_TEXT_CHARS ? `${firstLetters(text, PROGRESS_TEXT_CHARS)}…` : text;
 
 type Progress = SubagentProgressPayload["progress"];
 
@@ -412,7 +412,7 @@ export class SubagentRoster {
         id: payload.id,
         at: Date.now(),
         status: payload.status,
-        ...(name === undefined ? {} : { name: name.slice(0, HELPER_NAME_MAX) }),
+        ...(name === undefined ? {} : { name: firstLetters(name, HELPER_NAME_MAX) }),
       };
       this.#ended.delete(payload.id);
       this.#ended.set(payload.id, end);
