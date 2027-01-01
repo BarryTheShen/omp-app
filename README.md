@@ -23,7 +23,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 ### Work and questions wait for you
 
 - **Workbench threads.** Each chat keeps its work in threads, one per bug, feature, task or question, with its updates, steps, links and questions, kept on the server. A thread is open while there is work on it, and closed once it is done.
-- **Agents.** A chat can be a persistent agent, which stays and keeps its own work in order, or you make one with a form: it gets jobs at set times, from GitHub issues or from you, and works each in a chat of its own, in the folders you allow it.
+- **Agents.** A chat whose work goes on for good can be a persistent agent: it stands on top of the list, keeps its one conversation, and is summarised when it has gone quiet. One message reaches all agents and chats.
 - **Wake-ups and watches.** A wake-up tells a chat something at a set time. A watch keeps a program going for hours or days, and its thread hears how it ended.
 - **Questions.** omp's questions come in one card above the message box, sent with **Submit** or left with **Skip**. A question that a thread asks waits there while the chat keeps working. The answers you pick wait too, until you send them; they then reach the chat as one notice, also while it works.
 - **Side questions.** The Questions panel holds your `/btw` side questions, which are answered beside the chat without joining it.
