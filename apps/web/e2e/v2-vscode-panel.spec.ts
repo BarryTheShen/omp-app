@@ -139,7 +139,7 @@ realTest.describe("new UI lite view in VS Code's panel", () => {
             selection: "const x = 1;",
           }),
         );
-        await expect(sentWith).toContainText("Lines 3–4 of other.ts");
+        await expect(sentWith).toContainText("Lines 3–4 in other.ts");
 
         // A notebook's cell with lines selected in it, as the extension says it: the line above the box names the cell
         // and the lines, and the message sent carries them to omp (its chip in the chat reads the same).
