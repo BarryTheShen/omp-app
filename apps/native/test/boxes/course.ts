@@ -1012,11 +1012,13 @@ export class Course {
     for (const chat of world.chats.values())
       for (const { text, names } of this.#messagesOf(chat))
         for (const name of names) {
-          const kind = this.#things.get(name)?.kind;
+          const { kind, as: how } = this.#things.get(name) ?? {};
+          // (The shell gets a command as it was typed.)
           const isLinked =
-            text.startsWith("!") || kind === "page"
-              ? text.startsWith("!") || text.includes(`@[${name}](siyuan:id-${name})`)
-              : kind !== "named" || text.includes("omp-chat:");
+            how === "run" ||
+            (kind === "page"
+              ? text.includes(`@[${name}](siyuan:id-${name})`)
+              : kind !== "named" || text.includes("omp-chat:"));
           if (!isLinked) this.#isWrong(`${name} went to ${chat.id} without its link`);
         }
   }
