@@ -67,6 +67,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.file-pages",
   /** `A1.workspaceFiles.archive`: the names inside a ZIP, TAR or TAR.GZ. */
   "host.file-archives",
+  /** `A1.workspaceFiles.pictureSizes`: how large pictures are, before they are loaded. */
+  "host.picture-sizes",
   "host.file-search",
   "host.git-state",
   /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */

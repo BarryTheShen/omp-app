@@ -151,6 +151,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "pages",
     "readPages",
     "archive",
+    "pictureSizes",
     "downloadLink",
     "watch",
   ],
