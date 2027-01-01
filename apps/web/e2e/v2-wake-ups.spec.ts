@@ -75,7 +75,7 @@ realTest.describe("a chat's wake-ups", () => {
       await page.reload();
       await open(page, "Seeded chat 1");
       await expect(mine).toContainText("Off");
-      await mine.getByRole("button", { name: "Change: Weekdays at 9:00 AM" }).click();
+      await mine.getByRole("button", { name: "Edit Weekdays at 9:00 AM" }).click();
       const change = dialog(page).getByRole("form", { name: "Edit wake-up" });
       await change.getByRole("textbox", { name: "Instructions" }).fill("Look for old papers.");
       await change.getByRole("button", { name: "Save" }).click();

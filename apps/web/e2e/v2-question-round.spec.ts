@@ -130,7 +130,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await expect(round(page).getByText(/^3 questions, in /)).toBeVisible();
       await page.waitForTimeout(700);
       await picture(page, "end");
-      await round(page).getByRole("button", { name: "1 thing to do yourself" }).click();
+      await round(page).getByRole("button", { name: "1 thing for you to do" }).click();
       await comes(page, "Ring");
       await picture(page, "to-do");
       await page.keyboard.press("Escape");
@@ -238,7 +238,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await picture(page, "remind");
       await menu.getByRole("menuitem").first().click();
       await comes(page, "Three");
-      await expect(round(page).getByRole("status")).toContainText(/^Back /);
+      await expect(round(page).getByRole("status")).toContainText(/^Asked again /);
 
       // Its thread opens in the window, at the question; Esc comes back to the same question, and once more closes.
       await asked(page, "Three")

@@ -106,7 +106,7 @@ realTest.describe("a message to all", () => {
     await expect(may).toBeChecked({ timeout: 30_000 });
 
     const news = { text: "The north board is **closed**.", to: "chats", hours: 24 };
-    const job = page.getByRole("textbox", { name: "Give Board keeper a job" });
+    const job = page.getByRole("textbox", { name: "Assign a job to Board keeper" });
     await job.fill(`call_tool broadcast ${JSON.stringify(news)}`);
     await job.press("Enter");
     await open(page);

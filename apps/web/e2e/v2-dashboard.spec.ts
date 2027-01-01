@@ -46,7 +46,7 @@ realTest.describe("new UI: the dashboard", () => {
       await expect(box).toHaveCount(0);
       for (const name of ["Usage windows", "Pace", "Rules", "Paused by rules", "Activity"])
         await expect(dashboard(page).getByRole("region", { name })).toBeVisible();
-      const rules = dashboard(page).getByRole("region", { name: "Rules" });
+      const rules = dashboard(page).getByRole("region", { name: "Rules", exact: true });
       const held = dashboard(page).getByRole("region", { name: "Paused by rules" });
       await expect(rules).toContainText("No rules yet", { timeout: 30_000 });
       await expect(held).toContainText("No chats are paused by rules");

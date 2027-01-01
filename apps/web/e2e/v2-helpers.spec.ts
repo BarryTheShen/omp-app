@@ -61,9 +61,12 @@ realTest.describe("new UI helpers in the chat list", () => {
       await expect(first).toBeFocused();
       await expect(helper(page, "FirstProbe")).toHaveAttribute("aria-current", "true");
       await expect(first.getByText("Working", { exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(first.getByRole("region", { name: "FirstProbe's log" })).toContainText(STEPS, {
-        timeout: 30_000,
-      });
+      await expect(first.getByRole("region", { name: "FirstProbe's transcript" })).toContainText(
+        STEPS,
+        {
+          timeout: 30_000,
+        },
+      );
       // What it was told stands over its log, and not in it once more.
       await first.getByRole("button", { name: "Instructions" }).click();
       await expect(first.getByText(/nested_steer_child: keep taking steps/)).toHaveCount(1);
@@ -129,7 +132,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       await arrow(page).click({ timeout: 60_000 });
       await helper(page, "SecondProbe").click({ timeout: 30_000 });
       const second = view(page, "SecondProbe");
-      const log = second.getByRole("region", { name: "SecondProbe's log" });
+      const log = second.getByRole("region", { name: "SecondProbe's transcript" });
       await expect(log).toContainText(STEPS, { timeout: 30_000 });
 
       await page.reload();
@@ -175,7 +178,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       // Alone it has no row under it that leads to all of them.
       await expect(nav.getByRole("button", { name: /^All .*subagents of/ })).toHaveCount(0);
       const nested = view(again, "NestedProbe");
-      await expect(nested.getByRole("region", { name: "NestedProbe's log" })).toContainText(
+      await expect(nested.getByRole("region", { name: "NestedProbe's transcript" })).toContainText(
         "Nested probe completed",
         { timeout: 30_000 },
       );
@@ -188,7 +191,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       await write(again, "NestedProbe", "slow_tool 5");
       await expect(nested.getByText("Working", { exact: true })).toBeVisible({ timeout: 60_000 });
       await expect(nested.getByText("Finished", { exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(nested.getByRole("region", { name: "NestedProbe's log" })).toContainText(
+      await expect(nested.getByRole("region", { name: "NestedProbe's transcript" })).toContainText(
         "slow_tool 5",
       );
     },
@@ -217,9 +220,12 @@ realTest.describe("new UI helpers in the chat list", () => {
       const first = view(page, "FirstProbe");
       await expect(first).toBeVisible();
       await expect(list(page)).toBeHidden();
-      await expect(first.getByRole("region", { name: "FirstProbe's log" })).toContainText(STEPS, {
-        timeout: 60_000,
-      });
+      await expect(first.getByRole("region", { name: "FirstProbe's transcript" })).toContainText(
+        STEPS,
+        {
+          timeout: 60_000,
+        },
+      );
       // Nothing of it is wider than the screen.
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
       await first.getByRole("textbox", { name: "Message FirstProbe" }).fill("steer_probe: done");

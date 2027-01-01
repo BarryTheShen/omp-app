@@ -93,7 +93,7 @@ export function OpenFile({
               Keep editing
             </Button>
             <Button variant="destructive" onClick={() => leaving?.go()}>
-              Close
+              Close without saving
             </Button>
           </DialogFooter>
         </DialogContent>

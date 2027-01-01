@@ -161,7 +161,7 @@ realTest.describe("new UI omp updates", () => {
       ).toContainText("Every 5 nights");
 
       // The install hour on a clock: an hour's button sets it; one whose window would run past 11:00 PM is greyed.
-      await section(page).getByRole("button", { name: "Install from: 3:00 AM" }).click();
+      await section(page).getByRole("button", { name: "Install time: 3:00 AM" }).click();
       const dial = page.getByRole("group", { name: "Install time" });
       const hour = (name: string) => dial.getByRole("button", { name, exact: true });
       await expect(hour("3:00 AM")).toHaveAttribute("aria-pressed", "true");
@@ -231,9 +231,9 @@ realTest.describe("new UI omp updates", () => {
         const page = await realApp.open({ path: "/", context });
         await openOmp(page);
         await expect(section(page)).toContainText(
-          "A new omp that passed installs between 3:00 AM and 5:00 AM. Every chat is paused",
+          "A tested omp version is installed between 3:00 AM and 5:00 AM. All chats and running replies are paused",
         );
-        await section(page).getByRole("button", { name: "Install from: 3:00 AM" }).click();
+        await section(page).getByRole("button", { name: "Install time: 3:00 AM" }).click();
         const dial = page.getByRole("group", { name: "Install time" });
         await dial.getByRole("button", { name: "4:00 AM", exact: true }).click();
         await expect.poll(saved).toEqual({ ...schedule, installHour: three + 1 });

@@ -114,7 +114,7 @@ realTest.describe("new UI places", () => {
         await expect(asks).toHaveCount(0);
         await expect(editor).toContainText("Not saved yet");
         await chatRow(page, "Seeded chat 2").click();
-        await asks.getByRole("button", { name: "Close" }).click();
+        await asks.getByRole("button", { name: "Close without saving" }).click();
         await expect(transcript(page).getByText("Seeded chat 2")).toBeVisible({ timeout: 60_000 });
         await expect(file).toHaveCount(0);
 
@@ -123,7 +123,7 @@ realTest.describe("new UI places", () => {
         await expect(file.getByText("Restored unsaved edits.")).toBeVisible({ timeout: 30_000 });
         await expect(file.getByRole("region", { name: "Rendered" })).toHaveText("Not saved yet");
         await file.getByRole("button", { name: "Close the file" }).click();
-        await asks.getByRole("button", { name: "Close" }).click();
+        await asks.getByRole("button", { name: "Close without saving" }).click();
         await expect(file).toHaveCount(0);
         await expect(chatRow(page, "Seeded chat 1")).toHaveAttribute("aria-current", "true");
         await expect(box).toHaveValue("kept under the file");

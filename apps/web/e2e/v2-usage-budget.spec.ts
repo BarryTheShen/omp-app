@@ -125,7 +125,7 @@ realTest.describe("new UI: a chat's own budget of its provider's window", () => 
       // 20%: its 25% is past it, so the chat pauses at once, and both the chat and Usage say why.
       await setPercent(page, "20");
       await expect(paused(page)).toContainText(
-        /At its own part of fake's 5-hour window · resumes at \d/,
+        /At its budget for fake's 5-hour window · resumes at \d/,
         { timeout: 30_000 },
       );
       await expect(section(page).getByRole("status")).toContainText(
@@ -140,7 +140,7 @@ realTest.describe("new UI: a chat's own budget of its provider's window", () => 
       await page.reload();
       await expect(toggle(page)).toBeChecked({ timeout: 60_000 });
       await expect(percent(page)).toHaveValue("20");
-      await expect(paused(page)).toContainText("At its own part of fake's 5-hour window", {
+      await expect(paused(page)).toContainText("At its budget for fake's 5-hour window", {
         timeout: 30_000,
       });
 

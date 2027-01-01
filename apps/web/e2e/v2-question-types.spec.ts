@@ -65,7 +65,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       const workbench = board(page, "Workbench");
       const row = (name: string) => workbench.getByRole("button", { name });
       await expect(
-        row("Phone check, Open, waiting on you: 1 question, 1 to do yourself"),
+        row("Phone check, Open, waiting for you: 1 question, 1 for you to do"),
       ).toBeVisible({ timeout: 30_000 });
 
       const sorted = board(page, "Questions in threads");
@@ -90,14 +90,16 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await expect(mark("Ring")).toHaveAccessibleName("Required from you: Action");
       await mark("Name").click();
       const menu = page.getByRole("menu");
-      await expect(menu).toContainText("You have to do something first. Not asked one by one.");
+      await expect(menu).toContainText(
+        "You have to do something first. These questions are not asked one at a time.",
+      );
       await page.screenshot({ path: join(screenshots, "question-types-card.png") });
       await menu.getByRole("menuitemradio", { name: /^Action/ }).click();
 
       // Nothing in it is left to answer here: the thread is out of the number, and its row says why it still waits.
       await expect(mark("Name")).toHaveAccessibleName("Required from you: Action");
       await expect(dashboard(page)).toHaveAccessibleName("Dashboard, 1 waiting for you");
-      await expect(row("Phone check, Open, waiting on you: 2 to do yourself")).toBeVisible();
+      await expect(row("Phone check, Open, waiting for you: 2 for you to do")).toBeVisible();
       await expect(group("Action").getByRole("listitem")).toHaveCount(2);
       await expect(group("Information")).toHaveCount(0);
 
@@ -158,7 +160,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await dashboard(page).click();
       const { rows, question } = await onDashboard(page);
       await expect(rows).toHaveCount(2, { timeout: 30_000 });
-      await expect(rows.first()).toContainText("goes ahead tomorrow");
+      await expect(rows.first()).toContainText("continues tomorrow");
       await rows.first().getByRole("button").first().click();
       await expect(question("Logs")).toContainText(
         /Continues with “Move them” tomorrow .+ unless you answer\. To undo: They go back from the folder archive\./,

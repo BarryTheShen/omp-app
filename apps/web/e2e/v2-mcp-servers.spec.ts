@@ -60,7 +60,7 @@ realTest.describe("new UI: editing MCP servers", () => {
       await editor.getByRole("button", { name: "Add", exact: true }).click();
       await expect(editor).toHaveCount(0);
       const row = servers(page).getByRole("listitem", { name: "files" });
-      await expect(row).toContainText("Command · every folder", { timeout: 30_000 });
+      await expect(row).toContainText("Command · all folders", { timeout: 30_000 });
       await expect(row).toContainText("node server.js --root /srv");
       expect(file().files).toMatchObject({
         type: "stdio",

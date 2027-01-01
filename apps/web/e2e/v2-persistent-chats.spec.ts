@@ -43,7 +43,7 @@ realTest.describe("persistent agents", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await expect(welcome(page)).toBeVisible();
-      await expect(part(page, "Agents")).toContainText("No wake-ups yet.");
+      await expect(part(page, "Agents")).toContainText("No persistent agents yet.");
       const agent = kind(page).getByRole("button", { name: "Persistent agent" });
       await expect(kind(page).getByRole("button", { name: "Chat" })).toHaveAttribute(
         "aria-pressed",
@@ -63,7 +63,7 @@ realTest.describe("persistent agents", () => {
       await expect(agent).toHaveAttribute("aria-pressed", "true");
 
       // Nothing was said in it yet: it is no agent.
-      await expect(part(page, "Agents")).toContainText("No wake-ups yet.");
+      await expect(part(page, "Agents")).toContainText("No persistent agents yet.");
       await say(page, "keeper");
       await expect(kind(page)).toHaveCount(0);
       const mine = row(page, "Agents", "count_reply keeper");
@@ -84,7 +84,7 @@ realTest.describe("persistent agents", () => {
       await choose(page, "count_reply keeper", "Move to Chats");
       await expect(row(page, "Chats", "count_reply keeper")).toBeVisible();
       await expect(mine).toHaveCount(0);
-      await expect(part(page, "Agents")).toContainText("No wake-ups yet.");
+      await expect(part(page, "Agents")).toContainText("No persistent agents yet.");
       expect(realApp.problems).toEqual([]);
     },
   );

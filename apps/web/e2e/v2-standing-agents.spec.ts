@@ -36,7 +36,7 @@ realTest.describe("new UI agents", () => {
       await expect(row).toHaveAttribute("aria-current", "true");
       await expect(part(page, "Instructions").locator("strong")).toHaveText("boards");
 
-      const box = page.getByRole("textbox", { name: "Give Board keeper a job" });
+      const box = page.getByRole("textbox", { name: "Assign a job to Board keeper" });
       await box.fill("stream_held look at the boards");
       await box.press("Enter");
       const jobs = part(page, "Jobs");
@@ -49,7 +49,7 @@ realTest.describe("new UI agents", () => {
 
       // Its chat stands under it, in no other part of the list, and opens there.
       const chat = agents(page)
-        .getByRole("list", { name: "Board keeper's chats" })
+        .getByRole("list", { name: "Chats of Board keeper" })
         .getByRole("button", { name: "stream_held look at the boards, running" });
       await chat.click();
       await expect(chat).toHaveAttribute("aria-current", "true", { timeout: 60_000 });
@@ -132,7 +132,7 @@ realTest.describe("new UI agents", () => {
       const most = await uses.evaluate(async (part) => {
         let seen = 0;
         for (const end = performance.now() + 2_000; performance.now() < end; ) {
-          const rows = part.querySelectorAll('[aria-label="Take away example.com"]');
+          const rows = part.querySelectorAll('[aria-label="Remove example.com"]');
           seen = Math.max(seen, rows.length);
           await new Promise(requestAnimationFrame);
         }
@@ -213,7 +213,7 @@ realTest.describe("new UI agents", () => {
       await expect(leaving).toBeVisible();
       link.release();
       await expect(leaving).toHaveCount(0, { timeout: 30_000 });
-      await expect(agents(page)).toContainText("No wake-ups yet.");
+      await expect(agents(page)).toContainText("No persistent agents yet.");
       await expect(kept).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },

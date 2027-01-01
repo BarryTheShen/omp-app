@@ -180,7 +180,7 @@ realTest.describe("new UI lite view in another site's panel, its key kept by its
       try {
         const host = await hostPage(browser, `http://localhost:${port}`);
         const panel = host.frameLocator('iframe[title="omp"]');
-        const asking = panel.getByRole("button", { name: /^Ask (to pair|again)$/ });
+        const asking = panel.getByRole("button", { name: /^Request (pairing|again)$/ });
         const prompt = owner.getByRole("alertdialog", { name: "A device wants to pair" });
         const inside = `In a panel inside localhost:${port}. That app receives this device's key.`;
 

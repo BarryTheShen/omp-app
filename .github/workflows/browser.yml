@@ -124,8 +124,9 @@ jobs:
           AWS_EC2_METADATA_DISABLED: "true"
           ONLY: ${{ inputs.only }}
           # What the page of the release before, or its test, does wrong by itself, whichever server it has (a regular
-          # expression); empty again after a release.
-          KNOWN: ""
+          # expression); empty again after a release. Here: each looks for a text that the server writes, and that reads
+          # otherwise now.
+          KNOWN: "a new chat with no model opens|a chat whose turn runs is not deleted|Stop running asks before it ends a turn|a path that is not a folder is refused|a role takes a model and a level, keeps them|a role's fallbacks are added|a preset holds the chat, keeps role changes|a model's compaction limit shows|the Models view lists omp's models|Bark is set in Settings|the settings list what runs and what ended|a sign-in that ends within days|Cancel sign-in stops a sign-in|the page can be opened or copied, the address|Sign in again shows its page here|a choice that can be taken back goes ahead|a chat that makes itself one moves|its panel asks for the address, pairs once|what needs your yes is yours to change"
         run: |
           set -euo pipefail
           bunx playwright test ${ONLY:+--grep "$ONLY"} ${KNOWN:+--grep-invert "$KNOWN"} --shard=${{ matrix.part }}/5 --workers=2 | tee "$RUNNER_TEMP/part.txt"
