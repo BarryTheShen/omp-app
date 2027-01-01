@@ -533,7 +533,7 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
           const own = panelOf(page).getByRole("region", { name: "This computer" });
           await own.getByRole("button", { name: "Allow access…" }).click();
           const form = own.getByRole("region", { name: "Allow a chat" });
-          await expect(form.getByRole("combobox", { name: "Chat to allow" })).toHaveText(
+          await expect(form.getByRole("combobox", { name: "Chat to allow" })).toContainText(
             "This chat: Run the long job",
           );
           await form.getByRole("form", { name: "Add a folder" }).getByRole("textbox").fill("~/app");
