@@ -22,12 +22,12 @@ export const QUESTION_TYPES: readonly {
   readonly name: string;
   readonly says: string;
 }[] = [
-  { type: "decide", name: "Decide", says: "A choice or an opinion, given right here." },
-  { type: "tell", name: "Tell", says: "Something only you know." },
+  { type: "decide", name: "Decision", says: "A choice or an opinion." },
+  { type: "tell", name: "Information", says: "Something only you know." },
   {
     type: "do",
-    name: "Do yourself",
-    says: "You have to do something first. Not asked one by one.",
+    name: "Action",
+    says: "Something you have to do before you can answer. Not asked one by one.",
   },
 ];
 export const typeName = (type: WorkThreadQuestionType): string =>

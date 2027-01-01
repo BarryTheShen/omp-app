@@ -5178,7 +5178,7 @@ const QUESTION_TYPES_TOUR: Tour = {
     },
     {
       target: `${DASHBOARD} [aria-label="Questions in threads"]`,
-      title: "Decide, Tell, Do yourself",
+      title: "Decision, Information, Action",
       text: "Every question is sorted by what is required from you. This is a decision, information that only you have, or an action. Select a question to open its thread, or select its label to change the type. The iPhone asks the first two types one at a time and lists the third separately.",
       action: next,
     },
