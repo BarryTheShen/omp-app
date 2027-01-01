@@ -255,7 +255,7 @@ export class Agent {
   /** What this computer can reach, read when access turned on; empty while off. */
   #reach: readonly string[] = [];
   #folders: Folders = { asks: [], shared: [] };
-  /** The running jobs as the guard last said; null while its release knows none. */
+  /** The running jobs as the guard last said; null while its version knows none. */
   #jobs: readonly RunningJob[] | null = null;
   /** Folder requests already told about. */
   #asksTold = new Set<string>();
@@ -409,7 +409,7 @@ export class Agent {
   async job(callerPid: number, asked: JobAsk): Promise<string | null> {
     if (this.#machine === null || this.#identity === null) return "this machine is not enrolled";
     if (this.#jobs === null)
-      return "this computer's guard is of an older release: install the update, then try again";
+      return "this computer's guard is an earlier version. Install the update and try again";
     this.#turningOn += 1;
     try {
       return await this.#askOn({

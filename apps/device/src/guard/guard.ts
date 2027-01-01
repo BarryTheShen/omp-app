@@ -24,6 +24,7 @@ import {
   type Job,
   type JobPlan,
   jobText,
+  named,
   outermost,
 } from "./job";
 import { peerPid } from "./peer";
@@ -630,7 +631,7 @@ export class Guard {
       if ("problem" in again) return again.problem;
       if (this.#offs !== access) return TURNED_OFF;
       if (JSON.stringify(again) !== JSON.stringify(plan))
-        return "something changed on this computer while the password was asked: try again";
+        return "something changed on this computer while the password was asked. Try again";
       return this.#startJob(again, request.sudoMinutes !== null, line, access);
     });
   }
@@ -644,7 +645,7 @@ export class Guard {
     if (review !== null) return { problem: review };
     const now = this.#now();
     if (now >= Math.min(ends.until, ends.sudoUntil ?? ends.until))
-      return { problem: "the time asked for ran out while the password was asked: try again" };
+      return { problem: "the time asked for ran out while the password was asked. Try again" };
     const account = await this.#options.agentAccount.problem();
     if (account !== null) return { problem: account };
     const running = this.#jobs.get(request.thread);
@@ -684,6 +685,10 @@ export class Guard {
       sudoUntil: sudo.length === 0 ? null : Math.max(...sudo),
       turnsOn: this.#until === null,
       others: [...new Set([...others.map((job) => job.chat), ...request.others])],
+      already: outermost([...this.#shared, ...others.flatMap((job) => job.folders)])
+        .map((each) => each.path)
+        .filter((path) => !folders.some((each) => covers(each.path, path))),
+      sudoAlready: this.#sudoEnd(others),
     };
   }
 
@@ -695,7 +700,7 @@ export class Guard {
     access: number,
   ): Promise<string | null> {
     const before = this.#jobs.get(plan.thread);
-    const { turnsOn, others: _, ...parts } = plan;
+    const { turnsOn, others: _, already: _already, sudoAlready: _sudo, ...parts } = plan;
     const job: Job = { ...parts, startedAt: before?.startedAt ?? this.#now() };
     this.#jobs.set(job.thread, job);
     /** An off, or an end of this very job, came in between: it took everything away already. */
@@ -706,8 +711,8 @@ export class Guard {
       if (!turnsOn) await this.#remount(true);
       if (ended()) return TURNED_OFF;
       for (const folder of job.folders) {
-        const why = this.#notMounted.get(folder.path);
-        if (why !== undefined) return `~/${folder.place} could not be shared: ${why}`;
+        const why = this.#whyNotMounted(folder.path);
+        if (why !== null) return `~/${folder.place} could not be shared: ${why}`;
       }
       return sudo ? await this.#allowSudo(ended) : null;
     })();
@@ -719,7 +724,12 @@ export class Guard {
       if (before === undefined) this.#jobs.delete(job.thread);
       else this.#jobs.set(job.thread, before);
       if (turnsOn) await this.off();
-      else await this.#remount(true);
+      else {
+        // The ends are the old ones again: one that passed meanwhile ends what it holds now.
+        this.#settle();
+        await this.#settleSudo();
+        await this.#remount(true);
+      }
       return problem;
     }
     this.#settle();
@@ -870,13 +880,12 @@ export class Guard {
     await this.#keepReview([SUDO_WAS_ALLOWED]);
     const refused = await this.#options.sudo.grant(this.#options.account);
     if (refused !== null) {
-      if (!this.#sudoGranted) await rm(this.#reviewFile, { force: true });
+      await this.#dropReview();
       return refused;
     }
     if (ended()) {
       if (this.#sudoEnd() === null) await this.#options.sudo.revoke();
-      if (!this.#sudoGranted && this.#review.length === 0)
-        await rm(this.#reviewFile, { force: true });
+      await this.#dropReview();
       return TURNED_OFF;
     }
     this.#sudoGranted = true;
@@ -884,24 +893,27 @@ export class Guard {
   }
 
   /** When the last sudo grant ends, the person's own or a job's; null without one. */
-  #sudoEnd(): number | null {
-    const ends = [this.#sudoByHand, ...[...this.#jobs.values()].map((job) => job.sudoUntil)];
+  #sudoEnd(jobs: Iterable<Job> = this.#jobs.values()): number | null {
+    const ends = [this.#sudoByHand, ...[...jobs].map((job) => job.sudoUntil)];
     const last = Math.max(...ends.map((each) => each ?? 0));
     return last > this.#now() ? last : null;
   }
 
   /** Sudo until the last grant's end, and its timer; over when no grant is left. */
-  async #settleSudo(): Promise<void> {
+  async #settleSudo(tell = false): Promise<void> {
     const until = this.#sudoEnd();
+    for (const job of this.#jobs.values())
+      if (job.sudoUntil !== null && job.sudoUntil <= this.#now()) job.sudoUntil = null;
     if (until === null) {
-      if (this.#sudoUntil !== null) await this.#endSudo(false);
+      if (this.#sudoUntil !== null) await this.#endSudo(tell);
       return;
     }
     if (until !== this.#sudoUntil)
       this.#options.log(JSON.stringify({ type: "sudo", until: new Date(until).toISOString() }));
     this.#sudoUntil = until;
     if (this.#sudoTimer !== null) clearTimeout(this.#sudoTimer);
-    this.#sudoTimer = setTimeout(() => void this.#endSudo(), until - this.#now());
+    // Looked at again then: a longer grant may just be on its way, and its rule must not stay without an end.
+    this.#sudoTimer = setTimeout(() => void this.#settleSudo(true), until - this.#now());
   }
 
   async #endSudo(tell = true): Promise<void> {
@@ -1052,6 +1064,9 @@ export class Guard {
     const ask = this.#asks.get(id);
     if (folders === undefined || ask === undefined) return "that request is no longer waiting";
     const writes = write && ask.write;
+    const wanted = { path: ask.path, place: ask.place, write: writes };
+    const conflict = this.#jobConflict(wanted);
+    if (conflict !== null) return conflict;
     const asker = chat === undefined ? null : oneLine(chat).trim().slice(0, 120) || null;
     const given = await this.#options.verify(
       pid,
@@ -1060,6 +1075,9 @@ export class Guard {
     );
     if (!given) return "the password was not given";
     if (!this.#asks.has(id)) return "that request is no longer waiting";
+    // A job may have come while the password was asked.
+    const late = this.#jobConflict(wanted);
+    if (late !== null) return late;
     const problem = await this.#share(
       { path: ask.path, place: ask.place },
       writes,
@@ -1099,14 +1117,28 @@ export class Guard {
         : `${check.path} is already shared as part of ${covering.path}`;
     if (covering !== undefined && covering.path !== check.path)
       return `${check.path} is inside ${covering.path}, which is shared read only: share ${covering.path} itself with changes allowed`;
+    const conflict = this.#jobConflict({ ...check, write });
+    if (conflict !== null) return conflict;
     const given = await this.#options.verify(
       pid,
       "share-folder",
       shareText(server, check.path, write),
     );
     if (!given) return "the password was not given";
+    const late = this.#jobConflict({ ...check, write });
+    if (late !== null) return late;
     const problem = await this.#share(check, write, this.#server ?? null, null);
     return problem === null ? null : `It is shared, but it could not be mounted now: ${problem}`;
+  }
+
+  /** Why a folder cannot be shared beside a running job's folders, with the chat's name; or null. */
+  #jobConflict(folder: HeldFolder): string | null {
+    for (const job of this.#jobs.values()) {
+      const conflict = folderConflict([folder], job.folders);
+      if (conflict !== null)
+        return `${conflict}. The chat ${named(job.chat, 60)} has access to it now`;
+    }
+    return null;
   }
 
   /**
@@ -1136,7 +1168,7 @@ export class Guard {
     this.#shared = await folders.shared.list();
     this.#options.log(JSON.stringify({ type: "folder-shared", path: folder.path, write }));
     if (this.#until !== null) await this.#remount(true);
-    const problem = this.#until === null ? null : (this.#notMounted.get(folder.path) ?? null);
+    const problem = this.#until === null ? null : this.#whyNotMounted(folder.path);
     this.#tell({ type: "state", state: this.state() });
     return problem;
   }
@@ -1229,6 +1261,12 @@ export class Guard {
     }
   }
 
+  /** Why a folder is not reached, by its own mount or by that of the folder it lies in; null when it is. */
+  #whyNotMounted(path: string): string | null {
+    for (const [outer, problem] of this.#notMounted) if (covers(outer, path)) return problem;
+    return null;
+  }
+
   /** Mounts a folder at `at`, checked again first (it may lead elsewhere since): null, or why not. */
   async #mount(folder: HeldFolder, at: string): Promise<string | null> {
     const folders = this.#options.folders;
@@ -1259,6 +1297,12 @@ export class Guard {
   async #keepReview(changed: readonly string[]): Promise<void> {
     await mkdir(this.#options.stateDir, { recursive: true, mode: 0o700 });
     await writeFile(this.#reviewFile, `${JSON.stringify({ changed })}\n`, { mode: 0o600 });
+  }
+
+  /** Takes back the review a sudo grant wrote ahead, unless there is one: sudo was allowed, or an off left it. */
+  async #dropReview(): Promise<void> {
+    if (!this.#sudoGranted && this.#review.length === 0)
+      await rm(this.#reviewFile, { force: true });
   }
 
   get #reviewFile(): string {

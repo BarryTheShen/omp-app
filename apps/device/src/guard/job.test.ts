@@ -11,6 +11,8 @@ const plan = (fields: Partial<JobPlan> = {}): JobPlan => ({
   sudoUntil: null,
   turnsOn: true,
   others: [],
+  already: [],
+  sudoAlready: null,
   ...fields,
 });
 const folder = (place: string, write = false) => ({ path: `/home/p/${place}`, place, write });
@@ -53,6 +55,20 @@ describe("what the password dialog says of a job", () => {
     expect(lines[5]).toBe(
       "Other chats with access, which can use the same folders and sudo: “A”, “B”, “C”, “D” and 2 more",
     );
+  });
+
+  test("what the chat can use beyond its own list is a line too, each part only when there is some", () => {
+    const line = (fields: Partial<JobPlan>) => jobText(plan(fields), NOW).split("\n")[2];
+    expect(line({})).toBeUndefined();
+    expect(line({ already: ["/home/p/a"] })).toBe(
+      "• Use what is already shared with agents: 1 folder",
+    );
+    const at = NOW + 20 * 60_000;
+    expect(line({ already: ["/home/p/a", "/home/p/b"], sudoAlready: at })).toMatch(
+      /^• Use what is already shared with agents: 2 folders, sudo until \d\d:\d\d$/,
+    );
+    // Its own sudo lasts longer: nothing beyond the list.
+    expect(jobText(plan({ sudoUntil: at, sudoAlready: at - 1 }), NOW)).not.toContain("already");
   });
 });
 

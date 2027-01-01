@@ -232,7 +232,9 @@ describe("a chat's whole job through the person's agent", () => {
 
   test("a guard of before jobs is not asked for one: the window hears that it goes step by step", async () => {
     const h = await setUp(true);
-    expect(await h.ask(WANTED)).toContain("error this computer's guard is of an older release");
+    expect(await h.ask(WANTED)).toContain(
+      "error this computer's guard is an earlier version. Install the update and try again",
+    );
     expect(h.asked.some((each) => each.op === "job")).toBe(false);
     expect(JSON.parse((await h.ask({ op: "status" })).slice(3))).toMatchObject({ jobs: null });
   });

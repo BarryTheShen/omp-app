@@ -67,7 +67,7 @@ export class SliceLauncher implements SessionLauncher {
       ...session,
       // The unit's processes at once: a session that stopped its sshd would outlive the end of `systemd-run`.
       kill: () => {
-        Bun.spawn(["systemctl", "kill", "--signal=SIGKILL", "--kill-whom=all", unit], {
+        Bun.spawn(["systemctl", "kill", "--signal=SIGKILL", unit], {
           stdout: "ignore",
           stderr: "ignore",
         });
@@ -80,7 +80,7 @@ export class SliceLauncher implements SessionLauncher {
   async stopAll(): Promise<void> {
     const run = (argv: string[]) =>
       Bun.spawn(argv, { stdout: "ignore", stderr: "ignore" }).exited.catch(() => 127);
-    await run(["systemctl", "kill", "--signal=SIGKILL", "--kill-whom=all", this.#slice]);
+    await run(["systemctl", "kill", "--signal=SIGKILL", this.#slice]);
     await run(["systemctl", "stop", this.#slice]);
   }
 

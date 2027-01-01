@@ -75,6 +75,8 @@ async function setUp(
   const sudoCalls: string[] = [];
   /** What the next mount and the next sudo rule fail with. */
   const fails: { mount?: string; sudo?: string } = {};
+  /** What happens while the next sudo rule is written. */
+  const during: { sudo?: () => Promise<unknown> } = {};
   /** logind's delay lock on sleep: "held" when taken, "released" when let go. */
   const sleepLock: string[] = [];
   // The real reset, on a home of the test's own, with the account's shell /bin/sh; the system commands (pkill, crontab,
@@ -148,6 +150,7 @@ async function setUp(
     sudo: {
       grant: async (each) => {
         await Bun.sleep(grantMs);
+        await during.sudo?.();
         if (fails.sudo !== undefined) return fails.sudo;
         sudoCalls.push(`grant ${each}`);
         return null;
@@ -236,6 +239,7 @@ async function setUp(
     logged,
     sudoCalls,
     fails,
+    during,
     options,
     sleepLock,
     commands,
@@ -1092,6 +1096,120 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
       `unmount ${h.at} from everyone`,
     ]);
     expect(h.guard.state().reviewPending).toBe(false);
+  });
+
+  test("more time that fails as the old time runs out gives none of it, and a longer sudo on its way keeps its end", async () => {
+    const h = await jobs();
+    await h.guard.on(process.pid, 30, h.clientPublic);
+    let clock = 0;
+    const real = h.options.now ?? Date.now;
+    Object.assign(h.options, { now: () => real() + clock });
+    await h.job({ minutes: 10, sudoMinutes: 5 });
+    const session = h.jobSsh(1, "t-1", "sleep 600");
+    for (let tries = 0; tries < 100 && h.events.length === 0; tries += 1) await Bun.sleep(50);
+    // The old job's time passes while the longer one's sudo rule is written, which then fails.
+    h.during.sudo = async () => {
+      clock = 11 * 60_000;
+    };
+    h.fails.sudo = "the sudo rule did not check out";
+    expect(await h.job({ minutes: 120, sudoMinutes: 30 })).toBe("the sudo rule did not check out");
+    await session.exited;
+    expect(h.guard.state()).toMatchObject({ on: true, jobs: [], sudoUntil: null });
+    expect(h.sudoCalls.at(-1)).toBe("revoke");
+  }, 20_000);
+
+  test("sudo allowed anew as the old grant runs out has an end of its own", async () => {
+    const h = await jobs();
+    Object.assign(h.options, { maxSudoMs: 400 });
+    await h.job({ sudoMinutes: 30 });
+    h.during.sudo = () => Bun.sleep(600);
+    Object.assign(h.options, { maxSudoMs: 1_500 });
+    expect(await h.job({ sudoMinutes: 30 })).toBeNull();
+    expect(h.guard.state().sudoUntil).toBe(h.guard.state().jobs[0]?.sudoUntil ?? "none");
+    await Bun.sleep(1_200);
+    expect(h.sudoCalls.at(-1)).toBe("revoke");
+    expect(h.guard.state().jobs[0]?.sudoUntil).toBeNull();
+  });
+
+  test("a folder is not shared over a running job's that is used otherwise; the chat is named, before the password and after it", async () => {
+    let meanwhile: () => Promise<unknown> = async () => undefined;
+    const h = await jobs(async () => {
+      const now = meanwhile;
+      meanwhile = async () => undefined;
+      await now();
+      return true;
+    });
+    const write = { folders: [{ path: "~/projects/app", write: true }] };
+    const why =
+      "~/projects/app, inside ~/projects, is shared with changes: ask for ~/projects with changes, or for other folders inside it. The chat “Fix the build” has access to it now";
+    meanwhile = () => h.job(write);
+    expect(await h.guard.shareFolder(process.pid, "~/projects", false)).toBe(why);
+    const passwords = h.asked.length;
+    expect(await h.guard.shareFolder(process.pid, "~/projects", false)).toBe(why);
+    expect(h.asked).toHaveLength(passwords);
+    // An agent's request for it waits on, and says so when it is allowed.
+    const asking = h.ssh(
+      1,
+      `${BUN} ${join(import.meta.dir, "../main.ts")} ask-folder '~/projects' --why 'to look'`,
+    );
+    await asking.exited;
+    const [ask] = h.guard.state().asks;
+    expect(await h.guard.allowFolder(process.pid, ask?.id ?? "", false)).toBe(why);
+    expect(h.asked).toHaveLength(passwords);
+    await h.guard.on(process.pid, 30, h.clientPublic);
+    await h.guard.endJob("t-1");
+    meanwhile = () => h.job(write);
+    expect(await h.guard.allowFolder(process.pid, ask?.id ?? "", false)).toBe(why);
+    expect(h.guard.state()).toMatchObject({
+      shared: [],
+      jobs: [{ folders: [{ path: `${h.workspace}/app`, write: true }] }],
+    });
+    // To change files fits, and the job's folder is reached through it.
+    expect(await h.guard.shareFolder(process.pid, "~/projects", true)).toBeNull();
+  }, 20_000);
+
+  test("the dialog says what else the chat can use: folders shared before or held by another job, and sudo", async () => {
+    const h = await jobs();
+    await mkdir(join(h.personHome, "notes"));
+    await mkdir(join(h.personHome, "other"));
+    await h.guard.shareFolder(process.pid, "~/notes", false);
+    await h.guard.shareFolder(process.pid, "~/projects/app", false);
+    await h.job({
+      thread: "t-2",
+      chat: "Another",
+      folders: [{ path: "~/other", write: true }],
+      sudoMinutes: 30,
+    });
+    expect(h.asked.at(-1)).toContain("\n• Use what is already shared with agents: 2 folders");
+    await h.job({ folders: [{ path: "~/projects", write: false }] });
+    // Notes and the other job's; the app's folder is in its own list, by the one around it.
+    expect(h.asked.at(-1)).toMatch(
+      /\n• Read ~\/projects\n• Use what is already shared with agents: 2 folders, sudo until \d\d:\d\d\nOther chats/,
+    );
+  });
+
+  test("a folder reached through another holder's mount is not given when that mount failed", async () => {
+    const h = await jobs();
+    await h.guard.shareFolder(process.pid, "~/projects", false);
+    await h.guard.on(process.pid, 30, h.clientPublic);
+    await h.guard.off();
+    h.fails.mount = "no such device";
+    expect(await h.job({ folders: [{ path: "~/projects/app", write: false }] })).toBe(
+      "~/projects/app could not be shared: no such device",
+    );
+    expect(h.guard.state()).toMatchObject({ on: false, jobs: [] });
+  });
+
+  test("a sudo grant that fails after an off keeps the review that off left, also for the guard's next start", async () => {
+    const h = await jobs();
+    await h.job({ sudoMinutes: 30 });
+    h.during.sudo = () => h.guard.off();
+    h.fails.sudo = "the sudo rule did not check out";
+    expect(await h.job({ minutes: 90, sudoMinutes: 20 })).toBe("the sudo rule did not check out");
+    expect(h.guard.state().reviewPending).toBe(true);
+    guard = new Guard(h.options);
+    await guard.start();
+    expect(guard.state().reviewPending).toBe(true);
   });
 
   test("a job's end leaves what another job or a lasting grant still holds; a lasting grant to read stays one to read", async () => {

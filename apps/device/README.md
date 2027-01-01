@@ -113,6 +113,8 @@ minutes), allowed with one password (the polkit action `dev.ompapp.device.job`).
 that may be pending and the agent account before it asks, and again after: an off, a folder that leads elsewhere or
 another chat's job that came meanwhile ends the request. A part that fails takes the others back. The dialog names the
 chats that have access at the same time, because folders and sudo belong to the agent account and not to one chat.
+For the same reason it says how many folders agents use already, and until when sudo is allowed already. A folder is not
+shared read only around one that a running job may change, or the other way round.
 Asking again while a job runs adds to it. A job's end closes the chat's sessions, ends the programs in its folders,
 unmounts them and removes its sudo, but for what another job or a shared folder of yours still holds. Access that a job
 turned on goes off with the last job; access you turned on yourself keeps its own time. The guard holds the jobs in its

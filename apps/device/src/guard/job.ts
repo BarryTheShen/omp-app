@@ -36,6 +36,10 @@ export interface JobPlan extends Omit<Job, "startedAt"> {
   readonly turnsOn: boolean;
   /** The other chats with access at that time. */
   readonly others: readonly string[];
+  /** The folders agents use already, beside its own: all chats work as one account, so this one can use them too. */
+  readonly already: readonly string[];
+  /** Until when sudo is allowed already; null when it is not. */
+  readonly sudoAlready: number | null;
 }
 
 /** Whether `inner` is `outer` or lies inside it. */
@@ -81,7 +85,7 @@ export function folderConflict(
 }
 
 /** A chat's name between quotes in a dialog: one line, no quote of its own that could end it early. */
-const named = (chat: string, most: number): string =>
+export const named = (chat: string, most: number): string =>
   `“${cutEnd(
     oneLine(chat)
       .replace(/["“”„‟«»]/g, "'")
@@ -97,6 +101,13 @@ export function jobText(plan: JobPlan, now: number): string {
   const shared = plan.folders.length > 0 || plan.sudoUntil !== null;
   const names = plan.others.slice(0, 4).map((chat) => named(chat, 40));
   const more = plan.others.length - names.length;
+  const folders = plan.already.length;
+  const already = [
+    ...(folders === 0 ? [] : [`${folders} folder${folders === 1 ? "" : "s"}`]),
+    ...(plan.sudoAlready === null || plan.sudoAlready <= (plan.sudoUntil ?? 0)
+      ? []
+      : [`sudo until ${clockText(plan.sudoAlready)}`]),
+  ];
   return [
     `The chat ${named(plan.chat, 60)} ${where} will be able to do the following on this computer until ${clockText(plan.until)} (${length}):`,
     `• Run commands as the agent account${plan.turnsOn ? " (turns agent access on)" : ""}`,
@@ -107,6 +118,9 @@ export function jobText(plan: JobPlan, now: number): string {
       (folder) =>
         `• ${folder.write ? "Read and change" : "Read"} ${cutMiddle(oneLine(`~/${folder.place}`), 72)}`,
     ),
+    ...(already.length === 0
+      ? []
+      : [`• Use what is already shared with agents: ${already.join(", ")}`]),
     ...(names.length === 0
       ? []
       : [
