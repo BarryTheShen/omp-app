@@ -3769,19 +3769,19 @@ const QUESTIONS_TOUR: Tour = {
     {
       target: QUESTIONS,
       title: "A tab for each question",
-      text: "Select an answer, or <b>Other…</b> to write your own. <b>Next</b> or <b>Skip</b> moves on, and <b>Review</b> shows all answers before you <b>Submit</b> them. <b>Note</b> adds a note to your answer for the agent.",
+      text: "Select an answer and the next question opens, or select <b>Other…</b> to write your own. <b>Your answers</b> shows all of them before you <b>Submit</b> them, and nothing is sent before that. <b>Note</b> adds a note to your answer for the agent.",
       action: next,
     },
     {
       target: QUESTIONS,
       title: "Hide the questions",
-      text: "Select <b>Hide</b>, or press {askHide}, to collapse the questions to one line above the message box.",
+      text: "Select <b>Hide</b>, or press Esc, to collapse the questions to one line above the message box. Your answers are kept.",
       action: { kind: "appears", selector: QUESTIONS_HIDDEN },
     },
     {
       target: QUESTIONS_HIDDEN,
       title: "Show the questions again",
-      text: "Select <b>Show</b> to continue where you stopped. Answer the questions and select <b>Submit</b>. <b>Skip all</b> or Esc closes them without an answer.",
+      text: "Select <b>Show</b> to continue where you stopped. Answer the questions and select <b>Submit</b>. <b>Skip all</b> closes them without an answer.",
       action: { kind: "appears", selector: QUESTIONS },
     },
   ],

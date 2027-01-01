@@ -294,7 +294,8 @@ function Approval({
           </Button>
         ))}
       </fieldset>
-      <p className="text-xs text-t3">
+      {/* A phone has neither key. */}
+      <p className="text-xs text-t3 max-sm:hidden tablet:hidden">
         In the message box, <Keycap>Ctrl</Keycap> <Keycap>Enter</Keycap>{" "}
         {grants.length > 0 ? "approves once" : "approves"}, <Keycap>Esc</Keycap> denies.
       </p>
