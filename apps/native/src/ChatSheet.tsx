@@ -298,6 +298,7 @@ function ModelPicker({
           }
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
           stickySectionHeadersEnabled={false}
           renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
           ListEmptyComponent={

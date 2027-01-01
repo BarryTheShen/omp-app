@@ -45,6 +45,7 @@ import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
 import { useChatOfHelper } from "./helperChat";
 import { useChatPart, useWatched } from "./inView";
+import { KeyboardKeyRoom } from "./KeyboardKey";
 import { useKeyboardRoom } from "./keyboard";
 import { useLatest } from "./latest";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
@@ -200,6 +201,7 @@ export function HelperScreen({
                     if (olderLoad === "idle") log.loadOlder();
                   }}
                   onStartReachedThreshold={2}
+                  ListFooterComponent={<KeyboardKeyRoom />}
                   ListHeaderComponent={
                     !hasOlder ? null : olderLoad === "loading" ? (
                       <ActivityIndicator style={styles.wait} color={colors.muted} />
