@@ -54,9 +54,9 @@ function fmtCount(n: number): string {
 	return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 }
 
-/** Outcome of one agent, mirroring the TUI's aborted / merge-failed / done / failed split. */
+/** Outcome of one agent, mirroring the TUI's split; one that was stopped did not fail (`agents/helpers.ts`). */
 function resultStatus(res: Record<string, unknown>): { label: string; tone: "ok" | "err" | "warn" } {
-	if (res.aborted === true) return { label: "aborted", tone: "err" };
+	if (res.aborted === true) return { label: "stopped", tone: "warn" };
 	if (num(res.exitCode) === 0) {
 		return str(res.error) ? { label: "merge failed", tone: "warn" } : { label: "done", tone: "ok" };
 	}
@@ -123,7 +123,7 @@ function AgentResult({ res, host }: { res: Record<string, unknown>; host?: ToolR
 				{stats.length > 0 && <span className="tv-faint">{stats.join(" · ")}</span>}
 			</Row>
 			{warning && <Note tone="warn">{warning}</Note>}
-			{aborted && abortReason && <Note tone="err">{abortReason}</Note>}
+			{aborted && abortReason && <Note tone="warn">{abortReason}</Note>}
 			{output.trim() !== "" && <Output text={output} maxLines={6} error={tone === "err"} />}
 			{error && !aborted && error !== abortReason && <Note tone={tone === "warn" ? "warn" : "err"}>{error}</Note>}
 			{patchPath && <div className="tv-faint">patch: {patchPath}</div>}
@@ -134,15 +134,18 @@ function AgentResult({ res, host }: { res: Record<string, unknown>; host?: ToolR
 
 /** Live (still-running) snapshot for one agent. */
 function AgentProgressRow({ p, host }: { p: Record<string, unknown>; host?: ToolRenderHost }): ReactNode {
-	const status = str(p.status) ?? "running";
+	const told = str(p.status) ?? "running";
+	const status = told === "aborted" ? "stopped" : told;
 	const tone =
 		status === "completed"
 			? ("ok" as const)
-			: status === "failed" || status === "aborted"
+			: status === "failed"
 				? ("err" as const)
-				: status === "running"
-					? ("accent" as const)
-					: undefined;
+				: status === "stopped"
+					? ("warn" as const)
+					: status === "running"
+						? ("accent" as const)
+						: undefined;
 	const id = str(p.id) ?? "agent";
 	const description = str(p.description);
 	const intent = str(p.lastIntent) ?? str(p.currentTool);
@@ -182,13 +185,13 @@ function Body({ args, result, host }: ToolRenderProps): ReactNode {
 	if (results.length > 0) {
 		let ok = 0;
 		let mergeFailed = 0;
-		let aborted = 0;
+		let stopped = 0;
 		let failed = 0;
 		for (const res of results) {
 			const { label } = resultStatus(res);
 			if (label === "done") ok++;
 			else if (label === "merge failed") mergeFailed++;
-			else if (label === "aborted") aborted++;
+			else if (label === "stopped") stopped++;
 			else failed++;
 		}
 		const total = details ? num(details.totalDurationMs) : null;
@@ -197,7 +200,7 @@ function Body({ args, result, host }: ToolRenderProps): ReactNode {
 				{ok > 0 && <Badge tone="ok">{ok} succeeded</Badge>}{" "}
 				{mergeFailed > 0 && <Badge tone="warn">{mergeFailed} merge failed</Badge>}{" "}
 				{failed > 0 && <Badge tone="err">{failed} failed</Badge>}{" "}
-				{aborted > 0 && <Badge tone="err">{aborted} aborted</Badge>}{" "}
+				{stopped > 0 && <Badge tone="warn">{stopped} stopped</Badge>}{" "}
 				{total != null && <span className="tv-faint">{fmtDuration(total)}</span>}
 			</Row>
 		);
