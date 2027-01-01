@@ -214,7 +214,7 @@ describe("the secrets of omp's Hide Secrets", () => {
     const broken = "type: plain\ncontent: not-a-list\n";
     const { store, fileText } = await setup(broken);
     expect(await failureOf(store.list())).toContain(
-      "is not a list, as omp needs: fix it by hand first.",
+      "because it is not a list. Correct the file first.",
     );
     expect(await failureOf(store.add({ name: "X1", value: "some-secret-value" }))).toContain(
       "is not a list",

@@ -225,7 +225,7 @@ describe("whose word it is, on real omp", () => {
       let phone = openedOn(running, key);
       expect(await phone.yourYes.read({})).toMatchObject({ lines: ["Money"], lost: false });
 
-      const refused = "on one of your devices: this page is not one whose words count as yours";
+      const refused = "on one of your devices. This page is not verified as yours";
       const saveAgent = { agent: scout, revision: null };
       await expect(page.port(YourYesPort).save({ lines: [] })).rejects.toThrow(refused);
       await expect(page.port(AgentsPort).save(saveAgent)).rejects.toThrow(refused);

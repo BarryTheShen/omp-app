@@ -285,7 +285,7 @@ onLinux("a job's own copy of a repository", () => {
     const { root, project } = await rig();
     expect(await repositoryAt(join(project, "src"))).toBe(project);
     await repository(join(root, "empty"));
-    expect(repositoryAt(join(root, "empty"))).rejects.toThrow("has no commit yet");
+    expect(repositoryAt(join(root, "empty"))).rejects.toThrow("has no commits yet");
     expect(repositoryAt("/")).rejects.toThrow("There is no git repository in /.");
   });
 
@@ -300,7 +300,7 @@ onLinux("a job's own copy of a repository", () => {
     const said = await copies.bring(job, true);
     expect(said).toContain(`1 commit is on the branch \`${BRANCH}\` of project.`);
     for (const each of ["bare/", "locked.txt", "app"]) expect(said).toContain(`\`${each}\``);
-    expect(said).toContain(`could not be committed. It stays in the job's copy: \`${path}\`.`);
+    expect(said).toContain(`The files remain in the job's copy, \`${path}\`.`);
     expect(await git(project, ["show", `${BRANCH}:a.txt`])).toBe("better");
     expect(await copies.bring(job, true)).toBeNull();
     expect(await readFile(join(path, "app/app.txt"), "utf8")).toBe("app\n");
@@ -315,7 +315,7 @@ onLinux("a job's own copy of a repository", () => {
     await commit(path, "a.txt", "better\n", "Better");
     const said = await copies.bring(job, false);
     expect(said).toContain(`1 commit is on the branch \`${BRANCH}\` of project.`);
-    expect(said).toContain("on the branch `fix/other` of the job's copy");
+    expect(said).toContain("The commits on the branch `fix/other` remain in the job's copy");
     expect(await copies.bring(job, true)).toBeNull();
     expect(await git(path, ["rev-parse", "fix/other"])).toBe(other);
     // Once they are in what is checked out, it goes as any other.
@@ -362,8 +362,8 @@ onLinux("a job's own copy of a repository", () => {
     const bad = await git(path, ["commit-tree", tree, "-p", "HEAD", "-m", "Bad"]);
     await git(path, ["update-ref", "HEAD", bad]);
     const said = await copies.bring(job, false);
-    expect(said).toContain("What this job committed could not be brought into project: ");
-    expect(said).toContain(`It stays in the job's copy: \`${path}\`.`);
+    expect(said).toContain("Could not copy the job's commits to project. ");
+    expect(said).toContain(`They remain in the job's copy, \`${path}\`.`);
     expect(await copies.bring(job, true)).toBeNull();
     expect(existsSync(path)).toBe(true);
     expect(await git(project, ["for-each-ref", "--format=%(refname)"])).toBe("refs/heads/main");

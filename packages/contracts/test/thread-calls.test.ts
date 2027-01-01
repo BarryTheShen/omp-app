@@ -47,15 +47,15 @@ test("a call without words says what it changes", () => {
   // Its numbers still arriving.
   expect(update({ progress: { done: 2 } })).toBe("The backup | ");
   expect(update({ kind: "bug", title: "The backup stops" })).toBe(
-    "The backup | new name: The backup stops",
+    "The backup | renamed to The backup stops",
   );
-  expect(update({ kind: "bug", title: "The backup" })).toBe("The backup | new name");
+  expect(update({ kind: "bug", title: "The backup" })).toBe("The backup | renamed");
   expect(update({ eta: "+2h" })).toBe("The backup | ready: +2h");
-  expect(update({ eta: "none" })).toBe("The backup | no time any more");
+  expect(update({ eta: "none" })).toBe("The backup | expected time removed");
   expect(update({ tags: ["ios", "disk"] })).toBe("The backup | tags: ios, disk");
   expect(update({ kind: "bug" })).toBe("The backup | kind: bug");
   expect(row("thread_state", { id: BACKUP, state: "closed" })).toBe("The backup | closed");
-  expect(row("thread_state", { id: BACKUP, state: "open" })).toBe("The backup | open again");
+  expect(row("thread_state", { id: BACKUP, state: "open" })).toBe("The backup | reopened");
   expect(row("thread_link", { id: BACKUP, kind: "thread", thread: DISK })).toBe(
     "The backup | The disk is almost full",
   );

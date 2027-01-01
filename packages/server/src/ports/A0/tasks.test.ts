@@ -337,7 +337,7 @@ describe("the task queue (#14)", () => {
     const { queue } = setup({ resetOf: async () => null });
     await expect(
       queue.add({ text: "later", target: toChat(A), when: { kind: "reset" } }),
-    ).rejects.toThrow("No reading of this chat's provider's 5-hour window yet");
+    ).rejects.toThrow("There is no usage data for this chat's provider yet");
     await expect(
       queue.add({
         text: "later",

@@ -58,9 +58,9 @@ describe("omp-app thread", () => {
       title: "Unsorted threads",
       close: false,
     });
-    expect(parseThreadHook(["mx1", "--kind"])).toContain("--kind needs a value");
-    expect(parseThreadHook(["mx1"])).toContain("Say what happened");
-    expect(parseThreadHook(["--close"])).toContain("Name the thread");
+    expect(parseThreadHook(["mx1", "--kind"])).toContain("--kind requires a value");
+    expect(parseThreadHook(["mx1"])).toContain("Enter at least one of --step");
+    expect(parseThreadHook(["--close"])).toContain("Enter the thread");
     expect(parseThreadHook(["mx1", "--done"])).toContain("not --done");
   });
 });
@@ -104,11 +104,11 @@ describe("omp-app watch", () => {
   });
 
   test("says what is missing", () => {
-    expect(read("add", "cert", "--for", "a")).toContain("Say what to run, after --.");
-    expect(read("add", "cert", "--for", "a", "--")).toContain("Say what to run, after --.");
-    expect(read("add", "cert", "--", "x")).toContain("Say what it is for");
-    expect(read("add", "cert", "--for", "--", "x")).toContain("--for needs a value.");
-    expect(read("add", "cert", "--often", "--", "x")).toContain("--often is no option");
+    expect(read("add", "cert", "--for", "a")).toContain("Enter the command after --.");
+    expect(read("add", "cert", "--for", "a", "--")).toContain("Enter the command after --.");
+    expect(read("add", "cert", "--", "x")).toContain("Enter a purpose with --for");
+    expect(read("add", "cert", "--for", "--", "x")).toContain("--for requires a value.");
+    expect(read("add", "cert", "--often", "--", "x")).toContain("has no option --often");
     for (const wrong of [["add"], ["stop"], ["stop", "a", "b"], ["look", "a"], ["add", "--for"]])
       expect(read(...wrong)).toStartWith("Use omp-app watch add <name>");
   });
@@ -557,7 +557,7 @@ describe("installUnhandledRejectionLogger", () => {
     const { code, out } = await runChild(true);
     expect(code).toBe(0);
     expect(out).toContain("STILL RUNNING");
-    expect(out).toContain("the app keeps running");
+    expect(out).toContain("the app continues to run");
     expect(out).toContain("a chat's bug");
     expect(out).toContain("plain text reason");
   });

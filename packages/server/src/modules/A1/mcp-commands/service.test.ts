@@ -505,7 +505,7 @@ describe("McpCommandsService", () => {
     const listError = await appFailure(serviceFor(rawListError).service.servers({ threadId }));
     expect(listError.appError).toMatchObject({
       code: "omp_error",
-      message: "Could not complete the MCP command server.",
+      message: "Could not complete the MCP command.",
     });
     expect(JSON.stringify(listError.appError)).not.toContain(rawListError);
 
@@ -560,7 +560,7 @@ describe("McpCommandsService", () => {
       ),
     );
     expect(error.appError).toMatchObject({ code: "not_found", retryable: false });
-    expect(error.appError.message).toContain("or is enabled");
+    expect(error.appError.message).toContain("no active MCP server with this name");
   });
 
   test("classifies omp's TUI-only answer as unavailable and points to the omp terminal", async () => {
@@ -578,7 +578,7 @@ describe("McpCommandsService", () => {
       ),
     );
     expect(error.appError).toMatchObject({ code: "unavailable", retryable: false });
-    expect(error.appError.message).toContain("omp terminal");
+    expect(error.appError.message).toContain("omp's terminal");
   });
 
   test("accepts remote URL paths and refuses credentials, query strings and fragments", async () => {
@@ -684,7 +684,7 @@ describe("McpCommandsService", () => {
       ),
     );
     expect(error.appError).toMatchObject({ code: "cancelled", retryable: false });
-    expect(error.appError.message).toContain("may already have been applied");
+    expect(error.appError.message).toContain("may already be saved");
     expect(error.appError.message).toContain("Refresh the server list");
   });
 

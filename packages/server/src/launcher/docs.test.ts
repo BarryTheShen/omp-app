@@ -85,7 +85,7 @@ const NOT_ON_SCREEN: ReadonlySet<string> = new Set(
     "a number or a name stands in it on the screen": [
       "Image 1",
       "Image 2",
-      "Saved a secret",
+      "Saved the secret",
       "Send N answers now",
       "Find in",
       "N questions",

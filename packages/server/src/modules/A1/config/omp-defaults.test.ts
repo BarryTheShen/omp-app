@@ -76,7 +76,7 @@ async function expectUnavailableDefaults(
   const command = await fakeOmp(root, body);
   const { store, warnings } = await serverStore(root, command, timeoutMs);
   expect(warnings).toHaveLength(1);
-  expect(warnings[0]).toContain("defaults");
+  expect(warnings[0]).toContain("default settings");
   await expectNotFound(store, "model");
 }
 
@@ -261,7 +261,7 @@ chmodSync(process.cwd(), 0o555);`,
 
   test("the warning says why the defaults did not load", async () => {
     const root = await temporaryRoot();
-    expect(await warningFor(root, [join(root, "no-such-omp")])).toContain("could not be started");
+    expect(await warningFor(root, [join(root, "no-such-omp")])).toContain("could not start omp");
     expect(
       await warningFor(root, await fakeOmp(root, `${LIST_GUARD}\nprocess.exit(3);`)),
     ).toContain("exited with code 3");
@@ -273,13 +273,13 @@ chmodSync(process.cwd(), 0o555);`,
         root,
         await fakeOmp(root, `${LIST_GUARD}\n${print('a banner line\n{"model":{"value":"x"}}')}`),
       ),
-    ).toContain("not valid JSON");
+    ).toContain("invalid JSON");
     expect(
       await warningFor(
         root,
         await fakeOmp(root, `${LIST_GUARD}\n${print('{"model":"omp-default"}')}`),
       ),
-    ).toContain("unexpected shape");
+    ).toContain("unexpected output");
   });
 });
 
@@ -352,7 +352,7 @@ describe("omp ConfigStore defaults: a slow first run", () => {
       source: "default",
     });
     expect(await probeValue(store, "model")).toBe("user-value");
-    expect(warnings).toEqual([expect.stringContaining("trying again in the background")]);
+    expect(warnings).toEqual([expect.stringContaining("tries again in the background")]);
     expect(await fileLines(runs)).toHaveLength(2);
     expect(await leftoverDefaultsFolders(root)).toEqual([]);
   }, 30_000);
@@ -379,12 +379,12 @@ describe("omp ConfigStore defaults: a slow first run", () => {
       patientTimeoutMs: 100,
       patientDeadlineMs: 400,
       onWarning: (message) => {
-        if (message.includes("continuing")) gaveUp.resolve(message);
+        if (message.includes("continues without")) gaveUp.resolve(message);
       },
     });
     const finalWarning = await gaveUp.promise;
     expect(warnings).toEqual([
-      expect.stringContaining("trying again in the background"),
+      expect.stringContaining("tries again in the background"),
       finalWarning,
     ]);
     expect(finalWarning).toContain("timed out after");

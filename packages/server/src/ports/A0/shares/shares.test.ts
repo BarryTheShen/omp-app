@@ -454,7 +454,7 @@ describe("shares (#2788)", () => {
     for (const path of ["mine.html", "Downloads/report.html"])
       await expect(
         Promise.resolve(theirs.call("sharePage", { folder: outside as FolderPath, path })),
-      ).rejects.toThrow("Put it in a folder of its own first");
+      ).rejects.toThrow("Move it to its own folder first");
     await theirs.call("sharePage", { folder: outside as FolderPath, path: "site/index.html" });
     // A folder link inside the chat's folder that points elsewhere would share that other folder.
     await expect(

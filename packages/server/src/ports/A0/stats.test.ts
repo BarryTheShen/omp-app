@@ -144,7 +144,7 @@ describe("omp's statistics in brief", () => {
     );
     expect(failed).toBeInstanceOf(AppFailure);
     expect((failed as AppFailure).appError).toMatchObject({ code: "unavailable", retryable: true });
-    expect((failed as AppFailure).message).toContain("omp's statistics could not be read");
+    expect((failed as AppFailure).message).toContain("Could not load omp's statistics");
   });
 
   test("each read has omp's page read the chats first, and waits for a reading that finished after it asked", async () => {
@@ -332,6 +332,6 @@ describe("a chat's whole history in omp's statistics (#19)", () => {
       .catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(AppFailure);
     expect((failed as AppFailure).appError).toMatchObject({ code: "unavailable", retryable: true });
-    expect((failed as AppFailure).message).toContain("omp's statistics could not be read");
+    expect((failed as AppFailure).message).toContain("Could not load omp's statistics");
   });
 });

@@ -38,10 +38,10 @@ test("no agent's page may name a port of the app's own", async () => {
   const store = await AgentStore.open(dir, { appPorts: () => ports });
   const naming = (host: string) =>
     store.save({ ...scout, can: { ...scout.can, hosts: [host] } }, null);
-  await expect(naming("127.0.0.1:9224")).rejects.toThrow("omp app's own");
+  await expect(naming("127.0.0.1:9224")).rejects.toThrow("belongs to the omp app itself");
   // One the app takes later, as its browser does where another program has the browser's port.
   ports.push(41_000);
-  await expect(naming("localhost:41000")).rejects.toThrow("omp app's own");
+  await expect(naming("localhost:41000")).rejects.toThrow("belongs to the omp app itself");
   expect((await naming("127.0.0.1:5173")).can.hosts).toEqual(["127.0.0.1:5173"]);
 });
 
@@ -479,9 +479,9 @@ describe("an agent at work", () => {
       return (failure as AppFailure).message;
     };
     expect(await refused({ ...word, from: "stranger" })).toContain(
-      '"stranger" does not wake Scout',
+      '"stranger" is not a trigger of Scout',
     );
-    expect(await refused({ ...word, agent: "nobody" })).toContain("there is scout");
+    expect(await refused({ ...word, agent: "nobody" })).toContain("Available agents are scout");
     await store.save({ ...scout, on: false }, 1);
     expect(await refused(word)).toBe("Scout is turned off and accepts no jobs.");
     expect(await jobs()).toHaveLength(1);
@@ -536,7 +536,7 @@ describe("an agent at work", () => {
     await until((all) => all[0]?.state === "asks");
     expect(agents.jobs.asks(id)).toBe(true);
     expect(heard).toMatchObject([
-      { title: "Scout: Look around", says: "Asks you: Which board?", chat: id, done: false },
+      { title: "Scout: Look around", says: "Waiting for you. Which board?", chat: id, done: false },
     ]);
     expect(heard[0]?.still()).toBe(true);
     // Its chat takes a turn meanwhile, and the same question waits.
@@ -573,7 +573,7 @@ describe("an agent at work", () => {
     }
     const [failed] = await until((all) => all[0]?.state === "failed");
     expect(heard).toMatchObject([
-      { says: "Failed: Could not start the job. omp could not start.", chat: null },
+      { says: "Failed. Could not start the job. omp could not start.", chat: null },
     ]);
     const thread = failed?.thread as WorkThreadId;
     delete next.outcome;
@@ -838,7 +838,7 @@ describe("an agent at work", () => {
     git(project, "init", "-q");
     const can = { ...scout.can, repo: project };
     await expect(ask("save", { agent: { ...scout, can }, revision: null })).rejects.toThrow(
-      `The repository in ${project} has no commit yet`,
+      `The repository in ${project} has no commits yet`,
     );
     git(project, "add", ".");
     git(project, "commit", "-q", "-m", "One");
@@ -900,6 +900,6 @@ describe("an agent at work", () => {
     expect((await ask<AgentsResult>("list")).agents).toEqual([]);
     expect(settled.has(ThreadId.parse("chat-1"))).toBe(true);
     expect(threads.read(job?.thread as WorkThreadId)?.summary.state).toBe("closed");
-    await expect(ask("read", { id: "scout" })).rejects.toThrow("not there any more");
+    await expect(ask("read", { id: "scout" })).rejects.toThrow("no longer exists");
   });
 });

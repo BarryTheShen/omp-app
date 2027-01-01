@@ -237,7 +237,7 @@ describe("the chat host's sign-in", () => {
         await expect(
           chat.client.request("login", { providerId: "test-secret" }),
         ).rejects.toMatchObject({
-          message: expect.stringContaining("asks for secret input"),
+          message: expect.stringContaining("requires a secret value"),
         });
         expect(asked).toEqual([]);
       },

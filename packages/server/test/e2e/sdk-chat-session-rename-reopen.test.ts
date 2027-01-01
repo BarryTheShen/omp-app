@@ -106,7 +106,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
         ).rejects.toMatchObject({
           appError: {
             code: "conflict",
-            message: expect.stringContaining("Another omp has this chat open"),
+            message: expect.stringContaining("Another omp is using this chat"),
           },
         });
         expect(setup.registry.has(threadId)).toBe(false);

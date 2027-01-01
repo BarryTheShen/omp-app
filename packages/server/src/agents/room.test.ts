@@ -49,7 +49,7 @@ describe("the agents' room on the disk", () => {
     disk.bytes = 100 * GB;
     expect(await room.short()).toBeNull();
     disk.free = 4.9 * GB;
-    expect(await room.short()).toContain("once 5 GB are free");
+    expect(await room.short()).toContain("when 5 GB are free");
   });
 
   test("at half of that every job at work stops", async () => {

@@ -136,7 +136,7 @@ describe("what becomes of a watch", () => {
       const how = well ? "well" : "badly";
       expect(its()).toMatchObject({ running: false, next: null, over: { how } });
       expect(told).toEqual([
-        `${thread}: ${says}\n\nLast\nlines of output:\n\n\`\`\`\`text\nline one\nline two\n\`\`\`\``,
+        `${thread}: ${says}\n\nLast lines of output:\n\n\`\`\`\`text\nline one\nline two\n\`\`\`\``,
       ]);
       // It stays in the list for three days, then it goes with its files.
       await wait(3 * DAY - MINUTE);
@@ -181,8 +181,8 @@ describe("what becomes of a watch", () => {
       expect(its().running).toBe(true);
     }
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain("has 5 errors in a row, the last time so: exit");
-    expect(told[0]).toContain("at the latest every 10 min.");
+    expect(told[0]).toContain("ended with an error 5 times in a row (exit");
+    expect(told[0]).toContain("It restarts after at most 10 min.");
     // Ten minutes of good running, and the pauses begin anew.
     await wait(10 * MINUTE);
     await end(false);
@@ -201,7 +201,7 @@ describe("what becomes of a watch", () => {
     expect(told).toEqual([]);
     await end(false);
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain("at the latest every 6 h.");
+    expect(told[0]).toContain("It restarts after at most 6 h.");
     expect(its()).toMatchObject({ bad: 5, over: null });
   });
 
@@ -214,7 +214,7 @@ describe("what becomes of a watch", () => {
     }
     expect(told).toHaveLength(2);
     expect(told[0]).toContain(
-      "could not look: exit code 127 (a command that was not found). It tries again every 10 min.",
+      "could not run (exit code 127 (a command that was not found)). It tries again every 10 min.",
     );
     expect(its()).toMatchObject({ bad: 1, over: null });
   });
@@ -239,17 +239,17 @@ describe("what becomes of a watch", () => {
     await wait(MINUTE);
     expect(runs.stopped).toEqual(["cert"]);
     expect(its().over).toEqual({ at: START + 120 * MINUTE, how: "time" });
-    expect(told[0]).toContain("is over: its time is up.");
+    expect(told[0]).toContain("has ended because its time expired.");
   });
 
   test("its time up, or stopped, before it runs again after five errors in a row, it is told too", async () => {
-    for (const how of ["its time is up", "was stopped in Settings"]) {
+    for (const how of ["its time expired", "was stopped in Settings"]) {
       const { told, end, wait, watches } = await rig({ every: "6h", keep: true, until: "+25h" });
       for (let run = 1; run <= 5; run += 1) {
         await end(false);
         if (run < 5) await wait(6 * 60 * MINUTE);
       }
-      if (how === "its time is up") await wait(60 * MINUTE);
+      if (how === "its time expired") await wait(60 * MINUTE);
       else await watches.stop("cert", true);
       expect(told).toHaveLength(2);
       expect(told[1]).toContain(how);
@@ -316,7 +316,7 @@ describe("what becomes of a watch", () => {
     for (let tried = 1; tried <= 5; tried += 1) await wait(10 * MINUTE);
     expect(its()).toMatchObject({ running: false, bad: 5 });
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain("it did not start: no room.");
+    expect(told[0]).toContain("(it did not start, no room).");
   });
 });
 
@@ -327,7 +327,7 @@ describe("adding and stopping", () => {
     expect(its().until).toBe(START + 60 * MINUTE);
     expect(runs.started).toHaveLength(1);
     await expect(add({ about: "another one" })).rejects.toThrow(
-      'There is a watch "cert" already (the new certificate)',
+      'A watch "cert" already exists (the new certificate)',
     );
     expect(await add({ about: "another one", replace: true })).toMatchObject({ new: true });
     expect(runs.stopped).toEqual(["cert"]);
@@ -348,8 +348,10 @@ describe("adding and stopping", () => {
       'There is no program "no-such-program" here.',
     );
     await expect(add({ name: "b", until: "2026-12-25T00:00Z" })).rejects.toThrow("--until: that");
-    await expect(add({ name: "b", every: "5s" })).rejects.toThrow("ten seconds at the least");
-    await expect(add({ name: "b", every: "soon" })).rejects.toThrow("--every: write 30s");
+    await expect(add({ name: "b", every: "5s" })).rejects.toThrow("at least ten seconds");
+    await expect(add({ name: "b", every: "soon" })).rejects.toThrow(
+      "--every requires a value such as 30s",
+    );
   });
 
   test("one that cannot be stopped stays in the list, and whoever asked hears why", async () => {

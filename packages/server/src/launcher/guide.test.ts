@@ -75,7 +75,7 @@ describe("omp-app guide", () => {
 
   test("places that have only some of the words are said to be the nearest, not the answer", () => {
     const nearest = guideText(["rename", "microwave"], [page]);
-    expect(nearest).toStartWith("No place in the guide has all of “rename microwave”.");
+    expect(nearest).toStartWith("No part of the guide contains all of “rename microwave”.");
     expect(nearest).toContain("Rename gives a chat another name");
     expect(guideText(["rename", "chat"], [page])).toStartWith("Using the app › Chats\n");
   });

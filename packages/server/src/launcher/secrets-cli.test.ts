@@ -163,7 +163,7 @@ describe("omp-app secret", () => {
           async () => "piped",
           () => undefined,
         ),
-      ).rejects.toThrow("Pipe it in instead: … | omp-app secret add DEPLOY_KEY");
+      ).rejects.toThrow("Pipe the value instead, with … | omp-app secret add DEPLOY_KEY");
       expect(typed.raw).toEqual([true, false]);
     }
   });

@@ -278,7 +278,7 @@ describe("plan mode on the chat host", () => {
           ),
         ).toMatchObject({
           level: "warning",
-          message: expect.stringContaining("Failed to autosave plan:"),
+          message: expect.stringContaining("Could not save the plan automatically."),
         });
         await chat.nextAfter(mark, (event) => event.type === "session_settled");
         expect(

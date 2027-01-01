@@ -517,7 +517,7 @@ describe("OmpProcess crash handling", () => {
         chatCommand: programOf(FAKE_OMP),
         env: isolatedEnv({
           FAKE_OMP_EXIT_CODE: "9",
-          FAKE_OMP_STDERR: "diagnostic: fixture crash",
+          FAKE_OMP_STDERR: "Diagnostic: fixture crash",
         }),
       }),
     );
@@ -533,7 +533,7 @@ describe("OmpProcess crash handling", () => {
     const error = exited.error;
     if (error === undefined) throw new Error("expected an exit AppError");
     expect(error).toMatchObject({ code: "omp_exited", retryable: true });
-    expect(error.message).toContain("diagnostic: fixture crash");
+    expect(error.message).toContain("Diagnostic: fixture crash");
     expect(closeCause).toBeInstanceOf(AppFailure);
     expect((closeCause as AppFailure).appError).toEqual(error);
   });
@@ -556,7 +556,7 @@ describe("OmpProcess crash handling", () => {
     );
     await process.start();
     const exited = await waitForEvent(process, (event) => event.status === "exited");
-    expect(exited.error?.message).toBe("omp exited (exit code 3)");
+    expect(exited.error?.message).toBe("omp stopped (exit code 3)");
     expect(process.stderrTail).toContain(key);
   });
 

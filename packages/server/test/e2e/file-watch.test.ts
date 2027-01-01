@@ -132,7 +132,7 @@ describe("watch failures through the production server", () => {
 
     const health = await client.port(AppPort).health({});
     expect(health).toMatchObject({ status: "degraded", code: "watch_limited" });
-    expect(health.detail).toContain("omp app can't watch some of its files for changes");
+    expect(health.detail).toContain("omp app cannot watch some of its files for changes");
 
     const failing = registry.failingPaths();
     expect(failing.some((path) => path.endsWith("config.yml"))).toBe(true);

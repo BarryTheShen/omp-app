@@ -85,7 +85,7 @@ realTest(
     await become(second, [0, 2]);
     await expect(
       ask(second, "wake_subagent", { subagentId: "Nobody", message: "hello" }),
-    ).rejects.toThrow("Unknown subagent");
+    ).rejects.toThrow("Could not find the subagent");
 
     // The computer restarts: nothing is left of its omp, and the ends are still known.
     await rig.stop(second);

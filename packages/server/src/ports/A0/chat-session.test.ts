@@ -3723,7 +3723,7 @@ describe("the chat session runtime: renames, whether or not the chat is open", (
     ).rejects.toMatchObject({
       appError: {
         code: "conflict",
-        message: expect.stringMatching(/Another omp is using this chat/),
+        message: expect.stringMatching(/another omp is using it/),
       },
     });
     // The fake host reports pid 777: the check must be told it, so the host is not taken for another omp.

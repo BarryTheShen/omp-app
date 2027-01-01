@@ -70,7 +70,7 @@ describe("the embedding service", () => {
     );
     await expect(
       embed({ address: "http://127.0.0.1:1/v1", model: "m", key: null }, ["a"]),
-    ).rejects.toThrow("could not be reached");
+    ).rejects.toThrow("Could not reach the embedding service");
   });
 });
 

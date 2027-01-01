@@ -129,7 +129,7 @@ test("it installs only as the installed package in the omp-app service, with sud
   await writeFile(ompStatus, JSON.stringify({ version: 1, pending: "omp 19.0.1" }));
   expect(await refused({ ompStatus })).toMatchObject({
     possible: false,
-    reason: expect.stringContaining("omp's update is under way or waiting (omp 19.0.1)"),
+    reason: expect.stringContaining("An omp update is running or waiting (omp 19.0.1)"),
   });
 });
 
@@ -235,7 +235,9 @@ test("a package that does not match the release's checksum is never installed", 
   await Bun.sleep(50);
   expect((await one.read()).job).toMatchObject({
     step: "failed",
-    detail: expect.stringContaining("does not match the release's checksum: nothing was installed"),
+    detail: expect.stringContaining(
+      "does not match the release's checksum, so it was not installed",
+    ),
   });
   expect(machine.ran.some((each) => each[0] === "systemd-run")).toBe(false);
 });
@@ -393,7 +395,7 @@ test("an install that ends without bringing the server back shows as failed, how
   expect((await one.read()).job).toMatchObject({
     version: "0.3.1700",
     step: "failed",
-    detail: expect.stringContaining("not started again: Setting up omp-app (0.3.1700)"),
+    detail: expect.stringContaining("the server did not restart: Setting up omp-app (0.3.1700)"),
   });
   running = true;
   expect((await one.update("0.3.1700")).job?.step).toBe("downloading");

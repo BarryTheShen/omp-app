@@ -151,7 +151,7 @@ describe("an agent behind its wall", () => {
       expect(said).toContain("theirs: One\n M a.ts\n");
       expect(said).toContain("project/.git/index.lock': Read-only file system");
       expect(JSON.stringify(await entries((job as BegunJob).thread))).not.toContain(
-        "tried to reach",
+        "tried to open",
       );
     },
     180_000,

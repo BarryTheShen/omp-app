@@ -249,7 +249,7 @@ test("the person moves a question to what they do themselves: the widget asks an
     call<WorkThreadSummary>("setQuestionType", { id, ask: entry.id, questionId, type: "do" });
   expect((await move("one")).unanswered).toBe(3);
   await move("two");
-  await expect(move("four")).rejects.toThrow("has no such question");
+  await expect(move("four")).rejects.toThrow("does not have this question");
   expect(types?.all()).toEqual({ [id]: { "e2/one": "do", "e2/two": "do", "e2/three": "tell" } });
   // Put away, it does not wait: it is not taken off twice.
   let told = 0;
@@ -660,9 +660,11 @@ describe("a job's word to a thread (omp-app thread)", () => {
       ["state", "app"],
     ]);
     expect((await failure(hook({ id: thread.id, step: "Deploy" }))).message).toContain(
-      "its steps: Build, Test, Release",
+      "Its steps are Build, Test, Release",
     );
-    expect((await failure(hook({ id: thread.id }))).message).toContain("Say what happened");
+    expect((await failure(hook({ id: thread.id }))).message).toContain(
+      "Enter at least one of --step",
+    );
   });
 
   test("sorts a thread by --kind, as the app; refuses a kind that is not one", async () => {
@@ -1026,7 +1028,7 @@ describe("Workbench's port", () => {
     // Nothing at all, an image the thread does not have, and more than 10 MB together are refused; nothing is kept.
     const entries = store.read(thread.id)?.entries.length;
     expect((await failure(call("message", { id: thread.id, text: "" }))).message).toContain(
-      "Write something or add an image",
+      "Enter a message or add an image",
     );
     expect((await failure(call("image", { id: thread.id, name: "e9-1.png" }))).appError.code).toBe(
       "not_found",
@@ -1042,7 +1044,7 @@ describe("Workbench's port", () => {
         ],
       }),
     );
-    expect(tooBig.message).toContain("12.0 MB together");
+    expect(tooBig.message).toContain("12.0 MB in total");
     expect(store.read(thread.id)?.entries.length).toBe(entries);
     expect(
       await Bun.file(store.imagePath(thread.id, `e${(entries ?? 0) + 1}-1.png`)).exists(),
@@ -1230,7 +1232,7 @@ describe("Workbench's port", () => {
     const words = broken.store.read(kept.id)?.entries.slice(1) as { type: string; text: string }[];
     expect(words.map((entry) => entry.text)).toEqual([
       "still here",
-      "Its chat was not told: Could not find the chat chat-owner",
+      "Could not notify its chat. Could not find the chat chat-owner.",
     ]);
     expect((await failure(call("read", { id: "nothread9" }))).appError.code).toBe("not_found");
   });
@@ -1420,7 +1422,7 @@ describe("Workbench's port", () => {
       await begun.promise;
       handedOver.resolve();
       await first;
-      expect(await change).toContain(late ? "was answered and sent already" : "taken");
+      expect(await change).toContain(late ? "was already answered and sent" : "taken");
       expect(sent).toHaveLength(1);
       const [stands] = store.askOf(id, entry.id)?.answers.get("one")?.picked ?? [];
       expect(stands).toBe(late ? "Yes" : "No");
@@ -1564,6 +1566,6 @@ describe("Workbench's port", () => {
     expect((await put("one", null)).unanswered).toBe(1);
     // Put away on a page that had not heard of the answer yet: nothing comes back.
     expect((await put("two", clock.now + 1_000)).unanswered).toBe(1);
-    await expect(put("three", clock.now + 1_000)).rejects.toThrow("has no such question");
+    await expect(put("three", clock.now + 1_000)).rejects.toThrow("does not have this question");
   });
 });
