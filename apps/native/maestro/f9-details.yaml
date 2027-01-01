@@ -54,7 +54,7 @@ appId: app.ompapp.native
     visible: "No open threads in this chat."
     timeout: 15000
 - takeScreenshot: f9-workbench
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Side questions"
 - extendedWaitUntil:
     visible: "No side questions yet"
