@@ -17,13 +17,14 @@ import {
   SessionFileStore,
   TasksPort,
 } from "@omp-app/contracts";
-import { keepDraftsIn } from "../../ui/src/chat/drafts";
+import { ChatDraft, keepDraftsIn } from "../../ui/src/chat/drafts";
 import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
 import { unsentMessages } from "../../ui/src/chat/unsent";
 import { TakenBack } from "../../ui/src/perf/sends";
 import type { NativeChat as Chat } from "../src/chat";
 import { files } from "./fakeFiles";
 
+const { boxAttachments } = await import("../src/boxAttachments");
 const { NativeChat } = await import("../src/chat");
 const { chatCache, forgetLoadedChatCache } = await import("../src/chatCache");
 const { forgetLoadedHistory } = await import("../src/chatHistory");
@@ -895,6 +896,40 @@ describe("NativeChat", () => {
     await leaving;
     await settle();
     expect(await new NativeChat(link.client, target).draft.load()).toBe("hello");
+  });
+
+  test("what is put in the next new chat's box stays there when the message a Stop was meant for had begun its chat", async () => {
+    keepInMemory();
+    const target = { kind: "new", folder: "/work" as never } as const;
+    const stop = Promise.withResolvers<unknown>();
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      answers: { abort_and_restore_queue: () => stop.promise },
+    });
+    const chat = new NativeChat(link.client, target);
+    await chat.open();
+    await chat.send("hello");
+    void chat.stop();
+    chat.draft.change("typed behind it");
+    const leaving = chat.leaves();
+    await settle();
+    const next = new NativeChat(link.client, target);
+    expect(await next.draft.load()).toBe("typed behind it");
+    next.draft.change("typed behind it, and more");
+    const file = { kind: "file", name: "a.txt" } as never;
+    boxAttachments.change(next.box, () => [file]);
+    await settle();
+    const message = { role: "user", content: "hello", timestamp: Date.now() };
+    link.event({ type: "message_end", message, messageId: "m1" });
+    stop.resolve({ steering: [], followUp: [] });
+    await leaving;
+    await settle();
+    expect(boxAttachments.of(next.box)).toEqual([file]);
+    await next.leaves();
+    const again = new NativeChat(link.client, target);
+    expect(await again.draft.load()).toBe("typed behind it, and more");
+    expect(await new ChatDraft(link.client, "t-1" as never).load()).toBe("");
+    boxAttachments.change(again.box, () => []);
   });
 
   test("a chat left before its Stop was answered lets go of it once it is open again: a message came back twice", async () => {
