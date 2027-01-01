@@ -429,6 +429,47 @@ describe("ChatStore", () => {
     expect(shownAfter(copy("omp's 1"))).toEqual(copy("omp's 1"));
   });
 
+  test("and it stays as the file is read: with the message, as an older part, and as its first copy", () => {
+    const picture = (data: string) => ({ type: "image" as const, data, mimeType: "image/png" });
+    const at = Date.now();
+    const copy = (...pictures: string[]) => ({
+      role: "user",
+      content: [{ type: "text", text: "look" }, ...pictures.map(picture)],
+      timestamp: at,
+    });
+    const reply = assistant([{ type: "text", text: "A cat" }], at + 1);
+    const asked = fileEntry("e1", copy("omp's 1", "omp's 2"));
+    const answered = fileEntry("e2", reply as never);
+    const own = copy("own 1", "own 2");
+    const told = (...heard: unknown[]): ChatStore => {
+      const store = new ChatStore();
+      store.sendStarted("look", [picture("own 1"), picture("own 2")], { taken: true });
+      for (const message of heard)
+        store.apply(event({ type: "message_end", messageId: "msg", message }));
+      return store;
+    };
+    const first = (store: ChatStore) => store.getSnapshot().entries[0];
+
+    const whole = told(copy("omp's 1", "omp's 2"), reply);
+    whole.setWindow([asked, answered], false, true);
+    expect(first(whole)).toEqual({ ...asked, message: own });
+    // Read once more, after the next turn.
+    whole.setWindow([asked, answered], false, true);
+    expect(first(whole)).toEqual({ ...asked, message: own });
+
+    // The message is larger than the part of the file that is read first.
+    const parts = told(copy("omp's 1", "omp's 2"), reply);
+    parts.setWindow([answered], true, true);
+    expect(first(parts)).toMatchObject({ message: own });
+    parts.prependWindow("e2", [asked], false);
+    expect(parts.getSnapshot().entries).toEqual([{ ...asked, message: own }, answered]);
+
+    // Its turn was over before the app heard of it.
+    const unheard = told();
+    unheard.setWindow([asked, answered], false, true);
+    expect(unheard.getSnapshot().entries).toEqual([{ ...asked, message: own }, answered]);
+  });
+
   test("a message the server does not have after a second is said to be sending, until it has it", () => {
     const store = new ChatStore();
     const label = () => store.getSnapshot().activity?.label;

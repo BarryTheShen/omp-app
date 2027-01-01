@@ -119,6 +119,34 @@ function withPictures(copy: SessionMessage, own: readonly ChatHostImage[]): Sess
   } as SessionMessage;
 }
 
+/** The pictures of the messages shown, by their entries' keys. */
+function picturesShown(entries: readonly SessionEntry[]): Map<string, readonly ChatHostImage[]> {
+  const shown = new Map<string, readonly ChatHostImage[]>();
+  for (const entry of entries) {
+    if (entry.type !== "message") continue;
+    const { content } = entry.message as { readonly content?: unknown };
+    const key = keyOfEntry(entry);
+    if (key === null || !Array.isArray(content)) continue;
+    const pictures = content.filter((part: { readonly type: string }) => part.type === "image");
+    if (pictures.length > 0) shown.set(key, pictures);
+  }
+  return shown;
+}
+
+/** What was read from the file, its messages with the pictures they were shown with (`withPictures`). */
+function asShown(
+  read: readonly SessionEntry[],
+  pictures: ReadonlyMap<string, readonly ChatHostImage[]>,
+): readonly SessionEntry[] {
+  if (pictures.size === 0) return read;
+  return read.map((entry) => {
+    const own = entry.type === "message" ? pictures.get(entryKey(entry)) : undefined;
+    if (own === undefined || entry.type !== "message") return entry;
+    const message = withPictures(entry.message as unknown as SessionMessage, own);
+    return { ...entry, message } as unknown as SessionEntry;
+  });
+}
+
 /** A message on its way into the reply that runs: the queue shows it until omp's own list has it. */
 export interface GoingMessage extends SentMessage {
   readonly sendId: string;
@@ -1089,12 +1117,15 @@ export class ChatStore {
       .slice(0, Math.max(at, 0))
       .filter((entry) => entry !== this.#pending?.entry);
     const ahead = at < 0 && keepLive && hasOlder ? this.#liveBefore(entries) : [];
-    this.#entries = [...kept, ...ahead, ...entries, ...live];
+    const pictures = picturesShown(this.#entries);
+    const copy = this.#pendingCopy(entries);
+    if (copy !== null) pictures.set(copy, this.#pending?.sent.images ?? []);
+    this.#entries = [...kept, ...ahead, ...asShown(entries, pictures), ...live];
     this.#putCuts(cuts);
     // The message shown since Send stays below the window while no file holds it (omp writes it with its turn). Its turn
     // can be over before this page follows the chat (sent while the link was down, a page just loaded): the server then
     // sends no word of it, and the file's copy takes its place here.
-    const inFile = this.#pendingCopy(entries) !== null;
+    const inFile = copy !== null;
     if (inFile) {
       // Its turn began unheard: the file says when.
       if (!this.#pendingBegan) this.#sawTurnBegin = false;
@@ -1542,7 +1573,8 @@ export class ChatStore {
       const key = keyOfEntry(entry);
       if (key !== null) this.#keys.add(key);
     }
-    this.#entries = [...ahead, ...fresh, ...this.#entries.slice(from)];
+    const read = asShown(fresh, picturesShown(this.#entries.slice(0, from)));
+    this.#entries = [...ahead, ...read, ...this.#entries.slice(from)];
     this.#hasOlder = hasOlder;
     this.#olderLoad = "idle";
     this.#publish();
