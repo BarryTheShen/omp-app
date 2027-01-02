@@ -11,6 +11,7 @@ const PREFIX: &str = "window-";
 pub const PATTERN: &str = "window-*";
 /// The window with the code that adds a phone (`access.rs`). It shows no server, so no page command is granted to it, and
 /// it is none of the app's windows: the last of those ends the app with this one open.
+#[cfg(any(target_os = "linux", test))]
 pub const PHONE_CODE: &str = "phone-code";
 /// The launch argument that opens another window, in the app that is already open.
 pub const NEW_WINDOW_FLAG: &str = "--new-window";
