@@ -236,12 +236,18 @@ const JobWish = {
 export const AccessAsk = z.strictObject({
   id: z.string().min(1).max(64),
   machineId: AccessMachineId,
+  /** The computer's name. */
+  alias: AccessAlias,
   threadId: z.string().min(1).max(200),
   /** The chat's name when it asked. */
   chat: z.string().max(120),
   ...JobWish,
   /** ISO time. */
   askedAt: z.iso.datetime(),
+  /** Its question in a Workbench thread: a page that shows that one can show the request in its place. */
+  question: z
+    .strictObject({ thread: z.string().min(1).max(200), ask: z.string().min(1).max(64) })
+    .nullable(),
 });
 export type AccessAsk = z.infer<typeof AccessAsk>;
 

@@ -26,6 +26,7 @@ const machine = (id: string, alias: string, on = false): AccessMachine => ({
 const ask = (machineId: string, more: Partial<AccessWork["asks"][number]> = {}) => ({
   id: `ask-${machineId.slice(-1)}`,
   machineId,
+  alias: machineId === SERVER ? "server" : "laptop",
   threadId: "t-1",
   chat: "Scrolling in the old app",
   minutes: 60,
@@ -33,6 +34,7 @@ const ask = (machineId: string, more: Partial<AccessWork["asks"][number]> = {}) 
   sudoMinutes: 30,
   why: "Find out why scrolling stops for a moment.",
   askedAt: "2027-01-01T10:00:00.000Z",
+  question: null,
   ...more,
 });
 

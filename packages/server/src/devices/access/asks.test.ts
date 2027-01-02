@@ -157,8 +157,13 @@ describe("what chats ask for on other computers", () => {
       expect.objectContaining({
         thread: "mx1",
         chat: "t-1",
+        text: "Allow this chat to use laptop?",
         context: expect.stringContaining("~/work/app (read and change)"),
       }),
+    ]);
+    // A page that shows the question finds the request by it, with the computer's name.
+    expect(h.asks.work().asks).toMatchObject([
+      { alias: "laptop", threadId: "t-1", question: { thread: "mx1", ask: "e1" } },
     ]);
     // Another chat's job answers nothing of this one's.
     h.asks.heard(LAPTOP, h.on([h.job({ threadId: "t-2" })]));

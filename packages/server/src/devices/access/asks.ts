@@ -49,11 +49,7 @@ export interface AccessQuestions {
   ): Promise<void>;
 }
 
-const KeptAsk = z.object({
-  ...AccessAsk.shape,
-  /** Its question in a Workbench thread. */
-  question: z.object({ thread: z.string(), ask: z.string() }).nullable(),
-});
+const KeptAsk = z.object(AccessAsk.omit({ alias: true }).shape);
 type KeptAsk = z.infer<typeof KeptAsk>;
 
 const KeptJob = z.object({
@@ -254,7 +250,10 @@ export class AccessAsks {
   /** The open requests, and the jobs on the computers that are linked now. */
   work(): AccessWork {
     return {
-      asks: [...this.#asks.values()].map(({ question: _, ...ask }) => ask),
+      asks: [...this.#asks.values()].flatMap((ask) => {
+        const machine = this.#deps.machines().find(({ id }) => id === ask.machineId);
+        return machine === undefined ? [] : [{ ...ask, alias: machine.alias }];
+      }),
       jobs: [...this.#jobs.values()].flatMap(({ machineId, chat, job }) =>
         this.#heard.has(machineId) ? [{ ...job, machineId, chat }] : [],
       ),
@@ -265,7 +264,7 @@ export class AccessAsks {
   }
 
   /** An open request; undefined once it was answered or withdrawn. */
-  open(id: string): AccessAsk | undefined {
+  open(id: string): KeptAsk | undefined {
     return [...this.#asks.values()].find((each) => each.id === id);
   }
 
@@ -351,8 +350,18 @@ export class AccessAsks {
       const question = await this.#deps.questions.ask({
         thread: asked.thread,
         chat: threadId,
-        text: `Allow this chat to use ${machine.alias}: open the app on that computer, and select "Review" in its notification or open the Agent access panel.`,
-        context: [`Why: ${wish.why}`, "", ...wishes(wish).map((each) => `- ${each}`)].join("\n"),
+        text: `Allow this chat to use ${machine.alias}?`,
+        context: [
+          `Why: ${wish.why}`,
+          "",
+          ...wishes(wish).map((each) => `- ${each}`),
+          "",
+          `Open the app on ${machine.alias} and select "Review" in its notification, or open its Agent access panel.${
+            (this.#heard.get(machine.id)?.phones ?? []).length === 0
+              ? ""
+              : " You can also allow it on an iPhone or iPad that was added there."
+          }`,
+        ].join("\n"),
       });
       ask.question = { thread: asked.thread, ask: question };
     }

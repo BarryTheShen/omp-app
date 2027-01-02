@@ -150,14 +150,12 @@ const FOLDER_CHOICES = [
 export function RequestCard({
   client,
   ask,
-  alias,
   others,
   onAllow,
   onDeny,
 }: {
   client: AppClient;
   ask: AccessAsk;
-  alias: string;
   /** The chats that have access to the computer now. */
   others: readonly string[];
   /** Calls `sending` once the person was recognized and the computer is waited for. */
@@ -220,7 +218,7 @@ export function RequestCard({
         {ask.sudoMinutes === null ? null : (
           <View style={styles.point}>
             <Text style={[kit.muted, kit.grow]}>
-              Administrator rights (sudo) can be allowed only on {alias}.
+              Administrator rights (sudo) can be allowed only on {ask.alias}.
             </Text>
           </View>
         )}

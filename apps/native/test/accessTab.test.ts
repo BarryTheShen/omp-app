@@ -6,7 +6,7 @@ import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { AppClient } from "@omp-app/client";
 import { phoneAddProof, phoneAllowProof, phoneCode, type Sha256 } from "@omp-app/contracts";
-import { act, createElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import "./fakeFiles";
 import { keychain } from "./fakeKeychain";
 import { launchedWith, sheets } from "./fakeReactNative";
@@ -16,6 +16,7 @@ import { openPage } from "./wholeList";
 // A list of choices too long for iOS's own sheet, which none here is; its keyboard parts need the phone.
 mock.module("../src/Sheet", () => ({ Sheet: views.View, SheetHead: () => null }));
 const { AccessTab } = await import("../src/AccessTab");
+const { useAccessQuestion } = await import("../src/AccessQuestion");
 
 const page = openPage();
 afterAll(page.close);
@@ -30,6 +31,7 @@ const work: Work = {
     {
       id: "ask-1",
       machineId: LAPTOP,
+      alias: "laptop",
       threadId: "t-2",
       chat: "Other work",
       minutes: 60,
@@ -37,6 +39,7 @@ const work: Work = {
       sudoMinutes: 30,
       why: "Find out why it stops.",
       askedAt: "2027-01-01T10:00:00.000Z",
+      question: null,
     },
   ],
   jobs: [
@@ -64,14 +67,18 @@ const run = (threadId: string | null, seq: number, command: string) => ({
   },
 });
 
+const wholeTab = (client: AppClient, opened: string[]): ReactElement =>
+  createElement(AccessTab, { client, onOpenChat: (id) => void opened.push(id) });
+
 /**
- * The tab over a server that knows jobs or is from before them, which says `now`; what it calls is kept. `says`: other
- * answers, in place of the usual ones.
+ * The tab, or what `draws` makes, over a server that knows jobs or is from before them, which says `now`; what it calls
+ * is kept. `says`: other answers, in place of the usual ones.
  */
 async function tab(
   knowsJobs: boolean,
   now: Work = work,
   says: Readonly<Record<string, (args: never) => unknown>> = {},
+  draws = wholeTab,
 ) {
   const calls: [string, unknown][] = [];
   const answers: Record<string, unknown> = {
@@ -122,9 +129,7 @@ async function tab(
   const place = document.createElement("div");
   const root = createRoot(place);
   const opened: string[] = [];
-  await act(async () =>
-    root.render(createElement(AccessTab, { client, onOpenChat: (id) => void opened.push(id) })),
-  );
+  await act(async () => root.render(draws(client, opened)));
   const buttons = (): string[] =>
     [...place.querySelectorAll("button")].map((each) => each.getAttribute("aria-label") ?? "");
   return {
@@ -330,4 +335,47 @@ test("a request that the computer refuses, and one stopped at Face ID, stay with
   expect(buttons()).toContain("Add this iPhone to laptop");
   expect(calls.filter(([method]) => method === "phoneAllow")).toHaveLength(1);
   await end();
+});
+
+/** A question of a thread, as its two pages draw it: the request in its place, or what it says. */
+function Asked({ client, ask, id }: { client: AppClient; ask: string; id: string }) {
+  return useAccessQuestion(client, { thread: "mx1", ask, question: { id } }) ?? "As written";
+}
+const asked =
+  (ask: string, id = "access") =>
+  (client: AppClient): ReactElement =>
+    createElement(Asked, { client, ask, id });
+
+test("a request that the app asks for in a thread is allowed there, on a phone that can; any other question stays as written", async () => {
+  const { phones, end: left } = await added();
+  await left();
+  const now = {
+    ...work,
+    asks: work.asks.map((each) => ({ ...each, question: { thread: "mx1", ask: "e4" } })),
+    phones,
+  };
+  const says = {
+    phoneNumber: () => ({ problem: null, number: NUMBER }),
+    phoneAllow: () => ({ problem: null }),
+  };
+  const here = await tab(true, now, says, asked("e4"));
+  expect(here.place.textContent).toContain("Read and change");
+  await here.press("Allow “Other work”");
+  expect(here.calls.find(([method]) => method === "phoneAllow")?.[1]).toMatchObject({
+    id: "ask-1",
+    minutes: 60,
+  });
+  await here.hears({ ...now, asks: [] });
+  expect(here.place.textContent).toBe("As written");
+  await here.end();
+  const notAdded = { ...now, phones: [{ machineId: LAPTOP, phones: [] }] };
+  for (const [then, draws] of [
+    [now, asked("e5")],
+    [now, asked("e4", "place")],
+    [notAdded, asked("e4")],
+  ] as const) {
+    const other = await tab(true, then, says, draws);
+    expect(other.place.textContent).toBe("As written");
+    await other.end();
+  }
 });

@@ -71,8 +71,10 @@ Add the iPhone or iPad at the computer first. This is needed once:
 2. **On the iPhone or iPad,** open the details of any chat in the app and tap **Agent access**. Tap "Add iPhone…" or
    "Add iPad…" below the computer's name and scan the code.
 
-A chat's request in **Agent access** on that device then has a button that allows it with Face ID, or with Touch ID on an
-iPad that has it. Before you allow it, you can leave out a folder, change it to "Read" or select a shorter time.
+A chat's request on that device then has a button that allows it with Face ID, or with Touch ID on an iPad that has it.
+You find the request in **Agent access**. If the chat asked in a Workbench thread, it is also there and among the
+questions that wait for you. Before you allow it, you can leave out a folder, change it to "Read" or select a shorter
+time.
 
 The device can allow less than your password at the computer can:
 

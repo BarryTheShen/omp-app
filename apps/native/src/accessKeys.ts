@@ -158,12 +158,11 @@ export async function removeDevice(
  */
 export async function allowRequest(
   client: AppClient,
-  alias: string,
   ask: AccessAsk,
   points: Points,
   sending: () => void,
 ): Promise<Outcome> {
-  const { machineId, threadId, chat } = ask;
+  const { machineId, alias, threadId, chat } = ask;
   const { id } = await thisDevice();
   const port = client.port(DeviceAccessPort);
   const asked = port.phoneNumber({ machineId, phone: id });

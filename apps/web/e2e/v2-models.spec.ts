@@ -220,10 +220,12 @@ realTest.describe("new UI role models", () => {
       await expect(slow).toHaveAttribute("data-checked", "true");
 
       // Roles and models…, at the menu's foot, opens omp's panel at the chat's role.
-      await page.getByRole("button", { name: "Roles and models…" }).click();
+      const rolesAndModels = page.getByRole("button", { name: "Roles and models…" });
+      await rolesAndModels.click();
       const panel = page.getByRole("dialog", { name: "Models" });
       await expect(panel).toBeVisible();
-      await expect(page.getByPlaceholder("Search models")).toBeHidden();
+      // The menu is closed; the panel has a search of the same name.
+      await expect(rolesAndModels).toBeHidden();
       await expect(panel.locator('[data-role="slow"]')).toHaveAttribute("aria-selected", "true");
 
       // Settings → Model has it too: Settings closes, and the panel opens at the chat's role.
