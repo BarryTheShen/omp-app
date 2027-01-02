@@ -97,7 +97,7 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
   const framePrefix = `${BrowserPort.name}/frame/`;
   const announce = () => context.publish(changed, { at: now() });
   let problem: string | null =
-    browser === null ? "No Chrome or Chromium was found on the server's machine." : null;
+    browser === null ? "No Chrome or Chromium was found on the server." : null;
   const sizes = new Map<string, { width: number; height: number }>();
   /** The tabs anyone looks at now. */
   const watched = new Set<string>();

@@ -82,7 +82,7 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await page.getByRole("button", { name: "Browser", exact: true }).click();
-      const choice = panel(page).getByRole("group", { name: "Chats use" });
+      const choice = panel(page).getByRole("group", { name: "Browser for chats" });
       await choice.getByRole("button", { name: "Your own browser" }).click();
       // Chosen at once, while the relay starts (seconds): the choice does not wait for it, nor flick back.
       await expect(choice.getByRole("button", { name: "Your own browser" })).toHaveAttribute(
@@ -95,9 +95,7 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       // No ssh line and no account name: on the app's own computer, the browser joins through omp's extension.
       await expect(section).not.toContainText("ssh");
       await expect(section).toContainText("open Chrome or Edge with omp's extension");
-      await expect(section).toContainText(
-        "Chats use it until another browser is chosen here, or you stop.",
-      );
+      await expect(section).toContainText("Chats use your browser until you select another one.");
       await expect(choice.getByRole("button", { name: "Your own browser" })).toHaveAttribute(
         "aria-pressed",
         "true",
@@ -106,7 +104,7 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       await expect.poll(settings).toMatch(/relay: true/);
       // In a narrow side panel the line keeps a width it can be read at, and the key to stop goes under it.
       await page.setViewportSize({ width: 1180, height: 800 });
-      const until = section.getByText("Chats use it until another browser is chosen here");
+      const until = section.getByText("Chats use your browser until you select another one.");
       await expect.poll(async () => (await until.boundingBox())?.width).toBeGreaterThan(180);
       await page.screenshot({ path: join(screenshots, "browser-edge-waiting.png") });
 
@@ -119,19 +117,19 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       await page.screenshot({ path: join(screenshots, "browser-edge-connected.png") });
 
       // Another choice ends it: the relay stops, and the setting goes.
-      await choice.getByRole("button", { name: "omp's hidden one" }).click();
-      await expect(choice.getByRole("button", { name: "omp's hidden one" })).toHaveAttribute(
+      await choice.getByRole("button", { name: "Hidden browser" }).click();
+      await expect(choice.getByRole("button", { name: "Hidden browser" })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
       await expect(section).toHaveCount(0);
       await expect.poll(settings).not.toMatch(/relay: true/);
 
-      // Chosen again, Stop using your browser ends it too: omp's hidden one is chosen, and the setting goes.
+      // Chosen again, Stop using your browser ends it too: the hidden browser is chosen, and the setting goes.
       await choice.getByRole("button", { name: "Your own browser" }).click();
       await expect.poll(settings).toMatch(/relay: true/);
       await section.getByRole("button", { name: "Stop using your browser" }).click();
-      await expect(choice.getByRole("button", { name: "omp's hidden one" })).toHaveAttribute(
+      await expect(choice.getByRole("button", { name: "Hidden browser" })).toHaveAttribute(
         "aria-pressed",
         "true",
       );

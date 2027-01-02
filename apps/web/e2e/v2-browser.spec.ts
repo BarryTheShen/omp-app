@@ -72,7 +72,7 @@ realTest.describe("new UI: the app's own browser", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await page.getByRole("button", { name: "Browser", exact: true }).click();
-      await panel(page).getByRole("button", { name: "Start the browser" }).click();
+      await panel(page).getByRole("button", { name: "Start browser" }).click();
       await expect(panel(page).getByRole("tablist", { name: "Pages" })).toBeVisible({
         timeout: 60_000,
       });
@@ -96,7 +96,7 @@ realTest.describe("new UI: the app's own browser", () => {
 
       // A tap on its field, then text typed under the page, with Enter.
       await view.click({ position: { x: bounds.width / 2, y: bounds.height * 0.75 } });
-      const typing = panel(page).getByRole("textbox", { name: "Type into the page" });
+      const typing = panel(page).getByRole("textbox", { name: "Type in the page" });
       await typing.fill("hello");
       await typing.press("Enter");
       await expect(panel(page).getByRole("tab", { name: "typed:hello" })).toBeVisible({
@@ -156,7 +156,7 @@ realTest.describe("new UI: the app's own browser", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await page.getByRole("button", { name: "Browser", exact: true }).click();
-      await panel(page).getByRole("button", { name: "Start the browser" }).click();
+      await panel(page).getByRole("button", { name: "Start browser" }).click();
       const address = panel(page).getByRole("textbox", { name: "Address" });
       await expect(address).toBeVisible({ timeout: 60_000 });
       await address.fill(`http://127.0.0.1:${port}/one`);
@@ -223,7 +223,7 @@ realTest.describe("new UI: the app's own browser", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await page.getByRole("button", { name: "Browser", exact: true }).click();
-      await panel(page).getByRole("button", { name: "Start the browser" }).click();
+      await panel(page).getByRole("button", { name: "Start browser" }).click();
       const address = panel(page).getByRole("textbox", { name: "Address" });
       await expect(address).toBeVisible({ timeout: 60_000 });
       await address.fill(`http://127.0.0.1:${(started.address() as AddressInfo).port}/`);
@@ -242,18 +242,18 @@ realTest.describe("new UI: the app's own browser", () => {
   );
 
   realTest(
-    "The one shown here makes it the one chats use (omp's browser.cdpUrl, every folder); omp's hidden one takes that out",
+    "The app's browser is the one chats use once chosen (omp's browser.cdpUrl, every folder); the hidden browser takes that out",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await page.getByRole("button", { name: "Browser", exact: true }).click();
-      const choice = panel(page).getByRole("group", { name: "Chats use" });
-      await expect(choice.getByRole("button", { name: "omp's hidden one" })).toHaveAttribute(
+      const choice = panel(page).getByRole("group", { name: "Browser for chats" });
+      await expect(choice.getByRole("button", { name: "Hidden browser" })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
-      await choice.getByRole("button", { name: "The one shown here" }).click();
-      await expect(choice.getByRole("button", { name: "The one shown here" })).toHaveAttribute(
+      await choice.getByRole("button", { name: "The app's browser" }).click();
+      await expect(choice.getByRole("button", { name: "The app's browser" })).toHaveAttribute(
         "aria-pressed",
         "true",
         { timeout: 60_000 },
@@ -263,8 +263,8 @@ realTest.describe("new UI: the app's own browser", () => {
       const settings = () => readFile(join(realApp.agentDir, "config.yml"), "utf8").catch(() => "");
       await expect.poll(settings).toMatch(/cdpUrl: http:\/\/127\.0\.0\.1:\d+/);
 
-      await choice.getByRole("button", { name: "omp's hidden one" }).click();
-      await expect(choice.getByRole("button", { name: "omp's hidden one" })).toHaveAttribute(
+      await choice.getByRole("button", { name: "Hidden browser" }).click();
+      await expect(choice.getByRole("button", { name: "Hidden browser" })).toHaveAttribute(
         "aria-pressed",
         "true",
       );

@@ -149,7 +149,7 @@ test("a carried browser is joined to the app's own relay only, never to whatever
   await relay.ensure();
   const asked = reached;
   const carrier = { send: () => undefined, close: () => undefined };
-  expect(relay.carry(carrier, { kind: "extension", device: null })).toContain(`holds port ${port}`);
+  expect(relay.carry(carrier, { kind: "extension", device: null })).toContain(`uses port ${port}`);
   expect(relay.state().carried).toBe(false);
   expect(reached).toBe(asked);
 });

@@ -302,6 +302,6 @@ describe("ServerBrowser: how it is started, over a stand-in for Chrome", () => {
       downloadsDir: join(home, "downloads"),
       port: 0,
     });
-    await expect(browser.start()).rejects.toThrow(/did not start\. .*no-chrome/);
+    await expect(browser.start()).rejects.toThrow(/Could not start the app's browser\. .*no-chrome/);
   });
 });

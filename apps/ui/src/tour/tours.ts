@@ -3717,7 +3717,7 @@ const BROWSER_TOUR: Tour = {
     {
       target: BROWSER_PANEL,
       title: "Which browser chats use",
-      text: "<b>omp's hidden one</b> runs on the server in the background and is not signed in to any website. <b>The one shown here</b> is a Chrome on the server that you see live. You can open pages in it and sign in to your sites once, and chats use the same tabs. <b>Your own browser</b> lets chats use the browser on your computer.",
+      text: "<b>Hidden browser</b> runs on the server in the background and is not signed in to any website. <b>The app's browser</b> is a Chrome on the server that you see live. You can open pages in it and sign in to your sites once, and chats use the same tabs. <b>Your own browser</b> lets chats use the browser on your computer.",
       action: next,
     },
     {
@@ -5673,7 +5673,7 @@ const OWN_BROWSER_TOUR: Tour = {
     {
       target: null,
       title: "See what a chat does, and take over",
-      text: "Each chat has a card with a live picture of its tab. <b>Take over</b> gives the browser to you, <b>Continue</b> gives it back, and <b>Stop</b> ends the chat's work there. A bar in the tab itself has the same buttons.",
+      text: "Each chat has a card with a live view of its tab. <b>Take over</b> gives the browser to you, <b>Continue</b> gives it back, and <b>Stop</b> ends the chat's work there. A bar in the tab itself has the same buttons.",
       action: next,
     },
     {
@@ -5694,7 +5694,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-09-own-browser",
     when: "2027-01-01T21:50:00Z",
     summary:
-      "A chat now requests access once before it uses your own browser (Edge, Chrome or another Chromium browser), and you can answer on any device. The Browser panel shows a card for each chat with a live picture of its tab. You can take over, give the browser back, or stop the chat, also in the tab itself. Two chats cannot use the same tab. When a chat has finished, the tabs that it opened are closed. If the browser or the connection is interrupted, the chat waits and then continues by itself. The computer of the browser stays awake while a chat works there, if the new version of the desktop app is installed on it.",
+      "A chat now requests access once before it uses your own browser (Edge, Chrome or another Chromium browser), and you can answer on any device. The Browser panel shows a card for each chat with a live view of its tab. You can take over, give the browser back, or stop the chat, also in the tab itself. Two chats cannot use the same tab. When a chat has finished, the tabs that it opened are closed. If the browser or the connection is interrupted, the chat waits and then continues by itself. The computer of the browser stays awake while a chat works there, if the new version of the desktop app is installed on it.",
     tours: [OWN_BROWSER_TOUR],
   },
   {

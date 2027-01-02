@@ -233,7 +233,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     } catch (error) {
       // Another app's relay may have started between the look and the start: that one serves as well.
       if (await there()) return;
-      this.#problem = `No relay could listen on port ${this.#port}: another program holds it.`;
+      this.#problem = `Could not start the relay. Another program uses port ${this.#port}.`;
       this.#logger?.warn("edge_relay.start_failed", {
         port: this.#port,
         error: error instanceof Error ? error.message : String(error),
@@ -278,17 +278,17 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   }
 
   #join(carrier: CarrierEnd, link: CarryLink): CarriedLink | string {
-    if (!this.#wanted) return "Your own browser is not chosen in the Browser panel.";
+    if (!this.#wanted) return "Your own browser is not selected in the Browser panel.";
     if (link.kind === "relay") return this.#carryRelay(carrier, link.device);
     if (link.kind === "channel") {
       const remote = this.#remote;
       if (remote === null || remote.device !== link.device)
-        return "No browser of that computer is joined.";
+        return "No browser is connected from that computer.";
       return remote.relay.join(link.id, carrier);
     }
     // Whatever answers on the port drives the browser: only the relay the app started itself is given it.
     if (this.#own === null)
-      return `Another program holds port ${this.#port} on the app's computer, which the browser's relay needs.`;
+      return `Another program uses port ${this.#port} on the server, which the relay needs.`;
     const relay = new WebSocket(`ws://127.0.0.1:${this.#port}/ext`);
     relay.binaryType = "arraybuffer";
     const waiting: (string | Uint8Array)[] = [];
@@ -330,7 +330,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   stop(): void {
     this.#wanted = false;
     this.#withdraw();
-    this.#endRemote("Your own browser is no longer chosen in the Browser panel.");
+    this.#endRemote("Your own browser is no longer selected in the Browser panel.");
     this.#door.changed();
     if (this.#own === null) return;
     this.#own.server.stop();
@@ -419,7 +419,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     // The same computer again: its line went without a word here, and it was turned away until the old link timed out.
     if (this.#remote !== null && device !== null && this.#remote.device === device)
       this.#endRemote("replaced by a newer link");
-    if (this.#remote !== null) return "Another computer's browser is joined already.";
+    if (this.#remote !== null) return "The browser of another computer is already connected.";
     const relay = new RemoteRelay(control, this.#logger);
     const remote = { relay, device, control };
     this.#remote = remote;

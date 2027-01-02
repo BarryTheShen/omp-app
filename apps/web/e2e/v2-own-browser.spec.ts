@@ -110,7 +110,7 @@ realTest.describe("new UI: a chat in your own browser", () => {
       await card.getByRole("button", { name: "Allow", exact: true }).click();
       await expect(request).toHaveCount(0);
 
-      await expect(card.getByRole("img", { name: "The page now" })).toBeVisible({
+      await expect(card.getByRole("img", { name: "Current page" })).toBeVisible({
         timeout: 60_000,
       });
       await expect(card).toContainText("Allowed for this task");

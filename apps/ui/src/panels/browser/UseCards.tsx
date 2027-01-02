@@ -164,7 +164,7 @@ function Picture({
     <div className="aspect-video overflow-hidden rounded border border-l2 bg-l1">
       {picture !== null && (
         <img
-          alt="The page now"
+          alt="Current page"
           draggable={false}
           src={`data:image/jpeg;base64,${picture.data}`}
           className="h-full w-full object-cover object-top"

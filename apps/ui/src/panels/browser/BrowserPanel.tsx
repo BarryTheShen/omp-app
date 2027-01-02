@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
+  asSentence,
   type BrowserFrame,
   type BrowserInput,
   BrowserPort,
@@ -190,8 +191,8 @@ export function BrowserPanel({
       if (mine !== asked.current) return;
       setProblem(
         failure instanceof AppFailure && failure.appError.code === "not_found"
-          ? "This server has no browser yet: it needs the app's next update."
-          : `Could not reach the app's browser: ${failureText(failure)}`,
+          ? "This server does not have the browser yet. Update omp-app on the server."
+          : `Could not load the browser. ${asSentence(failureText(failure))}`,
       );
     }
   }, [client, setStatus]);
@@ -232,7 +233,7 @@ export function BrowserPanel({
   if (status === null)
     return (
       <p data-tour="browser-panel" className="px-4 py-3 text-[0.8125rem] text-t3">
-        {problem ?? "Looking for the app's browser…"}
+        {problem ?? "Loading the browser…"}
       </p>
     );
   const { app } = status;
@@ -251,10 +252,10 @@ export function BrowserPanel({
         </p>
       )}
       <div className="flex flex-col gap-1.5 border-b border-l2 px-4 py-2 text-xs text-t2">
-        <span>Chats use</span>
+        <span>Browser for chats</span>
         {/* Three equal columns as wide as the panel: a name too long for its column takes two lines. */}
         <ToggleGroup
-          aria-label="Chats use"
+          aria-label="Browser for chats"
           size="sm"
           spacing={0.5}
           className="grid w-full grid-cols-3 rounded-lg border border-l2 p-0.5"
@@ -271,14 +272,14 @@ export function BrowserPanel({
             value="off"
             className="h-auto min-h-7 px-1.5 py-1 leading-tight whitespace-normal text-t3 hover:text-t1 aria-pressed:bg-l2 aria-pressed:text-t1"
           >
-            omp's hidden one
+            Hidden browser
           </ToggleGroupItem>
           <ToggleGroupItem
             value="app"
             disabled={!app.available}
             className="h-auto min-h-7 px-1.5 py-1 leading-tight whitespace-normal text-t3 hover:text-t1 aria-pressed:bg-l2 aria-pressed:text-t1"
           >
-            The one shown here
+            The app's browser
           </ToggleGroupItem>
           <ToggleGroupItem
             value="edge"
@@ -290,10 +291,10 @@ export function BrowserPanel({
         {/* What the chosen one is (#2797). */}
         <p className="text-t3">
           {target === "off"
-            ? "A browser omp runs out of sight on the app's computer, signed in to nothing."
+            ? "omp opens pages in the background on the server. This browser is not signed in to any website."
             : target === "app"
-              ? "The browser below, on the app's computer: sign in to sites in it, and watch chats use it or take over."
-              : "The browser on your own computer: Chrome, Edge or another Chromium browser with omp's relay extension, signed in as you."}
+              ? "This browser runs on the server and is shown below. You can sign in to websites in it, watch what chats do, and take over."
+              : "Chats use Chrome, Edge or another Chromium browser on your own computer, with your sign-ins. The browser needs omp's relay extension."}
         </p>
       </div>
       {(target === "edge" || status.edge.problem !== null) && (
@@ -316,7 +317,7 @@ export function BrowserPanel({
         <div className="flex flex-col gap-2 px-4 py-3">
           <p className="text-[0.8125rem] text-t2">
             {app.available
-              ? "The app's own browser runs on the server's machine: you sign in to your sites in it, and your chats can use it."
+              ? "The app's browser runs on the server. You can sign in to websites in it, and your chats can use it."
               : (app.problem ?? "The app's browser is not available here.")}
           </p>
           {app.available && (
@@ -333,7 +334,7 @@ export function BrowserPanel({
                     .finally(() => setStarting(false));
                 }}
               >
-                {starting ? "Starting…" : "Start the browser"}
+                {starting ? "Starting…" : "Start browser"}
               </Button>
             </div>
           )}
@@ -466,7 +467,7 @@ function EdgeSection({
   readonly chosen: boolean;
   /** Chooses your own browser again: starts the relay. */
   readonly onChoose: () => void;
-  /** Chats stop using your browser (omp's hidden one instead), and this desktop app stops carrying it. */
+  /** Chats stop using your browser (the hidden browser instead), and this desktop app stops carrying it. */
   readonly onStop: () => void;
   readonly onFail: (failure: unknown) => void;
 }): ReactNode {
@@ -517,33 +518,33 @@ function EdgeSection({
         </p>
       ) : edge.connected ? (
         <p className="text-t1">
-          Connected: {chats?.where ?? browserName(edge.browser)}. Each chat asks you before it uses
-          it.
+          Connected to {chats?.where ?? browserName(edge.browser)}. Each chat requests access before
+          it uses the browser.
         </p>
       ) : !edge.running ? (
         <div className="flex items-center gap-2">
-          <p className="min-w-0 flex-1 text-t2">No relay is running.</p>
+          <p className="min-w-0 flex-1 text-t2">The relay is not running.</p>
           <Button size="sm" variant="secondary" onClick={onChoose}>
-            Start the relay
+            Start relay
           </Button>
         </div>
       ) : onAppComputer() ? (
         <p className="text-t2">
-          Waiting for your browser. On this computer, open Chrome or Edge with omp's extension: it
-          joins on its own (set it up once with <code>omp browser-relay install</code>).
+          Waiting for your browser. Open Chrome or Edge with omp's extension on this computer. It
+          connects automatically.
         </p>
       ) : bridge !== null ? (
         <>
           {carrying === "on" ? (
             <p className="text-t2">
-              This desktop app carries your browser to the app: open the browser with omp's relay
-              extension on this computer.
+              Waiting for your browser. Open the browser with omp's relay extension on this
+              computer. This desktop app connects it to the server.
             </p>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <p className="min-w-48 flex-1 text-t2">
-                Waiting for your browser. Use the browser on this computer: this desktop app carries
-                its relay extension to the app, as a paired device.
+                Waiting for your browser. This desktop app can connect the browser on this computer
+                to the server, as a paired device.
               </p>
               <Button
                 size="sm"
@@ -564,9 +565,9 @@ function EdgeSection({
       ) : (
         <>
           <p className="text-t2">
-            Waiting for your browser. On the computer it runs on, open this app in the desktop app
-            and choose Use this computer's browser here, or run this there and keep it running (it
-            pairs once with a code from Settings → App → Devices):
+            Waiting for your browser. On its computer, open this panel in the desktop app and select
+            Use this computer's browser. You can also run this command there and keep it running. It
+            pairs once with a code from Settings → App → Devices.
           </p>
           <div className="flex items-center gap-1">
             <code className="min-w-0 flex-1 rounded bg-l1 px-2 py-1 text-xs break-words">
@@ -593,15 +594,15 @@ function EdgeSection({
       )}
       {!edge.connected && edge.running && (
         <p className="text-xs text-t3">
-          Your browser needs omp's extension (Chrome, Edge or another Chromium browser), set up on
-          its computer with <code>omp browser-relay install</code>. Chats drive its tabs: put the
-          extension in a profile of its own, signed in only to the sites chats should reach.
+          Your browser needs omp's extension. To set it up, run{" "}
+          <code>omp browser-relay install</code> once on its computer. Use a separate browser
+          profile for the extension, and sign in only to websites that your chats may use.
         </p>
       )}
       {chosen && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="min-w-48 flex-1 text-xs text-t3">
-            Chats use it until another browser is chosen here, or you stop.
+            Chats use your browser until you select another one.
           </p>
           <Button size="sm" variant="secondary" onClick={onStop}>
             Stop using your browser
@@ -711,7 +712,7 @@ function AddressBar({
         ref={field}
         aria-label="Address"
         value={typed}
-        placeholder="Type an address"
+        placeholder="Enter an address"
         spellCheck={false}
         autoCapitalize="off"
         className="min-w-0 flex-1 rounded border border-l2 bg-transparent px-2 py-1 text-xs text-t1"
@@ -929,7 +930,7 @@ export function LiveView({
         }}
       >
         {frame === null ? (
-          <p className="p-4 text-xs text-t3">Drawing the page…</p>
+          <p className="p-4 text-xs text-t3">Loading the page…</p>
         ) : (
           <img
             alt=""
@@ -964,9 +965,9 @@ export function LiveView({
         }}
       >
         <input
-          aria-label="Type into the page"
+          aria-label="Type in the page"
           value={typing}
-          placeholder="Type into the page, then Enter"
+          placeholder="Type in the page, then press Enter"
           autoCapitalize="off"
           className="min-w-0 flex-1 rounded border border-l2 bg-transparent px-2 py-1 text-xs text-t1"
           onChange={(event) => setTyping(event.target.value)}

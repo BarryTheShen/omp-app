@@ -141,7 +141,7 @@ function Picture({ client, chat }: { client: AppClient; chat: ThreadId }) {
     <View style={styles.picture}>
       {picture === null ? null : (
         <Image
-          accessibilityLabel="The page now"
+          accessibilityLabel="Current page"
           source={{ uri: `data:image/jpeg;base64,${picture.data}` }}
           style={{ width: "100%", aspectRatio: Math.min(picture.width / picture.height, WIDE) }}
           fadeDuration={0}
