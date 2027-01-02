@@ -64,7 +64,7 @@ status=0
   -u AWS_BEDROCK_SKIP_AUTH AWS_EC2_METADATA_DISABLED=true \
   timeout 60 "$chat_host" __omp_app_chat </dev/null >"$work/chat-host.out" 2>"$work/chat-host.err") || status=$?
 [[ $status == 0 ]] && grep -q '^{"kind":"hello"' "$work/chat-host.out" &&
-  grep -q -F 'No model is set up yet. Sign in to a provider or add an API key under Settings' "$work/chat-host.err" || {
+  grep -q -F 'No model is set up yet. Sign in to a provider under Settings' "$work/chat-host.err" || {
   echo "FAIL: the chat host did not start with no model and say how to set one up (exit $status)" >&2
   tail -n 5 "$work/chat-host.err" >&2
   exit 1
