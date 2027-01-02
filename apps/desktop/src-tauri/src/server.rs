@@ -1309,7 +1309,7 @@ mod tests {
         assert_eq!(answer_problem(304), None);
         assert_eq!(answer_problem(399), None);
         let proxy = answer_problem(502);
-        assert_eq!(proxy.as_deref(), Some("it answered with HTTP 502"));
+        assert_eq!(proxy.as_deref(), Some("it returned HTTP 502"));
         assert!(answer_problem(404).is_some());
     }
 
