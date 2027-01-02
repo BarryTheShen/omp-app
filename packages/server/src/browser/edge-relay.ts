@@ -2,16 +2,12 @@ import {
   discoverRelayEndpoints,
   publishRelayEndpoint,
 } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/discovery";
-import {
-  type RelayServer,
-  startRelayServer,
-} from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
-import { closeCode } from "../connection-rules";
 import type { Logger } from "../logging";
-import { awakeOf, awakeWord } from "./awake";
+import { awakeOf, awakeWord, BEAT } from "./awake";
 import { type Answered, type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
 import type { BrowserDoor, DoorKeeper } from "./door";
-import { addressSide, bridgeSide, type ListedTab, type RelaySide } from "./relay-side";
+import { OwnRelay } from "./own-relay";
+import { addressSide, type ListedTab, type RelaySide, withoutQueries } from "./relay-side";
 import { RemoteRelay } from "./remote-relay";
 import type { ChatsInBrowser } from "./uses";
 
@@ -63,6 +59,8 @@ export type CarryLink =
       readonly kind: "extension" | "relay";
       readonly device: string | null;
       readonly awake?: boolean;
+      /** An extension's carrier listens for the beat; an older one would give it to the extension. */
+      readonly beat?: boolean;
     }
   | { readonly kind: "channel"; readonly id: string; readonly device: string | null };
 
@@ -80,7 +78,7 @@ export interface RelayHost {
 }
 
 /** How often the link of a browser on another computer says that it is there. */
-export const RELAY_BEAT_MS = 15_000;
+const RELAY_BEAT_MS = 15_000;
 
 const IDLE: EdgeRelayState = {
   running: false,
@@ -114,9 +112,8 @@ const OMP_DISCOVERY: RelayDiscovery = {
  * (`door.ts`). As omp 19.1 runs it, omp's native host serves a relay on the browser's own computer for as long as the
  * browser runs, on a port of its own, and publishes it (`relay/discovery.ts`). A browser on another computer reaches the
  * app through a carrier (`omp-app relay`, the desktop app), which brings its extension's connection, or that relay, here
- * over the app's own address as a paired device; an extension is taken by the app's own relay, on its usual port
- * (`carry`). That one listens on 127.0.0.1 only, and its CDP side takes any program of this computer's user, as omp's own
- * does. While a carrier is joined, the door is published for the programs that find a relay by themselves; otherwise a
+ * over the app's own address as a paired device; an extension is taken by the app's own relay (`own-relay.ts`). While a
+ * carrier is joined, the door is published for the programs that find a relay by themselves; otherwise a
  * browser on this computer stays theirs as it is.
  */
 export class EdgeRelay implements RelayHost, DoorKeeper {
@@ -124,7 +121,10 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   readonly #door: BrowserDoor;
   readonly #uses: ChatsInBrowser | null;
   readonly #logger: Logger | undefined;
-  #own: { readonly server: RelayServer; readonly side: RelaySide } | null = null;
+  readonly #cut: () => void;
+  readonly #open: () => boolean;
+  readonly #beatMs: number;
+  #own: OwnRelay | null = null;
   /** The relay of a browser on this computer, or another program's on the app's port, while a browser is linked to it. */
   #near: { readonly address: string; readonly side: RelaySide } | null = null;
   readonly #discovery: RelayDiscovery;
@@ -155,6 +155,12 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     /** Who may use it; absent, every program that comes to the door may (tests). */
     readonly uses?: ChatsInBrowser;
     readonly logger?: Logger;
+    /** The line to the browser was cut, also where the relay keeps the connections that are made on it. */
+    readonly cut?: () => void;
+    /** Chats of the version before run on, which reach the browser at the app's own relay (`own-relay.ts`). */
+    readonly olderChats?: () => boolean;
+    /** How often a carrier's link says that it is there (tests). */
+    readonly beatMs?: number;
     /** omp's own unless given (tests). */
     readonly discovery?: RelayDiscovery;
   }) {
@@ -162,6 +168,9 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#door = options.door;
     this.#uses = options.uses ?? null;
     this.#logger = options.logger;
+    this.#cut = options.cut ?? (() => undefined);
+    this.#open = options.olderChats ?? (() => false);
+    this.#beatMs = options.beatMs ?? RELAY_BEAT_MS;
     this.#discovery = options.discovery ?? OMP_DISCOVERY;
     options.door.keep(this);
   }
@@ -173,8 +182,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   side(): RelaySide | null {
     if (!this.#wanted) return null;
     if (this.#remote !== null) return this.#remote.relay;
-    if (this.#own?.server.bridge.ready && (this.#carriers > 0 || this.#near === null))
-      return this.#own.side;
+    if (this.#own?.ready && (this.#carriers > 0 || this.#near === null)) return this.#own.side;
     return this.#carriers > 0 ? null : (this.#near?.side ?? null);
   }
 
@@ -188,6 +196,14 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   went(chat: string | null, asked: Asked): Answered | undefined {
     this.#uses?.linked(true);
     return this.#uses?.used(chat, asked);
+  }
+
+  hears(chat: string | null): boolean {
+    return this.#uses?.hears(chat) ?? true;
+  }
+
+  works(chat: string | null): boolean {
+    return this.#uses?.works(chat) ?? false;
   }
 
   async tabs(chat: string | null): Promise<readonly ListedTab[] | string> {
@@ -223,11 +239,12 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     const there = async () => (await addressSide(this.#ownAddress()).look()).running;
     if (this.#own !== null || (await there())) return;
     try {
-      const server = startRelayServer({
+      this.#own = new OwnRelay({
         port: this.#port,
+        open: this.#open,
+        cut: this.#cut,
         log: (message, data) => this.#logger?.info("edge_relay.log", { message, ...flatten(data) }),
       });
-      this.#own = { server, side: bridgeSide(server.bridge) };
       this.#problem = null;
       this.#logger?.info("edge_relay.started", { port: this.#port });
     } catch (error) {
@@ -289,40 +306,27 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     // Whatever answers on the port drives the browser: only the relay the app started itself is given it.
     if (this.#own === null)
       return `Another program uses port ${this.#port} on the server, which the relay needs.`;
-    const relay = new WebSocket(`ws://127.0.0.1:${this.#port}/ext`);
-    relay.binaryType = "arraybuffer";
-    const waiting: (string | Uint8Array)[] = [];
     let ended = false;
     this.#carriers += 1;
     this.#carrier = link.device;
     this.#joined();
-    const finish = (code: number, reason: string): void => {
+    const beat = link.beat ? setInterval(() => carrier.send(BEAT), this.#beatMs) : undefined;
+    const finish = (): void => {
       if (ended) return;
       ended = true;
+      clearInterval(beat);
       this.#carriers -= 1;
+      relay.close();
       this.#left();
-      carrier.close(code, reason);
-      if (relay.readyState === WebSocket.CONNECTING || relay.readyState === WebSocket.OPEN)
-        relay.close(1000);
+      carrier.close(1000, "");
     };
-    relay.onopen = () => {
-      for (const data of waiting.splice(0)) relay.send(data);
-    };
-    relay.onmessage = (event) =>
-      carrier.send(
-        typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer),
-      );
-    relay.onclose = (event) =>
-      finish(event.code < 1000 ? 1000 : closeCode(event.code), event.reason);
-    relay.onerror = () => finish(1011, "The relay closed the connection.");
+    const relay = this.#own.join((text) => carrier.send(text), finish);
     this.#logger?.info("edge_relay.carried", { carriers: this.#carriers });
     return {
       receive: (data) => {
-        if (ended) return;
-        if (relay.readyState === WebSocket.OPEN) relay.send(data);
-        else waiting.push(data);
+        if (!ended) relay.send(data);
       },
-      close: () => finish(1000, ""),
+      close: finish,
     };
   }
 
@@ -333,7 +337,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#endRemote("Your own browser is no longer selected in the Browser panel.");
     this.#door.changed();
     if (this.#own === null) return;
-    this.#own.server.stop();
+    this.#own.stop();
     this.#own = null;
     this.#state = { ...IDLE, problem: this.#problem };
     this.#logger?.info("edge_relay.stopped", { port: this.#port });
@@ -425,7 +429,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#remote = remote;
     this.#joined();
     // So the computer notices a line that is gone (`native-link.ts`): this link says nothing by itself otherwise.
-    const beat = setInterval(() => control.send(JSON.stringify({ t: "beat" })), RELAY_BEAT_MS);
+    const beat = setInterval(() => control.send(BEAT), this.#beatMs);
     this.#logger?.info("edge_relay.remote_joined", {});
     return {
       receive: (data) => relay.receive(data),
@@ -435,6 +439,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
         this.#remote = null;
         relay.close();
         this.#left();
+        this.#cut();
         this.#logger?.info("edge_relay.remote_left", {});
       },
     };
@@ -459,6 +464,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#remote = null;
     remote.relay.close();
     this.#left();
+    this.#cut();
     remote.control.close(4409, reason.slice(0, 120));
   }
 }
@@ -473,6 +479,6 @@ function browserName(userAgent: string): string {
 function flatten(data: Record<string, unknown> | undefined): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(data ?? {}))
-    out[key] = typeof value === "number" ? value : String(value);
+    out[key] = typeof value === "number" ? value : withoutQueries(String(value));
   return out;
 }

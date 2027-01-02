@@ -311,14 +311,14 @@ The browser that your chats use. **Browser for chats** has three options:
 
   Each chat that uses the browser has a card in the panel, also in the iPhone app:
 
-  - **While the chat works,** the card shows its tab, the page and the current action. A bar at the top of the tab shows the same. With **Take over** you use the browser yourself, and the chat waits until you select **Continue**. **Stop** ends the chat's use of the browser and closes the tabs that it opened.
-  - **Each tab belongs to one chat at a time.** A chat with access can also use your open tabs, with your sign-ins, if no other chat uses them.
+  - **While the chat works,** the card shows its tab, the page and the current action. A bar at the top of the tab shows the same. With **Take over** you use the browser yourself, and the chat waits until you select **Continue**. It does not see what you do until then. **Stop** ends the chat's use of the browser and closes the tabs that it opened. Both also work while the connection is lost, and take effect before the chat continues. What the chat started inside a page, such as a timer, goes on until the page is reloaded or closed.
+  - **Each tab belongs to one chat at a time.** A chat with access can also use your open tabs, with your sign-ins, if no other chat uses them. It can close them when you ask it to, but not a tab where something is typed and not sent. A tab that you took over is not available to other chats.
   - **After the chat has finished,** the tabs that it opened are closed after ten minutes. Tabs that you used, tabs that the chat put before you and tabs with a form that it filled in stay open. They are listed under "Kept for you", and **Close tabs** closes them.
   - **End access** ends the permission at any time.
 
-  While a chat works in the browser of another computer, that computer does not go to sleep by itself. Its screen can turn off and lock. Closing the lid of a laptop still puts it to sleep. When the browser is closed or its computer is not available, the chat waits and continues automatically later.
+  While a chat works in the browser of another computer, that computer does not go to sleep by itself. A chat that has done nothing there for half an hour no longer keeps it awake. Its screen can turn off and lock. Closing the lid of a laptop still puts it to sleep. When the browser is closed or its computer is not available, the chat waits and continues automatically later.
 
-  Your browser is signed in to this app as you, so chats have no access to the app in it. They cannot see or open a tab with the app, and a page that shows the app in a panel is not available to them until you close the panel. To disconnect a browser on another computer, remove its relay in Settings → App → Devices. Your own browser stays selected until you select another option or **Stop using your browser**, which selects the hidden browser. The desktop app on that computer then no longer connects the browser.
+  Your browser is signed in to this app as you, so chats have no access to the app in it. They cannot see or open a tab with the app or read its sign-in, and a page that shows the app in a panel is not available to them until you close the panel. To disconnect a browser on another computer, remove its relay in Settings → App → Devices. Your own browser stays selected until you select another option or **Stop using your browser**, which selects the hidden browser. The desktop app on that computer then no longer connects the browser.
 
 ### Agent access
 

@@ -106,9 +106,11 @@ beforeAll(async () => {
   line = new AppLine(() => relay.side());
   bars = new TabBars({
     line,
+    secret: "e2e",
     pressed: (chat, press) => uses[press](chat),
     used: (tab) => uses.usedByPerson(tab),
     navigated: (tab) => uses.navigated(tab),
+    opened: (chat, url) => uses.opensPage(chat, url),
     said: () => uses.listed(),
     changed: () => door.changed(),
   });
@@ -128,11 +130,13 @@ beforeAll(async () => {
     },
     tell: (_chat, text) => void notices.push(text),
     changed: () => door.changed(),
+    unlink: (chats, why) => door.end(chats, why),
   });
   relay = new EdgeRelay({
     port: relayPort,
     door,
     uses,
+    cut: () => line.close(),
     // omp's discovery in memory: the real one writes under the user's `~/.omp`.
     discovery: { publish: async () => async () => undefined, endpoints: async () => [] },
   });
@@ -234,10 +238,32 @@ for (const { name, command } of PROGRAMS) {
       await page.press(await page.shows("Take over"));
       await page.shows("Paused. You have control.");
       expect(await mail.runs("print(await first.title())")).toContain("has taken over the browser");
-      await page.press(await page.shows("Continue"));
+      await page.send("Page.navigate", { url: url("/three") });
+      // Its turn is over by then, and its next one begins with the notice.
+      const next = await page.shows("Continue");
+      working = false;
+      await page.press(next);
       await until("given back", () => notices.length === 2);
+      working = true;
       expect(notices[1]).toContain("gave the browser back");
-      expect(await mail.runs("print(await first.title())")).toContain("/one");
+      // It goes on in the same tab, where the person went meanwhile.
+      expect(await mail.runs("print(await first.title())")).toBe("/three");
+      // Given back while its program does something else: the next call of the same run goes on.
+      await page.press(await page.shows("Take over"));
+      await page.shows("Paused. You have control.");
+      const pausing = mail.runs("await Bun.sleep(4_000); print(await first.title())");
+      await Bun.sleep(1_000);
+      await page.send("Page.navigate", { url: url("/two") });
+      await page.press(await page.shows("Continue"));
+      expect(await pausing).toBe("/two");
+      // Given back while a call of the chat waits: that one goes on.
+      await page.press(await page.shows("Take over"));
+      await page.shows("Paused. You have control.");
+      const waiting = mail.runs("print(await first.title())");
+      await Bun.sleep(1_500);
+      await page.send("Page.navigate", { url: url("/one") });
+      await page.press(await page.shows("Continue"));
+      expect(await waiting).toBe("/one");
       uses.rested(mail.id);
       await until("no bar", async () => (await page.bar()).size === 0);
       working = false;
@@ -264,9 +290,28 @@ for (const { name, command } of PROGRAMS) {
         return all.targetInfos.map((target) => target.url);
       };
       expect(await pages()).toContain(url("/one"));
-      // Stopped at work: it reads why, and then its tab closes.
+      // What the person presses while the line is cut holds: the chat's next call comes after it.
       working = true;
-      uses.stop(mail.id);
+      await mail.runs("print(await first.title())");
+      const over = await page.shows("Take over");
+      cutLine();
+      await page.press(over);
+      await page.shows("Paused. You have control.");
+      await Bun.sleep(1_000);
+      cut = false;
+      await linked();
+      expect(await mail.runs("print(await first.title())")).toContain("has taken over the browser");
+      await page.press(await page.shows("Continue"));
+      await until("given back", () => notices.at(-1)?.includes("gave the browser back") === true);
+      expect(await mail.runs("print(await first.title())")).toBe("/one");
+      // Stopped at work: it reads why, and then its tab closes.
+      const stop = await page.shows("Stop");
+      cutLine();
+      await page.press(stop);
+      await page.shows("Stopping…");
+      await Bun.sleep(1_000);
+      cut = false;
+      await linked();
       expect(await mail.runs("print(await first.title())")).toContain("The user stopped");
       await until("its tab closed", async () => !(await pages()).includes(url("/one")));
       expect(await pages()).toContain(url("/two"));

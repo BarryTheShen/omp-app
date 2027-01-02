@@ -2254,7 +2254,8 @@ export class ChatSessionPortRuntime {
     if (SESSION_SWITCH_METHODS.has(method)) {
       // Another session: its first message is still to come.
       entry.firstPrompt = undefined;
-      await this.#refreshIdentity(entry);
+      // A changed message goes on in the same chat; the others begin one of their own.
+      await this.#refreshIdentity(entry, method === "branch");
     }
     // A chat held at a usage limit whose model moved to another provider continues when that one's window is clear.
     if (MODEL_SWITCH_METHODS.has(method)) void this.#usagePause?.onModelChanged(args.threadId);
@@ -3275,7 +3276,7 @@ export class ChatSessionPortRuntime {
       // omp moved the chat to a new file (another omp holds its file, or the file changed under it); omp's RPC mode says so
       // with this notice (18.18.5 `modes/rpc/rpc-mode.ts`, `onPersistenceNotice`), as the host does. The chat goes on under
       // its new id: every view follows (`moved`), and the old id stays an alias.
-      void this.#refreshIdentity(entry).catch((error: unknown) =>
+      void this.#refreshIdentity(entry, true).catch((error: unknown) =>
         this.#context.logger?.warn("chat_session.move_failed", {
           threadId: entry.bootstrap.threadId,
           error: error instanceof Error ? error.message : String(error),
@@ -4757,9 +4758,10 @@ export class ChatSessionPortRuntime {
 
   /**
    * After a session switch, the chat moves to omp's new id for it: the registry is rekeyed, viewers on the old id hear
-   * the move, the stream carries on under the new id with its history, and the old id stays an alias.
+   * the move, the stream carries on under the new id with its history, and the old id stays an alias. `same`: for the
+   * person it is the chat they had.
    */
-  async #refreshIdentity(entry: ChatEntry): Promise<void> {
+  async #refreshIdentity(entry: ChatEntry, same: boolean): Promise<void> {
     entry.queue = undefined;
     const identity = await this.#identity(entry);
     const current = entry.bootstrap.threadId;
@@ -4780,7 +4782,7 @@ export class ChatSessionPortRuntime {
     this.#usageResume?.move(current, identity.threadId);
     this.#signInResume?.move(current, identity.threadId);
     this.#context.usageShares?.move(current, identity.threadId);
-    this.#context.said?.moved(current, identity.threadId);
+    this.#context.said?.moved(current, identity.threadId, same);
     this.#context.persistent?.moved(current, identity.threadId);
     this.#context.wakeUps?.moved(current, identity.threadId);
     this.#context.helpers?.left(current);

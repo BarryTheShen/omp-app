@@ -15,6 +15,7 @@ import {
   ThreadId,
 } from "@omp-app/contracts";
 import type { ApproveAnswer, ApproveDialog } from "@omp-app/contracts/chat-host";
+import { oneLine } from "../devices/access/words";
 import type { Logger } from "../logging";
 import type { BarOf, TabBars } from "./bars";
 import {
@@ -42,6 +43,13 @@ const NO_MS = HOUR / 2;
 /** A use is written down again no sooner than this after the last time: each call would be a write otherwise. */
 const NOTE_MS = 60_000;
 const LOOK_MS = 60_000;
+/** After a start, how long the questions of before wait for the browser, which they name. */
+const ASK_AGAIN_MS = 20_000;
+/** A page that a chat's press opened is in the list of tabs by then, at its address. */
+const OPENS_MS = 10_000;
+/** What a chat says it does is its own text: one short line of it, or it could look like words of the app. */
+const reasonOf = (doing: string | null): string | null =>
+  oneLine(doing ?? "").slice(0, 200) || null;
 
 export const ASKED =
   "The user was asked to let this chat use their browser and has not answered yet. Their answer comes into this chat as a notice. Do not try again until then: go on with what does not need the browser, or end your turn.";
@@ -55,10 +63,15 @@ const GIVEN_BACK =
   "The user gave the browser back. Look at the page again before you go on: they may have changed it.";
 const BUSY_PAGE =
   "The page does not answer: it is busy, or shows a dialog that waits for an answer. Look at the tab before you go on.";
+const OVER =
+  "The permission to use the user's browser has ended: it lasts eight hours at most. If you still need the browser, use it again. The user is then asked again.";
 const NO_CHAT =
   "The user's browser is there for the chats of the omp app only, each after the user allowed it.";
 const takenBy = (title: string) =>
   `Another chat of the user, “${title}”, works in this tab. Leave the tab alone and open one of your own: browser.open with a url.`;
+
+const TYPED =
+  "Something was typed in this tab and not sent. Leave it open, or ask the user to close it themselves.";
 
 /** Whether a call enters something into the page; omp fills a field by its own script, which tells the page of it. */
 const enters = ({ method, params }: CdpCall): boolean =>
@@ -70,14 +83,19 @@ const enters = ({ method, params }: CdpCall): boolean =>
 const isStopped = ({ answer }: KeptUse): boolean => answer === "stopped" || answer === "halted";
 /** The person's answers from a page of the app, as the question in the chat has them. */
 const ANSWERS = { allow: "once", always: "session", deny: "deny" } as const;
+/** The calls that close a tab. */
+const CLOSES: ReadonlySet<string> = new Set(["Target.closeTarget", "Page.close"]);
 /** The calls by which a chat puts a tab before the person. */
 const FRONTS: ReadonlySet<string> = new Set(["Page.bringToFront", "Target.activateTarget"]);
 
 export interface ChatsInBrowserOptions {
   readonly book: UsesBook;
   /** The bars in the tabs. */
-  readonly bars: Pick<TabBars, "at" | "lets" | "show" | "pause" | "end" | "says">;
-  readonly tabs: Pick<OwnTabs, "close" | "filled">;
+  readonly bars: Pick<
+    TabBars,
+    "at" | "lets" | "show" | "resume" | "asked" | "pause" | "end" | "says"
+  >;
+  readonly tabs: Pick<OwnTabs, "close" | "filled" | "films">;
   /** The person's browser as they know it: what it is called and where it is ("Edge on laptop"); null while it is away. */
   readonly where: () => string | null;
   /** The computer of the browser while it says that it stays awake (`needsComputer`). */
@@ -96,6 +114,8 @@ export interface ChatsInBrowserOptions {
   readonly tell: (chat: ThreadId, text: string) => void;
   /** What calls wait for has changed. */
   readonly changed: () => void;
+  /** Ends what the chats have of the browser under these addresses of the door; calls under way read why. */
+  readonly unlink: (chats: readonly string[], why: string) => void;
   /** Programs without a chat's address are a chat's of the version before, which runs on over an update. */
   readonly olderChats?: () => boolean;
   readonly now?: () => number;
@@ -116,6 +136,22 @@ export class ChatsInBrowser {
   #there = false;
   #open: ReadonlyMap<string | null, EdgeTab> = new Map();
   readonly #listeners = new Set<() => void>();
+  /** The tabs looked into for a chat that closes them, and what their pages said. */
+  readonly #typed = new Map<string, boolean | undefined>();
+  /** What chats left behind while the browser was away: to be closed once it is back. */
+  #left: KeptTab[] = [];
+  /** The chat that each program went on with, by the one it had before. */
+  readonly #goesAs = new Map<ThreadId, ThreadId>();
+  /** The pages that chats' presses opened in new tabs, and the tabs there were before. */
+  #opening: {
+    readonly chat: ThreadId;
+    readonly url: string;
+    readonly before: ReadonlyMap<string | null, EdgeTab>;
+    readonly at: number;
+  }[] = [];
+  /** The chats that had tabs when the server before stopped, and did nothing there since. */
+  readonly #resuming = new Set<ThreadId>();
+  #askAgain: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: ChatsInBrowserOptions) {
     this.#options = options;
@@ -126,10 +162,16 @@ export class ChatsInBrowser {
 
   /** Puts to the person again what they were asked when the server before stopped: those chats still wait for it. */
   start(): void {
-    for (const { chat, answer } of this.#options.book.list()) {
+    for (const { chat, answer, tabs } of this.#options.book.list()) {
       void this.#name(chat);
-      if (answer === null) this.#ask(chat);
+      if ((answer === "task" || answer === "always") && tabs.length > 0) this.#resuming.add(chat);
     }
+    this.#askAgain = setTimeout(() => this.#askOpen(), ASK_AGAIN_MS);
+    this.#askAgain.unref();
+  }
+
+  #askOpen(): void {
+    for (const { chat, answer } of this.#options.book.list()) if (answer === null) this.#ask(chat);
   }
 
   /** Calls `listener` when what `list` says may have changed. */
@@ -184,7 +226,10 @@ export class ChatsInBrowser {
     return this.#options.book.list().some((use) => {
       const last = use.tabs.at(-1);
       if (last === undefined || use.paused || use.finished !== null || isStopped(use)) return false;
-      if (this.#options.busy(use.chat)) return this.#options.bars.says(last.id) !== null;
+      if (use.answer === null) return false;
+      // One that asks the person something in its turn, or hangs, does not keep it awake all night.
+      if (this.#options.busy(use.chat))
+        return this.#options.bars.says(last.id) !== null && this.#now() - use.usedAt < TAB_FREE_MS;
       return use.tabs.some(({ opened }) => opened);
     });
   }
@@ -192,6 +237,7 @@ export class ChatsInBrowser {
   /** What the person decides about a chat on a page of the app; nothing where it is settled already. */
   does(chat: ThreadId, does: BrowserUseDoes): void {
     if (does === "allow" || does === "always" || does === "deny") {
+      if (this.#options.book.get(chat)?.answer === null) this.#ask(chat);
       const withdraw = this.#asking.get(chat);
       if (withdraw === undefined) return;
       this.#answered(chat, withdraw, ANSWERS[does]);
@@ -210,8 +256,8 @@ export class ChatsInBrowser {
 
   /** Whether a call may go on, as far as the person and the other chats decide it. */
   judge(chat: string | null, { call, tab, connects }: Asked): Verdict {
-    if (chat === null) return this.#options.olderChats?.() ? "go" : { no: NO_CHAT };
-    const id = ThreadId.safeParse(chat).data;
+    if (chat === null) return this.#judgeOlder(tab);
+    const id = this.#chatAt(chat);
     if (id === undefined) return { no: NO_CHAT };
     const use = this.#options.book.get(id);
     if (use !== undefined && isStopped(use)) {
@@ -220,32 +266,86 @@ export class ChatsInBrowser {
       return { no: STOPPED };
     }
     if (use?.answer === "no" && this.#now() - use.since < NO_MS) return { no: NO };
-    if (use?.answer !== "task" && use?.answer !== "always") {
+    if ((use?.answer !== "task" && use?.answer !== "always") || this.#isOver(use)) {
       this.#ask(id);
       return { wait: ASKED, for: "answer" };
     }
+    // What the person pressed while the line was cut comes before whatever the chat does next.
+    if (!this.#heardPresses(use)) return { wait: BUSY_PAGE, for: "tab" };
     if (connects) return "go";
     if (use.paused) return { wait: TAKEN_OVER, for: "tab" };
     if (tab === null) return "go";
     const other = this.#holder(tab, id);
     if (other !== undefined) return { no: takenBy(this.#titleOf(other.chat)) };
+    // The chat may tidy up for the person, but not throw away what they wrote.
+    if (CLOSES.has(call.method) && !use.tabs.some(({ id, opened }) => id === tab && opened)) {
+      const typed = this.#typedIn(tab);
+      if (typed === undefined) return { wait: BUSY_PAGE, for: "tab" };
+      if (typed) return { no: TYPED };
+    }
     return this.#options.bars.lets(tab, call) ? "go" : { wait: BUSY_PAGE, for: "tab" };
+  }
+
+  /** Whether the chat's bars have said what was pressed in them while nobody heard it. */
+  #heardPresses(use: KeptUse): boolean {
+    if (this.#options.busy(use.chat) && this.#resuming.delete(use.chat))
+      for (const { id } of use.tabs) this.#options.bars.resume(id, this.#barOf(use));
+    return this.#options.bars.asked(use.chat);
+  }
+
+  /** Whether a tab holds something typed and not sent; undefined until its page has said so, and then asked anew. */
+  #typedIn(tab: string): boolean | undefined {
+    if (!this.#typed.has(tab)) {
+      this.#typed.set(tab, undefined);
+      void this.#options.tabs.filled(tab).then((typed) => {
+        this.#typed.set(tab, typed);
+        this.#options.changed();
+        this.#typed.delete(tab);
+      });
+    }
+    return this.#typed.get(tab);
+  }
+
+  /** Whether a chat hears what happens in the browser: not while the person has it, or once it may not use it. */
+  hears(chat: string | null): boolean {
+    if (chat === null) return true;
+    const id = this.#chatAt(chat);
+    const use = id && this.#options.book.get(id);
+    return use !== undefined && !use.paused && !isStopped(use) && use.answer !== "no";
+  }
+
+  /** Whether the chat at this address is at work. */
+  works(chat: string | null): boolean {
+    const id = this.#chatAt(chat);
+    return id !== undefined && this.#options.busy(id);
+  }
+
+  /** A chat of the version before, known by no address, asks nobody; the tabs of the others are theirs all the same. */
+  #judgeOlder(tab: string | null): Verdict {
+    if (!this.#options.olderChats?.()) return { no: NO_CHAT };
+    const holder = tab === null ? undefined : this.#holder(tab, null);
+    if (holder === undefined) return "go";
+    this.#options.logger?.info("browser_uses.older_refused", { chat: holder.chat });
+    return { no: takenBy(this.#titleOf(holder.chat)) };
   }
 
   /** A call goes on to the browser: its tab is the chat's now, shows its bar, and the task goes on. */
   used(chat: string | null, asked: Asked): Answered | undefined {
     const { call, tab, connects } = asked;
-    const use = connects || chat === null ? undefined : this.#options.book.get(chat as ThreadId);
+    const id = connects ? undefined : this.#chatAt(chat);
+    const use = id && this.#options.book.get(id);
     if (use === undefined) return undefined;
     this.#touch(use, asked);
     if (this.#restedAt.delete(use.chat)) this.listed();
-    const closes = call.method === "Target.closeTarget";
+    const closes = CLOSES.has(call.method);
     if (call.method === "Target.createTarget")
       return (read) => {
         const opened = tabOf(read().result?.targetId);
         if (opened !== null) this.opened(use.chat, opened);
       };
     if (tab === null) return undefined;
+    if (call.method === "Page.startScreencast") this.#options.tabs.films(tab, true);
+    if (call.method === "Page.stopScreencast") this.#options.tabs.films(tab, false);
     if (closes) this.#options.bars.end(use.chat, tab);
     // What omp does between the chat's turns is not the chat at work.
     else if (this.#options.busy(use.chat))
@@ -255,18 +355,35 @@ export class ChatsInBrowser {
 
   /** A call gave up waiting: the chat was told why, and is told once that is over. */
   gaveUp(chat: string | null, wait: Wait): void {
-    const use = chat === null ? undefined : this.#options.book.get(chat as ThreadId);
+    const id = this.#chatAt(chat);
+    const use = id && this.#options.book.get(id);
     // The next look that finds the browser tells the chat, also when no look saw it gone.
     if (wait.for === "browser") this.#there = false;
-    if (use !== undefined) this.#put({ ...use, waits: wait.for });
+    if (use === undefined) return;
+    this.#put({ ...use, waits: wait.for });
+    // A chat that had the browser before hears nothing of it while the person decides anew.
+    if (wait.for === "answer") this.#unlink(use.chat, ASKED);
   }
 
   /** The chat opened this tab. */
   opened(chat: ThreadId, tab: string): void {
     const use = this.#options.book.get(chat);
     if (use === undefined) return;
-    const made: KeptTab = { id: tab, opened: true, at: this.#now(), kept: false, entered: null };
-    this.#put({ ...use, tabs: [...use.tabs.filter(({ id }) => id !== tab), made] });
+    const held = use.tabs.find(({ id }) => id === tab);
+    const made: KeptTab = {
+      kept: false,
+      entered: null,
+      ...held,
+      id: tab,
+      opened: true,
+      at: this.#now(),
+    };
+    this.#put({ ...use, tabs: [...use.tabs.filter((each) => each !== held), made] });
+  }
+
+  /** A press of the chat opened a page in a new tab: that one is the chat's once the browser lists it. */
+  opensPage(chat: ThreadId, url: string): void {
+    this.#opening.push({ chat, url, before: this.#open, at: this.#now() });
   }
 
   /** The person did something in a tab: it is theirs now when its chat is finished. */
@@ -281,7 +398,7 @@ export class ChatsInBrowser {
 
   /** Whether a tab is in use by a chat other than this one: it is not in this one's list. */
   isOthers(tab: string, chat: string | null): boolean {
-    return this.#holder(tab, chat) !== undefined;
+    return this.#holder(tab, this.#chatAt(chat) ?? null) !== undefined;
   }
 
   /** Whether the chat may look at the list of tabs; asks the person if it may not yet. */
@@ -303,6 +420,8 @@ export class ChatsInBrowser {
   take(chat: ThreadId): void {
     const use = this.#options.book.get(chat);
     if (use === undefined || use.paused) return;
+    // One that still asks, or was stopped, has nothing to take over.
+    if (use.answer !== "task" && use.answer !== "always") return;
     this.#put({ ...use, paused: true });
     this.#options.bars.pause(chat, true);
   }
@@ -320,7 +439,10 @@ export class ChatsInBrowser {
 
   /** The person stops what a chat does in the browser. One that is always allowed may go on once they write in it. */
   stop(chat: ThreadId): void {
-    this.#stop(chat, this.#options.book.get(chat)?.answer === "always" ? "halted" : "stopped");
+    const answer = this.#options.book.get(chat)?.answer;
+    // A bar says it again until it knows that it was heard.
+    if (answer === "halted" || answer === "stopped") return;
+    this.#stop(chat, answer === "always" ? "halted" : "stopped");
   }
 
   /** The person takes a chat's permission back. */
@@ -343,7 +465,9 @@ export class ChatsInBrowser {
     this.#options.bars.end(chat);
     if (!this.#options.busy(chat)) this.#clear(use);
     this.#options.logger?.info("browser_uses.stopped", { chat, answer });
+    // Its calls that wait read why first.
     this.#options.changed();
+    this.#unlink(chat, STOPPED);
   }
 
   /** The person wrote in the chat: after a "no" or a Stop it may ask again, or go on if it is always allowed. */
@@ -367,17 +491,61 @@ export class ChatsInBrowser {
     if (use.answer === null && use.waits === null) {
       this.#withdraw(chat);
       this.#remove(chat);
+      void this.#leave(use.tabs);
     } else if (use.waits === "browser" && this.#there) this.#tellBack(use);
   }
 
+  /** A chat has another id now, and its permission goes with it. What the person said of that id already stays. */
   moved(from: ThreadId, to: ThreadId): void {
+    this.#goOnAs(from, to);
     const use = this.#options.book.get(from);
     if (use === undefined) return;
+    if (this.#options.book.get(to) !== undefined) {
+      this.left(from, to);
+      return;
+    }
     this.#withdraw(from);
     this.#options.bars.end(from);
     this.#options.book.remove(from);
     this.#put({ ...use, chat: to });
     if (use.answer === null) this.#ask(to);
+  }
+
+  /** A chat's program goes on with another chat, which has a permission of its own to ask for. */
+  left(from: ThreadId, to: ThreadId): void {
+    this.#goOnAs(from, to);
+    this.#options.unlink([from], NO_CHAT);
+    this.rested(from);
+    const use = this.#options.book.get(from);
+    if (use?.answer !== null) return;
+    this.#withdraw(from);
+    this.#remove(from);
+    void this.#leave(use.tabs);
+  }
+
+  /** Ends the chat's connections to the browser, also those it has under the address of a chat before it. */
+  #unlink(chat: ThreadId, why: string): void {
+    const before = [...this.#goesAs.keys()].filter((from) => this.#chatAt(from) === chat);
+    this.#options.unlink([chat, ...before], why);
+  }
+
+  #goOnAs(from: ThreadId, to: ThreadId): void {
+    this.#goesAs.delete(to);
+    this.#goesAs.set(from, to);
+  }
+
+  /**
+   * The chat that calls from an address of the door. A program that went on with another chat keeps the connections it
+   * has, under the address of the one before; that one may be at work again in a program of its own.
+   */
+  #chatAt(address: string | null): ThreadId | undefined {
+    let chat = ThreadId.safeParse(address).data;
+    for (;;) {
+      if (chat === undefined || this.#options.busy(chat)) return chat;
+      const next = this.#goesAs.get(chat);
+      if (next === undefined) return chat;
+      chat = next;
+    }
   }
 
   forgotten(chat: ThreadId): void {
@@ -386,17 +554,25 @@ export class ChatsInBrowser {
     this.#options.bars.end(chat);
     this.#remove(chat);
     this.#options.changed();
+    this.#unlink(chat, STOPPED);
     void this.#leave(tabs);
   }
 
   /** The browser's tabs as they are now; null while it is away. */
   seen(tabs: readonly EdgeTab[] | null): void {
     this.#open = new Map(tabs?.map((tab) => [tabOf(tab.id), tab]));
+    this.#opening = this.#opening.filter(({ chat, url, before, at }) => {
+      const [id] =
+        [...this.#open].find(([each, tab]) => tab.url === url && !before.has(each)) ?? [];
+      if (id) this.opened(chat, id);
+      return !id && this.#now() - at < OPENS_MS;
+    });
     // Whoever looks at a tab of a chat that rests, it is the person.
     for (const { chat, tabs: held } of this.#options.book.list())
       if (!this.#options.busy(chat))
         for (const { id } of held) if (this.#open.get(id)?.active) this.usedByPerson(id);
     this.linked(tabs !== null);
+    if (this.#canClose()) void this.#leave(this.#left.splice(0));
     this.listed();
   }
 
@@ -405,6 +581,7 @@ export class ChatsInBrowser {
     if (there === this.#there) return;
     this.#there = there;
     if (!there) return;
+    this.#askOpen();
     for (const use of this.#options.book.list()) {
       if (use.waits === "browser" && !this.#options.busy(use.chat)) this.#tellBack(use);
       // Only the bar in the page gives the browser back there.
@@ -416,36 +593,63 @@ export class ChatsInBrowser {
   /** What time ends: a task that is over, and before that what a chat at rest left open. */
   async look(): Promise<void> {
     const now = this.#now();
+    this.#heedClock(now);
     for (const use of this.#options.book.list()) {
       const { chat, answer, since, usedAt } = use;
       if ((answer !== "task" && answer !== "always") || this.#options.busy(chat)) continue;
       const quiet = now - Math.max(usedAt, this.#restedAt.get(chat) ?? 0);
-      if (this.#there && use.finished === null && !use.paused && quiet > FINISH_MS)
+      if (this.#canClose() && use.finished === null && !use.paused && quiet > FINISH_MS)
         if (use.tabs.length > 0) await this.#finish(use);
-      const unused = now - Math.max(usedAt, since) > UNUSED_MS;
+      // A chat that waits for the browser, or for the person to give it back, would use it.
+      const held = use.paused || use.waits === "browser";
+      const unused = !held && now - Math.max(usedAt, since) > UNUSED_MS;
       if (answer === "always") {
         // What was kept for the person is theirs, and no news any more.
         if (unused && use.finished !== null) this.#put({ ...use, tabs: [], finished: null });
         continue;
       }
-      if (!unused && now - since <= TASK_MS) continue;
+      if (!unused && !this.#isOver(use)) continue;
       this.#options.logger?.info("browser_uses.over", { chat });
       this.#options.bars.end(chat);
       this.#remove(chat);
+      this.#unlink(chat, OVER);
+      // It was told to wait for a notice.
+      if (held && use.waits !== null) this.#options.tell(chat, OVER);
     }
+  }
+
+  /** Whether a task had its eight hours, at work or not. */
+  #isOver({ answer, since }: KeptUse): boolean {
+    return answer === "task" && this.#now() - since > TASK_MS;
+  }
+
+  /** What lies ahead of a clock that was set back counts as now: a permission would last the longer for it. */
+  #heedClock(now: number): void {
+    for (const [chat, at] of this.#restedAt) if (at > now) this.#restedAt.set(chat, now);
+    for (const use of this.#options.book.list())
+      if (Math.max(use.since, use.usedAt, ...use.tabs.map(({ at }) => at)) > now)
+        this.#put({
+          ...use,
+          since: Math.min(use.since, now),
+          usedAt: Math.min(use.usedAt, now),
+          tabs: use.tabs.map((tab) => ({ ...tab, at: Math.min(tab.at, now) })),
+        });
   }
 
   /** Stops with the server: what is asked stays asked, and is put to the person again by the next one. */
   close(): void {
     clearInterval(this.#timer);
+    clearTimeout(this.#askAgain);
     this.#asking.clear();
   }
 
-  #holder(tab: string, chat: string | null): KeptUse | undefined {
+  #holder(tab: string, chat: ThreadId | null): KeptUse | undefined {
     return this.#options.book.list().find((use) => {
       if (use.chat === chat || isStopped(use)) return false;
       const held = use.tabs.find(({ id }) => id === tab);
       if (held === undefined) return false;
+      // What the person took over is theirs, however long ago the chat was there.
+      if (use.paused) return true;
       return this.#now() - held.at < TAB_FREE_MS || this.#options.busy(use.chat);
     });
   }
@@ -453,7 +657,7 @@ export class ChatsInBrowser {
   /** Writes down that the chat used the browser, and the tab, unless that was written a moment ago. */
   #touch(use: KeptUse, { call, tab, framed, waited }: Asked): void {
     const now = this.#now();
-    const closes = call.method === "Target.closeTarget";
+    const closes = CLOSES.has(call.method);
     const held = tab === null ? undefined : use.tabs.find(({ id }) => id === tab);
     // One that waited may be omp's own after a call that gave up: the chat itself knows of nothing yet.
     const waits = waited ? use.waits : null;
@@ -490,7 +694,7 @@ export class ChatsInBrowser {
     if (this.#asking.has(chat)) return;
     const { book, where, doing } = this.#options;
     const before = book.get(chat);
-    const reason = before?.reason ?? doing(chat);
+    const reason = before?.answer === null ? before.reason : reasonOf(doing(chat));
     const question = this.#options.ask(chat, questionOf(where(), reason));
     if (question === undefined) {
       // No chat there to be answered.
@@ -498,18 +702,21 @@ export class ChatsInBrowser {
       return;
     }
     this.#asking.set(chat, question.withdraw);
-    if (before === undefined || before.answer !== null)
+    if (before === undefined || before.answer !== null) {
+      if (before?.tabs.length) this.#options.bars.end(chat);
       this.#put({
         chat,
         answer: null,
         since: this.#now(),
-        usedAt: 0,
+        usedAt: before?.usedAt ?? 0,
         paused: false,
         waits: null,
         reason,
-        tabs: [],
+        // A chat that is asked about again goes on in the tabs it has.
+        tabs: before?.tabs ?? [],
         finished: null,
       });
+    }
     void this.#name(chat);
     this.#options.logger?.info("browser_uses.asked", { chat });
     void question.answer.then((answer) => this.#answered(chat, question.withdraw, answer));
@@ -524,13 +731,16 @@ export class ChatsInBrowser {
     if (answer === null) {
       // The chat's program ended: what it asked for is over.
       this.#remove(chat);
+      void this.#leave(use.tabs);
       return;
     }
     const said = answer === "once" ? "task" : answer === "session" ? "always" : "no";
     const told = use.waits === "answer";
     this.#put({ ...use, answer: said, since: this.#now(), waits: null });
     this.#options.logger?.info("browser_uses.answered", { chat, said });
+    if (said === "no") this.#clear(use);
     this.#options.changed();
+    if (said === "no") this.#unlink(chat, NO);
     if (told) this.#options.tell(chat, NOTICES[said]);
   }
 
@@ -546,6 +756,11 @@ export class ChatsInBrowser {
     if (use === undefined || tabs.length === 0) return;
     this.#put({ ...use, tabs: [] });
     void this.#leave(tabs);
+  }
+
+  /** Whether it is known which tabs are open: none at all is a list that did not come. */
+  #canClose(): boolean {
+    return this.#there && this.#open.size > 0;
   }
 
   /** Closes what a chat at rest left open, and says so in the list. */
@@ -568,6 +783,10 @@ export class ChatsInBrowser {
   ): Promise<{ closed: number; kept: KeptTab[] }> {
     const kept: KeptTab[] = [];
     let closed = 0;
+    if (!this.#canClose()) {
+      this.#left.push(...tabs.filter(({ opened }) => opened));
+      return { closed, kept };
+    }
     for (const tab of tabs) {
       const open = this.#open.get(tab.id);
       if (!tab.opened || open === undefined) continue;

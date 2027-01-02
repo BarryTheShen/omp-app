@@ -11,7 +11,7 @@ function between() {
   const chat: Message[] = [];
   const relay: Message[] = [];
   const pages = new OwnPages({
-    isOwn: (url) => url.startsWith("https://app.example/"),
+    origins: () => ["https://app.example"],
     toChat: (data) => void chat.push(JSON.parse(data as string)),
     toRelay: (data) => void relay.push(JSON.parse(data as string)),
   });
@@ -168,6 +168,61 @@ test.each<[string, (on: ReturnType<typeof between>) => void]>([
   // Another look may find the panel closed: the tab is not at the app's address.
   on.asks("Target.attachToTarget", { targetId: "page-2", flatten: true });
   expect(on.reached().at(-1)).toBe("Target.attachToTarget");
+});
+
+test("the key of the person's device is in no answer, and no chat sets or deletes it", () => {
+  const key = "k".repeat(43);
+  const device = { name: "omp-app-device-4471", value: key, domain: "app.example" };
+  const other = { name: "sid", value: "1", domain: "news.example" };
+  const { chat, reached, asks, answers, tells } = between();
+  for (const method of ["Network.getCookies", "Network.getAllCookies", "Storage.getCookies"]) {
+    answers(asks(method, {}, "sp"), { cookies: [device, other] }, "sp");
+    expect(chat.at(-1)?.result).toEqual({ cookies: [other] });
+  }
+  // Nor where Chrome tells what a request carried.
+  tells(
+    "Network.requestWillBeSentExtraInfo",
+    {
+      associatedCookies: [{ cookie: device }, { cookie: other }],
+      headers: { cookie: `a=1; omp-app-device=${key}; sid=1` },
+    },
+    "sp",
+  );
+  expect(JSON.stringify(chat.at(-1))).not.toContain(key);
+  expect(JSON.stringify(chat.at(-1))).toContain("a=1; omp-app-device=; sid=1");
+
+  const before = reached().length;
+  asks("Network.setCookie", device, "sp");
+  asks("Network.setCookies", { cookies: [other, device] }, "sp");
+  asks("Storage.setCookies", { cookies: [device] });
+  asks("Network.deleteCookies", { name: "omp-app-device" }, "sp");
+  expect(chat.slice(-4).every(({ error }) => error !== undefined)).toBe(true);
+  expect(reached()).toHaveLength(before);
+  asks("Storage.setCookies", { cookies: [other] });
+  asks("Network.deleteCookies", { name: "sid" }, "sp");
+  expect(reached()).toHaveLength(before + 2);
+});
+
+test("a script for the pages to come runs in every page but the app's", () => {
+  const { chat, relay, asks } = between();
+  const runsAt = (origin: string, source: unknown) => {
+    const page = { self: { origin }, ran: false };
+    new Function("self", "page", String(source))(page.self, page);
+    return page.ran;
+  };
+  asks("Page.addScriptToEvaluateOnNewDocument", { source: "page.ran = true // now" }, "sp");
+  const { params } = relay.at(-1) as { params: { source: string } };
+  expect(runsAt("https://news.example", params.source)).toBe(true);
+  expect(runsAt("https://app.example", params.source)).toBe(false);
+  asks("Page.reload", { scriptToEvaluateOnLoad: "page.ran = true" }, "sp");
+  const reload = relay.at(-1)?.params as { scriptToEvaluateOnLoad: string };
+  expect(runsAt("https://app.example", reload.scriptToEvaluateOnLoad)).toBe(false);
+
+  // What would close the block it stands in does not reach the browser.
+  const { length } = relay;
+  asks("Page.addScriptToEvaluateOnNewDocument", { source: "} page.ran = true; {" }, "sp");
+  expect(relay).toHaveLength(length);
+  expect(chat.at(-1)?.error).toMatchObject({ message: expect.stringContaining("syntax error") });
 });
 
 test("everything else passes as it is, also what only looks like it", () => {

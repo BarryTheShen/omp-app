@@ -10,6 +10,9 @@ export const awakeWord = (on: boolean): string => (on ? WORDS.on : WORDS.off);
 export const awakeOf = (data: unknown): boolean | null =>
   data === WORDS.on ? true : data === WORDS.off ? false : null;
 
+/** What the app says on a link every 15 s, so that the far end notices a line that is gone. */
+export const BEAT = '{"t":"beat"}';
+
 const WHY = "A chat works in the browser of this computer";
 /** Windows keeps awake for the thread that asked, so that one waits too. */
 const ON_WINDOWS = `$power = Add-Type -Name Power -Namespace OmpApp -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'

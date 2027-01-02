@@ -219,7 +219,7 @@ export interface UpgradePolicy {
 
 /** What a carrier's `/browser-relay` socket brings, by its query; the device it signed in as is added at its open. */
 type CarryLinkKind =
-  | { readonly kind: "extension" | "relay"; readonly awake: boolean }
+  | { readonly kind: "extension" | "relay"; readonly awake: boolean; readonly beat: boolean }
   | { readonly kind: "channel"; readonly id: string };
 
 function carryLinkKind(url: URL): CarryLinkKind {
@@ -228,6 +228,7 @@ function carryLinkKind(url: URL): CarryLinkKind {
   return {
     kind: url.searchParams.get("link") === "relay" ? "relay" : "extension",
     awake: url.searchParams.has("awake"),
+    beat: url.searchParams.has("beat"),
   };
 }
 

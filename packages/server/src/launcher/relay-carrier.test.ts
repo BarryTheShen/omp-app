@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
 import { installRelayExtension } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/installs";
 import { startRelayServer } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
+import { SOCKET_PROTOCOL } from "@omp-app/contracts";
 import { BrowserDoor } from "../browser/door";
 import { EdgeRelay } from "../browser/edge-relay";
 import { openDevicePairing } from "../devices";
@@ -308,4 +309,59 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
   await until("the proxy is withdrawn", () => published.length === 0);
   expect((await relay.refresh()).carried).toBe(false);
   await until("nothing keeps the computer awake", () => !relay.awake && !awake.stays());
+});
+
+test("an extension's link the app says nothing on any more ends, and its computer may sleep", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "omp-app-relay-silent-"));
+  cleanup.push(() => removeTree(folder));
+  const asked: string[] = [];
+  const app = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request, server) => {
+      asked.push(new URL(request.url).search);
+      const headers = { "sec-websocket-protocol": SOCKET_PROTOCOL };
+      return server.upgrade(request, { headers }) ? undefined : new Response(null, { status: 400 });
+    },
+    websocket: {
+      // Then the line is gone without a word.
+      open: (socket) => {
+        socket.send('{"t":"awake","on":true}');
+        socket.send('{"t":"beat"}');
+      },
+      message: () => undefined,
+    },
+  });
+  cleanup.push(() => app.stop(true));
+  const server = `http://127.0.0.1:${app.port}`;
+  const keysFile = join(folder, "relay-keys.json");
+  await Bun.write(keysFile, JSON.stringify({ [server]: { deviceId: "d", key: "k".repeat(43) } }));
+  const awake = computer();
+  const carrier = await startRelayCarrier({
+    server,
+    port: freePort(),
+    keysFile,
+    name: "Browser relay on test",
+    code: undefined,
+    askCode: async () => "",
+    say: () => undefined,
+    endpoints: async () => [],
+    awake,
+    silentMs: 300,
+  });
+  if (typeof carrier === "string") throw new Error(carrier);
+  cleanup.push(() => carrier.stop());
+  const extension = new WebSocket(`ws://127.0.0.1:${carrier.port}/ext`, {
+    headers: { Origin: EXTENSION },
+  } as unknown as string[]);
+  const heard: string[] = [];
+  extension.onmessage = ({ data }) => heard.push(String(data));
+  const closed = new Promise((done) => {
+    extension.onclose = done;
+  });
+  await until("the computer stays awake", () => awake.stays());
+  await closed;
+  expect(awake.stays()).toBe(false);
+  expect(heard).toEqual([]);
+  expect(asked).toEqual(["?awake=1&beat=1"]);
 });

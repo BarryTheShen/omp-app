@@ -29,6 +29,7 @@ function relay(urls: readonly string[] = []) {
           const call = JSON.parse(data as string) as CdpCall;
           if ((call.id ?? 0) < 0) return;
           line.calls.push(call);
+          if (call.method === "never") return;
           const opened = call.method === "Target.createTarget" && { targetId: "PAGEone.8" };
           ear.receive(JSON.stringify({ id: call.id, result: opened || { of: call.method } }));
         },
@@ -53,15 +54,19 @@ function door(options: {
   /** What the door tells: the answer of a call that opens a tab, and what a call waited for in vain. */
   told?: (string | Wait)[];
   tabs?: string;
+  hears?: () => boolean;
+  works?: () => boolean;
   holdMs?: number;
 }) {
   const made = new BrowserDoor({
-    isOwnPage: (url) => url.startsWith("https://app.example/"),
+    ownOrigins: () => ["https://app.example"],
     ...(options.holdMs === undefined ? {} : { holdMs: options.holdMs }),
   });
   made.keep({
     side: options.side,
     judge: options.judge ?? (() => "go"),
+    hears: options.hears ?? (() => true),
+    works: options.works ?? (() => false),
     tabs: async () => options.tabs ?? (await options.side()?.tabs()) ?? [],
     gaveUp: (_chat, wait) => void options.told?.push(wait),
     went: (_chat, { call }) =>
@@ -89,8 +94,9 @@ async function connect(at: string, path: string) {
     answers,
     closed,
     close: () => socket.close(),
-    call: (id: number, method: string, sessionId?: string) =>
-      socket.send(JSON.stringify({ id, method, ...(sessionId && { sessionId }) })),
+    call: (id: number, method: string, sessionId?: string, params?: object) =>
+      socket.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) })),
+    bytes: (call: object) => socket.send(new TextEncoder().encode(JSON.stringify(call))),
   };
 }
 
@@ -125,6 +131,8 @@ test("each chat has an address of its own and is known by it; a program without 
   // A web page names itself, and one whose own name was pointed here is known by that name.
   expect((await read("/json/version", { origin: "https://example.com" })).status).toBe(403);
   expect((await read("/json/version", { host: `example.com:${port}` })).status).toBe(403);
+  // An image in a page sends no Origin.
+  expect((await read("/chat/one/json/list", { "sec-fetch-site": "cross-site" })).status).toBe(403);
 
   const chat = await connect(address, "/chat/one/cdp?claim=t1");
   const program = await connect(address, "/cdp");
@@ -213,10 +221,128 @@ test("a call is known by the tab its page, or a frame in it, is in, and who stan
   for (const session of ["s1", "s2", "s3"]) chat.call(2, "Runtime.evaluate", session);
   await until("the calls", () => tabs.length === 4);
   expect(tabs).toEqual([null, "one.7", "one.7", "one.7"]);
+  // One that names a tab is for that tab, whichever page it is called on; Chrome's own names say nothing of a tab.
+  chat.call(3, "Target.closeTarget", "s2", { targetId: "PAGEother.4" });
+  chat.call(4, "Target.attachToTarget", "s2", { targetId: "a-frame" });
+  await until("the calls", () => tabs.length === 6);
+  expect(tabs.slice(4)).toEqual(["other.4", "one.7"]);
 
   chat.call(9, "Target.createTarget");
   await until("its answer", () => chat.answers.some(({ id }) => id === 9));
   expect(told).toEqual(["PAGEone.8"]);
+});
+
+/** A chat in a tab, which the person takes over and gives back. */
+async function takenOver(works = false) {
+  const { side, lines } = relay();
+  let theirs = false;
+  const made = door({
+    side: () => side,
+    hears: () => !theirs,
+    judge: () => (theirs ? { wait: "taken over", for: "tab" } : "go"),
+    works: () => works,
+  });
+  const chat = await connect(made.address, "/chat/one/cdp");
+  chat.call(1, "Page.enable", "s1");
+  await until("the answer", () => chat.answers.length === 1);
+  const tells = (method: string, params: object, sessionId?: string) =>
+    lines[0]?.ear.receive(JSON.stringify({ method, params, sessionId }));
+  /** What the person does then: they open their bank in the tab, and sign in. */
+  const signsIn = () => {
+    tells("Page.frameNavigated", { frame: { id: "f", url: "https://bank.example/" } }, "s1");
+    tells("Network.requestWillBeSent", { request: { postData: "secret" } }, "s1");
+    tells("Page.loadEventFired", {}, "s1");
+  };
+  const person = (has: boolean) => {
+    theirs = has;
+    made.changed();
+  };
+  const heard = () => chat.answers.map((each) => (each as { method?: string }).method ?? each.id);
+  return { chat, person, signsIn, heard, tells };
+}
+
+test("a chat hears nothing of what the person does while they have the browser, nor afterwards", async () => {
+  const { chat, person, signsIn, heard } = await takenOver();
+  person(true);
+  signsIn();
+  // That a page is loaded tells nothing, and a call under way may wait for it.
+  await until("the page", () => heard().includes("Page.loadEventFired"));
+  expect(heard()).toEqual([1, "Page.loadEventFired"]);
+  person(false);
+  await chat.closed;
+  expect(heard()).toHaveLength(2);
+});
+
+test("a call that waits while the person has the browser goes on, and knows where its tab is by then", async () => {
+  const { chat, person, signsIn, heard } = await takenOver();
+  person(true);
+  signsIn();
+  chat.call(2, "Page.reload", "s1");
+  await Bun.sleep(50);
+  person(false);
+  await until("its answer", () => heard().includes(2));
+  expect(heard()).toEqual([1, "Page.loadEventFired", "Page.frameNavigated", 2]);
+  // Nothing happened meanwhile: nothing has to be looked at anew.
+  person(true);
+  person(false);
+  chat.call(3, "Page.reload", "s1");
+  await until("the next answer", () => heard().includes(3));
+});
+
+test("a chat at work keeps its connection, and hears of each tab only where it is by then", async () => {
+  const { chat, person, heard, tells } = await takenOver(true);
+  chat.call(2, "Target.setDiscoverTargets", undefined, { discover: true });
+  await until("the answer", () => heard().includes(2));
+  person(true);
+  for (const url of ["https://bank.example/?code=1", "https://news.example/"])
+    tells("Target.targetInfoChanged", { targetInfo: { targetId: "PAGEother", type: "page", url } });
+  person(false);
+  chat.call(3, "Page.reload", "s1");
+  await until("its next answer", () => heard().includes(3));
+  expect(heard()).toEqual([1, 2, "Target.targetInfoChanged", 3]);
+  expect(JSON.stringify(chat.answers)).not.toContain("bank.example");
+});
+
+test("a chat that may not use the browser any more hears nothing of it, and its calls read why", async () => {
+  const { side, lines } = relay();
+  let may = true;
+  const made = door({
+    side: () => side,
+    judge: (chat) => (may || chat === "two" ? "go" : { no: "stopped" }),
+  });
+  const chat = await connect(made.address, "/chat/one/cdp");
+  const other = await connect(made.address, "/chat/two/cdp");
+  for (const each of [chat, other]) each.call(1, "Target.getTargets");
+  await until("the answers", () => chat.answers.length + other.answers.length === 2);
+  // Its last call is under way.
+  chat.call(2, "never");
+  await until("the call", () => lines[0]?.calls.length === 2);
+  may = false;
+  made.end(["one"], "stopped");
+  expect(lines.map(({ open }) => open)).toEqual([false, true]);
+  chat.call(3, "Target.getTargets");
+  await until("the reasons", () => chat.answers.length === 3);
+  expect(chat.answers.slice(1).map(({ id, error }) => [id, error?.message])).toEqual([
+    [2, "stopped"],
+    [3, "stopped"],
+  ]);
+  // Allowed again, it looks anew.
+  may = true;
+  chat.call(4, "Target.getTargets");
+  await chat.closed;
+});
+
+test("no chat opens the app's own page, whichever way it writes the call", async () => {
+  const { side, lines } = relay();
+  const chat = await connect(door({ side: () => side }).address, "/chat/one/cdp");
+  const call = { id: 1, method: "Target.createTarget", params: { url: "https://app.example/#x" } };
+  chat.bytes(call);
+  await until("the refusal", () => chat.answers.length === 1);
+  expect(chat.answers[0]?.error?.message).toContain("are the user's alone");
+  chat.bytes({ ...call, id: 2, params: { url: "https://news.example/" } });
+  await until("the answer", () => chat.answers.length === 2);
+  expect(chat.answers[1]?.error).toBeUndefined();
+  expect(lines[0]?.calls).toHaveLength(1);
 });
 
 test("the chat's connection ends with the relay's, and when another browser came in its place", async () => {

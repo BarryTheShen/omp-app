@@ -583,22 +583,23 @@ export async function createCompositionServer(
   let ownBrowser: ServerBrowser | null = null;
   // The chats' door to the person's own browser. Chats that outlive this server know its address: it keeps its port.
   const doorFile = join(appDataDir, "browser-door.json");
-  const doorPort = await Bun.file(doorFile)
+  const doorSaved = await Bun.file(doorFile)
     .json()
-    .then((saved) => Number(saved?.port) || 0)
-    .catch(() => 0);
+    .catch(() => null);
+  const doorPort = Number(doorSaved?.port) || 0;
+  const barSecret: string = doorSaved?.secret ?? crypto.randomUUID();
   const browserDoor = new BrowserDoor({
     port: doorPort,
     logger,
     // The person's browser is signed in to the app as them: a chat that drove its page would write as them.
-    isOwnPage: (url) => {
-      const { origin, hostname, port } = URL.parse(url) ?? {};
-      const here = ["127.0.0.1", "localhost"].includes(hostname ?? "") && port === `${appPort}`;
-      return here || (origin !== undefined && origin === remote?.origin);
-    },
+    ownOrigins: () => [
+      `http://127.0.0.1:${appPort}`,
+      `http://localhost:${appPort}`,
+      ...(remote?.origin ? [remote.origin] : []),
+    ],
   });
-  if (browserDoor.port !== doorPort)
-    await Bun.write(doorFile, JSON.stringify({ port: browserDoor.port }));
+  if (browserDoor.port !== doorPort || doorSaved?.secret === undefined)
+    await Bun.write(doorFile, JSON.stringify({ port: browserDoor.port, secret: barSecret }));
   Bun.env[BROWSER_DOOR_ENV] = browserDoor.address;
   // Who may use it; made below, once there are chats to ask in.
   let browserUses: ChatsInBrowser | null = null;
@@ -954,8 +955,9 @@ export async function createCompositionServer(
         browserUses?.heard(threadId);
         usersWords.sent(threadId, text, deviceOf(connection));
       },
-      moved: (from, to) => {
-        browserUses?.moved(from, to);
+      moved: (from, to, same) => {
+        if (same) browserUses?.moved(from, to);
+        else browserUses?.left(from, to);
         void usersWords.moved(from, to);
       },
     },
@@ -1800,9 +1802,11 @@ export async function createCompositionServer(
   const ownTabs = new OwnTabs(appLine);
   const bars = new TabBars({
     line: appLine,
+    secret: barSecret,
     pressed: (chat, press) => uses[press](chat),
     used: (tab) => uses.usedByPerson(tab),
     navigated: (tab) => uses.navigated(tab),
+    opened: (chat, url) => uses.opensPage(chat, url),
     said: () => uses.listed(),
     changed: () => browserDoor.changed(),
     logger,
@@ -1829,12 +1833,20 @@ export async function createCompositionServer(
     ask: a0Runtime.own.ask,
     tell: (chat, text) => chatNotice("browser", "Your browser", chat, text),
     changed: () => browserDoor.changed(),
+    unlink: (chats, why) => browserDoor.end(chats, why),
     olderChats: a0Runtime.own.olderPrograms,
     logger,
   });
   browserUses = uses;
   a0Runtime.tasks.onTurnEnd((threadId) => uses.rested(threadId));
-  const edgeRelay = new EdgeRelay({ port: EDGE_RELAY_PORT, door: browserDoor, uses, logger });
+  const edgeRelay = new EdgeRelay({
+    port: EDGE_RELAY_PORT,
+    door: browserDoor,
+    uses,
+    cut: () => appLine.close(),
+    olderChats: a0Runtime.own.olderPrograms,
+    logger,
+  });
   uses.onChange(() => edgeRelay.keepAwake(uses.needsComputer()));
   uses.start();
   if (chrome !== null)

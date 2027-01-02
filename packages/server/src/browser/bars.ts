@@ -3,35 +3,62 @@
  * over and Stop (`bar-page.js` draws it). They are drawn through the app's own connection to the browser (`app-line.ts`);
  * a page that refuses scripts and styles of others shows the bar too.
  */
-import type { ThreadId } from "@omp-app/contracts";
+import { createHash } from "node:crypto";
+import { parseJson, ThreadId } from "@omp-app/contracts";
+import { z } from "zod";
 import type { Logger } from "../logging";
 import type { AppLine } from "./app-line";
 import BAR from "./bar-page.js" with { type: "text" };
-import type { CdpEvent } from "./cdp";
+import type { CdpConnection, CdpEvent } from "./cdp";
 import type { CdpCall } from "./chat-line";
+import { withoutQueries } from "./relay-side";
 
-/** The world of the bar's script in a page, and how it calls the app from there. */
-const WORLD = "omp-app";
-const BINDING = "ompAppBar";
+/**
+ * How the names of a bar begin: that of its script's world in a page, and of its way to call the app from there. The rest
+ * is each tab's own and nobody's to guess, as the chat's calls go to the same page.
+ */
+export const BAR_NAME = "ompAppBar";
 /** The chat is done with what it did in the page once it called nothing for this long. */
 const ACT_MS = 1_500;
 /** How often a bar hears that it is still true: it goes away after 30 seconds without. */
 const AGAIN_MS = 10_000;
 /** What is done in a page this soon after an input of the chat is that input: the way there and back may be long. */
 const CHATS_INPUT_MS = 3_000;
+/** A page that said by then nothing of what was pressed is busy, or shows a dialog: the chat waits no longer for it. */
+const ASK_MS = 5_000;
 const WORKING = "Working in this tab";
 const READING = "Reading the page";
 
 /** What the person pressed in a bar. */
-export type Press = "take" | "give" | "stop";
+const Press = z.enum(["take", "give", "stop"]);
+export type Press = z.infer<typeof Press>;
+
+/** What a bar says by itself. */
+const Said = z.discriminatedUnion("t", [
+  z.object({
+    t: z.literal("place"),
+    key: z.string(),
+    box: z.array(z.number()).length(4),
+    moved: z.object({ x: z.number(), y: z.number() }).nullable(),
+  }),
+  z.object({ t: z.literal("says"), key: z.string(), words: z.string() }),
+  z.object({ t: z.literal("used"), key: z.string() }),
+  z.object({ t: Press, key: z.string() }),
+]);
+/** What was pressed in it and did not reach the app, and in which chat's bar. */
+const Owed = z.object({ press: Press, chat: ThreadId, key: z.string() });
 
 export interface TabBarsOptions {
   readonly line: AppLine;
+  /** What the bars' names and keys are made of: kept, so that a server finds the bars of the one before it. */
+  readonly secret: string;
   readonly pressed: (chat: ThreadId, press: Press) => void;
   /** The person did something in a tab that a chat works in. */
   readonly used: (tab: string) => void;
   /** Another page is in such a tab. */
   readonly navigated: (tab: string) => void;
+  /** A press of the chat in such a tab opened a page in a new one. */
+  readonly opened: (chat: ThreadId, url: string) => void;
   /** What a call waited for (`lets`) is there. */
   readonly changed: () => void;
   /** A bar says something else (`says`). */
@@ -54,6 +81,13 @@ interface Point {
 
 interface Bar {
   of: BarOf;
+  /** Its own name in the page, and the key that what it says comes with. */
+  readonly name: string;
+  readonly key: string;
+  /** What the person pressed in it reached the app: no line was cut since it last said so. */
+  asked: boolean;
+  /** Its session is being made. */
+  putting: boolean;
   doing: string;
   typing: boolean;
   /** What stands in the bar, as the page words it. */
@@ -177,8 +211,13 @@ export class TabBars {
       return there;
     }
     if (there !== undefined) this.#end(tab, there);
+    const hash = createHash("sha256").update(`${this.#options.secret} ${tab}`).digest("hex");
     const bar: Bar = {
       of,
+      name: `${BAR_NAME}${hash.slice(0, 16)}`,
+      key: hash.slice(16),
+      asked: true,
+      putting: false,
       doing: WORKING,
       typing: false,
       says: WORKING,
@@ -195,6 +234,26 @@ export class TabBars {
     this.#again.unref();
     void this.#put(tab, bar);
     return bar;
+  }
+
+  /** Shows the bar that a chat had in a tab before the server started anew; what was pressed in it since is asked first. */
+  resume(tab: string, of: BarOf): void {
+    this.show(tab, of).asked = false;
+  }
+
+  /**
+   * Whether it is known what the person pressed in the chat's bars while the line to the browser was cut. `changed` tells
+   * when it is; while the browser is away nobody can say.
+   */
+  asked(chat: ThreadId): boolean {
+    if (this.#options.line.now() === null) return true;
+    let asked = true;
+    for (const [tab, bar] of this.#bars) {
+      if (bar.of.chat !== chat || bar.asked) continue;
+      asked = false;
+      void this.#put(tab, bar);
+    }
+    return asked;
   }
 
   /** The person took the browser over from the chat, or gave it back: all its bars say so. */
@@ -219,7 +278,20 @@ export class TabBars {
 
   async #put(tab: string, bar: Bar): Promise<void> {
     const line = this.#options.line.now();
-    if (line === null) return;
+    if (line === null || bar.putting || bar.session !== null) return;
+    bar.putting = true;
+    const late = Promise.withResolvers<void>();
+    const timer = setTimeout(late.resolve, ASK_MS);
+    await Promise.race([this.#attach(line, tab, bar), late.promise]);
+    clearTimeout(timer);
+    bar.putting = false;
+    // Cut again meanwhile.
+    if (bar.asked || this.#options.line.now() !== line) return;
+    bar.asked = true;
+    this.#options.changed();
+  }
+
+  async #attach(line: CdpConnection, tab: string, bar: Bar): Promise<void> {
     try {
       const { sessionId } = await line.send<{ sessionId: string }>("Target.attachToTarget", {
         targetId: `PAGE${tab}`,
@@ -237,7 +309,9 @@ export class TabBars {
       await this.#draw(bar, frameTree.frame.id);
     } catch (error) {
       // The tab is gone, or Chrome lets nobody into its page: the chat's own calls say so to the chat.
-      this.#options.logger?.info("browser_bars.not_shown", { error: String(error).slice(0, 200) });
+      this.#options.logger?.info("browser_bars.not_shown", {
+        error: withoutQueries(String(error)).slice(0, 200),
+      });
     }
   }
 
@@ -252,16 +326,17 @@ export class TabBars {
     bar.world = null;
     const { executionContextId } = await line.send<{ executionContextId: number }>(
       "Page.createIsolatedWorld",
-      { frameId, worldName: WORLD },
+      { frameId, worldName: bar.name },
       session,
     );
     if (bar.session !== session) return;
     bar.world = executionContextId;
-    const shows = `${BAR}\nompAppBarView?.set(${this.#stateOf(bar)});`;
+    const { name, key } = bar;
+    const app = JSON.stringify({ name, key, asks: !bar.asked });
     await Promise.all([
-      line.send("Runtime.removeBinding", { name: BINDING }, session),
-      line.send("Runtime.addBinding", { name: BINDING, executionContextName: WORLD }, session),
-      line.send("Runtime.evaluate", { contextId: executionContextId, expression: shows }, session),
+      line.send("Runtime.removeBinding", { name }, session),
+      line.send("Runtime.addBinding", { name, executionContextName: name }, session),
+      this.#say(bar, `{ ${BAR}\nompAppBar(${app}); }\n`),
     ]);
   }
 
@@ -284,18 +359,21 @@ export class TabBars {
       void this.#draw(bar, id).catch(() => undefined);
       return;
     }
-    if (method !== "Runtime.bindingCalled" || params.name !== BINDING) return;
-    const said = JSON.parse(String(params.payload)) as {
-      t: "place" | "used" | "says" | Press;
-      box?: number[];
-      moved?: unknown;
-      words?: string;
-    };
+    if (method === "Page.windowOpen") {
+      // What the person presses there opens a tab of theirs.
+      if (Date.now() - bar.inputAt < CHATS_INPUT_MS)
+        this.#options.opened(bar.of.chat, String(params.url));
+      return;
+    }
+    if (method !== "Runtime.bindingCalled" || params.name !== bar.name) return;
+    const parsed = parseJson(Said, String(params.payload));
+    if (!parsed.ok || parsed.value.key !== bar.key) return;
+    const said = parsed.value;
     if (said.t === "place") {
-      bar.box = said.box ?? null;
-      bar.moved = said.moved ?? null;
+      bar.box = said.box;
+      bar.moved = said.moved;
     } else if (said.t === "says") {
-      bar.says = said.words ?? "";
+      bar.says = said.words;
       this.#options.said();
     } else if (said.t === "used") {
       if (Date.now() - bar.inputAt > CHATS_INPUT_MS) this.#options.used(tab);
@@ -330,27 +408,39 @@ export class TabBars {
       else void this.#say(bar);
   }
 
-  #say(bar: Bar): Promise<void> {
-    return this.#tell(bar, `set(${this.#stateOf(bar)})`);
+  /** Tells the bar how things are, after `first`; it answers with what was pressed in it and did not reach the app. */
+  async #say(bar: Bar, first = ""): Promise<void> {
+    const { data: owed } = Owed.safeParse(
+      await this.#tell(bar, `set(${this.#stateOf(bar)})`, first),
+    );
+    if (owed?.key === bar.key) this.#options.pressed(owed.chat, owed.press);
   }
 
-  #stateOf({ of: { title, paused }, doing, typing, moved, presses, acting }: Bar): string {
-    const acts = acting !== undefined;
-    return JSON.stringify({ title, paused, doing, typing, moved, presses, acts });
+  #stateOf({ of, doing, typing, moved, presses, acting }: Bar): string {
+    return JSON.stringify({ ...of, doing, typing, moved, presses, acts: acting !== undefined });
   }
 
-  /** Has the bar's script do something; what the page cannot do any more is not missed. */
-  async #tell(bar: Bar, does: string): Promise<void> {
-    if (bar.session === null || bar.world === null) return;
-    const call = { contextId: bar.world, expression: `ompAppBarView?.${does}`, silent: true };
-    const line = this.#options.line.now();
-    await line?.send("Runtime.evaluate", call, bar.session).catch(() => undefined);
+  /** Has the bar's script do something, and returns its answer; what the page cannot do any more is not missed. */
+  async #tell(bar: Bar, does: string, first = ""): Promise<unknown> {
+    if (bar.session === null || bar.world === null) return undefined;
+    const call = {
+      contextId: bar.world,
+      expression: `${first}ompAppBarView?.${does}`,
+      silent: true,
+      returnByValue: true,
+    };
+    const answer = await this.#options.line
+      .now()
+      ?.send<{ result?: { value?: unknown } }>("Runtime.evaluate", call, bar.session)
+      .catch(() => undefined);
+    return answer?.result?.value;
   }
 
   /** The app's session in the tab is over: another is made with the chat's next call, or soon. */
   #lost(bar: Bar): void {
     bar.session = null;
     bar.world = null;
+    bar.asked = false;
   }
 
   #end(tab: string, bar: Bar): void {

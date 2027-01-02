@@ -8,7 +8,7 @@
  * a socket on the relay. No `Origin` goes to the relay: omp's relay takes its CDP clients only without one.
  */
 import { discoverRelayEndpoints } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/discovery";
-import { awakeOf } from "../browser/awake";
+import { awakeOf, BEAT } from "../browser/awake";
 
 /** How often the published relays are read; a browser that starts is linked within this time. */
 const LOOK_MS = 2_000;
@@ -18,6 +18,33 @@ const FETCH_MS = 10_000;
 const RETRY_MS = 10_000;
 /** A link on which the app said nothing for this long, three of its beats, is gone. */
 const SILENT_MS = 45_000;
+
+/**
+ * Calls `gone` once the app, which says every 15 s that it is there, said nothing for three times that. A laptop that
+ * slept or changed networks hears nothing more, and nothing closes its link either. An older app has no beat: until the
+ * first one nothing is timed.
+ */
+export function listenForBeats(
+  silentMs: number | undefined,
+  gone: () => void,
+): { readonly heard: (data: unknown) => boolean; readonly stop: () => void } {
+  const silent = silentMs ?? SILENT_MS;
+  let heardAt: number | null = null;
+  const timer = setInterval(() => {
+    if (heardAt === null || Date.now() - heardAt < silent) return;
+    clearInterval(timer);
+    gone();
+  }, silent / 9);
+  return {
+    /** Takes what came on the link; whether it was a beat. */
+    heard: (data) => {
+      const beats = data === BEAT;
+      if (beats || heardAt !== null) heardAt = Date.now();
+      return beats;
+    },
+    stop: () => clearInterval(timer),
+  };
+}
 
 export interface NativeLinkOptions {
   /** The app's `/browser-relay` address, as a `ws:`/`wss:` URL. */
@@ -72,20 +99,14 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
     const control = options.connect(`${options.upstreamUrl}?link=relay&awake=1`);
     const channels = new Set<WebSocket>();
     linked = { relay, control };
-    // The app says every 15 s that it is there. A laptop that slept or changed networks hears nothing more, and nothing
-    // closes the link here either: the browser stayed away from the chats until this was started again.
-    let heardAt: number | null = null;
-    const silence = setInterval(
-      () => {
-        if (heardAt === null || Date.now() - heardAt < (options.silentMs ?? SILENT_MS)) return;
-        gone();
-        control.close(1000);
-        for (const channel of channels) channel.close(1000);
-      },
-      (options.silentMs ?? SILENT_MS) / 9,
-    );
+    const beats = listenForBeats(options.silentMs, () => {
+      gone();
+      options.awake(control, false);
+      control.close(1000);
+      for (const channel of channels) channel.close(1000);
+    });
     const gone = (): void => {
-      clearInterval(silence);
+      beats.stop();
       if (linked?.control === control) linked = null;
     };
     control.onopen = () => {
@@ -93,6 +114,7 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
       options.say("This computer's browser is linked to the app.");
     };
     control.onmessage = (event) => {
+      if (beats.heard(event.data)) return;
       const awake = awakeOf(event.data);
       if (awake !== null) return options.awake(control, awake);
       let message: unknown;
@@ -101,9 +123,6 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
       } catch {
         return;
       }
-      // (An older app has no beat: its links are not timed.)
-      if (heardAt !== null || (message as { t?: unknown } | null)?.t === "beat")
-        heardAt = Date.now();
       if (!isToCarrier(message)) return;
       if (message.t === "http") void answer(control, relay, message);
       else open(relay, message, channels);

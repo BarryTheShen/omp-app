@@ -14,6 +14,7 @@ import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import type { Logger } from "../logging";
 import { accountAt } from "../ports/A0/shares/listening";
 import { type Answered, type Asked, ChatLine, type Verdict, type Wait } from "./chat-line";
+import { isOwnPage } from "./own-pages";
 import type { ListedTab, RelaySide } from "./relay-side";
 
 /** As omp's relay: what goes through carries pictures. */
@@ -26,6 +27,10 @@ export interface DoorKeeper {
   side(): RelaySide | null;
   /** Whether a call of this chat goes on; `chat` is null for a program without a chat's address. */
   judge(chat: string | null, asked: Asked): Verdict;
+  /** Whether the chat hears what happens in the browser. */
+  hears(chat: string | null): boolean;
+  /** Whether the chat is at work now. */
+  works(chat: string | null): boolean;
   /** The tabs this chat is told of, or why it is told of none. */
   tabs(chat: string | null): Promise<readonly ListedTab[] | string>;
   /** A call of the chat waited long and was refused. */
@@ -43,8 +48,8 @@ interface DoorSocket {
 export interface BrowserDoorOptions {
   /** The port it had before; any free one when there is none, or another program has it now. */
   readonly port?: number;
-  /** Whether an address is one of the app's own pages, which no chat gets to. */
-  readonly isOwnPage?: (url: string) => boolean;
+  /** The addresses of the app (`https://app.example`), whose pages no chat gets to. */
+  readonly ownOrigins?: () => readonly string[];
   readonly logger?: Logger;
   readonly holdMs?: number;
 }
@@ -70,7 +75,8 @@ export class BrowserDoor {
   }
 
   /** Whether an address is one of the app's own pages. */
-  readonly isOwnPage = (url: string): boolean => this.#options.isOwnPage?.(url) ?? false;
+  readonly isOwnPage = (url: string): boolean => isOwnPage(url, this.#ownOrigins());
+  readonly #ownOrigins = (): readonly string[] => this.#options.ownOrigins?.() ?? [];
 
   /** From now on the calls go by this keeper's word. */
   keep(keeper: DoorKeeper): void {
@@ -80,6 +86,12 @@ export class BrowserDoor {
   /** Something the calls may wait for has changed: a browser came, the person answered. */
   changed(): void {
     for (const socket of this.#sockets) socket.data.line?.look();
+  }
+
+  /** These chats have nothing of the browser any more, and read why. */
+  end(chats: readonly string[], why: string): void {
+    for (const { data } of this.#sockets)
+      if (data.chat !== null && chats.includes(data.chat)) data.line?.leave(why);
   }
 
   stop(): void {
@@ -117,6 +129,8 @@ export class BrowserDoor {
   async #fetch(request: Request, server: Bun.Server<DoorSocket>): Promise<Response | undefined> {
     // A browser names its page as the Origin, omp's chats send none; a page whose own name was pointed here is known by it.
     const named = (request.headers.get("host") ?? "").replace(/:\d+$/, "");
+    // An image or a link of a page sends no Origin, but every browser says that a page asks.
+    if (request.headers.has("sec-fetch-site")) return new Response("Forbidden", { status: 403 });
     if (request.headers.get("origin") || !["127.0.0.1", "localhost"].includes(named))
       return new Response("Forbidden", { status: 403 });
     const peer = server.requestIP(request);
@@ -182,9 +196,11 @@ export class BrowserDoor {
           wait: "The omp app is still starting. Try again in a minute.",
           for: "browser",
         },
+      hears: () => this.#keeper?.hears(chat) ?? false,
+      works: () => this.#keeper?.works(chat) ?? false,
       gaveUp: (wait) => this.#keeper?.gaveUp(chat, wait),
       went: (asked) => this.#keeper?.went(chat, asked),
-      isOwnPage: this.isOwnPage,
+      ownOrigins: this.#ownOrigins,
       toChat: (data) => void socket.send(data),
       end: () => socket.close(1001, "the browser left"),
       refused: ({ method }, why) =>
