@@ -1,8 +1,8 @@
 import type { PictureSize } from "@omp-app/contracts";
 import { type CSSProperties, memo, type ReactNode, useEffect, useState } from "react";
 import { useSeen } from "../dashboard/useSeen";
-import { holdPlace } from "../holdPlace";
 import { useWaitProbe } from "../perf/waits";
+import { useLatePart } from "../stillText";
 import type { TextPicture as PictureText } from "../vendor/collab-web/components/transcript/pictureText";
 import { type NamedFile, useFileLink, useNamedFile } from "./LinkEngine";
 import { askSize, sizeTold } from "./pictureSizes";
@@ -41,6 +41,7 @@ function FolderPicture({
   const follow = useFileLink();
   // Loaded a screen ahead of the view, not with a long text's opening.
   const [place, near] = useSeen<HTMLDivElement>("100%");
+  useLatePart(place);
   const [src, setSrc] = useState(() => pictureReady(folder, path));
   const [size, setSize] = useState(() => sizeOf(folder, path) ?? sizeTold(client, folder, path));
   const [failed, setFailed] = useState(false);
@@ -50,34 +51,32 @@ function FolderPicture({
     if (size !== null) return;
     let alive = true;
     void askSize(client, folder, path).then((told) => {
-      if (alive && told !== null) holdPlace(place.current, () => setSize(told));
+      if (alive && told !== null) setSize(told);
     });
     return () => {
       alive = false;
     };
-  }, [size, client, folder, path, place]);
+  }, [size, client, folder, path]);
   useEffect(() => {
     if (!near) return;
     let alive = true;
     const show = (picture: string): void => {
       if (!alive) return;
-      holdPlace(place.current, () => {
-        setSrc(picture);
-        setSize(sizeOf(folder, path));
-      });
+      setSrc(picture);
+      setSize(sizeOf(folder, path));
     };
     void (async () => {
       // As it was shown last; one of those stays when the folder cannot be asked.
       const kept = await pictureKept(folder, path);
       if (kept !== null) show(kept);
       await pictureNow(client, folder, path).then(show, () => {
-        if (alive && kept === null) holdPlace(place.current, () => setFailed(true));
+        if (alive && kept === null) setFailed(true);
       });
     })();
     return () => {
       alive = false;
     };
-  }, [near, client, folder, path, place]);
+  }, [near, client, folder, path]);
   const name = alt === "" ? (path.split("/").at(-1) ?? path) : alt;
   return (
     <div ref={place}>

@@ -54,6 +54,18 @@ describe("the room under a chat's end", () => {
     expect(chat.left).toBe(0);
   });
 
+  test("is none for a figure drawn lower over the line that is read, in a row that starts over the view", () => {
+    const chat = new Chat();
+    chat.draw({ question: 100, reply: 2_000 }, "reply");
+    // 260 px less over what is read, all of which goes up by as much in its row.
+    chat.room.moved("reply", -260);
+    expect(chat.draw({ question: 100, reply: 1_740 }, "reply")).toBe(260);
+    expect(chat.left).toBe(0);
+    // What the row loses under the line is kept as ever.
+    expect(chat.draw({ question: 100, reply: 1_700 }, "reply")).toBe(0);
+    expect(chat.left).toBe(40);
+  });
+
   test("goes by another row in view when the first one is gone", () => {
     const chat = new Chat();
     chat.draw({ long: 1_000, call: 300, note: 200, working: 40 }, "note");

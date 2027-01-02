@@ -328,6 +328,8 @@
   padding-inline: 16px;
   /* The framing app's text size in the lite view (#2844); collab-web's 14 px everywhere else. */
   font-size: var(--host-text-size, 14px);
+  /* The list holds the line that is read itself (`useLineInRow`); the browser's own way would do it twice. */
+  overflow-anchor: none;
 }
 
 /* Headings keep their steps above the text: collab-web's 17, 15, 14 and 13 px to its 14. */

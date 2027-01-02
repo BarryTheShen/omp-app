@@ -60,6 +60,13 @@ export class EndRoom {
     }));
   }
 
+  /** What is read in a row that starts over the view went `px` down in it: the foot of the view goes with it. */
+  moved(row: Key, px: number): void {
+    this.#seen = this.#seen.map((seen) =>
+      seen.key === row ? { key: row, toBottom: seen.toBottom + px } : seen,
+    );
+  }
+
   /** The rows stand anew (another width wraps them again): nothing of the last draw holds. */
   clear(): void {
     this.#room = 0;
