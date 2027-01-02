@@ -200,7 +200,7 @@ function Sample({ style, size }: { style: string; size: "small" | "large" }) {
         style={[styles.sampleText, { fontSize: font }, look.prose]}
         numberOfLines={small ? 2 : 3}
       >
-        Most of each window was data nothing draws; it is left out now.
+        Most of each window was data that nothing draws. It is left out now.
       </Text>
     </View>
   );
