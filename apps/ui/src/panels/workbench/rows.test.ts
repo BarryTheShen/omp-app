@@ -1,6 +1,6 @@
 import type { WorkThreadEntry, WorkThreadId, WorkThreadQuote } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { askedText, foldOf, referencesOf, rowWith, threadRows } from "./rows";
+import { askedText, foldOf, quotesByRow, referencesOf, rowWith, threadRows } from "./rows";
 
 const chat = { kind: "chat", threadId: "chat-a", title: "A chat" };
 const other = { kind: "chat", threadId: "chat-b", title: "Another chat" };
@@ -169,6 +169,29 @@ test("an ask in one line: its question, and how many more", () => {
   expect([line("one"), line("one", "two", "three")]).toEqual([
     "asked “one?”.",
     "asked “one?” and 2 more.",
+  ]);
+});
+
+test("what the chat referred to for answers that it recorded stands once under the row that shows them", () => {
+  const entries = thread(
+    message,
+    ask("one", "two"),
+    answer("e2", "one"),
+    answer("e2", "two"),
+    sent("e2", "one", "two"),
+    update,
+  );
+  const timeline = threadRows(entries, 0);
+  const said = { thread: "t2", entry: "e7", title: null, at: 9, words: "Yes to both." };
+  const more = { chat: "chat-b", title: null, at: 10, words: "And soon." };
+  const under = quotesByRow(
+    entries,
+    { e3: [said], e4: [{ ...said }, more], e6: [said] } as never,
+    (entry) => rowWith(timeline, entries, entry),
+  );
+  expect([...under]).toEqual([
+    ["e2", [said, more]],
+    ["e6", [said]],
   ]);
 });
 

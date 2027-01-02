@@ -154,6 +154,27 @@ test("a request goes to the chat that takes them, which asks the person before i
   expect(back).toContain("finish it now, or tell them why it cannot be");
 });
 
+test("each piece of a split thread brings the person's words for it; a place that is not there opens none of them", async () => {
+  const { store, agent } = await setup();
+  await agent(JOBS, "thread_open", { title: "Two things", kind: "task", text: "Both." });
+  const piece = (title: string, words?: string) => ({
+    title,
+    kind: "task",
+    text: "A piece.",
+    ...(words === undefined ? {} : { quotes: [{ chat: "this", words }] }),
+  });
+  const split = (...pieces: object[]) => agent(JOBS, "thread_split", { id: T1, pieces });
+  await split(piece("Waking", "wake up every day"), piece("Disks", "never said")).catch(() => "");
+  expect(store.list()).toHaveLength(1);
+  await split(piece("Waking", "wake up every day"), piece("The rest"));
+  expect(store.list()).toHaveLength(3);
+  const [waking, rest] = await Promise.all(
+    ["thread2", "thread3"].map((id) => agent(JOBS, "thread_read", { id })),
+  );
+  expect(waking).toContain("Can you wake up every day?");
+  expect(rest).not.toContain("Can you wake up every day?");
+});
+
 test("a chat that wants the same joins the open request, and is told of the end with its own words", async () => {
   const { store, shared, agent, heard, saidYes } = await setup();
   await agent(JOBS, "thread_open", WAKES);

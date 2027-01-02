@@ -626,6 +626,7 @@ const EntryView = memo(function EntryView({
   /** Opens a file a message here named; undefined: its chat's folder is not known. */
   onOpenSent: ((name: string) => void) | undefined;
 }) {
+  const named = useThreadsNamed();
   const head = (
     <Text style={styles.by}>
       {authorName(entry.by, here)} ·{" "}
@@ -708,11 +709,15 @@ const EntryView = memo(function EntryView({
       return (
         <View style={below ? null : styles.entry}>
           {below ? (
-            <Pressable accessibilityRole="button" onPress={() => onRow(answeredBelow)} hitSlop={8}>
-              <Text style={styles.line}>
-                {authorName(entry.by, here)} {askedText(entry)}{" "}
-                <Text style={styles.leads}>Answered below</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onRow(answeredBelow)}
+              style={styles.asked}
+            >
+              <Text style={styles.lineText} numberOfLines={2}>
+                {authorName(entry.by, here)} {named(askedText(entry))}
               </Text>
+              <Text style={styles.leads}>Answered below</Text>
             </Pressable>
           ) : (
             head
@@ -1201,7 +1206,15 @@ const styles = StyleSheet.create({
   },
   lineText: { color: colors.muted, fontSize: 13 },
   link: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
-  leads: { color: colors.accent },
+  asked: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 5,
+    minHeight: 44,
+    paddingHorizontal: 16,
+  },
+  leads: { color: colors.accent, fontSize: 13 },
   fold: {
     flexDirection: "row",
     alignItems: "center",

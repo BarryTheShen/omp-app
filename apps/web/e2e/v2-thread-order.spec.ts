@@ -108,6 +108,10 @@ realTest.describe("a thread from top to bottom", () => {
     await expect(fold).toHaveAttribute("aria-expanded", "true");
     await fold.click();
     await expect(thread.getByText("The keys are here.")).toHaveCount(0);
+    // What comes while it is open takes nothing away, also where all of it was read.
+    await update("The van is on its way.", 10);
+    await expect(thread.getByText("The van is on its way.")).toBeVisible();
+    expect(await rows(thread)).toEqual(["e1", "e2", "e3", "e5", "e6", "earlier-e7", "e9", "e10"]);
 
     // The reference to the answer shows the words, and they lead to it.
     const last = thread.locator('[data-entry="e9"]');
@@ -118,6 +122,7 @@ realTest.describe("a thread from top to bottom", () => {
     await expect(given).toBeInViewport({ timeout: 30_000 });
     await thread.getByRole("button", { name: "Answered below" }).click();
     await expect(given).toBeInViewport();
+    await expect(thread.locator('[data-entry="e5"]')).toBeFocused();
     expect(realApp.problems).toEqual([]);
   });
 });

@@ -139,8 +139,9 @@ export function ChatPane({
   const openAgents = useCallback(() => controller.agentHub.open(), [controller]);
   const closeAgents = useCallback(() => {
     controller.agentHub.close();
-    // The caret goes back to where Alt+A or the pill took it from.
-    root.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+    // The caret goes back to where Alt+A or the pill took it from; not on a touch screen, where it would raise the keyboard.
+    if (!window.matchMedia("(pointer: coarse)").matches)
+      root.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
   }, [controller]);
   // Task cards link the agents omp's roster knows; the ids change only when an agent comes or goes, not with progress.
   const agentIds = snapshot.agents.map((agent) => agent.id).join("\n");

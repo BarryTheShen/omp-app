@@ -632,8 +632,14 @@ export async function answerThreadCall(
     if (found !== null) await quotes?.keep(id, entry.id, found);
     return entry;
   };
-  const quoted = (): Promise<Found | null> =>
-    quotesAsked(quotes, (params as { quotes?: unknown } | null)?.quotes, chat.threadId, own);
+  /** The user's words at the places that `named`, a call's parameters or one piece of them, gives. */
+  const quoted = (named: unknown = params): Promise<Found | null> =>
+    quotesAsked(quotes, (named as { quotes?: unknown } | null)?.quotes, chat.threadId, own);
+  /** Keeps them under the text a thread was opened with. */
+  const opensWith = async ({ id }: WorkThreadSummary, found: Found | null): Promise<void> => {
+    const first = store.read(id)?.entries[0];
+    if (found !== null && first !== undefined) await quotes?.keep(id, first.id, found);
+  };
   /** The user's words as a notice has them, under what this chat wrote. */
   const under = (found: Found | null): string =>
     found === null ? "" : `\n\n${quoteLines(found.quotes).join("\n")}`;
@@ -950,9 +956,7 @@ export async function answerThreadCall(
             if (error instanceof z.ZodError) throw new WorkThreadRefused(issues(error));
             throw error;
           });
-        const first = store.read(summary.id)?.entries[0];
-        if (theirs !== null && first !== undefined)
-          await quotes?.keep(summary.id, first.id, theirs);
+        await opensWith(summary, theirs);
         const self = namedChat(chat.threadId, chat.title);
         if (tags !== undefined && tags.length > 0)
           await post(summary.id, { type: "tags", tags: [...new Set(tags)] });
@@ -1372,11 +1376,18 @@ export async function answerThreadCall(
         notHeld(from);
         // One level: a sub-thread's pieces go under its own parent.
         const parent = from.parent ?? from.id;
+        // All of them before the first is opened: a place that is not there refuses the whole split.
+        const theirs = await Promise.all(
+          (params as { readonly pieces: readonly unknown[] }).pieces.map(quoted),
+        );
         const opened: WorkThreadSummary[] = [];
-        for (const [at, piece] of parsed.data.pieces.entries())
-          opened.push(
-            await store.open({ ...piece, owner: chat.threadId, parent }, by, [], part(`open${at}`)),
-          );
+        for (const [at, piece] of parsed.data.pieces.entries()) {
+          const found = theirs[at] ?? null;
+          const opening = { ...piece, owner: chat.threadId, parent };
+          const one = await store.open(opening, by, [], part(`open${at}`), found !== null);
+          await opensWith(one, found);
+          opened.push(one);
+        }
         // The parent's note is read by the person: titles only. The chat gets the ids to post in each.
         const titles = opened.map((one) => `- ${one.title}`).join("\n");
         await post(parent, { type: "update", text: `Split into sub-threads:\n${titles}` });

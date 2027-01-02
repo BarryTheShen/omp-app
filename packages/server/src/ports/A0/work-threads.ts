@@ -218,7 +218,7 @@ export function openedNotice(
     "",
     // What it needs first: a kind (opened as `new`) and a name (titled with the start of the message).
     ...(stillNeeds(summary) === null ? [] : [stillNeeds(summary) as string, ""]),
-    `Reply in the thread, not in this chat: your answer, updates and questions go there (thread_update, thread_ask; its id: ${summary.id}); once it is answered or done, close it (thread_state closed). In this chat, one line at most, naming the thread.`,
+    `Reply in the thread, not in this chat: your answer, updates and questions go there (thread_update, thread_ask; its id: ${summary.id}, this entry: e1); once it is answered or done, close it (thread_state closed). In this chat, one line at most, naming the thread.`,
   ].join("\n");
 }
 
@@ -298,7 +298,7 @@ function answerLines(answer: WorkThreadAnswer): string[] {
 /**
  * The notice for answers sent together, in the order asked; a skipped question is not in it (a skip gets no answer),
  * and answers that are all skips send nothing (null). `asker` names the chat that asked, for another that shares the
- * thread. `theirs`: they were sent over one of the person's devices.
+ * thread. `theirs`: they were sent over one of the person's devices. `entryOf`: the entry of each question's answer.
  */
 export function answersNotice(
   summary: WorkThreadSummary,
@@ -306,6 +306,7 @@ export function answersNotice(
   answers: ReadonlyMap<string, WorkThreadAnswer>,
   asker?: string,
   theirs = true,
+  entryOf: ReadonlyMap<string, string> = new Map(),
 ): string | null {
   const given = questions.filter((question) => {
     const answer = answers.get(question.id);
@@ -314,7 +315,7 @@ export function answersNotice(
   if (given.length === 0) return null;
   const parts = given.map((question) =>
     [
-      `${titled(question.header ?? question.question)} (${goingOn(question.id)}):`,
+      `${titled(question.header ?? question.question)} (${[goingOn(question.id), entryOf.get(question.id)].filter(Boolean).join(", ")}):`,
       ...answerLines(answers.get(question.id) as WorkThreadAnswer),
     ].join("\n"),
   );
@@ -725,6 +726,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
             !entry.answer.skipped,
         ) ?? [],
     );
+    const entryOf = new Map(
+      answered.flatMap((entry) => (entry.type === "answer" ? [[entry.questionId, entry.id]] : [])),
+    );
     const theirs = await Promise.all(answered.map((entry) => isTheirs(summary.id, entry)));
     const vouched = theirs.every(Boolean);
     const plan = ready.find(({ id }) => context.plans?.isPlan(summary.id, ask, id) === true);
@@ -741,7 +745,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     const given = entries.filter((entry) => entry.type === "answer" && entry.ask === ask);
     for (const chat of chats) {
       const of = asker === undefined || chat === asker ? undefined : await chatNamed(asker);
-      const text = answersNotice(summary, ready, state.answers, of, vouched);
+      const text = answersNotice(summary, ready, state.answers, of, vouched, entryOf);
       const words = [text, of === undefined ? next : null].filter((each) => each !== null);
       if (words.length === 0) continue;
       // Only a plan that was skipped has no words of the person's.

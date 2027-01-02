@@ -1162,7 +1162,13 @@ export function ThreadView({
   const thread = read ?? (listed === undefined ? null : { summary: listed });
   const entries = read?.entries ?? NO_ENTRIES;
   const state = thread?.summary.state;
-  const { timeline: inOrder, references, onFold, leave } = useThreadRows(read, asked);
+  // Where one left off is unfolded as well.
+  const {
+    timeline: inOrder,
+    references,
+    onFold,
+    leave,
+  } = useThreadRows(read, asked ?? PLACES.get(id)?.entry);
   const timed = inOrder.rows;
   const { asks, waiting } = useMemo(() => {
     const asks = asksIn(entries);
@@ -1224,7 +1230,11 @@ export function ThreadView({
     [],
   );
   const goToRow = useCallback((row: string) => {
-    if (timeline.current !== null) showEntry(timeline.current, row);
+    const list = timeline.current;
+    if (list === null) return;
+    showEntry(list, row);
+    // The keys go along, and a screen reader says where it went.
+    list.querySelector<HTMLElement>(`[data-entry="${row}"]`)?.focus({ preventScroll: true });
   }, []);
   const { above, below } = useUndrawn(timeline, timed.length, () => {
     const at = opening();
@@ -1244,6 +1254,12 @@ export function ThreadView({
     } else if (atEnd.current) list.scrollTop = list.scrollHeight;
     atEnd.current = below === 0 && isAtEnd(list);
   }, [count, below]);
+  // What is unfolded at the end puts the end further down: what comes next does not take the view there.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: looked at as the rows change
+  useLayoutEffect(() => {
+    const list = timeline.current;
+    if (list !== null && placed.current) atEnd.current = below === 0 && isAtEnd(list);
+  }, [timed]);
   // Where it is left, for when it is shown again: a glance at another chat took a long thread to its end.
   const idNow = useRef(id);
   idNow.current = id;
@@ -1793,16 +1809,11 @@ const TimelineEntry = memo(function TimelineEntry({
 }): ReactNode {
   const who = authorName(row.by, here);
   const since = isStandIn(row.id) ? SENDING : sinceText(row.at, now);
-  const line = (Icon: LucideIcon, text: ReactNode): ReactNode => (
-    <span className="flex min-w-0 items-center gap-1.5 text-xs text-t3">
-      <Icon aria-hidden className="size-3.5 shrink-0" />
-      <span className="min-w-0 break-words">
-        <span className="font-medium text-t2">{who}</span> {text}
-      </span>
-      <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(row.at)}>
-        {since}
-      </time>
-    </span>
+  const named = useThreadsNamed();
+  const when = (
+    <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(row.at)}>
+      {since}
+    </time>
   );
   if (row.type === "earlier")
     return (
@@ -1822,10 +1833,25 @@ const TimelineEntry = memo(function TimelineEntry({
       </li>
     );
   const event = eventText(row, openChat);
-  if (event !== null) return <li data-entry={row.id}>{line(event.icon, event.text)}</li>;
+  if (event !== null) {
+    const Icon = event.icon;
+    return (
+      <li data-entry={row.id} className="flex min-w-0 items-center gap-1.5 text-xs text-t3">
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 break-words">
+          <span className="font-medium text-t2">{who}</span> {event.text}
+        </span>
+        {when}
+      </li>
+    );
+  }
   const mine = row.by.kind === "person";
   return (
-    <li data-entry={row.id} className="flex flex-col gap-1">
+    <li
+      data-entry={row.id}
+      className="flex flex-col gap-1 outline-none"
+      tabIndex={row.type === "answers" ? -1 : undefined}
+    >
       {answeredBelow === undefined && (
         <span className="flex items-baseline gap-1.5 text-xs">
           <span className="font-medium text-t2">{who}</span>
@@ -1851,21 +1877,24 @@ const TimelineEntry = memo(function TimelineEntry({
             entry={row}
             ask={ask}
             below={
-              answeredBelow === undefined || row.type !== "question"
-                ? undefined
-                : line(
-                    MessageCircleQuestionMark,
-                    <>
-                      {askedText(row)}{" "}
-                      <button
-                        type="button"
-                        className="text-accent-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => onRow(answeredBelow)}
-                      >
-                        Answered below
-                      </button>
-                    </>,
-                  )
+              answeredBelow === undefined || row.type !== "question" ? undefined : (
+                <button
+                  type="button"
+                  className="group/asked flex w-full min-w-0 items-center gap-1.5 rounded-md text-left text-xs text-t3 outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 tablet:min-h-11"
+                  onClick={() => onRow(answeredBelow)}
+                >
+                  <MessageCircleQuestionMark aria-hidden className="size-3.5 shrink-0" />
+                  <span className="flex min-w-0 flex-wrap gap-x-1">
+                    <span className="line-clamp-2 min-w-0 break-words">
+                      <span className="font-medium text-t2">{who}</span> {named(askedText(row))}
+                    </span>{" "}
+                    <span className="text-accent-ink group-hover/asked:underline">
+                      Answered below
+                    </span>
+                  </span>
+                  {when}
+                </button>
+              )
             }
             closed={closed}
             filesIn={filesIn}

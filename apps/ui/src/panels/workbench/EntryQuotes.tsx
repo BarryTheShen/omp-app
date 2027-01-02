@@ -34,7 +34,7 @@ export function EntryQuotes({
             <button
               type="button"
               aria-expanded={shown === index}
-              className="flex min-w-0 items-center gap-1 rounded-full border border-l2 px-2 py-0.5 text-xs text-t2 outline-none hover:bg-l1 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-l1 aria-expanded:text-t1 max-sm:min-h-9 max-sm:px-3 tablet:min-h-9 tablet:px-3"
+              className="flex min-w-0 items-center gap-1 rounded-full border border-l2 px-2 py-0.5 text-xs text-t2 outline-none hover:bg-l1 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-l1 aria-expanded:text-t1 max-sm:min-h-11 max-sm:px-3 tablet:min-h-11 tablet:px-3"
               onClick={() => setShown(shown === index ? null : index)}
             >
               <Quote aria-hidden className="size-3 shrink-0" />

@@ -355,6 +355,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
                 type: "string",
                 description: "What this piece is, and what done looks like, in Markdown",
               },
+              quotes: QUOTES_TOO,
             },
             required: ["title", "kind", "text"],
           },

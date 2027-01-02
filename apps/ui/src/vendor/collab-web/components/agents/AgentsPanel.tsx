@@ -65,6 +65,7 @@ const AgentRow = memo(function AgentRow(props: {
 		<button
 			type="button"
 			className={selected ? "ag-row ag-row--selected" : "ag-row"}
+			aria-pressed={selected}
 			onClick={() => onSelect(selected ? null : agent.id)}
 			onPointerEnter={() => onPoint?.(agent.id)}
 			onPointerLeave={() => onPoint?.(null)}

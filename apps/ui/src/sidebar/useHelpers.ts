@@ -34,8 +34,8 @@ export function useHelperCounts(client: AppClient): ReadonlyMap<ThreadId, ChatHe
 }
 
 /**
- * The same as the list shows them: a chat whose last helper has ended keeps its line and its rows for as long as somebody
- * aims at something in the list, so that nothing moves under the mouse.
+ * The same as the list shows them: for as long as somebody aims at something in the list, so that nothing moves under the
+ * mouse, a chat whose last helper has ended keeps its line and its rows, and one whose first has begun has none yet.
  */
 export function useListedCounts(
   told: ReadonlyMap<ThreadId, ChatHelpers>,
@@ -45,12 +45,12 @@ export function useListedCounts(
   const keeps = useRef(false);
   // The list is drawn again as the hand leaves, where something was kept for it, and not for every move of the mouse.
   useSyncExternalStore(hold.subscribe, () => keeps.current && hold.get());
-  const over = hold.get()
-    ? [...shown.current.values()].filter((chat) => !told.has(chat.threadId))
-    : [];
-  keeps.current = over.length > 0;
+  const held = hold.get();
+  const over = held ? [...shown.current.values()].filter((chat) => !told.has(chat.threadId)) : [];
+  const listed = [...told].filter(([id]) => !held || shown.current.has(id));
+  keeps.current = over.length > 0 || listed.length < told.size;
   shown.current = keeps.current
-    ? new Map([...told, ...over.map((chat) => [chat.threadId, { ...chat, working: 0 }] as const)])
+    ? new Map([...listed, ...over.map((chat) => [chat.threadId, { ...chat, working: 0 }] as const)])
     : told;
   return shown.current;
 }
@@ -82,10 +82,11 @@ export function useHelperRows(
   const shown = useRef(NONE);
   /** How many rows there is room for: as many as the chat's line says, until the server has named them. */
   const room = useRef(0);
+  const settled = useRef(false);
   const known = value ?? NONE;
   const next = helperRows(known, shown.current);
-  if (held && room.current > 0) {
-    // For a hand the rows hold still, and the room that is left fills up.
+  if (held && settled.current && room.current > 0) {
+    // For a hand the rows hold still once the server has named them, and the room that is left fills up.
     const there = new Set(shown.current.map(({ id }) => id));
     const come = next.filter(({ id }) => !there.has(id));
     shown.current = [...inPlace(shown.current, known), ...come].slice(0, room.current);
@@ -93,6 +94,7 @@ export function useHelperRows(
     shown.current = next;
     room.current = live ? next.length : Math.max(working, next.length);
   }
+  settled.current ||= live;
   useWaitProbe(client, "chat list: helpers", watched && value === undefined, "chat list");
   return { rows: shown.current, coming: room.current - shown.current.length, now };
 }

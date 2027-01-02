@@ -231,6 +231,37 @@ export function askedText({ questions }: Ask): string {
   return more === 0 ? `${first}.` : `${first} and ${more} more.`;
 }
 
+/** The same one each time: the rows are drawn again only when something of them changed. */
+const NO_QUOTES: readonly WorkThreadQuote[] = [];
+
+/**
+ * What the chats referred to, by the row it stands under: what came with an answer that a chat recorded for the person
+ * stands where that answer does, a place they gave for several answers at once only once.
+ */
+export function quotesByRow(
+  entries: readonly WorkThreadEntry[],
+  quotes: Readonly<Record<string, readonly WorkThreadQuote[]>> | undefined,
+  rowOf: (entry: string) => string,
+): ReadonlyMap<string, readonly WorkThreadQuote[]> {
+  const under = new Map<string, readonly WorkThreadQuote[]>();
+  for (const { id, type } of quotes === undefined ? [] : entries) {
+    const given = quotes?.[id];
+    if (given === undefined) continue;
+    const row = type === "answer" ? rowOf(id) : id;
+    const there = under.get(row) ?? NO_QUOTES;
+    const more = given.filter((quote) => !there.some((each) => isSamePlace(each, quote)));
+    under.set(row, [...there, ...more]);
+  }
+  return under;
+}
+
+const isSamePlace = (one: WorkThreadQuote, other: WorkThreadQuote): boolean =>
+  one.thread === other.thread &&
+  one.entry === other.entry &&
+  one.chat === other.chat &&
+  one.at === other.at &&
+  one.words === other.words;
+
 /**
  * The references under a row, without those to what stands right above it: a reply there needs none to say what it
  * answers.
@@ -242,7 +273,7 @@ export function referencesOf(
   at: number,
   rowOf: (entry: string) => string,
 ): readonly WorkThreadQuote[] {
-  if (quotes === undefined) return [];
+  if (quotes === undefined) return NO_QUOTES;
   const above = new Set<string>();
   for (let before = at - 1; before >= 0; before -= 1) {
     const row = rows[before] as TimelineRow;

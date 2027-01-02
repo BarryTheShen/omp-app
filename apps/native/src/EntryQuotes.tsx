@@ -73,7 +73,8 @@ export function EntryQuotes({
 
 const styles = StyleSheet.create({
   quotes: { gap: 6, paddingHorizontal: 16, paddingBottom: 8 },
-  references: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  // Two lines are as far apart as what is tapped of each reaches beyond it (`hitSlop`).
+  references: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 16 },
   reference: {
     flexDirection: "row",
     alignItems: "center",

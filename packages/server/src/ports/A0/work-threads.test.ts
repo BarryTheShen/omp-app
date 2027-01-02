@@ -153,7 +153,9 @@ test("a question whose time is over goes ahead with the chat's own pick, once, a
   const [ahead, answers] = sent.map(({ text }) => text);
   expect(ahead).toContain('nobody answered "Keep one?" (one)');
   expect(ahead).toContain(`the option you recommended: No. How you said it is taken back: ${undo}`);
-  expect(answers).toContain('the person\'s answer to your question:\n\n"Keep two?" (two):\nYes');
+  expect(answers).toContain(
+    'the person\'s answer to your question:\n\n"Keep two?" (two, e3):\nYes',
+  );
   expect(store.askOf(id, entry.id)?.answers.get("one")).toEqual({
     picked: ["No"],
     note: `Nobody had answered in time, so it went ahead. To take it back: ${undo}`,
@@ -206,7 +208,7 @@ test("the person's last answer while the chat is told that a question's time is 
   expect(sent).toHaveLength(2);
   expect(sent[0]?.text).toContain("nobody answered");
   expect(sent[1]?.text).toEndWith(
-    'the person\'s answer to your question:\n\n"Keep two?" (two):\nYes',
+    'the person\'s answer to your question:\n\n"Keep two?" (two, e5):\nYes',
   );
   expect(store.askOf(id, entry.id)?.sent.size).toBe(2);
 });
@@ -1096,9 +1098,9 @@ describe("Workbench's port", () => {
       [
         `Thread ${thread.id} "Voice": the person's answers to your questions:`,
         "",
-        '"Plan" (plan):\nNot yet\nNote: after Workbench',
+        '"Plan" (plan, e3):\nNot yet\nNote: after Workbench',
         "",
-        '"If the GPU is short?" (gpu):\nKokoro',
+        '"If the GPU is short?" (gpu, e4):\nKokoro',
       ].join("\n"),
     );
     expect((await failure(answer("plan", { picked: ["Approve"] }))).appError.code).toBe(
@@ -1424,7 +1426,7 @@ describe("Workbench's port", () => {
       expect(sent).toHaveLength(1);
       const [stands] = store.askOf(id, entry.id)?.answers.get("one")?.picked ?? [];
       expect(stands).toBe(late ? "Yes" : "No");
-      expect(sent[0]?.text).toEndWith(`(one):\n${stands}`);
+      expect(sent[0]?.text).toMatch(new RegExp(`\\(one, e\\d\\):\\n${stands}$`));
     }
   });
 

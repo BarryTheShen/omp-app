@@ -1,6 +1,14 @@
 import type { WorkThreadEntry, WorkThreadId, WorkThreadQuote } from "@omp-app/contracts";
 import { useCallback, useMemo, useState } from "react";
-import { ALL_FOLDED, foldOf, referencesOf, rowWith, type Timeline, threadRows } from "./rows";
+import {
+  ALL_FOLDED,
+  foldOf,
+  quotesByRow,
+  referencesOf,
+  rowWith,
+  type Timeline,
+  threadRows,
+} from "./rows";
 
 /** A thread as somebody reads it, as it was read (null: not yet). */
 export interface ReadThread {
@@ -40,10 +48,11 @@ export function useThreadRows(read: ReadThread | null, asked: string | undefined
   const rows = useMemo(() => {
     const timeline = threadRows(entries ?? [], readTo, unfolded, wanted);
     const rowOf = (entry: string): string => rowWith(timeline, entries ?? [], entry);
+    const under = quotesByRow(entries ?? [], quotes, rowOf);
     const references = new Map(
       timeline.rows.map((row, at) => [
         row.id,
-        referencesOf(quotes?.[row.id], thread, timeline.rows, at, rowOf),
+        referencesOf(under.get(row.id), thread, timeline.rows, at, rowOf),
       ]),
     );
     return { timeline, references };
