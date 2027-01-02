@@ -1765,6 +1765,7 @@ export async function createCompositionServer(
       downloadsDir: browserDownloads(homeDir, env),
       port: browserPort,
       noSandbox: env.OMP_APP_BROWSER_NO_SANDBOX === "1",
+      fontsDir: env.OMP_APP_FONTS,
       logger,
     });
   const browserRuntime = createBrowserRuntime({
