@@ -53,42 +53,58 @@ export const othersOn = (work: AccessWork, { machineId, threadId }: AccessAsk): 
     .filter((job) => job.machineId === machineId && job.threadId !== threadId)
     .map(({ chat }) => chat);
 
-/** The request a question stands for, to be allowed in its place; null for any other, and where it cannot be. */
+/**
+ * The request a question stands for, to be allowed in its place; null for any other, and where it cannot be. Nothing is
+ * written to one: it has its own Allow and Deny.
+ */
 export function useAccessQuestion(
   client: AppClient,
-  {
-    thread,
-    ask,
-    question,
-  }: {
+  asked: {
     readonly thread: string;
     readonly ask: string;
     readonly question: Pick<WorkThreadQuestion, "id">;
-  },
+  } | null,
+  /** What the person did with it, as it goes to the computer; null when it did not come about. */
+  onDid?: (words: string | null) => void,
 ): ReactNode | null {
   // The id the app gives its own question; an agent's may have it too, and belongs to no request then.
-  const { work, take } = useAccessWork(question.id === "access" ? client : null);
+  const { work, take } = useAccessWork(asked?.question.id === "access" ? client : null);
   const { device, readAgain } = useThisDevice();
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ readonly of: string; readonly words: string } | null>(
+    null,
+  );
   const request = work.asks.find(
-    (each) => each.question?.thread === thread && each.question.ask === ask,
+    (each) => each.question?.thread === asked?.thread && each.question?.ask === asked?.ask,
   );
   if (
+    asked === null ||
     request === undefined ||
     !canAllow(device, request.machineId, phonesOf(work, request.machineId))
   )
     return null;
-  const { allow, deny } = accessAnswers(client, take, readAgain, setProblem);
+  const { allow, deny } = accessAnswers(client, take, readAgain, (words) =>
+    setProblem({ of: request.id, words }),
+  );
   return (
     <>
-      {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
+      {problem?.of === request.id ? <Text style={kit.problem}>{problem.words}</Text> : null}
       <RequestCard
         key={request.id}
         client={client}
         ask={request}
         others={othersOn(work, request)}
-        onAllow={(points, sending) => allow(request, points, sending)}
-        onDeny={() => deny(request)}
+        onAllow={async (points, sending) => {
+          const came = await allow(request, points, () => {
+            onDid?.("Allowed");
+            sending();
+          });
+          if (came !== "done") onDid?.(null);
+          return came;
+        }}
+        onDeny={() => {
+          onDid?.("Denied");
+          deny(request);
+        }}
       />
     </>
   );

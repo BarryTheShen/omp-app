@@ -10,7 +10,7 @@ import {
   type WorkThreadQuestionType,
 } from "@omp-app/contracts";
 import * as Haptics from "expo-haptics";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import {
@@ -26,7 +26,6 @@ import {
   type ThreadItem,
 } from "../../ui/src/panels/workbench/round";
 import type { RoundRun } from "../../ui/src/panels/workbench/roundRun";
-import { useAccessQuestion } from "./AccessQuestion";
 import { Icon } from "./chrome";
 import { GoesAhead } from "./GoesAhead";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
@@ -53,6 +52,7 @@ export function RoundQuestion({
   run,
   round,
   item,
+  request,
   opensField,
   below,
   onType,
@@ -63,6 +63,8 @@ export function RoundQuestion({
   run: RoundRun;
   round: Round;
   item: ThreadItem;
+  /** What is allowed or denied in its place (`useAccessQuestion`): there is nothing to write then. */
+  request: ReactNode | null;
   /** A tap opened the field for words: it takes the keyboard. One that shows by itself does not. */
   opensField: RefObject<boolean>;
   /** The room under this view (`useRoomBelow`), for the box. */
@@ -79,7 +81,7 @@ export function RoundQuestion({
   const { multi } = question;
   const [shownAt] = useState(Date.now);
   const settling = () => Date.now() - shownAt < SETTLES_MS;
-  const writing = writes(question, draft);
+  const writing = request === null && writes(question, draft);
   const noting = draft.note !== undefined && !writing;
   const box = useRef<MessageBoxHandle>(null);
   useEffect(() => {
@@ -137,7 +139,6 @@ export function RoundQuestion({
   };
   const named = useThreadsNamed();
   const reason = question.context?.trim() || words?.trim() || null;
-  const access = useAccessQuestion(client, item.asked);
 
   return (
     <>
@@ -177,7 +178,7 @@ export function RoundQuestion({
           ask={item.asked.ask}
           question={question.id}
         />
-        {access ?? (reason === null ? null : <Reason text={reason} />)}
+        {request ?? (reason === null ? null : <Reason text={reason} />)}
         {question.options.length === 0 ? null : (
           // The answers stand low, near the thumb, when there is room.
           <View style={styles.answers}>

@@ -18,8 +18,8 @@ described in [apps/device/README.md](../apps/device/README.md).
 - **You can see it.** While access is on, the computer shows a red tray icon. Each command is written to your open
   terminals and shown live in the panel. Every request, session and password dialog names the chat it comes from and the
   chat's server.
-- **Sudo only when you allow it,** at the computer, for 30 minutes at most. Afterwards, you review what changed on the
-  computer before access can be turned on again.
+- **Sudo only when you allow it,** at the computer, for 30 minutes at most. Before the next access, you confirm that you
+  have reviewed what changed on the computer.
 
 ## How do I set it up?
 
@@ -48,7 +48,8 @@ For a computer without the desktop window, and for the `ssh` setting on the app'
 
 ## How do I allow what a chat asks for?
 
-A chat asks once for everything its work needs: the time, your folders and sudo. The computer shows a notification.
+A chat asks once for everything its work needs: the time, your folders and sudo. The computer shows a notification. If
+the desktop window is closed, the notification appears only while access is on or an iPhone or iPad is added.
 
 1. **On the computer,** select "Review" in the notification, or open the **Agent access** panel. "Deny" in the
    notification denies the request.

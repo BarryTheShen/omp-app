@@ -59,7 +59,7 @@ async function setUp(knowsJobs = true) {
     endJob: (machineId, threadId) => hub.endJob(machineId, threadId),
     notify: (threadId, text) => notices.push([threadId, text]),
     news: (threadId, text) => news.push([threadId, text]),
-    changed: () => undefined,
+    changed: (work) => hub.asksChanged(work),
   });
   const hub: AccessHub = await AccessHub.open({
     asks,
@@ -260,6 +260,33 @@ describe("an agent's ssh through the app to a machine (#20)", () => {
     expect(h.notices).toHaveLength(1);
     h.asks.stop();
     h.stopProxy();
+  });
+
+  test("a computer that takes phones is told of the requests that wait for it, whole and on each change; an older one is not", async () => {
+    const h = await setUp();
+    const told = () => h.toMachine.filter((frame) => frame.type === "asks");
+    const off = { state: { on: false }, sessionKey: undefined, jobs: [] };
+    try {
+      h.reply(state(off));
+      await h.asks.command(ask());
+      expect(told()).toEqual([]);
+      // Its state names phones: what waits already is told with it, and again only as it changes.
+      h.reply(state({ ...off, phones: [] }));
+      h.reply(state({ ...off, phones: [] }));
+      const {
+        machineId: _,
+        alias: _alias,
+        askedAt: _at,
+        question: _question,
+        ...shown
+      } = h.asks.work().asks[0] ?? {};
+      expect(told()).toEqual([{ type: "asks", asks: [shown as never] }]);
+      await h.asks.command({ action: "withdraw", scope: SCOPE, computer: "laptop" });
+      expect(told().at(-1)).toEqual({ type: "asks", asks: [] });
+      expect(told()).toHaveLength(2);
+    } finally {
+      h.stopProxy();
+    }
   });
 
   test("a phone's allowance goes to the computer with the chat and name of the request itself; an answered request goes nowhere", async () => {

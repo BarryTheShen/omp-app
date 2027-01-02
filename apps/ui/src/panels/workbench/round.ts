@@ -256,7 +256,7 @@ export const refuse = (round: Round, done: DoneThread, reason: string): Round =>
 });
 
 /** Said of questions that no longer wait: one that left the screen, and where what was written to one is. */
-const ELSEWHERE = "Answered elsewhere";
+export const ELSEWHERE = "Answered elsewhere";
 export const TO_ITS_THREAD = "No longer asked. Your text was sent to its thread";
 export const IN_ITS_BOX = "No longer asked. Your text is saved in its thread";
 
