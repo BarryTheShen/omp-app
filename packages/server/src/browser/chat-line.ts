@@ -40,7 +40,7 @@ export interface ChatLineOptions {
   /** The relay its calls go to now; null while no browser is linked. */
   readonly side: () => RelaySide | null;
   readonly judge: (asked: Asked) => Verdict;
-  readonly isOwnPage: (url: string) => boolean;
+  readonly ownOrigins: () => readonly string[];
   readonly toChat: (data: Data) => void;
   /** Ends the chat's connection: omp makes a new one at its next call, and finds its tab there again. */
   readonly end: () => void;
@@ -122,7 +122,7 @@ export class ChatLine {
     const call = callOf(data);
     // Not the protocol: the relay says so itself.
     if (call === null) {
-      this.#pages?.fromChat(data);
+      this.#pages?.fromChat(textOf(data));
       return;
     }
     if (!this.#held.some((held) => held.call.sessionId === call.sessionId)) {
@@ -199,7 +199,7 @@ export class ChatLine {
         receive: (answer) => {
           if (this.#closed) return;
           if (this.#followed.size > 0) this.#answered(answer);
-          this.#pages?.fromRelay(answer);
+          this.#pages?.fromRelay(textOf(answer));
         },
         ended: () => {
           if (!this.#closed) this.#options.end();
@@ -207,7 +207,7 @@ export class ChatLine {
       });
       this.#relay = relay;
       this.#pages = new OwnPages({
-        isOwn: this.#options.isOwnPage,
+        origins: this.#options.ownOrigins,
         toChat: this.#options.toChat,
         toRelay: (message) => relay.send(message),
       });
@@ -215,7 +215,7 @@ export class ChatLine {
     const answered = this.#options.went?.(asked);
     if (answered !== undefined && asked.call.id !== undefined)
       this.#followed.set(asked.call.id, answered);
-    this.#pages?.fromChat(data);
+    this.#pages?.fromChat(textOf(data));
   }
 
   #answered(data: Data): void {

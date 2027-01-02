@@ -56,7 +56,7 @@ function door(options: {
   holdMs?: number;
 }) {
   const made = new BrowserDoor({
-    isOwnPage: (url) => url.startsWith("https://app.example/"),
+    ownOrigins: () => ["https://app.example"],
     ...(options.holdMs === undefined ? {} : { holdMs: options.holdMs }),
   });
   made.keep({
@@ -91,6 +91,7 @@ async function connect(at: string, path: string) {
     close: () => socket.close(),
     call: (id: number, method: string, sessionId?: string, params?: object) =>
       socket.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) })),
+    bytes: (call: object) => socket.send(new TextEncoder().encode(JSON.stringify(call))),
   };
 }
 
@@ -222,6 +223,19 @@ test("a call is known by the tab its page, or a frame in it, is in, and who stan
   chat.call(9, "Target.createTarget");
   await until("its answer", () => chat.answers.some(({ id }) => id === 9));
   expect(told).toEqual(["PAGEone.8"]);
+});
+
+test("no chat opens the app's own page, whichever way it writes the call", async () => {
+  const { side, lines } = relay();
+  const chat = await connect(door({ side: () => side }).address, "/chat/one/cdp");
+  const call = { id: 1, method: "Target.createTarget", params: { url: "https://app.example/#x" } };
+  chat.bytes(call);
+  await until("the refusal", () => chat.answers.length === 1);
+  expect(chat.answers[0]?.error?.message).toContain("are the user's alone");
+  chat.bytes({ ...call, id: 2, params: { url: "https://news.example/" } });
+  await until("the answer", () => chat.answers.length === 2);
+  expect(chat.answers[1]?.error).toBeUndefined();
+  expect(lines[0]?.calls).toHaveLength(1);
 });
 
 test("the chat's connection ends with the relay's, and when another browser came in its place", async () => {

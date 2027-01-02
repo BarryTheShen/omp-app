@@ -591,11 +591,11 @@ export async function createCompositionServer(
     port: doorPort,
     logger,
     // The person's browser is signed in to the app as them: a chat that drove its page would write as them.
-    isOwnPage: (url) => {
-      const { origin, hostname, port } = URL.parse(url) ?? {};
-      const here = ["127.0.0.1", "localhost"].includes(hostname ?? "") && port === `${appPort}`;
-      return here || (origin !== undefined && origin === remote?.origin);
-    },
+    ownOrigins: () => [
+      `http://127.0.0.1:${appPort}`,
+      `http://localhost:${appPort}`,
+      ...(remote?.origin ? [remote.origin] : []),
+    ],
   });
   if (browserDoor.port !== doorPort)
     await Bun.write(doorFile, JSON.stringify({ port: browserDoor.port }));
