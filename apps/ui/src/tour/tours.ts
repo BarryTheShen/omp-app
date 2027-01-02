@@ -5772,28 +5772,28 @@ export const UPDATES: readonly Update[] = [
   },
   {
     id: "2027-01-07-simpler-menus",
-    when: "2027-01-02T02:00:00Z",
+    when: "2027-01-02T14:20:00Z",
     summary:
       "The menus have fewer steps. The model menu lists your favorites and the models of your roles first, and includes the thinking level. The clock next to Send sends a message later. The search in the chat list covers all folders. The Files panel has a search, and the side panels, the usage panel and the dashboard are shorter. After you pause all chats, delete a file, or remove a task or a rule, Undo is available for eight seconds.",
     tours: [SIMPLER_MENUS_TOUR],
   },
   {
     id: "2027-01-06-access-jobs",
-    when: "2027-01-01T20:30:00Z",
+    when: "2027-01-02T14:16:00Z",
     summary:
       "A chat that needs one of your computers asks once for everything its work needs: the time, folders, and administrator rights (sudo). You allow it at the computer with one password, and can leave out a part or make it smaller. The Agent access panel shows what each chat can do, how much time is left and which commands it runs. You can end its access from any device, and everything is taken away when the time is over. An iPhone or iPad that you add at the computer can allow requests with Face ID, except for sudo. To use it, install the new version of the desktop app on that computer.",
     tours: [ACCESS_JOBS_TOUR],
   },
   {
     id: "2027-01-06-clear-texts",
-    when: "2027-01-01T20:25:00Z",
+    when: "2027-01-02T14:15:00Z",
     summary:
       "All texts in the apps and the guides are now in plain language, and each thing has one name everywhere. Times and durations also have one format. On the iPhone, a new device that asks to pair is shown above every page. A subagent that ends without an answer says so, and a message that you stop or edit is back in the message box even if you leave the chat at once.",
     tours: [CLEAR_TEXTS_TOUR],
   },
   {
     id: "2027-01-05-omp-19-9-1",
-    when: "2026-12-31T20:45:00Z",
+    when: "2027-01-02T14:10:00Z",
     summary:
       "Chats run on omp 19.9.1 (previously 19.8.14). After /reload, a changed skill, rule or extension works in the chat immediately. Images, audio and video that a chat creates with code open from the card that created them. omp's changelog lists all changes.",
     tours: [OMP_19_9_1_TOUR],
