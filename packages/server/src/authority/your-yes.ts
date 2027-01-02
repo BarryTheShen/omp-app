@@ -70,6 +70,10 @@ export class YourYesList {
       isNew = true;
       if (list.#lines !== null) list.#write(list.#lines);
     });
+    // With the new seal before the server goes on: a start after one that ended in between took the list for another's.
+    await list.#writing.catch((error: unknown) =>
+      options.logger?.warn("your_yes.not_sealed", { error: String(error) }),
+    );
     if (
       kept !== null &&
       !isNew &&

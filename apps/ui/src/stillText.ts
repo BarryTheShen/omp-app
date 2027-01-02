@@ -110,6 +110,11 @@ class StillText {
     };
   }
 
+  /** The app put the list somewhere itself: what stands there is read from now on. */
+  put(): void {
+    this.#look(this.#scroll.on);
+  }
+
   /** From where the line's place counts: the text's own beginning, wherever the list stands in it. */
   #from(): number {
     return this.#list.getBoundingClientRect().top - this.#list.scrollTop - this.#held;
@@ -195,6 +200,12 @@ function stillTextOf(list: HTMLElement): StillText {
   }
   return still;
 }
+
+/**
+ * For a list the app itself puts somewhere (its end, an entry), right after it did. The page tells of that place with the
+ * next picture only: when the text had changed its height by then as well, the list went back to where it was before.
+ */
+export const readFromHere = (list: HTMLElement): void => lists.get(list)?.put();
 
 /** Keeps the line that is read in `list` where it is, whatever in it changes its height. */
 export function useStillText(list: RefObject<HTMLElement | null>): void {

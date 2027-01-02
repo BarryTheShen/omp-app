@@ -110,8 +110,20 @@ export function defineThreadPictureChecks(engine: "chromium" | "webkit"): void {
           await expect
             .poll(() => heights("Many looks"), { timeout: 30_000 })
             .toEqual([...looks.map(() => 400), 400, 200, 200]);
-          const under = threadOf("Many looks").getByText("Under them.", { exact: true });
-          await under.evaluate((element) => element.scrollIntoView({ block: "start" }));
+          // A reader gets there by the wheel.
+          const view = await threadOf("Many looks").locator(".overflow-y-auto").boundingBox();
+          if (view === null) throw new Error("the thread's text is not there");
+          await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+          await expect(async () => {
+            const away = (await topOf("Many looks", "Under them.")) - view.y;
+            await page.waitForTimeout(200);
+            // At rest there: the wheel's last way goes on a while after it.
+            if (away !== (await topOf("Many looks", "Under them.")) - view.y)
+              throw new Error("it still scrolls");
+            if (Math.abs(away) <= 40) return;
+            await page.mouse.wheel(0, away - 20);
+            throw new Error(`${away} px from the view's top`);
+          }).toPass({ timeout: 20_000 });
           const before = await topOf("Many looks", "Under them.");
           letThrough();
           await expect
@@ -120,6 +132,48 @@ export function defineThreadPictureChecks(engine: "chromium" | "webkit"): void {
           expect(Math.abs((await topOf("Many looks", "Under them.")) - before)).toBeLessThanOrEqual(
             1,
           );
+          expect(realApp.problems).toEqual([]);
+        },
+      );
+
+      realTest(
+        "opened at its end, it stays there when a picture comes at that very moment",
+        async ({ realApp }) => {
+          const shots = join(realApp.folder, "shots");
+          mkdirSync(shots);
+          writeFileSync(join(shots, "plan.bmp"), bmp(450, 900));
+          const page = await realApp.open({ path: "/" });
+          const { call, opened } = await toolsOf(page);
+          const id = await opened("Read at its end");
+          const text = `![plan](shots/plan.bmp)\n\n${words(40, "follows")}`;
+          await call("thread_update", { id, text }, /Posted/);
+          // The thread is put at its end, and the picture over it grows before the page has told of that place.
+          await page.evaluate(() => {
+            const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+            if (own?.set === undefined) throw new Error("the page has no scrollTop");
+            const { set } = own;
+            Object.defineProperty(Element.prototype, "scrollTop", {
+              ...own,
+              set(this: Element, top: number) {
+                set.call(this, top);
+                const picture = this.querySelector(".tr-picture");
+                if (!(picture instanceof HTMLElement) || picture.dataset.grown !== undefined)
+                  return;
+                picture.dataset.grown = "";
+                queueMicrotask(() => picture.style.setProperty("height", "900px", "important"));
+              },
+            });
+          });
+          await page
+            .getByRole("navigation", { name: "Side panel" })
+            .getByRole("button", { name: /^Workbench/ })
+            .click();
+          const panel = page.getByRole("complementary", { name: "Side panel" });
+          await panel.getByRole("button", { name: /^Read at its end, Open/ }).click();
+          const thread = panel.getByRole("region", { name: "Thread: Read at its end" });
+          await expect(thread.locator(".tr-picture[data-grown]")).toHaveCount(1);
+          await page.waitForTimeout(500);
+          await expect(thread.getByText("Line 40 of what follows.")).toBeInViewport();
           expect(realApp.problems).toEqual([]);
         },
       );

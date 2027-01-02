@@ -5630,6 +5630,8 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
       const next = held();
       await next.runtime.goOnWithWaiting();
       expect(next.created).toHaveLength(0);
+      // The rule's timer is set once the hold is read, which may be after that.
+      await until(() => next.runtime.usagePauses.usagePausesIn(folder)[0]?.hold != null);
       if (looked) {
         await next.open();
         await ticks();

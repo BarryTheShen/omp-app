@@ -5849,28 +5849,28 @@ export const UPDATES: readonly Update[] = [
   },
   {
     id: "2027-01-02-named-chats",
-    when: "2026-12-30T22:50:00Z",
+    when: "2027-01-02T14:00:00Z",
     summary:
       "Mention another chat in a message. Type @ and part of its name. Your agents are listed first. The chat you write to can read the mentioned chat and send it your request. This also works in Workbench threads and on the iPhone. Thread IDs in an agent's text are shown as thread names.",
     tours: [NAMED_CHATS_TOUR],
   },
   {
     id: "2027-01-02-feature-requests",
-    when: "2026-12-30T22:45:00Z",
+    when: "2027-01-02T13:59:00Z",
     summary:
       "Ask any chat for a feature that the app does not have yet. The chat sends your request to the agent that builds the app, and continues when the feature is available. Nothing is built before you approve the plan. Requests go to the agent with Receives feature requests turned on in its menu. Agents can start threads with other persistent agents, and with other chats only after you mention them with @.",
     tours: [REQUESTS_TOUR],
   },
   {
     id: "2027-01-02-iphone-files",
-    when: "2026-12-30T22:25:00Z",
+    when: "2027-01-02T13:58:00Z",
     summary:
       "The iPhone app displays more file types. CSV files are sortable tables, notebooks show their results, and ZIP and TAR files show their contents. Web pages, SVG, OpenDocument and collapsible JSON are also displayed. In the browser, JSON and code can also be collapsed, and HEIC photos are displayed.",
     tours: [IPHONE_FILES_TOUR],
   },
   {
     id: "2027-01-02-helpers-in-the-list",
-    when: "2026-12-30T22:20:00Z",
+    when: "2027-01-02T13:57:00Z",
     summary:
       "The chat list shows a chat's subagents below the chat, with their number and current action. Open a subagent like a chat to follow its work, send a message, or stop it. A message also resumes a finished subagent. Chats are named after their topic and keep that name.",
     tours: [HELPERS_TOUR],

@@ -73,7 +73,21 @@ export interface ServerBrowserOptions {
    * tests run in). It weakens Chrome against a hostile page, so it is never the default.
    */
   readonly noSandbox?: boolean;
+  /** A folder of fonts beside the system's (`OMP_APP_FONTS`), on Linux: without one for a language, its words are boxes. */
+  readonly fontsDir?: string | undefined;
   readonly logger?: Logger;
+}
+
+/** The system's fonts, or those a person set up, and the ones in `folder`: fontconfig takes a folder from a file only. */
+export function fontsWith(folder: string, others = "/etc/fonts/fonts.conf"): string {
+  const text = (path: string): string => path.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  return `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">${text(others)}</include>
+  <dir>${text(folder)}</dir>
+</fontconfig>
+`;
 }
 
 /**
@@ -351,12 +365,18 @@ export class ServerBrowser {
   }
 
   async #launch(): Promise<void> {
-    const { chrome, profileDir, downloadsDir, logger, noSandbox } = this.#options;
+    const { chrome, profileDir, downloadsDir, logger, noSandbox, fontsDir } = this.#options;
     await mkdir(profileDir, { recursive: true });
     await endHolderOf(profileDir);
     const portFile = join(profileDir, "DevToolsActivePort");
     await rm(portFile, { force: true });
     const userAgent = chromeUserAgent(await chromeVersion(chrome));
+    const env = { ...process.env };
+    if (fontsDir && process.platform === "linux") {
+      const fonts = join(profileDir, "fonts.conf");
+      await writeFile(fonts, fontsWith(fontsDir, env.FONTCONFIG_FILE));
+      env.FONTCONFIG_FILE = fonts;
+    }
     const port = this.#portToAsk();
     const child = spawn(
       chrome,
@@ -376,7 +396,7 @@ export class ServerBrowser {
         ...(noSandbox === true ? ["--no-sandbox"] : []),
         "about:blank",
       ],
-      { stdio: ["ignore", "ignore", "pipe"] },
+      { stdio: ["ignore", "ignore", "pipe"], env },
     );
     let stderr = "";
     // Chrome says where DevTools listens on its error output; it writes `DevToolsActivePort` only for a port it chose
