@@ -35,7 +35,7 @@ appId: app.ompapp.native
 - tapOn: "App"
 - tapOn: "Watches"
 - extendedWaitUntil:
-    visible: "Looks every 6 h, last .*"
+    visible: "Checks every 6 h, last .*"
     timeout: 20000
 - takeScreenshot: f14-watches
 - tapOn: "Stop The new certificate"

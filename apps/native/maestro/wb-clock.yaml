@@ -1,5 +1,5 @@
 # A question that goes ahead by itself ("Move the old logs away?", made by sim-check.ts): one at a time it comes after what
-# waits for the person (the question `wb-round` leaves), says when it goes ahead and with what, and Wait for me takes that
+# waits for the person (the question `wb-round` leaves), says when it goes ahead and with what, and Wait for my answer takes that
 # off it; then it is answered as any other.
 appId: app.ompapp.native
 ---
@@ -29,7 +29,7 @@ appId: app.ompapp.native
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: clock-question
-- tapOn: "Wait for me"
+- tapOn: "Wait for my answer"
 - extendedWaitUntil:
     notVisible: "Continues with .*"
     timeout: 10000
