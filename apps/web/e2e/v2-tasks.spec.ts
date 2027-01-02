@@ -62,7 +62,8 @@ realTest.describe("new UI: queued tasks", () => {
       const waiting = tasks.getByRole("list", { name: "Queued tasks" }).getByRole("listitem");
       await expect(waiting).toHaveCount(2, { timeout: 30_000 });
       await expect(waiting.nth(0)).toContainText("first in an hour");
-      await expect(waiting.nth(0)).toContainText(/ · At /);
+      // (In the hour before midnight its time is tomorrow.)
+      await expect(waiting.nth(0)).toContainText(/ · (At|Tomorrow) /);
       await waiting.nth(0).getByRole("button", { name: "Move down" }).click();
       await expect(waiting.nth(0)).toContainText("second in an hour", { timeout: 30_000 });
 
