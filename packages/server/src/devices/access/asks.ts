@@ -14,6 +14,7 @@ import {
   type AccessCommandAnswer,
   AccessJob,
   AccessMachineId,
+  type AccessPhone,
   type AccessWork,
 } from "@omp-app/contracts";
 import { z } from "zod";
@@ -73,6 +74,8 @@ export interface HeardAccess {
   readonly grants: readonly string[] | null;
   /** The jobs that run; null from a computer whose version knows none. */
   readonly jobs: readonly AccessJob[] | null;
+  /** The phones it takes allowances from; null from a computer whose version takes none. */
+  readonly phones: readonly AccessPhone[] | null;
 }
 
 export interface AccessAsksDeps {
@@ -255,7 +258,15 @@ export class AccessAsks {
       jobs: [...this.#jobs.values()].flatMap(({ machineId, chat, job }) =>
         this.#heard.has(machineId) ? [{ ...job, machineId, chat }] : [],
       ),
+      phones: [...this.#heard].flatMap(([machineId, { phones }]) =>
+        phones === null ? [] : [{ machineId: machineId as AccessMachineId, phones: [...phones] }],
+      ),
     };
+  }
+
+  /** An open request; undefined once it was answered or withdrawn. */
+  open(id: string): AccessAsk | undefined {
+    return [...this.#asks.values()].find((each) => each.id === id);
   }
 
   /** Whether this chat's request for the computer waits for the person. */

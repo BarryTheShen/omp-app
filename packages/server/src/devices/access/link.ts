@@ -8,6 +8,8 @@ import {
   ACCESS_LIMITS,
   type AccessActivity,
   type AccessJob,
+  type AccessPhone,
+  type AccessPhoneAsk,
   type AccessState,
   accessChallengeSigningText,
   accessRecordSigningText,
@@ -43,6 +45,14 @@ export const AUTH_WITHIN_MS = 10_000;
  */
 export const PING_EVERY_MS = 15_000;
 export const SILENT_AFTER_MS = 45_000;
+/** How long a phone waits for the machine's guard: it only looks, and asks nobody. */
+export const PHONE_WAIT_MS = 20_000;
+
+/** What the machine's guard said to a phone: why not, or null; and the number it asked for. */
+export interface PhoneSaid {
+  readonly problem: string | null;
+  readonly number: string | null;
+}
 
 /** Where a stream's bytes from the machine go (the `ssh` that asked for it). */
 export interface StreamSink {
@@ -112,6 +122,11 @@ export class AccessLink {
   #grants: ReadonlySet<string> | null = null;
   /** The jobs that run there; null for a machine whose version knows none. */
   #jobs: readonly AccessJob[] | null = null;
+  /** The phones its guard takes allowances from; null for a machine whose version takes none. */
+  #phones: readonly AccessPhone[] | null = null;
+  /** What phones asked and the machine has not answered, by the number of the frame. */
+  readonly #phoneAsks = new Map<number, (said: PhoneSaid) => void>();
+  #phoneAsked = 0;
   #nonce = "";
   #nextStream = 1;
   readonly #streams = new Map<number, OpenStream>();
@@ -160,6 +175,11 @@ export class AccessLink {
   /** The jobs that run on the machine, none while it is off; null when its version knows none. */
   get jobs(): readonly AccessJob[] | null {
     return this.#jobs;
+  }
+
+  /** The phones the machine takes allowances from; null when its version takes none. */
+  get phones(): readonly AccessPhone[] | null {
+    return this.#phones;
   }
 
   /** Whether the machine lets this chat in: until it is removed there, or for its job. */
@@ -262,6 +282,7 @@ export class AccessLink {
         }
         if (frame.state.on && frame.reach !== undefined) this.#reach = frame.reach;
         this.#jobs = frame.jobs ?? null;
+        this.#phones = frame.phones ?? null;
         if (frame.grants !== undefined) {
           const before = this.#grants;
           this.#grants = new Set(frame.grants);
@@ -325,6 +346,10 @@ export class AccessLink {
         return undefined;
       }
       case "pong":
+        return undefined;
+      case "phone-answer":
+        // One nobody waits for any more came too late.
+        this.#phoneAsks.get(frame.n)?.({ problem: frame.problem, number: frame.number ?? null });
         return undefined;
       case "leave":
         this.#deps.onLeave(this);
@@ -480,6 +505,30 @@ export class AccessLink {
     return true;
   }
 
+  /** Passes on what a phone asks of the machine's guard, and brings its answer. */
+  phone(ask: AccessPhoneAsk): Promise<PhoneSaid> {
+    const no = (problem: string): PhoneSaid => ({ problem, number: null });
+    if (this.#machine === null || this.#closed) return Promise.resolve(no("it is not connected"));
+    if (this.#phones === null)
+      return Promise.resolve(
+        no("its agent access is an earlier version. Install the update there"),
+      );
+    this.#phoneAsked += 1;
+    const n = this.#phoneAsked;
+    const { promise, resolve } = Promise.withResolvers<PhoneSaid>();
+    const timer = this.#timer(
+      () => this.#phoneAsks.get(n)?.(no("it did not answer. Try again")),
+      PHONE_WAIT_MS,
+    );
+    this.#phoneAsks.set(n, (said) => {
+      this.#phoneAsks.delete(n);
+      timer.cancel();
+      resolve(said);
+    });
+    this.#deps.send({ type: "phone", n, ask });
+    return promise;
+  }
+
   /** The link ended (the socket closed, or the server ends it): every stream ends with it. */
   ended(): void {
     if (this.#closed) return;
@@ -490,6 +539,9 @@ export class AccessLink {
     this.#state = { on: false };
     this.#reach = [];
     this.#jobs = null;
+    this.#phones = null;
+    for (const answer of [...this.#phoneAsks.values()])
+      answer({ problem: "its connection was lost. Try again", number: null });
     this.#closeStreams("the machine's link ended");
   }
 

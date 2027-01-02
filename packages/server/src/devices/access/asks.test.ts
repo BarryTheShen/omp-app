@@ -87,6 +87,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
     until: at(2 * HOUR),
     grants,
     jobs,
+    phones: null,
   });
   return {
     asks: await open(),
@@ -240,7 +241,7 @@ describe("what chats ask for on other computers", () => {
     h.asks.heard(LAPTOP, h.on([]));
     expect(over()).toContain("its owner ended it");
     h.asks.heard(LAPTOP, h.on([h.job()]));
-    h.asks.heard(LAPTOP, { on: false, until: null, grants: [], jobs: [] });
+    h.asks.heard(LAPTOP, { on: false, until: null, grants: [], jobs: [], phones: null });
     expect(over()).toContain("turned off");
     h.asks.heard(LAPTOP, h.on([h.job()]));
     h.pass(HOUR);
@@ -312,7 +313,7 @@ describe("what chats ask for on other computers", () => {
     expect(h.ended).toEqual(["t-1"]);
     expect(h.asks.work().asks.map((each) => each.threadId)).toEqual(["t-2"]);
     await h.asks.machineGone(LAPTOP, "laptop");
-    expect(h.asks.work()).toEqual({ asks: [], jobs: [] });
+    expect(h.asks.work()).toEqual({ asks: [], jobs: [], phones: [] });
     expect(h.news.at(-1)).toEqual(["t-2", expect.stringContaining("was removed")]);
   });
 

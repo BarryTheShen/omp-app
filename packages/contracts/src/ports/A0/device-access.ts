@@ -3,21 +3,24 @@
  * agents reach it with `ssh <alias>` through that link (`ProxyCommand omp-app device-ssh <alias>`). The machine opens
  * the link; the server can never turn access on. Turning on, extending it and granting sudo happen only on the machine,
  * in a window whose content ships with the desktop app or with its `omp-app-device` command, after the system's own
- * password dialog. Pages and the server can only list machines, see what ran, and turn a machine off.
+ * password dialog; a phone that the person added there can allow a chat's job without sudo. Pages and the server can
+ * only list machines, see what ran, and turn a machine off.
  *
  * Three parts:
  * - **Enrollment** (`DEVICE_ACCESS_PATHS.enroll`): the machine, given a one-time pairing code typed on it, sends its alias,
  *   its identity key and its sshd host key. It keeps the server's https address (the certificate is checked by TLS as
  *   any, not pinned); the server pins its keys.
  * - **The access link** (`DEVICE_ACCESS_PATHS.link`, WebSocket, `AccessFrame`): a challenge the machine signs, then
- *   streams. The server sends only `challenge`, `open`, `ask`, `data`, `ack`, `close`, `ping`, `off` and `end-job`: no
- *   frame turns access on, extends it or grants sudo.
+ *   streams. The server sends only `challenge`, `open`, `ask`, `data`, `ack`, `close`, `ping`, `off`, `end-job` and
+ *   `phone`: no frame of its own turns access on, extends it or grants sudo. `phone` carries what a phone of the person
+ *   signed (`access-phone.ts`), which only the machine's guard can check.
  * - **The port** (`A0.deviceAccess`): what pages see. Command lines, results and times only: the live terminal stays on
  *   the machine.
  */
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
 import { definePort } from "../../core/envelope";
+import { AccessPhone, PHONES_MAX, PhoneId, PhoneName, PhoneText } from "./access-phone";
 
 /**
  * A machine's alias, as the agents type it (`ssh laptop`) and the server writes it into its ssh config: lowercase
@@ -242,11 +245,17 @@ export const AccessAsk = z.strictObject({
 });
 export type AccessAsk = z.infer<typeof AccessAsk>;
 
-/** The open requests, and the jobs that run on the machines linked now. */
+/**
+ * The open requests, the jobs that run on the machines linked now, and the phones that each of those takes allowances
+ * from: a machine that is not among them has no link now, or a guard of an earlier version.
+ */
 export const AccessWork = z.strictObject({
   asks: z.array(AccessAsk),
   jobs: z.array(
     AccessJob.extend({ machineId: AccessMachineId, chat: z.string().max(120) }).strict(),
+  ),
+  phones: z.array(
+    z.strictObject({ machineId: AccessMachineId, phones: z.array(AccessPhone).max(PHONES_MAX) }),
   ),
 });
 export type AccessWork = z.infer<typeof AccessWork>;
@@ -293,7 +302,29 @@ export const AccessCommandAnswer = z.strictObject({
 });
 export type AccessCommandAnswer = z.infer<typeof AccessCommandAnswer>;
 
-/** The frames the server sends the machine. None turns access on, extends it or grants sudo. */
+/** What a phone asks of a machine's guard, as the server passes it on. */
+export const AccessPhoneAsk = z.discriminatedUnion("op", [
+  /** It scanned the code that the machine shows, and adds itself. */
+  z.strictObject({ op: z.literal("add"), phone: PhoneId, name: PhoneName, proof: PhoneText }),
+  /** A number for one allowance. */
+  z.strictObject({ op: z.literal("number"), phone: PhoneId }),
+  /** The person allows a chat's request, with Face ID. */
+  z.strictObject({
+    op: z.literal("allow"),
+    phone: PhoneId,
+    number: PhoneText,
+    threadId: z.string().min(1).max(200),
+    chat: z.string().max(120),
+    minutes: JobWish.minutes,
+    folders: JobWish.folders,
+    proof: PhoneText,
+  }),
+  /** It is not to be taken allowances from any more. */
+  z.strictObject({ op: z.literal("remove"), phone: PhoneId }),
+]);
+export type AccessPhoneAsk = z.infer<typeof AccessPhoneAsk>;
+
+/** The frames the server sends the machine. None of its own turns access on, extends it or grants sudo. */
 export const ServerAccessFrame = z.discriminatedUnion("type", [
   /** First, on every link: the machine signs `accessChallengeSigningText` with this nonce. */
   z.strictObject({
@@ -330,6 +361,12 @@ export const ServerAccessFrame = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("off") }),
   /** Ends a chat's job (the chat is done, or a page ended it). Only to a machine that knows jobs. */
   z.strictObject({ type: z.literal("end-job"), threadId: z.string().min(1).max(200) }),
+  /** What a phone asks; the machine answers with the same `n`. Only to a machine that said its `phones`. */
+  z.strictObject({
+    type: z.literal("phone"),
+    n: z.number().int().min(1),
+    ask: AccessPhoneAsk,
+  }),
 ]);
 export type ServerAccessFrame = z.infer<typeof ServerAccessFrame>;
 
@@ -364,6 +401,11 @@ export const MachineAccessFrame = z.discriminatedUnion("type", [
      * removal. To an older server a job's chat is one of `grants` while it runs.
      */
     jobs: z.array(AccessJob).max(50).optional(),
+    /**
+     * The phones its guard takes allowances from, sent like `jobs`; absent while its guard is of an earlier version. A
+     * machine with one keeps its link open while access is off, so that the phone can reach it.
+     */
+    phones: z.array(AccessPhone).max(PHONES_MAX).optional(),
   }),
   /** The stream is open: its sshd runs. */
   z.strictObject({ type: z.literal("opened"), stream: StreamId }),
@@ -398,6 +440,13 @@ export const MachineAccessFrame = z.discriminatedUnion("type", [
     write: z.boolean().optional(),
     reason: z.string().max(300).optional(),
   }),
+  /** The guard's answer to a `phone` frame: why not, or null; and the number that was asked for. */
+  z.strictObject({
+    type: z.literal("phone-answer"),
+    n: z.number().int().min(1),
+    problem: z.string().max(300).nullable(),
+    number: PhoneText.optional(),
+  }),
 ]);
 export type MachineAccessFrame = z.infer<typeof MachineAccessFrame>;
 
@@ -430,9 +479,12 @@ export type AccessEnrolled = z.infer<typeof AccessEnrolled>;
 
 const MachineIdArgs = z.strictObject({ machineId: AccessMachineId });
 
+/** Why the machine did not do what a phone asked, in its own words; null when it did. */
+const PhoneAnswer = z.strictObject({ problem: z.string().max(300).nullable() });
+
 /**
  * What pages see and may do: list, read what ran and what chats ask for, turn off, end a job, turn a request down, forget
- * a machine. Nothing here gives access.
+ * a machine. Nothing here gives access by itself: what a phone signed is carried to the machine, whose guard checks it.
  */
 export const DeviceAccessPort = definePort({
   name: "A0.deviceAccess",
@@ -470,6 +522,42 @@ export const DeviceAccessPort = definePort({
       }),
       result: z.strictObject({ sent: z.boolean() }),
       capability: "host.access-jobs",
+    },
+    /** This phone scanned the machine's code: it adds itself there. */
+    phoneAdd: {
+      args: z.strictObject({
+        machineId: AccessMachineId,
+        phone: PhoneId,
+        name: PhoneName,
+        proof: PhoneText,
+      }),
+      result: PhoneAnswer,
+      capability: "host.access-phone",
+    },
+    /** The machine's number for one allowance of this phone. */
+    phoneNumber: {
+      args: z.strictObject({ machineId: AccessMachineId, phone: PhoneId }),
+      result: PhoneAnswer.extend({ number: PhoneText.nullable() }).strict(),
+      capability: "host.access-phone",
+    },
+    /** Allows a request as the phone signed it. The chat and its name are the request's own. */
+    phoneAllow: {
+      args: z.strictObject({
+        id: z.string().min(1).max(64),
+        phone: PhoneId,
+        number: PhoneText,
+        minutes: JobWish.minutes,
+        folders: JobWish.folders,
+        proof: PhoneText,
+      }),
+      result: PhoneAnswer,
+      capability: "host.access-phone",
+    },
+    /** The machine takes no more allowances from this phone. Any paired page may: it only takes away. */
+    phoneRemove: {
+      args: z.strictObject({ machineId: AccessMachineId, phone: PhoneId }),
+      result: PhoneAnswer,
+      capability: "host.access-phone",
     },
   },
   events: {
