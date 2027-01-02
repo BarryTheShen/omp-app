@@ -5649,11 +5649,69 @@ const ACCESS_JOBS_TOUR: Tour = {
   ],
 };
 
+/** The menus with fewer steps (2027-01-07). */
+const SIMPLER_MENUS_TOUR: Tour = {
+  id: "simpler-menus",
+  title: "Simpler menus",
+  minutes: 2,
+  sandbox: true,
+  steps: [
+    PLUS_STEP,
+    {
+      target: part("model"),
+      title: "Model and thinking",
+      text: "The menu lists your favorites and the models of your roles first. The thinking level is in the same menu.",
+      action: next,
+    },
+    {
+      target: MESSAGE_BOX,
+      title: "Send a message later",
+      text: "While there is text in the box, the clock next to <b>Send</b> opens <b>Send later</b>. Select when this chat is idle, when the limit resets, or a time. The message is sent automatically then.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: SEARCH_CHATS,
+      title: "Find a chat in any folder",
+      text: "The search lists the chats of this folder first, followed by the chats in your other folders.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Side panels",
+      text: "The most used panels are listed first. In a window of 1,600 pixels or more, each button shows its name.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: part("dashboard-button"),
+      title: "Dashboard",
+      text: "The dashboard has five parts: <b>Now</b>, <b>Workbench</b>, <b>To do</b>, <b>Tasks</b> and <b>Usage</b>. One button, <b>Pause all</b>, pauses and resumes your running chats.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: null,
+      title: "Undo",
+      text: "After you pause all chats, delete a file, or remove a task or a rule, <b>Undo</b> is available for eight seconds.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-07-simpler-menus",
+    when: "2027-01-02T02:00:00Z",
+    summary:
+      "The menus have fewer steps. The model menu lists your favorites and the models of your roles first, and includes the thinking level. The clock next to Send sends a message later. The search in the chat list covers all folders. The Files panel has a search, and the side panels, the usage panel and the dashboard are shorter. After you pause all chats, delete a file, or remove a task or a rule, Undo is available for eight seconds.",
+    tours: [SIMPLER_MENUS_TOUR],
+  },
   {
     id: "2027-01-06-access-jobs",
     when: "2027-01-01T20:30:00Z",
