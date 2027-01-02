@@ -38,6 +38,7 @@ import type {
   McpServerTools,
   ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
+import { settledConnection } from "./mcp-standing";
 
 /** How long whoever asks waits for the servers that are being started: as long as omp's chats do (`sdk.ts`). */
 const START_MS = 1_500;
@@ -103,7 +104,7 @@ export class McpFolder {
     this.#signedOut.add(name);
     await this.reread();
     await this.#manager?.waitForStartup(CALL_START_MS);
-    return this.#manager?.getConnectionStatus(name) ?? "disconnected";
+    return this.#manager === undefined ? "disconnected" : settledConnection(this.#manager, name);
   }
 
   async manager(): Promise<MCPManager> {
