@@ -73,7 +73,7 @@ realTest.describe("new UI watches", () => {
       });
       await watches(page).screenshot({ path: join(screenshots, "watches.png") });
       await row("The new certificate")
-        .getByRole("button", { name: /^Open thread/ })
+        .getByRole("button", { name: /^Open the thread/ })
         .click();
       await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
       const workbench = page.getByRole("tabpanel", { name: "Workbench" });
