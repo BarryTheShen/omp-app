@@ -44,7 +44,7 @@ export function ShareSwitch({ client }: { client: AppClient }) {
     <View>
       <Line
         title="Share services that chats start"
-        detail="Services that chats start, such as development servers, are shared with your paired devices after 5 seconds. When this is off, you can still share each service here. Services that are already shared stay shared."
+        detail="Services that chats start, such as development servers, are shared with your paired devices after 5 seconds. When this is off, you can still share each service in the Ports panel. Services that are already shared stay shared."
       >
         <AppSwitch
           accessibilityLabel="Share services that chats start"

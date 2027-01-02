@@ -207,7 +207,9 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
           </ul>
         </>
       )}
-      <ShareSwitch client={client} />
+      <div className="px-4 pt-2">
+        <ShareSwitch client={client} />
+      </div>
     </section>
   );
 }

@@ -85,6 +85,14 @@ export function appSectionsMatching(
   ];
 }
 
+const SHARING = "share services that chats start sharing shared ports addresses links";
+
+/**
+ * Whether a search (already trimmed and lower-cased) looks for the Ports panel's switch. It was a section of the App page
+ * before, and is not one of omp's settings, so the results show it with the sections.
+ */
+export const findsSharing = (needle: string): boolean => needle !== "" && SHARING.includes(needle);
+
 /** The element id of a section's place on the App page. */
 export function appSectionAnchor(id: string): string {
   return `app-section-${id}`;
