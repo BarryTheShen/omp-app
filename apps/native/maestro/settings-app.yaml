@@ -25,7 +25,7 @@ appId: app.ompapp.native
           visible: "App"
           timeout: 10000
       - extendedWaitUntil:
-          notVisible: "Reading…"
+          notVisible: "Loading…"
           timeout: 20000
       - waitForAnimationToEnd:
           timeout: 3000

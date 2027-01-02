@@ -3,6 +3,7 @@
  * (`apps/ui/src/tour/tours.ts`), so the phone has these instead. A step's `target` names a `TourTarget`; with none (or
  * when that part is not on screen) its words show in the middle. `before` names an action to run first (`useTourAction`).
  */
+import { DEVICE_NAME } from "../deviceName";
 
 export interface PhoneTourStep {
   readonly target: string | null;
@@ -23,7 +24,7 @@ export const BASICS_TOUR: PhoneTour = {
   steps: [
     {
       target: null,
-      title: "omp on your iPhone",
+      title: `omp on your ${DEVICE_NAME}`,
       text: "Your chats run on your own server and continue while the app is closed. This app shows the same chats as your other devices, in real time.",
     },
     {
