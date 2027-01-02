@@ -263,9 +263,9 @@ test("with a chat on pi, Go back stops at the release before pi's, and none from
   expect(AppUpdates.parse(shown).last).toEqual({ ...last, from: before });
   expect(await one.goesBackTo()).toEqual({
     to: before,
-    why: expect.stringContaining(`stops at ${brand.name} ${before}`),
+    why: expect.stringContaining(`that can show them is ${before}`),
   });
-  await expect(one.update(older)).rejects.toThrow("does not know the chats on pi");
+  await expect(one.update(older)).rejects.toThrow("cannot show the chats on pi");
   expect((await one.read()).job).toBeNull();
   await one.update(before);
   expect(await started).toContain(join(updates, `v${before}`, `omp-app_${before}_amd64.deb`));
@@ -282,7 +282,7 @@ test("with a chat on pi, Go back stops at the release before pi's, and none from
   if (RELEASE_BEFORE_PI === null) {
     const { updater: another } = await updater(unnamed);
     expect((await another.read()).last).toBeNull();
-    await expect(another.update(before)).rejects.toThrow("does not know the chats on pi");
+    await expect(another.update(before)).rejects.toThrow("cannot show the chats on pi");
     expect((await another.update("0.3.1700")).job).toMatchObject({ version: "0.3.1700" });
   }
 });

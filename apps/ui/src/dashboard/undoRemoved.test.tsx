@@ -27,6 +27,7 @@ function server(methods: Readonly<Record<string, (args: never) => unknown>>) {
     },
   );
   const client = {
+    harnesses: [],
     connectionState: "open",
     port: () => port,
     subscribe: () => new Promise(() => undefined),

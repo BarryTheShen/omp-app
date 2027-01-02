@@ -19,11 +19,11 @@ const said = async (programs: readonly string[]): Promise<string> => {
 
 it("what Settings does in a chat of omp's asks for one of those where chats run on other programs too", async () => {
   const alone = await said(["omp"]);
-  expect(alone).toContain("Open a chat to sign in: it is done inside a chat.");
+  expect(alone).toContain("Open a chat to sign in. The sign-in runs in a chat.");
   expect(alone).toContain("Open a chat to set search engine keys");
   expect(alone).toContain("Open a chat to set the roles");
   const both = await said(["omp", "pi"]);
-  expect(both).toContain("Open a chat on omp to sign in: it is done inside a chat.");
+  expect(both).toContain("Open a chat on omp to sign in. The sign-in runs in a chat.");
   expect(both).toContain("Open a chat on omp to set search engine keys");
   expect(both).toContain("Open a chat on omp to set the roles");
 });

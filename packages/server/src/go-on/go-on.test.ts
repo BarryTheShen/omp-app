@@ -286,9 +286,9 @@ test("taken back while the summary is written, nothing begins; later it is too l
 
 test("refused: a chat that is gone, an agent's job, one in which nothing was said; and a start that fails", async () => {
   const at = rig({ written: async () => ({ summary: null, last: "" }) });
-  expect(at.begin({ id: "a", chat: chat("gone") })).rejects.toThrow("not there any more");
+  expect(at.begin({ id: "a", chat: chat("gone") })).rejects.toThrow("no longer exists");
   expect(at.begin({ id: "b", chat: JOB })).rejects.toThrow("one job of an agent");
-  expect(at.begin({ id: "c" })).rejects.toThrow("Nothing was said");
+  expect(at.begin({ id: "c" })).rejects.toThrow("has no messages yet");
   const problem = "pi is not installed.";
   const no = rig({ begins: { outcome: "gone", problem } });
   expect(no.begin()).rejects.toThrow(problem);

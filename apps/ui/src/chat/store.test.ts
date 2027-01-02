@@ -638,7 +638,7 @@ describe("ChatStore", () => {
   });
 
   test.each([
-    ["Out of reach.", ["error: Not sent: Out of reach."]],
+    ["Out of reach.", ["error: Could not send the message. Out of reach."]],
     // The chat said so as it opened: once is enough.
     [noModelWords("Sign-in"), [`warning: ${noModelWords("Sign-in")}`]],
   ])(

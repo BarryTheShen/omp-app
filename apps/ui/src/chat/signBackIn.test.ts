@@ -50,7 +50,7 @@ test("an account that was signed out is back once it is listed again, whatever o
 
 test("a provider without a sign-in page is said to have its key in Settings, in words for a chat on any program", async () => {
   await expect(signBackIn(chat(true, "mine") as never, "mine")).rejects.toThrow(
-    /^There is no sign-in page for mine: its key is set in Settings, under Providers\.$/,
+    /^There is no sign-in page for mine\. Set its key in Settings, under Providers\.$/,
   );
 });
 

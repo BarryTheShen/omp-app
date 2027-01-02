@@ -501,7 +501,7 @@ realTest.describe("a chat of another program than omp", () => {
       await page.keyboard.press("Escape");
 
       const omps =
-        /thinking|plan mode|goal|subagent|helper|pause at|budget|resets|model for |side question|session|^\/(usage|btw)/i;
+        /thinking|plan mode|goal|subagent|helper|pause this chat at|budget|resets|model for |side question|session|^\/(usage|btw)/i;
       expect(offered.filter((each) => omps.test(each))).toEqual([]);
       // Its program says that it puts a secret's value in its placeholder's place.
       expect(offered.filter((each) => /Add secret/i.test(each))).not.toEqual([]);

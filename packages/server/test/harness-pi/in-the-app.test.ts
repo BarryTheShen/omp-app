@@ -222,7 +222,7 @@ test(
     expect(refused?.appError).toMatchObject({
       code: "conflict",
       conflictReason: "held_elsewhere",
-      message: expect.stringContaining("does not answer yet"),
+      message: expect.stringContaining("does not respond yet"),
     });
     await signal(pc.folder, "SIGCONT");
     const opens = () =>
@@ -951,7 +951,7 @@ test(
     await running.client.port(AgentsPort).save({ agent: scout, revision: null });
     const home = FolderPath.parse(join(pc.appDataDir, "agents", scout.id, "home"));
     expect((await refusal(app.openNew(home))).message).toBe(
-      "Scout works with omp only: start this chat in a folder of yours.",
+      "Scout works with omp only. Start this chat in another folder.",
     );
   },
   TEST_MS,

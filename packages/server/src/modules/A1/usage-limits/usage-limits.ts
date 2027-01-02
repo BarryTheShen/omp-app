@@ -285,11 +285,11 @@ function parseUsageOutput(text: string, fetchedAt: number, name: string): UsageL
   try {
     json = JSON.parse(text);
   } catch {
-    return unavailable(`${name}'s usage output could not be read.`);
+    return unavailable(`Could not read ${name}'s usage data.`);
   }
   const usage = UsageInput.safeParse(json);
   if (!usage.success)
-    return unavailable(`${name}'s usage output was not in a form this app reads.`);
+    return unavailable(`${name}'s usage data has an unknown format.`);
   return {
     state: "ready",
     fetchedAt: new Date(fetchedAt).toISOString(),
@@ -335,7 +335,7 @@ async function runUsage(
   } catch {
     return {
       kind: "failed",
-      reason: `${name} could not be started, so provider limits were not read.`,
+      reason: `Could not start ${name} to read the usage limits.`,
     };
   }
 
@@ -357,16 +357,16 @@ async function runUsage(
     if (outcome === "timeout") {
       return {
         kind: "failed",
-        reason: `${name} did not report provider limits within ${Math.round(timeoutMs / 1000)} seconds.`,
+        reason: `${name} did not report usage limits within ${Math.round(timeoutMs / 1000)} seconds.`,
       };
     }
     if (outcome === undefined) {
-      return { kind: "failed", reason: `${name}'s usage output could not be read.` };
+      return { kind: "failed", reason: `Could not read ${name}'s usage data.` };
     }
     if (outcome.exitCode !== 0) {
       return {
         kind: "failed",
-        reason: `${name} usage stopped with exit code ${outcome.exitCode}.`,
+        reason: `Could not load the usage limits. ${name} stopped with exit code ${outcome.exitCode}.`,
       };
     }
     return { kind: "output", text: outcome.stdout };

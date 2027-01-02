@@ -205,7 +205,7 @@ test("each thing that could go along has a switch; the feature requests are name
   ]);
   const wakes = { threads: 0, messages: 0, wakeUps: 1 };
   expect(offers({ ...LOOK, ...wakes })).toEqual([{ what: "wakeUps", label: "Move its wake-up" }]);
-  expect(labels({ ...wakes, wakeUps: 2 })).toEqual(["Take its 2 wake-ups along"]);
+  expect(labels({ ...wakes, wakeUps: 2 })).toEqual(["Move its 2 wake-ups"]);
 });
 
 test("what goes on in the chat, and that it alone may message everyone, is said in a sentence each", () => {

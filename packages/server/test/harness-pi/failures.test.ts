@@ -392,7 +392,7 @@ test("a chat goes on with its own model alone: not with another provider's while
   expect((await without.ask("get_state", {})).model).toBeUndefined();
   await without.say("and now");
   expect(await lastSaid(without.file)).toStartWith(
-    "This chat used fake/other, which is not available",
+    "This chat used fake/other, which is no longer available",
   );
   expect(at.model.asked.length).toBe(1);
   // Another one chosen, it goes on.

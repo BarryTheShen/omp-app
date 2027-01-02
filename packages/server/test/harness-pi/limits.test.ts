@@ -17,7 +17,8 @@ afterEach(async () => {
   for (const end of ending.splice(0)) await end();
 }, TEST_MS);
 
-const RESET = Date.parse("2027-01-02T03:00:00.000Z");
+/** A whole hour that is still to come: a window that opened again pauses nobody. */
+const RESET = (Math.floor(Date.now() / 3_600_000) + 2) * 3_600_000;
 const claims = {
   "https://api.openai.com/auth": { chatgpt_account_id: "acct-7" },
   "https://api.openai.com/profile": { email: "pat@example.com" },

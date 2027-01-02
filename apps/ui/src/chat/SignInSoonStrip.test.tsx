@@ -19,6 +19,6 @@ it("the end of omp's sign-in is said in omp's chats, and in none of another prog
     );
     return page.textContent;
   };
-  expect(await said(undefined)).toContain("Claude's sign-in ends");
+  expect(await said(undefined)).toContain("Claude's sign-in expires");
   expect(await said("pi")).toBe("");
 });
