@@ -20,6 +20,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { begun, clock, moment } from "../../../ui/src/clock";
 import { useHistory, useShares } from "../../../ui/src/dashboard/chatsUsage";
+import { NEW_ONE, useFormsPlace } from "../../../ui/src/dashboard/formsPlace";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   ACTIVITY_SHOWN,
@@ -45,6 +46,7 @@ import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
 import { Button, Heading, kit, seriesColor } from "./kit";
+import { useBackTo } from "./PartScroll";
 import { Spending, Statistics } from "./SpendingPart";
 
 /** The most readings a window's day shows as columns: the newest. */
@@ -280,6 +282,7 @@ function Rules({
   reload: () => void;
 }) {
   const [editing, setEditing] = useState<UsageRule | null>(null);
+  const place = useFormsPlace(editing?.id ?? null, useBackTo());
   const [failure, setFailure] = useState<string | null>(null);
   const [scopes, setScopes] = useState<ReadonlyMap<string, UsageRuleScope>>(new Map());
   const [providers, setProviders] = useState<readonly string[]>([]);
@@ -360,7 +363,7 @@ function Rules({
         editing?.id === rule.id ? (
           editor(editing)
         ) : (
-          <View key={rule.id} style={kit.card} accessibilityLabel={rule.name}>
+          <View key={rule.id} ref={place(rule.id)} style={kit.card} accessibilityLabel={rule.name}>
             <View style={kit.row}>
               <Text style={[kit.text, kit.grow]}>{rule.name}</Text>
               <AppSwitch
@@ -392,7 +395,7 @@ function Rules({
       {editing !== null && !listed.some(({ rule }) => rule.id === editing.id) ? (
         editor(editing)
       ) : editing === null ? (
-        <View style={kit.row}>
+        <View ref={place(NEW_ONE)} style={kit.row}>
           <Button
             label="New rule"
             primary
