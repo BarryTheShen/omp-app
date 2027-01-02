@@ -74,7 +74,7 @@ sudo loginctl enable-linger "$USER"       # your agent runs while you are not lo
 ```
 
 **On a server, then: enroll it with the app's server.** The server needs `OMP_APP_DEVICE_ACCESS=1` and its https
-address. In the app, open Settings → App → Devices → New code, then on the computer run:
+address. In the app, open Settings → App → Devices and select **Pair a new device**, then on the computer run:
 
 ```sh
 omp-app-device enroll https://your-server.example my-laptop
