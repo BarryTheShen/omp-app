@@ -22,6 +22,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Set a goal…"
     timeout: 60000
+- tapOn: "More panels"
 - tapOn: "Subagents"
 - extendedWaitUntil:
     visible: "No subagents in this chat yet.*"
@@ -37,7 +38,6 @@ appId: app.ompapp.native
     visible: "Current context"
     timeout: 60000
 - takeScreenshot: line-usage-${ROUND}
-- tapOn: "More panels"
 - tapOn: "Jobs"
 - extendedWaitUntil:
     visible: "No background jobs"

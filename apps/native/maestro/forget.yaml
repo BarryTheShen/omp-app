@@ -1,7 +1,10 @@
-# Remove server, from the drawer (sim-check.ts, right after `pair`, which ends in the drawer): the app asks, ends the
-# pairing on the server too, so it says nothing of a server it could not reach, and is back at pairing.
+# Remove server, in Settings → App → Connection (sim-check.ts, right after `pair`, which ends in the drawer): the app
+# asks, ends the pairing on the server too, so it says nothing of a server it could not reach, and is back at pairing.
 appId: app.ompapp.native
 ---
+- tapOn: "Settings"
+- tapOn: "App"
+- tapOn: "Connection"
 - tapOn: "Remove server"
 - extendedWaitUntil:
     visible: "Remove this server.*"
