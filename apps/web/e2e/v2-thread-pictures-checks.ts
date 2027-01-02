@@ -110,8 +110,16 @@ export function defineThreadPictureChecks(engine: "chromium" | "webkit"): void {
           await expect
             .poll(() => heights("Many looks"), { timeout: 30_000 })
             .toEqual([...looks.map(() => 400), 400, 200, 200]);
-          const under = threadOf("Many looks").getByText("Under them.", { exact: true });
-          await under.evaluate((element) => element.scrollIntoView({ block: "start" }));
+          // A reader gets there by the wheel.
+          const view = await threadOf("Many looks").locator(".overflow-y-auto").boundingBox();
+          if (view === null) throw new Error("the thread's text is not there");
+          await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+          await expect(async () => {
+            const away = (await topOf("Many looks", "Under them.")) - view.y;
+            if (Math.abs(away) <= 40) return;
+            await page.mouse.wheel(0, away - 20);
+            throw new Error(`${away} px from the view's top`);
+          }).toPass({ timeout: 20_000 });
           const before = await topOf("Many looks", "Under them.");
           letThrough();
           await expect
@@ -120,6 +128,59 @@ export function defineThreadPictureChecks(engine: "chromium" | "webkit"): void {
           expect(Math.abs((await topOf("Many looks", "Under them.")) - before)).toBeLessThanOrEqual(
             1,
           );
+          expect(realApp.problems).toEqual([]);
+        },
+      );
+
+      realTest(
+        "the way to a question leads there, also when a picture over it comes at that moment",
+        async ({ realApp }) => {
+          const shots = join(realApp.folder, "shots");
+          mkdirSync(shots);
+          writeFileSync(join(shots, "plan.bmp"), bmp(450, 900));
+          const page = await realApp.open({ path: "/" });
+          const { call, opened } = await toolsOf(page);
+          const id = await opened("A question in it");
+          const text = `![plan](shots/plan.bmp)\n\n${words(12, "came before")}`;
+          await call("thread_update", { id, text }, /Posted/);
+          const options = [{ label: "Today" }, { label: "Tomorrow" }];
+          const asked = "When does it go out?";
+          await call(
+            "thread_ask",
+            { id, questions: [{ id: "when", type: "decide", question: asked, options }] },
+            /Asked in thread/,
+          );
+          await call("thread_update", { id, text: words(60, "follows") }, /Posted/);
+          await page
+            .getByRole("navigation", { name: "Side panel" })
+            .getByRole("button", { name: /^Workbench/ })
+            .click();
+          const panel = page.getByRole("complementary", { name: "Side panel" });
+          await panel.getByRole("button", { name: /^A question in it, Open/ }).click();
+          const thread = panel.getByRole("region", { name: "Thread: A question in it" });
+          await expect(thread.locator(".tr-picture img")).toHaveCount(1, { timeout: 30_000 });
+          const list = thread.locator(".overflow-y-auto");
+          const view = await list.boundingBox();
+          if (view === null) throw new Error("the thread's text is not there");
+          await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+          await expect(async () => {
+            await page.mouse.wheel(0, 2_000);
+            await expect(thread.getByText("Line 60 of what follows.")).toBeInViewport({
+              timeout: 500,
+            });
+          }).toPass({ timeout: 20_000 });
+          // Its height changes before the page has told of the new place.
+          await thread.getByRole("button", { name: "1 question is waiting for you" }).evaluate((way) => {
+            const picture = way.closest("section, [role=region]")?.querySelector(".tr-picture");
+            if (!(picture instanceof HTMLElement)) throw new Error("the picture is not there");
+            picture.style.height = "900px";
+            (way as HTMLElement).click();
+          });
+          await page.waitForTimeout(500);
+          const question = thread.getByText(asked, { exact: true }).first();
+          await expect(question).toBeInViewport();
+          const { y } = (await question.boundingBox()) ?? { y: Number.NaN };
+          expect(y - view.y).toBeLessThan(120);
           expect(realApp.problems).toEqual([]);
         },
       );
