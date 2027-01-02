@@ -128,6 +128,7 @@ beforeAll(async () => {
     },
     tell: (_chat, text) => void notices.push(text),
     changed: () => door.changed(),
+    unlink: (chats, why) => door.end(chats, why),
   });
   relay = new EdgeRelay({
     port: relayPort,
@@ -234,10 +235,20 @@ for (const { name, command } of PROGRAMS) {
       await page.press(await page.shows("Take over"));
       await page.shows("Paused. You have control.");
       expect(await mail.runs("print(await first.title())")).toContain("has taken over the browser");
+      await page.send("Page.navigate", { url: url("/three") });
       await page.press(await page.shows("Continue"));
       await until("given back", () => notices.length === 2);
       expect(notices[1]).toContain("gave the browser back");
-      expect(await mail.runs("print(await first.title())")).toContain("/one");
+      // It goes on in the same tab, where the person went meanwhile.
+      expect(await mail.runs("print(await first.title())")).toBe("/three");
+      // Given back while a call of the chat waits: that one goes on.
+      await page.press(await page.shows("Take over"));
+      await page.shows("Paused. You have control.");
+      const waiting = mail.runs("print(await first.title())");
+      await Bun.sleep(1_500);
+      await page.send("Page.navigate", { url: url("/one") });
+      await page.press(await page.shows("Continue"));
+      expect(await waiting).toBe("/one");
       uses.rested(mail.id);
       await until("no bar", async () => (await page.bar()).size === 0);
       working = false;

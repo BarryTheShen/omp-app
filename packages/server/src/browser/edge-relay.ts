@@ -190,6 +190,10 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     return this.#uses?.used(chat, asked);
   }
 
+  hears(chat: string | null): boolean {
+    return this.#uses?.hears(chat) ?? true;
+  }
+
   async tabs(chat: string | null): Promise<readonly ListedTab[] | string> {
     if (!this.#wanted) return NOT_CHOSEN;
     const no = this.#uses?.mayLook(chat) ?? null;

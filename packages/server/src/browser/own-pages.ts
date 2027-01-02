@@ -172,6 +172,17 @@ export class OwnPages {
     return JSON.stringify({ ...message, params });
   }
 
+  /** The chat's calls whose answer is still to come. */
+  calls(): readonly {
+    readonly id: number;
+    readonly method: string;
+    readonly sessionId?: string;
+  }[] {
+    return [...this.#calls.entries()].flatMap(([id, { method = "", sessionId }]) =>
+      id > 0 ? [{ id, method, ...(sessionId && { sessionId }) }] : [],
+    );
+  }
+
   /** The tab a session of the chat is in: its own, or the one its page, or its page's frame, stands in. */
   tabOf(sessionId: string): string | null {
     let tab: string | null = null;

@@ -27,6 +27,8 @@ export interface DoorKeeper {
   side(): RelaySide | null;
   /** Whether a call of this chat goes on; `chat` is null for a program without a chat's address. */
   judge(chat: string | null, asked: Asked): Verdict;
+  /** Whether the chat hears what happens in the browser. */
+  hears(chat: string | null): boolean;
   /** The tabs this chat is told of, or why it is told of none. */
   tabs(chat: string | null): Promise<readonly ListedTab[] | string>;
   /** A call of the chat waited long and was refused. */
@@ -84,6 +86,12 @@ export class BrowserDoor {
     for (const socket of this.#sockets) socket.data.line?.look();
   }
 
+  /** These chats have nothing of the browser any more, and read why. */
+  end(chats: readonly string[], why: string): void {
+    for (const { data } of this.#sockets)
+      if (data.chat !== null && chats.includes(data.chat)) data.line?.leave(why);
+  }
+
   stop(): void {
     for (const socket of this.#sockets) socket.close(1001, "the app's server stops");
     this.#server.stop(true);
@@ -119,6 +127,8 @@ export class BrowserDoor {
   async #fetch(request: Request, server: Bun.Server<DoorSocket>): Promise<Response | undefined> {
     // A browser names its page as the Origin, omp's chats send none; a page whose own name was pointed here is known by it.
     const named = (request.headers.get("host") ?? "").replace(/:\d+$/, "");
+    // An image or a link of a page sends no Origin, but every browser says that a page asks.
+    if (request.headers.has("sec-fetch-site")) return new Response("Forbidden", { status: 403 });
     if (request.headers.get("origin") || !["127.0.0.1", "localhost"].includes(named))
       return new Response("Forbidden", { status: 403 });
     const peer = server.requestIP(request);
@@ -184,6 +194,7 @@ export class BrowserDoor {
           wait: "The omp app is still starting. Try again in a minute.",
           for: "browser",
         },
+      hears: () => this.#keeper?.hears(chat) ?? false,
       gaveUp: (wait) => this.#keeper?.gaveUp(chat, wait),
       went: (asked) => this.#keeper?.went(chat, asked),
       ownOrigins: this.#ownOrigins,

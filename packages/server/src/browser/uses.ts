@@ -109,6 +109,8 @@ export interface ChatsInBrowserOptions {
   readonly tell: (chat: ThreadId, text: string) => void;
   /** What calls wait for has changed. */
   readonly changed: () => void;
+  /** Ends what the chats have of the browser under these addresses of the door; calls under way read why. */
+  readonly unlink: (chats: readonly string[], why: string) => void;
   /** Programs without a chat's address are a chat's of the version before, which runs on over an update. */
   readonly olderChats?: () => boolean;
   readonly now?: () => number;
@@ -278,6 +280,14 @@ export class ChatsInBrowser {
     return this.#typed.get(tab);
   }
 
+  /** Whether a chat hears what happens in the browser: not while the person has it, or once it may not use it. */
+  hears(chat: string | null): boolean {
+    if (chat === null) return true;
+    const id = this.#chatAt(chat);
+    const use = id && this.#options.book.get(id);
+    return use !== undefined && !use.paused && !isStopped(use) && use.answer !== "no";
+  }
+
   /** A chat of the version before, known by no address, asks nobody; the tabs of the others are theirs all the same. */
   #judgeOlder(tab: string | null): Verdict {
     if (!this.#options.olderChats?.()) return { no: NO_CHAT };
@@ -315,7 +325,10 @@ export class ChatsInBrowser {
     const use = id && this.#options.book.get(id);
     // The next look that finds the browser tells the chat, also when no look saw it gone.
     if (wait.for === "browser") this.#there = false;
-    if (use !== undefined) this.#put({ ...use, waits: wait.for });
+    if (use === undefined) return;
+    this.#put({ ...use, waits: wait.for });
+    // A chat that had the browser before hears nothing of it while the person decides anew.
+    if (wait.for === "answer") this.#unlink(use.chat, ASKED);
   }
 
   /** The chat opened this tab. */
@@ -402,7 +415,9 @@ export class ChatsInBrowser {
     this.#options.bars.end(chat);
     if (!this.#options.busy(chat)) this.#clear(use);
     this.#options.logger?.info("browser_uses.stopped", { chat, answer });
+    // Its calls that wait read why first.
     this.#options.changed();
+    this.#unlink(chat, STOPPED);
   }
 
   /** The person wrote in the chat: after a "no" or a Stop it may ask again, or go on if it is always allowed. */
@@ -449,12 +464,19 @@ export class ChatsInBrowser {
   /** A chat's program goes on with another chat, which has a permission of its own to ask for. */
   left(from: ThreadId, to: ThreadId): void {
     this.#goOnAs(from, to);
+    this.#options.unlink([from], NO_CHAT);
     this.rested(from);
     const use = this.#options.book.get(from);
     if (use?.answer !== null) return;
     this.#withdraw(from);
     this.#remove(from);
     void this.#leave(use.tabs);
+  }
+
+  /** Ends the chat's connections to the browser, also those it has under the address of a chat before it. */
+  #unlink(chat: ThreadId, why: string): void {
+    const before = [...this.#goesAs.keys()].filter((from) => this.#chatAt(from) === chat);
+    this.#options.unlink([chat, ...before], why);
   }
 
   #goOnAs(from: ThreadId, to: ThreadId): void {
@@ -482,6 +504,7 @@ export class ChatsInBrowser {
     this.#options.bars.end(chat);
     this.#remove(chat);
     this.#options.changed();
+    this.#unlink(chat, STOPPED);
     void this.#leave(tabs);
   }
 
@@ -533,6 +556,7 @@ export class ChatsInBrowser {
       this.#options.logger?.info("browser_uses.over", { chat });
       this.#options.bars.end(chat);
       this.#remove(chat);
+      this.#unlink(chat, OVER);
       // It was told to wait for a notice.
       if (held && use.waits !== null) this.#options.tell(chat, OVER);
     }
@@ -660,6 +684,7 @@ export class ChatsInBrowser {
     this.#options.logger?.info("browser_uses.answered", { chat, said });
     if (said === "no") this.#clear(use);
     this.#options.changed();
+    if (said === "no") this.#unlink(chat, NO);
     if (told) this.#options.tell(chat, NOTICES[said]);
   }
 

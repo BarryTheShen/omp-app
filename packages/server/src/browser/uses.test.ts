@@ -33,6 +33,8 @@ async function rules(folder?: string) {
   const asked: { chat: ThreadId; text: string; answer: (said: ApproveAnswer | null) => void }[] =
     [];
   const withdrawn: ThreadId[] = [];
+  /** The chats whose connections to the browser were ended. */
+  const unlinked: string[] = [];
   /** What waits for a change. */
   const waiting: (() => void)[] = [];
   const book = await UsesBook.open(dir);
@@ -69,6 +71,7 @@ async function rules(folder?: string) {
     changed: () => {
       for (const look of waiting.splice(0)) look();
     },
+    unlink: (chats) => void unlinked.push(...chats),
     olderChats: () => at.older,
     now: () => at.now,
   });
@@ -104,6 +107,7 @@ async function rules(folder?: string) {
     notices,
     asked,
     withdrawn,
+    unlinked,
     waiting,
     book,
     uses,
@@ -613,6 +617,48 @@ test("what a chat left while the browser was away is closed once it is back", as
   uses.seen(tabs);
   await Bun.sleep(0);
   expect([...open.keys()]).toEqual([]);
+});
+
+test("a chat hears of the browser only while it may use it", async () => {
+  const { call, uses, says, at, busy, unlinked } = await rules();
+  expect(uses.hears("mail")).toBe(false);
+  call("mail");
+  await says("once");
+  expect(uses.hears("mail")).toBe(true);
+  uses.take(MAIL);
+  expect(uses.hears("mail")).toBe(false);
+  uses.give(MAIL);
+  expect(uses.hears("mail")).toBe(true);
+  // The chat goes on under another id: what it has under the one of before counts.
+  uses.moved(MAIL, FORMS);
+  busy.delete(MAIL);
+  expect(uses.hears("mail")).toBe(true);
+  expect(unlinked).toEqual([]);
+  uses.stop(FORMS);
+  expect(unlinked.splice(0)).toEqual([FORMS, MAIL]);
+  expect(uses.hears("mail")).toBe(false);
+
+  const other = ThreadId.parse("other");
+  const begins = async () => {
+    call("other");
+    await says("once");
+  };
+  await begins();
+  at.now += 481 * MINUTE;
+  await uses.look();
+  expect(unlinked.splice(0)).toEqual([other]);
+  await begins();
+  uses.forgotten(other);
+  expect(unlinked.splice(0)).toEqual([other]);
+  // The person decides anew.
+  await begins();
+  busy.add(other);
+  at.now += 481 * MINUTE;
+  const verdict = call("other");
+  if (verdict === "go" || !("wait" in verdict)) throw new Error("it was not asked");
+  expect(unlinked).toEqual([]);
+  uses.gaveUp("other", verdict);
+  expect(unlinked).toEqual([other]);
 });
 
 test("a chat that asks has nothing to take over, and its reason is one short line", async () => {

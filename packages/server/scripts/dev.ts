@@ -1830,6 +1830,7 @@ export async function createCompositionServer(
     ask: a0Runtime.own.ask,
     tell: (chat, text) => chatNotice("browser", "Your browser", chat, text),
     changed: () => browserDoor.changed(),
+    unlink: (chats, why) => browserDoor.end(chats, why),
     olderChats: a0Runtime.own.olderPrograms,
     logger,
   });

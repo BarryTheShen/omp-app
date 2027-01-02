@@ -40,6 +40,8 @@ export interface ChatLineOptions {
   /** The relay its calls go to now; null while no browser is linked. */
   readonly side: () => RelaySide | null;
   readonly judge: (asked: Asked) => Verdict;
+  /** Whether the chat hears what happens in the browser: not while the person has taken it over. */
+  readonly hears: () => boolean;
   readonly ownOrigins: () => readonly string[];
   readonly toChat: (data: Data) => void;
   /** Ends the chat's connection: omp makes a new one at its next call, and finds its tab there again. */
@@ -49,7 +51,7 @@ export interface ChatLineOptions {
   /** A call goes to the browser now. */
   readonly went?: (asked: Asked) => Answered | undefined;
   /** A call was refused, for the log. */
-  readonly refused?: (call: CdpCall, why: string) => void;
+  readonly refused?: (call: Pick<CdpCall, "method">, why: string) => void;
   readonly holdMs?: number;
 }
 
@@ -80,6 +82,14 @@ const NAMES_TAB: ReadonlySet<string> = new Set([
   "Target.closeTarget",
   "Target.getTargetInfo",
 ]);
+/** What a chat hears all the same: a call under way may wait for it, and it tells nothing of what the person does. */
+const LOADS =
+  /^Page\.(lifecycleEvent|loadEventFired|domContentEventFired|frame(Started|Stopped)Loading)$/;
+/** What says which pages and frames are there. */
+const PLACES =
+  /^(Target\.|Page\.(frame|navigatedWithinDocument)|Runtime\.executionContext|Inspector\.)/;
+/** More than this was not for a call that waits. */
+const MEANWHILE_MAX = 1_000;
 /** An answer of the relay, by its number, which comes first. */
 const ANSWER = /^\{"id":(\d+)/;
 const numberOf = (answer: Data): number =>
@@ -111,7 +121,11 @@ export class ChatLine {
   #held: Held[] = [];
   /** The calls under way whose answer somebody waits for besides the chat. */
   readonly #followed = new Map<number, Answered>();
+  /** Where the tabs went while the chat heard nothing; null when nothing was kept from it. */
+  #meanwhile: string[] | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** It had the relay and has it no more (`leave`). */
+  #left = false;
   #closed = false;
 
   constructor(options: ChatLineOptions) {
@@ -141,8 +155,20 @@ export class ChatLine {
     this.#lookSoon();
   }
 
+  /**
+   * The chat may not use the browser any more: it hears nothing of it from now on. What it still waits for from there is
+   * answered with the reason, and the connection stays, so that its next call reads the reason too.
+   */
+  leave(why: string): void {
+    if (this.#relay === null || this.#left) return;
+    this.#left = true;
+    this.#relay.close();
+    for (const call of this.#pages?.calls() ?? []) this.#refuse(call, why);
+  }
+
   /** What held calls wait for may have come: each that may goes on now, in the order they came. */
   look(): void {
+    if (this.#meanwhile !== null && this.#options.hears()) this.#hearsAgain();
     const held = this.#held;
     this.#held = [];
     for (const each of held) {
@@ -187,6 +213,11 @@ export class ChatLine {
   }
 
   #pass(data: Data, asked: Asked): void {
+    // Allowed again: what omp knows of its tabs is of before.
+    if (this.#left) {
+      this.#options.end();
+      return;
+    }
     const side = this.#options.side();
     if (side !== null && side !== this.#side) {
       // Another browser than the one its tabs are in.
@@ -197,18 +228,18 @@ export class ChatLine {
       this.#side = side;
       const relay = side.open(this.#options.query, {
         receive: (answer) => {
-          if (this.#closed) return;
+          if (this.#closed || this.#left) return;
           if (this.#followed.size > 0) this.#answered(answer);
           this.#pages?.fromRelay(textOf(answer));
         },
         ended: () => {
-          if (!this.#closed) this.#options.end();
+          if (!this.#closed && !this.#left) this.#options.end();
         },
       });
       this.#relay = relay;
       this.#pages = new OwnPages({
         origins: this.#options.ownOrigins,
-        toChat: this.#options.toChat,
+        toChat: (message) => this.#tell(message),
         toRelay: (message) => relay.send(message),
       });
     }
@@ -218,6 +249,35 @@ export class ChatLine {
     this.#pages?.fromChat(textOf(data));
   }
 
+  #tell(message: string): void {
+    if (this.#options.hears()) {
+      if (this.#meanwhile !== null) this.#hearsAgain();
+      this.#options.toChat(message);
+      return;
+    }
+    const { id, method = "" } = JSON.parse(message) as { id?: number; method?: string };
+    if (id !== undefined || LOADS.test(method)) {
+      this.#options.toChat(message);
+      return;
+    }
+    this.#meanwhile ??= [];
+    if (PLACES.test(method) && this.#meanwhile.length < MEANWHILE_MAX)
+      this.#meanwhile.push(message);
+  }
+
+  /**
+   * The chat has the browser again. Its connection ends, so that it looks anew and never hears what the person did; but a
+   * call that waits would fail with it, and is told where the tabs are by now instead.
+   */
+  #hearsAgain(): void {
+    const meanwhile = this.#meanwhile ?? [];
+    this.#meanwhile = null;
+    const waits = this.#held.length > 0 || (this.#pages?.calls().length ?? 0) > 0;
+    if (waits && meanwhile.length < MEANWHILE_MAX)
+      for (const message of meanwhile) this.#options.toChat(message);
+    else this.#options.end();
+  }
+
   #answered(data: Data): void {
     const id = numberOf(data);
     const answered = this.#followed.get(id);
@@ -225,7 +285,7 @@ export class ChatLine {
     answered?.(() => JSON.parse(textOf(data)));
   }
 
-  #refuse(call: CdpCall, why: string): void {
+  #refuse(call: Pick<CdpCall, "id" | "method" | "sessionId">, why: string): void {
     this.#options.refused?.(call, why);
     const { id, sessionId } = call;
     const error = { code: -32000, message: why };
