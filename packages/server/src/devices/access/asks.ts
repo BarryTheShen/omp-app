@@ -87,6 +87,14 @@ export interface AccessAsksDeps {
   /** Tells a chat what is over: a chat that rests hears it with its next turn, as it is no reason to begin one. */
   readonly news: (threadId: string, text: string) => void;
   readonly changed: (work: AccessWork) => void;
+  /** A chat asked for a computer: its person may be anywhere. */
+  readonly asked?: (ask: {
+    readonly threadId: string;
+    readonly chat: string;
+    readonly alias: string;
+    /** Whether the request still waits for the person. */
+    readonly waits: () => boolean;
+  }) => void;
   readonly questions?: AccessQuestions;
   readonly now?: () => number;
   readonly logger?: Logger;
@@ -371,6 +379,8 @@ export class AccessAsks {
       await this.#close(before, { withdrawn: "a newer request takes its place." });
     this.#asks.set(keyOf(machine.id, threadId), ask);
     this.#save();
+    const waits = (): boolean => this.open(ask.id) !== undefined;
+    this.#deps.asked?.({ threadId, chat, alias: machine.alias, waits });
     this.#deps.logger?.info("device_access.asked", { machine: machine.alias });
     return {
       said: [

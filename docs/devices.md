@@ -216,7 +216,7 @@ On a screen narrower than 640 pixels, the app uses the phone layout. A wider tou
 
 ## How do I get notifications on a device?
 
-Open Settings → App → Notifications on the device and turn on **Notifications on this device**. The system asks you to allow notifications. The device gets a notification when a chat waits for your answer or approval, or when a reply ends. It gets none while a page of the app shows that chat. An [agent made with a form](using.md#agents-made-with-a-form) works through many turns on its own. Its job notifies you only when it asks you something, when it fails, or when a job you gave it is done. Select a notification to open the app at that chat. The same section sends a test notification and lists the other devices that get notifications, each with Remove.
+Open Settings → App → Notifications on the device and turn on **Notifications on this device**. The system asks you to allow notifications. The device gets a notification when a chat waits for your answer or approval, asks for access to one of your computers, or ends its reply. It gets none while a page of the app shows that chat. An [agent made with a form](using.md#agents-made-with-a-form) works through many turns on its own. Its job notifies you only when it asks you something, when it fails, or when a job you gave it is done. Select a notification to open the app at that chat. The same section sends a test notification and lists the other devices that get notifications, each with Remove.
 
 - **iPhone and iPad:** only the Home Screen app can get notifications. See above. In Safari, the section explains how.
 - **The desktop window** shows its own notifications and does not need this setting.

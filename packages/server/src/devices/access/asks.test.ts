@@ -26,6 +26,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
   const told: unknown[] = [];
   const settled: object[] = [];
   const questions: object[] = [];
+  const rung: Parameters<NonNullable<AccessAsksDeps["asked"]>>[0][] = [];
   const world = { linked: true };
   const all: AccessAsksDeps = {
     folder,
@@ -48,6 +49,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
     notify: (threadId, text) => notices.push([threadId, text]),
     news: (threadId, text) => news.push([threadId, text]),
     changed: (work) => told.push(work),
+    asked: (ask) => rung.push(ask),
     questions: {
       ask: async (question) => {
         questions.push(question);
@@ -102,6 +104,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
     told,
     settled,
     questions,
+    rung,
     world,
     pass: (ms: number) => {
       now += ms;
@@ -133,6 +136,19 @@ describe("what chats ask for on other computers", () => {
     await after.command({ action: "withdraw", scope: "t-1", computer: "laptop" });
     expect(after.work().asks.map((each) => each.threadId)).toEqual(["t-2"]);
     expect(h.notices).toEqual([]);
+  });
+
+  test("the person is told of each request, and it holds only while that one waits", async () => {
+    const h = await setUp();
+    await h.asks.command(h.ask());
+    await h.asks.command(h.ask({ minutes: 30 }));
+    expect(h.rung).toMatchObject([
+      { threadId: "t-1", chat: "Chat t-1", alias: "laptop" },
+      { threadId: "t-1", chat: "Chat t-1", alias: "laptop" },
+    ]);
+    expect(h.rung.map(({ waits }) => waits())).toEqual([false, true]);
+    await h.asks.command({ action: "withdraw", scope: "t-1", computer: "laptop" });
+    expect(h.rung.map(({ waits }) => waits())).toEqual([false, false]);
   });
 
   test("outside a chat, and for a computer that is not there, it is refused with the reason", async () => {
