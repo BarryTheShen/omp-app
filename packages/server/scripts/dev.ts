@@ -954,8 +954,9 @@ export async function createCompositionServer(
         browserUses?.heard(threadId);
         usersWords.sent(threadId, text, deviceOf(connection));
       },
-      moved: (from, to) => {
-        browserUses?.moved(from, to);
+      moved: (from, to, same) => {
+        if (same) browserUses?.moved(from, to);
+        else browserUses?.left(from, to);
         void usersWords.moved(from, to);
       },
     },

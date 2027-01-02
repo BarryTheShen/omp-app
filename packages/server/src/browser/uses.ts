@@ -133,6 +133,8 @@ export class ChatsInBrowser {
   readonly #typed = new Map<string, boolean | undefined>();
   /** What chats left behind while the browser was away: to be closed once it is back. */
   #left: KeptTab[] = [];
+  /** The chat that each program went on with, by the one it had before. */
+  readonly #goesAs = new Map<ThreadId, ThreadId>();
   #askAgain: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: ChatsInBrowserOptions) {
@@ -236,7 +238,7 @@ export class ChatsInBrowser {
   /** Whether a call may go on, as far as the person and the other chats decide it. */
   judge(chat: string | null, { call, tab, connects }: Asked): Verdict {
     if (chat === null) return this.#judgeOlder(tab);
-    const id = ThreadId.safeParse(chat).data;
+    const id = this.#chatAt(chat);
     if (id === undefined) return { no: NO_CHAT };
     const use = this.#options.book.get(id);
     if (use !== undefined && isStopped(use)) {
@@ -288,7 +290,8 @@ export class ChatsInBrowser {
   /** A call goes on to the browser: its tab is the chat's now, shows its bar, and the task goes on. */
   used(chat: string | null, asked: Asked): Answered | undefined {
     const { call, tab, connects } = asked;
-    const use = connects || chat === null ? undefined : this.#options.book.get(chat as ThreadId);
+    const id = connects ? undefined : this.#chatAt(chat);
+    const use = id && this.#options.book.get(id);
     if (use === undefined) return undefined;
     this.#touch(use, asked);
     if (this.#restedAt.delete(use.chat)) this.listed();
@@ -308,7 +311,8 @@ export class ChatsInBrowser {
 
   /** A call gave up waiting: the chat was told why, and is told once that is over. */
   gaveUp(chat: string | null, wait: Wait): void {
-    const use = chat === null ? undefined : this.#options.book.get(chat as ThreadId);
+    const id = this.#chatAt(chat);
+    const use = id && this.#options.book.get(id);
     // The next look that finds the browser tells the chat, also when no look saw it gone.
     if (wait.for === "browser") this.#there = false;
     if (use !== undefined) this.#put({ ...use, waits: wait.for });
@@ -334,7 +338,7 @@ export class ChatsInBrowser {
 
   /** Whether a tab is in use by a chat other than this one: it is not in this one's list. */
   isOthers(tab: string, chat: string | null): boolean {
-    return this.#holder(tab, chat) !== undefined;
+    return this.#holder(tab, this.#chatAt(chat) ?? null) !== undefined;
   }
 
   /** Whether the chat may look at the list of tabs; asks the person if it may not yet. */
@@ -426,14 +430,50 @@ export class ChatsInBrowser {
     } else if (use.waits === "browser" && this.#there) this.#tellBack(use);
   }
 
+  /** A chat has another id now, and its permission goes with it. What the person said of that id already stays. */
   moved(from: ThreadId, to: ThreadId): void {
+    this.#goOnAs(from, to);
     const use = this.#options.book.get(from);
     if (use === undefined) return;
+    if (this.#options.book.get(to) !== undefined) {
+      this.left(from, to);
+      return;
+    }
     this.#withdraw(from);
     this.#options.bars.end(from);
     this.#options.book.remove(from);
     this.#put({ ...use, chat: to });
     if (use.answer === null) this.#ask(to);
+  }
+
+  /** A chat's program goes on with another chat, which has a permission of its own to ask for. */
+  left(from: ThreadId, to: ThreadId): void {
+    this.#goOnAs(from, to);
+    this.rested(from);
+    const use = this.#options.book.get(from);
+    if (use?.answer !== null) return;
+    this.#withdraw(from);
+    this.#remove(from);
+    void this.#leave(use.tabs);
+  }
+
+  #goOnAs(from: ThreadId, to: ThreadId): void {
+    this.#goesAs.delete(to);
+    this.#goesAs.set(from, to);
+  }
+
+  /**
+   * The chat that calls from an address of the door. A program that went on with another chat keeps the connections it
+   * has, under the address of the one before; that one may be at work again in a program of its own.
+   */
+  #chatAt(address: string | null): ThreadId | undefined {
+    let chat = ThreadId.safeParse(address).data;
+    for (;;) {
+      if (chat === undefined || this.#options.busy(chat)) return chat;
+      const next = this.#goesAs.get(chat);
+      if (next === undefined) return chat;
+      chat = next;
+    }
   }
 
   forgotten(chat: ThreadId): void {
@@ -523,7 +563,7 @@ export class ChatsInBrowser {
     this.#asking.clear();
   }
 
-  #holder(tab: string, chat: string | null): KeptUse | undefined {
+  #holder(tab: string, chat: ThreadId | null): KeptUse | undefined {
     return this.#options.book.list().find((use) => {
       if (use.chat === chat || isStopped(use)) return false;
       const held = use.tabs.find(({ id }) => id === tab);

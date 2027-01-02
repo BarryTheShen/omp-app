@@ -628,7 +628,7 @@ test("a chat that asks has nothing to take over, and its reason is one short lin
 });
 
 test("a question goes with the turn that was stopped, with its chat, and follows a chat to its new id", async () => {
-  const { call, uses, asked, withdrawn, says } = await rules();
+  const { call, uses, asked, withdrawn, says, busy } = await rules();
   call("mail");
   uses.rested(MAIL);
   expect(withdrawn).toEqual([MAIL]);
@@ -641,6 +641,37 @@ test("a question goes with the turn that was stopped, with its chat, and follows
   expect(asked.at(-1)?.chat).toBe(other);
   await says("session");
   expect(call("mail-later")).toBe("go");
+  // Its program still has the connections of before.
+  busy.delete(MAIL);
+  expect(call("mail")).toBe("go");
+});
+
+test("a new chat in the same window asks for itself, and the one before keeps what the person said", async () => {
+  const { call, uses, asked, says, busy } = await rules();
+  call("mail");
+  await says("session");
+  const other = ThreadId.parse("mail-later");
+  uses.left(MAIL, other);
+  busy.delete(MAIL);
+  busy.add(other);
+  // By its own address and by the one of before, which its program still has.
+  expect(call("mail-later")).toEqual({ wait: ASKED, for: "answer" });
+  expect(call("mail")).toEqual({ wait: ASKED, for: "answer" });
+  expect(asked.map(({ chat }) => chat)).toEqual([MAIL, other]);
+  // Open again in a window of its own.
+  busy.add(MAIL);
+  expect(call("mail")).toBe("go");
+});
+
+test("what the person said of a chat is not overwritten by another that goes on as it", async () => {
+  const { call, uses, says } = await rules();
+  call("mail");
+  await says("session");
+  call("forms");
+  await says("deny");
+  uses.moved(MAIL, FORMS);
+  expect(no(call("forms"))).toContain("did not let this chat");
+  expect(call("mail")).toBe("go");
 });
 
 test("a program without a chat's address gets to the browser only while a chat of the version before runs", async () => {
