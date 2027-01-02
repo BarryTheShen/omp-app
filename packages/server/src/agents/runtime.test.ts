@@ -354,7 +354,7 @@ describe("an agent at work", () => {
     const [waits] = await until((all) => all[0]?.problem != null);
     expect(waits).toMatchObject({
       state: "waiting",
-      problem: "The disk has only 3 GB left. It begins once 10 GB are free.",
+      problem: "The disk has only 3 GB left. The job starts when 10 GB are free.",
     });
     expect(started).toEqual([]);
     disk.free = 200e9;
@@ -480,11 +480,11 @@ describe("an agent at work", () => {
       return (failure as AppFailure).message;
     };
     expect(await refused({ ...word, from: "stranger" })).toContain(
-      '"stranger" does not wake Scout',
+      '"stranger" is not a trigger of Scout',
     );
-    expect(await refused({ ...word, agent: "nobody" })).toContain("there is scout");
+    expect(await refused({ ...word, agent: "nobody" })).toContain("Available agents are scout");
     await store.save({ ...scout, on: false }, 1);
-    expect(await refused(word)).toBe("Scout is turned off: it takes no jobs now.");
+    expect(await refused(word)).toBe("Scout is turned off and accepts no jobs.");
     expect(await jobs()).toHaveLength(1);
   });
 
@@ -515,7 +515,7 @@ describe("an agent at work", () => {
     expect(started[0]?.text).toContain('from the chat "omp-app": "Check the docs"');
     await store.save({ ...scout, wakes: [] }, 1);
     await expect(agents.hand("scout", { ...given, call: "main:tool-2" })).rejects.toThrow(
-      "Scout takes no jobs from other chats.",
+      "Scout does not accept jobs from other chats.",
     );
   });
 
@@ -537,7 +537,7 @@ describe("an agent at work", () => {
     await until((all) => all[0]?.state === "asks");
     expect(agents.jobs.asks(id)).toBe(true);
     expect(heard).toMatchObject([
-      { title: "Scout: Look around", says: "Asks you: Which board?", chat: id, done: false },
+      { title: "Scout: Look around", says: "Waiting for you. Which board?", chat: id, done: false },
     ]);
     expect(heard[0]?.still()).toBe(true);
     // Its chat takes a turn meanwhile, and the same question waits.
@@ -574,7 +574,7 @@ describe("an agent at work", () => {
     }
     const [failed] = await until((all) => all[0]?.state === "failed");
     expect(heard).toMatchObject([
-      { says: "Failed: It could not begin: omp could not start.", chat: null },
+      { says: "Failed. Could not start the job. omp could not start.", chat: null },
     ]);
     const thread = failed?.thread as WorkThreadId;
     delete next.outcome;
@@ -839,7 +839,7 @@ describe("an agent at work", () => {
     git(project, "init", "-q");
     const can = { ...scout.can, repo: project };
     await expect(ask("save", { agent: { ...scout, can }, revision: null })).rejects.toThrow(
-      `The repository in ${project} has no commit yet`,
+      `The repository in ${project} has no commits yet`,
     );
     git(project, "add", ".");
     git(project, "commit", "-q", "-m", "One");
@@ -901,6 +901,6 @@ describe("an agent at work", () => {
     expect((await ask<AgentsResult>("list")).agents).toEqual([]);
     expect(settled.has(ThreadId.parse("chat-1"))).toBe(true);
     expect(threads.read(job?.thread as WorkThreadId)?.summary.state).toBe("closed");
-    await expect(ask("read", { id: "scout" })).rejects.toThrow("not there any more");
+    await expect(ask("read", { id: "scout" })).rejects.toThrow("no longer exists");
   });
 });

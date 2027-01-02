@@ -229,7 +229,7 @@ export function useChatList(client: AppClient): ChatList {
         keepFolder(null);
         setChosen(null);
         setNotice(
-          `The folder chosen before, ${chosen}, could not be opened. This is the server's folder.`,
+          `Could not open the last selected folder, ${chosen}. Using the server's folder instead.`,
         );
       });
     return () => {
@@ -536,7 +536,8 @@ export function useChatList(client: AppClient): ChatList {
   const remove = useCallback(
     async (row: ChatRow): Promise<void> => {
       const { file } = row;
-      if (file === null) throw new Error("This chat has no file yet: its first reply still runs.");
+      if (file === null)
+        throw new Error("This chat has no file yet because its first reply is still running.");
       await away(row.id, async () => {
         await client
           .port(SessionFileStore)

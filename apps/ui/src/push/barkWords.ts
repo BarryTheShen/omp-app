@@ -7,7 +7,7 @@ export const BARK_INTRO = `For ${brand.name} on an iPhone when it is signed with
 
 /** The Bark server set, in words. */
 export const barkSetWords = (settings: NonNullable<BarkSettings>): string =>
-  `Notifications also go to ${settings.server}${settings.encrypted ? ", encrypted end to end" : ""}.`;
+  `Notifications are also sent to ${settings.server}${settings.encrypted ? ", encrypted end to end" : ""}.`;
 
 /** What a test sent to every device and Bark came to. */
 export const barkTestWords = (result: {
@@ -15,5 +15,5 @@ export const barkTestWords = (result: {
   readonly failed: number;
 }): string =>
   result.failed === 0
-    ? `Sent to ${result.sent === 1 ? "1 place" : `${result.sent} places`}: it shows in a moment.`
-    : `Sent to ${result.sent}; ${result.failed} did not take it. Check Bark's server and device key.`;
+    ? `Sent to ${result.sent === 1 ? "1 place" : `${result.sent} places`}. The notification appears in a moment.`
+    : `Sent to ${result.sent}. ${result.failed} failed. Check Bark's server and device key.`;

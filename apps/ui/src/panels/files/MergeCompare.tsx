@@ -63,8 +63,8 @@ export default function MergeCompare({ disk, mine, path, onChange }: MergeCompar
   return (
     <div className="flex min-h-0 flex-col gap-1">
       <div className="grid grid-cols-2 text-xs text-t3">
-        <span>On disk now</span>
-        <span>Yours: merge here</span>
+        <span>On disk</span>
+        <span>Your version, merge here</span>
       </div>
       <div
         ref={host}

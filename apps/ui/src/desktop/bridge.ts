@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 /**
  * The desktop window's commands. Tauri's bridge is on the window's pages only; a browser has none. The window's engine
  * (WebKitGTK) gives a page nothing for a copied picture in its paste event, and a file a file manager copied may come as
@@ -65,7 +66,7 @@ export async function readDesktopClipboardFiles(maxBytes: number): Promise<{
     // A desktop app that predates the command refuses it as one its capabilities do not list (Tauri's ACL).
     if (/not allowed by ACL|not found/i.test(reason))
       throw new Error(
-        "This desktop app is older than pasting copied files: install the latest one.",
+        "This version of the desktop app cannot paste copied files. Install the latest version.",
       );
     throw new Error(reason);
   }
@@ -171,8 +172,10 @@ export async function openDesktopWindow(bridge: Bridge): Promise<unknown> {
     const reason = refusalText(failure);
     // A desktop app that predates the command refuses it as one its capabilities do not list (Tauri's ACL).
     if (/not allowed by ACL|not found/i.test(reason))
-      throw new Error("This desktop app is older than New window: install 0.2.1319 or newer.");
-    throw new Error(`New window: ${reason}`);
+      throw new Error(
+        "This version of the desktop app cannot open new windows. Install version 0.2.1319 or later.",
+      );
+    throw new Error(`Could not open a new window. ${asSentence(reason)}`);
   }
 }
 

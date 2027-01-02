@@ -9,7 +9,7 @@ import { useAppUpdated } from "./update";
 /** What a refused link means, in the words a person acts on. */
 export const REFUSED_WORDS: Record<NonNullable<ConnectionStateEvent["refusal"]> | "used", string> =
   {
-    used: "This link opens the app once, within a minute: it was used, or it is older. Run omp-app again on this computer. If nobody here opened it, someone else with an account on this computer may have: delete the launch-token file in the app's state folder and start the app again, and the old link no longer works.",
+    used: "This link has expired or was already used. Run omp-app again on this computer. If nobody here opened the link, another account on this computer may have used it. In that case, delete the launch-token file in the app's state folder and start the app again. The old link then stops working.",
     expired:
       "This link has expired. Open the app with the link omp-app printed when it last started.",
     invalid: "This link is not valid. Open the app with the link omp-app printed.",
@@ -96,14 +96,14 @@ export function ConnectionBanner({
       <span className={`size-1.5 shrink-0 rounded-full ${reconnecting ? "bg-warn" : "bg-bad"}`} />
       <span className="min-w-0">
         {reconnecting
-          ? `${first ? "Connecting" : "Reconnecting"} to the app…`
+          ? `${first ? "Connecting" : "Reconnecting"} to the server…`
           : state.refusal !== undefined
             ? REFUSED_WORDS[state.refusal]
-            : "The connection to the app has closed."}
+            : "The connection to the server has closed."}
       </span>
       {reconnecting && (
         <Button size="xs" variant="secondary" onClick={() => reconnectOrReload(client)}>
-          {first ? "Try now" : "Reconnect now"}
+          {first ? "Connect now" : "Reconnect now"}
         </Button>
       )}
       {!reconnecting && state.refusal === undefined && (

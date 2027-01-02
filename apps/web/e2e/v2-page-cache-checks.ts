@@ -194,7 +194,7 @@ export function definePageCacheChecks(engine: "chromium" | "webkit"): void {
             `a part whose script was lost comes when it is wanted, the app loaded again if need be, at ${width} px`,
             async ({ realApp }) => {
               realApp.allowProblem(
-                /did not load|Failed to load resource|Importing a module|dynamically imported/,
+                /Could not load|Failed to load resource|Importing a module|dynamically imported/,
               );
               await throughBetween(realApp, async (between) => {
                 const gone = between.refuse(DASHBOARD, 404);
@@ -214,7 +214,7 @@ export function definePageCacheChecks(engine: "chromium" | "webkit"): void {
                     .click();
                 await openDashboard(page);
                 await expect(dashboard(page)).toBeVisible({ timeout: 30_000 });
-                await expect(page.getByText("This part could not be shown.")).toHaveCount(0);
+                await expect(page.getByText("Could not display this section.")).toHaveCount(0);
               });
             },
           );

@@ -4,6 +4,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   HarnessLimits,
   type UsageLimitProvider,
   UsageLimitStore,
@@ -167,7 +168,8 @@ export function useLimits(
         .then(read)
         .catch(
           (failure: unknown) =>
-            alive && setProblem(`Could not read your accounts' usage: ${failureText(failure)}`),
+            alive &&
+            setProblem(`Could not load your accounts' usage. ${asSentence(failureText(failure))}`),
         );
     };
     const stop = source.heard(read);

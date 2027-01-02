@@ -149,7 +149,7 @@ function fakeLink(options: {
       const before = calls.filter((call) => call.what === args.method);
       calls.push({ what: args.method, args: { threadId: args.threadId, sendId: args.sendId } });
       if (lost !== undefined) {
-        if (before.length === 0) throw new LinkLost("Connection to the app server closed");
+        if (before.length === 0) throw new LinkLost("The connection to the server was closed");
         const repeat = args.sendId !== undefined && before[0]?.args.sendId === args.sendId;
         return repeat ? lost.done : lost.nothing;
       }
@@ -182,7 +182,7 @@ function fakeLink(options: {
             calls.push({ what: "readEntryWindow", args });
             if (windowFailures > 0) {
               windowFailures -= 1;
-              throw new Error("Connection to the app server closed");
+              throw new Error("The connection to the server was closed");
             }
             await options.windowsWait?.();
             return {
@@ -514,7 +514,9 @@ describe("NativeChat", () => {
         omp: { command: "wake_subagent", error, code: "unknown_method" },
       });
     };
-    await expect(chat.wakeSubagent("Reader", "go on")).rejects.toThrow("renewed once the chat");
+    await expect(chat.wakeSubagent("Reader", "go on")).rejects.toThrow(
+      "The chat updates when it is idle",
+    );
     await chat.dispose();
   });
 
@@ -1062,7 +1064,7 @@ describe("NativeChat", () => {
       opens: [
         opened("t-1"),
         async () => {
-          throw new LinkLost("Connection to the app server closed");
+          throw new LinkLost("The connection to the server was closed");
         },
         async () => {
           throw refusal;
@@ -1255,7 +1257,7 @@ describe("NativeChat", () => {
       waiting.ids = ["q-2"];
       await chat.answer("q-1", { kind: "answered" } as never);
       expect(shown(chat)).toEqual(["q-2"]);
-      expect(chat.store.getSnapshot().toast?.text).toContain("no longer waits");
+      expect(chat.store.getSnapshot().toast?.text).toContain("no longer needs an answer");
       await chat.dispose();
     });
   });

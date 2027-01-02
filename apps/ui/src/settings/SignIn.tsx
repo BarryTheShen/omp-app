@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { signInWarning } from "@omp-app/contracts";
+import { asSentence, signInWarning } from "@omp-app/contracts";
 import type {
   LoginProvider,
   ProviderAccount,
@@ -55,10 +55,10 @@ function sourceWords(source: ProviderAuthSource): string {
   switch (source.kind) {
     case "env":
       return source.envVar === undefined
-        ? "Signed in through an environment variable: unset it to sign out."
-        : `Signed in through the environment variable ${source.envVar}: unset it to sign out.`;
+        ? "Signed in through an environment variable. Unset the variable to sign out."
+        : `Signed in through the environment variable ${source.envVar}. Unset the variable to sign out.`;
     case "config":
-      return `Signed in through a key in ${OMP}'s models.yml: remove it there to sign out.`;
+      return `Signed in through a key in ${OMP}'s models.yml. Remove the key there to sign out.`;
     case "runtime":
       return `Signed in through the key ${OMP} was started with (--api-key).`;
   }
@@ -141,11 +141,11 @@ export function Providers({
     controller
       .login(provider.id)
       .then(({ cancelled }) => {
-        if (cancelled) setEnded(`Sign-in to ${provider.name} cancelled.`);
+        if (cancelled) setEnded(`Sign-in to ${provider.name} canceled.`);
         else changed();
       })
       .catch((failure: unknown) =>
-        setProblem(`Could not sign in to ${provider.name}: ${words(failure)}`),
+        setProblem(`Could not sign in to ${provider.name}. ${asSentence(words(failure))}`),
       )
       .finally(() => setBusy(null));
   };
@@ -292,11 +292,11 @@ function ProviderAccountsRow({
       .then((after) => {
         lastAccounts(program, provider.id).set(after);
         setAccounts(after);
-        if (!after.removed) setProblem(`${account.label} was signed out already.`);
+        if (!after.removed) setProblem(`${account.label} was already signed out.`);
         onChanged();
       })
       .catch((failure: unknown) =>
-        setProblem(`Could not sign ${account.label} out: ${words(failure)}`),
+        setProblem(`Could not sign out ${account.label}. ${asSentence(words(failure))}`),
       )
       .finally(() => setSigningOut(false));
   };
@@ -313,17 +313,17 @@ function ProviderAccountsRow({
           onClick={() => onAdd?.()}
           data-tour="provider-add-account"
         >
-          {soon || program?.severalAccounts === false ? "Sign in again" : "Add another account"}
+          {soon || program?.severalAccounts === false ? "Sign in again" : "Add account"}
         </Button>
       </div>
       {endsAt !== undefined && (
         <p className={`mt-0.5 text-xs text-pretty ${soon ? "text-warn-ink" : "text-t3"}`}>
           {`Signed in until ${moment(endsAt)}.`}
-          {soon && " Its chats stop then."}
+          {soon && " Chats that use it then stop."}
         </p>
       )}
       {accounts === null && problem === null && (
-        <p className="mt-1 text-xs text-t3">Reading its accounts…</p>
+        <p className="mt-1 text-xs text-t3">Loading the accounts…</p>
       )}
       {accounts !== null && (
         <ul className="mt-1 flex flex-col">

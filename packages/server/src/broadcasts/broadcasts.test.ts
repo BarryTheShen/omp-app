@@ -157,7 +157,7 @@ test("nobody gets one any more once its time is over or it is taken back; who ha
     { text: "Use the staging server.", chats: 1 },
     { text: "The line is down.", chats: 1, takenBackAt: null },
   ]);
-  await expect(ask("takeBack", { id: "none" })).rejects.toThrow("no longer kept");
+  await expect(ask("takeBack", { id: "none" })).rejects.toThrow("no longer exists");
 });
 
 test("it goes to the agents, the chats or both: an agent's chats are the agent's", async () => {
@@ -229,7 +229,9 @@ test("a job reads the newest five, 4,000 characters of them, and how many it was
 test("only the user sends one or takes one back; sent again as the line broke, it is one", async () => {
   const { ask, send, list, events } = await rig();
   const one = { text: "Once.", to: BOTH, hours: 1, zone: "Asia/Shanghai", call: "c" };
-  await expect(ask("send", one, "a program")).rejects.toThrow("Send it on one of your devices");
+  await expect(ask("send", one, "a program")).rejects.toThrow(
+    "Send the message on one of your devices",
+  );
   await expect(ask("send", { ...one, zone: "Mars/Base" })).rejects.toThrow(
     "does not know the time",
   );
@@ -237,7 +239,7 @@ test("only the user sends one or takes one back; sent again as the line broke, i
   expect(await ask<Broadcast>("send", one)).toEqual(sent);
   expect(await list()).toHaveLength(1);
   await expect(ask("takeBack", { id: sent.id }, "a program")).rejects.toThrow(
-    "Take it back on one",
+    "Withdraw the message on one",
   );
   const heard = events.length;
   await send("Another.");

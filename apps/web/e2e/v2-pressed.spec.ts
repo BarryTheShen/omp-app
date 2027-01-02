@@ -182,9 +182,9 @@ realTest.describe("a press shows before the server has answered", () => {
       await thread.getByRole("button", { name: "Close thread" }).click();
       await expect(thread.getByRole("button", { name: "Reopen" })).toBeVisible(AT_ONCE);
       link.release();
-      await expect(timeline).toContainText("closed it", { timeout: 30_000 });
+      await expect(timeline).toContainText("closed the thread", { timeout: 30_000 });
       await thread.getByRole("button", { name: "Reopen" }).click();
-      await expect(timeline).toContainText("reopened it", { timeout: 30_000 });
+      await expect(timeline).toContainText("reopened the thread", { timeout: 30_000 });
       await expect(thread.getByRole("button", { name: "Close thread" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
@@ -252,11 +252,11 @@ realTest.describe("a press shows before the server has answered", () => {
         await tasks.getByRole("button", { name: "New task" }).click();
         const form = tasks.getByRole("form", { name: "New task" });
         await form.getByLabel("Message").fill(text);
-        await form.getByRole("radio", { name: "At a time" }).click();
-        await form.getByRole("button", { name: "Queue it" }).click();
+        await form.getByRole("radio", { name: "At a set time" }).click();
+        await form.getByRole("button", { name: "Queue message" }).click();
         await expect(form).toHaveCount(0);
       }
-      const waiting = tasks.getByRole("list", { name: "Waiting tasks" }).getByRole("listitem");
+      const waiting = tasks.getByRole("list", { name: "Queued tasks" }).getByRole("listitem");
       await expect(waiting).toHaveCount(3, { timeout: 30_000 });
 
       link.stall();
@@ -279,7 +279,7 @@ realTest.describe("a press shows before the server has answered", () => {
       await expect(waiting.nth(0)).toContainText("third in an hour");
       link.stall();
       await waiting.nth(0).getByRole("button", { name: "Send now" }).click();
-      await expect(waiting.nth(0)).toContainText("As soon as its chat is free", AT_ONCE);
+      await expect(waiting.nth(0)).toContainText("As soon as the chat is idle", AT_ONCE);
       link.release();
       await expect(waiting).toHaveCount(1, { timeout: 60_000 });
       await expect(waiting.nth(0)).toContainText("second in an hour");

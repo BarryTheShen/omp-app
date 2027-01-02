@@ -5,7 +5,12 @@
 
 import { DomWebView } from "@expo/dom-webview";
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath, WorkspaceStatResult } from "@omp-app/contracts";
+import {
+  asSentence,
+  type FolderPath,
+  type WorkspaceRelativePath,
+  type WorkspaceStatResult,
+} from "@omp-app/contracts";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { baseName } from "../../ui/src/panels/files/names";
@@ -82,7 +87,7 @@ export function usePreview(
       (here) => setBrought({ version, uri: here }),
       (failure: unknown) => {
         if (controller.signal.aborted) return;
-        setProblem(`Could not get it: ${failureText(failure)}`);
+        setProblem(`Could not load the preview. ${asSentence(failureText(failure))}`);
         setAsked(false);
       },
     );

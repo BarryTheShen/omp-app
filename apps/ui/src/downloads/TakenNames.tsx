@@ -27,8 +27,8 @@ export function TakenNames(): ReactNode {
         <DialogHeader>
           <DialogTitle>
             {names.length === 1
-              ? `${names[0]} is already there`
-              : `${names.length} files are already there`}
+              ? `${names[0]} already exists`
+              : `${names.length} files already exist`}
           </DialogTitle>
           <DialogDescription>In {directory || "the folder"}.</DialogDescription>
         </DialogHeader>

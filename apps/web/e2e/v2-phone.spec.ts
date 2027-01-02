@@ -422,7 +422,7 @@ realTest.describe("new UI on a phone", () => {
       await expect(title).not.toHaveText("New chat", { timeout: 30_000 });
 
       await page.getByRole("button", { name: "New chat" }).tap();
-      await expect(page.getByText("What are we working on?")).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText("What do you want to work on?")).toBeVisible({ timeout: 60_000 });
       await expect(title).toHaveText("New chat");
       await expect(box(page)).toHaveValue("");
 
@@ -554,7 +554,7 @@ realTest.describe("new UI on a phone", () => {
       );
       await expect(sections).toHaveCount(0);
       // Where a change goes shows with the results, as it does over a section.
-      await expect(sheet.getByRole("group", { name: "Whose settings" })).toBeVisible();
+      await expect(sheet.getByRole("group", { name: "Settings apply to" })).toBeVisible();
 
       await search.fill("");
       await expect(sections).toBeVisible();
@@ -907,7 +907,7 @@ realTest.describe("new UI on a phone", () => {
         .tap();
       const take = page
         .getByRole("dialog", { name: "What's new", exact: true })
-        .getByRole("button", { name: "Take the tour: Your phone's controls" });
+        .getByRole("button", { name: "Take the tour: Controls on your phone" });
       await settled(take);
       await take.tap();
 
@@ -919,9 +919,9 @@ realTest.describe("new UI on a phone", () => {
       await expect(heading).toHaveText("Your quick prompts", { timeout: 30_000 });
       await expect(shown("quick-prompts-key")).toHaveClass(/driver-active-element/);
       await shown("quick-prompts-key").tap();
-      await expect(heading).toHaveText("One tap answers");
+      await expect(heading).toHaveText("Send a prompt directly");
       await popover.getByRole("button", { name: "Next" }).tap();
-      await expect(heading).toHaveText("＋ for the rest");
+      await expect(heading).toHaveText("＋ for more options");
       await expect(shown("plus")).toHaveClass(/driver-active-element/);
       await popover.getByRole("button", { name: "Next" }).tap();
       await expect(heading).toHaveText("Your chats");
@@ -954,15 +954,15 @@ realTest.describe("new UI on a phone", () => {
         .tap();
       const take = page
         .getByRole("dialog", { name: "What's new", exact: true })
-        .getByRole("button", { name: "Take the tour: Everything that waits for you" });
+        .getByRole("button", { name: "Take the tour: Everything waiting for you" });
       await settled(take);
       await take.tap();
       const shown = (tour: string) =>
         page.locator(`[data-tour='${tour}']`).filter({ visible: true });
-      await expect(heading).toHaveText("Questions: everything that waits", { timeout: 30_000 });
+      await expect(heading).toHaveText("Questions and plans in one place", { timeout: 30_000 });
       await expect(shown("chat-details-button")).toHaveClass(/driver-active-element/);
       await shown("chat-details-button").tap();
-      await expect(heading).toHaveText("All a chat waits on you for");
+      await expect(heading).toHaveText("Everything waiting for you in a chat");
       await expect(shown("side-panel")).toHaveClass(/driver-active-element/);
       await expect(popover).toContainText("Step 2 of 2");
       await popover.getByRole("button", { name: "Done" }).tap();
@@ -989,7 +989,7 @@ realTest.describe("new UI on a phone", () => {
       await openAppSettings();
       // One a line; empty lines and repeats are dropped when it is saved.
       await field.fill("Ship it\n\nLooks good\nShip it");
-      await page.getByRole("button", { name: "Save quick prompts" }).tap();
+      await page.getByRole("button", { name: "Save prompts" }).tap();
       await expect(field).toHaveValue("Ship it\nLooks good");
       await page.keyboard.press("Escape");
       await list.getByRole("button", { name: "New chat" }).tap();
@@ -999,7 +999,7 @@ realTest.describe("new UI on a phone", () => {
       await expect(panel.getByRole("listitem")).toHaveText(["Ship it", "Looks good"]);
 
       await openAppSettings();
-      await page.getByRole("button", { name: "Use the starting set" }).tap();
+      await page.getByRole("button", { name: "Restore default prompts" }).tap();
       await expect(field).toHaveValue(/^Continue\nSure\n/);
       await page.keyboard.press("Escape");
       await list.getByRole("button", { name: "New chat" }).tap();
@@ -1159,7 +1159,7 @@ realTest.describe("new UI on a phone", () => {
       await box(page).fill("count_reply now");
       await page.getByRole("button", { name: "Send" }).tap();
       await expect(page.getByText("count-2 now")).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByText(/^Not sent/)).toHaveCount(0);
+      await expect(page.getByText(/^Could not send/)).toHaveCount(0);
       await expect(box(page)).toHaveValue("");
       expect(realApp.problems).toEqual([]);
       await context.close();
@@ -1216,7 +1216,7 @@ realTest.describe("new UI on a phone", () => {
       // The app finds the link dead and opens another; the setup's read goes again on it.
       await expect.poll(() => links[1]?.asked ?? 0, { timeout: 15_000 }).toBe(1);
       await page.waitForTimeout(1_000);
-      await expect(page.getByText(/subagents are not shown/)).toHaveCount(0);
+      await expect(page.getByText(/Could not show this chat's subagents/)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
       await context.close();
     },
@@ -1399,7 +1399,9 @@ realTest.describe("new UI on a phone", () => {
       const take = page.getByRole("button", { name: "Take the tour: Stop, or queue" });
       await settled(take);
       await take.tap();
-      await expect(page.locator(".driver-popover")).toContainText("One button, three jobs");
+      await expect(page.locator(".driver-popover")).toContainText(
+        "One button with three functions",
+      );
       const highlighted = page.locator(".driver-active-element");
       await expect(highlighted).toHaveAttribute("data-tour", "send-button");
       await expect(highlighted).toBeInViewport();
@@ -1566,7 +1568,9 @@ realTest.describe("new UI on a phone", () => {
       // ⋯ holds Close thread; Threads brings the list and the Details tabs back.
       await thread.getByRole("button", { name: "Thread actions" }).tap();
       await page.getByRole("menuitem", { name: "Close thread" }).tap();
-      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText("closed it");
+      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText(
+        "closed the thread",
+      );
       await thread.getByRole("button", { name: "Threads" }).tap();
       await expect(details.getByRole("tablist", { name: "Details" })).toBeVisible();
       expect(realApp.problems).toEqual([]);

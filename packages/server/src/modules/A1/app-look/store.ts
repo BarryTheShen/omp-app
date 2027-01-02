@@ -45,7 +45,7 @@ export class AppLookStoreService {
     if (args.expectedRevision !== revisionOf(hash)) {
       throw new AppFailure({
         code: "conflict",
-        message: "The look changed on another device. Try again.",
+        message: "The appearance was changed on another device. Try again.",
         retryable: true,
       });
     }
@@ -87,7 +87,7 @@ export class AppLookStoreService {
     if (!parsed.success) {
       throw new AppFailure({
         code: "invalid_args",
-        message: `The app's look for every device could not be read (${this.filePath}).`,
+        message: `Could not read the app's appearance settings (${this.filePath}).`,
         retryable: false,
       });
     }

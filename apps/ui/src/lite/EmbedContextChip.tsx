@@ -41,8 +41,8 @@ export function EmbedContextChip(): ReactNode {
         <span className="min-w-0 truncate">{what}</span>
         <button
           type="button"
-          aria-label="Don't send this"
-          title="Don't send this"
+          aria-label="Do not send this"
+          title="Do not send this"
           className="flex size-6 shrink-0 items-center justify-center rounded-sm text-t3 hover:bg-l1 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring max-sm:size-10"
           onClick={() => embed?.leaveContextOut()}
         >

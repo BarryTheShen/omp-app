@@ -673,7 +673,7 @@ export interface McpReauthResult {
  * reach (an MCP server's, and a provider's that returns to `localhost`): the address that browser ends on is pasted back.
  */
 export const SIGN_IN_ADDRESS_PROMPT =
-  "After you sign in, your browser shows a page that cannot load. Paste its address here.";
+  "After the sign-in, your browser shows a page that cannot load. Paste the address of that page here.";
 
 /** One of omp's sign-in providers, and whether a sign-in for it is stored. */
 export interface LoginProvider {

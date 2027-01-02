@@ -55,7 +55,7 @@ function Open({
             </Text>
             <Text style={kit.muted}>{WAKE_UPS.aboutChat}</Text>
             {its === null ? (
-              <Text style={unread === null ? kit.muted : kit.problem}>{unread ?? "Reading…"}</Text>
+              <Text style={unread === null ? kit.muted : kit.problem}>{unread ?? "Loading…"}</Text>
             ) : (
               <ChatWakeUps client={client} its={its} onOpen={(one) => setForm(formOf(one))} />
             )}

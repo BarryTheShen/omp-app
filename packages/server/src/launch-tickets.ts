@@ -60,5 +60,5 @@ export async function launchTicketRoute(
   const asked = LaunchTicket.safeParse(await request.json().catch(() => undefined));
   return asked.success && options.tickets.use(asked.data.ticket)
     ? answer(200, { token: options.token } satisfies LaunchTicketUsed)
-    : answer(410, { error: "This link was used, or is older than a minute" });
+    : answer(410, { error: "This link was already used, or it is older than one minute" });
 }

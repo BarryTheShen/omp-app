@@ -82,7 +82,7 @@ export class WorkspaceWrites {
     const root = await folderRoot(args.folder);
     const resolved = await resolveInside(root, args.path);
     assertNotInGit(root, args.path, resolved);
-    if (resolved.found?.isDirectory()) throw invalidFailure(`${args.path} is a directory.`);
+    if (resolved.found?.isDirectory()) throw invalidFailure(`${args.path} is a folder.`);
     const uploadId = randomUUID() as WorkspaceFilesId;
     // What an earlier server was still being sent when it ended is nobody's any more.
     this.#cleared ??= rm(this.#uploadDir, { recursive: true, force: true });
@@ -112,12 +112,12 @@ export class WorkspaceWrites {
       if (args.offset + bytes.length <= upload.received) return { received: upload.received };
       if (args.offset !== upload.received) {
         throw invalidFailure(
-          `The chunk starts at ${args.offset}; the upload has ${upload.received} bytes.`,
+          `The upload is out of order. The next part starts at byte ${args.offset}, but ${upload.received} bytes have arrived. Upload the file again.`,
         );
       }
       if (upload.received + bytes.length > MAX_UPLOAD_BYTES) {
         await this.#drop(args.uploadId);
-        throw invalidFailure("The file is larger than an upload takes (100 MiB).");
+        throw invalidFailure("The file is larger than the maximum of 100 MiB.");
       }
       await appendFile(upload.file, bytes);
       upload.received += bytes.length;
@@ -147,12 +147,13 @@ export class WorkspaceWrites {
       const root = await folderRoot(upload.folder);
       const resolved = await resolveInside(root, upload.path);
       assertNotInGit(root, upload.path, resolved);
-      if (resolved.found?.isDirectory()) throw invalidFailure(`${upload.path} is a directory.`);
+      if (resolved.found?.isDirectory()) throw invalidFailure(`${upload.path} is a folder.`);
       let { target, found } = resolved;
       if (found?.isSymbolicLink()) {
         // The file it leads to is written; the link stays one.
         const real = await linkTargetInside(root, target);
-        if (real === null) throw permissionFailure(`${upload.path} leads outside the folder.`);
+        if (real === null)
+          throw permissionFailure(`${upload.path} is a link to a place outside the folder.`);
         target = real;
         found = await stat(real);
       }
@@ -181,7 +182,7 @@ export class WorkspaceWrites {
     const root = await folderRoot(args.folder);
     const resolved = await resolveInside(root, args.path);
     assertNotInGit(root, args.path, resolved);
-    if (resolved.found !== null) throw conflictFailure(`${args.path} is already there.`);
+    if (resolved.found !== null) throw conflictFailure(`${args.path} already exists.`);
     await held(resolved.target, (path) => mkdir(path));
     this.#deps.log("workspace_files.create_directory", { path: args.path, device });
     return {};
@@ -194,10 +195,10 @@ export class WorkspaceWrites {
     const to = await resolveInside(root, args.to);
     assertNotInGit(root, args.from, from);
     assertNotInGit(root, args.to, to);
-    if (from.found === null) throw notFoundFailure(`${args.from} is not there.`);
-    if (to.found !== null) throw conflictFailure(`${args.to} is already there.`);
+    if (from.found === null) throw notFoundFailure(`${args.from} does not exist.`);
+    if (to.found !== null) throw conflictFailure(`${args.to} already exists.`);
     if (from.found.isDirectory() && `${to.target}/`.startsWith(`${from.target}/`)) {
-      throw invalidFailure("A folder cannot move into itself.");
+      throw invalidFailure("A folder cannot be moved into itself.");
     }
     await held(from.target, (source) => held(to.target, (place) => rename(source, place)));
     this.#deps.log("workspace_files.move", { from: args.from, to: args.to, device });
@@ -223,7 +224,9 @@ export class WorkspaceWrites {
   #upload(uploadId: WorkspaceFilesId): Upload {
     const upload = this.#uploads.get(uploadId);
     if (upload === undefined)
-      throw notFoundFailure("This upload is gone: it was committed, cancelled or left idle.");
+      throw notFoundFailure(
+        "This upload no longer exists. It was finished, canceled or unused for too long.",
+      );
     return upload;
   }
 

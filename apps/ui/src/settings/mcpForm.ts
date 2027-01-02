@@ -128,13 +128,13 @@ function valuesOf(
   for (const pair of pairs) {
     const key = pair.key.trim();
     if (key === "" && pair.value === "") continue;
-    if (key === "") return `A ${what} needs its name.`;
+    if (key === "") return `Enter a name for the ${what}.`;
     const same = what === "header" ? key.toLowerCase() : key;
-    if (seen.has(same)) return `Two ${what}s are named ${key}.`;
+    if (seen.has(same)) return `Two ${what}s have the name ${key}.`;
     seen.add(same);
     if (pair.savedKey !== null && pair.value === "") {
       if (key !== pair.savedKey)
-        return `Type the value of ${key} again: its saved value is under ${pair.savedKey}.`;
+        return `Enter the value of ${key} again. Its saved value is under ${pair.savedKey}.`;
       values[key] = MCP_SECRET_MASK;
     } else {
       values[key] = pair.value;
@@ -152,15 +152,15 @@ export function configOf(
     return {
       problem:
         name === ""
-          ? "The server needs a name."
-          : "Name it with letters, digits, '.', ':', '-', '_' and single spaces.",
+          ? "Enter a name for the server."
+          : "Use letters, digits, '.', ':', '-', '_' and single spaces.",
     };
   }
   let timeout: number | undefined;
   if (form.timeout.trim() !== "") {
     const seconds = Number(form.timeout.trim());
     if (!Number.isFinite(seconds) || seconds <= 0)
-      return { problem: "The timeout is a number of seconds." };
+      return { problem: "Enter the timeout in seconds." };
     timeout = Math.round(seconds * 1000);
   }
   const common = {
@@ -169,7 +169,7 @@ export function configOf(
   };
   if (form.kind === "stdio") {
     const command = form.command.trim();
-    if (command === "") return { problem: "A local server needs the command that starts it." };
+    if (command === "") return { problem: "Enter the command that starts the local server." };
     const env = valuesOf(form.env, "variable");
     if (typeof env === "string") return { problem: env };
     const args = form.args
@@ -195,7 +195,7 @@ export function configOf(
     protocol = new URL(url).protocol;
   } catch {}
   if (protocol !== "http:" && protocol !== "https:") {
-    return { problem: "The server's address starts with https:// or http://." };
+    return { problem: "The server's address must start with https:// or http://." };
   }
   const headers = valuesOf(form.headers, "header");
   if (typeof headers === "string") return { problem: headers };
@@ -238,9 +238,9 @@ export function formFromJson(
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { problem: "This is not JSON: check its quotes, commas and brackets." };
+    return { problem: "This is not valid JSON. Check the quotes, commas and brackets." };
   }
-  if (!isObject(parsed)) return { problem: "Paste an object: { … }." };
+  if (!isObject(parsed)) return { problem: "Paste a JSON object like { … }." };
   let entries: [string, unknown][];
   if (isObject(parsed.mcpServers)) entries = Object.entries(parsed.mcpServers);
   else if (isObject(parsed.servers)) entries = Object.entries(parsed.servers);
@@ -251,7 +251,7 @@ export function formFromJson(
   );
   const first = servers[0];
   if (first === undefined) {
-    return { problem: "No MCP server in this JSON: a server has a command or a url." };
+    return { problem: "This JSON contains no MCP server. A server has a command or a url." };
   }
   const [key, server] = first;
   const remote = typeof server.url === "string";
@@ -272,7 +272,7 @@ export function formFromJson(
   };
   const note =
     servers.length > 1
-      ? `This JSON has ${servers.length} servers: the form has the first, ${key}. Add the others one at a time.`
+      ? `This JSON has ${servers.length} servers. The form shows the first one, ${key}. Add the others separately.`
       : key === "" || form.name !== ""
         ? null
         : `${key} is not a name that works: name the server here.`;

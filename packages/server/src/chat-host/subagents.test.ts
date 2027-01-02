@@ -323,7 +323,9 @@ describe("the subagent roster", () => {
     subagents.clear();
     bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, progress("a"));
     expect(subagents.list()).toEqual([]);
-    expect(() => subagents.transcriptFile({ subagentId: "a" })).toThrow("Unknown subagent");
+    expect(() => subagents.transcriptFile({ subagentId: "a" })).toThrow(
+      "Could not find the subagent",
+    );
   });
 
   test("only this session's subagents' transcripts open, never another file", () => {

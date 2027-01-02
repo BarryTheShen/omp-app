@@ -65,9 +65,9 @@ realTest.describe("new UI helpers in the chat list", () => {
         timeout: 30_000,
       });
       // What it was told stands over its log, and not in it once more.
-      await first.getByRole("button", { name: "Its brief" }).click();
+      await first.getByRole("button", { name: "Instructions" }).click();
       await expect(first.getByText(/nested_steer_child: keep taking steps/)).toHaveCount(1);
-      await first.getByRole("button", { name: "Its brief" }).click();
+      await first.getByRole("button", { name: "Instructions" }).click();
 
       // The rows stand still for as long as the mouse moves over the list, and say what is so.
       const at = await helper(page, "FirstProbe").boundingBox();
@@ -182,7 +182,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       const message = nested.getByRole("textbox", { name: "Message NestedProbe" });
       await expect(message).toHaveAttribute(
         "placeholder",
-        "It has finished. A message wakes it up.",
+        "Subagent finished. Message it to resume.",
         { timeout: 60_000 },
       );
       await write(again, "NestedProbe", "slow_tool 5");

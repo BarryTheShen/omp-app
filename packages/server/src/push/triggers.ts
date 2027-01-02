@@ -221,7 +221,7 @@ export function watchForPush(options: PushTriggerOptions): () => void {
       if (stoppedIn !== undefined) return;
       // A turn that ended into a question is told as waiting, once.
       if (options.waitingFor(threadId)) drop();
-      else later(key, threadId, still, "Complete", undefined, wait);
+      else later(key, threadId, still, "Completed", undefined, wait);
     }, drop);
   };
   const stopTurns = options.onTurnEnd((threadId) => {

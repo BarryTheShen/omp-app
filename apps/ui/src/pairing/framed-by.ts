@@ -43,5 +43,5 @@ export function pairingInsideNotice(framed: boolean, origin: string | null): str
   if (!framed) return null;
   const framedBy = framedByOf(origin, window.location.ancestorOrigins?.[0]);
   const inside = panelInside(framedBy === null ? { framed: true } : { framed: true, framedBy });
-  return `This page is a panel inside ${inside}: pairing gives that app this device's key.`;
+  return `This page is a panel inside ${inside}. Pairing gives that app this device's key.`;
 }

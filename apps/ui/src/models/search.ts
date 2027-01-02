@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import type { SearchEngine, SearchTest } from "@omp-app/contracts/chat-host";
 import { OMP } from "../ompName";
 
@@ -17,8 +18,8 @@ export function standingOf(engine: SearchEngine): EngineStanding {
 /** The engine list's groups, in order. */
 export const STANDING_TITLES: Readonly<Record<EngineStanding, string>> = {
   ready: "Ready",
-  picked: "Only when picked",
-  key: "Need a key or sign-in",
+  picked: "Only when selected",
+  key: "Key or sign-in required",
   setup: "Not set up",
 };
 
@@ -47,14 +48,14 @@ export function keyWords(engine: SearchEngine): string {
   }
   if (engine.access === "none") {
     if (engine.ready) return "No key needed";
-    if (engine.whenPicked) return "No key needed; searches only when picked";
+    if (engine.whenPicked) return "No key needed, searches only when selected";
     return engine.id === "searxng" ? "Needs SearXNG's address in the settings" : "Not set up";
   }
   if (engine.ready) return "Works without a key";
-  if (engine.whenPicked) return "No key: searches only when picked";
+  if (engine.whenPicked) return "No key, searches only when selected";
   return engine.access === "sign_in"
-    ? `Needs a ${engine.keyProviderName ?? engine.name} sign-in`
-    : "Needs a key";
+    ? `${engine.keyProviderName ?? engine.name} sign-in required`
+    : "Key required";
 }
 
 /**
@@ -72,7 +73,7 @@ export function keylessNote(engine: SearchEngine): string | null {
 export function otherKeyWords(engine: SearchEngine): string | null {
   switch (engine.key?.from) {
     case "environment":
-      return `Its key comes from ${engine.key.envVar ?? "the server's environment"}. A key saved here is used instead.`;
+      return `The key comes from ${engine.key.envVar ?? "the server's environment"}. A key saved here is used instead.`;
     case "config":
       return `Its key comes from ${OMP}'s models.yml, which goes before a key saved here.`;
     case "runtime":
@@ -114,8 +115,8 @@ export function engineGroups(
 /** A test search's result in words: how many results and how long, or omp's words for what failed. */
 export function testWords(result: SearchTest): string {
   const seconds = `${(result.ms / 1_000).toFixed(1)} s`;
-  if (!result.ok) return `Search failed: ${result.message}`;
+  if (!result.ok) return `Search failed. ${asSentence(result.message)}`;
   return result.results === 1
-    ? `Works: 1 result in ${seconds}.`
-    : `Works: ${result.results} results in ${seconds}.`;
+    ? `Works. 1 result in ${seconds}.`
+    : `Works. ${result.results} results in ${seconds}.`;
 }

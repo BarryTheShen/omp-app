@@ -45,8 +45,8 @@ describe("loadable", () => {
       throw new Error("no line");
     });
     expect(draw(page.Component)).toBe("<i>loading</i>");
-    await expect(page.preload()).rejects.toThrow("no line");
-    expect(() => page.Component({ name: "omp" })).toThrow("no line");
+    await expect(page.preload()).rejects.toThrow("No line.");
+    expect(() => page.Component({ name: "omp" })).toThrow("Could not load page. No line.");
     // Each time it is wanted it is asked for twice (`parts.ts`).
     expect(loads).toBe(2);
     const later = performance.now() + 2_000;

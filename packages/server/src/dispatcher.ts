@@ -69,13 +69,13 @@ export interface SessionEnd {
 
 const INTERNAL_ERROR: AppError = {
   code: "internal",
-  message: "The app ran into an unexpected problem.",
+  message: "An unexpected problem occurred.",
   retryable: false,
 };
 
 const CANCELLED_ERROR: AppError = {
   code: "cancelled",
-  message: "The call was cancelled",
+  message: "The request was canceled",
   retryable: false,
 };
 

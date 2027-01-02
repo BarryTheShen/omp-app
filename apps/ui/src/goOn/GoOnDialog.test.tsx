@@ -40,7 +40,7 @@ async function hidden(canToast: boolean) {
   await now(() => on.ask("roof" as ThreadId, "The roof", PI));
   const button = (name: string) =>
     [...document.querySelectorAll("button")].findLast((each) => each.textContent === name);
-  await now(() => button("Go on")?.click());
+  await now(() => button("Continue")?.click());
   await now(() => button("Hide")?.click());
   return {
     on,

@@ -60,7 +60,7 @@ export class ModelPreferenceStoreService {
     if (args.favorite === true && args.hidden === true) {
       throw new AppFailure({
         code: "invalid_args",
-        message: "A model cannot be starred and hidden at once.",
+        message: "A model cannot be both starred and hidden.",
         retryable: false,
       });
     }
@@ -68,7 +68,7 @@ export class ModelPreferenceStoreService {
     if (args.expectedRevision !== revisionOf(hash)) {
       throw new AppFailure({
         code: "conflict",
-        message: "The model menu changed on another device. Try again.",
+        message: "The model menu was changed on another device. Try again.",
         retryable: true,
       });
     }
@@ -117,7 +117,7 @@ export class ModelPreferenceStoreService {
     if (!parsed.success) {
       throw new AppFailure({
         code: "invalid_args",
-        message: `The model menu's saved stars and hidden models could not be read (${this.filePath}).`,
+        message: `Could not read the starred and hidden models (${this.filePath}).`,
         retryable: false,
       });
     }

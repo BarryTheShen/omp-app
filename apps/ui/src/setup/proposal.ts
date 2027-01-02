@@ -60,7 +60,7 @@ export function readProposal(
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { proposed: [], left: ["The proposal is not readable JSON."] };
+    return { proposed: [], left: ["The proposal is not valid JSON."] };
   }
   if (!Array.isArray(parsed)) return { proposed: [], left: ["The proposal is not a list."] };
   const byKey = new Map(proposable(defs).map((def) => [def.key, def]));
@@ -69,9 +69,9 @@ export function readProposal(
   for (const item of parsed.slice(0, 40)) {
     const { key, value, why } = (item ?? {}) as { key?: unknown; value?: unknown; why?: unknown };
     const def = typeof key === "string" ? byKey.get(key) : undefined;
-    if (def === undefined) left.push(`${String(key)}: not a setting the setup changes.`);
+    if (def === undefined) left.push(`${String(key)} is not a setting that the setup changes.`);
     else if (!fits(def, value))
-      left.push(`${def.key}: ${JSON.stringify(value)} is not a value it takes.`);
+      left.push(`${JSON.stringify(value)} is not a valid value for ${def.key}.`);
     else if (!proposed.some((each) => each.key === def.key))
       proposed.push({ key: def.key, value, why: typeof why === "string" ? why.slice(0, 200) : "" });
   }

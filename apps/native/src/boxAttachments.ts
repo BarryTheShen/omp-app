@@ -101,7 +101,9 @@ function read(box: string): readonly Attached[] {
     return (JSON.parse(list) as Listed[]).flatMap((item): Attached[] => {
       if (item.kind === "file") {
         // Its upload ended with the app.
-        const failed = item.done ? null : (item.failed ?? "The app was closed before it was sent.");
+        const failed = item.done
+          ? null
+          : (item.failed ?? "The app was closed before the file was sent.");
         return [{ ...item, sent: item.done ? item.size : 0, failed }];
       }
       const file = new File(folder, item.key);

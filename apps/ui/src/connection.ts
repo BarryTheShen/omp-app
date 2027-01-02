@@ -47,7 +47,7 @@ export function tokenForTicket(): Promise<string | null> | undefined {
     body: JSON.stringify({ ticket } satisfies LaunchTicket),
   }).then(async (answer) => {
     if (answer.status === 410) return null;
-    if (!answer.ok) throw new Error(`it answered ${answer.status} to its link`);
+    if (!answer.ok) throw new Error(`The server returned ${answer.status}.`);
     const { token } = LaunchTicketUsed.parse(await answer.json());
     keepToken(token);
     return token;

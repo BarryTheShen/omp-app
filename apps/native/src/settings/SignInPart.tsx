@@ -6,7 +6,7 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import { signInWarning } from "@omp-app/contracts";
+import { asSentence, signInWarning } from "@omp-app/contracts";
 import {
   type InputDialog,
   type LoginProvider,
@@ -53,10 +53,10 @@ function sourceWords(source: ProviderAuthSource): string {
   switch (source.kind) {
     case "env":
       return source.envVar === undefined
-        ? "Signed in through an environment variable: unset it to sign out."
-        : `Signed in through the environment variable ${source.envVar}: unset it to sign out.`;
+        ? "Signed in through an environment variable. Unset the variable to sign out."
+        : `Signed in through the environment variable ${source.envVar}. Unset the variable to sign out.`;
     case "config":
-      return `Signed in through a key in ${OMP}'s models.yml: remove it there to sign out.`;
+      return `Signed in through a key in ${OMP}'s models.yml. Remove the key there to sign out.`;
     case "runtime":
       return `Signed in through the key ${OMP} was started with (--api-key).`;
   }
@@ -115,11 +115,11 @@ export function Providers({ chat, program }: { chat: SignsIn; program?: SignInPr
     chat
       .login(provider.id)
       .then(({ cancelled }) => {
-        if (cancelled) setEnded(`Sign-in to ${provider.name} cancelled.`);
+        if (cancelled) setEnded(`Sign-in to ${provider.name} canceled.`);
         else changed();
       })
       .catch((failure: unknown) =>
-        setProblem(`Could not sign in to ${provider.name}: ${failureWords(failure)}`),
+        setProblem(`Could not sign in to ${provider.name}. ${asSentence(failureWords(failure))}`),
       )
       .finally(() => setBusy(null));
   };
@@ -222,11 +222,11 @@ function AccountsRow({
       .then((after) => {
         lastAccounts(whose, provider.id).set(after);
         setAccounts(after);
-        if (!after.removed) setProblem(`${account.label} was signed out already.`);
+        if (!after.removed) setProblem(`${account.label} was already signed out.`);
         onChanged();
       })
       .catch((failure: unknown) =>
-        setProblem(`Could not sign ${account.label} out: ${failureWords(failure)}`),
+        setProblem(`Could not sign out ${account.label}. ${asSentence(failureWords(failure))}`),
       )
       .finally(() => setSigningOut(false));
   };
@@ -245,16 +245,14 @@ function AccountsRow({
       <View style={kit.row}>
         <Text style={[kit.text, kit.grow]}>{provider.name}</Text>
         <Button
-          label={
-            soon || program?.severalAccounts === false ? "Sign in again" : "Add another account"
-          }
+          label={soon || program?.severalAccounts === false ? "Sign in again" : "Add account"}
           disabled={onAdd === null}
           onPress={() => onAdd?.()}
         />
       </View>
       {endsAt === undefined ? null : (
         <Text style={soon ? styles.soon : kit.muted}>
-          {`Signed in until ${moment(endsAt)}.${soon ? " Its chats stop then." : ""}`}
+          {`Signed in until ${moment(endsAt)}.${soon ? " Chats that use it then stop." : ""}`}
         </Text>
       )}
       {accounts === null ? null : (
@@ -348,7 +346,9 @@ export function SignInProgress({
             setProblem(null);
             chat
               .cancelSignIn()
-              .catch((failure: unknown) => setProblem(`Not cancelled: ${failureWords(failure)}`))
+              .catch((failure: unknown) =>
+                setProblem(`Could not cancel the sign-in. ${asSentence(failureWords(failure))}`),
+              )
               .finally(() => setCancelling(false));
           }}
         />
@@ -373,7 +373,9 @@ function Asked({
     setProblem(null);
     chat
       .answer(question.id, { value })
-      .catch((failure: unknown) => setProblem(`Not sent: ${failureWords(failure)}`))
+      .catch((failure: unknown) =>
+        setProblem(`Could not send your answer. ${asSentence(failureWords(failure))}`),
+      )
       .finally(() => setSending(false));
   };
   return (

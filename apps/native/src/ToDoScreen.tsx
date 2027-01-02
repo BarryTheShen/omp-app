@@ -42,7 +42,7 @@ export function ToDoScreen({
         <View style={styles.also}>
           <View style={styles.alsoWords}>
             <Text style={styles.alsoTitle}>Ask these one at a time too</Text>
-            <Text style={styles.small}>They come after the other questions.</Text>
+            <Text style={styles.small}>These questions follow the others.</Text>
           </View>
           <AppSwitch
             accessibilityLabel="Ask these one at a time too"
@@ -53,7 +53,7 @@ export function ToDoScreen({
       }
       ListEmptyComponent={
         <Text style={styles.empty}>
-          {waiting === null ? "Reading…" : "Nothing here needs your hands."}
+          {waiting === null ? "Loading…" : "No actions for you right now."}
         </Text>
       }
       renderItem={({ item }) => <Row item={item} onOpen={onOpen} />}

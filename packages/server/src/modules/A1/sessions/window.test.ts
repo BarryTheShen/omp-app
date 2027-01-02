@@ -534,12 +534,12 @@ describe("session entry windows", () => {
       const shortened = textOf(result);
       expect(shortened.startsWith("HEAD-")).toBe(true);
       expect(shortened.endsWith("-TAIL")).toBe(true);
-      expect(shortened).toContain("bytes left out");
+      expect(shortened).toContain("bytes omitted");
       expect(shortened.length).toBeLessThan(OUTPUT_CUT_BYTES + 256);
 
       const cutBash = page.entries.find((entry) => entry.id === "b3");
       expect(messageField(cutBash, "outputCut")).toBeDefined();
-      expect(String(messageField(cutBash, "output"))).toContain("bytes left out");
+      expect(String(messageField(cutBash, "output"))).toContain("bytes omitted");
 
       const full = await readEntryOutput(file, EntryId.parse("t2"));
       expect(textOf(full)).toBe(longOutput);
@@ -927,8 +927,8 @@ describe("session entry windows", () => {
         }
       ).toolCommands[0];
       expect(card?.args.path).toBe("a.txt");
-      expect(card?.inner.content[0]?.text).toContain("bytes left out");
-      expect(card?.args.content).toContain("bytes left out");
+      expect(card?.inner.content[0]?.text).toContain("bytes omitted");
+      expect(card?.args.content).toContain("bytes omitted");
       expect(Buffer.byteLength(card?.args.content ?? "", "utf8")).toBeLessThan(
         OUTPUT_CUT_BYTES + 200,
       );

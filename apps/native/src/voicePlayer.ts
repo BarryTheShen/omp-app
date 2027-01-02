@@ -169,7 +169,7 @@ export class VoicePlayer {
       await part.write(data, { encoding: "base64", append: true });
       offset += bytesIn(data);
       if (offset >= size) break;
-      if (data === "") throw new Error("The server has only a part of it.");
+      if (data === "") throw new Error("The server has only part of this recording.");
     }
     await part.move(file);
   }

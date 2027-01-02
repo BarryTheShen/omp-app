@@ -19,7 +19,7 @@ async function openDevices(page: Page): Promise<void> {
 
 async function ask(phone: Page): Promise<string> {
   await phone.getByRole("button", { name: /^Ask (to pair|again)$/ }).click();
-  const waiting = phone.getByRole("region", { name: "Waiting to be allowed" });
+  const waiting = phone.getByRole("region", { name: "Waiting for approval" });
   const digits = waiting.getByText(/^\d{3} \d{3}$/);
   await expect(digits).toBeVisible();
   return (await digits.textContent()) ?? "";
@@ -55,7 +55,7 @@ realTest.describe("new UI device pairing", () => {
       await expect(prompt).toContainText("Test phone (browser) asks to pair");
       await expect(prompt).toContainText(digits);
       await prompt.getByRole("button", { name: "Deny" }).click();
-      await expect(phone.getByRole("status")).toHaveText("The request was turned down.");
+      await expect(phone.getByRole("status")).toHaveText("The request was denied.");
       await expect(prompt).toBeHidden();
 
       // Put away with Esc, the request stays in Settings → Devices, where Allow pairs it.
@@ -64,8 +64,8 @@ realTest.describe("new UI device pairing", () => {
       await owner.keyboard.press("Escape");
       await expect(prompt).toBeHidden();
       await openDevices(owner);
-      const asking = devices(owner).getByRole("list", { name: "Asking to pair" });
-      await expect(asking).toContainText(`Test phone asks to pair, showing ${digits}`);
+      const asking = devices(owner).getByRole("list", { name: "Pairing requests" });
+      await expect(asking).toContainText(`Test phone asks to pair and shows ${digits}`);
       await asking.getByRole("button", { name: "Allow" }).click();
       await expect(phone.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
       await expect(asking).toHaveCount(0);
@@ -90,7 +90,7 @@ realTest.describe("new UI device pairing", () => {
         .click();
       await expect(row).toHaveCount(0);
       await expect(
-        phone.getByText("This device is not paired with the app. Reload the page to pair it."),
+        phone.getByText("This device is not paired with the server. Reload the page to pair it."),
       ).toBeVisible({ timeout: 30_000 });
       await phone.reload();
       await expect(pairingHeading(phone)).toBeVisible({ timeout: 30_000 });
@@ -131,7 +131,7 @@ realTest.describe("new UI device pairing", () => {
       };
       const digitsOf = async (phone: Page): Promise<string> => {
         const digits = phone
-          .getByRole("region", { name: "Waiting to be allowed" })
+          .getByRole("region", { name: "Waiting for approval" })
           .getByText(/^\d{3} \d{3}$/);
         await expect(digits).toBeVisible();
         return (await digits.textContent()) ?? "";
@@ -143,7 +143,7 @@ realTest.describe("new UI device pairing", () => {
       const link = new URL(links.at(-1) ?? "about:blank");
       const second = await realApp.open({ path: "/", hash: link.hash, expectApp: false });
       await second.getByRole("button", { name: "Pair", exact: true }).click();
-      const both = "Another device scanned this code too, so neither was let in.";
+      const both = "Another device also scanned this code, so neither device was paired.";
       await expect(second.getByRole("status")).toContainText(both);
       await expect(stranger.getByRole("status")).toContainText(both);
       await expect(code.getByRole("alert")).toContainText("Two devices scanned this code");
@@ -154,7 +154,7 @@ realTest.describe("new UI device pairing", () => {
       const denied = await scan();
       await expect(code).toContainText(await digitsOf(denied));
       await code.getByRole("button", { name: "Deny" }).click();
-      await expect(denied.getByRole("status")).toHaveText("The request was turned down.");
+      await expect(denied.getByRole("status")).toHaveText("The request was denied.");
 
       // Allowed, it opens the app. The other prompt, for devices that ask without a code, never showed.
       await code.getByRole("button", { name: "New code" }).click();
@@ -162,7 +162,7 @@ realTest.describe("new UI device pairing", () => {
       await expect(code).toContainText("scanned the code and asks to pair");
       await expect(code).toContainText(await digitsOf(phone));
       await expect(owner.getByRole("alertdialog")).toHaveCount(0);
-      await expect(devices(owner)).toContainText("No device is paired yet.");
+      await expect(devices(owner)).toContainText("No devices are paired yet.");
       await code.getByRole("button", { name: "Allow" }).click();
       await expect(code).toContainText("is paired.");
       await expect(phone.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
@@ -173,7 +173,7 @@ realTest.describe("new UI device pairing", () => {
       // A code to type lets in whoever enters it: it stands in the QR code's place, never beside it.
       await code.getByRole("button", { name: "Pair another device" }).click();
       await expect(qr).toBeVisible();
-      await devices(owner).getByRole("button", { name: "Type a code instead" }).click();
+      await devices(owner).getByRole("button", { name: "Enter a code instead" }).click();
       await expect(devices(owner).getByRole("region", { name: "One-time code" })).toBeVisible();
       await expect(code).toHaveCount(0);
       await devices(owner).getByRole("button", { name: "Scan a code instead" }).click();
@@ -185,7 +185,7 @@ realTest.describe("new UI device pairing", () => {
       await expect(code).toHaveCount(0);
       const late = await realApp.open({ path: "/", hash: last.hash, expectApp: false });
       await late.getByRole("button", { name: "Pair", exact: true }).click();
-      await expect(late.getByRole("status")).toContainText("That code no longer works.");
+      await expect(late.getByRole("status")).toContainText("This code is no longer valid.");
     },
   );
 
@@ -194,7 +194,7 @@ realTest.describe("new UI device pairing", () => {
     async ({ realApp }) => {
       const owner = await realApp.open({ path: "/" });
       const shown = await codeToType(owner);
-      await expect(devices(owner)).toContainText("No device is paired yet.");
+      await expect(devices(owner)).toContainText("No devices are paired yet.");
 
       const tablet = await realApp.open({ path: "/", hash: "", expectApp: false });
       await expect(pairingHeading(tablet)).toBeVisible({ timeout: 30_000 });
@@ -202,7 +202,7 @@ realTest.describe("new UI device pairing", () => {
       const codeField = tablet.getByLabel("One-time code");
       await codeField.fill(shown === "AAAA-AAAA" ? "BBBB-BBBB" : "AAAA-AAAA");
       await tablet.getByRole("button", { name: "Pair", exact: true }).click();
-      await expect(tablet.getByRole("status")).toHaveText("That code is not right: 4 tries left.");
+      await expect(tablet.getByRole("status")).toHaveText("Incorrect code. 4 tries left.");
 
       // What the terminal's QR code opens: the app pairs with the code and loads, and the code leaves the address.
       const scanned = await realApp.open({ path: "/", hash: `#pair=${shown.replace("-", "")}` });
@@ -218,7 +218,7 @@ realTest.describe("new UI device pairing", () => {
       // Used once, the code no longer works.
       await codeField.fill(shown);
       await tablet.getByRole("button", { name: "Pair", exact: true }).click();
-      await expect(tablet.getByRole("status")).toContainText("That code no longer works.");
+      await expect(tablet.getByRole("status")).toContainText("This code is no longer valid.");
     },
   );
 
@@ -240,14 +240,14 @@ realTest.describe("new UI device pairing", () => {
       const own = await ask(mine);
 
       const both = owner.getByRole("alertdialog", { name: "2 devices want to pair" });
-      await expect(both).toContainText("Allow only the one you are pairing now");
+      await expect(both).toContainText("Allow only the device you are pairing now");
       const rows = owner.getByRole("alertdialog").getByRole("listitem", { name: "iPhone" });
       await expect(rows).toHaveCount(2);
       await expect(rows.filter({ hasText: theirs })).toContainText(
-        "The server sees it come from outside your tailnet.",
+        "The request comes from outside your tailnet.",
       );
       await expect(rows.filter({ hasText: own })).toContainText(
-        "The server sees it come from its own computer",
+        "The request comes from the server itself",
       );
 
       // Allowed, the person's own is in; the stranger's still waits, and is turned down.
@@ -257,7 +257,7 @@ realTest.describe("new UI device pairing", () => {
       await expect(last).toContainText(theirs);
       await expect(last).not.toContainText(own);
       await last.getByRole("button", { name: "Deny" }).click();
-      await expect(stranger.getByRole("status")).toHaveText("The request was turned down.");
+      await expect(stranger.getByRole("status")).toHaveText("The request was denied.");
       await expect(owner.getByRole("alertdialog")).toHaveCount(0);
       await away.close();
     },
@@ -285,9 +285,9 @@ realTest.describe("new UI device pairing", () => {
         hash: `#ticket=${ticket}`,
         expectApp: false,
       });
-      await expect(
-        again.getByText("This link opens the app once, within a minute: it was used"),
-      ).toBeVisible({ timeout: 30_000 });
+      await expect(again.getByText("This link has expired or was already used.")).toBeVisible({
+        timeout: 30_000,
+      });
       await again.getByRole("button", { name: "Pair this device instead" }).click();
       await expect(pairingHeading(again)).toBeVisible();
     },

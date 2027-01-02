@@ -2,6 +2,7 @@ import {
   type Agent,
   type AgentId,
   AgentJob,
+  asSentence,
   firstLetters,
   type ThreadId,
   type WorkThreadId,
@@ -338,7 +339,7 @@ export class AgentJobs {
   /** Stops a job in the person's name: one that waits never begins, one at work stops, and its thread closes. */
   async stop(id: string): Promise<void> {
     const job = this.#jobs.find((each) => each.id === id);
-    if (job === undefined) throw new AgentRefused("That job is no longer kept.");
+    if (job === undefined) throw new AgentRefused("This job no longer exists.");
     if (!isOpen(job)) return;
     this.#stopping.add(id);
     try {
@@ -400,10 +401,7 @@ export class AgentJobs {
       this.#fail(id, why);
       try {
         await this.#deps.stop(job.chat);
-        await this.#deps.post(
-          job.thread,
-          `${why} The job was stopped. Write here to have it go on.`,
-        );
+        await this.#deps.post(job.thread, `${why} The job was stopped. Write here to continue it.`);
       } catch (error) {
         this.#deps.logger?.warn("agents.not_stopped", { job: id, error: String(error) });
       }
@@ -444,7 +442,7 @@ export class AgentJobs {
       full ||= this.#working() >= this.#deps.atWork();
       const agent = this.#deps.agent(agentId);
       if (agent === undefined) {
-        this.#fail(id, "The agent was taken away.");
+        this.#fail(id, "The agent was deleted.");
         continue;
       }
       const limit = await this.#deps.heldBack(agent);
@@ -473,12 +471,12 @@ export class AgentJobs {
     ).length;
     return begun < agent.jobsADay
       ? this.#pastItsDollars(agent)
-      : `It had ${agent.jobsADay === 1 ? "its one job" : `its ${agent.jobsADay} jobs`} of these 24 hours.`;
+      : `The agent used ${agent.jobsADay === 1 ? "its only job" : `all ${agent.jobsADay} of its jobs`} in the last 24 hours.`;
   }
 
   #pastItsDollars({ id, dollarsAWeek }: Agent): string | null {
     return dollarsAWeek !== null && this.#deps.spentInWeek(id) >= dollarsAWeek
-      ? `It used the $${dollarsAWeek} its page allows for seven days.`
+      ? `The agent reached its budget of $${dollarsAWeek} for seven days.`
       : null;
   }
 
@@ -531,11 +529,11 @@ export class AgentJobs {
           this.#set(id, { state: "waiting", startedAt: null, tries, problem });
           return;
         }
-        this.#fail(id, `It could not begin: ${problem}`);
+        this.#fail(id, `Could not start the job. ${asSentence(problem)}`);
         if (job.thread !== null)
           await this.#deps.post(
             job.thread,
-            `This job could not begin: ${problem}\n\nWrite here to have it tried again.`,
+            `Could not start this job. ${asSentence(problem)}\n\nWrite here to try again.`,
           );
       })
       .catch((error: unknown) => {
@@ -602,7 +600,7 @@ export class AgentJobs {
       return;
     }
     if (thread === null) {
-      if (isOpen(job)) this.#fail(id, "Its thread is gone.");
+      if (isOpen(job)) this.#fail(id, "The job's thread no longer exists.");
       return;
     }
     if (thread.elsewhere && isOpen(job)) {
@@ -654,7 +652,7 @@ export class AgentJobs {
       this.#fail(id, gone);
       await this.#deps.post(
         threadId,
-        `${gone} Allow more there and write here, and this job goes on.`,
+        `${gone} Increase the budget and write here to continue this job.`,
       );
       return;
     }
@@ -669,10 +667,10 @@ export class AgentJobs {
       await this.#deps.tell(chat, NUDGE);
       return;
     }
-    this.#fail(id, "It ended without a result.");
+    this.#fail(id, "The job ended without a result.");
     await this.#deps.post(
       threadId,
-      "This job's chat ended twice without closing this thread or asking you anything. Write here to have it go on.",
+      "This job's chat ended twice without a result or a question. Write here to continue the job.",
     );
   }
 

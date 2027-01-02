@@ -24,7 +24,7 @@ it("a thread still on its way to the server offers no pin, rename or close yet",
     entries: 1,
   });
   const list = {
-    threads: [thread("thread-there", "There"), thread("sending1", "On its way")],
+    threads: [thread("thread-there", "There"), thread("sending1", "Sending")],
     mainChat: null,
     chats: [],
   };
@@ -53,7 +53,7 @@ it("a thread still on its way to the server offers no pin, rename or close yet",
   const names = [...page.querySelectorAll("li button[aria-label]")].map((button) =>
     button.getAttribute("aria-label"),
   );
-  expect(page.textContent).toContain("On its way");
+  expect(page.textContent).toContain("Sending");
   expect(names).toContain("Pin There");
   expect(names.filter((name) => /^(Pin|Rename|Close|Kind of) On its way/.test(name ?? ""))).toEqual(
     [],

@@ -45,19 +45,19 @@ export async function whyNotShown(app: string, signal?: AbortSignal): Promise<No
     const reason = cause instanceof Error ? cause.message : String(cause);
     return {
       kind: "unreachable",
-      text: `${brand.name} can't be reached at ${app} (${reason}). Check the address, and that this computer can reach that server.`,
+      text: `Could not reach ${brand.name} at ${app} (${reason}). Check the address and the connection of this computer.`,
     };
   }
   await response.body?.cancel().catch(() => undefined);
   if (!response.ok)
     return {
       kind: "not-the-app",
-      text: `${app} answered ${response.status}${response.statusText === "" ? "" : ` ${response.statusText}`} instead of ${brand.name}'s page. Check that the address is the one you open ${brand.name} at in a browser.`,
+      text: `${app} returned ${response.status}${response.statusText === "" ? "" : ` ${response.statusText}`} instead of ${brand.name}'s page. Check that this address opens ${brand.name} in a browser.`,
     };
   if (!framesVsCode(response.headers.get("content-security-policy")))
     return {
       kind: "not-allowed",
-      text: `${brand.name} at ${app} doesn't let VS Code show it: it is older than this extension. Update ${brand.name}, then click Try again.`,
+      text: `${brand.name} at ${app} is older than this extension and cannot be displayed in VS Code. Update ${brand.name}, then select Try again.`,
     };
   return null;
 }

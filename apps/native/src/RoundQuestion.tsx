@@ -4,7 +4,11 @@
  * choices, a note) are written or said in the shared message box, over the keyboard, whose own key is Next too.
  */
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadQuestion, WorkThreadQuestionType } from "@omp-app/contracts";
+import {
+  asSentence,
+  type WorkThreadQuestion,
+  type WorkThreadQuestionType,
+} from "@omp-app/contracts";
 import * as Haptics from "expo-haptics";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -124,10 +128,10 @@ export function RoundQuestion({
       return noting ? { ...was, note: text } : withOther(was, text, multi);
     });
     Alert.alert(
-      "Not sent",
+      "Could not send",
       kept
-        ? "You left the question before the recording was written out. Its words are in the box there."
-        : `The question had its answer before the recording was written out. It said: ${said}`,
+        ? "You left the question before the recording was transcribed. The text is in the message box there."
+        : `The question was answered before the recording was transcribed. The text is: ${said}`,
     );
   };
   const named = useThreadsNamed();
@@ -159,7 +163,7 @@ export function RoundQuestion({
         </View>
         {refused === null ? null : (
           <Text style={styles.refused} accessibilityLiveRegion="polite">
-            Not sent: {refused}
+            Could not send the answer. {asSentence(refused)}
           </Text>
         )}
         <Text style={styles.question} accessibilityRole="header">
@@ -212,7 +216,7 @@ export function RoundQuestion({
           place={null}
           below={below}
           label={noting ? "Your note" : "Your answer"}
-          placeholder={noting ? "A note with your answer…" : "Write your answer…"}
+          placeholder={noting ? "Add a note to your answer…" : "Enter your answer…"}
           sendLabel="Send answer"
           testID="round-answer"
           downOnSend

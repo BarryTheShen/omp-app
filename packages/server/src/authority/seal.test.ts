@@ -50,7 +50,7 @@ describe("the seal on the user's words", () => {
       // Checking needs no device; signing does.
       expect(later.seal.holds("yes, send it", signature)).toBe(true);
       expect(later.seal.holds("yes, send all", signature)).toBe(false);
-      expect(() => later.seal.sign("x")).toThrow("Open the app once");
+      expect(() => later.seal.sign("x")).toThrow("Open the app on another device");
       const sealed: string[] = [];
       later.seal.whenOpen(() => sealed.push(later.seal.sign("x")));
       expect(sealed).toEqual([]);
@@ -69,7 +69,7 @@ describe("the seal on the user's words", () => {
     const second = await server([phone, laptop]);
     second.signsIn(laptop);
     expect(second.seal.counts("laptop")).toBe(true);
-    expect(() => second.seal.sign("x")).toThrow("Open the app once");
+    expect(() => second.seal.sign("x")).toThrow("Open the app on another device");
     second.signsIn(phone);
     await second.seal.settled();
     const third = await server([phone, laptop]);

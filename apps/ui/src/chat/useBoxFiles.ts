@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { WorkspaceFilesPort, WorkspaceRelativePath } from "@omp-app/contracts";
+import { asSentence, WorkspaceFilesPort, WorkspaceRelativePath } from "@omp-app/contracts";
 import { useEffect, useRef, useState } from "react";
 import { sizeText } from "../panels/files/transfer";
 import { type AttachedFile, MAX_FILE_BYTES } from "./attachedFiles";
@@ -21,7 +21,7 @@ const MB = 1024 * 1024;
 
 /** Why a file larger than the server takes is not attached. */
 export const tooLargeText = (name: string, size: number): string =>
-  `${name} is not attached: a file can be up to ${MAX_FILE_BYTES / MB} MB, and this one is ${(size / MB).toFixed(1)} MB.`;
+  `Could not attach ${name}. Files can be up to ${MAX_FILE_BYTES / MB} MB, and this one is ${(size / MB).toFixed(1)} MB.`;
 
 /** How long a message waits for what this device keeps of its box: a browser may not answer at all. */
 const KEPT_WAIT_MS = 1_500;
@@ -229,13 +229,13 @@ export function useBoxFiles({
       if (folder !== null) for (const file of others) upload(file, folder);
       else if (others.length > 0)
         onProblem(
-          `Not added: ${others.map((file) => file.name || "a file").join(", ")} (PNG, JPEG, GIF or WebP, up to ${MAX_IMAGE_BYTES / MB} MB a message).`,
+          `Could not add ${others.map((file) => file.name || "a file").join(", ")}. Images must be PNG, JPEG, GIF or WebP, up to ${MAX_IMAGE_BYTES / MB} MB per message.`,
         );
     })()
       .catch((failure: unknown) => {
         onStuck();
         onProblem(
-          `Could not read the file: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not load the file. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         );
       })
       .finally(() => countReads(-1));

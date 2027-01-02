@@ -19,7 +19,7 @@ export function YourYesPart({ client }: { client: AppClient }) {
       <Text style={kit.muted}>{`${YOUR_YES.about}. ${YOUR_YES.detail}`}</Text>
       {list === null ? (
         <Text style={kit.muted}>
-          {has ? "Reading…" : "This server is older than this list: update it, and it stands here."}
+          {has ? "Loading…" : "This server does not support this list yet. Update the server."}
         </Text>
       ) : (
         <>

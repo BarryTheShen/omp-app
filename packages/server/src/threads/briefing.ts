@@ -122,19 +122,19 @@ export async function writeBriefing(
   }).format(now);
   const counts = [
     [questions, `question${questions === 1 ? "" : "s"} for you`],
-    [things, `thing${things === 1 ? "" : "s"} to do yourself`],
+    [things, `action${things === 1 ? "" : "s"} for you`],
     [going.length, "in progress"],
-    [done.length, "done since yesterday"],
+    [done.length, "completed since yesterday"],
     [quiet.length, "quiet"],
   ] as const;
   // The text stands all day: "0 questions for you" would stand there beside the first one asked after it was written.
   const focus = counts
     .flatMap(([count, of]) => (count === 0 ? [] : [`${count} ${of}`]))
     .join(" · ");
-  const parts = [`**${day}:** ${focus === "" ? "nothing new" : focus}.`];
+  const parts = [`**${day}:** ${focus === "" ? "no updates" : focus}.`];
   for (const [title, of] of [
-    ["Needs you", "answer"],
-    ["To do yourself", "toDo"],
+    ["Waiting for you", "answer"],
+    ["Actions for you", "toDo"],
   ] as const) {
     const rows = asked.filter((each) => each[of].length > 0);
     if (rows.length > 0)
@@ -166,7 +166,7 @@ export async function writeBriefing(
   if (done.length > 0)
     parts.push(
       [
-        "**Done since yesterday**",
+        "**Completed since yesterday**",
         [
           ...done.slice(0, SHOWN).map(threadLink),
           ...(done.length > SHOWN ? [`and ${done.length - SHOWN} more`] : []),
@@ -175,13 +175,13 @@ export async function writeBriefing(
     );
   if (quiet.length > 0)
     parts.push(
-      `**Quiet:** ${quiet.length} open thread${quiet.length === 1 ? "" : "s"} with no change for over a day, in Workbench.`,
+      `**Inactive:** ${quiet.length} open thread${quiet.length === 1 ? "" : "s"} without changes for more than a day.`,
     );
   if (aside.length > 0) {
     const old = aside.reduce((sum, thread) => sum + thread.unanswered, 0);
     parts.push(
       [
-        `**Set aside:** ${old} question${old === 1 ? "" : "s"} with nothing new in the thread or its chat for 3 days. They can still be answered, and wait on you again once you write there.`,
+        `**Set aside:** ${old} question${old === 1 ? "" : "s"} without activity for 3 days. You can still answer them. They wait for you again when you write in the thread.`,
         [
           ...aside.slice(0, SHOWN_ASIDE).map(threadLink),
           ...(aside.length > SHOWN_ASIDE ? [`and ${aside.length - SHOWN_ASIDE} more`] : []),

@@ -56,12 +56,12 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
       versions: async () => ({ devices: await context.versions.read() }),
       rename: async (args: unknown, call: PortHandlerContext) => {
         const { deviceId, name } = args as { deviceId: string; name: string };
-        if (!(await store.rename(deviceId, name))) throw notFound("That device is not paired.");
+        if (!(await store.rename(deviceId, name))) throw notFound("This device is not paired.");
         return overview(call);
       },
       remove: async (args: unknown, call: PortHandlerContext) => {
         const { deviceId } = args as { deviceId: string };
-        if (!(await store.remove(deviceId))) throw notFound("That device is not paired.");
+        if (!(await store.remove(deviceId))) throw notFound("This device is not paired.");
         context.versions.forget(deviceId);
         context.logger?.info("device.removed", { device: deviceId.slice(0, 8) });
         return overview(call);
@@ -69,13 +69,13 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
       allow: (args: unknown, call: PortHandlerContext) => {
         const { requestId } = args as { requestId: string };
         if (!desk.allow(requestId, connections.deviceOf(call.connectionId)))
-          throw notFound("That request has ended.");
+          throw notFound("This request is no longer active.");
         return overview(call);
       },
       askedFrom: () => ({ requests: desk.askedFrom() }),
       deny: (args: unknown, call: PortHandlerContext) => {
         const { requestId } = args as { requestId: string };
-        if (!desk.deny(requestId)) throw notFound("That request has ended.");
+        if (!desk.deny(requestId)) throw notFound("This request is no longer active.");
         return overview(call);
       },
       showCode: async (): Promise<ShownCode> => {
@@ -104,11 +104,11 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
         if (!seal.counts(connections.deviceOf(call.connectionId)))
           throw new AppFailure({
             code: "permission",
-            message: "Say it on a device whose words count already.",
+            message: "Confirm this on a device that is already verified as yours.",
             retryable: false,
           });
         if (!(await seal.letIn(deviceId)))
-          throw notFound("Open the app on that device once, then say it again here.");
+          throw notFound("Open the app on that device once, then confirm it here again.");
         context.logger?.info("device.vouched", { device: deviceId.slice(0, 8) });
         return vouched();
       },

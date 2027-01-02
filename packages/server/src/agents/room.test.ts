@@ -44,12 +44,12 @@ describe("the agents' room on the disk", () => {
     expect(await room.short()).toBeNull();
     disk.free = 9.44 * GB;
     expect(await room.short()).toBe(
-      "The disk has only 9.4 GB left. It begins once 10 GB are free.",
+      "The disk has only 9.4 GB left. The job starts when 10 GB are free.",
     );
     disk.bytes = 100 * GB;
     expect(await room.short()).toBeNull();
     disk.free = 4.9 * GB;
-    expect(await room.short()).toContain("once 5 GB are free");
+    expect(await room.short()).toContain("when 5 GB are free");
   });
 
   test("at half of that every job at work stops", async () => {
@@ -77,7 +77,7 @@ describe("the agents' room on the disk", () => {
     folders.set("/a", 40 * GB);
     expect(await look()).toBeUndefined();
     folders.set("/a", 40.5 * GB);
-    expect(await look()).toBe("Its folder grew by 10.5 GB in this job, and 10 GB is the most.");
+    expect(await look()).toBe("The job's folder grew by 10.5 GB. The maximum is 10 GB.");
     expect(await look()).toBeUndefined();
     folders.set("/a", 50 * GB);
     expect(await look()).toBeUndefined();
@@ -103,7 +103,7 @@ describe("the agents' room on the disk", () => {
     at.now += MINUTE;
     folders.set("/run/1.d", 2 * GB);
     expect((await room.tooMuch(working)).get("1")).toBe(
-      "It keeps 2 GB in the computer's memory, in its folder for sockets, and 0.1 GB is the most.",
+      "The job uses 2 GB of memory for its socket folder. The maximum is 0.1 GB.",
     );
   });
 

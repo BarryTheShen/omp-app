@@ -26,7 +26,7 @@ export function ChatsPart({
 
   return (
     <View style={kit.part}>
-      {running.length === 0 ? <Text style={kit.muted}>No chat is running now.</Text> : null}
+      {running.length === 0 ? <Text style={kit.muted}>No chats are running.</Text> : null}
       {running.map((chat) => {
         const model = models.get(chat.threadId);
         const window =

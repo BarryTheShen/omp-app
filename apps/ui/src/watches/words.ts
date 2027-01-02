@@ -4,8 +4,8 @@ import { moment } from "../clock";
 
 export const WATCHES = {
   about:
-    "Programs on the server's computer that chats had look after something. They go on after their chat's turn, and after a restart.",
-  none: "Nothing is watched.",
+    "Programs on the server that watch something for a chat. They continue after the chat's turn and after a restart.",
+  none: "No active watches.",
   /** Takes one off the list: its program stops with it, when it is not over yet. */
   stop: "Stop",
   remove: "Remove",
@@ -30,11 +30,11 @@ function overWords({ every, over }: Watch, now: number): string {
   const when = moment(over.at, now);
   switch (over.how) {
     case "well":
-      return every === null ? `Ended ${when}` : `Found what it looked for ${when}`;
+      return every === null ? `Ended ${when}` : `Found a match ${when}`;
     case "badly":
       return `Ended with an error ${when}`;
     case "time":
-      return `Its time was up ${when}`;
+      return `Timed out ${when}`;
   }
 }
 
@@ -45,10 +45,10 @@ export function watchWords(watch: Watch, now: number): string {
   const at = moment(startedAt ?? now, now);
   const does =
     every !== null
-      ? `Looks every ${everyWords(every)}, last ${at}`
+      ? `Checks every ${everyWords(every)}, last ${at}`
       : running
-        ? `Runs since ${at}`
-        : `Starts again ${moment(next ?? now, now)}`;
+        ? `Running since ${at}`
+        : `Restarts ${moment(next ?? now, now)}`;
   return [
     does,
     ...(bad >= WATCH_BAD_TOLD ? [`${bad} errors in a row`] : []),

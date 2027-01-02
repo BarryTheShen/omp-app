@@ -182,7 +182,7 @@ describe("the dispatcher's fallback for an unexpected error", () => {
       ok: false,
       error: {
         code: "internal",
-        message: "The app ran into an unexpected problem.",
+        message: "An unexpected problem occurred.",
         retryable: false,
       },
     });
@@ -213,7 +213,7 @@ describe("the dispatcher's fallback for an unexpected error", () => {
     const refusal = new AppFailure(
       {
         code: "permission",
-        message: "Unable to read the installed extensions.",
+        message: "Could not load the installed extensions.",
         retryable: true,
       },
       {
@@ -231,7 +231,7 @@ describe("the dispatcher's fallback for an unexpected error", () => {
       ok: false,
       error: {
         code: "permission",
-        message: "Unable to read the installed extensions.",
+        message: "Could not load the installed extensions.",
         retryable: true,
       },
     });
@@ -246,7 +246,7 @@ describe("the dispatcher's fallback for an unexpected error", () => {
   test("a secret in a failure's cause stays out of the debug log, even a bearer token or a password in a URL", async () => {
     const dir = await tempDir();
     const refusal = new AppFailure(
-      { code: "internal", message: "The app ran into an unexpected problem.", retryable: false },
+      { code: "internal", message: "An unexpected problem occurred.", retryable: false },
       {
         cause: new Error(
           "git said Authorization: Bearer abcdefghijklmnop1234 and unable to access 'https://alice:hunter2pass@github.com/owner/repo.git/'",

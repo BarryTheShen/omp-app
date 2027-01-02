@@ -47,7 +47,7 @@ pub async fn read_clipboard_file(app: AppHandle, index: usize) -> Result<Respons
     let path = files
         .into_iter()
         .nth(index)
-        .ok_or("The clipboard no longer holds that file.")?;
+        .ok_or("The clipboard no longer contains this file.")?;
     let size = std::fs::metadata(&path)
         .map_err(|error| error.to_string())?
         .len();

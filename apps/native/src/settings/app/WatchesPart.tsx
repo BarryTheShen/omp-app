@@ -15,10 +15,10 @@ export function WatchesPart({ client }: { client: AppClient }) {
   const { watches, stop, problem } = useWatches(client);
   const now = useMinutes() * 60_000;
   const words = !hasWatches(client)
-    ? "This server is older than watches: update it, and they stand here."
+    ? "This server does not support watches yet. Update the server."
     : watches === null
       ? problem === null
-        ? "Reading…"
+        ? "Loading…"
         : null
       : watches.length === 0
         ? WATCHES.none

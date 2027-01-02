@@ -36,7 +36,7 @@ export function countedOnly(programs: readonly HarnessInfo[]): string | null {
 /** What a running chat does, as the dashboard's chat list says it. */
 export const STATE_WORDS: Record<RunningChat["state"], string> = {
   working: "Working",
-  waiting: "Waits for you",
+  waiting: "Waiting for you",
   paused: "Paused",
   idle: "Idle",
 };

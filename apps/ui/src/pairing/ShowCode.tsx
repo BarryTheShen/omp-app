@@ -30,7 +30,7 @@ export function ShowCode({ client }: { readonly client: AppClient }): ReactNode 
         <>
           <CodeToScan client={client} />
           <Button variant="link" size="sm" className="self-start px-0" onClick={newCode}>
-            Type a code instead
+            Enter a code instead
           </Button>
         </>
       ) : (
@@ -43,7 +43,8 @@ export function ShowCode({ client }: { readonly client: AppClient }): ReactNode 
               On the new device, open {typed.address} and enter this code.
             </p>
             <p className="text-xs text-t3">
-              Whoever enters it is paired at once. It works once, for 10 minutes.
+              Any device with this code is paired immediately. The code works once and expires after
+              10 minutes.
             </p>
           </section>
           <div className="flex flex-wrap gap-4">
@@ -76,7 +77,7 @@ function CodeToScan({ client }: { readonly client: AppClient }): ReactNode {
 
   return (
     <section aria-label="Code to scan" aria-live="polite" className="flex flex-col gap-3">
-      {code.state === "making" && <p className="text-sm text-t3">Making a code…</p>}
+      {code.state === "making" && <p className="text-sm text-t3">Creating a code…</p>}
       {code.state === "failed" && (
         <>
           <p role="alert" className="text-sm text-bad-ink">
@@ -91,11 +92,11 @@ function CodeToScan({ client }: { readonly client: AppClient }): ReactNode {
           <div className="flex min-w-0 max-w-xs flex-1 basis-56 flex-col gap-1.5 text-sm text-t2">
             <p>
               In {brand.name} on the new device, press <b className="font-medium">Scan a code</b>{" "}
-              and point it at this one. For its browser, use the device's camera.
+              and point the camera at this code. In a browser, use the device's camera.
             </p>
             <p className="text-xs text-t3">
-              You allow the device here once it scanned the code. It changes every two minutes and
-              works for one device.
+              After the scan, allow the device here. The code changes every two minutes and works
+              for one device.
             </p>
           </div>
         </div>
@@ -105,11 +106,11 @@ function CodeToScan({ client }: { readonly client: AppClient }): ReactNode {
           <p className="text-sm text-t2">
             <b className="font-medium text-t1">{code.name}</b> ({DEVICE_KIND_WORDS[code.kind]})
             {code.machine === null || code.name.includes(code.machine) ? "" : ` on ${code.machine}`}{" "}
-            scanned the code and asks to pair. Once paired, it can use the app as you: your chats,
-            files and settings.
+            scanned the code and asks to pair. A paired device can use the app as you, including
+            your chats, files and settings.
           </p>
           <div className="grid gap-1 rounded-lg bg-l2 px-3 py-2 text-center">
-            <span className="text-xs text-t3">It should show the same digits:</span>
+            <span className="text-xs text-t3">The device should show the same digits:</span>
             <span className="text-3xl font-medium tracking-wider text-t1 tabular-nums">
               {code.number.slice(0, 3)} {code.number.slice(3)}
             </span>
@@ -130,22 +131,22 @@ function CodeToScan({ client }: { readonly client: AppClient }): ReactNode {
       )}
       {code.state === "denied" && (
         <>
-          <p className="text-sm text-t2">{code.name} was turned down.</p>
+          <p className="text-sm text-t2">{code.name} was denied.</p>
           {next("New code")}
         </>
       )}
       {code.state === "twice" && (
         <>
           <p role="alert" className="text-sm font-medium text-t1">
-            Two devices scanned this code, so neither was let in. If only one of them was yours,
-            somebody else saw the code.
+            Two devices scanned this code, so neither was paired. If only one of them was yours,
+            someone else saw the code.
           </p>
           {next("New code")}
         </>
       )}
       {code.state === "over" && (
         <>
-          <p className="text-sm text-t2">The code has run out.</p>
+          <p className="text-sm text-t2">The code has expired.</p>
           {next("New code")}
         </>
       )}

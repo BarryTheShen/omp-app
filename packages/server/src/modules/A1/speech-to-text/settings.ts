@@ -105,7 +105,7 @@ export class SpeechSettingsStore {
     if (args.expectedRevision !== revisionOf(hash)) {
       throw new AppFailure({
         code: "conflict",
-        message: "Voice input's settings changed on another page. Try again.",
+        message: "The voice settings were changed on another page. Try again.",
         retryable: true,
       });
     }
@@ -114,7 +114,7 @@ export class SpeechSettingsStore {
       if (ids.has(server.id)) {
         throw new AppFailure({
           code: "invalid_args",
-          message: `Two transcription servers have the id ${server.id}.`,
+          message: `Two transcription servers have the ID ${server.id}.`,
           retryable: false,
         });
       }
@@ -169,7 +169,7 @@ export class SpeechSettingsStore {
     if (!parsed.success) {
       throw new AppFailure({
         code: "invalid_args",
-        message: `Voice input's settings could not be read (${this.filePath}).`,
+        message: `Could not read the voice settings (${this.filePath}).`,
         retryable: false,
       });
     }

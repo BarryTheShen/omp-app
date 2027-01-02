@@ -32,7 +32,7 @@ function server() {
       if (state.gone)
         throw new AppFailure({
           code: "not_found",
-          message: "That piece's audio was not found.",
+          message: "The audio of this part was not found.",
           retryable: false,
         });
       const all = bytesOf(index);
@@ -92,7 +92,7 @@ test("a recording that is gone from the server says so, and leaves nothing half 
   await until(() => player.getSnapshot().id === null);
   expect(player.getSnapshot().problem).toEqual({
     id: "lost",
-    words: "That piece's audio was not found.",
+    words: "The audio of this part was not found.",
   });
   expect([players.length, files.has(NAME("lost", 0))]).toEqual([0, false]);
   // It is there after all: the next tap plays it.

@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   MAX_FILE_CHUNK_BYTES,
   type SpeechRecording,
   type SpeechSettingsRead,
@@ -75,9 +76,9 @@ const MIN_PIECE = Math.round(RATE * 0.3);
 function failureWords(failure: unknown): string {
   const message = failure instanceof Error ? failure.message : String(failure);
   if (/permission|denied|not allowed/i.test(message))
-    return "The microphone is not allowed. Allow it in Settings.";
+    return "This app is not allowed to use the microphone. Allow it in Settings.";
   if (/not found|no device/i.test(message)) return "No microphone was found.";
-  return `The microphone could not start: ${message}`;
+  return `Could not start the microphone. ${asSentence(message)}`;
 }
 
 /**
@@ -346,7 +347,7 @@ export class NativeVoice {
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    throw new Error("Its text did not come back in time. It is in Recent recordings.");
+    throw new Error("The transcription took too long. The text will be in Recent recordings.");
   }
   dismissRecovered(): void {
     this.#set({ recovered: [] });

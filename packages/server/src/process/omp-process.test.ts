@@ -366,7 +366,7 @@ describe("OmpProcess crash handling", () => {
     const process = track(
       fakeOmp({
         folder,
-        env: { FAKE_OMP_EXIT_CODE: "9", FAKE_OMP_STDERR: "diagnostic: fixture crash" },
+        env: { FAKE_OMP_EXIT_CODE: "9", FAKE_OMP_STDERR: "Diagnostic: fixture crash" },
       }),
     );
     let closeCause: unknown;
@@ -381,7 +381,7 @@ describe("OmpProcess crash handling", () => {
     const error = exited.error;
     if (error === undefined) throw new Error("expected an exit AppError");
     expect(error).toMatchObject({ code: "omp_exited", retryable: true });
-    expect(error.message).toContain("diagnostic: fixture crash");
+    expect(error.message).toContain("Diagnostic: fixture crash");
     expect(closeCause).toBeInstanceOf(AppFailure);
     expect((closeCause as AppFailure).appError).toEqual(error);
   });

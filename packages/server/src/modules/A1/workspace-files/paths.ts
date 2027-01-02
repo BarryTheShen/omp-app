@@ -60,10 +60,10 @@ export async function folderRoot(folder: string): Promise<string> {
   try {
     real = await realpath(folder);
   } catch (error) {
-    if (missing(error)) throw notFoundFailure("The folder is not there.");
+    if (missing(error)) throw notFoundFailure("The folder does not exist.");
     throw error;
   }
-  if (!(await stat(real)).isDirectory()) throw invalidFailure("The folder is not a directory.");
+  if (!(await stat(real)).isDirectory()) throw invalidFailure("This path is not a folder.");
   return real;
 }
 
@@ -76,7 +76,7 @@ export async function resolveInside(root: string, path: string): Promise<Resolve
   try {
     parent = await realpath(dirname(join(root, path)));
   } catch (error) {
-    if (missing(error)) throw notFoundFailure(`${dirname(path)} is not there.`);
+    if (missing(error)) throw notFoundFailure(`${dirname(path)} does not exist.`);
     throw error;
   }
   if (!isInside(root, parent)) throw permissionFailure(`${path} is outside the folder.`);
@@ -101,7 +101,7 @@ export async function held<T>(target: string, work: (path: string) => Promise<T>
   try {
     const at = `/proc/self/fd/${folder.fd}`;
     if ((await readlink(at)) !== dirname(target))
-      throw conflictFailure("The folder changed meanwhile. Try again.");
+      throw conflictFailure("The folder changed in the meantime. Try again.");
     return await work(join(at, basename(target)));
   } finally {
     await folder.close();
@@ -122,12 +122,12 @@ export async function linkTargetInside(root: string, link: string): Promise<stri
 /** `path` for a call that reads: it must be there, and a symlink is followed only to a target inside the folder. */
 export async function followInside(root: string, path: string): Promise<FollowedPath> {
   const resolved = await resolveInside(root, path);
-  if (resolved.found === null) throw notFoundFailure(`${path} is not there.`);
+  if (resolved.found === null) throw notFoundFailure(`${path} does not exist.`);
   if (!resolved.found.isSymbolicLink()) {
     return { ...resolved, real: resolved.target, info: resolved.found };
   }
   const real = await linkTargetInside(root, resolved.target);
-  if (real === null) throw permissionFailure(`${path} leads outside the folder.`);
+  if (real === null) throw permissionFailure(`${path} is a link to a place outside the folder.`);
   return { ...resolved, real, info: await stat(real) };
 }
 
@@ -141,5 +141,5 @@ export async function folderItself(root: string): Promise<FollowedPath> {
 export function assertNotInGit(root: string, path: string, resolved: ResolvedPath): void {
   const named = path.split(/[\\/]/).includes(".git");
   const located = relative(root, resolved.target).split(sep).includes(".git");
-  if (named || located) throw permissionFailure("Files under .git are not changed here.");
+  if (named || located) throw permissionFailure("Files in .git cannot be changed here.");
 }

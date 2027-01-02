@@ -28,7 +28,7 @@ export function parseRemoteOrigin(value: string | undefined): RemoteOrigin | und
     url = new URL(text);
   } catch {
     throw new Error(
-      `${REMOTE_ORIGIN_ENV} must be an HTTPS address like https://omp.example.com, not "${text}".`,
+      `${REMOTE_ORIGIN_ENV} must be an HTTPS address, for example https://omp.example.com, not "${text}".`,
     );
   }
   const bare =
@@ -39,7 +39,7 @@ export function parseRemoteOrigin(value: string | undefined): RemoteOrigin | und
     url.password === "";
   if (url.protocol !== "https:" || url.hostname === "" || url.hostname.includes("*") || !bare) {
     throw new Error(
-      `${REMOTE_ORIGIN_ENV} must be the HTTPS address the app is served at, like https://omp.example.com (a port allowed), with nothing after it, not "${text}".`,
+      `${REMOTE_ORIGIN_ENV} must be the app's HTTPS address, for example https://omp.example.com (a port is allowed), without a path, not "${text}".`,
     );
   }
   return { origin: url.origin, host: url.host };

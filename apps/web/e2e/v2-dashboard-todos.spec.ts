@@ -19,7 +19,7 @@ async function openList(page: Page) {
 
 async function add(page: Page, title: string, listName?: string): Promise<void> {
   const list = todoList(page);
-  if (listName !== undefined) await list.getByLabel("To the list").fill(listName);
+  if (listName !== undefined) await list.getByLabel("List").fill(listName);
   await list.getByLabel("New to-do").fill(title);
   await list.getByLabel("New to-do").press("Enter");
   await expect(list.getByRole("listitem", { name: title })).toBeVisible();
@@ -33,7 +33,7 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
     async ({ realApp, browserName }) => {
       const page = await realApp.open({ path: "/" });
       const list = await openList(page);
-      await expect(list).toContainText("Nothing to do.");
+      await expect(list).toContainText("No open items.");
       await add(page, "Write the plan");
       await add(page, "Send the report");
       await add(page, "Call the bank");
@@ -90,7 +90,7 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
       // The newest change taken back: no longer started.
       await list.getByRole("button", { name: "Undo", exact: true }).click();
       await expect(chapters).not.toContainText("Doing");
-      await expect(list).toContainText("You took back a change to “Read chapters 4 and 5”");
+      await expect(list).toContainText("You undid a change to “Read chapters 4 and 5”");
 
       // Removed, and every change listed with who made it.
       await chapters.getByRole("button", { name: "Remove Read chapters 4 and 5" }).click();
@@ -161,9 +161,9 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
       await editor.getByLabel("Notes").fill("With all the figures");
       await there.getByRole("group", { name: "Show" }).getByRole("button", showDone).click();
       await there.getByRole("button", { name: "Remove Send the report" }).click();
-      await expect(editor.getByText("This item was removed meanwhile.")).toBeVisible();
+      await expect(editor.getByText("This item was removed in the meantime.")).toBeVisible();
       await expect(editor.getByLabel("Notes")).toHaveValue("With all the figures");
-      await editor.getByRole("button", { name: "Add it again" }).click();
+      await editor.getByRole("button", { name: "Add again" }).click();
       await expect(there.getByRole("listitem", { name: "Send the report" })).toContainText("Notes");
     },
   );
@@ -205,12 +205,12 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
         await add(page, "Write the plan");
         const copy = list.getByRole("region", { name: "Copy in SiYuan" });
         await expect(copy).toContainText("Off.");
-        await copy.getByRole("button", { name: "Set it up" }).click();
+        await copy.getByRole("button", { name: "Set up" }).click();
         const form = copy.getByRole("form", { name: "The copy in SiYuan" });
         await form.getByLabel("SiYuan's address").fill(`http://127.0.0.1:${port}`);
         await form.getByLabel("API token").fill("token-123");
-        await form.getByLabel("The page's id").fill("20240101120000-abcdefg");
-        await form.getByRole("button", { name: "Save and write it" }).click();
+        await form.getByLabel("Page ID").fill("20240101120000-abcdefg");
+        await form.getByRole("button", { name: "Save and copy" }).click();
         await expect(copy).toContainText("Written at", { timeout: 30_000 });
         expect(tokens).toEqual(["Token token-123"]);
         expect(blocks.get("20261109000001-copyabc")).toContain("- [ ] Write the plan");
@@ -223,11 +223,11 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
         expect(blocks.size).toBe(1);
 
         // The token is never shown again: the field says it is saved.
-        await copy.getByRole("button", { name: "Change" }).click();
+        await copy.getByRole("button", { name: "Edit" }).click();
         await expect(form.getByLabel("API token")).toHaveValue("");
         await expect(form.getByLabel("API token")).toHaveAttribute(
           "placeholder",
-          "Saved; type a new one to change it",
+          "Saved. Enter a new token to change it",
         );
         expect(realApp.problems).toEqual([]);
       } finally {

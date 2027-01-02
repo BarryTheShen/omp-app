@@ -113,7 +113,7 @@ describe("paste file store", () => {
     if (!(failure instanceof AppFailure)) throw new Error("expected an AppFailure");
     expect(failure.appError.code).toBe("internal");
     expect(failure.appError.message).toBe(
-      "The pasted text could not be saved to the chat's folder.",
+      "The pasted text could not be saved in the chat's folder.",
     );
     expect(failure.appError.message).not.toContain(root);
   });
@@ -180,7 +180,7 @@ describe("attached text files (#2658)", () => {
     expect(failure).toBeInstanceOf(AppFailure);
     if (!(failure instanceof AppFailure)) throw new Error("expected an AppFailure");
     expect(failure.appError.message).toBe(
-      "The attached file could not be saved to the chat's folder.",
+      "The attached file could not be saved in the chat's folder.",
     );
     expect(failure.appError.message).not.toContain(root);
   });

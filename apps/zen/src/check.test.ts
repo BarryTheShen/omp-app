@@ -59,7 +59,7 @@ describe("why omp app's page did not open in the sidebar", () => {
   test("an address that answers with an error is not omp app's page", async () => {
     const why = await whyNotShown(await app(404), EXTENSION);
     expect(why?.kind).toBe("not-the-app");
-    expect(why?.text).toContain("answered 404");
+    expect(why?.text).toContain("returned 404");
   });
 
   test("an app whose frame rule leaves the sidebar out is older than the extension", async () => {
@@ -99,7 +99,7 @@ describe("why omp app's page did not open in the sidebar", () => {
 
   test("an app that answers as it should leaves the sidebar a next step, not a reason", () => {
     expect(noAnswerText("https://omp.example.com", null)).toBe(
-      `${brand.name} at https://omp.example.com answers, but its page didn't open in this sidebar. Click Try again; if it stays like this, open https://omp.example.com in a tab to see whether it opens there.`,
+      `omp app at https://omp.example.com responds, but its page did not open in this sidebar. Select Try again. If this does not help, open https://omp.example.com in a tab.`,
     );
   });
 });

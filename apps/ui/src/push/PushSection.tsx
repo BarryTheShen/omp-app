@@ -76,8 +76,8 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
         (result) =>
           setSaid(
             result.sent > 0
-              ? "Sent: it shows in a moment."
-              : "The device's push service did not take it.",
+              ? "Sent. The notification appears in a moment."
+              : "The device's push service rejected the notification.",
           ),
         (failure: unknown) => setProblem(words(failure)),
       );
@@ -102,17 +102,17 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
       ) : !supported ? (
         <p className="mt-2 text-sm text-t2">
           {needsHomeScreen()
-            ? "On an iPhone or iPad, add the app to the Home Screen (Share → Add to Home Screen) and open it from there: only the Home Screen app gets notifications that open it."
-            : "This browser cannot get the app's notifications."}
+            ? "On an iPhone or iPad, add the app to the Home Screen (Share → Add to Home Screen). Open it from there, because only the Home Screen app receives notifications that open the app."
+            : "This browser cannot receive the app's notifications."}
         </p>
       ) : (
         <Line
           title="Notifications on this device"
-          words="A question waiting for you, or a turn done while no window shows its chat. Tapping one opens the app at that chat."
+          words="Notifies you when a question is waiting for you, or when a turn ends while no window shows its chat. Select a notification to open the chat."
         >
           {mine !== null && mine !== undefined && (
             <Button size="sm" variant="ghost" onClick={test}>
-              Send a test
+              Send test
             </Button>
           )}
           <Switch
@@ -129,7 +129,7 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
         </p>
       )}
       {devices.length > 0 && (
-        <ul aria-label="Devices that get notifications" className="mt-1 flex flex-col">
+        <ul aria-label="Devices with notifications" className="mt-1 flex flex-col">
           {devices.map((each) => (
             <li key={each.id} className="flex items-center gap-3 py-1.5 text-sm text-t2">
               <span className="min-w-0 flex-1 truncate">{each.device}</span>

@@ -87,10 +87,12 @@ export function Wakes({
   return (
     <div className="flex flex-col gap-2">
       {agent.wakes.length === 0 && form === null && (
-        <p className="text-[0.8125rem] text-t3">Nothing yet: it works when you give it a job.</p>
+        <p className="text-[0.8125rem] text-t3">
+          No triggers yet. The agent works when you assign a job.
+        </p>
       )}
       {agent.wakes.length > 0 && (
-        <ul aria-label="What wakes it" className="flex flex-col gap-2">
+        <ul aria-label="Triggers" className="flex flex-col gap-2">
           {agent.wakes.map((wake) => {
             if (form?.id === wake.id) return <li key={wake.id}>{formOf(form, wake)}</li>;
             return (
@@ -215,7 +217,7 @@ function WakeForm({
               onChange={(event) => type({ repo: event.target.value })}
             />
           </Field>
-          <Field id={`${ids}-by`} label="Whose issues" hint={WAKE_HINTS.by}>
+          <Field id={`${ids}-by`} label="Issues opened by" hint={WAKE_HINTS.by}>
             <Input
               id={`${ids}-by`}
               value={typed.by}
@@ -224,7 +226,7 @@ function WakeForm({
               onChange={(event) => type({ by: event.target.value })}
             />
           </Field>
-          <Field id={`${ids}-label`} label="Only with this label (may stay empty)">
+          <Field id={`${ids}-label`} label="Only with this label (optional)">
             <Input
               id={`${ids}-label`}
               value={typed.label}
@@ -235,7 +237,7 @@ function WakeForm({
         </>
       )}
       {kind === "program" && (
-        <Field id={`${ids}-name`} label="The program's name" hint={WAKE_HINTS.program}>
+        <Field id={`${ids}-name`} label="Name of the program" hint={WAKE_HINTS.program}>
           <Input
             id={`${ids}-name`}
             value={typed.name}

@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { memo, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "./controller";
@@ -32,7 +33,7 @@ export const SignInSoonStrip = memo(function SignInSoonStrip({
       })
       .catch((failure: unknown) =>
         setProblem(
-          `Not signed in: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not sign in. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         ),
       )
       .finally(() => setSigningIn(false));
@@ -44,8 +45,8 @@ export const SignInSoonStrip = memo(function SignInSoonStrip({
         className="mx-auto flex max-w-[720px] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_6%,transparent)] py-2 pr-2 pl-3"
       >
         <p className="min-w-0 flex-1 basis-56 text-[0.8125rem] text-pretty text-t2">
-          <span className="font-medium text-t1">{`${soon.name}'s sign-in ends ${soon.left}.`}</span>
-          {" Its chats stop then."}
+          <span className="font-medium text-t1">{`${soon.name}'s sign-in expires ${soon.left}.`}</span>
+          {" Chats that use it then stop."}
         </p>
         <span className="flex gap-1">
           <Button size="sm" disabled={signingIn} onClick={signIn}>

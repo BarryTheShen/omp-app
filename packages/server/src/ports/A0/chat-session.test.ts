@@ -185,7 +185,7 @@ class FakeChatHost implements OmpProcess {
   }
 
   writeLine(line: string): Promise<void> {
-    if (this.#status === "starting") return Promise.reject(new Error("omp has not been started"));
+    if (this.#status === "starting") return Promise.reject(new Error("omp is not running"));
     if (this.exitOnWrite) {
       this.exitOnWrite = false;
       this.crash();
@@ -1606,7 +1606,7 @@ describe("the chat session runtime: opening a chat", () => {
     expect(failure.appError).toEqual({
       code: "model_unavailable",
       message:
-        "This chat used fake/gone-model, which is not available any more. Pick another model to open it.",
+        "This chat used fake/gone-model, which is no longer available. Select another model to open the chat.",
       retryable: false,
     });
   });
@@ -1832,7 +1832,7 @@ describe("the chat session runtime: opening a chat", () => {
     ).rejects.toMatchObject({
       appError: {
         code: "not_found",
-        message: `Session file not found: ${missingFile}`,
+        message: `The chat's file ${missingFile} does not exist`,
         notFoundReason: "chat_gone",
       },
     });
@@ -2774,7 +2774,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
         call("one"),
       ),
     ).rejects.toMatchObject({
-      appError: { code: "not_found", message: `No open thread ${authorityThread}` },
+      appError: { code: "not_found", message: `The chat ${authorityThread} is not open` },
     });
     expect(process.requests).toHaveLength(sent);
 
@@ -2871,7 +2871,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
         call("tab"),
       ),
     ).rejects.toMatchObject({
-      appError: { code: "not_found", message: `No open thread ${authorityThread}` },
+      appError: { code: "not_found", message: `The chat ${authorityThread} is not open` },
     });
     expect(created).toHaveLength(0);
   });
@@ -3330,7 +3330,7 @@ describe("the chat session runtime: the host's requests and UI state", () => {
         kind: "response",
         id: "tool-1",
         ok: false,
-        error: { code: "failed", message: "The page that gave this tool to the chat has closed." },
+        error: { code: "failed", message: "The page that provided this tool was closed." },
       },
     ]);
     const stillOpen = getHandler(handlers, "openRequests")(
@@ -3367,7 +3367,7 @@ describe("the chat session runtime: the host's requests and UI state", () => {
 
     const closed = {
       code: "failed",
-      message: "The page that gave this tool to the chat has closed.",
+      message: "The page that provided this tool was closed.",
     };
     expect(process?.responses).toEqual([
       { kind: "response", id: "tool-1", ok: false, error: closed },
@@ -4991,7 +4991,7 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
       if (starts > 1)
         process.startFailure = new AppFailure({
           code: "omp_exited",
-          message: "Failed to start omp: no memory",
+          message: "Could not start omp. No memory.",
           retryable: true,
         });
     });
@@ -5799,7 +5799,7 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
         if (created.length === 0)
           process.startFailure = new AppFailure({
             code: "omp_exited",
-            message: "Failed to start omp: no memory",
+            message: "Could not start omp. No memory.",
             retryable: true,
           });
       }),

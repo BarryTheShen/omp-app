@@ -60,7 +60,7 @@ realTest.describe("new UI: the dashboard's overview and graphs", () => {
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
       const overview = dashboard(page).getByRole("region", { name: "Overview" });
       await expect(overview).toContainText("Spent in 24 hours");
-      await expect(overview).toContainText("Chats running");
+      await expect(overview).toContainText("Running chats");
       await expect(overview.getByRole("img", { name: /^fake, 5 Hour: 60% used/ })).toBeVisible({
         timeout: 60_000,
       });
@@ -77,8 +77,8 @@ realTest.describe("new UI: the dashboard's overview and graphs", () => {
       await expect(row).not.toContainText("Paused", { timeout: 30_000 });
 
       // Usage: the windows over the day, and each window by chat.
-      await expect(dashboard(page).getByRole("region", { name: "Over the day" })).toBeVisible();
-      await expect(dashboard(page).getByRole("region", { name: "Each chat's part" })).toContainText(
+      await expect(dashboard(page).getByRole("region", { name: "Last 24 hours" })).toBeVisible();
+      await expect(dashboard(page).getByRole("region", { name: "Share per chat" })).toContainText(
         "fake · 60% used",
         { timeout: 30_000 },
       );

@@ -45,7 +45,7 @@ realTest.describe("a chat gone on with in another program", () => {
       await panel.getByRole("button", { name: "New thread" }).click();
       const form = panel.getByRole("region", { name: "New thread" });
       await form.getByRole("textbox", { name: "Title" }).fill("The gutter");
-      await form.getByRole("button", { name: "Open the thread" }).click();
+      await form.getByRole("button", { name: "Open thread" }).click();
       const thread = panel.getByRole("button", { name: /^The gutter, Open/ });
       await expect(thread).toBeVisible();
       // The chat is told of it, and answers.
@@ -64,12 +64,12 @@ realTest.describe("a chat gone on with in another program", () => {
       await pick("Move to Agents");
       await pick("May message everyone", "menuitemcheckbox");
       await page.keyboard.press("Escape");
-      await pick("Takes feature requests", "menuitemcheckbox");
+      await pick("Receives feature requests", "menuitemcheckbox");
       await page.keyboard.press("Escape");
       await pick("Wake-ups…");
       const wakeUps = page.getByRole("dialog", { name: "Wake-ups" });
-      await wakeUps.getByRole("button", { name: "Add a wake-up" }).click();
-      await wakeUps.getByRole("textbox", { name: "What it does then" }).fill("Look at the gutter.");
+      await wakeUps.getByRole("button", { name: "Add wake-up" }).click();
+      await wakeUps.getByRole("textbox", { name: "Instructions" }).fill("Look at the gutter.");
       await wakeUps.getByRole("button", { name: "Add", exact: true }).click();
       await expect(wakeUps).toContainText("Look at the gutter.");
       await page.keyboard.press("Escape");
@@ -85,7 +85,7 @@ realTest.describe("a chat gone on with in another program", () => {
         await expect(dialog(page).getByRole("checkbox", { name })).toBeChecked();
       await expect(dialog(page)).toContainText("Only that chat may message everyone");
       await page.screenshot({ path: join(screenshots, "go-on-asked.png") });
-      await dialog(page).getByRole("button", { name: "Go on" }).click();
+      await dialog(page).getByRole("button", { name: "Continue" }).click();
       await expect(dialog(page)).toHaveCount(0, { timeout: 60_000 });
 
       // The new one is on the screen, with what it knows folded to a line.
@@ -101,7 +101,7 @@ realTest.describe("a chat gone on with in another program", () => {
       await current.hover();
       await current.getByRole("button", { name: "More" }).click();
       const mark = (name: string) => page.getByRole("menuitemcheckbox", { name });
-      await expect(mark("Takes feature requests")).toBeChecked();
+      await expect(mark("Receives feature requests")).toBeChecked();
       await expect(mark("May message everyone")).not.toBeChecked();
       await page.getByRole("menuitem", { name: "Wake-ups…" }).click();
       await expect(wakeUps).toContainText("Look at the gutter.");
@@ -124,7 +124,7 @@ realTest.describe("a chat gone on with in another program", () => {
       await second.hover();
       await second.getByRole("button", { name: "More" }).click();
       await page.getByRole("menuitem", { name: "Go on in omp…" }).click();
-      await dialog(page, "omp").getByRole("button", { name: "Go on" }).click();
+      await dialog(page, "omp").getByRole("button", { name: "Continue" }).click();
       const back = notice(page, "Goes on from “count_reply roof”, on pi");
       await expect(back).toBeVisible({ timeout: 60_000 });
       await back.getByRole("button").click();
@@ -147,7 +147,7 @@ realTest.describe("a chat gone on with in another program", () => {
       const ask = async (): Promise<void> => {
         await page.getByRole("heading", { level: 1 }).getByRole("button").click();
         await page.getByRole("menuitem", { name: "Go on in pi…" }).click();
-        await dialog(page).getByRole("button", { name: "Go on" }).click();
+        await dialog(page).getByRole("button", { name: "Continue" }).click();
         await expect(dialog(page)).toContainText("Writing the summary…");
       };
       await ask();

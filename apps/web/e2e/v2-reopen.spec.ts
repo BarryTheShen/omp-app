@@ -71,7 +71,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
           for (const pane of document.querySelectorAll<HTMLElement>("[data-chat-pane]")) {
             if (pane.offsetParent === null) continue;
             if (pane.querySelector("textarea") === null) seen.push("no message box");
-            if (pane.textContent?.includes("Choose a model") === true) seen.push("no model");
+            if (pane.textContent?.includes("Select a model") === true) seen.push("no model");
           }
         }).observe(document.body, { subtree: true, childList: true, characterData: true });
       });
@@ -293,7 +293,7 @@ realTest.describe("new UI reopening and typing ahead", () => {
       const fakeModel = page
         .getByRole("group", { name: "fake" })
         .getByRole("option", { name: /Fake Model/ });
-      const findModel = page.getByPlaceholder("Find a model");
+      const findModel = page.getByPlaceholder("Search models");
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
       await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
       await page.getByRole("button", { name: /^Model: / }).click();

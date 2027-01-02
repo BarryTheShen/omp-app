@@ -130,7 +130,7 @@ describe("a chat's agent and the to-do list", () => {
       action: "drop",
       id: "nothing",
     });
-    expect(text(gone)).toContain("not in the list");
+    expect(text(gone)).toContain("removed from the list");
     const garbled = await answerAgentCall(list, CHAT, { agent: "main", action: "explode" });
     expect(garbled.isError).toBe(true);
     expect(list.board().items).toEqual([]);

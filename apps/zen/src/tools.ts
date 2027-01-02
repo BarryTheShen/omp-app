@@ -104,7 +104,7 @@ export function webAddress(text: string): string {
   try {
     url = new URL(text.trim());
   } catch {
-    throw new Error(`"${text}" is not an address.`);
+    throw new Error(`"${text}" is not a valid address.`);
   }
   if (url.protocol !== "https:" && url.protocol !== "http:")
     throw new Error("Only http and https addresses can be opened.");

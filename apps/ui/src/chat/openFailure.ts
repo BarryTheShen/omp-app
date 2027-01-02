@@ -1,4 +1,4 @@
-import { AppFailure } from "@omp-app/contracts";
+import { AppFailure, asSentence } from "@omp-app/contracts";
 
 /**
  * Why a chat could not open, in words a person can act on. A new chat whose omp stopped as it started carries the
@@ -11,7 +11,7 @@ export function openFailureText(failure: unknown): string {
   if (failure instanceof AppFailure) {
     switch (failure.appError.startup) {
       case "no_model":
-        return "Could not open this chat: its model is not set up. Sign in to a provider under Settings → Providers → Sign-in, choose a model in the message box, then start a new chat.";
+        return "Could not open this chat. Its model is not set up. Sign in to a provider under Settings → Providers → Sign-in, select a model in the message box, then start a new chat.";
       case "no_credentials":
         return "Could not open this chat: its model's sign-in does not work any more. Sign in again under Settings → Providers → Sign-in, then start a new chat.";
       case "other":
@@ -20,9 +20,9 @@ export function openFailureText(failure: unknown): string {
         break;
     }
     if (failure.appError.code === "not_found")
-      return "Could not open this chat: the app's server no longer has it.";
+      return "Could not open this chat. It is no longer available on the server.";
   }
-  return `Could not open this chat: ${failure instanceof Error ? failure.message : String(failure)}`;
+  return `Could not open this chat. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`;
 }
 
 /** What the person can do about a chat that could not open: open it again, or start a new chat. */

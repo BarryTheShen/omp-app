@@ -251,7 +251,7 @@ describe("the provider usage limits omp reports", () => {
 
     await expect(service.read()).resolves.toEqual({
       state: "unavailable",
-      reason: "omp did not report provider limits within 2 seconds.",
+      reason: "omp did not report usage limits within 2 seconds.",
     });
   });
 
@@ -263,7 +263,10 @@ describe("the provider usage limits omp reports", () => {
 
     const result = await service.read();
 
-    expect(result).toEqual({ state: "unavailable", reason: "omp usage stopped with exit code 3." });
+    expect(result).toEqual({
+      state: "unavailable",
+      reason: "Could not load the usage limits. omp stopped with exit code 3.",
+    });
     expect(JSON.stringify(result)).not.toContain("sk-secret-value");
   });
 
@@ -275,7 +278,7 @@ describe("the provider usage limits omp reports", () => {
 
     await expect(service.read()).resolves.toEqual({
       state: "unavailable",
-      reason: "omp's usage output could not be read.",
+      reason: "Could not read omp's usage data.",
     });
   });
 
@@ -287,7 +290,7 @@ describe("the provider usage limits omp reports", () => {
 
     await expect(service.read()).resolves.toEqual({
       state: "unavailable",
-      reason: "omp's usage output was not in a form this app reads.",
+      reason: "omp's usage data has an unknown format.",
     });
   });
 

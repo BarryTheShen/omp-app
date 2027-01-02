@@ -96,7 +96,7 @@ export async function enablePush(client: AppClient): Promise<void> {
     throw new Error(
       permission === "denied"
         ? "Notifications are off for this app in the system's settings."
-        : "Notifications were not allowed.",
+        : "Notifications are not allowed.",
     );
   }
   const registration = await navigator.serviceWorker.register("/sw.js");

@@ -556,7 +556,7 @@ test(
       name: "web",
       scope: "user",
     } as const;
-    expect((await live.action(tried)).message).toBe("Connected to the MCP server. Found 1 tool.");
+    expect((await live.action(tried)).message).toBe("Connected to the MCP server. 1 tool found.");
 
     // omp's command for them never goes to the model.
     await expect(app.request(threadId, "prompt", { text: "/mcp list" })).rejects.toThrow(

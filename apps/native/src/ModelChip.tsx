@@ -158,7 +158,7 @@ export function ModelChip({
         {plans ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Plan mode on; turn it off"
+            accessibilityLabel="Plan mode is on. Turn off plan mode"
             onPress={() => void chat.setPlanMode(false).catch(() => undefined)}
             hitSlop={8}
             style={({ pressed }) => [
@@ -179,7 +179,7 @@ export function ModelChip({
         <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.chipWatch}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Model: ${words}. Change the role, model or thinking`}
+            accessibilityLabel={`Model: ${words}. Change the role, model or thinking level`}
             onPress={() => {
               void Haptics.selectionAsync();
               show();

@@ -45,7 +45,7 @@ export function NewChatChoices({
       {kind && (
         <ToggleGroup
           data-tour="new-chat-kind"
-          aria-label="What this new chat is"
+          aria-label="New chat type"
           size="sm"
           spacing={0.5}
           className="rounded-lg border border-l2 p-0.5"

@@ -435,7 +435,7 @@ const port = (name: string): Port =>
       try {
         return await call();
       } catch (failure) {
-        if (!String(failure).includes("Connection to the app server closed")) throw failure;
+        if (!String(failure).includes("The connection to the server was closed")) throw failure;
         await new Promise((done) => setTimeout(done, 2000));
         return await call();
       }
@@ -2366,7 +2366,7 @@ await step(
     ]);
     try {
       const question = flow("pair-over-question") + (await asks("question", "Which colour first?"));
-      return question + flow("pair-over-details") + (await asks("details", "Open its chat"));
+      return question + flow("pair-over-details") + (await asks("details", "Open chat"));
     } finally {
       await port("WorkThreadsPort").setState?.({ id: door, state: "closed" });
     }

@@ -52,7 +52,7 @@ export interface PersistentChats {
 const noAgent = (only: string): AppFailure =>
   new AppFailure({
     code: "invalid_args",
-    message: `${only}: move this chat to Agents first.`,
+    message: `${only}. Move this chat to Agents first.`,
     retryable: false,
   });
 
@@ -106,7 +106,7 @@ export function createPersistentChats(context: PersistentChatsContext): Persiste
           if (context.isJob(chat))
             throw new AppFailure({
               code: "invalid_args",
-              message: "This chat is one job of an agent and ends with it.",
+              message: "This chat belongs to one job of an agent and ends with the job.",
               retryable: false,
             });
           // A chat that begins as one has nothing to be told of.
@@ -116,18 +116,18 @@ export function createPersistentChats(context: PersistentChatsContext): Persiste
         },
         allow: (args: unknown, { connectionId }: PortHandlerContext): null => {
           const { chat, toAll } = args as { readonly chat: ThreadId; readonly toAll: boolean };
-          refuseOthers(context.counts(connectionId), "Allow it");
+          refuseOthers(context.counts(connectionId), "Allow this");
           if (book.allow(chat, toAll)) return null;
-          throw noAgent("Only a persistent agent may message everyone");
+          throw noAgent("Only a persistent agent can message everyone");
         },
         takeRequests: (args: unknown, { connectionId }: PortHandlerContext): null => {
           const { chat, requests } = args as {
             readonly chat: ThreadId;
             readonly requests: boolean;
           };
-          refuseOthers(context.counts(connectionId), "Choose it");
+          refuseOthers(context.counts(connectionId), "Select it");
           if (book.takeRequests(chat, requests)) return null;
-          throw noAgent("Only a persistent agent takes feature requests");
+          throw noAgent("Only a persistent agent can receive feature requests");
         },
       },
     },
@@ -139,7 +139,7 @@ export function createPersistentChats(context: PersistentChatsContext): Persiste
         const call = PersistentRequest.safeParse(raw);
         if (!call.success) return refusal("persistent: true or false");
         if (context.isJob(threadId))
-          return refusal("This chat is one job of an agent and ends with it.");
+          return refusal("This chat belongs to one job of an agent and ends with the job.");
         const { persistent } = call.data;
         const isNew = book.set(threadId, persistent, markWords(persistent, "chat"));
         // The line in the chat that says so to the person.

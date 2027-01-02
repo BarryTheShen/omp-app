@@ -90,13 +90,10 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
               name="Tokens in / out"
               value={`${compact.format(shownSummary.totals.inputTokens + shownSummary.totals.cacheReadTokens)} / ${compact.format(shownSummary.totals.outputTokens)}`}
             />
-            <Figure
-              name="Read from the cache"
-              value={percent.format(shownSummary.totals.cacheRate)}
-            />
+            <Figure name="Cache read" value={percent.format(shownSummary.totals.cacheRate)} />
             <Figure name="Failed" value={percent.format(shownSummary.totals.errorRate)} />
             <Figure
-              name="A reply takes"
+              name="Average reply time"
               value={durationWords(shownSummary.totals.averageDuration)}
             />
           </dl>
@@ -108,8 +105,8 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
                 role="img"
                 aria-label={
                   peak === undefined || highest === 0
-                    ? `Cost per ${chosen.per}: nothing spent`
-                    : `Cost per ${chosen.per} over the last ${chosen.label}; the most, ${costWords(highest)}, ${bucketWords(peak.at, range)}`
+                    ? `Cost per ${chosen.per}, nothing spent`
+                    : `Cost per ${chosen.per} over the last ${chosen.label}. The highest was ${costWords(highest)}, ${bucketWords(peak.at, range)}`
                 }
               >
                 <BarChart data={[...shownSummary.buckets]} margin={{ left: 0, right: 8, top: 8 }}>

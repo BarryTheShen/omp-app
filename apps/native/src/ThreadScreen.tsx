@@ -594,7 +594,7 @@ const EntryView = memo(function EntryView({
     case "created": {
       const { text, files } = written(entry);
       return entry.text.trim() === "" && (entry.images?.length ?? 0) === 0 ? (
-        event("opened it")
+        event("opened the thread")
       ) : (
         <View style={styles.entry}>
           {head}
@@ -620,7 +620,7 @@ const EntryView = memo(function EntryView({
       );
     case "progress":
       return event(
-        `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
+        `moved to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
       );
     case "message": {
       const { text, files } = written(entry);
@@ -684,14 +684,16 @@ const EntryView = memo(function EntryView({
         </View>
       );
     case "state":
-      return event(entry.state === "open" ? "reopened it" : "closed it");
+      return event(entry.state === "open" ? "reopened the thread" : "closed the thread");
     case "kind":
-      return event(`made it a ${kindLabel(entry.kind)}`);
+      return event(`changed the kind to ${kindLabel(entry.kind)}`);
     case "owner":
-      return event(entry.owner === null ? "left it to no chat" : "handed it to a chat");
+      return event(
+        entry.owner === null ? "removed the thread from its chat" : "assigned the thread to a chat",
+      );
     case "tags":
       return event(
-        entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}`,
+        entry.tags.length === 0 ? "removed the tags" : `set the tags to ${entry.tags.join(", ")}`,
       );
     default:
       return null;
@@ -957,7 +959,7 @@ function QuestionView({
       {choices ? (
         <Choice
           label="Other…"
-          description="Write your own answer"
+          description="Enter your own answer"
           multi={multi}
           picked={typed !== undefined}
           onPress={() => {
@@ -974,7 +976,7 @@ function QuestionView({
           style={styles.input}
           value={typed ?? ""}
           onChangeText={(text) => change(withOther(now, text, multi))}
-          placeholder={choices ? "Write your own answer" : "Your answer"}
+          placeholder={choices ? "Enter your own answer" : "Your answer"}
           placeholderTextColor={colors.muted}
           multiline
           autoFocus={writing}

@@ -39,7 +39,7 @@ class FakePort {
   readonly listed = Promise.withResolvers<void>();
   async putPiece(args: { recordingId: string; startedAt: number; index: number; data: string }) {
     if (this.noLine !== null) await this.noLine;
-    if (this.away) throw new Error("Connection to the app server closed");
+    if (this.away) throw new Error("The connection to the server was closed");
     this.taken.set(
       `${args.recordingId} ${args.index}`,
       Uint8Array.from(Buffer.from(args.data, "base64")),

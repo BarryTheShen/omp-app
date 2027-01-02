@@ -1,5 +1,11 @@
 import type { AppClient } from "@omp-app/client";
-import { YOUR_YES_LINE_MAX, YOUR_YES_LINES_MAX, YourYes, YourYesPort } from "@omp-app/contracts";
+import {
+  asSentence,
+  YOUR_YES_LINE_MAX,
+  YOUR_YES_LINES_MAX,
+  YourYes,
+  YourYesPort,
+} from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { afterOutage, follow } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
@@ -9,14 +15,14 @@ const kept = lastSeen("your-yes", checkedBy(YourYes));
 
 /** What the page says, on the phone too. */
 export const YOUR_YES = {
-  title: "What needs your yes",
-  about: "What chats and agents ask you about before they do it",
+  title: "Actions that need approval",
+  about: "Actions that chats and agents ask you about first",
   detail:
-    "One a line, in your words. A yes covers the one matter you were asked about. Every chat is told this list as it starts; only you can change it, on your own devices.",
-  field: "What needs your yes, one a line",
-  lost: "Your list was changed by a program on the app's computer. The app's own list holds until you save yours again.",
-  save: "Save what needs your yes",
-  standard: "Use the app's list",
+    "One per line, in your own words. An approval covers only the matter you were asked about. Every chat receives this list when it starts. Only you can change it, on your own devices.",
+  field: "Actions that need approval, one per line",
+  lost: "Your list was changed by a program on the server. The app's own list applies until you save yours again.",
+  save: "Save list",
+  standard: "Use default list",
 } as const;
 
 const failureText = (failure: unknown): string =>
@@ -32,7 +38,7 @@ export function listProblem(lines: readonly string[]): string | null {
   const long = lines.find((line) => line.length > YOUR_YES_LINE_MAX);
   return long === undefined
     ? null
-    : `“${long.slice(0, 30)}…” is longer than ${YOUR_YES_LINE_MAX} letters.`;
+    : `“${long.slice(0, 30)}…” is longer than ${YOUR_YES_LINE_MAX} characters.`;
 }
 
 /**
@@ -96,7 +102,8 @@ export function useYourYes(client: AppClient): {
           // Typed on since: that is not saved yet.
           setTyped((since) => (since === typed ? null : since));
         },
-        (failure: unknown) => setProblem(`Not saved: ${failureText(failure)}`),
+        (failure: unknown) =>
+          setProblem(`Could not save the key. ${asSentence(failureText(failure))}`),
       )
       .finally(() => setSaving(false));
   };

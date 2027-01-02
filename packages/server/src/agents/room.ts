@@ -81,7 +81,7 @@ export class DiskRoom {
     const left = await this.#left();
     return left === null || left.free >= left.toBegin
       ? null
-      : `The disk has only ${gb(left.free)} left. It begins once ${gb(left.toBegin)} are free.`;
+      : `The disk has only ${gb(left.free)} left. The job starts when ${gb(left.toBegin)} are free.`;
   }
 
   /** Which jobs at work must stop for what they take of the disk, and why. */
@@ -98,7 +98,7 @@ export class DiskRoom {
         else if (inMemory !== null && inMemory > IN_MEMORY)
           why.set(
             id,
-            `It keeps ${gb(inMemory)} in the computer's memory, in its folder for sockets, and ${gb(IN_MEMORY)} is the most.`,
+            `The job uses ${gb(inMemory)} of memory for its socket folder. The maximum is ${gb(IN_MEMORY)}.`,
           );
         else if (last !== undefined && this.#deps.now() - last.at < MEASURED_EVERY_MS)
           measured.set(id, last);
@@ -111,7 +111,7 @@ export class DiskRoom {
           else
             why.set(
               id,
-              `Its folder grew by ${gb(bytes - began)} in this job, and ${gb(JOB_ADDS)} is the most.`,
+              `The job's folder grew by ${gb(bytes - began)}. The maximum is ${gb(JOB_ADDS)}.`,
             );
         }
       }

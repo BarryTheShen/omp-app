@@ -32,7 +32,7 @@ export function QuestionsPart({
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       {chats === null ? (
         problem === null ? (
-          <Text style={kit.muted}>Reading the questions…</Text>
+          <Text style={kit.muted}>Loading the questions…</Text>
         ) : null
       ) : chats.length === 0 ? (
         <Text style={kit.muted}>

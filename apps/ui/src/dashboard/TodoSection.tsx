@@ -97,7 +97,7 @@ function TodoEditor({
       state,
     }).then(close, (failure: unknown) => {
       setSaving(false);
-      setProblem(problemWords(failure, LATER, "save it"));
+      setProblem(problemWords(failure, LATER, "save the item"));
     });
   };
   return (
@@ -165,7 +165,7 @@ function TodoEditor({
         </div>
       </div>
       <ToggleGroup
-        aria-label="Where it stands"
+        aria-label="Status"
         size="sm"
         spacing={0.5}
         className="self-start rounded-lg border border-l2 p-0.5"
@@ -179,7 +179,7 @@ function TodoEditor({
             ["open", "To do"],
             ["doing", "Doing"],
             ["done", "Done"],
-            ["dropped", "Dropped"],
+            ["dropped", "Canceled"],
           ] as const
         ).map(([value, label]) => (
           <ToggleGroupItem
@@ -191,7 +191,7 @@ function TodoEditor({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      {gone && <p className="text-xs text-warn-ink">This item was removed meanwhile.</p>}
+      {gone && <p className="text-xs text-warn-ink">This item was removed in the meantime.</p>}
       {problem !== null && (
         <p role="alert" className="text-xs text-bad-ink">
           {problem}
@@ -204,7 +204,7 @@ function TodoEditor({
           className="max-sm:h-11"
           disabled={title.trim() === "" || saving}
         >
-          {gone ? "Add it again" : saving ? "Saving…" : "Save"}
+          {gone ? "Add again" : saving ? "Saving…" : "Save"}
         </Button>
         <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={close}>
           Cancel
@@ -251,7 +251,8 @@ function TodoRow({
   const chat = item.chat;
   const phone = usePhone();
   const icon = "size-7 text-t3 hover:text-t1 tablet:size-11";
-  const startWords = item.state === "doing" ? `Stop doing ${item.title}` : `Start ${item.title}`;
+  const startWords =
+    item.state === "doing" ? `Stop working on ${item.title}` : `Start ${item.title}`;
   const start = (): void => onChange({ state: item.state === "doing" ? "open" : "doing" });
   return (
     <li aria-label={item.title} className="group border-b border-l2 last:border-b-0">
@@ -273,7 +274,7 @@ function TodoRow({
           </span>
           <span className="flex flex-wrap gap-x-2 text-xs text-t3">
             {item.state === "doing" && <span className="text-accent-ink">Doing</span>}
-            {dropped && <span>Dropped</span>}
+            {dropped && <span>Canceled</span>}
             {item.due !== null && (
               <span className={cn(!done && overdue(item.due) && "text-bad-ink")}>
                 Due {dayWords(item.due)}
@@ -294,7 +295,7 @@ function TodoRow({
                   })
                 }
               >
-                Open {chat.title === null ? "its chat" : `“${chat.title}”`}
+                Open {chat.title === null ? "the chat" : `“${chat.title}”`}
               </button>
             )}
           </span>
@@ -312,7 +313,7 @@ function TodoRow({
               {!done && !dropped && (
                 <DropdownMenuItem onClick={start}>
                   {item.state === "doing" ? <Square /> : <Play />}
-                  {item.state === "doing" ? "Stop doing it" : "Start it"}
+                  {item.state === "doing" ? "Stop working" : "Start"}
                 </DropdownMenuItem>
               )}
               {!first && (
@@ -354,7 +355,7 @@ function TodoRow({
               variant="ghost"
               size="icon-sm"
               className={icon}
-              aria-label={`Move up: ${item.title}`}
+              aria-label={`Move ${item.title} up`}
               disabled={first}
               onClick={() => onMove(-1)}
             >
@@ -364,7 +365,7 @@ function TodoRow({
               variant="ghost"
               size="icon-sm"
               className={icon}
-              aria-label={`Move down: ${item.title}`}
+              aria-label={`Move ${item.title} down`}
               disabled={last}
               onClick={() => onMove(1)}
             >
@@ -474,7 +475,7 @@ export function TodoSection({
     if (neighbour === undefined) return;
     // Up: before the one above. Down: before the one after the one below, or last.
     const before = step === -1 ? neighbour.id : (inList[at + 2]?.id ?? null);
-    attempt(edit.move(item.id, before), "move it");
+    attempt(edit.move(item.id, before), "move the item");
   };
 
   return (
@@ -489,7 +490,7 @@ export function TodoSection({
           className="min-w-48 flex-[3] max-sm:h-11"
         />
         <Input
-          aria-label="To the list"
+          aria-label="List"
           value={list}
           list={`${id}-lists`}
           maxLength={TODO_LIST_NAME_MAX}
@@ -566,10 +567,10 @@ export function TodoSection({
       {board !== null && shown.length === 0 && (
         <p className="text-sm text-t3">
           {needle !== ""
-            ? `Nothing in the list matches “${search.trim()}”.`
+            ? `No items match “${search.trim()}”.`
             : show === "done"
-              ? "Nothing done yet."
-              : "Nothing to do. Add what's next above; your chats can add to it too."}
+              ? "No completed items yet."
+              : "No open items. Add one above. Your chats can also add items."}
         </p>
       )}
       {listsOf(lists, shown).map((name) => {
@@ -578,7 +579,7 @@ export function TodoSection({
         return (
           <section key={name} aria-label={name} className="flex flex-col">
             <h4 className="text-xs font-medium text-t3">{name}</h4>
-            <ul aria-label={`${name}: its items`} className="flex flex-col">
+            <ul aria-label={`Items in ${name}`} className="flex flex-col">
               {inList.map((item, index) => (
                 <TodoRow
                   key={item.id}
@@ -588,10 +589,10 @@ export function TodoSection({
                   edited={editing?.id === item.id ? editing : null}
                   gone={!items.some(({ id }) => id === item.id)}
                   lists={lists}
-                  onChange={(fields) => attempt(edit.update(item.id, fields), "change it")}
+                  onChange={(fields) => attempt(edit.update(item.id, fields), "change the item")}
                   onSave={(fields) => save(item, fields)}
                   onMove={(step) => move(item, inList, step)}
-                  onRemove={() => attempt(edit.remove(item.id), "remove it")}
+                  onRemove={() => attempt(edit.remove(item.id), "remove the item")}
                   onEdit={(open) =>
                     // Closed once it is saved: another one's editor may be open by then, with what is being written in it.
                     setEditing((now) => (open ? item : now?.id === item.id ? null : now))
@@ -615,7 +616,7 @@ export function TodoSection({
               size="xs"
               className="max-sm:h-11"
               disabled={undoing}
-              onClick={() => attempt(undo(newest.id), "take it back")}
+              onClick={() => attempt(undo(newest.id), "undo the change")}
             >
               Undo
             </Button>
@@ -639,7 +640,7 @@ export function TodoSection({
               aria-expanded={historyOpen}
               onClick={() => setHistoryOpen((open) => !open)}
             >
-              {historyOpen ? "Hide the changes" : "All changes"}
+              {historyOpen ? "Hide changes" : "All changes"}
             </Button>
           </div>
           {historyOpen && (
@@ -659,7 +660,7 @@ export function TodoSection({
                     className="max-sm:h-11"
                     aria-label={`Undo: ${authorWords(change.author)} ${changeWords(change)} “${change.title}”`}
                     disabled={undoing}
-                    onClick={() => attempt(undo(change.id), "take it back")}
+                    onClick={() => attempt(undo(change.id), "undo the change")}
                   >
                     Undo
                   </Button>
@@ -738,7 +739,7 @@ function SiyuanCopy({
           setToken("");
           if (state.lastWrite?.ok === true) setOpen(false);
         },
-        (failure: unknown) => setProblem(problemWords(failure, LATER, "set the copy")),
+        (failure: unknown) => setProblem(problemWords(failure, LATER, "set up the copy")),
       )
       .finally(() => setSaving(false));
   };
@@ -747,7 +748,7 @@ function SiyuanCopy({
     todos
       .setMirror({ off: true })
       .then(setMirror, (failure: unknown) =>
-        setProblem(problemWords(failure, LATER, "turn the copy off")),
+        setProblem(problemWords(failure, LATER, "turn off the copy")),
       );
   };
   return (
@@ -763,7 +764,7 @@ function SiyuanCopy({
           aria-expanded={open}
           onClick={() => setOpen((now) => !now)}
         >
-          {open ? "Close" : mirror.target === null ? "Set it up" : "Change"}
+          {open ? "Close" : mirror.target === null ? "Set up" : "Edit"}
         </Button>
       </div>
       {open && (
@@ -773,9 +774,9 @@ function SiyuanCopy({
           className="flex flex-col gap-2 rounded-md border border-l2 bg-l1 p-2 text-xs text-t3"
         >
           <p>
-            The list is copied to the end of a SiYuan page as one block, rewritten after each
-            change; ticks made there count here. The API token is in SiYuan's Settings, under About;
-            it stays on this server.
+            The list is added to the end of a SiYuan page as one block and updated after each
+            change. Items that you check there are also checked here. The API token is in SiYuan's
+            Settings under About and stays on this server.
           </p>
           <label htmlFor={`${id}-address`}>SiYuan's address</label>
           <Input
@@ -789,12 +790,12 @@ function SiyuanCopy({
             id={`${id}-token`}
             type="password"
             autoComplete="off"
-            placeholder={mirror.tokenSaved ? "Saved; type a new one to change it" : ""}
+            placeholder={mirror.tokenSaved ? "Saved. Enter a new token to change it" : ""}
             value={token}
             onChange={(event) => setToken(event.target.value)}
             className="max-sm:h-11"
           />
-          <label htmlFor={`${id}-target`}>The page's id (its block id, as Copy ID gives it)</label>
+          <label htmlFor={`${id}-target`}>Page ID (the block ID from Copy ID)</label>
           <Input
             id={`${id}-target`}
             placeholder="20240101120000-abcdefg"
@@ -819,7 +820,7 @@ function SiyuanCopy({
                 (!mirror.tokenSaved && token.trim() === "")
               }
             >
-              {saving ? "Writing…" : "Save and write it"}
+              {saving ? "Writing…" : "Save and copy"}
             </Button>
             {mirror.target !== null && (
               <Button
@@ -829,7 +830,7 @@ function SiyuanCopy({
                 className="max-sm:h-11"
                 onClick={turnOff}
               >
-                Turn it off
+                Turn off
               </Button>
             )}
           </div>

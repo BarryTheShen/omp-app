@@ -32,7 +32,7 @@ async function openTools(page: Page): Promise<void> {
     .getByRole("navigation", { name: "Settings sections" })
     .getByRole("button", { name: /^Tools/ })
     .click();
-  await expect(servers(page)).toContainText("None added yet", { timeout: 60_000 });
+  await expect(servers(page)).toContainText("No servers yet", { timeout: 60_000 });
 }
 
 realTest.describe("new UI: editing MCP servers", () => {
@@ -45,8 +45,8 @@ realTest.describe("new UI: editing MCP servers", () => {
       await openTools(page);
       const file = () => readMcp(realApp.mcpConfigPath).mcpServers ?? {};
 
-      await servers(page).getByRole("button", { name: "Add a server" }).click();
-      const editor = page.getByRole("dialog", { name: "Add an MCP server" });
+      await servers(page).getByRole("button", { name: "Add server" }).click();
+      const editor = page.getByRole("dialog", { name: "Add MCP server" });
       // Exact labels: "Command" is also in "By starting a command", "Name" in "Variable 1 name".
       await editor.getByLabel("Name", { exact: true }).fill("files");
       await editor.getByLabel("Command", { exact: true }).fill("node");
@@ -54,7 +54,7 @@ realTest.describe("new UI: editing MCP servers", () => {
       await page.mouse.click(8, 8);
       await expect(editor.getByLabel("Name", { exact: true })).toHaveValue("files");
       await editor.getByLabel("Arguments", { exact: true }).fill("server.js\n--root\n/srv");
-      await editor.getByRole("button", { name: "Add a variable" }).click();
+      await editor.getByRole("button", { name: "Add variable" }).click();
       await editor.getByLabel("Variable 1 name", { exact: true }).fill("TOKEN");
       await editor.getByLabel("Variable 1 value", { exact: true }).fill("s3cret");
       await editor.getByRole("button", { name: "Add", exact: true }).click();
@@ -74,7 +74,7 @@ realTest.describe("new UI: editing MCP servers", () => {
       const edit = page.getByRole("dialog", { name: "Edit files" });
       const secret = edit.getByLabel("Variable 1 value", { exact: true });
       await expect(secret).toHaveValue("");
-      await expect(secret).toHaveAttribute("placeholder", "Saved; type to replace");
+      await expect(secret).toHaveAttribute("placeholder", "Saved. Enter a new value to replace");
       await edit
         .getByLabel("Arguments", { exact: true })
         .fill("server.js\n--root\n/srv\n--verbose");
@@ -113,10 +113,10 @@ realTest.describe("new UI: editing MCP servers", () => {
       const page = await realApp.open({ path: "/" });
       await openTools(page);
 
-      await servers(page).getByRole("button", { name: "Add a server" }).click();
-      const editor = page.getByRole("dialog", { name: "Add an MCP server" });
+      await servers(page).getByRole("button", { name: "Add server" }).click();
+      const editor = page.getByRole("dialog", { name: "Add MCP server" });
       await editor.getByRole("button", { name: "JSON" }).click();
-      await editor.getByLabel("The server's JSON", { exact: true }).fill(
+      await editor.getByLabel("Server JSON", { exact: true }).fill(
         JSON.stringify({
           mcpServers: {
             docs: {
@@ -129,10 +129,10 @@ realTest.describe("new UI: editing MCP servers", () => {
       );
       await editor.getByRole("button", { name: "Fill the form" }).click();
       await expect(editor.getByRole("status")).toHaveText(
-        "This JSON has 2 servers: the form has the first, docs. Add the others one at a time.",
+        "This JSON has 2 servers. The form shows the first one, docs. Add the others separately.",
       );
       await expect(editor.getByLabel("Name", { exact: true })).toHaveValue("docs");
-      await expect(editor.getByRole("radio", { name: "At an address, over HTTP" })).toBeChecked();
+      await expect(editor.getByRole("radio", { name: "HTTP address" })).toBeChecked();
       await expect(editor.getByLabel("Address", { exact: true })).toHaveValue(
         "https://docs.example.com/mcp",
       );

@@ -7,11 +7,12 @@ export const PLAN_OPTIONS = [
   { added: { label: "Build it" }, stands: "yes", begins: /^build it\b/i },
   {
     // The pick alone tells the chat nothing it could change.
-    added: { label: "Change it", description: "Say what, in a note or a reply" },
+    added: { label: "Change it", description: "Describe the changes in a note or a reply" },
     stands: "changes",
     begins: /^change it\b/i,
   },
-  { added: { label: "Don't build it" }, stands: "no", begins: /^don['’]t build it\b/i },
+  // Apps that are out know a plan only by these words; for others they would pick "Build it" before the person does.
+  { added: { label: "Don't build it" }, stands: "no", begins: /^(?:do not|don['’]t) build it\b/i },
 ] as const;
 
 export const planOption = (label: string) =>

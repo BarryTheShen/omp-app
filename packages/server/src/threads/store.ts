@@ -3,11 +3,11 @@ import { join } from "node:path";
 import {
   attachedSummary,
   firstLetters,
+  isWentAheadNote,
   type OpenWorkThreadArgs,
   plainLine,
   ThreadId,
   WORK_THREAD_IMAGE_BYTES_MAX,
-  WORK_THREAD_WENT_AHEAD,
   WorkBriefing,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
@@ -470,7 +470,7 @@ export class WorkThreadStore {
   seen(id: WorkThreadId, at: number): Promise<WorkThreadSummary> {
     return this.#serial(async () => {
       const kept = this.#threads.get(id);
-      if (kept === undefined) throw new WorkThreadRefused(`there is no thread ${id}`);
+      if (kept === undefined) throw new WorkThreadRefused(`There is no thread ${id}`);
       const time = Math.min(at, this.#now());
       if (time <= (this.#seen.get(id) ?? 0)) return kept.summary;
       this.#seen.set(id, time);
@@ -485,7 +485,7 @@ export class WorkThreadStore {
   setPinned(id: WorkThreadId, pinned: boolean): Promise<WorkThreadSummary> {
     return this.#serial(async () => {
       const kept = this.#threads.get(id);
-      if (kept === undefined) throw new WorkThreadRefused(`there is no thread ${id}`);
+      if (kept === undefined) throw new WorkThreadRefused(`There is no thread ${id}`);
       if (pinned === this.#pins.has(id)) return kept.summary;
       if (pinned) this.#pins.set(id, this.#now());
       else this.#pins.delete(id);
@@ -604,7 +604,7 @@ export class WorkThreadStore {
       const there = known === undefined ? undefined : this.#threads.get(known.thread);
       if (there !== undefined) return there.summary;
       const id = WorkThreadId.parse(this.#newId());
-      if (this.#threads.has(id)) throw new WorkThreadRefused(`thread ${id} exists already`);
+      if (this.#threads.has(id)) throw new WorkThreadRefused(`The thread ${id} already exists`);
       if (args.parent !== undefined) this.#checkParent(null, args.parent);
       const images = await this.#saveImages(id, "e1", uploads);
       const entry = WorkThreadEntry.parse({
@@ -639,7 +639,7 @@ export class WorkThreadStore {
   ): Promise<{ readonly summary: WorkThreadSummary; readonly entry: WorkThreadEntry }> {
     return this.#serial(async () => {
       const kept = this.#threads.get(id);
-      if (kept === undefined) throw new WorkThreadRefused(`there is no thread ${id}`);
+      if (kept === undefined) throw new WorkThreadRefused(`There is no thread ${id}`);
       const known = call === undefined ? undefined : this.#calls.get(call);
       const before = kept.entries.find((entry) => entry.id === known?.entry);
       if (known?.thread === id && before !== undefined)
@@ -674,13 +674,13 @@ export class WorkThreadStore {
   #checkParent(child: WorkThreadId | null, parent: WorkThreadId | null): void {
     if (parent === null) return;
     const found = this.#threads.get(parent)?.summary;
-    if (found === undefined) throw new WorkThreadRefused(`there is no thread ${parent}`);
+    if (found === undefined) throw new WorkThreadRefused(`There is no thread ${parent}`);
     if (parent === child) throw new WorkThreadRefused("a thread is not its own sub-thread");
     if (found.kind === "briefing")
       throw new WorkThreadRefused("the daily briefing has no sub-threads");
     if ((found.parent ?? null) !== null)
       throw new WorkThreadRefused(
-        `thread ${parent} is a sub-thread of ${found.parent}: put it under that one (one level)`,
+        `The thread ${parent} is a sub-thread of ${found.parent}. Add it to that thread instead (only one level is possible)`,
       );
     if (child === null) return;
     if (this.#threads.get(child)?.summary.kind === "briefing")
@@ -688,7 +688,7 @@ export class WorkThreadStore {
     for (const kept of this.#threads.values())
       if (kept.summary.parent === child)
         throw new WorkThreadRefused(
-          `thread ${child} has sub-threads of its own: it cannot become one (one level)`,
+          `The thread ${child} has its own sub-threads, so it cannot become one (only one level is possible)`,
         );
   }
 
@@ -732,11 +732,11 @@ export class WorkThreadStore {
       bytes: Buffer.from(upload.data, "base64"),
     }));
     if (decoded.some(({ bytes }) => bytes.length === 0))
-      throw new WorkThreadRefused("an image is empty");
+      throw new WorkThreadRefused("An image is empty");
     const total = decoded.reduce((sum, { bytes }) => sum + bytes.length, 0);
     if (total > WORK_THREAD_IMAGE_BYTES_MAX)
       throw new WorkThreadRefused(
-        `the images are ${(total / 1024 / 1024).toFixed(1)} MB together; a message takes ${WORK_THREAD_IMAGE_BYTES_MAX / 1024 / 1024} MB`,
+        `The images have ${(total / 1024 / 1024).toFixed(1)} MB in total. A message can have at most ${WORK_THREAD_IMAGE_BYTES_MAX / 1024 / 1024} MB`,
       );
     const folder = this.#filesOf(id);
     await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -909,10 +909,11 @@ function checkFirst(
 ): void {
   const given = kept.asks.get(ask)?.answers.get(questionId);
   if (given === undefined) return;
-  if (by.kind === "app") throw new WorkThreadRefused(`question "${questionId}" has its answer`);
-  if (given.note?.startsWith(WORK_THREAD_WENT_AHEAD) === true)
+  if (by.kind === "app")
+    throw new WorkThreadRefused(`The question "${questionId}" is already answered`);
+  if (isWentAheadNote(given.note))
     throw new WorkThreadRefused(
-      `nobody had answered in time, so it just went ahead with "${given.picked.join(", ")}": write in the thread what you want instead`,
+      `No answer arrived in time, so the agent went ahead with "${given.picked.join(", ")}". Write in the thread what you want instead`,
     );
 }
 
@@ -923,16 +924,14 @@ function check(kept: Kept, post: WorkThreadPost): void {
       const ids = new Set<string>();
       for (const question of post.questions) {
         if (ids.has(question.id))
-          throw new WorkThreadRefused(`two questions have the id "${question.id}"`);
+          throw new WorkThreadRefused(`Two questions have the ID "${question.id}"`);
         ids.add(question.id);
         const labels = new Set(question.options.map((option) => option.label));
         if (labels.size !== question.options.length)
-          throw new WorkThreadRefused(
-            `question "${question.id}" has two choices of the same label`,
-          );
+          throw new WorkThreadRefused(`The question "${question.id}" has two identical choices`);
         if (question.recommended !== undefined && question.recommended >= question.options.length)
           throw new WorkThreadRefused(
-            `question "${question.id}" recommends a choice it does not have`,
+            `The question "${question.id}" recommends a choice that does not exist`,
           );
       }
       return;
@@ -941,15 +940,17 @@ function check(kept: Kept, post: WorkThreadPost): void {
       const ask = kept.asks.get(post.ask);
       const question = ask?.questions.get(post.questionId);
       if (ask === undefined || question === undefined)
-        throw new WorkThreadRefused(`there is no question "${post.questionId}" in ${post.ask}`);
+        throw new WorkThreadRefused(`There is no question "${post.questionId}" in ${post.ask}`);
       if (ask.sent.has(post.questionId))
-        throw new WorkThreadRefused(`question "${post.questionId}" was answered and sent already`);
+        throw new WorkThreadRefused(
+          `The question "${post.questionId}" was already answered and sent`,
+        );
       const labels = new Set(question.options.map((option) => option.label));
       for (const label of post.answer.picked)
         if (!labels.has(label))
-          throw new WorkThreadRefused(`question "${post.questionId}" has no choice "${label}"`);
+          throw new WorkThreadRefused(`The question "${post.questionId}" has no choice "${label}"`);
       if (!question.multi && post.answer.picked.length > 1)
-        throw new WorkThreadRefused(`question "${post.questionId}" takes one choice`);
+        throw new WorkThreadRefused(`The question "${post.questionId}" allows only one choice`);
       if (post.answer.skipped && (post.answer.picked.length > 0 || post.answer.typed !== undefined))
         throw new WorkThreadRefused("a skipped question has no answer");
       if (
@@ -957,17 +958,17 @@ function check(kept: Kept, post: WorkThreadPost): void {
         post.answer.picked.length === 0 &&
         (post.answer.typed === undefined || post.answer.typed.trim() === "")
       )
-        throw new WorkThreadRefused(`the answer to "${post.questionId}" is empty`);
+        throw new WorkThreadRefused(`The answer to "${post.questionId}" is empty`);
       return;
     }
     case "sent": {
       const ask = kept.asks.get(post.ask);
-      if (ask === undefined) throw new WorkThreadRefused(`there is no ask ${post.ask}`);
+      if (ask === undefined) throw new WorkThreadRefused(`There is no ask ${post.ask}`);
       for (const questionId of post.questionIds) {
         if (!ask.answers.has(questionId))
-          throw new WorkThreadRefused(`question "${questionId}" has no answer to send`);
+          throw new WorkThreadRefused(`The question "${questionId}" has no answer to send`);
         if (ask.sent.has(questionId))
-          throw new WorkThreadRefused(`question "${questionId}" was sent already`);
+          throw new WorkThreadRefused(`The question "${questionId}" was already sent`);
       }
       return;
     }

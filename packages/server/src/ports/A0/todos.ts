@@ -83,7 +83,7 @@ export function createTodosRuntime(context: TodosContext): {
       if (mirror === undefined) {
         throw new AppFailure({
           code: "unavailable",
-          message: "This run of the app keeps no copy of the list in SiYuan.",
+          message: "Copies of the list in SiYuan are not available on this server.",
           retryable: false,
         });
       }

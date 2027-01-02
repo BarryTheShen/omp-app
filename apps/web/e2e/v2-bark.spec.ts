@@ -64,10 +64,12 @@ realTest.describe("new UI notifications through Bark", () => {
         await bark(page).getByLabel("Bark server").fill(service.address);
         await bark(page).getByLabel("Device key").fill("AbCdEfGh12");
         await bark(page).getByRole("button", { name: "Save" }).click();
-        await expect(bark(page)).toContainText(`Notifications also go to ${service.address}.`);
+        await expect(bark(page)).toContainText(
+          `Notifications are also sent to ${service.address}.`,
+        );
         // The key went to the server and is not shown again.
         await expect(bark(page).getByLabel("Device key")).toHaveCount(0);
-        await bark(page).getByRole("button", { name: "Send a test" }).click();
+        await bark(page).getByRole("button", { name: "Send test" }).click();
         await expect(bark(page).getByRole("status")).toContainText("Sent to 1 place");
         expect(service.pushed.at(-1)).toMatchObject({
           path: "/AbCdEfGh12",
@@ -85,7 +87,9 @@ realTest.describe("new UI notifications through Bark", () => {
         const before = service.pushed.length;
         await page.close();
         await expect(async () => {
-          const done = service.pushed.slice(before).find((each) => each.fields.body === "Complete");
+          const done = service.pushed
+            .slice(before)
+            .find((each) => each.fields.body === "Completed");
           expect(done?.fields.url).toMatch(/^ompapp-native:\/\/chat\/[^/]+$/);
           expect(done?.fields.id).toMatch(/^omp-chat-/);
         }).toPass({ timeout: 180_000 });

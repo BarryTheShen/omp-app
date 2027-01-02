@@ -14,10 +14,10 @@ export async function pauseAllChats(client: AppClient, paused: boolean): Promise
       failure instanceof AppFailure &&
       (failure.appError.code === "invalid_args" || failure.appError.code === "not_found")
     ) {
-      throw new Error("This app server cannot pause every chat yet; it needs an update.");
+      throw new Error("This server cannot pause all chats yet. Update the server.");
     }
     throw failure;
   }
-  if (chats === 0) return "No chat is running.";
+  if (chats === 0) return "No chats are running.";
   return `${paused ? "Paused" : "Resumed"} ${chats} ${chats === 1 ? "chat" : "chats"}.`;
 }

@@ -32,9 +32,9 @@ realTest.describe("new UI agents", () => {
       const page = await realApp.open({ path: "/" });
       await openPage(page, "Board keeper");
       const row = agents(page).getByRole("button", { name: /^Board keeper, / });
-      await expect(row).toHaveAccessibleName("Board keeper, When you give it a job");
+      await expect(row).toHaveAccessibleName("Board keeper, When you assign a job");
       await expect(row).toHaveAttribute("aria-current", "true");
-      await expect(part(page, "What it does").locator("strong")).toHaveText("boards");
+      await expect(part(page, "Instructions").locator("strong")).toHaveText("boards");
 
       const box = page.getByRole("textbox", { name: "Give Board keeper a job" });
       await box.fill("stream_held look at the boards");
@@ -63,13 +63,13 @@ realTest.describe("new UI agents", () => {
       await row.click();
       await jobs.getByRole("button", { name: "Stop stream_held look at the boards" }).click();
       await expect(job).toContainText("Stopped", { timeout: 60_000 });
-      await expect(row).toHaveAccessibleName("Board keeper, When you give it a job", {
+      await expect(row).toHaveAccessibleName("Board keeper, When you assign a job", {
         timeout: 30_000,
       });
 
       // What a job notes for the next one stands on the page, with the job that did.
       const notes = part(page, "Notes");
-      await expect(notes).toContainText("Nothing yet.");
+      await expect(notes).toContainText("No notes yet.");
       const note = { action: "add", text: "The **north** board asks for a sign-in." };
       await box.fill(`call_tool agent_notes ${JSON.stringify(note)}`);
       await box.press("Enter");
@@ -88,7 +88,7 @@ realTest.describe("new UI agents", () => {
       await openPage(page, "Night watch");
       const row = agents(page).getByRole("button", { name: /^Night watch, / });
 
-      const wakes = part(page, "What wakes it");
+      const wakes = part(page, "Triggers");
       const add = async (kind: string): Promise<void> => {
         await wakes.getByRole("button", { name: "Add", exact: true }).click();
         await page.getByRole("menuitem", { name: kind }).click();
@@ -96,8 +96,8 @@ realTest.describe("new UI agents", () => {
       await add("At a set time");
       const time = wakes.getByRole("form", { name: "At a set time" });
       await time.getByRole("button", { name: "Add" }).click();
-      await expect(time.getByRole("alert")).toHaveText("Write what it does then.");
-      await time.getByRole("textbox", { name: "What it does then" }).fill("Read the night's logs");
+      await expect(time.getByRole("alert")).toHaveText("Enter the instructions.");
+      await time.getByRole("textbox", { name: "Instructions" }).fill("Read the night's logs");
       for (const day of ["Sat", "Sun"]) await time.getByRole("button", { name: day }).click();
       await time.getByRole("button", { name: "Add" }).click();
       const daily = wakes.getByRole("listitem").filter({ hasText: "Every day at 9:00" });
@@ -109,9 +109,9 @@ realTest.describe("new UI agents", () => {
       await issue.getByRole("textbox", { name: "Repository" }).fill("https://github.com/a/b");
       await issue.getByRole("button", { name: "Add" }).click();
       await expect(issue.getByRole("alert")).toHaveText(
-        "Say whose issues count: anybody can open one.",
+        "Enter whose issues count. Anyone can open an issue.",
       );
-      await issue.getByRole("textbox", { name: "Whose issues" }).fill("@one, two");
+      await issue.getByRole("textbox", { name: "Issues opened by" }).fill("@one, two");
       await issue.getByRole("button", { name: "Add" }).click();
       await expect(wakes.getByRole("listitem").nth(1)).toContainText(
         "A new issue in a/b from one, two",
@@ -123,7 +123,7 @@ realTest.describe("new UI agents", () => {
         timeout: 30_000,
       });
 
-      const uses = part(page, "What it may use");
+      const uses = part(page, "Permissions");
       await uses.getByRole("checkbox", { name: "Search the web" }).click();
       await uses.getByRole("textbox", { name: "A site to add" }).fill("https://example.com/page");
       await uses.getByRole("button", { name: "Add", exact: true }).click();
@@ -140,11 +140,11 @@ realTest.describe("new UI agents", () => {
       });
       expect(most).toBe(1);
       // A repository each job gets a copy of: a folder that lies in none is refused where it is chosen.
-      await uses.getByRole("button", { name: "Choose a repository" }).click();
-      const repository = page.getByRole("dialog", { name: "A repository it works on" });
+      await uses.getByRole("button", { name: "Select repository" }).click();
+      const repository = page.getByRole("dialog", { name: "Repository" });
       const path = repository.getByRole("textbox", { name: "Folder path" });
       await path.fill("/");
-      await repository.getByRole("button", { name: /^Choose/ }).click();
+      await repository.getByRole("button", { name: /^Select/ }).click();
       await expect(repository.getByText("There is no git repository in /.")).toBeVisible();
       const project = join(realApp.otherFolder, "project");
       mkdirSync(project);
@@ -155,18 +155,18 @@ realTest.describe("new UI agents", () => {
       git("init", "-q");
       git("commit", "-q", "--allow-empty", "-m", "One");
       await path.fill(project);
-      await repository.getByRole("button", { name: /^Choose/ }).click();
+      await repository.getByRole("button", { name: /^Select/ }).click();
       await expect(repository).toBeHidden();
       await expect(uses.getByText(project)).toBeVisible();
-      await expect(uses.getByText(/^Each job works in a copy of its own/)).toBeVisible();
+      await expect(uses.getByText(/^Each job works in its own copy/)).toBeVisible();
       const deep = join(
         realApp.otherFolder,
         "a-folder-with-a-rather-long-name-of-its-own",
         "and-another-one-below-it-with-one-just-as-long",
       );
       mkdirSync(deep, { recursive: true });
-      await uses.getByRole("button", { name: "Add a folder" }).click();
-      const choose = page.getByRole("dialog", { name: "A folder it may use" });
+      await uses.getByRole("button", { name: "Add folder" }).click();
+      const choose = page.getByRole("dialog", { name: "Allow a folder" });
       await choose.getByRole("textbox", { name: "Folder path" }).fill(deep);
       await choose.getByRole("button", { name: /^Allow/ }).click();
       await expect(choose).toBeHidden();
@@ -176,7 +176,7 @@ realTest.describe("new UI agents", () => {
         const box = await of.boundingBox();
         return box === null ? Number.NaN : box.x + box.width;
       };
-      const away = uses.getByRole("button", { name: `Take away ${deep}` });
+      const away = uses.getByRole("button", { name: `Remove ${deep}` });
       expect(await endOf(away)).toBeLessThanOrEqual(await endOf(uses));
       await uses.screenshot({ path: join(screenshots, "agent-repository.png") });
 
@@ -196,8 +196,8 @@ realTest.describe("new UI agents", () => {
       await expect(site).toBeVisible();
       await expect(uses.getByText(deep)).toBeVisible();
       await expect(daily.getByRole("switch")).not.toBeChecked();
-      await uses.getByRole("button", { name: `Take away ${project}` }).click();
-      await expect(uses.getByRole("button", { name: "Choose a repository" })).toBeVisible();
+      await uses.getByRole("button", { name: `Remove ${project}` }).click();
+      await expect(uses.getByRole("button", { name: "Select repository" })).toBeVisible();
 
       await page.getByRole("button", { name: "More", exact: true }).last().click();
       await page.getByRole("menuitem", { name: "Delete…" }).click();
@@ -213,7 +213,7 @@ realTest.describe("new UI agents", () => {
       await expect(leaving).toBeVisible();
       link.release();
       await expect(leaving).toHaveCount(0, { timeout: 30_000 });
-      await expect(agents(page)).toContainText("None yet.");
+      await expect(agents(page)).toContainText("No wake-ups yet.");
       await expect(kept).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },

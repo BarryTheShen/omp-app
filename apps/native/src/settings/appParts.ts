@@ -15,7 +15,7 @@ const part = (id: string, title: string): AppPart => ({ id, title });
 export const APP_PARTS: readonly (readonly AppPart[])[] = [
   [part("version", "Version and updates")],
   [
-    part("look", "Look"),
+    part("look", "Appearance"),
     part("voice", "Voice input"),
     part("quick-prompts", "Quick prompts"),
     part("notifications", "Notifications"),
@@ -23,7 +23,7 @@ export const APP_PARTS: readonly (readonly AppPart[])[] = [
   [
     part("connection", "Connection"),
     part("devices", "Devices"),
-    part("your-yes", "What needs your yes"),
+    part("your-yes", "Actions that need approval"),
     part("sharing", "Sharing"),
   ],
   [
@@ -47,6 +47,6 @@ const ON_PAGE_OF: Readonly<Record<string, string>> = {
 export function partOf(section: string): AppPart {
   const id = ON_PAGE_OF[section] ?? section;
   const found = APP_PARTS.flat().find((each) => each.id === id);
-  if (found === undefined) throw new Error(`Settings → App has no part for ${section}`);
+  if (found === undefined) throw new Error(`There is no section ${section} in Settings → App.`);
   return found;
 }

@@ -56,7 +56,7 @@ export function ShellBlock({
         }`}
       >
         <span>{ending}</span>
-        {run.truncated && <span>· output cut short</span>}
+        {run.truncated && <span>· output truncated</span>}
         {cutEntry !== undefined && onWhole !== undefined && (
           <Button
             variant="ghost"
@@ -75,9 +75,9 @@ export function ShellBlock({
             }}
           >
             {reading === "reading"
-              ? "Reading…"
+              ? "Loading…"
               : reading === "failed"
-                ? "Could not read it: try again"
+                ? "Could not load. Try again"
                 : "Show all output"}
           </Button>
         )}

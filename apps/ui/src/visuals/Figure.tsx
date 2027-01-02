@@ -251,7 +251,7 @@ function Placeholder({
       ? `Building…${named.length ? ` ${named.join(", ")}` : ""}`
       : kind === "widget"
         ? "Preparing…"
-        : "Drawing…";
+        : "Loading…";
   return (
     <div className="vf-placeholder" style={{ height }} aria-busy="true">
       <span>{words}</span>
@@ -262,7 +262,7 @@ function Placeholder({
 function Failed({ shown, onShow }: { shown: boolean; onShow: () => void }): ReactNode {
   return (
     <div className="vf-failed" role="note">
-      <span>Couldn't draw this figure.</span>
+      <span>Could not display this figure.</span>
       <button type="button" onClick={onShow} aria-pressed={shown}>
         {shown ? "Hide source" : "Show source"}
       </button>
@@ -286,7 +286,7 @@ export function SourceBlock({ source }: { source: string }): ReactNode {
           };
           copy(source).then(
             () => said("Copied"),
-            () => said("Couldn't copy"),
+            () => said("Could not copy"),
           );
         }}
       >

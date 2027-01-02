@@ -35,10 +35,10 @@ const keptActivity = lastSeen<UsageActivityResult>(
 );
 const keptPace = lastSeen<UsagePaceResult>("usage-pace", checkedBy(UsagePaceResult));
 
-export const RULES_LATER = "Rules come with the next server update.";
-const HELD_LATER = "The held chats come with the next server update.";
-export const ACTIVITY_LATER = "The activity comes with the next server update.";
-export const PACE_LATER = "The pace comes with the next server update.";
+export const RULES_LATER = "This server does not support rules yet. Update the server.";
+const HELD_LATER = "This server cannot show chats paused by rules yet. Update the server.";
+export const ACTIVITY_LATER = "This server cannot show the activity yet. Update the server.";
+export const PACE_LATER = "This server cannot show the pace yet. Update the server.";
 
 /** Who a rule pauses when no scope is set: the chats it lists, on any provider (#14). */
 export const LISTED_CHATS: UsageRuleScope = { everyChat: false, provider: null };
@@ -48,7 +48,7 @@ export const ANY_PROVIDER = "*";
 /** Who a rule pauses, in words (#14): "Every chat on anthropic", "2 chats". */
 export function scopeWords(rule: UsageRule, scope: UsageRuleScope): string {
   const on = scope.provider === null ? "" : ` on ${scope.provider}`;
-  if (scope.everyChat) return `Every chat${on}`;
+  if (scope.everyChat) return `All chats${on}`;
   return `${rule.chats.length === 1 ? "1 chat" : `${rule.chats.length} chats`}${on}`;
 }
 
@@ -59,12 +59,12 @@ export const READ_EVERY_MS = 30_000;
 export function paceWords(window: UsagePaceResult["windows"][number], now: number): string {
   const fullAt = window.fullAt === null ? null : Date.parse(window.fullAt);
   return window.perHour === null
-    ? "not enough readings in the last hour for a pace yet"
+    ? "not enough usage data in the last hour for a pace yet"
     : `${window.perHour.toFixed(1)}% an hour${
         fullAt !== null && Number.isFinite(fullAt)
-          ? `: full ${atMoment(fullAt, now)}`
+          ? `, full ${atMoment(fullAt, now)}`
           : window.atReset !== null
-            ? `: about ${Math.round(window.atReset)}% at its reset`
+            ? `, about ${Math.round(window.atReset)}% at the reset`
             : ""
       }`;
 }
@@ -89,7 +89,7 @@ export function usePace(client: AppClient): {
         })
         .catch(
           (failure: unknown) =>
-            alive && setProblem(problemWords(failure, PACE_LATER, "read the pace")),
+            alive && setProblem(problemWords(failure, PACE_LATER, "load the pace")),
         );
     };
     const stop = keepReading(client, UsageLimitStore, read);
@@ -107,7 +107,7 @@ export function conditionWords(rule: UsageRule): string {
   const parts: string[] = [];
   if (rule.fiveHourAt !== null) parts.push(`5-hour window at ${rule.fiveHourAt}%`);
   if (rule.weeklyAt !== null) parts.push(`weekly window at ${rule.weeklyAt}%`);
-  if (rule.paceAt !== null) parts.push(`pace past ${rule.paceAt}% at the reset`);
+  if (rule.paceAt !== null) parts.push(`pace above ${rule.paceAt}% at the reset`);
   if (rule.hours !== null) parts.push(`${rule.hours.from} to ${rule.hours.to}`);
   if (rule.accounts === "together" && (rule.fiveHourAt !== null || rule.weeklyAt !== null))
     parts.push("accounts together");
@@ -120,19 +120,19 @@ export function holdWords(hold: UsagePauseHold, rules: readonly UsageRule[], now
   const until = hold.until === null ? "" : ` until ${moment(hold.until, now)}`;
   const by =
     hold.rule === USAGE_BUDGET_HOLD_RULE
-      ? "Its own budget"
+      ? "Chat budget"
       : rule === undefined
-        ? "Its own limit"
+        ? "Chat limit"
         : rule.name;
   switch (hold.reason ?? "five_hour") {
     case "five_hour":
-      return `${by}: the 5-hour window is at its limit${until}`;
+      return `${by}. The 5-hour window is at its limit${until}`;
     case "weekly":
-      return `${by}: the weekly window is at its limit${until}`;
+      return `${by}. The weekly window is at its limit${until}`;
     case "pace":
-      return `${by}: the 5-hour window would pass its line before the reset${until}`;
+      return `${by}. The 5-hour window would exceed its limit before the reset${until}`;
     case "hours":
-      return `${by}: inside its hours${until}`;
+      return `${by}. Within the set hours${until}`;
   }
 }
 
@@ -142,11 +142,11 @@ const CACHE_WARM_MS = 5 * 60_000;
 /** Whether a held chat's prompt cache is likely still warm, from when its hold began. */
 export function cacheWords(since: number, now: number): string {
   if (now - since >= CACHE_WARM_MS)
-    return `Paused ${atMoment(since, now)}: its prompt cache has likely expired, so continuing writes it again once.`;
+    return `Paused ${atMoment(since, now)}. The prompt cache has likely expired, so continuing writes it again once.`;
   const minutes = Math.floor((now - since) / 60_000);
   return minutes < 1
-    ? "Paused just now: its prompt cache is likely still warm."
-    : `Paused ${minutes} min ago: its prompt cache is likely still warm.`;
+    ? "Paused just now. The prompt cache is likely still available."
+    : `Paused ${minutes} min ago. The prompt cache is likely still available.`;
 }
 
 /** A chat's name: as the running chats list has it, else its first characters. */
@@ -177,18 +177,18 @@ export const ACTIVITY_WORDS: Record<UsageActivityEntry["action"], string> = {
   paused: "Paused",
   continued: "Continued",
   // Only in activity from when chats continued one at a time.
-  held_again: "Held again before its turn",
-  resumed_by_hand: "Resumed by hand",
-  continued_now: "Continued now, by you",
-  skipped: "Skipped, left paused for you",
+  held_again: "Paused again before it continued",
+  resumed_by_hand: "Resumed manually",
+  continued_now: "Continued by you",
+  skipped: "Skipped, paused until you resume it",
 };
 
 /** The condition that held a chat, in a few words. */
 export const REASON_WORDS: Record<UsagePauseReason, string> = {
   five_hour: "the 5-hour window at its limit",
   weekly: "the weekly window at its limit",
-  pace: "the 5-hour window heading past its line",
-  hours: "inside its hours",
+  pace: "the 5-hour window would exceed its limit",
+  hours: "within the set hours",
 };
 
 /** How many of the newest things the activity shows before Show all. */
@@ -241,7 +241,7 @@ export function useHeldPresses(
           },
           (caught: unknown) => {
             setPresses((now) => now.filter((each) => each !== mine));
-            setFailure(problemWords(caught, HELD_LATER, "change that"));
+            setFailure(problemWords(caught, HELD_LATER, "save the change"));
           },
         );
     },
@@ -281,7 +281,7 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       })
       .catch(
         (failure: unknown) =>
-          alive && setRulesProblem(problemWords(failure, RULES_LATER, "read the rules")),
+          alive && setRulesProblem(problemWords(failure, RULES_LATER, "load the rules")),
       );
     session
       .usageQueue({})
@@ -292,7 +292,8 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       })
       .catch(
         (failure: unknown) =>
-          alive && setHeldProblem(problemWords(failure, HELD_LATER, "read the held chats")),
+          alive &&
+          setHeldProblem(problemWords(failure, HELD_LATER, "load the chats paused by rules")),
       );
     session
       .usageActivity({})
@@ -303,7 +304,7 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       })
       .catch(
         (failure: unknown) =>
-          alive && setActivityProblem(problemWords(failure, ACTIVITY_LATER, "read the activity")),
+          alive && setActivityProblem(problemWords(failure, ACTIVITY_LATER, "load the activity")),
       );
     const timer = setTimeout(reload, READ_EVERY_MS);
     // What the line took along is read at once when it is back.

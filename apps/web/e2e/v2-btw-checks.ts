@@ -166,7 +166,7 @@ export function defineBtwChecks(engine: "chromium" | "webkit"): void {
           await expect(topics(page).getByRole("option")).toHaveCount(2);
           await topics(page).getByRole("option", { selected: true }).press("x");
           await expect(topics(page).getByRole("option", { selected: true })).toContainText(
-            "Cancelled",
+            "Canceled",
           );
           await expect(thread(page)).toContainText("Steady line 0");
           await expect(history(page).getByRole("button", { name: "Stop answer" })).toHaveCount(0);

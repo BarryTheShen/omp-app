@@ -108,8 +108,8 @@ export function DashboardWorkbench({
   // The list with the page, the thread beside it a frame later: a long one is as much to draw as the list.
   const drawn = useStages(2);
   if (missing && list === null)
-    return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
-  if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;
+    return <p className="text-sm text-t3">This server does not support the Workbench yet.</p>;
+  if (list === null) return <p className="text-sm text-t3">Loading the threads…</p>;
 
   const nameOf = (owner: ThreadId | null): string =>
     owner === null ? "No chat" : chatName(list, owner);
@@ -148,7 +148,7 @@ export function DashboardWorkbench({
       <section
         // The room at its sides is for the focus rings, which the scrolling column cuts at its edge.
         className={`-mx-1 min-h-0 min-w-0 flex-col gap-2 px-1 @4xl:overflow-y-auto ${shownPicked ? "hidden @4xl:flex" : "flex"}`}
-        aria-label="Every chat's threads"
+        aria-label="Threads of all chats"
       >
         <div className="flex flex-wrap items-center gap-2">
           <div role="tablist" aria-label="Threads" className="row-scroll flex gap-1">
@@ -160,7 +160,7 @@ export function DashboardWorkbench({
           </div>
           <Select
             items={[
-              { value: ALL, label: "Every chat" },
+              { value: ALL, label: "All chats" },
               ...owners.map((owner) => ({ value: owner as string, label: nameOf(owner) })),
             ]}
             value={chat}
@@ -177,7 +177,7 @@ export function DashboardWorkbench({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>Every chat</SelectItem>
+              <SelectItem value={ALL}>All chats</SelectItem>
               {owners.map((owner) => (
                 <SelectItem key={owner} value={owner}>
                   {nameOf(owner)}
@@ -195,7 +195,7 @@ export function DashboardWorkbench({
         {groups.length === 0 ? (
           <p className="px-1 py-2 text-sm text-t3">
             {searching
-              ? `No ${filter === "Open" ? "open" : "closed"} thread matches.`
+              ? `No matching ${filter === "Open" ? "open" : "closed"} threads.`
               : filter === "Open"
                 ? "No open threads."
                 : "No closed threads."}
@@ -291,7 +291,7 @@ export function DashboardWorkbench({
             glance={!shownPicked}
           />
         ) : (
-          <p className="m-auto px-4 text-sm text-t3">Pick a thread to read it here.</p>
+          <p className="m-auto px-4 text-sm text-t3">Select a thread to read it here.</p>
         )}
       </div>
     </div>

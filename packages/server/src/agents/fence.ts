@@ -11,7 +11,7 @@ import type { AgentStore } from "./store";
 const refused = (message: string): AppFailure =>
   new AppFailure({ code: "conflict", message, retryable: false });
 const anotherChat = ({ name }: Agent): AppFailure =>
-  refused(`The chat ${name} works in says it is another chat, so it was not opened.`);
+  refused(`The chat of ${name} belongs to a different chat, so it was not opened.`);
 
 /** The path with the links in it followed as far as it is there: what comes after is made later, as plain folders. */
 function linksFollowed(path: string): string {
@@ -123,11 +123,13 @@ export class AgentsFence {
     const agent = this.#store.ofFolder(folder);
     const writer = sessionFile === undefined ? null : this.#agentIn(basename(dirname(sessionFile)));
     if (agent === undefined && this.#store.holds(folder))
-      throw refused("This chat's agent was taken away: it can be read, but it does not go on.");
+      throw refused(
+        "The agent of this chat was deleted. You can read the chat, but it cannot continue.",
+      );
     if (agent !== undefined && harness !== undefined)
       throw refused(`${agent.name} works with omp only: start this chat in a folder of yours.`);
     if (writer !== null && writer !== agent?.id)
-      throw refused("This is an agent's chat: it goes on in that agent's folder only.");
+      throw refused("This chat belongs to an agent and can continue only in that agent's folder.");
     return agent;
   }
 }

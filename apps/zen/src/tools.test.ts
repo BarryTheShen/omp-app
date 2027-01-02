@@ -275,7 +275,7 @@ describe("addresses", () => {
       "moz-extension://x/panel.html",
     ])
       expect(() => webAddress(refused)).toThrow("Only http and https");
-    expect(() => webAddress("not an address")).toThrow("is not an address");
+    expect(() => webAddress("not an address")).toThrow("is not a valid address");
   });
 
   test("omp app's address: https, or a loopback address with its port; only its origin is kept", () => {
@@ -286,7 +286,7 @@ describe("addresses", () => {
     expect(appAddressOf("http://computer.lan:4317")).toHaveProperty("problem");
     expect(appAddressOf("http://127.0.0.1")).toHaveProperty("problem");
     expect(appAddressOf("tailnet")).toHaveProperty("problem");
-    expect(appAddressOf("  ")).toEqual({ problem: `Type ${brand.name}'s address.` });
+    expect(appAddressOf("  ")).toEqual({ problem: `Enter omp app's address.` });
   });
 });
 

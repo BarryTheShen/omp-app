@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { PushPort } from "@omp-app/contracts";
+import { asSentence, PushPort } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -51,7 +51,7 @@ const SETTING_NAMES: Readonly<Record<string, string>> = {
 const VALUE_WORDS: Readonly<Record<string, string>> = {
   "always-ask": "before every action",
   write: "before changing files",
-  yolo: "never (just work)",
+  yolo: "never",
   system: "match the system",
   light: "light",
   dark: "dark",
@@ -219,7 +219,7 @@ export function SetupDialog({
       setPhase("done");
     } catch (failure) {
       setProblem(
-        `Some settings could not be changed: ${failure instanceof Error ? failure.message : String(failure)}. What was changed can be undone in Settings → App.`,
+        `Some settings could not be changed. ${asSentence(failure instanceof Error ? failure.message : String(failure))} You can undo the changes that were made in Settings → App.`,
       );
     } finally {
       setBusy(false);
@@ -235,7 +235,7 @@ export function SetupDialog({
       setNotifying(true);
     } catch (failure) {
       setProblem(
-        `Notifications did not turn on: ${failure instanceof Error ? failure.message : String(failure)}`,
+        `Could not turn on notifications. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
       );
     } finally {
       setBusy(false);
@@ -300,9 +300,9 @@ export function SetupDialog({
               <DialogDescription>
                 {plan.changes.length === 0
                   ? proposal === null
-                    ? "Nothing to change: the settings already match your answers."
-                    : "Nothing to change: the settings already are as proposed."
-                  : "These settings change when you press Apply. Untick any to keep it as it is. Settings → App → Undo setup puts them all back."}
+                    ? "Nothing to change. The settings already match your answers."
+                    : "Nothing to change. The settings already match the proposal."
+                  : "These settings change when you select Apply. Clear a check box to keep a setting as it is. Settings → App → Undo setup restores the previous settings."}
               </DialogDescription>
             </DialogHeader>
             {plan.changes.length > 0 && (
@@ -326,7 +326,9 @@ export function SetupDialog({
                             <span className="block text-xs text-t2">{change.why}</span>
                           )}
                           {change.where === "omp" && change.theirs && (
-                            <span className="block text-xs text-t3">You set this yourself.</span>
+                            <span className="block text-xs text-t3">
+                              You set this value yourself.
+                            </span>
                           )}
                           {change.where === "browser" && (
                             <span className="block text-xs text-t3">In this browser.</span>
@@ -376,7 +378,7 @@ export function SetupDialog({
               <DialogDescription>
                 {made.length === 0
                   ? "No settings changed."
-                  : `${made.length} ${made.length === 1 ? "setting" : "settings"} changed. Settings → App → Undo setup puts them back.`}
+                  : `${made.length} ${made.length === 1 ? "setting" : "settings"} changed. Settings → App → Undo setup restores the previous settings.`}
               </DialogDescription>
             </DialogHeader>
             <ul aria-label="Next steps" className="flex flex-col gap-3 text-sm text-t1">
@@ -384,9 +386,9 @@ export function SetupDialog({
                 <li className="flex items-center gap-3">
                   <span className="flex-1">
                     {pushSupported()
-                      ? "Turn on notifications here; a test one follows."
+                      ? "Turn on notifications here. A test notification follows."
                       : needsHomeScreen()
-                        ? "On an iPhone or iPad, add the app to the Home Screen first (Share → Add to Home Screen), then turn notifications on in Settings → App."
+                        ? "On an iPhone or iPad, first add the app to the Home Screen (Share → Add to Home Screen). Then turn on notifications in Settings → App."
                         : "This browser cannot show notifications."}
                   </span>
                   {pushSupported() && (
@@ -397,18 +399,19 @@ export function SetupDialog({
                 </li>
               )}
               {plan.steps.includes("notifications") && notifying && (
-                <li>Notifications are on here; a test one is on its way.</li>
+                <li>Notifications are on here. A test notification is being sent.</li>
               )}
               {plan.steps.includes("notifications-elsewhere") && (
                 <li>
-                  On your other devices, open the app and turn on Settings → App → Notifications
-                  there.
+                  On your other devices, open the app and turn on notifications in Settings → App →
+                  Notifications.
                 </li>
               )}
               {plan.steps.includes("sign-in") && (
                 <li className="flex items-center gap-3">
                   <span className="flex-1">
-                    If you have not yet, sign in to a model provider: Settings → Providers.
+                    If you are not signed in to a model provider yet, sign in under Settings →
+                    Providers.
                   </span>
                   <Button
                     size="sm"

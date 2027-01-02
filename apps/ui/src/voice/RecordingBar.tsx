@@ -116,7 +116,7 @@ function PieceText({
   if (piece.state === "failed")
     return (
       <span className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-bad-ink/40 px-1.5 py-0.5 align-middle text-xs text-bad-ink">
-        Couldn't transcribe {Math.round(piece.ms / 1000)} s
+        Could not transcribe {Math.round(piece.ms / 1000)} s
         <button
           type="button"
           {...OWN_ENTER}
@@ -195,21 +195,21 @@ export function RecordingBar({
     snapshot.phase === "starting"
       ? "Starting the microphone…"
       : paused
-        ? "Paused: the microphone is off. Resume to go on in the same recording."
+        ? "Paused. The microphone is off. Resume to continue the same recording."
         : snapshot.phase === "stopped"
-          ? "The microphone stopped (the phone locked, or another app took it). Resume to go on."
+          ? "The microphone stopped because the phone locked or another app used it. Resume to continue."
           : snapshot.phase === "error"
-            ? (snapshot.error ?? "The microphone could not start.")
+            ? (snapshot.error ?? "Could not start the microphone.")
             : finishing
               ? snapshot.unsent > 0
-                ? `Sending the last ${snapshot.unsent === 1 ? "part" : `${snapshot.unsent} parts`}… they are saved on this device`
-                : "Writing out the last part…"
+                ? `Sending the last ${snapshot.unsent === 1 ? "part" : `${snapshot.unsent} parts`}… Saved on this device`
+                : "Transcribing the last part…"
               : snapshot.phase === "review"
                 ? pieces.some((piece) => piece.state === "failed")
-                  ? "A part couldn't be transcribed. Retry it, or press Done to use the rest: the part stays in Recent recordings with its audio."
-                  : "Written out. Done puts it in the box."
+                  ? "A part could not be transcribed. Retry, or select Done to use the rest. The part stays in Recent recordings with its audio."
+                  : "Transcribed. Select Done to insert the text."
                 : snapshot.unsent > 1
-                  ? `${snapshot.unsent} parts saved on this device; they go when the connection is back`
+                  ? `${snapshot.unsent} parts saved on this device. They are sent when the connection returns.`
                   : null;
   const pauseOrResume = (): void => {
     if (running) session.pause();
@@ -238,7 +238,7 @@ export function RecordingBar({
       >
         {pieces.length === 0 ? (
           <p className="text-t3">
-            {running ? "Listening… the text comes in as you pause." : (status ?? "\u00a0")}
+            {running ? "Listening… Text appears when you pause." : (status ?? "\u00a0")}
           </p>
         ) : (
           <p className="break-words whitespace-pre-wrap">
@@ -271,13 +271,13 @@ export function RecordingBar({
           {...OWN_ENTER}
           aria-label={
             finishing
-              ? "Back to typing: the text comes to Recent recordings"
-              : "Cancel: keep the recording in Recent recordings"
+              ? "Back to typing. The text is saved in Recent recordings."
+              : "Cancel. The recording stays in Recent recordings."
           }
           title={
             finishing
-              ? "Back to typing (Esc): the text comes to Recent recordings"
-              : "Cancel (Esc): the recording stays in Recent recordings"
+              ? "Back to typing (Esc). The text is saved in Recent recordings."
+              : "Cancel (Esc). The recording stays in Recent recordings."
           }
           onClick={cancel}
         >
@@ -291,7 +291,7 @@ export function RecordingBar({
               size={phone ? "icon" : "icon-sm"}
               className={`text-t2 hover:text-t1 ${phone ? "size-11" : "tablet:size-11"}`}
               aria-label="Pause"
-              title="Pause (P): the microphone goes off; Resume goes on in the same recording"
+              title="Pause (P). The microphone turns off. Resume continues the same recording."
               onClick={pauseOrResume}
             >
               <Pause />
@@ -304,7 +304,7 @@ export function RecordingBar({
                 variant="outline"
                 size="sm"
                 className={phone ? "h-11" : "tablet:h-11"}
-                title="Resume (P): go on in the same recording"
+                title="Resume (P). Continue the same recording."
                 onClick={pauseOrResume}
               >
                 <Mic /> Resume
@@ -350,8 +350,8 @@ export function RecordingBar({
           variant="outline"
           size={phone ? "icon" : "icon-sm"}
           className={`aria-disabled:pointer-events-none aria-disabled:opacity-50 ${phone ? "size-11" : "tablet:size-11"}`}
-          aria-label="Done: put the text in the box"
-          title="Done (Enter): the text goes into the box"
+          aria-label="Done. Insert the text in the message box."
+          title="Done (Enter). The text is inserted in the message box."
           onClick={() => finish(false)}
           disabled={finishing || snapshot.phase === "error"}
           focusableWhenDisabled
@@ -365,7 +365,7 @@ export function RecordingBar({
           className={`aria-disabled:pointer-events-none aria-disabled:opacity-50 ${phone ? "size-14 rounded-full" : "tablet:size-11"}`}
           {...OWN_ENTER}
           aria-label="Send now"
-          title="Send now (Ctrl+Enter): the text goes as a message once every part is in"
+          title="Send now (Ctrl+Enter). The message is sent when every part is transcribed."
           onClick={() => finish(true)}
           disabled={finishing || snapshot.phase === "error"}
           focusableWhenDisabled

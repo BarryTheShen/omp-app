@@ -16,10 +16,10 @@ import { ChatWakeUps, formOf, useWakeUpForm, WakeUpForm } from "../../wakeUps/Wa
 export function WakeUpsPart({ client }: { client: AppClient }) {
   const { wakeUps, unread } = useWakeUps(client, "settings");
   const words = !hasWakeUps(client)
-    ? "This server is older than wake-ups: update it, and they stand here."
+    ? "This server does not support wake-ups yet. Update the server."
     : wakeUps === null
       ? unread === null
-        ? "Reading…"
+        ? "Loading…"
         : null
       : wakeUps.length === 0
         ? WAKE_UPS.none

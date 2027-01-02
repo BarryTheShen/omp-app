@@ -70,7 +70,7 @@ export function TableControl({
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label={`Take ${row.name.trim() === "" ? `row ${at + 1}` : row.name} out`}
+            aria-label={`Remove ${row.name.trim() === "" ? `row ${at + 1}` : row.name}`}
             className="col-start-2 row-start-1 mt-0.5 text-t3 @lg:col-start-3"
             onClick={() => draft.remove(at)}
           >

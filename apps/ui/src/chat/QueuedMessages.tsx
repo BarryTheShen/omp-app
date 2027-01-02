@@ -103,7 +103,7 @@ export function QueuedMessages({
             key={`${item.queue}-${index}`}
             data-going={item.state === "going" || undefined}
             title={
-              item.state === "taken" ? "The reply has it: it goes in with the next step" : undefined
+              item.state === "taken" ? "The agent reads this message at its next step" : undefined
             }
             // On a phone's width each row and the space under it are as high as the keys in it (44 px), which would
             // reach over the next row's.

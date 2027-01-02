@@ -211,7 +211,7 @@ export class Seal {
     // A device from before the update that is the first to connect after a restart: it has no lock of the seal's yet.
     if (this.#signs === null)
       throw new Error(
-        "Open the app once on another of your devices, one you have used since the last update. Then try again.",
+        "Open the app on another device that you used since the last update, then try again.",
       );
     return sign(null, Buffer.from(text), this.#signs.key).toString("base64url");
   }
@@ -264,7 +264,7 @@ export class Seal {
   /** A new seal, open from the start: `devices` count, each getting its lock as it signs in. */
   async #renew(devices: readonly KnownDevice[]): Promise<void> {
     const { d, x } = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
-    if (d === undefined || x === undefined) throw new Error("No key was made.");
+    if (d === undefined || x === undefined) throw new Error("Could not create a key.");
     this.#signs = { key: privateKey(d, x), secret: d };
     this.#checks = publicKey(x);
     this.#counting.clear();

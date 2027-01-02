@@ -7,7 +7,7 @@ const labels = (typed: string, there: { wide?: boolean; programs?: boolean } = {
 test("finds the app's places by the beginnings of their words, those named so first", () => {
   expect(labels("usa")).toEqual(["Side panel: Usage", "Dashboard"]);
   expect(labels("side fil")).toEqual(["Side panel: Files"]);
-  expect(labels("dark")).toEqual(["Settings: Look"]);
+  expect(labels("dark")).toEqual(["Settings: Appearance"]);
   expect(labels("  Dash ")).toEqual(["Dashboard"]);
 });
 

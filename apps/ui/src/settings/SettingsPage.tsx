@@ -1,5 +1,10 @@
 import type { AppClient } from "@omp-app/client";
-import type { ConfigWriteLayer, ConfigWriteValue, FolderPath } from "@omp-app/contracts";
+import {
+  asSentence,
+  type ConfigWriteLayer,
+  type ConfigWriteValue,
+  type FolderPath,
+} from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { ChevronLeft, ChevronRight, Search, TriangleAlert } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -132,7 +137,7 @@ function SettingsSheet({
     loadSettingsData().then(
       (loaded) => alive && setData(loaded),
       (failure: unknown) =>
-        alive && setProblem(`The settings could not be loaded: ${words(failure)}`),
+        alive && setProblem(`Could not load the settings. ${asSentence(words(failure))}`),
     );
     return () => {
       alive = false;
@@ -284,7 +289,7 @@ function SettingsSheet({
   const scope = (
     <>
       <ToggleGroup
-        aria-label="Whose settings"
+        aria-label="Settings apply to"
         size="sm"
         spacing={0.5}
         className={`rounded-lg border border-l2 p-0.5 ${phone ? "w-full" : ""}`}
@@ -298,7 +303,7 @@ function SettingsSheet({
           value="every"
           className={`text-t3 hover:text-t1 aria-pressed:bg-l2 aria-pressed:text-t1 ${phone ? "h-10 flex-1 text-sm" : "h-6 px-2 text-xs tablet:h-11"}`}
         >
-          Every folder
+          All folders
         </ToggleGroupItem>
         <ToggleGroupItem
           value="folder"
@@ -309,14 +314,14 @@ function SettingsSheet({
       </ToggleGroup>
       <span className={`min-w-0 text-xs text-t3 ${phone ? "px-1" : "truncate"}`}>
         {thisFolder
-          ? `Saved in ${folder.split("/").filter(Boolean).at(-1) ?? folder}/.omp, for this folder only`
+          ? `Saved in ${folder.split("/").filter(Boolean).at(-1) ?? folder}/.omp for this folder only`
           : "Saved for every folder"}
       </span>
     </>
   );
   const unreadable = (problem ?? config.problem) !== null && (
     <p role="alert" className="pt-4 text-sm text-bad-ink">
-      {problem ?? `The settings could not be read: ${config.problem}`}
+      {problem ?? `Could not load the settings. ${asSentence(config.problem ?? "")}`}
     </p>
   );
   const results = data !== null && needle !== "" && (
@@ -412,9 +417,7 @@ function SettingsSheet({
               </div>
             )}
             {/* omp's settings only: the App page's are the app's own, which no folder has. */}
-            {!appOpen
-              ? scope
-              : !phone && <span className="text-xs text-t3">This app's own settings</span>}
+            {!appOpen ? scope : !phone && <span className="text-xs text-t3">App settings</span>}
           </header>
           <div
             ref={pageRef}
@@ -491,7 +494,7 @@ function TabPage({
           <Sections tab={tab} defs={terminal} config={config} layer={layer} />
         </Fold>
       )}
-      {defs.length === 0 && <p className="mt-6 text-sm text-t3">Nothing to set here.</p>}
+      {defs.length === 0 && <p className="mt-6 text-sm text-t3">No settings here.</p>}
     </section>
   );
 }
@@ -578,7 +581,7 @@ function SearchResults({
       })}
       {first.length < found.length && (
         <Button size="sm" variant="outline" className="mt-4" onClick={() => setWhole(needle)}>
-          Show the other {found.length - first.length}
+          Show more: {found.length - first.length}
         </Button>
       )}
     </section>
@@ -635,7 +638,7 @@ function SettingRow({
       await config.write(def.key, value);
       return true;
     } catch (failure) {
-      setProblem(`Could not save it: ${words(failure)}`);
+      setProblem(`Could not save the setting. ${asSentence(words(failure))}`);
       return false;
     } finally {
       setSaving((count) => count - 1);
@@ -725,7 +728,7 @@ function SettingRow({
           )}
           {variable !== null && (
             <p className="mt-1 max-w-[54ch] text-xs text-pretty text-t2">
-              ${variable} sets it while that variable is set.
+              ${variable} controls this setting while the variable is set.
             </p>
           )}
           {problem !== null && (

@@ -109,7 +109,7 @@ export function createWatchesRuntime(context: WatchesContext): WatchesRuntime {
           case "add": {
             thereIs(command.thread);
             const { watch, new: isNew } = await watches.add(command);
-            return { said: `${isNew ? "" : "It was there already. "}${watchLine(watch)}` };
+            return { said: `${isNew ? "" : "This watch already exists. "}${watchLine(watch)}` };
           }
           case "stop":
             await watches.stop(command.name, false);
@@ -119,7 +119,7 @@ export function createWatchesRuntime(context: WatchesContext): WatchesRuntime {
             return {
               said:
                 all.length === 0
-                  ? "Nothing is watched. Add a watch with omp-app watch add."
+                  ? "There are no watches. Add one with omp-app watch add."
                   : all.map(watchLine).join("\n"),
             };
           }

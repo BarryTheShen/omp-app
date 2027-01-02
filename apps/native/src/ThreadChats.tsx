@@ -93,7 +93,7 @@ export function ThreadChats({
       {shared.length >= WORK_THREAD_SHARES_MAX ? null : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Share with a chat"
+          accessibilityLabel="Share with another chat"
           disabled={busy}
           onPress={() => setPicking(true)}
           style={styles.chat}
@@ -138,10 +138,10 @@ function ChatChoice({
   const found = chats.filter(({ name }) => name.toLowerCase().includes(wanted));
   return (
     <>
-      <SheetHead title="Share with a chat" left={{ label: "Cancel", onPress: onCancel }} />
+      <SheetHead title="Share with another chat" left={{ label: "Cancel", onPress: onCancel }} />
       <View style={styles.body}>
         <Text style={styles.note}>
-          Both chats then work in this thread, and each hears what the other and you write there.
+          Both chats can then work in this thread and receive everything that is written there.
         </Text>
         <SearchField words="Search chats" onQuery={setWords} />
         <FlatList
@@ -151,7 +151,7 @@ function ChatChoice({
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
           ListEmptyComponent={
-            <Text style={styles.note}>{reading ? "Reading the chats…" : "No chat matches."}</Text>
+            <Text style={styles.note}>{reading ? "Loading the chats…" : "No matching chats."}</Text>
           }
           renderItem={({ item }) => (
             <Pressable

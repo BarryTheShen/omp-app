@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   splitAttached,
   type ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
@@ -385,7 +386,7 @@ export function WorkbenchPanel({
           void formBack(client, box, form);
           if (now.current?.here === chat)
             setRowProblem(
-              `The thread was not opened: ${failureText(failure)} What you wrote is in New thread.`,
+              `Could not create the thread. ${asSentence(failureText(failure))} Your text is saved in New thread.`,
             );
         },
       );
@@ -399,14 +400,16 @@ export function WorkbenchPanel({
   }, [here]);
   // A list once read stays on screen when a later read fails; only a server that never answered has no Workbench.
   if (missing && list === null)
-    return <p className="px-3 py-2 text-sm text-t3">This server has no Workbench yet.</p>;
+    return (
+      <p className="px-3 py-2 text-sm text-t3">This server does not support the Workbench yet.</p>
+    );
   if (here === null)
     return (
       <p className="px-3 py-2 text-sm text-t3">
-        Open a chat to see its Workbench: its threads, one per plan, feature or bug.
+        Open a chat to see its Workbench. It has one thread for each plan, feature or bug.
       </p>
     );
-  if (list === null) return <p className="px-3 py-2 text-sm text-t3">Reading the threads…</p>;
+  if (list === null) return <p className="px-3 py-2 text-sm text-t3">Loading the threads…</p>;
   if (view.kind === "thread")
     return (
       <ThreadView
@@ -510,7 +513,7 @@ export function WorkbenchPanel({
         {shown.length === 0 && (!stopsShown || stops === 0) ? (
           <p className="px-3 py-2 text-sm text-t3">
             {searching
-              ? `No ${filter === "Open" ? "open" : "closed"} thread matches.`
+              ? `No matching ${filter === "Open" ? "open" : "closed"} threads.`
               : filter === "Open"
                 ? "No open threads."
                 : "No closed threads."}
@@ -594,14 +597,14 @@ function WorkbenchMessage({
         to={here}
         place={{ kind: "workbench", chat: here }}
         label="Message the Workbench"
-        placeholder="Tell this chat what you want…"
-        sendLabel="Open a thread for it"
+        placeholder="Describe what you want…"
+        sendLabel="Create thread"
         hint={(opening) =>
           opening === 0
-            ? "Opens a thread"
+            ? "Creates a thread"
             : opening === 1
-              ? "Opening a thread…"
-              : `Opening ${opening} threads…`
+              ? "Creating a thread…"
+              : `Creating ${opening} threads…`
         }
         menuOf={chat}
         sent={null}
@@ -620,11 +623,8 @@ function ChatStops({ controller }: { readonly controller: ChatController }): Rea
   const omp = useOmpQuestions(controller);
   if (plan === null && omp.length === 0) return null;
   return (
-    <section
-      aria-label="The chat waits for you"
-      className="flex shrink-0 flex-col gap-1.5 px-2 pb-2"
-    >
-      <h3 className="px-1 text-xs font-medium text-warn-ink">The chat waits for you</h3>
+    <section aria-label="Waiting for you" className="flex shrink-0 flex-col gap-1.5 px-2 pb-2">
+      <h3 className="px-1 text-xs font-medium text-warn-ink">Waiting for you</h3>
       {plan !== null && <PlanCard controller={controller} proposal={plan} inPanel />}
       {omp.map((request) => (
         <OmpQuestionCard
@@ -745,7 +745,7 @@ export function ThreadRow({
   const questions = answerWords(answer);
   const doing = toDoWords(toDo);
   const waits = waiting
-    ? `, waiting on you: ${[questions, doing].filter((words) => words !== null).join(", ")}`
+    ? `, waiting for you: ${[questions, doing].filter((words) => words !== null).join(", ")}`
     : "";
   const due = dueOf(thread, etas, now);
   const parentSaid = partOf === null ? "" : `, sub-thread of ${partOf}`;
@@ -769,7 +769,7 @@ export function ThreadRow({
       ) : (
         <button
           type="button"
-          aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${pinned ? ", pinned" : ""}${waits}${due === null ? "" : `, ${due.text}`}${fresh ? ", new since you read it" : ""}${parentSaid}${sharedSaid}`}
+          aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${pinned ? ", pinned" : ""}${waits}${due === null ? "" : `, ${due.text}`}${fresh ? ", updated since you read it" : ""}${parentSaid}${sharedSaid}`}
           title={thread.title}
           data-wb-open={thread.id}
           onClick={onOpen}
@@ -779,7 +779,7 @@ export function ThreadRow({
             <span
               data-lit={lit}
               className={`flex shrink-0 ${litColor(lit, "text-t3")}`}
-              title={`${kindLabel(thread.kind)}${lit === "waits" ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}`}
+              title={`${kindLabel(thread.kind)}${lit === "waits" ? ", waiting for you" : lit === "news" ? ", updated since you read it" : ""}`}
             >
               <KindMark kind={thread.kind} />
             </span>
@@ -847,7 +847,7 @@ export function ThreadRow({
             type="button"
             className={ROW_ACTION}
             aria-label={pinned ? `Unpin ${thread.title}` : `Pin ${thread.title}`}
-            title={pinned ? "Unpin" : "Pin to the top"}
+            title={pinned ? "Unpin" : "Pin to top"}
             onClick={() => edits.pin(thread.id, !pinned)}
           >
             {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
@@ -1076,7 +1076,7 @@ function LinkLine({
           className="text-accent-ink underline"
           onClick={() => openChat({ kind: "existing", threadId: link.threadId, sessionFile: null })}
         >
-          {link.title ?? "Open the chat"}
+          {link.title ?? "Open chat"}
         </button>
       );
     case "thread":
@@ -1088,7 +1088,7 @@ function LinkLine({
           className="text-accent-ink underline"
           onClick={() => openThread(link.id)}
         >
-          {link.title ?? "Open the thread"}
+          {link.title ?? "Open thread"}
         </button>
       );
   }
@@ -1288,7 +1288,7 @@ export function ThreadView({
       // The button at its own width, at the left, as the thread's head places it: a column stretched it across.
       <div className="flex flex-col items-start gap-2 px-2 py-1.5">
         {back}
-        <p className="px-1 text-sm text-t3">Reading the thread…</p>
+        <p className="px-1 text-sm text-t3">Loading the thread…</p>
       </div>
     );
   const { summary } = thread;
@@ -1366,7 +1366,7 @@ export function ThreadView({
                   })
                 }
               >
-                Open its chat
+                Open chat
               </Button>
             )}
           <Button
@@ -1413,7 +1413,7 @@ export function ThreadView({
                       })
                     }
                   >
-                    Open its chat
+                    Open chat
                   </DropdownMenuItem>
                 )}
             </DropdownMenuContent>
@@ -1437,7 +1437,7 @@ export function ThreadView({
           <StateBadge state={summary.state} />
           {waitsOnYou(summary) && (
             <span className="rounded-full bg-warn/15 px-2 py-0.5 font-medium text-warn-ink">
-              Waiting on you
+              Waiting for you
             </span>
           )}
           {summary.kind === "briefing" ? (
@@ -1620,7 +1620,7 @@ export function ThreadView({
         )}
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
-            {read === null && <li className="text-sm text-t3">Reading the thread…</li>}
+            {read === null && <li className="text-sm text-t3">Loading the thread…</li>}
             {drawn.map((entry) => (
               <TimelineEntry
                 key={entry.id}
@@ -1699,16 +1699,16 @@ function eventText(
     case "created":
       // Opened with its title only: one line. Images sent with it are its body, so it is an entry of its own then.
       return entry.text === "" && (entry.images?.length ?? 0) === 0
-        ? { icon: CircleDot, text: "opened it" }
+        ? { icon: CircleDot, text: "opened the thread" }
         : null;
     case "state":
       return entry.state === "open"
-        ? { icon: CircleDot, text: "reopened it" }
-        : { icon: CircleCheck, text: "closed it" };
+        ? { icon: CircleDot, text: "reopened the thread" }
+        : { icon: CircleCheck, text: "closed the thread" };
     case "progress":
       return {
         icon: ListChecks,
-        text: `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
+        text: `moved to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
       };
     case "link":
       return {
@@ -1722,17 +1722,21 @@ function eventText(
     case "owner":
       return {
         icon: ChevronRight,
-        text: entry.owner === null ? "left it to no chat" : "handed it to a chat",
+        text:
+          entry.owner === null
+            ? "removed the thread from its chat"
+            : "assigned the thread to a chat",
       };
     case "kind":
-      return { icon: Tag, text: `made it a ${kindLabel(entry.kind)}` };
+      return { icon: Tag, text: `changed the kind to ${kindLabel(entry.kind)}` };
     case "tags":
       return {
         icon: Tag,
-        text: entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}`,
+        text:
+          entry.tags.length === 0 ? "removed the tags" : `set the tags to ${entry.tags.join(", ")}`,
       };
     case "title":
-      return { icon: Pencil, text: `named it “${entry.title}”` };
+      return { icon: Pencil, text: `renamed the thread to “${entry.title}”` };
     default:
       return null;
   }
@@ -1951,9 +1955,9 @@ function Answered({
   const how = given.every(({ answer }) => withdrawnFor(answer) !== null)
     ? "Withdrawn"
     : given.every(({ answer }) => wentAhead(answer))
-      ? "Went ahead"
+      ? "Continued without answer"
       : given.some(({ answer }) => answer?.note === WORK_THREAD_ANSWERED_IN_CHAT)
-        ? "Answered (in the chat)"
+        ? "Answered in the chat"
         : "Answered";
   return (
     <section
@@ -2064,7 +2068,7 @@ export function AskCard({
         onPick={(next) => {
           setProblem(null);
           setQuestionType(client, place, next).catch((failure: unknown) =>
-            setProblem(`Not changed: ${failureText(failure)}`),
+            setProblem(`Could not change the question. ${asSentence(failureText(failure))}`),
           );
         }}
       />
@@ -2081,7 +2085,7 @@ export function AskCard({
         onWait={() => {
           setProblem(null);
           waitForMe(client, place).catch((failure: unknown) =>
-            setProblem(`Not changed: ${failureText(failure)}`),
+            setProblem(`Could not change the question. ${asSentence(failureText(failure))}`),
           );
         }}
       />
@@ -2161,7 +2165,7 @@ export function AskCard({
         {/* What waits on you, said where you answer it, as the list row and the chat's own stops say it. */}
         <span className="flex items-center gap-1.5 text-xs font-medium text-warn-ink">
           <MessageCircleQuestionMark aria-hidden className="size-3.5" />
-          {closed ? "Not answered" : "Waiting on you"} · {open.length} question
+          {closed ? "Not answered" : "Waiting for you"} · {open.length} question
           {open.length === 1 ? "" : "s"}
         </span>
         {open.map((record) => (
@@ -2300,12 +2304,14 @@ function NewThread({
       />
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={!ok} onClick={open}>
-          Open the thread
+          Open thread
         </Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <span className="text-xs text-t3">Enter in the title, or Ctrl+Enter, opens it</span>
+        <span className="text-xs text-t3">
+          Enter in the title, or Ctrl+Enter, creates the thread
+        </span>
       </div>
     </section>
   );

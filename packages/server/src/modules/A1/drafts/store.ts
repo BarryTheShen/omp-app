@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   AppFailure,
   type AttachmentRef,
+  asSentence,
   type Draft,
   type DraftChanged,
   type DraftClearArgs,
@@ -126,7 +127,7 @@ export class DraftConflict extends AppFailure {
   constructor(currentRevision: Revision | null) {
     super({
       code: "conflict",
-      message: "The draft changed in another window; reload it and merge.",
+      message: "The draft was changed in another window. Reload and merge it.",
       retryable: true,
     });
     this.currentRevision = currentRevision;
@@ -155,12 +156,12 @@ function toFailure(error: unknown, operation: string): AppFailure {
   if (isAppFailure(error)) return error;
   const code = errorCode(error);
   if (code === "EACCES" || code === "EPERM") {
-    return appFailure("permission", `Cannot ${operation}: permission denied.`, false);
+    return appFailure("permission", `Could not ${operation}. Permission was denied.`, false);
   }
   if (code === "ENOENT" || code === "ENOTDIR") {
-    return appFailure("not_found", `Cannot ${operation}: draft file not found.`, false);
+    return appFailure("not_found", `Could not ${operation}. The draft file does not exist.`, false);
   }
-  return appFailure("internal", `Cannot ${operation}.`, false);
+  return appFailure("internal", `Could not ${operation}.`, false);
 }
 
 function reportError(callback: DraftStoreOptions["onError"], error: unknown): void {
@@ -175,8 +176,8 @@ function reportError(callback: DraftStoreOptions["onError"], error: unknown): vo
 
 /** A draft file that cannot be read: its path, so the person can find it, and the cause. */
 function unreadableDraft(path: string, error: unknown): AppFailure {
-  const cause = isAppFailure(error) ? error.appError.message : "it cannot be opened";
-  return appFailure("invalid_args", `Cannot read draft file ${path}: ${cause}`);
+  const cause = isAppFailure(error) ? error.appError.message : "The file could not be opened.";
+  return appFailure("invalid_args", `Could not read the draft file ${path}. ${asSentence(cause)}`);
 }
 
 function scopeKey(scope: DraftScopeValue): string {
@@ -253,13 +254,13 @@ function parseStoredValue(content: string): StoredValue | null {
   try {
     value = JSON.parse(content);
   } catch {
-    throw appFailure("invalid_args", "Draft file contains malformed JSON.");
+    throw appFailure("invalid_args", "The draft file contains invalid JSON.");
   }
   const tombstone = normalizeStoredTombstone(value);
   if (tombstone) return tombstone;
   const draft = normalizeStoredDraft(value);
   if (draft) return draft;
-  throw appFailure("invalid_args", "Draft file has an unsupported format.");
+  throw appFailure("invalid_args", "The format of the draft file is not supported.");
 }
 
 function serializeDraft(scope: DraftScopeValue, input: DraftInputValue, updatedAt: string): string {
@@ -394,7 +395,7 @@ export class DraftStoreService {
     if (input.text.length > MAX_DRAFT_TEXT)
       throw appFailure(
         "invalid_args",
-        `This draft is ${input.text.length.toLocaleString("en-US")} characters, more than the ${MAX_DRAFT_TEXT.toLocaleString("en-US")} kept: it is kept on this device only.`,
+        `This draft has ${input.text.length.toLocaleString("en-US")} characters, more than the maximum of ${MAX_DRAFT_TEXT.toLocaleString("en-US")}. It is saved only on this device.`,
       );
     const before = await this.readState(scope);
     const beforeRevision = currentRevision(before);

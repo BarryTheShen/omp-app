@@ -5,6 +5,7 @@
 
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   ChatSearchPort,
   type ChatSearchState,
   type ChatSearchTest,
@@ -49,7 +50,8 @@ export function SearchPart({ client }: { client: AppClient }) {
           setModel((now) => (now === kept.current.model ? next.settings.model : now));
         },
         (failure: unknown) =>
-          alive && setProblem(`Search by meaning could not be read: ${failureWords(failure)}`),
+          alive &&
+          setProblem(`Could not load search by meaning. ${asSentence(failureWords(failure))}`),
       );
     return () => {
       alive = false;
@@ -109,7 +111,7 @@ export function SearchPart({ client }: { client: AppClient }) {
     <Section title="Search by meaning">
       {settings === undefined || state === null ? (
         problem === null ? (
-          <Text style={kit.muted}>Reading…</Text>
+          <Text style={kit.muted}>Loading…</Text>
         ) : null
       ) : (
         <View style={{ gap: 10 }}>
@@ -123,7 +125,7 @@ export function SearchPart({ client }: { client: AppClient }) {
               disabled={
                 saving || (!settings.enabled && (settings.address === "" || settings.model === ""))
               }
-              onValueChange={(enabled) => save({ enabled }, "The switch was not saved")}
+              onValueChange={(enabled) => save({ enabled }, "Could not save the setting")}
             />
           </Line>
           <Field
@@ -140,7 +142,7 @@ export function SearchPart({ client }: { client: AppClient }) {
             onChangeText={setModel}
           />
           <Field
-            label={`Key ${settings.hasKey ? "(one is kept; type a new one to replace it)" : "(if the service asks for one)"}`}
+            label={`Key ${settings.hasKey ? "(saved, enter a new one to replace it)" : "(if required)"}`}
             value={key}
             secureTextEntry
             placeholder={settings.hasKey ? "••••••••" : ""}
@@ -158,7 +160,7 @@ export function SearchPart({ client }: { client: AppClient }) {
                     model: model.trim(),
                     ...(key === "" ? {} : { key }),
                   },
-                  "The service was not saved",
+                  "Could not save the service",
                 )
               }
             />
@@ -169,9 +171,9 @@ export function SearchPart({ client }: { client: AppClient }) {
             />
             {settings.hasKey ? (
               <Button
-                label="Remove the key"
+                label="Remove key"
                 disabled={saving}
-                onPress={() => save({ key: "" }, "The key was not removed")}
+                onPress={() => save({ key: "" }, "Could not remove the key")}
               />
             ) : null}
           </View>

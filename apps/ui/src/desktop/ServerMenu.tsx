@@ -1,4 +1,5 @@
 import type { AppClient } from "@omp-app/client";
+import { asSentence } from "@omp-app/contracts";
 import { cn } from "cn";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -101,7 +102,7 @@ export function ServerMenu({
 
   const read = useCallback(() => {
     desktopServers(bridge).then(setServers, (failure: unknown) =>
-      setProblem(`The servers could not be listed: ${refusalText(failure)}`),
+      setProblem(`Could not load the servers. ${asSentence(refusalText(failure))}`),
     );
   }, [bridge]);
 
@@ -136,7 +137,8 @@ export function ServerMenu({
         setServers(list);
         check(list);
       },
-      (failure: unknown) => setProblem(`The servers could not be listed: ${refusalText(failure)}`),
+      (failure: unknown) =>
+        setProblem(`Could not load the servers. ${asSentence(refusalText(failure))}`),
     );
   };
 
@@ -214,7 +216,7 @@ export function ServerMenu({
             )}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={onAddServer}>Add a server…</DropdownMenuItem>
+          <DropdownMenuItem onClick={onAddServer}>Add server…</DropdownMenuItem>
           <DropdownMenuItem
             disabled={servers === null || servers.remote.length === 0}
             onClick={() => setManaging(true)}
@@ -272,7 +274,7 @@ export function AddServer({
     event.preventDefault();
     const link = serverLink(address, code);
     if (link === null) {
-      setProblem("Type the server's address, for example omp.example.com.");
+      setProblem("Enter the server's address, for example omp.example.com.");
       return;
     }
     setProblem(null);
@@ -287,10 +289,11 @@ export function AddServer({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add a server</DialogTitle>
+          <DialogTitle>Add server</DialogTitle>
           <DialogDescription>
-            The server's address, and a one-time code from it if this app has not paired with it. On
-            that server, the code is in Settings → App → Devices → Pair a new device.
+            Enter the server's address. If this app is not paired with the server, also enter a
+            one-time code. On the server, the code is in Settings → App → Devices → Pair a new
+            device.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-3">
@@ -396,7 +399,7 @@ function ManagedServer({
           variant="ghost"
           size="sm"
           disabled={current}
-          title={current ? "This window shows this server; open another one first." : undefined}
+          title={current ? "This window shows this server. Open another server first." : undefined}
           onClick={() => {
             setProblem(null);
             forgetDesktopServer(bridge, host).then(onChanged, (failure: unknown) =>
@@ -404,7 +407,7 @@ function ManagedServer({
             );
           }}
         >
-          Forget
+          Remove
         </Button>
       </div>
       {current && <p className="mt-1 text-xs text-t3">Shown in this window.</p>}
@@ -437,8 +440,8 @@ function ManageServers({
         <DialogHeader>
           <DialogTitle>Manage servers</DialogTitle>
           <DialogDescription>
-            Name the servers this app has opened, open one in a new window, or forget one. A
-            forgotten server can be opened again with its address.
+            Name the servers, open one in a new window, or remove one from the list. You can add a
+            removed server again with its address.
           </DialogDescription>
         </DialogHeader>
         <ul aria-label="Servers" className="max-h-80 overflow-y-auto">

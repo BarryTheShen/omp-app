@@ -37,8 +37,8 @@ describe("the form of a wake", () => {
       zone: "Asia/Tokyo",
     });
     expect(wakeOf("time", wakeTyped(was), [was], was)).toEqual(was);
-    expect(wakeOf("time", { ...typed, days: [] }, [])).toBe("Pick at least one day.");
-    expect(wakeOf("time", empty, [])).toBe("Write what it does then.");
+    expect(wakeOf("time", { ...typed, days: [] }, [])).toBe("Select at least one day.");
+    expect(wakeOf("time", empty, [])).toBe("Enter the instructions.");
   });
 
   it("takes a pasted address and names with @, and asks whose issues count", () => {
@@ -60,11 +60,11 @@ describe("the form of a wake", () => {
     );
     expect(wakeCommand(agent.id, " ")).toContain("<name>");
     expect(wakeOf("program", { ...empty, name: "Backup" }, [program])).toBe(
-      "backup wakes it already.",
+      "backup already starts this agent.",
     );
     // Itself does not stand in its way.
     expect(wakeOf("program", wakeTyped(program), [program], program)).toEqual(program);
-    expect(wakeOf("program", empty, [])).toBe("Give the program a name.");
+    expect(wakeOf("program", empty, [])).toBe("Enter a name for the program.");
   });
 
   it("offers another chat once only, and puts a changed wake where it stood", () => {
@@ -112,17 +112,17 @@ describe("how much an agent may do", () => {
   };
   it("takes a number within its bounds, and no number only for the dollars", () => {
     expect(set("jobsADay", "12")).toBe(12);
-    expect(set("jobsADay", "")).toBe("Write a number from 1 to 200.");
-    expect(set("jobsADay", "many")).toBe("Write a number from 1 to 200.");
+    expect(set("jobsADay", "")).toBe("Enter a number from 1 to 200.");
+    expect(set("jobsADay", "many")).toBe("Enter a number from 1 to 200.");
     expect(set("dollarsAWeek", "2.5")).toBe(2.5);
     expect(set("dollarsAWeek", " ")).toBeNull();
-    expect(set("dollarsAWeek", "0")).toBe("Write a number from 0.01 to 100000.");
+    expect(set("dollarsAWeek", "0")).toBe("Enter a number from 0.01 to 100000.");
   });
 
   it("keeps an agent's own model among the choices when the list has it no more", () => {
     const models = [{ provider: "acme", modelId: "one", name: "One" }] as UsableModel[];
     expect(modelsToChoose(models, "acme/old").map(({ label }) => label)).toEqual([
-      "As a new chat takes it",
+      "Same as a new chat",
       "acme/old",
       "One · acme",
     ]);

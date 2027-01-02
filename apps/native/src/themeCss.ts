@@ -179,7 +179,7 @@ export async function themeTokens(
   const text = async (path: string) => (await fetch(new URL(path, `${origin}/`).toString())).text();
   const page = await text("/");
   const sheets = [...page.matchAll(/href="(\/?assets\/[^"]+\.css)"/g)].map(([, path]) => path);
-  if (sheets.length === 0) throw new Error("The server's page links no stylesheet.");
+  if (sheets.length === 0) throw new Error("The server's page contains no style sheet.");
   for (const path of sheets.reverse()) {
     const tokens = themeTokensIn(await text(path as string), id);
     if (tokens !== null) return tokens;

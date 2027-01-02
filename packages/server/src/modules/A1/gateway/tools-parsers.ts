@@ -14,7 +14,7 @@ const TOOL_LINE = /^([*~-])\s+(.+)$/u;
 function unrecognized(): AppFailure {
   return new AppFailure({
     code: "internal",
-    message: "The app could not read omp's reply to /tools.",
+    message: "Could not read omp's answer to /tools.",
     retryable: false,
   });
 }

@@ -17,7 +17,7 @@ export function BriefingPart({ list }: { list: WorkThreadList | null }) {
       <Text style={styles.title}>Briefing</Text>
       {briefing === null ? (
         <Text style={styles.muted}>
-          No briefing yet: the first is written at 9:00 in the morning.
+          No briefing yet. The first one is written at 9:00 in the morning.
         </Text>
       ) : (
         <>

@@ -74,19 +74,19 @@ function toFailure(error: unknown, operation: string): AppFailure {
   const code = errorCode(error);
   const detail = (error instanceof Error ? error.message : "").toLowerCase();
   if (code === "EACCES" || code === "EPERM" || code === "SQLITE_CANTOPEN") {
-    return failure("permission", `Cannot ${operation}: permission denied.`, false);
+    return failure("permission", `Could not ${operation}. Permission was denied.`, false);
   }
   if (
     code === "SQLITE_BUSY" ||
     code === "SQLITE_BUSY_SNAPSHOT" ||
     code === "SQLITE_BUSY_RECOVERY"
   ) {
-    return failure("conflict", `Cannot ${operation}: the credential store is busy.`, true);
+    return failure("conflict", `Could not ${operation}. The sign-in data is in use.`, true);
   }
   if (detail.includes("no such table") || detail.includes("malformed")) {
-    return unavailable("The omp credential store schema is unavailable.");
+    return unavailable("The format of omp's sign-in data is not supported.");
   }
-  return failure("internal", `Cannot ${operation}.`, false);
+  return failure("internal", `Could not ${operation}.`, false);
 }
 
 function expandHome(value: string, homeDirectory: string): string {
@@ -185,7 +185,7 @@ function parseRows(rows: unknown[]): CredentialRow[] {
   const parsed: CredentialRow[] = [];
   for (const row of rows) {
     if (typeof row !== "object" || row === null) {
-      throw unavailable("The omp credential store contains malformed account metadata.");
+      throw unavailable("omp's sign-in data contains an invalid account.");
     }
     const value = row as Record<string, unknown>;
     if (
@@ -198,7 +198,7 @@ function parseRows(rows: unknown[]): CredentialRow[] {
       typeof value.data !== "string" ||
       (value.disabled_cause !== null && typeof value.disabled_cause !== "string")
     ) {
-      throw unavailable("The omp credential store contains malformed account metadata.");
+      throw unavailable("omp's sign-in data contains an invalid account.");
     }
     parsed.push({
       id: value.id as number,
@@ -299,7 +299,7 @@ function findAccount(
   accountId: string,
 ): CredentialRow {
   const row = rows.find((candidate) => accountOpaqueId(providerId, candidate.id) === accountId);
-  if (!row) throw failure("not_found", "Provider account was not found.");
+  if (!row) throw failure("not_found", "Could not find this account.");
   return row;
 }
 
@@ -380,7 +380,7 @@ export class ProviderAccountStoreService {
         if (updatedRows.length !== 1 || updatedRows[0]?.id !== row.id) {
           throw failure(
             "conflict",
-            "Provider account changed before logout; reload and retry.",
+            "The account changed before the sign-out. Reload and try again.",
             true,
           );
         }
@@ -444,9 +444,7 @@ export class ProviderAccountStoreService {
       db.close();
     }
     // The typed command works in the app (it asks first and names the account, #1272), so the reason points there.
-    throw unavailable(
-      "Spend a saved usage reset by typing /usage reset in a chat; the app cannot do it from here yet.",
-    );
+    throw unavailable("The app cannot use a saved usage reset yet. Enter /usage reset in a chat.");
   }
 
   /**
@@ -468,7 +466,7 @@ export class ProviderAccountStoreService {
 
   private requireDatabase(mode: "read" | "write"): Database {
     const db = this.openDatabase(mode);
-    if (!db) throw failure("not_found", "Provider account was not found.");
+    if (!db) throw failure("not_found", "Could not find this account.");
     return db;
   }
 }

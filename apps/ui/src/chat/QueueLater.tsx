@@ -44,7 +44,7 @@ export function QueueLater({
     if (when === "at") {
       const ms = fromLocalInput(at);
       if (ms === null) {
-        setProblem("Pick the time it goes.");
+        setProblem("Select a time.");
         return;
       }
       goes = { kind: "at", at: ms };
@@ -113,7 +113,7 @@ export function QueueLater({
       >
         <p className="text-[0.8125rem] font-medium text-t1">Queue this message for later</p>
         <RadioGroup
-          aria-label="It goes"
+          aria-label="Send time"
           className="gap-0"
           value={when}
           onValueChange={(next) => {
@@ -122,25 +122,25 @@ export function QueueLater({
         >
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className={row}>
-            <RadioGroupItem value="free" aria-label="When this chat is free" />
-            When this chat is free
+            <RadioGroupItem value="free" aria-label="When this chat is idle" />
+            When this chat is idle
           </label>
           {resets && (
             // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
             <label className={row}>
-              <RadioGroupItem value="reset" aria-label="After its window resets" />
-              After its window resets
+              <RadioGroupItem value="reset" aria-label="After the usage window resets" />
+              After the usage window resets
             </label>
           )}
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className={row}>
-            <RadioGroupItem value="at" aria-label="At a time" />
-            At a time
+            <RadioGroupItem value="at" aria-label="At a set time" />
+            At a set time
           </label>
         </RadioGroup>
         {when === "at" && <WhenPicker value={at} onChange={setAt} phone={phone} />}
         <p className="text-xs text-pretty text-t3">
-          It waits on the dashboard's Tasks and goes only while this chat is free: no turn running,
+          The message waits in Tasks on the dashboard. It is sent only while this chat is idle and
           not paused.
         </p>
         {problem !== null && (
@@ -154,7 +154,7 @@ export function QueueLater({
           disabled={saving}
           onClick={() => void queue()}
         >
-          Queue it
+          Queue message
         </Button>
       </PopoverContent>
     </Popover>

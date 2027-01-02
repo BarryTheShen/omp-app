@@ -53,7 +53,9 @@ function unmasked(
       if (value !== MCP_SECRET_MASK) return [key, value];
       const kept = saved?.[key];
       if (kept === undefined)
-        throw refused(`Type the value of ${what} ${key} again: none is saved under that name.`);
+        throw refused(
+          `Enter the value of ${what} ${key} again. There is no saved value with this name.`,
+        );
       return [key, kept];
     }),
   );
@@ -97,7 +99,7 @@ export function fromPage(
     ...(edited.timeout === undefined ? {} : { timeout: edited.timeout }),
   };
   if (edited.type === "stdio") {
-    if (edited.command === undefined) throw refused("A local server needs its command.");
+    if (edited.command === undefined) throw refused("Enter the command of the local server.");
     const savedEnv =
       saved !== undefined && saved.type !== "http" && saved.type !== "sse" ? saved.env : undefined;
     const env = unmasked(edited.env, savedEnv, "the variable");
@@ -110,7 +112,7 @@ export function fromPage(
       ...(edited.cwd === undefined ? {} : { cwd: edited.cwd }),
     };
   }
-  if (edited.url === undefined) throw refused("A remote server needs its URL.");
+  if (edited.url === undefined) throw refused("Enter the URL of the remote server.");
   const savedHeaders = saved?.type === "http" || saved?.type === "sse" ? saved.headers : undefined;
   const headers = unmasked(edited.headers, savedHeaders, "the header");
   return {
@@ -179,7 +181,7 @@ export class McpConfigService {
     const renamed = args.previousName !== null && args.previousName !== args.name;
     const saved = file.mcpServers?.[args.previousName ?? args.name];
     if (renamed && file.mcpServers?.[args.name] !== undefined) {
-      throw refused(`A server named ${args.name} is already there.`);
+      throw refused(`A server named ${args.name} already exists.`);
     }
     const config = fromPage(args.config, saved);
     try {

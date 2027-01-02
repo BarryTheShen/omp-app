@@ -11,7 +11,7 @@ import { definePort } from "../../core/envelope";
 const Endpoint = z
   .string()
   .max(2048)
-  .regex(/^https:\/\/[^\s/]+\/\S*$/, "A push endpoint is an https address.");
+  .regex(/^https:\/\/[^\s/]+\/\S*$/, "A push address must start with https.");
 
 /** A device's subscription as `PushSubscription.toJSON()` gives it, and the name the device goes by. */
 export const PushSubscribeArgs = z.strictObject({
@@ -46,15 +46,15 @@ export const BarkSetArgs = z.strictObject({
   server: z
     .string()
     .max(400)
-    .regex(/^https?:\/\/[^\s/]+(\/\S*)?$/, "A Bark server is an http or https address."),
+    .regex(/^https?:\/\/[^\s/]+(\/\S*)?$/, "A Bark server address must start with http or https."),
   deviceKey: z
     .string()
-    .regex(/^[A-Za-z0-9_-]{8,64}$/, "A Bark device key is 8 to 64 letters, digits, '-' or '_'."),
+    .regex(/^[A-Za-z0-9_-]{8,64}$/, "A Bark device key has 8 to 64 letters, digits, '-' or '_'."),
   encryptionKey: z
     .string()
     .regex(
       /^[\x21-\x7e]{16}$|^[\x21-\x7e]{24}$|^[\x21-\x7e]{32}$/,
-      "A Bark encryption key is 16, 24 or 32 characters, as set in the Bark app.",
+      "A Bark encryption key has 16, 24 or 32 characters, as set in the Bark app.",
     )
     .optional(),
 });

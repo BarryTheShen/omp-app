@@ -27,7 +27,7 @@ export const GIVE_UP_AFTER_MS = 20_000;
 /** What the page says from the press on, and when it could not reload. */
 export const RELOADING_WORDS = "Reloading the app…";
 export const REOPEN_WORDS =
-  "The app did not reload. Close it (on an iPhone, swipe it away) and open it again.";
+  "Could not reload the app. Close it (on an iPhone, swipe it away) and open it again.";
 /** An app opened again later than this after a reload that never landed does not say how long its person waited. */
 const WAITED_AT_MOST_MS = 10 * 60_000;
 

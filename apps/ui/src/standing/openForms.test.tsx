@@ -18,7 +18,7 @@ beforeEach(() => {
 async function goOnWhileSaved(drawn: ReactNode, answer: () => void): Promise<string | undefined> {
   const { page, now } = await testPage(drawn);
   const change = () =>
-    now(() => page.querySelector<HTMLElement>("button[aria-label^='Change']")?.click());
+    now(() => page.querySelector<HTMLElement>("button[aria-label^='Edit']")?.click());
   const text = () => page.querySelector("textarea");
   await change();
   await now(() => page.querySelector<HTMLElement>("button[type=submit]")?.click());
@@ -69,7 +69,7 @@ it("the form of what wakes an agent keeps its words while another one's is open"
     <Wakes agent={{ ...scout, wakes }} problems={{}} change={async () => undefined} />,
   );
   const change = () =>
-    now(() => page.querySelector<HTMLElement>("button[aria-label^='Change']")?.click());
+    now(() => page.querySelector<HTMLElement>("button[aria-label^='Edit']")?.click());
   const text = () => page.querySelector("textarea");
   await change();
   await now(() => {

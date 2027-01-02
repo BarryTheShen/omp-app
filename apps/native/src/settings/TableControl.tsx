@@ -46,7 +46,7 @@ export function TableControl({
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Take ${row.name.trim() === "" ? `row ${at + 1}` : row.name} out`}
+              accessibilityLabel={`Remove ${row.name.trim() === "" ? `row ${at + 1}` : row.name}`}
               disabled={disabled}
               onPress={() => draft.remove(at)}
               hitSlop={10}

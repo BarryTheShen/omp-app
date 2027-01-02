@@ -151,7 +151,7 @@ describe("an agent behind its wall", () => {
       expect(said).toContain("theirs: One\n M a.ts\n");
       expect(said).toContain("project/.git/index.lock': Read-only file system");
       expect(JSON.stringify(await entries((job as BegunJob).thread))).not.toContain(
-        "tried to reach",
+        "tried to open",
       );
     },
     180_000,
@@ -235,7 +235,7 @@ describe("an agent behind its wall", () => {
       await agents.give({ id: "scout", text: "Look around", call: "c1" });
       const begun = await job("Look around", (each) => each.chat !== null);
       await say(begun.thread, "One more");
-      await posted(begun.thread, "It used the $0.02 its page allows for seven days.");
+      await posted(begun.thread, "The agent reached its budget of $0.02 for seven days.");
       const ended = await job("Look around", ({ state }) => state === "failed");
       expect(ended.spent).toBe(0.03);
       const answers = async () => {

@@ -98,7 +98,7 @@ export function defineFigureChecks(engine: "chromium" | "webkit"): void {
         await expect(reply.locator(".vu-card").filter({ hasText: "Cost calculator" })).toBeVisible({
           timeout: 20_000,
         });
-        await expect(reply.getByText("This interface could not be drawn.")).toBeVisible({
+        await expect(reply.getByText("Could not display this interface.")).toBeVisible({
           timeout: 20_000,
         });
         expect([...seen]).toEqual([]);

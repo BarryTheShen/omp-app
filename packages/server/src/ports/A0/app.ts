@@ -90,7 +90,7 @@ function updateFiles(context: A0PortContext): OmpUpdateFiles {
   if (context.ompUpdates === undefined) {
     throw new AppFailure({
       code: "unavailable",
-      message: "This run of the app keeps no setting for omp updates.",
+      message: "This server cannot save settings for omp updates.",
       retryable: false,
     });
   }
@@ -141,7 +141,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
               installed: context.serverInfo.serverVersion,
               latest: null,
               checkedAt: null,
-              install: { possible: false, reason: "This run of the app does not update itself." },
+              install: { possible: false, reason: "This server cannot update itself." },
               job: null,
               last: null,
             }
@@ -151,7 +151,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         if (context.appUpdates === undefined) {
           throw new AppFailure({
             code: "unavailable",
-            message: "This run of the app does not update itself.",
+            message: "This server cannot update itself.",
             retryable: false,
           });
         }
@@ -274,7 +274,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         if (logFile === undefined) {
           throw new AppFailure({
             code: "unavailable",
-            message: "The server keeps no log in this run of the app.",
+            message: "This server has no log.",
             retryable: false,
           });
         }
@@ -300,7 +300,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         if (context.debugReport === undefined) {
           throw new AppFailure({
             code: "unavailable",
-            message: "The debug log is off in this run of the app.",
+            message: "The debug log is not available on this server.",
             retryable: false,
           });
         }

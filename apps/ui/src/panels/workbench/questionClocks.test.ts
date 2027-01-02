@@ -6,10 +6,10 @@ it("says when a question goes ahead in the reader's own day", () => {
   const now = new Date(2026, 11, 26, 9, 0).getTime();
   const words = (day: number, hour: number) =>
     clockWords({ at: new Date(2026, 11, day, hour).getTime(), pick: "Yes", undo: "Say so." }, now);
-  expect(words(26, 14)).toBe("Goes ahead with “Yes” at 2:00 PM if you say nothing.");
-  expect(words(27, 14)).toBe("Goes ahead with “Yes” tomorrow 2:00 PM if you say nothing.");
-  expect(words(29, 14)).toBe("Goes ahead with “Yes” Tue 2:00 PM if you say nothing.");
-  expect(words(26, 8)).toBe("Goes ahead with “Yes” now if you say nothing.");
+  expect(words(26, 14)).toBe("Continues with “Yes” at 2:00 PM unless you answer.");
+  expect(words(27, 14)).toBe("Continues with “Yes” tomorrow 2:00 PM unless you answer.");
+  expect(words(29, 14)).toBe("Continues with “Yes” Tue 2:00 PM unless you answer.");
+  expect(words(26, 8)).toBe("Continues with “Yes” now unless you answer.");
 });
 
 it("knows an answer nobody gave by its note", () => {

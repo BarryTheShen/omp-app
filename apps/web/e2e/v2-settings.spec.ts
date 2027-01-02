@@ -86,7 +86,7 @@ realTest.describe("new UI settings", () => {
       await expect(app.getByRole("region", { name: "Message box" })).toBeVisible();
       await tab(page, "Appearance").click();
       await expect(sheet(page)).toContainText(
-        "What replies may show and how pictures reach the model. The app's own look is on the App page.",
+        "Content of replies, and how images are sent to the model. The app's own appearance is on the App page.",
       );
       await page.keyboard.press("Escape");
       await expect(sheet(page)).toHaveCount(0);
@@ -135,7 +135,9 @@ realTest.describe("new UI settings", () => {
           return scroller?.scrollTop ?? -1;
         });
       // A line on the App page to scroll from (its description; #40 rewrote the one this test used before).
-      const text = sheet(page).getByText("Its version, how it looks", { exact: false });
+      const text = sheet(page).getByText("Version, appearance, server connection", {
+        exact: false,
+      });
       const at = await text.boundingBox();
       if (at === null) throw new Error("the App page is not drawn");
       await page.mouse.move(at.x + 20, at.y + at.height / 2);
@@ -412,7 +414,7 @@ realTest.describe("new UI settings", () => {
       // A write the server refuses puts the switch back, and the row says so.
       writes.refuse = true;
       await goal.click();
-      await expect(sheet(page).getByRole("alert")).toContainText("Could not save it");
+      await expect(sheet(page).getByRole("alert")).toContainText("Could not save");
       await expect(goal).not.toBeChecked();
       expect(await readFile(file, "utf8")).toMatch(/goal:\n {2}enabled: false/);
 
@@ -423,7 +425,7 @@ realTest.describe("new UI settings", () => {
       const lifetime = sheet(page).getByRole("textbox", { name: "Image URL Lifetime (hours)" });
       await lifetime.fill("37");
       await lifetime.press("Enter");
-      await expect(sheet(page).getByRole("alert")).toContainText("Could not save it");
+      await expect(sheet(page).getByRole("alert")).toContainText("Could not save");
       await expect(lifetime).toHaveValue("37");
       writes.refuseAll = false;
       await lifetime.press("Enter");
@@ -438,7 +440,7 @@ realTest.describe("new UI settings", () => {
       const page = await realApp.open({ path: "/" });
       await openSettings(page);
       // The app's own settings are nobody's folder's: the choice stands over omp's pages only.
-      const whose = sheet(page).getByRole("group", { name: "Whose settings" });
+      const whose = sheet(page).getByRole("group", { name: "Settings apply to" });
       await expect(tab(page, "Tasks")).toBeVisible();
       await expect(whose).toHaveCount(0);
       await tab(page, "Tasks").click();
@@ -459,8 +461,8 @@ realTest.describe("new UI settings", () => {
       expect(everyFolder).not.toContain("enabled: false");
 
       await sheet(page)
-        .getByRole("group", { name: "Whose settings" })
-        .getByRole("button", { name: "Every folder" })
+        .getByRole("group", { name: "Settings apply to" })
+        .getByRole("button", { name: "All folders" })
         .click();
       await expect(sheet(page).getByRole("switch", { name: "Goal Mode" })).toBeChecked();
       await expect(tab(page, "Tasks")).toHaveAccessibleName("Tasks");

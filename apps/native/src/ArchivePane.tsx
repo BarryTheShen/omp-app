@@ -4,6 +4,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type FolderPath,
   type WorkspaceArchiveEntry,
   WorkspaceFilesPort,
@@ -36,18 +37,19 @@ export function ArchivePane({
   );
   const { answer, failure } = useAnswer(ask);
   useWaitProbe(client, "files: an archive", answer === null && failure === null, "files");
-  if (failure !== null) return <Text style={styles.said}>Could not list it: {failure}</Text>;
+  if (failure !== null)
+    return <Text style={styles.said}>Could not list the contents. {asSentence(failure)}</Text>;
   if (answer === null)
     return (
       <View style={styles.waits}>
         <ActivityIndicator color={colors.muted} />
-        <Text style={styles.said}>Reading what is inside…</Text>
+        <Text style={styles.said}>Loading the contents…</Text>
       </View>
     );
   if (answer.state === "damaged")
     return (
       <Text style={styles.said}>
-        What is inside cannot be listed: this archive is damaged, or a part of it is missing.
+        Could not list the contents. The archive is damaged or incomplete.
       </Text>
     );
   if (answer.entries.length === 0 && !answer.more)
@@ -112,7 +114,7 @@ function Entries({ entries, more }: { entries: readonly WorkspaceArchiveEntry[];
       </View>
       <FileFoot>
         {more
-          ? `The first ${entries.length.toLocaleString()} names; there are more.`
+          ? `Only the first ${entries.length.toLocaleString()} names are shown.`
           : `${files.toLocaleString()} ${files === 1 ? "file" : "files"}, ${sizeText(unpacked)} unpacked.`}
       </FileFoot>
     </View>

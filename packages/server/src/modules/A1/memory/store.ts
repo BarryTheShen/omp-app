@@ -34,8 +34,7 @@ import { hashContent } from "../fs";
 const CAPABILITY = "host.memory-store" as const;
 const EDIT_CAPABILITY = "upstream.memory-edit" as const;
 // Never suggest a destructive action in place of the missing one: clearing deletes every memory, not the one in question.
-const EDIT_UNAVAILABLE_REASON =
-  "omp 18.12.6 cannot edit a single memory, so the app cannot either.";
+const EDIT_UNAVAILABLE_REASON = "omp 18.12.6 cannot edit a single memory.";
 
 export interface MemoryCommandGateway {
   readonly run: (args: {
@@ -266,7 +265,7 @@ export class MemoryStoreService {
       const result = await this.#gateway.run({ threadId, command });
       return rawText(result);
     } catch (error) {
-      throw asFailure(error, "Memory command failed.");
+      throw asFailure(error, "The memory command failed.");
     }
   }
 

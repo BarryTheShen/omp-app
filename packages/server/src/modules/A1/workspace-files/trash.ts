@@ -64,7 +64,7 @@ export class WorkspaceTrash {
     const root = await folderRoot(args.folder);
     const resolved = await resolveInside(root, args.path);
     assertNotInGit(root, args.path, resolved);
-    if (resolved.found === null) throw notFoundFailure(`${args.path} is not there.`);
+    if (resolved.found === null) throw notFoundFailure(`${args.path} does not exist.`);
     const trashId = randomUUID() as WorkspaceFilesId;
     const into = join(this.#dir, trashId);
     await mkdir(into, { recursive: true, mode: 0o700 });
@@ -89,7 +89,7 @@ export class WorkspaceTrash {
     const root = await folderRoot(manifest.folder);
     const resolved = await resolveInside(root, manifest.path);
     if (resolved.found !== null)
-      throw conflictFailure(`${manifest.path} is taken: something new is there.`);
+      throw conflictFailure(`Could not restore the file. ${manifest.path} already exists.`);
     await held(resolved.target, (path) => moveAcross(join(into, "item"), path));
     await rm(into, { recursive: true, force: true });
     this.#deps.log("workspace_files.restore", { path: manifest.path, device });

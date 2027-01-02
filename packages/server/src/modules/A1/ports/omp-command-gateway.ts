@@ -145,7 +145,7 @@ function typedReply<T>(value: unknown, parse: (value: unknown) => T, command: st
   } catch {
     throw new AppFailure({
       code: "internal",
-      message: `The app could not read omp's reply to ${command}.`,
+      message: `Could not read omp's answer to ${command}.`,
       retryable: false,
     });
   }

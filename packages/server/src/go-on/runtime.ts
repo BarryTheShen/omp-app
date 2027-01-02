@@ -122,7 +122,8 @@ export function createGoOn(context: GoOnContext): PortRegistration {
   const presses = new Map<string, Press>();
 
   const saved = async (chat: ThreadId): Promise<SessionFile> => {
-    if (context.isJob(chat)) throw refused("This chat is one job of an agent and ends with it.");
+    if (context.isJob(chat))
+      throw refused("This chat belongs to one job of an agent and ends with the job.");
     const row = await context.rowOf(chat);
     if (row === undefined)
       throw new AppFailure({

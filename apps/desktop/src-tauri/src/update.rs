@@ -43,16 +43,16 @@ fn sum_for(sums: &str, name: &str) -> Option<String> {
 fn run(command: &mut Command, what: &str) -> Result<String, String> {
     let output = command
         .output()
-        .map_err(|error| format!("{what} could not start: {error}"))?;
+        .map_err(|error| format!("{what} could not start. {error}"))?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let said = String::from_utf8_lossy(&output.stderr);
     Err(match output.status.code() {
         // pkexec: the password dialog was dismissed, or the password was not accepted.
-        Some(126) | Some(127) if what == "the install" => "the password was not given".to_string(),
+        Some(126) | Some(127) if what == "the install" => "No password was entered.".to_string(),
         _ => format!(
-            "{what} failed: {}",
+            "{what} failed. {}",
             said.trim().lines().last().unwrap_or("no message")
         ),
     })
@@ -101,13 +101,13 @@ fn install(version: &str, folder: &Path) -> Result<(), String> {
     })?;
     let text = std::fs::read_to_string(&sums).map_err(|error| error.to_string())?;
     let expected =
-        sum_for(&text, &name).ok_or(format!("the release lists no checksum for {name}"))?;
+        sum_for(&text, &name).ok_or(format!("The release has no checksum for {name}."))?;
     download(&format!("{RELEASES}/download/v{version}/{name}"), &deb)?;
     let actual = run(Command::new("sha256sum").arg(&deb), "checking the package")?;
     if actual.split_whitespace().next() != Some(expected.as_str()) {
         let _ = std::fs::remove_file(&deb);
         return Err(format!(
-            "the downloaded {name} does not match the release's checksum: nothing was installed"
+            "The downloaded file {name} does not match the release's checksum, so it was not installed."
         ));
     }
     run(
@@ -133,7 +133,7 @@ pub async fn update_desktop_app(app: AppHandle, version: String) -> Result<(), S
     let running = app.package_info().version.to_string();
     if !is_newer(&version, &running) {
         return Err(format!(
-            "{version} is not newer than this desktop app ({running})"
+            "{version} is not newer than this desktop app ({running})."
         ));
     }
     let folder: PathBuf = app

@@ -12,10 +12,10 @@
   // The computer answered, but the app did not open there (see `watch_page_loads` in src-tauri/src/server.rs).
   const problem = query.get("problem");
   if (problem) {
-    document.getElementById("what").textContent = "omp app did not open on";
+    document.getElementById("what").textContent = "Could not open omp app on";
     document.getElementById("why").textContent =
-      "This window opens the app's server on another computer. That computer answered, but the app " +
-      `did not open there (${problem}). The app's server on it may be stopped, or another program answers at that address.`;
+      `This window opens omp app on another computer. The computer responded, but the app did not open (${problem}). ` +
+      "The server may be stopped, or another program uses this address.";
   }
 
   const tauri = window.__TAURI_INTERNALS__;
@@ -29,7 +29,7 @@
     for (const button of buttons()) button.disabled = true;
     tauri.invoke(command, args).catch((failure) => {
       for (const button of buttons()) button.disabled = false;
-      said.textContent = `It did not open: ${typeof failure === "string" ? failure : String(failure?.message ?? failure)}`;
+      said.textContent = `Could not open the server. ${typeof failure === "string" ? failure : String(failure?.message ?? failure)}`;
       said.hidden = false;
     });
   };

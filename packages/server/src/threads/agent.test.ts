@@ -398,7 +398,7 @@ describe("Workbench's tools, as the server answers them", () => {
         { type: "parent", parent: other?.id ?? null },
         { kind: "person" },
       ),
-    ).rejects.toThrow("has sub-threads of its own");
+    ).rejects.toThrow("has its own sub-threads");
     // The agent's list says which is whose.
     expect(words(await call(OWNER, "thread_read", {}))).toContain(
       '"Piece a", owner this chat, sub-thread of thread1',

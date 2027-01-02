@@ -147,7 +147,7 @@ interface WorkerFolder {
 
 const unreadableFolder = (root: string): ParseWarning => ({
   code: "subagent_read_error",
-  message: "Unable to read subagent directory",
+  message: "Could not read the subagent folder",
   sessionFile: root,
 });
 
@@ -200,7 +200,7 @@ async function workerIn(
   } catch {
     warnings.push({
       code: "subagent_read_error",
-      message: "Unable to read subagent transcript",
+      message: "Could not read the subagent's transcript",
       sessionFile,
     });
     return undefined;

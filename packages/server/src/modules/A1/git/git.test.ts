@@ -209,7 +209,7 @@ describe("readWorkspaceState", () => {
     expect(thrown).toMatchObject({
       appError: { code: "internal", retryable: false },
     });
-    expect((thrown as Error).message).toBe("Unable to read Git workspace state.");
+    expect((thrown as Error).message).toBe("Could not read the Git repository.");
     expect((thrown as Error).cause).toBeTruthy();
   });
 

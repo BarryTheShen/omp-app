@@ -1286,7 +1286,7 @@ describe("createAppClient", () => {
     expect(server.connections).toHaveLength(1);
     expect(states.at(-1)).toMatchObject({
       state: "closed",
-      error: { code: "permission", message: "Launch token is not valid", retryable: false },
+      error: { code: "permission", message: "The launch link is not valid", retryable: false },
       refusal: "invalid",
     });
     client.dispose();
@@ -1300,7 +1300,7 @@ describe("createAppClient", () => {
     await eventually(() => client.connectionState === "closed");
     expect(states.at(-1)).toMatchObject({
       state: "closed",
-      error: { code: "permission", message: "Launch link has expired", retryable: false },
+      error: { code: "permission", message: "The launch link has expired", retryable: false },
       refusal: "expired",
     });
     client.dispose();
@@ -1350,7 +1350,7 @@ describe("createAppClient", () => {
     const call = settle(app.capabilities({}));
     await eventually(() => call.settled);
     expect(call.error).toMatchObject({
-      appError: { code: "permission", message: "Launch token is not valid", retryable: false },
+      appError: { code: "permission", message: "The launch link is not valid", retryable: false },
     });
     client.dispose();
   });

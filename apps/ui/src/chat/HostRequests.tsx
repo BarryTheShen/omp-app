@@ -1,4 +1,5 @@
 import type { AppClient } from "@omp-app/client";
+import { asSentence } from "@omp-app/contracts";
 import {
   type ApproveDialog,
   type HostDialogAnswer,
@@ -108,7 +109,9 @@ function RequestCard({
         if (chat !== null) halfAnswers.forget(chat, request.id);
       })
       .catch((failure: unknown) =>
-        setError(`Not sent: ${failure instanceof Error ? failure.message : String(failure)}`),
+        setError(
+          `Could not send the answer. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
+        ),
       )
       .finally(() => setBusy(false));
   };
@@ -293,7 +296,7 @@ function Approval({
         ))}
       </fieldset>
       <p className="text-xs text-t3">
-        From the message box: <Keycap>Ctrl</Keycap> <Keycap>Enter</Keycap>{" "}
+        In the message box, <Keycap>Ctrl</Keycap> <Keycap>Enter</Keycap>{" "}
         {grants.length > 0 ? "approves once" : "approves"}, <Keycap>Esc</Keycap> denies.
       </p>
     </>

@@ -27,7 +27,7 @@ export function ChatsSection({
   const { now, hold, problem } = useChatHold(client);
 
   if (running.length === 0) {
-    return <p className="text-[0.8125rem] text-t3">No chat is running now.</p>;
+    return <p className="text-[0.8125rem] text-t3">No chats are running.</p>;
   }
   return (
     <div className="flex flex-col gap-2">

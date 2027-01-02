@@ -112,7 +112,7 @@ export async function pairingRoute(
         key,
       };
     } catch {
-      return refused(500, "The device could not be saved.");
+      return refused(500, "Could not save the device.");
     }
   };
   const list = (): DeviceList => ({ devices: store.list(), requests: desk.waiting() });
@@ -131,12 +131,9 @@ export async function pairingRoute(
         const origin = { place: placeOf(request), machine };
         const asked = desk.ask(ask.name, ask.kind, framingOf(ask), callerOf(request), origin);
         if (asked === "busy")
-          return refused(429, "Too many devices are asking to pair. Try again in a few minutes.");
+          return refused(429, "Too many devices requested pairing. Try again in a few minutes.");
         if (asked === "denied")
-          return refused(
-            429,
-            "Requests from this device were turned down. Try again in 5 minutes.",
-          );
+          return refused(429, "Requests from this device were denied. Try again in 5 minutes.");
         options.logger?.info("device.pairing_asked", { kind: ask.kind });
         return json(200, asked satisfies PairingAsked);
       }
@@ -222,9 +219,10 @@ export async function pairingRoute(
       const args = await bodyOf(request, RemoveArgs);
       if (args instanceof Response) return args;
       try {
-        if (!(await store.remove(args.deviceId))) return refused(404, "No such device");
+        if (!(await store.remove(args.deviceId)))
+          return refused(404, "This device does not exist.");
       } catch {
-        return refused(500, "The device list could not be saved.");
+        return refused(500, "Could not save the device list.");
       }
       return json(200, list());
     }

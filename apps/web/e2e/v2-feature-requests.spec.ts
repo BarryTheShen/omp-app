@@ -11,7 +11,8 @@ import { expect, realTest, screenshots, waitForFiniteAnimations } from "./real-o
  * before the person's yes to its plan; its close comes back to the chat that asked, with the person's own words.
  */
 const box = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
-const mark = (page: Page) => page.getByRole("menuitemcheckbox", { name: "Takes feature requests" });
+const mark = (page: Page) =>
+  page.getByRole("menuitemcheckbox", { name: "Receives feature requests" });
 const row = (page: Page, title: string) =>
   chatList(page).getByRole("button", { name: new RegExp(`^${title}(,|$)`) });
 const TITLE = "Sort the threads by age";
@@ -89,7 +90,7 @@ realTest.describe("feature requests", () => {
       const step = {
         id,
         text: "The list has the order.",
-        progress: { done: 1, total: 1, steps: ["The order"] },
+        progress: { done: 1, total: 1, steps: ["Order"] },
       };
       await call(page, "thread_update", step, /its plan comes first/);
       const plan = {
@@ -113,7 +114,9 @@ realTest.describe("feature requests", () => {
         .getByRole("tabpanel", { name: "Workbench" });
       await panel.getByRole("button", { name: new RegExp(`^${TITLE}, Open`) }).click();
       const thread = panel.getByRole("region", { name: `Thread: ${TITLE}` });
-      await expect(thread.getByText("The plan waits for your yes", { exact: true })).toBeVisible();
+      await expect(
+        thread.getByText("The plan is waiting for your approval", { exact: true }),
+      ).toBeVisible();
 
       const phone = await realApp.open({
         path: "/",
@@ -132,7 +135,7 @@ realTest.describe("feature requests", () => {
         const details = phone.getByRole("region", { name: "Chat details" });
         await details.getByRole("tab", { name: /^Workbench/ }).tap();
         await details.getByRole("button", { name: new RegExp(`^${TITLE}`) }).tap();
-        return details.getByText("The plan waits for your yes", { exact: true });
+        return details.getByText("The plan is waiting for your approval", { exact: true });
       };
       // The menu and the line under the title, wide and on a phone, in both looks.
       const looks = ["light", "dark"] as const;
@@ -173,7 +176,7 @@ realTest.describe("feature requests", () => {
       await expect(card.getByRole("radio", { name: "Don't build it" })).toBeVisible();
       await card.getByRole("radio", { name: /^Build it/ }).click();
       await card.getByRole("button", { name: /^Send/ }).click();
-      await expect(thread.getByText(/^You said yes, /)).toBeVisible({ timeout: 30_000 });
+      await expect(thread.getByText(/^You approved, /)).toBeVisible({ timeout: 30_000 });
       await expectInNotices(transcript(page), "The user said yes: build it.");
       await atRest(page);
       await page.screenshot({ path: join(screenshots, "requests-yes.png") });

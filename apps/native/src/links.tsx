@@ -25,7 +25,7 @@ type Follow = (href: string) => void;
 
 const LinkContext = createContext<Follow>((href) => {
   if (isFileHref(href))
-    cannotOpen(`${href.trim()} names a file, but this text belongs to no chat's folder.`);
+    cannotOpen(`Could not open ${href.trim()}. This text is not linked to a chat folder.`);
   else openOutside(href);
 });
 
@@ -105,12 +105,14 @@ export function LinkPlace({
         return;
       }
       if (folder === null) {
-        cannotOpen(`${href.trim()} names a file, but this text belongs to no chat's folder.`);
+        cannotOpen(`Could not open ${href.trim()}. This text is not linked to a chat folder.`);
         return;
       }
       const link = resolveFileLink(href, folder, from);
       if (link.kind === "outside") {
-        cannotOpen(`${link.path} is outside this chat's folder: links open only its own files.`);
+        cannotOpen(
+          `${link.path} is outside this chat's folder. Links open only files in this folder.`,
+        );
         return;
       }
       openFile(folder, link.path);

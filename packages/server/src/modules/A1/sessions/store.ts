@@ -142,7 +142,7 @@ function isInside(parent: string, child: string): boolean {
 
 /** The refusal for a path the caller made up, or one that the folder's listing does not return. */
 function notListed(): AppFailure {
-  return appFailure("not_found", "Session file is not listed", false);
+  return appFailure("not_found", "This chat is not in the list", false);
 }
 
 function parseCursor(cursor: string | undefined): number {
@@ -168,8 +168,8 @@ function warningForReadFailure(sessionFile: string, error: unknown): ParseWarnin
     code: "read_error",
     message:
       code === "EACCES"
-        ? "Permission denied while reading session file"
-        : "Unable to read session file",
+        ? "Could not read the chat's file. Permission was denied"
+        : "Could not read the chat's file",
     sessionFile,
   };
 }
@@ -788,7 +788,7 @@ export class SessionFileStore {
     if (found === undefined && (unreadable !== undefined || notListed.length > 0)) {
       throw appFailure(
         "unavailable",
-        "The server could not read every chat file just now, so it cannot say whether this chat exists. Try again in a moment.",
+        "Could not read all chat files, so the app does not know whether this chat exists. Try again soon.",
         true,
         unreadable,
       );
@@ -816,7 +816,7 @@ export class SessionFileStore {
       blobsDir: this.#blobsOf(sessionFile),
     }).catch((error: unknown) => {
       // Deleted between the look at it and the read: a chat that is gone, not a fault of the server.
-      if (isMissing(error)) throw appFailure("not_found", "Session file was not found", false);
+      if (isMissing(error)) throw appFailure("not_found", "The chat's file does not exist", false);
       throw error;
     });
     return { sessionFile: args.sessionFile, ...window };
@@ -1079,7 +1079,7 @@ export class SessionFileStore {
       ![...this.#listedFiles.values()].includes(sessionFile) &&
       !(await this.#isListed(sessionFile))
     ) {
-      throw appFailure("not_found", "Session file is not listed", false);
+      throw appFailure("not_found", "This chat is not in the list", false);
     }
     return sessionFile;
   }
@@ -1143,14 +1143,14 @@ export class SessionFileStore {
       stat = await fs.lstat(artifacts);
     } catch (error) {
       if (isMissing(error)) return undefined;
-      throw appFailure("permission", "Unable to read the chat's artifacts", true, error);
+      throw appFailure("permission", "Could not read the chat's saved output", true, error);
     }
     if (!stat.isDirectory()) throw notListed();
     try {
       real = await fs.realpath(artifacts);
       realRoot = await fs.realpath(this.#rootOf(artifacts).root);
     } catch (error) {
-      throw appFailure("permission", "Unable to read the chat's artifacts", true, error);
+      throw appFailure("permission", "Could not read the chat's saved output", true, error);
     }
     if (!isInside(realRoot, real)) throw notListed();
     return artifacts;
@@ -1161,7 +1161,7 @@ export class SessionFileStore {
     const sessionFile = normalizeSessionFile(typeof args === "string" ? args : args.sessionFile);
     const outcome = await this.#readSessionFile(sessionFile);
     if (outcome.file) return outcome.file;
-    if (outcome.missing) throw appFailure("not_found", "Session file was not found", false);
+    if (outcome.missing) throw appFailure("not_found", "The chat's file does not exist", false);
     if (outcome.parseWarnings.some((warning) => warning.code === "read_error")) {
       throw appFailure("permission", "Unable to read the chat's file", true);
     }
@@ -1178,15 +1178,15 @@ export class SessionFileStore {
     try {
       stat = await fs.stat(sessionFile);
     } catch (error) {
-      if (isMissing(error)) throw appFailure("not_found", "Session file was not found", false);
+      if (isMissing(error)) throw appFailure("not_found", "The chat's file does not exist", false);
       throw appFailure("permission", "Unable to read the chat's file", true, error);
     }
-    if (!stat.isFile()) throw appFailure("not_found", "Session file was not found", false);
+    if (!stat.isFile()) throw appFailure("not_found", "The chat's file does not exist", false);
     const real = await this.#realPathOf(sessionFile);
-    if (real === undefined) throw appFailure("not_found", "Session file was not found", false);
+    if (real === undefined) throw appFailure("not_found", "The chat's file does not exist", false);
     const outcome = await this.#listingEntry(await this.#candidateOf(sessionFile, real, stat));
     if (outcome.file) return outcome.file;
-    if (outcome.missing) throw appFailure("not_found", "Session file was not found", false);
+    if (outcome.missing) throw appFailure("not_found", "The chat's file does not exist", false);
     if (outcome.parseWarnings.some((warning) => warning.code === "read_error")) {
       throw appFailure("permission", "Unable to read the chat's file", true);
     }
@@ -1204,7 +1204,7 @@ export class SessionFileStore {
     try {
       await fs.stat(sessionFile);
     } catch (error) {
-      if (isMissing(error)) throw appFailure("not_found", "Session file was not found", false);
+      if (isMissing(error)) throw appFailure("not_found", "The chat's file does not exist", false);
       throw appFailure("permission", "Unable to read the chat's file", true, error);
     }
     if (typeof args !== "string" && args.newest !== undefined) {

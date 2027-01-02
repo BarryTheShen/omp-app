@@ -79,7 +79,7 @@ export function FileDialog({
               Keep editing
             </Button>
             <Button variant="destructive" className="h-11" onClick={onClose}>
-              Close it
+              Close without saving
             </Button>
           </DialogFooter>
         </DialogContent>

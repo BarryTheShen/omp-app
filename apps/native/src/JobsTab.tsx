@@ -32,7 +32,7 @@ const STATUS: Record<JobRow["status"], { said: string; dot: string }> = {
   running: { said: "Running", dot: colors.accent },
   completed: { said: "Done", dot: "#6fbf73" },
   failed: { said: "Failed", dot: colors.danger },
-  cancelled: { said: "Cancelled", dot: colors.muted },
+  cancelled: { said: "Canceled", dot: colors.muted },
 };
 
 const ageOf = (job: JobRow, now: number): string =>
@@ -148,7 +148,7 @@ export function JobsTab({
         <View style={styles.empty}>
           <Text style={styles.text}>No background jobs</Text>
           <Text style={styles.muted}>
-            Commands and subagent tasks started in the background show up here while they run.
+            Commands and subagent tasks that run in the background appear here.
           </Text>
         </View>
       ) : (
@@ -255,7 +255,7 @@ function JobView({
       {detail === null ? (
         <Text style={styles.muted}>This job is no longer kept.</Text>
       ) : detail === undefined ? (
-        <Text style={styles.muted}>{problem ?? "Reading…"}</Text>
+        <Text style={styles.muted}>{problem ?? "Loading…"}</Text>
       ) : (
         <>
           {row?.agentId === undefined ? null : <Fact name="Agent" value={row.agentId} />}
@@ -277,9 +277,7 @@ function JobView({
               {detail.command ?? row?.label}
             </Text>
           )}
-          <Text style={styles.label}>
-            {detail.outputCut ? "Output, its last 64 KiB" : "Output"}
-          </Text>
+          <Text style={styles.label}>{detail.outputCut ? "Output (last 64 KiB)" : "Output"}</Text>
           <ScrollView
             automaticallyAdjustsScrollIndicatorInsets={false}
             ref={output}
@@ -300,7 +298,7 @@ function JobView({
                 setProblem(null);
                 chat.cancelJob(jobId).then(
                   (cancelled) => {
-                    if (!cancelled) setProblem("This job no longer runs.");
+                    if (!cancelled) setProblem("This job is no longer running.");
                   },
                   (failure: unknown) => setProblem(say(failure)),
                 );

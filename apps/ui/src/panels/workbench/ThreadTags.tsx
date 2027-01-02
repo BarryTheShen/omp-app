@@ -91,22 +91,22 @@ export function ThreadTags({
               <Command shouldFilter={false}>
                 <CommandInput
                   aria-label="Tag"
-                  placeholder="Find or make a tag"
+                  placeholder="Search or create a tag"
                   value={query}
                   onValueChange={setQuery}
                 />
                 <CommandList>
                   <CommandEmpty>
                     {query.trim() === ""
-                      ? "No tags yet: type one."
-                      : "Letters and digits, then . - _ (32 at most)."}
+                      ? "No tags yet. Type to create one."
+                      : "Use letters, digits, dots, hyphens and underscores (at most 32)."}
                   </CommandEmpty>
                   {(fresh || known.length > 0) && (
                     <CommandGroup>
                       {fresh && typed.success && (
                         <CommandItem value={`new:${typed.data}`} onSelect={() => add(typed.data)}>
                           <Plus />
-                          Make “{typed.data}”
+                          Create “{typed.data}”
                         </CommandItem>
                       )}
                       {known.slice(0, 30).map((tag) => (

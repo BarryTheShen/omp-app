@@ -27,7 +27,7 @@ function statusWord(status: BtwTurn["status"]): string | null {
     case "running":
       return "Answering";
     case "cancelled":
-      return "Cancelled";
+      return "Canceled";
     case "error":
       return "Failed";
     case "interrupted":
@@ -55,7 +55,7 @@ export function QuestionsTab({ chat }: { chat: NativeChat }) {
     return <Topic key={record.id} chat={chat} record={record} onBack={() => setOpen(null)} />;
   if (records === null)
     return (
-      <Text style={[styles.muted, styles.pad]}>{problem ?? "Reading the side questions…"}</Text>
+      <Text style={[styles.muted, styles.pad]}>{problem ?? "Loading the side questions…"}</Text>
     );
   if (records.length === 0)
     return (

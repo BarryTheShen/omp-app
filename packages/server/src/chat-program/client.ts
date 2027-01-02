@@ -9,6 +9,7 @@
  * - The host's own requests (its dialogs, SDK plan H5.2d) go to the `onRequest` handler, whose result or error is sent
  *   back as the response. Without a handler, or for a method the host does not have, the answer is `unknown_method`.
  */
+import { asSentence } from "@omp-app/contracts";
 import {
   type ChatEvent,
   type ChatHostErrorCode,
@@ -137,7 +138,7 @@ export class ChatHostClient {
         answer.reject(
           new ChatHostRequestError(
             "closed",
-            `The request could not be sent: ${error instanceof Error ? error.message : String(error)}`,
+            `Could not send the request. ${asSentence(error instanceof Error ? error.message : String(error))}`,
           ),
         ),
       );

@@ -46,8 +46,8 @@ export const OTHER_VIEWS: Partial<Record<PhoneKind, string>> = {
   html: "Rendered",
   table: "Table",
   notebook: "Notebook",
-  json: "Folds",
-  drawing: "Picture",
+  json: "Tree",
+  drawing: "Image",
 };
 
 /** The kinds whose text is read. */

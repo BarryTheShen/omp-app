@@ -50,7 +50,7 @@ export function InboxBanner({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${item.chat.title}: ${INBOX_SAID[item.state]}. Open the chat`}
+        accessibilityLabel={`${item.chat.title}: ${INBOX_SAID[item.state]}. Open chat`}
         onPress={() => onOpen(item)}
         style={({ pressed }) => [styles.banner, pressed && styles.pressed]}
       >

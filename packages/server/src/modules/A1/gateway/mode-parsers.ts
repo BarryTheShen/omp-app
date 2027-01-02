@@ -123,7 +123,7 @@ export function parseModeChangeReply(context: CommandParserContext): ModeChangeR
   if (request === null) {
     throw new AppFailure({
       code: "internal",
-      message: `The app could not read omp's reply to ${context.command}.`,
+      message: `Could not read omp's answer to ${context.command}.`,
       retryable: false,
     });
   }

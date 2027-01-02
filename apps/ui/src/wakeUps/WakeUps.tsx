@@ -78,7 +78,7 @@ function OfChat({
   if (wakeUps === null)
     return (
       <p role={unread === null ? "status" : "alert"} className="text-[0.8125rem] text-t3">
-        {unread ?? "Reading…"}
+        {unread ?? "Loading…"}
       </p>
     );
   const its = wakeUps.filter((each) => each.chat === chat);

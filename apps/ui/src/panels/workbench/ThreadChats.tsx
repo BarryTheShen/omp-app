@@ -130,8 +130,8 @@ function ChatChoice({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         disabled={busy}
-        aria-label="Share with a chat"
-        title="Share with a chat: both work in this thread"
+        aria-label="Share with another chat"
+        title="Share with another chat. Both work in this thread."
         className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-t2 hover:bg-l2 hover:text-t1"
       >
         <MessagesSquare className="size-3" />
@@ -139,9 +139,9 @@ function ChatChoice({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 max-w-[calc(100vw-1rem)] p-0">
         <Command>
-          <CommandInput aria-label="Chat" placeholder="Share with a chat" />
+          <CommandInput aria-label="Chat" placeholder="Share with another chat" />
           <CommandList>
-            <CommandEmpty>{reading ? "Reading the chats…" : "No chat matches."}</CommandEmpty>
+            <CommandEmpty>{reading ? "Loading the chats…" : "No matching chats."}</CommandEmpty>
             {chats.length > 0 && (
               <CommandGroup>
                 {chats.map((chat) => (

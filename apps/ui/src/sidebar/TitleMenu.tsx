@@ -136,7 +136,9 @@ export function TitleMenu({
               <DropdownMenuItem
                 onClick={() => {
                   setProblem(null);
-                  setPersistent(client, saved.id, !persistent).catch(failed("Could not move it"));
+                  setPersistent(client, saved.id, !persistent).catch(
+                    failed("Could not move the chat"),
+                  );
                 }}
               >
                 {persistent ? <MessageSquare /> : <Bot />}
@@ -148,7 +150,7 @@ export function TitleMenu({
                 checked={agent.toAll}
                 onCheckedChange={(may) => {
                   setProblem(null);
-                  allowToAll(client, saved.id, may).catch(failed("Could not change it"));
+                  allowToAll(client, saved.id, may).catch(failed("Could not change the setting"));
                 }}
               >
                 <Megaphone />
@@ -160,7 +162,9 @@ export function TitleMenu({
                 checked={agent.requests}
                 onCheckedChange={(takes) => {
                   setProblem(null);
-                  takeRequests(client, saved.id, takes).catch(failed("Could not change it"));
+                  takeRequests(client, saved.id, takes).catch(
+                    failed("Could not change the setting"),
+                  );
                 }}
               >
                 <Lightbulb />
@@ -224,7 +228,7 @@ export function TitleMenu({
               setRenaming(false);
               if (name === "" || name === title) return;
               setProblem(null);
-              list.rename(saved.id, name).catch(failed("Could not rename it"));
+              list.rename(saved.id, name).catch(failed("Could not rename the chat"));
             }}
           >
             <Input name="name" aria-label="Chat title" defaultValue={title} autoFocus />
@@ -242,7 +246,7 @@ export function TitleMenu({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this chat?</AlertDialogTitle>
             <AlertDialogDescription>
-              “{title}” and its files are deleted. This can't be undone.
+              “{title}” and its files are deleted permanently.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -255,7 +259,7 @@ export function TitleMenu({
                 const undo = onDelete(saved.id);
                 list.remove(saved).catch((failure: unknown) => {
                   undo();
-                  failed("Could not delete it")(failure);
+                  failed("Could not delete the chat")(failure);
                 });
               }}
             >

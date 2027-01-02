@@ -179,8 +179,8 @@ test("a turn that ended as the server was replaced, or just before, is told of b
   await next.advance(8_000);
   await next.advance(0);
   expect(next.sent.map(({ chat, body }) => [chat, body])).toEqual([
-    ["t-1", "Complete"],
-    ["t-2", "Complete"],
+    ["t-1", "Completed"],
+    ["t-2", "Completed"],
   ]);
   expect(next.kept().working).toEqual([]);
   next.stop();
@@ -248,7 +248,7 @@ test("a second turn's end within the wait of the first is told, also when the fi
   w.says(20);
   await w.endTurn("t-1");
   await w.advance(8_000);
-  expect(w.sent.map(({ body }) => body)).toEqual(["Complete"]);
+  expect(w.sent.map(({ body }) => body)).toEqual(["Completed"]);
 });
 
 test("nothing is pushed for a chat a page shows, or one answered within the grace", async () => {
@@ -265,7 +265,7 @@ test("a turn's end is pushed as omp's Complete unless completion.notify is off; 
   const w = world();
   await w.endTurn("t-2");
   await w.advance(8_000);
-  expect(w.sent).toEqual([{ title: "A chat", body: "Complete", chat: "t-2", tag: "chat-t-2" }]);
+  expect(w.sent).toEqual([{ title: "A chat", body: "Completed", chat: "t-2", tag: "chat-t-2" }]);
   w.completionOff();
   await w.endTurn("t-1");
   await w.advance(8_000);
@@ -289,7 +289,7 @@ test("an agent's chat is pushed for what its job came to, not for each turn's en
   await job("Asks you: And then?", { still: () => false });
   await advance(8_000);
   watch("agent-1", 1);
-  await job("Failed: It ended without a result.");
+  await job("Failed: The job ended without a result.");
   await advance(8_000);
   await advance(22_000);
   expect(sent).toHaveLength(1);
@@ -320,7 +320,7 @@ test("a turn's end is pushed when the page that had the chat open never showed i
   // The link's silence shows by the second look.
   watch("t-1", 0);
   await advance(22_000);
-  expect(sent.map((each) => each.body)).toEqual(["Complete"]);
+  expect(sent.map((each) => each.body)).toEqual(["Completed"]);
 });
 
 test("a turn's end that was on a screen is not pushed, also when that page is left right after", async () => {

@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 export const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
@@ -10,5 +11,5 @@ const OLD_SERVER = /Unknown (method|port)/;
  */
 export function problemWords(failure: unknown, later: string, action: string): string {
   const text = failureText(failure);
-  return OLD_SERVER.test(text) ? later : `Could not ${action}: ${text}`;
+  return OLD_SERVER.test(text) ? later : `Could not ${action}. ${asSentence(text)}`;
 }

@@ -132,14 +132,14 @@ describe("the chat host's search engines", () => {
         await expect(
           chat.client.request("set_search_key", { engine: "kimi", key: KEY_A }),
         ).rejects.toMatchObject({
-          message: "Kimi signs in with a Kimi Code (China) account, not a key.",
+          message: "Kimi requires a Kimi Code (China) account instead of a key.",
         });
         await expect(
           chat.client.request("set_search_key", { engine: "nope", key: KEY_A }),
-        ).rejects.toMatchObject({ message: 'omp has no search engine "nope".' });
+        ).rejects.toMatchObject({ message: 'omp does not support the search engine "nope".' });
         await expect(
           chat.client.request("set_search_key", { engine: "tinyfish", key: "  \n" }),
-        ).rejects.toMatchObject({ message: "The key is empty." });
+        ).rejects.toMatchObject({ message: "Enter a key." });
         const { engines } = await chat.client.request("get_search_engines", {});
         expect(engineIn(engines, "tinyfish").savedKeys).toBe(0);
       },

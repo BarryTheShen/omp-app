@@ -1,6 +1,7 @@
 import { basename, resolve } from "node:path";
 import {
   AppFailure,
+  asSentence,
   type StatsChat,
   type StatsChatResult,
   StatsPort,
@@ -95,7 +96,7 @@ const Sessions = z.array(
 const unavailable = (error: unknown): AppFailure =>
   new AppFailure({
     code: "unavailable",
-    message: `omp's statistics could not be read: ${error instanceof Error ? error.message : String(error)}`,
+    message: `Could not load omp's statistics. ${asSentence(error instanceof Error ? error.message : String(error))}`,
     retryable: true,
   });
 
@@ -123,10 +124,9 @@ export function createStatsRegistration(context: StatsContext): PortRegistration
       signal: AbortSignal.timeout(READ_MS),
       redirect: "error",
     });
-    if (!response.ok) throw new Error(`omp's statistics answered ${response.status}`);
+    if (!response.ok) throw new Error(`omp's statistics returned ${response.status}`);
     const parsed = schema.safeParse(await response.json());
-    if (!parsed.success)
-      throw new Error("omp's statistics answered in a shape this app does not read");
+    if (!parsed.success) throw new Error("omp's statistics have an unknown format");
     return parsed.data;
   };
   /**

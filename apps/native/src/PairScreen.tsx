@@ -31,7 +31,7 @@ const CLAIM_EVERY_MS = 2_000;
 const DEVICE_NAME = Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone";
 
 const SCANNED_TWICE =
-  "Another device scanned this code too, so neither was let in. Make a new code there and scan it.";
+  "Another device also scanned this code, so neither device was paired. Create a new code there and scan it.";
 
 type Step =
   | { readonly kind: "address" }
@@ -94,10 +94,10 @@ export function PairScreen({
       stopped = true;
       setProblem(
         claimed.status === "denied"
-          ? "The request was refused."
+          ? "The request was denied."
           : claimed.status === "twice"
             ? SCANNED_TWICE
-            : "The request ran out of time. Ask again.",
+            : "The request expired. Ask again.",
       );
       setStep({ kind: "address" });
     }, CLAIM_EVERY_MS);
@@ -144,7 +144,7 @@ export function PairScreen({
       setProblem(
         asked.status === "twice"
           ? SCANNED_TWICE
-          : "That code no longer works. Scan the one the screen shows now.",
+          : "This code is no longer valid. Scan the code on the screen now.",
       );
       setStep({ kind: "address" });
       return;
@@ -169,8 +169,8 @@ export function PairScreen({
     }
     setProblem(
       entered.status === "wrong"
-        ? `That code is not right. ${entered.triesLeft} tries left.`
-        : "No code works now. Make a new one on the server.",
+        ? `Incorrect code. ${entered.triesLeft} tries left.`
+        : "The code is no longer valid. Create a new one on the server.",
     );
   }
 
@@ -194,8 +194,8 @@ export function PairScreen({
             Pair this {DEVICE_NAME} with <Text style={styles.host}>{step.link.host}</Text>?
           </Text>
           <Text style={styles.note}>
-            Go on only if this is your server. The screen that shows the code then asks you to allow
-            this {DEVICE_NAME}.
+            Continue only if this is your server. The screen that shows the code then asks you to
+            allow this {DEVICE_NAME}.
           </Text>
           <Button label="Pair" onPress={() => askTheScreen(step.link)} disabled={busy} />
           <Button
@@ -211,8 +211,7 @@ export function PairScreen({
       {canScan && (step.kind === "address" || step.kind === "asking") ? (
         <>
           <Text style={styles.note}>
-            On a device that is paired already, open Settings → App → Devices and press Pair a new
-            device.
+            On a paired device, open Settings → App → Devices and select Pair a new device.
           </Text>
           <Button
             label="Scan a code"
@@ -222,7 +221,7 @@ export function PairScreen({
               setStep({ kind: "scan" });
             }}
           />
-          <Text style={[styles.note, styles.or]}>Or type your server's address:</Text>
+          <Text style={[styles.note, styles.or]}>Or enter your server's address:</Text>
         </>
       ) : null}
       {step.kind === "address" || step.kind === "asking" ? (
@@ -242,7 +241,7 @@ export function PairScreen({
             accessibilityLabel="Server address"
           />
           <Button
-            label="Ask a paired device"
+            label="Use a paired device"
             quiet={canScan}
             onPress={ask}
             disabled={origin === null || busy}
@@ -260,7 +259,7 @@ export function PairScreen({
           <Text style={styles.note}>
             {step.scanner === undefined
               ? `Allow this ${DEVICE_NAME} on a paired device. It shows the same digits:`
-              : "On the screen that showed the code, press Allow if it shows these digits:"}
+              : "On the screen that showed the code, select Allow if it shows these digits:"}
           </Text>
           {/* Read out one by one. */}
           <Text
@@ -276,7 +275,7 @@ export function PairScreen({
       {step.kind === "code" ? (
         <>
           <Text style={styles.note}>
-            Make a code on the server with omp-app pair, or in Settings → Devices.
+            Create a code on the server with omp-app pair, or in Settings → App → Devices.
           </Text>
           {/* The field keeps its own text (no `value`): a controlled field drops keys typed fast, as a code often is. */}
           <TextInput

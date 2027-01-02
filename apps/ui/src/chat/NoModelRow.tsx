@@ -62,7 +62,7 @@ export function NoModelRow({
             }}
           >
             <Play />
-            Go on
+            Continue
           </Button>
         ) : (
           <Button size="sm" onClick={onSignIn}>

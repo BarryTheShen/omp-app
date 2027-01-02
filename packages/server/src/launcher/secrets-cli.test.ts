@@ -74,7 +74,7 @@ describe("omp-app secret", () => {
     expect(parseLauncherArgs(["secret", "add", "my key"])).toEqual({
       ok: false,
       message:
-        "\"my key\" cannot name a secret: use letters, digits, '_', '.' and '-', starting with a letter or digit.",
+        "\"my key\" is not a valid name. Use letters, digits, '_', '.' and '-', and start with a letter or digit.",
     });
   });
 
@@ -88,7 +88,7 @@ describe("omp-app secret", () => {
     );
     const [saved] = (await secrets.list()).secrets;
     expect(printed).toBe(
-      `Saved API_KEY. A chat's AI sees it as ${saved?.placeholder}: a command with that placeholder gets the value.`,
+      `Saved API_KEY. The agent sees it as ${saved?.placeholder}, and commands with this placeholder receive the value.`,
     );
     expect(printed).not.toContain(value);
     expect(await secrets.reveal({ name: "API_KEY" })).toEqual({ value });
@@ -163,7 +163,7 @@ describe("omp-app secret", () => {
           async () => "piped",
           () => undefined,
         ),
-      ).rejects.toThrow("Pipe it in instead: … | omp-app secret add DEPLOY_KEY");
+      ).rejects.toThrow("Pipe the value instead, with … | omp-app secret add DEPLOY_KEY");
       expect(typed.raw).toEqual([true, false]);
     }
   });

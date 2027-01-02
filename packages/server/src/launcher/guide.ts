@@ -168,7 +168,7 @@ export function guideText(
     return `What the guide covers (omp-app guide <words> finds a place in it):\n\n${contents(pages)}`;
   const found = findPlaces(pages, words);
   if (found.length === 0)
-    return `Nothing in the guide has “${words.join(" ")}”. Other words may find it; this is what it covers:\n\n${contents(pages)}`;
+    return `The guide contains no “${words.join(" ")}”. Try other words. The guide covers\n\n${contents(pages)}`;
   const looks = sought(words).map(startsAWord);
   const more = [...new Set(found.slice(SHOWN).map(whereOf))];
   const whole = found.some(({ under, text }) =>
@@ -179,13 +179,13 @@ export function guideText(
     ...(whole
       ? []
       : [
-          `No place in the guide has all of “${words.join(" ")}”. The nearest, which may tell of something else:`,
+          `No part of the guide contains all of “${words.join(" ")}”. The closest results, possibly about something else:`,
         ]),
     ...found.slice(0, SHOWN).map((place) => `${whereOf(place)}\n${around(place.text, looks)}`),
     ...(more.length === 0
       ? []
       : [
-          `Also under: ${more.slice(0, NAMED).join("; ")}${more.length > NAMED ? `; and ${more.length - NAMED} more` : ""}. More of its words narrow it.`,
+          `More results: ${more.slice(0, NAMED).join("; ")}${more.length > NAMED ? `, and ${more.length - NAMED} more` : ""}. Add words to narrow the search.`,
         ]),
   ].join("\n\n");
 }

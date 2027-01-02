@@ -11,12 +11,12 @@ import { useWorkThreadList } from "./threads";
 export function DashboardBriefing({ client }: { readonly client: AppClient }): ReactNode {
   const { list, missing } = useWorkThreadList(client);
   if (missing) return null;
-  if (list === null) return <p className="text-sm text-t3">Reading the briefing…</p>;
+  if (list === null) return <p className="text-sm text-t3">Loading the briefing…</p>;
   const briefing = list.briefing ?? null;
   if (briefing === null)
     return (
       <p className="text-sm text-t3">
-        No briefing yet: the first is written at 9:00 in the morning, server time.
+        No briefing yet. The first one is written at 9:00 in the morning, server time.
       </p>
     );
   return (

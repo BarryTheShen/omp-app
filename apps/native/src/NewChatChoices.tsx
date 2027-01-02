@@ -33,7 +33,7 @@ export function NewChatKind({ chat }: { readonly chat: NativeChat }) {
         {PERSISTENT.means}
       </Text>
       <Segments
-        label="What this new chat is"
+        label="New chat type"
         choices={KINDS}
         chosen={persistent}
         onPick={(picked) => {

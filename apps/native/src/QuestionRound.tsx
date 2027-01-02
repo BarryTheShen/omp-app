@@ -108,7 +108,9 @@ export function QuestionRound({
   /** Open its chat, in a question's thread: the round is left for it. */
   onOpenChat: (threadId: ThreadId) => void;
 }) {
-  const [run] = useState(() => new RoundRun(client, (words) => Alert.alert("Not sent", words)));
+  const [run] = useState(
+    () => new RoundRun(client, (words) => Alert.alert("Could not send", words)),
+  );
   useEffect(() => () => run.close(), [run]);
   useEffect(() => {
     // iOS may end the app any time from here: what is held goes now.
@@ -303,7 +305,7 @@ function RoundScreen({
                           )
                           .catch((failure: unknown) =>
                             Alert.alert(
-                              "Not changed",
+                              "Could not change the question",
                               failure instanceof Error ? failure.message : String(failure),
                             ),
                           )
@@ -329,7 +331,7 @@ function RoundScreen({
               <View style={styles.keys}>
                 {item.asked.question.options.length === 0 ? null : (
                   <Key
-                    label="Add a note"
+                    label="Add note"
                     off={answer === null || draft.typed !== undefined || draft.note !== undefined}
                     onPress={() => {
                       opensField.current = true;
@@ -348,7 +350,7 @@ function RoundScreen({
               </View>
             )}
             <View style={[styles.keys, styles.foot]}>
-              {last ? null : <Key label="At the end" onPress={() => run.toTheEnd()} />}
+              {last ? null : <Key label="Ask at the end" onPress={() => run.toTheEnd()} />}
               {item.kind === "omp" ? null : (
                 <>
                   <Key label="Remind me" onPress={() => setReminding(item.key)} />
@@ -424,7 +426,7 @@ function Line({ round, run }: { round: Round | null; run: RoundRun }) {
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Take back"
+            accessibilityLabel="Undo"
             onPress={() => {
               void Haptics.selectionAsync();
               run.takeBack();
@@ -432,7 +434,7 @@ function Line({ round, run }: { round: Round | null; run: RoundRun }) {
             style={({ pressed }) => [styles.lineKey, pressed && styles.pressed]}
           >
             <Text style={styles.lineKeyText} maxFontSizeMultiplier={1.4}>
-              Take back
+              Undo
             </Text>
           </Pressable>
         </Animated.View>
@@ -474,7 +476,7 @@ function OmpQuestion({
   return (
     <View style={styles.body} onLayout={onLayout}>
       <Text style={styles.from} numberOfLines={1}>
-        {item.title ?? "A new chat"} waits for this
+        {item.title ?? "A new chat"} is waiting for this
       </Text>
       <QuestionCard
         client={client}

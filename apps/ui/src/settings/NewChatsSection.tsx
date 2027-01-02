@@ -1,4 +1,5 @@
 import type { AppClient } from "@omp-app/client";
+import { asSentence } from "@omp-app/contracts";
 import { type ReactNode, useState } from "react";
 import {
   Select,
@@ -30,7 +31,7 @@ export function NewChatsSection({ client }: { readonly client: AppClient }): Rea
               .set(next)
               .catch((failure: unknown) =>
                 setProblem(
-                  `It was not saved: ${failure instanceof Error ? failure.message : String(failure)}`,
+                  `Could not save the setting. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
                 ),
               );
           }}

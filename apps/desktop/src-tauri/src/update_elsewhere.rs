@@ -17,7 +17,7 @@ fn bundle_name(version: &str) -> String {
 #[tauri::command]
 pub async fn update_desktop_app(_app: AppHandle, version: String) -> Result<(), String> {
     Err(format!(
-        "This app does not install updates itself on this computer yet. Download and open https://github.com/BarryTheShen/omp-app/releases/download/v{version}/{}.",
+        "This app cannot install updates on this computer yet. Download and open https://github.com/BarryTheShen/omp-app/releases/download/v{version}/{}.",
         bundle_name(&version)
     ))
 }

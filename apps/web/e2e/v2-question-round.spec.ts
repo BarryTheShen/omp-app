@@ -45,7 +45,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       const page = await realApp.open({ path: "/" });
       await page.setViewportSize({ width: 1600, height: 1000 });
       const { call, opened } = await toolsOf(page);
-      const plan = await opened("The plan");
+      const plan = await opened("Plan");
       const reason = Array.from({ length: 24 }, (_, at) => `Point ${at + 1} of the reason.`);
       const four = {
         id: plan,
@@ -75,7 +75,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
 
       await comes(page, "When");
       await expect(round(page).getByText("1 of 3", { exact: true })).toBeVisible();
-      await expect(asked(page, "When")).toContainText("The plan");
+      await expect(asked(page, "When")).toContainText("Plan");
       await expect(asked(page, "When").getByRole("button", { name: "More" })).toBeVisible();
       await picture(page, "first");
       const place = await round(page).boundingBox();
@@ -96,7 +96,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await expect(round(page).getByText("2 of 3", { exact: true })).toBeVisible();
       // Taken back, it was never sent, and its mark is there. A key moves the mark off the answer clicked last, and Enter
       // gives the one that is marked.
-      await round(page).getByRole("button", { name: "Take back", exact: true }).click();
+      await round(page).getByRole("button", { name: "Undo", exact: true }).click();
       await comes(page, "When");
       await expect(tonight).toHaveAttribute("aria-pressed", "true");
       await tonight.click();
@@ -111,7 +111,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       const films = asked(page, "What").getByRole("button", { name: "Films", exact: true });
       await expect(films).toHaveAttribute("aria-pressed", "true");
       await picture(page, "several");
-      await asked(page, "What").getByRole("button", { name: "Add a note", exact: true }).click();
+      await asked(page, "What").getByRole("button", { name: "Add note", exact: true }).click();
       const note = asked(page, "What").getByRole("textbox", { name: "Your note" });
       await expect(note).toBeFocused();
       await note.fill("Both are ready");
@@ -138,7 +138,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await expect(page.getByRole("button", { name: / for you$/ })).toHaveCount(0);
 
       // The thread has the answers given at last, and nothing of the one taken back.
-      await call("thread_read", { id: plan }, /The plan/);
+      await call("thread_read", { id: plan }, /Plan/);
       const read = page.getByRole("region", { name: "Transcript" });
       await expect(read).toContainText(/answered when of ask \S+\s*Later/);
       await expect(read).toContainText(/answered what of ask \S+\s*Pictures; Films/);
@@ -157,7 +157,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       const { call, opened } = await toolsOf(chat);
       const question = "What shall it be called?";
       const name = { id: "name", type: "decide", header: "Name", question };
-      const plan = await opened("The plan");
+      const plan = await opened("Plan");
       await call("thread_ask", { id: plan, questions: [name] }, /Asked in thread/);
       const other = await opened("The other");
       // What only the person knows comes after what they decide.
@@ -174,7 +174,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       const back = { id: plan, text: "It has a name by now.", withdraw: true };
       await call("thread_resolve", back, /Withdrew/);
       const line = round(page).getByRole("status");
-      await expect(line).toHaveText("No longer asked: your words go to its thread");
+      await expect(line).toHaveText("No longer asked. Your text is being sent to its thread");
       await expect(field).toBeFocused();
       await field.pressSequentially(" the old one was");
       await expect(field).toHaveValue("Atlas, as the old one was");
@@ -182,8 +182,8 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await field.press("Enter");
       await comes(page, "When");
       // It can be taken back as any other; then it goes, as a message with the question over it.
-      await expect(line).toContainText("Take back");
-      await expect(line).toHaveText("No longer asked: your words went to its thread", {
+      await expect(line).toContainText("Undo");
+      await expect(line).toHaveText("No longer asked. Your text was sent to its thread", {
         timeout: 15_000,
       });
       await round(page).getByRole("button", { name: "Skip", exact: true }).click();
@@ -196,7 +196,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
         .getByRole("button", { name: /^Workbench/ })
         .click();
       const panel = chat.getByRole("complementary", { name: "Side panel" });
-      await panel.getByRole("button", { name: /^The plan/ }).click();
+      await panel.getByRole("button", { name: /^Plan/ }).click();
       const thread = panel.getByRole("region", { name: "Thread: The plan" });
       await expect(thread).toContainText("Atlas, as the old one was", { timeout: 30_000 });
       await thread.getByRole("textbox", { name: "Your answer" }).fill("Half a na");
@@ -230,7 +230,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await offer.click();
 
       await comes(page, "One");
-      await round(page).getByRole("button", { name: "At the end", exact: true }).click();
+      await round(page).getByRole("button", { name: "Ask at the end", exact: true }).click();
       await comes(page, "Two");
       await round(page).getByRole("button", { name: "Remind me", exact: true }).click();
       const menu = page.getByRole("menu");
@@ -242,7 +242,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
 
       // Its thread opens in the window, at the question; Esc comes back to the same question, and once more closes.
       await asked(page, "Three")
-        .getByRole("button", { name: "Open the thread Three to answer" })
+        .getByRole("button", { name: "Open thread Three to answer" })
         .click();
       const thread = round(page).getByRole("region", { name: "Thread: Three to answer" });
       await expect(thread).toBeVisible({ timeout: 30_000 });
@@ -250,9 +250,9 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await thread.getByRole("button", { name: "Questions", exact: true }).click();
       await comes(page, "Three");
       await asked(page, "Three")
-        .getByRole("button", { name: /^Needs of you: / })
+        .getByRole("button", { name: /^Required from you: / })
         .click();
-      await page.getByRole("menuitemradio", { name: /^Do yourself/ }).click();
+      await page.getByRole("menuitemradio", { name: /^Action/ }).click();
       await comes(page, "One");
       await round(page).getByRole("button", { name: "Skip", exact: true }).click();
       await expect(round(page).getByRole("heading", { name: "All done" })).toBeVisible();

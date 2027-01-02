@@ -47,9 +47,9 @@ export interface BoxKeeper {
 const KEPT_FOR_MS = 30 * 24 * 60 * 60_000;
 /** When each box was written, by its name: the old ones are found without reading their pictures. */
 const TIMES = "times";
-const NOT_UPLOADED = "It was not uploaded yet when the page closed: add it again.";
+const NOT_UPLOADED = "The file was not uploaded before the page closed. Add it again.";
 /** An uploaded file is in the folder of its chat, and a new chat's box comes back in another new chat. */
-export const OTHER_CHAT = "It went to a chat that was not begun: add it again.";
+export const OTHER_CHAT = "The file belonged to a chat that was never started. Add it again.";
 
 /** A box is kept under its chat's names: a new chat's pane, and the chat's id once it has one (`ChatDraft`'s keys). */
 export class KeptBoxes {

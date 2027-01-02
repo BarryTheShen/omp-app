@@ -326,22 +326,22 @@ const APP_WORDS: Readonly<Record<string, readonly (readonly [omps: string, ours:
   "retry.fallbackChains": [
     [
       'JSON object mapping model roles, model selectors ("provider/model-id"), or provider wildcards ("provider/*") to ordered fallback selectors, e.g. {"default":["openai/gpt-4o-mini"],"google/*":["google-vertex/*"]}.',
-      'Which models to go on with when one fails: for a role ("default"), a model ("provider/model-id") or a whole provider ("provider/*").',
+      'Models that omp uses when one fails. Enter a role ("default"), a model ("provider/model-id") or a whole provider ("provider/*").',
     ],
   ],
   "tools.approval": [
     [
       "Set to 'allow' to auto-approve, 'prompt' to require confirmation, or 'deny' to block.",
-      "Allow runs it without asking, Ask asks first, Block refuses it.",
+      "Allow runs the tool without asking, Ask asks first, and Block prevents it.",
     ],
   ],
   "tools.restrictedFolders": [
-    ['A JSON list of paths, e.g. ["~/secrets"].', "One path a line, e.g. ~/secrets."],
+    ['A JSON list of paths, e.g. ["~/secrets"].', "One path per line, e.g. ~/secrets."],
   ],
   "contextFiles.extra": [
     [
       'Use a JSON list of names, not paths, e.g. ["AGENTS.local.md"]; [] disables extras.',
-      "Names, not paths, one a line, e.g. AGENTS.local.md.",
+      "Names instead of paths, one per line, e.g. AGENTS.local.md.",
     ],
   ],
   "bash.patterns": [["Each item has match and approval fields; only", "Only"]],
@@ -360,7 +360,7 @@ const APP_CHOICES: Readonly<Record<string, Readonly<Record<string, string>>>> = 
 /** The app's words under a page's title, where omp's name what stands behind "Only in omp's terminal". */
 const APP_LEADS: Readonly<Record<string, string>> = {
   appearance:
-    "What replies may show and how pictures reach the model. The app's own look is on the App page.",
+    "Content of replies, and how images are sent to the model. The app's own appearance is on the App page.",
   interaction: "Input, approvals, notifications, speech and sharing.",
 };
 
@@ -455,7 +455,7 @@ export function ompSettingsForUi(): UiSettings {
   }
   const missing = Object.keys(APP_ADDED).filter((key) => !settings.some((one) => one.key === key));
   if (missing.length > 0)
-    throw new Error(`omp no longer has these settings: ${missing.join(", ")}`);
+    throw new Error(`These settings no longer exist in omp: ${missing.join(", ")}`);
   return {
     omp: ompVersion(),
     tabs: SETTING_TABS.map((id) => ({

@@ -2,7 +2,9 @@
  * What a view of one helper (omp's subagent) says beside its log, for the web and the iPhone app, no DOM: its brief, its
  * numbers and the name of its model.
  */
+
 import type { AppClient } from "@omp-app/client";
+import { asSentence } from "@omp-app/contracts";
 import { type SessionEntry, THINKING_LEVELS } from "@omp-app/contracts/chat";
 import { useEffect, useMemo, useState } from "react";
 import type { ChatModel } from "../chat/store";
@@ -42,11 +44,11 @@ export function useBrief(
     setProblem(null);
     readBrief(client, file).then(
       (entries) => {
-        if (active) setRead(briefIn(entries) ?? "Its log does not say.");
+        if (active) setRead(briefIn(entries) ?? "No instructions found.");
       },
       (failure: unknown) => {
         const why = failure instanceof Error ? failure.message : String(failure);
-        if (active) setProblem(`It could not be read: ${why}`);
+        if (active) setProblem(`Could not load the instructions. ${asSentence(why)}`);
       },
     );
     return () => {
@@ -54,9 +56,7 @@ export function useBrief(
     };
   }, [open, whole, client, file]);
   const shown = (whole ?? line ?? "").trim();
-  const words = !open
-    ? shown
-    : (problem ?? (whole === null && shown === "" ? "Reading it…" : shown));
+  const words = !open ? shown : (problem ?? (whole === null && shown === "" ? "Loading…" : shown));
   return { open, toggle: () => setOpen(!open), words };
 }
 

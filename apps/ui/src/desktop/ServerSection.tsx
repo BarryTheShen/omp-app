@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,7 +31,7 @@ export function otherServer(
   try {
     url = new URL(text);
   } catch {
-    return { problem: `"${text}" is not an address: it starts with https://.` };
+    return { problem: `"${text}" is not a valid address. An address starts with https://.` };
   }
   const loopback =
     url.protocol === "http:" &&
@@ -39,7 +40,7 @@ export function otherServer(
   if (url.protocol !== "https:" && !loopback)
     return {
       problem:
-        "The address starts with https://, or is http://127.0.0.1 with its port for the app on this computer.",
+        "The address must start with https://, or be http://127.0.0.1 with the port of the app on this computer.",
     };
   return { address: `${url.origin}/${url.hash.startsWith("#token=") ? url.hash : ""}` };
 }
@@ -103,7 +104,8 @@ function PageServer({ focusLink }: { readonly focusLink: boolean }): ReactNode {
           Open another server
         </label>
         <p className="mt-0.5 text-xs text-t3">
-          Type its address: this page goes there, and that app pairs this device the first time.
+          Enter the server's address. This page opens the server, and the app there pairs this
+          device the first time.
         </p>
         <div className="mt-2 flex gap-2">
           <Input
@@ -153,7 +155,8 @@ function WindowServers({
     desktopServers(bridge).then(
       (found) => alive && setServers(found),
       (failure: unknown) =>
-        alive && setProblem(`The window's servers could not be read: ${refusalText(failure)}`),
+        alive &&
+        setProblem(`Could not load the window's servers. ${asSentence(refusalText(failure))}`),
     );
     return () => {
       alive = false;
@@ -182,7 +185,7 @@ function WindowServers({
       return;
     }
     const paired = serverLink(link, code);
-    if (paired === null) setProblem(`"${link.trim()}" is not an address.`);
+    if (paired === null) setProblem(`"${link.trim()}" is not a valid address.`);
     else open({ kind: "link", link: paired });
   };
   const row = (
@@ -237,8 +240,8 @@ function WindowServers({
           Connect to another server
         </label>
         <p className="mt-0.5 text-xs text-t3">
-          Type the other computer's address, and a one-time code from it if this window has not
-          paired with it: on that server, the code is in Settings → App → Devices → Pair a new
+          Enter the other computer's address. If this window is not paired with it, also enter a
+          one-time code. On that computer, the code is in Settings → App → Devices → Pair a new
           device.
         </p>
         <div className="mt-2 flex gap-2">

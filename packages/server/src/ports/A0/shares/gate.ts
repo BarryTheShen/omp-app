@@ -219,12 +219,12 @@ export async function openGate(options: GateOptions): Promise<Gate> {
   };
 
   const servePage = async (url: URL): Promise<Response> => {
-    if (pageRoot === null) return page(500, "Not a page", "This share holds no files.");
+    if (pageRoot === null) return page(500, "Page not available", "This share contains no files.");
     let wanted: string;
     try {
       wanted = decodeURIComponent(url.pathname);
     } catch {
-      return page(400, "Not found", "That address is not a file of this page.");
+      return page(400, "Not found", "This address is not a file of this page.");
     }
     const inside = (path: string): boolean => path === pageRoot || path.startsWith(pageRoot + sep);
     // A hidden file or folder (`.env`, `.git`) beside the page is not part of it.
@@ -241,7 +241,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         if (!inside(file) || !shown(file)) throw new Error("outside");
       }
     } catch {
-      return page(404, "Not found", "That address is not a file of this page.");
+      return page(404, "Not found", "This address is not a file of this page.");
     }
     return new Response(Bun.file(file), {
       headers: { ...APART, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
@@ -276,7 +276,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     server: Server<SocketData>,
   ): Promise<Response> => {
     if (target.kind !== "service")
-      return page(500, "Not a service", "This share holds no service.");
+      return page(500, "Service not available", "This share contains no service.");
     let response: Response;
     try {
       response = await fetch(`http://${upstreamBase}${url.pathname}${url.search}`, {
@@ -293,8 +293,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     } catch {
       return page(
         502,
-        "The service is not answering",
-        `Nothing answers on port ${target.port} of the server's machine now. It may have stopped.`,
+        "The service does not respond",
+        `No program responds on port ${target.port} of the server. The service may have stopped.`,
       );
     }
     const headers = new Headers(response.headers);
@@ -334,7 +334,11 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         headers.set("content-type", typed.type);
         body = typed.body;
       } catch {
-        return page(502, "The service stopped answering", "Its reply broke off before it began.");
+        return page(
+          502,
+          "The service stopped responding",
+          "The connection ended before an answer arrived.",
+        );
       }
     }
     return new Response(body, {
@@ -359,8 +363,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         refused(ticket === undefined ? "unknown ticket" : "expired ticket");
         return page(
           403,
-          "This link was used or has expired",
-          "Open the share again from the app: its Ports panel, or the link in the chat.",
+          "This link was already used or has expired",
+          "Open the share again from the app's Ports panel or from the link in the chat.",
         );
       }
       const value = token();
@@ -387,8 +391,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       refused("another page");
       return page(
         403,
-        "Open this from the app",
-        "Another page asked for this share. Open it from the app's Ports panel, or the link in the chat.",
+        "Open this share from the app",
+        "Another page requested this share. Open it from the app's Ports panel or from the link in the chat.",
       );
     }
     const session = sessionOf(request, address);
@@ -396,8 +400,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       refused("not signed in");
       return page(
         403,
-        "Open this from the app",
-        "This address opens only on devices paired with the app. Open it from the app's Ports panel, or the link in the chat.",
+        "Open this share from the app",
+        "This address opens only on paired devices. Open it from the app's Ports panel or from the link in the chat.",
       );
     }
     used = now();
@@ -426,11 +430,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         waiting: [],
       };
       if (server.upgrade(request, { data })) return undefined;
-      return page(
-        400,
-        "Not a WebSocket",
-        "The request asked for a WebSocket the gate could not open.",
-      );
+      return page(400, "Not a WebSocket", "Could not open the requested WebSocket.");
     }
     return proxy(request, url, session, server);
   };

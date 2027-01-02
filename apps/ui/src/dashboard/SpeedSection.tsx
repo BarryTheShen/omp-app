@@ -153,7 +153,7 @@ function Told({ told }: { readonly told: MomentTold }): ReactNode {
         </span>
         <span className="min-w-0 flex-1 text-t2">{whyWords(told.why)}</span>
       </summary>
-      <ol aria-label="What happened" className="flex flex-col gap-0.5 pb-2 pl-4.5 text-xs">
+      <ol aria-label="Recorded steps" className="flex flex-col gap-0.5 pb-2 pl-4.5 text-xs">
         {told.steps.map((step, index) => (
           // A recording's steps have no name of their own, and never change.
           // biome-ignore lint/suspicious/noArrayIndexKey: see above
@@ -179,7 +179,7 @@ function Recent({
   readonly name: string;
 }): ReactNode {
   const { moments, problem } = useRecentMoments(client, device, name);
-  if (moments === null) return <p className="py-1 text-xs text-t3">{problem ?? "Reading…"}</p>;
+  if (moments === null) return <p className="py-1 text-xs text-t3">{problem ?? "Loading…"}</p>;
   return moments.map((told, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: two moments may begin in the same instant
     <Told key={`${told.at}-${index}`} told={told} />
@@ -198,7 +198,7 @@ function Kinds({
 }): ReactNode {
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <ul aria-label="What it was" className="flex flex-col">
+    <ul aria-label="Kinds of slow moments" className="flex flex-col">
       {summary.kinds.map((kind) => (
         <li key={kind.name} className="border-t border-l2">
           <button
@@ -258,16 +258,18 @@ export function SpeedSection({ client }: { readonly client: AppClient }): ReactN
           {problem}
         </p>
       )}
-      {summary === null && problem === null && <p className="text-sm text-t3">Reading…</p>}
+      {summary === null && problem === null && <p className="text-sm text-t3">Loading…</p>}
       {summary !== null && shown === null && (
-        <p className="text-sm text-t3">Nothing yet: your apps count from their next use.</p>
+        <p className="text-sm text-t3">
+          No data yet. Recording starts when you next use your apps.
+        </p>
       )}
       {summary !== null && shown !== null && headline !== null && (
         <>
           <div className="flex flex-wrap gap-2">
             {summary.devices.length > 1 && (
               <Choice
-                label="Which app"
+                label="App"
                 value={shown}
                 options={summary.devices.map((each) => ({
                   id: each.device,
@@ -280,7 +282,7 @@ export function SpeedSection({ client }: { readonly client: AppClient }): ReactN
               />
             )}
             <Choice
-              label="A bar for each"
+              label="Group by"
               value={by}
               options={[
                 { id: "day", label: "By day" },
@@ -302,10 +304,7 @@ export function SpeedSection({ client }: { readonly client: AppClient }): ReactN
               {chosen.words}
             </p>
           )}
-          <ul
-            aria-label="Whose they were"
-            className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-t3"
-          >
+          <ul aria-label="Causes" className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-t3">
             {BLAMES.map((blame, index) => (
               <li key={blame.id} title={blame.words} className="flex items-center gap-1.5">
                 <span

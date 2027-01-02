@@ -128,7 +128,7 @@ describe("the app's parts and the worker they come through", () => {
     };
     const remembered = await failure(900, 0);
     expect([remembered instanceof PartLost, remembered.remembered]).toEqual([true, true]);
-    expect(remembered.message).toBe("pdf did not load: Importing a module script failed.");
+    expect(remembered.message).toBe("Could not load pdf. Importing a module script failed.");
     expect((await failure(900, 900)).remembered).toBe(false);
     expect(told.mock.calls).toEqual([
       ["pdf", "lost", 900],

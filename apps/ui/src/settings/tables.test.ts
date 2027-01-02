@@ -58,10 +58,10 @@ describe("omp's settings that are tables", () => {
         { name: "bash", text: "allow" },
         { name: "bash", text: "deny" },
       ]),
-    ).toEqual({ wrong: "bash is there twice." });
+    ).toEqual({ wrong: "bash is listed twice." });
     const chains = table("retry.fallbackChains");
     expect(tableValue(chains, [{ name: "", text: "a/b\n" }])).toEqual({
-      wrong: "Type the role or model of “a/b”.",
+      wrong: "Enter the role or model of “a/b”.",
     });
     expect(tableValue(chains, [{ name: "default", text: " a/b \n\n c/d " }])).toEqual({
       value: { default: ["a/b", "c/d"] },

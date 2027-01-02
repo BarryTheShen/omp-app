@@ -51,7 +51,7 @@ test("a thread's row counts what can be answered and what is to do apart, and ne
   expect([answerWords(1), answerWords(2), toDoWords(3), answerWords(0), toDoWords(0)]).toEqual([
     "1 question",
     "2 questions",
-    "3 to do yourself",
+    "3 for you to do",
     null,
     null,
   ]);

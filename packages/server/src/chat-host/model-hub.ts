@@ -354,7 +354,7 @@ export async function assignModelRole(
       const roleInfo = getRoleInfo(role, settings);
       return {
         applied: true,
-        status: `${roleInfo?.tag ?? roleInfo?.name ?? role} model: ${selector} (this session)`,
+        status: `${roleInfo?.tag ?? roleInfo?.name ?? role} model ${selector} (this chat)`,
       };
     }
     if (role === "default") {
@@ -400,7 +400,7 @@ export async function assignModelRole(
           session.setThinkingLevel(concreteThinking);
         }
       }
-      return { applied: true, status: `${defaultStatusLabel} model: ${selector}` };
+      return { applied: true, status: `${defaultStatusLabel} model ${selector}` };
     }
     // Other roles (smol, slow, custom): update settings, not the current model.
     const modelRoleValue = formatModelSelectorValue(selectorValue, thinkingLevel);
@@ -412,7 +412,7 @@ export async function assignModelRole(
     const roleInfo = getRoleInfo(role, settings);
     return {
       applied: true,
-      status: `${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} model: ${selector}`,
+      status: `${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} model ${selector}`,
     };
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : String(error));
@@ -440,7 +440,7 @@ export function setRoleFallbacks(
   return {
     status:
       params.chain.length > 0
-        ? `${label} fallbacks: ${params.chain.join(" → ")}`
+        ? `${label} fallbacks ${params.chain.join(" → ")}`
         : `${label} fallbacks cleared`,
   };
 }
@@ -456,7 +456,7 @@ export function saveModelPreset(
 ): { readonly status: string } {
   if (!isValidModelPresetName(params.name)) {
     throw new Error(
-      `Invalid preset name "${params.name}": use a letter, then letters, digits, - or _`,
+      `The preset name "${params.name}" is invalid. Start with a letter, then use letters, digits, - or _`,
     );
   }
   return { status: saveSessionModelPreset(session.settings, session, params.name).message };
@@ -486,10 +486,10 @@ export function deleteModelPreset(
     return { status: `Deleted model preset "${params.name}"`, deleted: true };
   if (result === "project")
     return {
-      status: `Preset "${params.name}" is defined by a project or --config file; remove it there`,
+      status: `A project or --config file defines the preset "${params.name}". Remove it there`,
       deleted: false,
     };
-  return { status: `Preset not found: ${params.name}`, deleted: false };
+  return { status: `There is no preset ${params.name}.`, deleted: false };
 }
 
 /** The available model a compaction limit is for; omp's hub only offers those. */
@@ -535,7 +535,7 @@ export async function setCompactionPoint(
   const summary = update.summary === undefined ? "" : ` · ${update.summary}`;
   return {
     kind: "saved",
-    status: `Compaction limit for ${model.provider}/${model.id}: ${update.described}${summary}`,
+    status: `Compaction limit for ${model.provider}/${model.id}, ${update.described}${summary}`,
   };
 }
 
@@ -561,7 +561,7 @@ export async function clearModelRole(
       editSessionModelRole(settings, session, role, undefined);
       const roleInfo = getRoleInfo(role, settings);
       return {
-        status: `${roleInfo?.tag ?? roleInfo?.name ?? role} role cleared (this session)`,
+        status: `${roleInfo?.tag ?? roleInfo?.name ?? role} role cleared (this chat)`,
         switchedTo: null,
       };
     }
@@ -573,7 +573,7 @@ export async function clearModelRole(
       settings.setModelRole(role, undefined);
     }
     const roleInfo = getRoleInfo(role, settings);
-    const status = `${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} role cleared — auto-selection applies`;
+    const status = `${scopeLabel}${roleInfo?.tag ?? roleInfo?.name ?? role} role cleared. omp selects the model automatically`;
     // Clearing either persisted scope can also remove a captured runtime override. When that changes the effective
     // default, or the live session runs a different model than it (an earlier in-session pick that a project role
     // shadows), resolve the exposed persisted layer and switch the live session without writing it back to global

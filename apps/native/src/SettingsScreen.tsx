@@ -167,7 +167,7 @@ export function ScopeSwitch({
       <View style={styles.toggle} accessibilityRole="radiogroup">
         {(
           [
-            [false, "Every folder"],
+            [false, "All folders"],
             [true, "This folder"],
           ] as const
         ).map(([here, label]) => (
@@ -189,7 +189,7 @@ export function ScopeSwitch({
       </View>
       <Text style={styles.muted}>
         {settings.thisFolder
-          ? `Saved in ${folder}/.omp, for this folder only`
+          ? `Saved in ${folder}/.omp for this folder only`
           : "Saved for every folder"}
       </Text>
     </View>
@@ -247,7 +247,7 @@ export function SearchResults({
       {first.length === found.length ? null : (
         <View style={styles.rest}>
           <Button
-            label={`Show the other ${found.length - first.length}`}
+            label={`Show ${found.length - first.length} more`}
             onPress={() => setWhole(needle)}
           />
         </View>

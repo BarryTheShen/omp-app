@@ -65,7 +65,7 @@ export class SessionImportStoreService {
     args: SessionImportArgsValue,
     signal?: AbortSignalLike,
   ): Promise<SessionImportResultValue> {
-    if (signal?.aborted === true) throw failure("cancelled", "The session import was cancelled.");
+    if (signal?.aborted === true) throw failure("cancelled", "The import was canceled.");
     validateArgs(args);
     throw unsupportedImport();
   }

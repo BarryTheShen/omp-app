@@ -135,10 +135,10 @@ describe("the to-do list", () => {
       await store.add({ title: "x", list: `L${index}` }, YOU);
     await store.add({ title: "x" }, YOU);
     await expect(store.add({ title: "y", list: "One more" }, YOU)).rejects.toThrow(
-      "There are 40 lists at most",
+      "There can be at most 40 lists",
     );
     await expect(store.update({ id: "gone", title: "z" }, YOU)).rejects.toThrow(
-      "That item is not in the list",
+      "This item was removed from the list",
     );
   });
 

@@ -115,7 +115,7 @@ realTest.describe("new UI: ports and pages on your devices", () => {
       await page.getByRole("button", { name: "Ports", exact: true }).click();
       const row = ports(page).getByRole("listitem", { name: `Port ${port}` });
       await expect(row).toContainText("Started by a chat");
-      await expect(row).toContainText("Shared by itself.");
+      await expect(row).toContainText("Shared automatically.");
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -168,7 +168,7 @@ realTest.describe("new UI: ports and pages on your devices", () => {
       await expect(row).toContainText("Started by a chat", { timeout: 90_000 });
       // Well past the 5 s a picked port waits, it is only listed, and the chat has no line for it.
       await page.waitForTimeout(8_000);
-      await expect(row).not.toContainText("Shared by itself.");
+      await expect(row).not.toContainText("Shared automatically.");
       await expect(
         page.getByRole("status").filter({ hasText: `is listening on port ${port}.` }),
       ).toHaveCount(0);
@@ -195,7 +195,7 @@ realTest.describe("new UI: ports and pages on your devices", () => {
       await expect(row).toHaveCount(1, { timeout: 90_000 });
       // Well past the 5 s a picked port waits, it is still only listed, and the chat has no line for it.
       await page.waitForTimeout(8_000);
-      await expect(row).not.toContainText("Shared by itself.");
+      await expect(row).not.toContainText("Shared automatically.");
       await expect(
         page.getByRole("status").filter({ hasText: /is listening on port \d+/ }),
       ).toHaveCount(0);
@@ -227,7 +227,7 @@ realTest.describe("new UI: ports and pages on your devices", () => {
       await tree.getByRole("treeitem", { name: "index.html", exact: true }).click();
 
       const viewer = page.getByRole("region", { name: "File index.html" });
-      await viewer.getByRole("button", { name: "Share as a page" }).click();
+      await viewer.getByRole("button", { name: "Share as page" }).click();
       const open = viewer.getByRole("link", { name: "Open in browser" });
       await expect(open).toBeVisible({ timeout: 15_000 });
       const [shown] = await Promise.all([newTab(page), open.click()]);
@@ -254,7 +254,7 @@ realTest.describe("new UI: ports and pages on your devices", () => {
       const card = page.locator(".tr-root .tv-head").filter({ hasText: "site/hello.html" }).first();
       await expect(card).toBeVisible({ timeout: 90_000 });
       await card.click();
-      await page.getByRole("button", { name: "Share as a page" }).click();
+      await page.getByRole("button", { name: "Share as page" }).click();
       const open = page.getByRole("link", { name: "Open in browser" });
       await expect(open).toBeVisible({ timeout: 15_000 });
       const [shown] = await Promise.all([newTab(page), open.click()]);
@@ -282,7 +282,7 @@ realTest.describe("new UI: ports and pages on your devices", () => {
         const port = String(picked);
         await page.getByRole("button", { name: "Ports", exact: true }).click();
         const row = ports(page).getByRole("listitem", { name: `Port ${port}` });
-        await expect(row).toContainText("Shared by itself.");
+        await expect(row).toContainText("Shared automatically.");
         const at = new URL(
           (await row.getByRole("link", { name: "Open" }).getAttribute("href")) ?? "",
         );
@@ -290,7 +290,7 @@ realTest.describe("new UI: ports and pages on your devices", () => {
         // Five looks at the sockets later it is the same share: the chat has no second line, and it is still shared.
         await page.waitForTimeout(10_000);
         await expect(lines).toHaveCount(1);
-        await expect(row).toContainText("Shared by itself.");
+        await expect(row).toContainText("Shared automatically.");
         expect(realApp.problems).toEqual([]);
       },
     );

@@ -35,7 +35,7 @@ omp-app maintenance status | hold <minutes> <reason> | release | pause | resume 
 | `-v`, `--version` | Prints the version and exits. |
 | `-h`, `--help` | Prints the usage and exits. |
 
-The server listens on 127.0.0.1 only, whatever the port. `--lines` does something only with `logs`. Any other option stops the command with "Unknown option", and a second folder with "Only one folder can be given."
+The server listens on 127.0.0.1 only, whatever the port. `--lines` does something only with `logs`. Any other option stops the command with "Unknown option", and a second folder with "Enter only one folder."
 
 ### Subcommands
 
@@ -62,7 +62,7 @@ The window reads these options when it starts:
 
 | Option | What it does |
 |---|---|
-| `--remote <address>`, `--remote=<address>` | Keeps the address of the app's server on another computer, and opens that server in the window now and at every later start, starting nothing on this computer. The address must be an `https://` address, such as `https://omp.example.com/`. It stops with "omp app: --remote needs the server's address" when there is none, and with "omp app: the address must be an https:// address, such as https://omp.example.com/" for any other shape; the exit code is 2. See [Other devices](devices.md#how-do-i-open-another-computers-server-in-the-desktop-window). |
+| `--remote <address>`, `--remote=<address>` | Keeps the address of the app's server on another computer, and opens that server in the window now and at every later start, starting nothing on this computer. The address must be an `https://` address, such as `https://omp.example.com/`. It stops with "omp app: --remote requires the server's address" when there is none, and with "omp app: The address must start with https://, for example https://omp.example.com/" for any other shape; the exit code is 2. See [Other devices](devices.md#how-do-i-open-another-computers-server-in-the-desktop-window). |
 | `--local` | Forgets the kept address: the window opens this computer's own server again. When both options are given, the last one counts. |
 | `--new-window` | Opens another window in the app that is already open. The applications-menu entry's "New Window" action runs it. |
 | `omp-app://chat/<chat id>?server=<origin>`, `omp-app://open?server=<origin>` | A link, as the system passes it: the package registers the app for `omp-app:` links. The window on that server comes forward and shows the chat; with no window on it, a new window opens on it at the chat. Only a server the app already opens counts (this computer's, or one on another computer it opened before): a link to any other opens nothing, and the app logs "omp app: a link named a server this app has not opened, so nothing opened". The lite view's **Open in the desktop app** opens these links ([Integrations](integrations.md)). |
@@ -183,7 +183,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `wake-ups.json` | The chats' [wake-ups](using.md#wake-ups): when each comes, what the chat is told, and when it came last. |
 | `watches.json`, `watches/` | The programs `omp-app watch` keeps running, and what each wrote and how it ended last. |
 | `threads/` | Workbench: each thread as `<id>.jsonl` (its entries, oldest first), its pictures in `<id>.files/`; `shared.json`, the chats each shared thread is shared with; `quotes.json`, where your own words stand that chats quoted; `plans.json`, which questions are the plans of [features that wait for your yes](using.md#workbench), and since when threads wait for one; what you have read, pinned and put away until later, what each question needs of you and when it goes ahead, and when each thread's work is there, each in a small `.json` file; and `briefing.json`, the day's briefing the server writes at 09:00. |
-| `said/`, `seal/` | What you wrote in each chat and which chats you named there (`said/<chat>.jsonl`, up to 5 MB a chat, deleted with it), and the seal that tells what you wrote from what a program put into these files ([Whose words count as yours](devices.md#whose-words-count-as-yours)). `seal/your-yes.json` is [what needs your yes](devices.md#what-needs-your-yes). |
+| `said/`, `seal/` | What you wrote in each chat and which chats you named there (`said/<chat>.jsonl`, up to 5 MB a chat, deleted with it), and the seal that tells what you wrote from what a program put into these files ([Whose words count as yours](devices.md#whose-words-count-as-yours)). `seal/your-yes.json` is [the actions that need approval](devices.md#actions-that-need-approval). |
 | `shares-settings.json` | Whether services that chats start are shared by themselves (Settings → App → Sharing, "Share services that chats start"); on when the file is absent. |
 | `shares.json` | The pages and services you share, so they open again at the same address after an update of the server; the devices signed in to them only as hashes. |
 | `ui-files/` | The files of the web app's earlier builds, for pages still open on one; a build last served three days ago goes. |
@@ -216,7 +216,7 @@ A file the window saves ("Download" in the Files panel, or **Save debug log**, f
 
 ## How do I run a transcription server for voice input?
 
-Voice input sends what you say to a speech recognition server you run, which omp app does not include. It speaks two APIs (Settings → App → **Voice input** → **Add a server**):
+Voice input sends what you say to a speech recognition server you run, which omp app does not include. It speaks two APIs (Settings → App → **Voice input** → **Add server**):
 
 - **Chat with audio**: an OpenAI-style `/v1/chat/completions` that takes `input_audio`, as llama.cpp's `llama-server` does. It runs Qwen3-ASR (good at Chinese and English mixed in one sentence) on a small GPU, or slowly on the CPU. With llama.cpp built (with CUDA for an NVIDIA GPU: [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md)):
 
@@ -237,7 +237,7 @@ The app does not keep a copy of omp's settings. Settings → the omp tabs read a
 - **Every folder:** `config.yml` in omp's agent folder (`~/.omp/agent/config.yml`; `config.yaml` is read as a fallback).
 - **This folder:** `.omp/config.yml` inside the folder.
 
-The switch at the top of Settings, "Every folder" or "This folder", chooses which file a change goes to. Model roles, fallbacks, presets and compaction limits set in the app's Models panel are omp's own settings too, so omp's terminal uses them. A setting that an environment variable overrides says so ("$NAME sets it while that variable is set") and cannot be edited while the variable is set; omp's `PI_BROWSER_RELAY`, for one, overrides `browser.relay`.
+The switch at the top of Settings, "All folders" or "This folder", chooses which file a change goes to. Model roles, fallbacks, presets and compaction limits set in the app's Models panel are omp's own settings too, so omp's terminal uses them. A setting that an environment variable overrides says so ("$NAME sets it while that variable is set") and cannot be edited while the variable is set; omp's `PI_BROWSER_RELAY`, for one, overrides `browser.relay`.
 
 Two settings are changed by the app itself, in the global file, when you choose a browser in the Browser panel:
 

@@ -1,6 +1,6 @@
 /** The look every device shares, as Settings → App → Look shows and changes it. */
 import type { AppClient } from "@omp-app/client";
-import { type AppLook, AppLookStore, type AppLookValues } from "@omp-app/contracts";
+import { type AppLook, AppLookStore, type AppLookValues, asSentence } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { afterOutage, follow } from "../../../../ui/src/follow";
 import { usePresses } from "../../../../ui/src/useAtPress";
@@ -57,7 +57,7 @@ export function useLook(client: AppClient): {
         ),
       );
     } catch (failure) {
-      setProblem(`Not changed: ${sayFailure(failure)}`);
+      setProblem(`Could not change the appearance. ${asSentence(sayFailure(failure))}`);
     }
   };
 

@@ -81,13 +81,14 @@ export type TypedFolder =
  */
 export function typedFolder(typed: string, home: FolderPath | null): TypedFolder {
   const text = typed.trim();
-  if (text.length === 0) return { ok: false, message: "Type a folder path." };
+  if (text.length === 0) return { ok: false, message: "Enter a folder path." };
   let path = text;
   if (text === "~" || text.startsWith("~/")) {
     if (home === null) {
       return {
         ok: false,
-        message: "~ is not known here. Type the full path, for example /home/you/project.",
+        message:
+          "The home folder is not known here. Enter the full path, for example /home/you/project.",
       };
     }
     path = `${home}${text.slice(1)}`;
@@ -95,7 +96,7 @@ export function typedFolder(typed: string, home: FolderPath | null): TypedFolder
   const parsed = FolderPath.safeParse(path);
   return parsed.success
     ? { ok: true, folder: parsed.data }
-    : { ok: false, message: "Type the full path to the folder, for example /home/you/project." };
+    : { ok: false, message: "Enter the full path to the folder, for example /home/you/project." };
 }
 
 /** The folder's name in the sidebar: its last part, and `~` for the home folder. */

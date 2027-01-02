@@ -60,7 +60,7 @@ export function WhenPicker({
         onChange={(nextHour, nextMinute) => set(day, nextHour, nextMinute)}
       />
       <p role="status" className="text-center text-xs text-t2">
-        {Number.isFinite(at) ? `Goes ${atMoment(at)}` : "Pick a day."}
+        {Number.isFinite(at) ? `Sends ${atMoment(at)}` : "Select a day."}
       </p>
     </div>
   );

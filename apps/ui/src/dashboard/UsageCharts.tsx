@@ -21,13 +21,13 @@ import { seriesColor } from "./palette";
  */
 export function WindowsOverTheDay({ client }: { readonly client: AppClient }): ReactNode {
   const history = useHistory(client);
-  if (history === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
+  if (history === null) return <p className="text-[0.8125rem] text-t3">Loading…</p>;
   const windows = history.windows.filter((window) => window.readings.length >= 2);
   if (windows.length === 0) {
     return (
       <p className="text-[0.8125rem] text-t3">
-        Not enough readings yet: the server reads your accounts every 5 minutes, every minute near a
-        limit.
+        Not enough usage data yet. The server checks your accounts every 5 minutes, and every minute
+        near a limit.
       </p>
     );
   }
@@ -53,7 +53,7 @@ export function WindowsOverTheDay({ client }: { readonly client: AppClient }): R
       config={config}
       className="aspect-auto h-56 w-full"
       role="img"
-      aria-label={`Each window's use over the last day: ${windows
+      aria-label={`Use of each window over the last 24 hours: ${windows
         .map(
           (window) =>
             `${window.providerId} ${window.label} now ${Math.round(window.readings.at(-1)?.[1] ?? 0)}%`,
@@ -126,11 +126,11 @@ export function ChatParts({
   readonly running: readonly RunningChat[];
 }): ReactNode {
   const shares = useShares(client);
-  if (shares === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
+  if (shares === null) return <p className="text-[0.8125rem] text-t3">Loading…</p>;
   if (shares.providers.length === 0) {
     return (
       <p className="text-[0.8125rem] text-t3">
-        Each chat's part shows from the next reading of your accounts.
+        The share of each chat appears after the next usage check of your accounts.
       </p>
     );
   }
@@ -199,7 +199,8 @@ export function ChatParts({
         );
       })}
       <p className="text-xs text-pretty text-t3">
-        An estimate: each reading's growth goes to the chats by what each spent since the last.
+        An estimate. The growth between two usage checks is divided among the chats by what each one
+        spent.
       </p>
     </div>
   );

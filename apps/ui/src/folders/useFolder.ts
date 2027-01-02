@@ -85,7 +85,7 @@ export function useFolder(client: AppClient, launchFolder: FolderPath): FolderCh
         storeFolder(null);
         setFolder(launchFolder);
         setNotice(
-          `The folder chosen before, ${folder}, could not be opened. This is ${launchFolder}.`,
+          `Could not open the last selected folder, ${folder}. Using ${launchFolder} instead.`,
         );
       },
     );

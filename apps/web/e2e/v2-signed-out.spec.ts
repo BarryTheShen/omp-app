@@ -157,7 +157,7 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
         await expect(card.getByRole("button", { name: "Cancel" })).toBeVisible();
         await page.screenshot({ path: join(screenshots, `sign-in-card-${viewport.width}.png`) });
         // The other way is one press away: the page for this device's browser, and the box its address goes in.
-        await card.getByRole("button", { name: "Use this device's browser instead" }).click();
+        await card.getByRole("button", { name: "Use this device's browser" }).click();
         await expect(card.getByRole("link", { name: "Open the sign-in page" })).toBeVisible();
         await expect(card.getByRole("textbox", { name: "Your answer" })).toBeVisible();
 
@@ -242,7 +242,7 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
         timeout: 20_000,
       });
       await expect(row.getByRole("button", { name: "Sign in" })).toHaveCount(0);
-      await row.getByRole("button", { name: "Go on" }).click();
+      await row.getByRole("button", { name: "Continue" }).click();
       await expect(transcript).toContainText(REPLY, { timeout: 60_000 });
       await expect(row).toHaveCount(0);
 
@@ -274,9 +274,12 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
       await expect(transcript).toContainText(REPLY, { timeout: 60_000 });
 
       const soon = page.getByRole("region", { name: "stand-in's sign-in" });
-      await expect(soon).toContainText("stand-in's sign-in ends in 2 days. Its chats stop then.", {
-        timeout: 30_000,
-      });
+      await expect(soon).toContainText(
+        "stand-in's sign-in ends in 2 days. Chats that use it then stop.",
+        {
+          timeout: 30_000,
+        },
+      );
       await page.screenshot({ path: join(screenshots, "sign-in-soon-1280.png") });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.screenshot({ path: join(screenshots, "sign-in-soon-390.png") });
@@ -300,19 +303,19 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
         .getByRole("button", { name: /^Providers/ })
         .click();
       const provider = sheet.getByRole("listitem", { name: "Stand-in" });
-      await expect(provider).toContainText(/Signed in until .+\. Its chats stop then\./, {
+      await expect(provider).toContainText(/Signed in until .+\. Chats that use it then stop\./, {
         timeout: 30_000,
       });
       await expect(soon).toHaveCount(0);
       await page.screenshot({ path: join(screenshots, "sign-in-soon-settings.png") });
       await provider.getByRole("button", { name: "Sign in again" }).click();
       await signInWith(
-        sheet.getByRole("textbox", { name: "Paste its address here" }),
+        sheet.getByRole("textbox", { name: "Paste the address of that page here" }),
         sheet.getByRole("link", { name: "Open the sign-in page" }),
         "good-code",
       );
       await expect(provider).not.toContainText("Signed in until", { timeout: 60_000 });
-      await expect(provider.getByRole("button", { name: "Add another account" })).toBeVisible();
+      await expect(provider.getByRole("button", { name: "Add account" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

@@ -49,7 +49,7 @@ export class Boundary extends Component<BoundaryProps, BoundaryState> {
         role="alert"
         className="flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-t2"
       >
-        <p>{whole ? "The app could not be shown." : "This part could not be shown."}</p>
+        <p>{whole ? "Could not display the app." : "Could not display this section."}</p>
         <div className="flex flex-wrap justify-center gap-2">
           {!whole && (
             <Button size="sm" onClick={() => this.setState({ failed: false })}>

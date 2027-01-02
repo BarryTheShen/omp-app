@@ -29,7 +29,7 @@ export const stateSaid = ({ status }: Pick<SubagentSnapshot, "status">): string 
 
 /** In the message box of one that has ended: a finished one is not called the same as one that failed or was stopped. */
 export const wakeWords = (status: SubagentSnapshot["status"]): string =>
-  `It has ${status === "failed" || status === "aborted" ? "ended" : "finished"}. A message wakes it up.`;
+  `Subagent ${status === "failed" || status === "aborted" ? "ended" : "finished"}. Message it to resume.`;
 
 /** What it does now, in omp's words for its step. */
 export const doingNow = ({ progress }: SubagentSnapshot): string | undefined =>

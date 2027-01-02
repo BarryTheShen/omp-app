@@ -66,8 +66,8 @@ export function reviewLine(
     unanswered,
     words:
       unanswered === 0
-        ? "All answered · Submit sends them"
-        : `Submit still sends ${unanswered === questions.length ? "the questions" : "the rest"}`,
+        ? "All answered · Ready to submit"
+        : `You can still submit ${unanswered === questions.length ? "the questions" : "the rest"}`,
   };
 }
 

@@ -60,7 +60,7 @@ export function PageShare({
       <Button
         variant="ghost"
         size="sm"
-        title={problem ?? "Opens this page's folder to your paired devices"}
+        title={problem ?? "Shares this page's folder with your paired devices"}
         onClick={() =>
           client
             .port(SharesPort)
@@ -72,7 +72,7 @@ export function PageShare({
             )
         }
       >
-        Share as a page
+        Share as page
       </Button>
     );
   // A share that ended (stopped from Ports, or unused for 12 hours) leaves the page unshared: Share as a page again.

@@ -166,8 +166,8 @@ interface NoteButton {
   readonly ask: "settings";
 }
 
-const SET: NoteButton = { label: "Set the address", ask: "settings" };
-const ADDRESS_FIRST = `Give ${brand.name}'s address to show its chat here: the address you open it at in a browser.`;
+const SET: NoteButton = { label: "Set address", ask: "settings" };
+const ADDRESS_FIRST = `Enter the address of ${brand.name} to display its chat here. Use the address from your browser.`;
 
 /** A page that says something in place of the chat, each paragraph HTML, with its buttons. */
 function notePage(
@@ -320,7 +320,7 @@ export class ChatPanel implements vscode.Disposable {
     const where =
       remote === undefined
         ? ""
-        : ` This window's extension runs on the computer the window is connected to (${remote}), which may not reach that address even when this computer does.`;
+        : ` This window is connected to another computer (${remote}), which may not be able to reach this address.`;
     const http = vscode.workspace.getConfiguration("http");
     const proxy =
       why?.kind === "unreachable"
@@ -333,10 +333,10 @@ export class ChatPanel implements vscode.Disposable {
     if (why !== null) this.#output.appendLine(`${brand.name}: ${why.text}`);
     const text =
       why === null
-        ? `${brand.name} at ${app} answers, but its page didn't open in this panel. Click Try again; if it stays like this, open ${app} in a browser on this computer to see whether it opens there.`
+        ? `${brand.name} at ${app} responds, but its page did not open in this panel. Select Try again. If this does not help, open ${app} in a browser on this computer.`
         : proxy === null
           ? `${why.text}${where}`
-          : `VS Code connects through the proxy ${proxy.proxy} (from ${proxy.from}), which can't reach ${brand.name} at ${app}: a proxy often doesn't know addresses on your own network, such as Tailscale names. Connect without the proxy adds ${new URL(app).hostname} to VS Code's http.noProxy setting.${where}`;
+          : `VS Code uses the proxy ${proxy.proxy} (from ${proxy.from}), which cannot reach ${brand.name} at ${app}. The proxy may not know addresses in your own network, such as Tailscale names. Connect without the proxy adds ${new URL(app).hostname} to VS Code's http.noProxy setting.${where}`;
     if (why === null || proxy !== null) this.#output.appendLine(`${brand.name}: ${text}`);
     this.#post({
       ompAppExtension: 1,
@@ -358,7 +358,7 @@ export class ChatPanel implements vscode.Disposable {
       try {
         await http.update("noProxy", [...listed, host], vscode.ConfigurationTarget.Global);
       } catch (error) {
-        const text = `VS Code's http.noProxy setting couldn't be changed (${error instanceof Error ? error.message : String(error)}). Add ${host} to it in Settings, then click Try again.`;
+        const text = `Could not change VS Code's http.noProxy setting (${error instanceof Error ? error.message : String(error)}). Add ${host} to this setting yourself, then select Try again.`;
         this.#output.appendLine(`${brand.name}: ${text}`);
         this.#post({ ompAppExtension: 1, type: "note", text });
         return;
@@ -456,7 +456,7 @@ export class ChatPanel implements vscode.Disposable {
             `${brand.name}: VS Code could not keep the panel's key: ${reason}`,
           );
           void vscode.window.showWarningMessage(
-            `VS Code couldn't keep ${brand.name}'s key (${reason}), so this panel will ask to pair again when it opens next.`,
+            `VS Code could not save ${brand.name}'s key (${reason}). The panel must be paired again when you reopen it.`,
           );
         }
         return null;

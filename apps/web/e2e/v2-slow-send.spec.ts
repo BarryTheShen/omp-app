@@ -128,7 +128,7 @@ realTest.describe("new UI: sending over a slow link", () => {
   realTest(
     "a message the link loses on its way is sent again on the next link, and runs once",
     async ({ realApp }) => {
-      realApp.allowProblem(/WebSocket|Connection to the app server closed/i);
+      realApp.allowProblem(/WebSocket|The connection to the server was closed/i);
       let losePrompt = false;
       const page = await realApp.open({
         path: "/",
@@ -174,7 +174,7 @@ realTest.describe("new UI: sending over a slow link", () => {
   realTest(
     "one that arrived unheard is said once, also when the app is opened again only after a restart of the server",
     async ({ realApp }) => {
-      realApp.allowProblem(/WebSocket|Connection to the app server closed/i);
+      realApp.allowProblem(/WebSocket|The connection to the server was closed/i);
       const WORDS = "arrived unheard";
       /** From then on the page hears nothing of the server, which hears the page. */
       let deaf = false;

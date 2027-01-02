@@ -17,8 +17,8 @@ export const MCP_KIND_WORDS = { stdio: "Command", http: "HTTP", sse: "SSE" } as 
 
 /** What a sign-in ended with, by the server's connection after it. */
 export function signedInWords(name: string, status: McpReauthResult["status"]): string {
-  if (status === "connected") return `Signed in to ${name} again; it is connected.`;
-  if (status === "connecting") return `Signed in to ${name} again; it is connecting.`;
+  if (status === "connected") return `Signed in to ${name} again. The server is connected.`;
+  if (status === "connecting") return `Signed in to ${name} again. The server is connecting.`;
   return `Signed in to ${name} again.`;
 }
 

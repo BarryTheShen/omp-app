@@ -145,7 +145,7 @@ export class ServerUpdate {
               detail:
                 job?.version === version
                   ? (job.detail ?? null)
-                  : `the server runs ${versionWords(installed)}.`,
+                  : `The server runs ${versionWords(installed)}.`,
             };
       this.#version = null;
       this.#progress = null;
@@ -240,7 +240,7 @@ export function serverUpdateNote(step: ServerUpdateStep): string | null {
     case "back":
       return "Updated";
     case "failed":
-      return "Not installed";
+      return "Could not install";
   }
 }
 
@@ -251,14 +251,14 @@ export function serverUpdateWords(step: Exclude<ServerUpdateStep, { kind: "none"
     case "downloading":
       return `Downloading ${brand.name} ${version}${
         step.fraction === null ? "…" : ` (${Math.round(step.fraction * 100)} %)`
-      }${step.away ? ". The connection is lost: this is how far it was." : ""}`;
+      }${step.away ? ". The connection was lost at this point." : ""}`;
     case "installing":
-      return `Installing ${brand.name} ${version}: the server restarts, and the app reconnects when it is back.`;
+      return `Installing ${brand.name} ${version}. The server restarts, and the app reconnects afterwards.`;
     case "restarting":
-      return `The server restarts with ${brand.name} ${version}. The app reconnects when it is back.`;
+      return `The server is restarting with ${brand.name} ${version}. The app reconnects afterwards.`;
     case "back":
-      return `The server is back, on ${brand.name} ${version}.`;
+      return `The server is running again with ${brand.name} ${version}.`;
     case "failed":
-      return `${brand.name} ${version} did not install${step.detail === null ? "." : `: ${step.detail}`}`;
+      return `Could not install ${brand.name} ${version}${step.detail === null ? "." : `: ${step.detail}`}`;
   }
 }

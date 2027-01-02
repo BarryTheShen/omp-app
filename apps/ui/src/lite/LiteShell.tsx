@@ -343,8 +343,8 @@ function LiteChat({
             <PopoverContent align="start" className="w-72 max-w-[calc(100vw-1rem)] p-0">
               <Command shouldFilter={false}>
                 <CommandInput
-                  aria-label="Find a chat"
-                  placeholder="Find a chat"
+                  aria-label="Search chats"
+                  placeholder="Search chats"
                   value={query}
                   onValueChange={setQuery}
                 />
@@ -352,10 +352,10 @@ function LiteChat({
                   <CommandEmpty>
                     {chats.length === 0
                       ? "No chats in this folder yet."
-                      : `No chat's title has "${query.trim()}".`}
+                      : `No chat title contains "${query.trim()}".`}
                   </CommandEmpty>
                   {listed.length > 0 && (
-                    <CommandGroup heading={query.trim() === "" ? "Recent chats" : "Found"}>
+                    <CommandGroup heading={query.trim() === "" ? "Recent chats" : "Results"}>
                       {listed.map((chat) => (
                         <CommandItem
                           key={chat.id}
@@ -368,7 +368,7 @@ function LiteChat({
                           }}
                         >
                           <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-                          {chat.id === threadId && <Check aria-label="Shown now" />}
+                          {chat.id === threadId && <Check aria-label="Current chat" />}
                         </CommandItem>
                       ))}
                     </CommandGroup>
@@ -616,11 +616,11 @@ function FullApp({ threadId }: { readonly threadId: ThreadId | null }): ReactNod
         <DropdownMenuContent align="end" className="w-60">
           <DropdownMenuItem onClick={() => void openIn("desktop")}>
             <span className="flex-1">Open in the desktop app</span>
-            {place === "desktop" && <Check aria-label="The arrow's choice" />}
+            {place === "desktop" && <Check aria-label="Default" />}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => void openIn("browser")}>
             <span className="flex-1">Open in a browser tab</span>
-            {place === "browser" && <Check aria-label="The arrow's choice" />}
+            {place === "browser" && <Check aria-label="Default" />}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

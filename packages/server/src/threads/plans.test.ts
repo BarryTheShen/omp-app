@@ -572,7 +572,7 @@ test("a job's words stand in a thread that waits, and the job hears what was not
   const ends = (words: object) => hook({ id, ...words }).catch((error: Error) => error.message);
   const both = await ends({ step: "Build", text: "The build is green.", close: true });
   expect(both).toStartWith(
-    "The words were posted. The step was not ticked. The thread was not closed. Thread",
+    "The text was posted. The step was not marked as completed. The thread was not closed. Thread",
   );
   expect(store.read(id)?.entries.at(-1)).toMatchObject({ text: "The build is green." });
   expect(store.read(id)?.summary.state).toBe("open");
@@ -582,7 +582,7 @@ test("a job's words stand in a thread that waits, and the job hears what was not
   await answer(id, { picked: ["Don't build it"] });
   heard(JOBS);
   expect(await ends({ step: 1, text: "Dropped.", close: true })).toStartWith(
-    "The words were posted. The step was not ticked. The user said no",
+    "The text was posted. The step was not marked as completed. The user said no",
   );
   expect(store.read(id)?.summary.state).toBe("closed");
   expect(heard(JOBS)).toContain("Dropped.");

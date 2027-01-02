@@ -439,10 +439,10 @@ realTest.describe("a chat of another program than omp", () => {
 
       await page.keyboard.press("Control+Alt+KeyB");
       const numbers = (title: string) => page.getByRole("group", { name: title, exact: true });
-      await expect(numbers("In its context now")).toContainText(/Your messages\s*2\s*Replies\s*2/, {
+      await expect(numbers("Current context")).toContainText(/Your messages\s*2\s*Replies\s*2/, {
         timeout: MINUTE,
       });
-      await expect(numbers("The whole chat")).toContainText(/Replies\s*4/, { timeout: MINUTE });
+      await expect(numbers("Entire chat")).toContainText(/Replies\s*4/, { timeout: MINUTE });
 
       const commands = page.getByRole("listbox", { name: "Commands" });
       await messageBox(page).pressSequentially("/");
@@ -504,7 +504,7 @@ realTest.describe("a chat of another program than omp", () => {
         /thinking|plan mode|goal|subagent|helper|pause at|budget|resets|model for |side question|session|^\/(usage|btw)/i;
       expect(offered.filter((each) => omps.test(each))).toEqual([]);
       // Its program says that it puts a secret's value in its placeholder's place.
-      expect(offered.filter((each) => /add a secret/i.test(each))).not.toEqual([]);
+      expect(offered.filter((each) => /Add secret/i.test(each))).not.toEqual([]);
       nothingRefused(realApp);
       expect(realApp.problems).toEqual([]);
     },
@@ -764,7 +764,7 @@ realTest.describe("a chat of another program than omp", () => {
         ).toContainText("Signed in with an account", { timeout: MINUTE });
         await picture(phone, "phone-signed-in");
 
-        await page.getByRole("button", { name: "Go on" }).click({ timeout: MINUTE });
+        await page.getByRole("button", { name: "Continue" }).click({ timeout: MINUTE });
         await expect(transcript(page).getByText("hello there", { exact: true })).toHaveCount(2, {
           timeout: MINUTE,
         });

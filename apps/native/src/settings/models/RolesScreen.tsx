@@ -71,27 +71,27 @@ export function RolesScreen({
         {hub === null
           ? ""
           : hub.storage === "session"
-            ? ", kept in this chat until you save its preset"
+            ? ", applies only to this chat until you save its preset"
             : hub.storage === "project"
-              ? ", kept for this folder"
-              : ", kept for every folder"}
+              ? ", saved for this folder"
+              : ", saved for all folders"}
         .
       </Text>
       {hub === null ? (
-        <Text style={styles.words}>{problem ?? "Reading the models…"}</Text>
+        <Text style={styles.words}>{problem ?? "Loading the models…"}</Text>
       ) : (
         <>
           <Section title="Presets">
             <Text style={kit.muted}>
               {!byName
                 ? presets.active === null
-                  ? "The roles match no saved preset."
+                  ? "The roles do not match a saved preset."
                   : `The roles match the preset ${presets.active}.`
                 : on === null
-                  ? "This chat is on no preset: it uses the configured roles."
+                  ? "This chat uses no preset, only the configured roles."
                   : presets.edited === true
-                    ? `This chat is on the preset ${on}, with role changes of its own: Save as ${on} keeps them.`
-                    : `This chat is on the preset ${on}.`}
+                    ? `This chat uses the preset ${on} with its own role changes. Save as ${on} saves them.`
+                    : `This chat uses the preset ${on}.`}
             </Text>
             <View style={[kit.row, { flexWrap: "wrap" }]}>
               {presets.names.length > 0 ? (
@@ -101,7 +101,7 @@ export function RolesScreen({
                 label="Save as…"
                 disabled={busy}
                 onPress={() =>
-                  Alert.prompt("Save the roles as a preset", "Its name:", (name) => {
+                  Alert.prompt("Save roles as preset", "Preset name:", (name) => {
                     if (name.trim() !== "")
                       void change(
                         async (each) => (await each.modelPreset("save", name.trim())).status,

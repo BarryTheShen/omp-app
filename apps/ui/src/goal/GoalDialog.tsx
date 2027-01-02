@@ -102,7 +102,7 @@ function GoalForm({
         </label>
         {(problem !== null || budgetWrong) && (
           <p role="alert" className="text-xs text-bad-ink">
-            {budgetWrong ? "The budget is a whole number of tokens." : problem}
+            {budgetWrong ? "Enter a whole number of tokens." : problem}
           </p>
         )}
         <DialogFooter>

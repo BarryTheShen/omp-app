@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { type Bridge, refusalText } from "./bridge";
 
 /**
@@ -40,8 +41,8 @@ export async function setDesktopZoom(bridge: Bridge, level: number): Promise<voi
   } catch (failure) {
     const reason = refusalText(failure);
     if (/not allowed|not found/i.test(reason))
-      throw new Error("This desktop app is older than zoom: install the newest desktop app.");
-    throw new Error(`Zoom: ${reason}`);
+      throw new Error("This version of the desktop app cannot zoom. Install the latest version.");
+    throw new Error(`Could not zoom. ${asSentence(reason)}`);
   }
   try {
     localStorage.setItem(KEPT, String(level));

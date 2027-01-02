@@ -1,6 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  asSentence,
   type SetTodoMirrorArgs,
   SiyuanBlockId,
   type TodoBoard,
@@ -107,14 +108,14 @@ export function copyMarkdown(
       written.push({ id: item.id, title: plain(title), done: isDone });
     }
   }
-  if (lines.length === 0) lines.push("- Nothing to do.");
+  if (lines.length === 0) lines.push("- No open items.");
   const time = at.toLocaleString("en-US", {
     weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
   });
   lines.push(
-    `- *Copied from ${brand.name} ${time}. Tick items here or in ${brand.name}; change them in ${brand.name}.*`,
+    `- *Copied from ${brand.name} ${time}. You can check off items here or in ${brand.name}, but edit them only in ${brand.name}.*`,
   );
   return { text: lines.join("\n"), written };
 }
@@ -219,7 +220,7 @@ export class SiyuanMirror {
     }
     const token = args.token ?? this.#saved?.token;
     if (token === undefined)
-      throw new Error("SiYuan's API token is needed (Settings → About → API token).");
+      throw new Error("Enter SiYuan's API token (Settings → About → API token).");
     const sameTarget = this.#saved?.target === args.target && this.#saved.address === args.address;
     this.#saved = {
       address: args.address.replace(/\/+$/, ""),
@@ -238,7 +239,7 @@ export class SiyuanMirror {
       try {
         await this.#takeTicks();
       } catch (error) {
-        this.#onProblem(`reading the copy: ${messageOf(error)}`);
+        this.#onProblem(`Could not read the copy. ${asSentence(messageOf(error))}`);
       }
     });
   }
@@ -318,7 +319,7 @@ export class SiyuanMirror {
         >("/api/block/appendBlock", { dataType: "markdown", data: text, parentID: saved.target });
         const id = appended[0]?.doOperations[0]?.id;
         const checked = SiyuanBlockId.safeParse(id);
-        if (!checked.success) throw new Error("SiYuan did not say which block it wrote");
+        if (!checked.success) throw new Error("SiYuan did not confirm the block");
         block = checked.data;
       }
       this.#written = written;
@@ -328,7 +329,7 @@ export class SiyuanMirror {
     } catch (error) {
       const problem = messageOf(error);
       this.#lastWrite = { at: this.#now().getTime(), ok: false, problem };
-      this.#onProblem(`writing the copy: ${problem}`);
+      this.#onProblem(`Could not write the copy. ${asSentence(problem)}`);
       this.#writeSoon(WRITE_AGAIN_MS);
     }
   }
@@ -336,7 +337,7 @@ export class SiyuanMirror {
   /** One call to SiYuan's API: its `data`, or its own words for a refusal. The token goes to the set address only. */
   async #call<T>(path: string, body: unknown): Promise<T> {
     const saved = this.#saved;
-    if (saved === null) throw new Error("No SiYuan copy is set");
+    if (saved === null) throw new Error("No copy in SiYuan is set up");
     const response = await this.#fetch(`${saved.address}${path}`, {
       method: "POST",
       headers: { Authorization: `Token ${saved.token}`, "Content-Type": "application/json" },
@@ -348,10 +349,11 @@ export class SiyuanMirror {
       // Dec 16-21). Bun closes the connection after the answer with this.
       keepalive: false,
     });
-    if (response.status === 401) throw new Error("SiYuan refused the API token");
-    if (!response.ok) throw new Error(`SiYuan answered ${response.status}`);
+    if (response.status === 401) throw new Error("SiYuan did not accept the API token");
+    if (!response.ok) throw new Error(`SiYuan returned ${response.status}`);
     const answer = (await response.json()) as { code?: number; msg?: string; data?: unknown };
-    if (answer.code !== 0) throw new Refused(answer.msg || `SiYuan answered code ${answer.code}`);
+    if (answer.code !== 0)
+      throw new Refused(answer.msg || `SiYuan returned the code ${answer.code}`);
     return answer.data as T;
   }
 

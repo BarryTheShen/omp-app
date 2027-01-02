@@ -28,20 +28,22 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "setup", title: `Set up ${brand.name}`, words: "questions settings that fit setup wizard" },
   {
     id: "look",
-    title: "Look",
-    words: "theme style light dark system every device this device appearance",
+    title: "Appearance",
+    words: "theme style look light dark system every device all devices this device",
   },
   { id: "group-tools", title: "Group tool calls", words: "tool calls in a row one line" },
   { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
   {
     id: "your-yes",
-    title: "What needs your yes",
-    words: "permission approve allow ask first authority money delete list chats agents",
+    title: "Actions that need approval",
+    words:
+      "what needs your yes permission approve allow ask first authority money delete list chats agents",
   },
   {
     id: "wake-ups",
     title: "Wake-ups",
-    words: "wake up every day daily morning schedule set time repeat alarm chat by itself",
+    words:
+      "wake up every day daily morning schedule set time repeat alarm chat by itself automatically",
   },
   {
     id: "watches",
@@ -67,7 +69,12 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
   { id: "sharing", title: "Sharing", words: "share link folder" },
   { id: "debug-log", title: "Debug log", words: "log logs report problem" },
-  { id: "keys", title: "Keys", words: "keyboard shortcuts hotkeys keys", notOnPhone: true },
+  {
+    id: "keys",
+    title: "Keyboard shortcuts",
+    words: "keys hotkeys",
+    notOnPhone: true,
+  },
 ];
 
 /**

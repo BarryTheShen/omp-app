@@ -70,7 +70,7 @@ export function parseFrameAncestors(value: string | undefined): readonly string[
     const origin = frameAncestorOf(text);
     if (origin === null) {
       throw new Error(
-        `${FRAME_ANCESTORS_ENV} takes ${FRAME_ANCESTOR_FORMS}, separated by spaces, not "${text}".`,
+        `${FRAME_ANCESTORS_ENV} requires ${FRAME_ANCESTOR_FORMS}, separated by spaces, not "${text}".`,
       );
     }
     origins.add(origin);

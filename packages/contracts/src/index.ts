@@ -20,6 +20,7 @@ export * from "./core/plain-line";
 export * from "./core/plan-options";
 export * from "./core/provenance";
 export * from "./core/secret-placeholder";
+export * from "./core/sentence";
 export * from "./core/thread-calls";
 export * from "./core/thread-names";
 export * from "./ports/A0";

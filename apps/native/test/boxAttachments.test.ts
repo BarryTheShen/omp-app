@@ -71,7 +71,7 @@ describe("what is attached in a box", () => {
     expect(seen("t-kept", next)).toEqual([
       "one",
       "up.pdf done",
-      "cut.pdf The app was closed before it was sent.",
+      "cut.pdf The app was closed before the file was sent.",
     ]);
     const [first] = next.of("t-kept");
     expect(first?.kind === "image" ? first.picked.size : null).toEqual({ width: 8, height: 6 });

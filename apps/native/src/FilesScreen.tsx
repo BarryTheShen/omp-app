@@ -9,6 +9,7 @@
 import { type AppClient, LinkLost } from "@omp-app/client";
 import {
   AppFailure,
+  asSentence,
   type FolderPath,
   GitStatePort,
   type WorkspaceEntry,
@@ -83,7 +84,7 @@ const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
   new Promise((answer) =>
     showSheet(
       {
-        title: `${name} is already there`,
+        title: `${name} already exists`,
         options: ["Keep both", "Replace", "Skip"],
         cancelButtonIndex: 2,
         destructiveButtonIndex: 1,
@@ -159,7 +160,7 @@ export function FilesScreen({
       setProblem(null);
     } catch (failure) {
       if (mine !== asked.current) return;
-      setProblem(`Could not list ${dir || "the folder"}: ${failureText(failure)}`);
+      setProblem(`Could not list ${dir || "the folder"}. ${asSentence(failureText(failure))}`);
     }
     gitMarks(client, folder).then(
       (marks) => {
@@ -222,14 +223,14 @@ export function FilesScreen({
           onPress: (text?: string) => {
             const name = (text ?? "").trim();
             if (name === "" || name.includes("/")) {
-              Alert.alert("Not a name", "Type a name without /.");
+              Alert.alert("Invalid name", "Enter a name without /.");
               return;
             }
             void act(name).catch((failure: unknown) =>
               setStatus(
                 conflictOf(failure)
-                  ? `${name} is already there.`
-                  : `Could not do that: ${failureText(failure)}`,
+                  ? `${name} already exists.`
+                  : `Could not complete the action. ${asSentence(failureText(failure))}`,
               ),
             );
           },
@@ -266,17 +267,17 @@ export function FilesScreen({
   }
 
   function newFile(inDir: string) {
-    named("New file", inDir, "", "Make it", async (name) => {
+    named("New file", inDir, "", "Create", async (name) => {
       const path = pathOf(childPath(inDir, name));
       if (path === null) return;
       const written = await writeBytes(client, folder, path, new Uint8Array(0), null);
-      if (written.kind === "conflict") setStatus(`${name} is already there.`);
+      if (written.kind === "conflict") setStatus(`${name} already exists.`);
       else onOpenFile(path);
     });
   }
 
   function newFolder(inDir: string) {
-    named("New folder", inDir, "", "Make it", async (name) => {
+    named("New folder", inDir, "", "Create", async (name) => {
       const path = pathOf(childPath(inDir, name));
       if (path === null) return;
       await change(
@@ -292,7 +293,7 @@ export function FilesScreen({
     try {
       picked = await pickFiles();
     } catch (failure) {
-      uploads.say(`Could not open Files: ${failureText(failure)}`);
+      uploads.say(`Could not open Files. ${asSentence(failureText(failure))}`);
       return;
     }
     if (picked.length === 0) return;
@@ -305,12 +306,12 @@ export function FilesScreen({
         .list({ folder, ...(inPath === null ? {} : { path: inPath }), showIgnored: true });
       taken = new Set(listed.entries.map((entry) => entry.name));
     } catch (failure) {
-      uploads.say(`Nothing was uploaded: ${failureText(failure)}`);
+      uploads.say(`Could not upload any files. ${asSentence(failureText(failure))}`);
       return;
     }
     for (const file of picked) {
       if (file.size > UPLOAD_BYTES) {
-        uploads.say(`${file.name} is larger than 100 MB, so it was not uploaded.`);
+        uploads.say(`${file.name} was not uploaded because it is larger than 100 MB.`);
         continue;
       }
       let name = file.name;
@@ -329,9 +330,9 @@ export function FilesScreen({
           sendFile(client, folder, path, file, expected, onSent),
         );
         if (sent.kind === "conflict")
-          uploads.say(`${name} appeared there meanwhile: not uploaded.`);
+          uploads.say(`${name} was not uploaded because a file with this name already exists.`);
       } catch (failure) {
-        uploads.say(`Could not upload ${name}: ${failureText(failure)}`);
+        uploads.say(`Could not upload ${name}. ${asSentence(failureText(failure))}`);
       }
     }
     void read();
@@ -359,7 +360,7 @@ export function FilesScreen({
         label: "Copy path",
         act: () => {
           void Clipboard.setStringAsync(path);
-          setStatus("Copied the path");
+          setStatus("Path copied");
         },
       },
       {
@@ -391,11 +392,14 @@ export function FilesScreen({
           )
             .then((gone) => {
               if (gone !== null) setUndo({ name: entry.name, trashId: gone.trashId });
-              else setStatus(`Deleted ${entry.name}. The line dropped then: no Undo here.`);
+              else
+                setStatus(
+                  `Deleted ${entry.name}. Undo is not available because the connection was lost.`,
+                );
               void read();
             })
             .catch((failure: unknown) =>
-              setStatus(`Could not delete ${entry.name}: ${failureText(failure)}`),
+              setStatus(`Could not delete ${entry.name}. ${asSentence(failureText(failure))}`),
             ),
       },
     ];
@@ -413,14 +417,14 @@ export function FilesScreen({
   const note =
     typed !== ""
       ? counts.total === 0
-        ? `Nothing in ${where} has “${typed}” in its name.`
+        ? `No names in ${where} contain “${typed}”.`
         : counts.total === 1
-          ? `1 entry in ${where} has “${typed}” in its name.`
-          : `${counts.total} entries in ${where} have “${typed}” in their names${
-              counts.truncated ? `; ${entries?.length ?? 0} are listed` : ""
+          ? `1 name in ${where} contains “${typed}”.`
+          : `${counts.total} names in ${where} contain “${typed}”${
+              counts.truncated ? `. Showing ${entries?.length ?? 0}` : ""
             }.`
       : counts.truncated
-        ? `${entries?.length ?? 0} of ${counts.total} entries in ${where} are listed.`
+        ? `Showing ${entries?.length ?? 0} of ${counts.total} entries in ${where}.`
         : null;
 
   return (
@@ -430,9 +434,9 @@ export function FilesScreen({
         <Tool icon="folder.badge.plus" label="New folder" onPress={() => newFolder(dir)} />
         <Tool icon="square.and.arrow.up" label="Upload" onPress={() => void upload(dir)} />
         <View style={styles.grow} />
-        <Text style={styles.toggleLabel}>Show ignored</Text>
+        <Text style={styles.toggleLabel}>Show ignored files</Text>
         <AppSwitch
-          accessibilityLabel="Show ignored"
+          accessibilityLabel="Show ignored files"
           value={showIgnored}
           onValueChange={(next) => {
             showIgnoredNow = next;
@@ -446,8 +450,8 @@ export function FilesScreen({
           style={styles.findInput}
           // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
           onChangeText={setMatch}
-          placeholder={`Find in ${dir === "" ? "the folder" : baseName(dir)} by name`}
-          accessibilityLabel={`Find in ${where} by name`}
+          placeholder={`Search ${dir === "" ? "the folder" : baseName(dir)} by name`}
+          accessibilityLabel={`Search ${where} by name`}
           placeholderTextColor={colors.muted}
           clearButtonMode="while-editing"
           autoCapitalize="none"
@@ -477,7 +481,7 @@ export function FilesScreen({
         problem === null ? (
           <View style={styles.center}>
             <ActivityIndicator color={colors.muted} />
-            <Text style={styles.muted}>Listing the folder…</Text>
+            <Text style={styles.muted}>Loading the folder…</Text>
           </View>
         ) : null
       ) : (
@@ -524,7 +528,7 @@ export function FilesScreen({
                   ) {
                     const filePath = pathOf(path);
                     if (filePath !== null) onOpenFile(filePath);
-                  } else setStatus(`${item.name} leads outside the folder.`);
+                  } else setStatus(`${item.name} is a link to a place outside the folder.`);
                 }}
                 onLongPress={() => openMenu(item)}
                 style={({ pressed }) => [
@@ -569,7 +573,7 @@ export function FilesScreen({
               )
                 .then(() => read())
                 .catch((failure: unknown) =>
-                  setStatus(`Could not put it back: ${failureText(failure)}`),
+                  setStatus(`Could not restore the file. ${asSentence(failureText(failure))}`),
                 );
             }}
           >

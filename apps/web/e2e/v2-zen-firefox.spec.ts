@@ -392,10 +392,10 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         // The app's page has 10 s to say it listens (`NO_ANSWER_MS`), then the panel asks the address why.
         await firefox.waitForText(`${brand.name} can't be reached at ${app} (`, 30_000);
         const said = await firefox.bodyText();
-        expect(said).toContain(`${brand.name} didn't open`);
+        expect(said).toContain(`Could not open omp app`);
         expect(said).toContain(`Check that ${brand.name} is running`);
         expect(await firefox.button("Try again")).not.toBeNull();
-        expect(await firefox.button("Set the address")).not.toBeNull();
+        expect(await firefox.button("Set address")).not.toBeNull();
         // The frame keeps loading under the note, hidden: the browser's error page is not what shows.
         expect(
           await firefox.run<string>(

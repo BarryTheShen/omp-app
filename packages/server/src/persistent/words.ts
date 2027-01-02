@@ -10,8 +10,8 @@ export function markWords(persistent: boolean, by: "user" | "chat"): Said {
   const text =
     by === "chat"
       ? persistent
-        ? "This chat made itself a persistent agent. It stands under Agents in the chat list."
-        : "This chat made itself a normal chat again."
+        ? "This chat is now a persistent agent, by its own choice. It is listed under Agents."
+        : "This chat is now a normal chat again, by its own choice."
       : persistent
         ? "The user made this chat a persistent agent: its work goes on for good, and it stands under Agents in their chat list. Once that work has ended you may make it a normal chat again (persistent_agent)."
         : "The user made this chat a normal chat again.";

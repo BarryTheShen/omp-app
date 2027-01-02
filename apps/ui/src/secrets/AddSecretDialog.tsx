@@ -102,7 +102,7 @@ export function AddSecretDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {replacing === undefined ? "Add a secret" : `Replace ${replacing}`}
+            {replacing === undefined ? "Add secret" : `Replace ${replacing}`}
           </DialogTitle>
           <DialogDescription className="text-pretty">
             The AI is shown its placeholder, not the value; the value is put into a command that
@@ -132,8 +132,8 @@ export function AddSecretDialog({
             />
             {saved !== undefined && (
               <p className="text-xs text-pretty text-warn-ink">
-                {saved.name} is already saved: Replace saves this value in its place, and its
-                placeholder changes with it.
+                {saved.name} is already saved. Replace overwrites its value and changes its
+                placeholder.
               </p>
             )}
           </div>
@@ -145,7 +145,7 @@ export function AddSecretDialog({
               id={valueId}
               type="password"
               value={value}
-              placeholder="Paste it here"
+              placeholder="Paste the value here"
               autoComplete="new-password"
               spellCheck={false}
               onChange={(event) => setValue(event.target.value)}

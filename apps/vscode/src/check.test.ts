@@ -42,7 +42,7 @@ describe("whyNotShown", () => {
       const address = await app(200, { "content-security-policy": policy });
       expect(await whyNotShown(address)).toEqual({
         kind: "not-allowed",
-        text: `${brand.name} at ${address} doesn't let VS Code show it: it is older than this extension. Update ${brand.name}, then click Try again.`,
+        text: `omp app at ${address} is older than this extension and cannot be displayed in VS Code. Update omp app, then select Try again.`,
       });
     }
   });
@@ -51,11 +51,11 @@ describe("whyNotShown", () => {
     const missing = await app(404);
     const notFound = await whyNotShown(missing);
     expect(notFound?.kind).toBe("not-the-app");
-    expect(notFound?.text).toMatch(new RegExp(`^${missing} answered 404`));
+    expect(notFound?.text).toMatch(new RegExp(`^${missing} returned 404`));
     const moved = await app(302, { location: "https://login.example.com/" });
     const redirected = await whyNotShown(moved);
     expect(redirected?.kind).toBe("not-the-app");
-    expect(redirected?.text).toMatch(new RegExp(`^${moved} answered 302`));
+    expect(redirected?.text).toMatch(new RegExp(`^${moved} returned 302`));
   });
 
   test("nothing listening at the address: it can't be reached", async () => {

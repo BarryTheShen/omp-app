@@ -93,7 +93,7 @@ describe("typed /plan and /goal on the chat host", () => {
         });
         expect(await toolNames(chat)).not.toContain("goal");
         expect(await typed(chat, "/goal resume")).toContain("Goal mode resumed.");
-        expect(await typed(chat, "/goal drop")).toContain("Goal dropped.");
+        expect(await typed(chat, "/goal drop")).toContain("Goal canceled.");
         expect((await chat.client.request("goal", { op: "get" })).state?.enabled ?? false).toBe(
           false,
         );

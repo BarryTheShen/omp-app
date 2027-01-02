@@ -22,7 +22,7 @@ export function parseSessionDeleteReply(context: CommandParserContext): SessionD
   if (context.command !== "/session delete") {
     throw new AppFailure({
       code: "internal",
-      message: `The app could not read omp's reply to ${context.command}.`,
+      message: `Could not read omp's answer to ${context.command}.`,
       retryable: false,
     });
   }

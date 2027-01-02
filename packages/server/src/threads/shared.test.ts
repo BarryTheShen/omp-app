@@ -457,7 +457,7 @@ describe("a thread two chats share", () => {
     expect(await share(TWO, THREE.threadId)).toContain("only a chat that works in a thread");
     for (const { threadId } of ALL.slice(1, 4)) await share(ONE, threadId);
     expect(await share(TWO, TWO.threadId)).toContain("already");
-    expect(await share(ONE, "chat-five")).toContain("the most there can be");
+    expect(await share(ONE, "chat-five")).toContain("which is the maximum");
     expect(shared.with(T1)).toHaveLength(3);
   });
 

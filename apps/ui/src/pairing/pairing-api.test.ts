@@ -113,7 +113,7 @@ describe("a code that another screen shows", () => {
     right = false;
     expect(await askWithScan(link, "Laptop", "browser")).toEqual({
       ok: false,
-      message: "This is not the server that showed the code.",
+      message: "This code belongs to another server.",
     });
     expect(sent[1]?.by).toBe(by);
   });
@@ -131,7 +131,7 @@ test("a request whose line died under it ends, so that the page asks again", asy
   const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
   const asked = claimPairing("request");
   limit.abort();
-  expect(await asked).toEqual({ ok: false, message: "The app could not be reached." });
+  expect(await asked).toEqual({ ok: false, message: "Could not reach the server." });
   timeout.mockRestore();
 });
 

@@ -18,7 +18,7 @@ export const Notes = memo(function Notes({
   onOpen: (note: AgentNote) => void;
 }) {
   const now = useMinutes() * 60_000;
-  if (notes.length === 0) return <Text style={kit.muted}>Nothing yet.</Text>;
+  if (notes.length === 0) return <Text style={kit.muted}>No notes yet.</Text>;
   return (
     <View style={styles.list}>
       {notes.map((note) => {

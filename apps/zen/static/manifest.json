@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "omp app",
   "version": "0.1.0",
-  "description": "omp app's chat in the sidebar, pointed at the tab in front: it reads and acts on that tab, and on tabs it opens, and no other.",
+  "description": "omp app's chat in the sidebar. It can read and use the active tab and the tabs that it opens, but no other tabs.",
   "browser_specific_settings": {
     "gecko": {
       "id": "zen-panel@omp-app.dev",

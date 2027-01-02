@@ -14,7 +14,7 @@ export function LookScopeSwitch(): ReactNode {
   return (
     <div className={`flex gap-2 pb-1 ${phone ? "flex-col" : "items-center"}`}>
       <ToggleGroup
-        aria-label="Whose look"
+        aria-label="Appearance applies to"
         size="sm"
         spacing={0.5}
         className={`rounded-lg border border-l2 p-0.5 ${phone ? "w-full" : ""}`}
@@ -24,7 +24,7 @@ export function LookScopeSwitch(): ReactNode {
         }}
       >
         <ToggleGroupItem value="every" className={item}>
-          Every device
+          All devices
         </ToggleGroupItem>
         <ToggleGroupItem value="device" className={item}>
           This device
@@ -32,8 +32,8 @@ export function LookScopeSwitch(): ReactNode {
       </ToggleGroup>
       <span className={`min-w-0 text-xs text-t3 ${phone ? "px-1" : ""}`}>
         {scope === "device"
-          ? "Light or dark, the themes, the style and tool calls: this device's own"
-          : "Light or dark, the themes, the style and tool calls: the same on every device set to Every device"}
+          ? "Light or dark, themes, style and tool calls are saved for this device only"
+          : "Light or dark, themes, style and tool calls are the same on every device set to All devices"}
       </span>
     </div>
   );

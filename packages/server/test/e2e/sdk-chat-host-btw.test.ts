@@ -108,7 +108,7 @@ describe("the chat host's side questions", () => {
           chat.client.request("btw", { question: "Another one?" }),
         ).rejects.toMatchObject({
           code: "failed",
-          message: "A /btw question is still running; cancel it first",
+          message: "Another side question is still running. Cancel it first.",
         });
         expect(await chat.client.request("btw_cancel", { recordId: "another-topic" })).toEqual({
           cancelled: false,

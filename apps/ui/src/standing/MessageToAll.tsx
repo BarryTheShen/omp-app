@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   BROADCAST_HOURS,
   BROADCAST_TEXT_MAX,
   type Broadcast,
@@ -66,7 +67,7 @@ export function MessageToAll({
   };
   useLeftToAll(client, (left, why) => {
     setTyped((now) => backInForm(left, now));
-    tell(`Not sent: ${why}`);
+    tell(`Could not send the message. ${asSentence(why)}`);
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -237,7 +238,9 @@ function Body({
                   onTakeBack={() => {
                     onProblem(null);
                     takeBack(one.id).catch((failure: unknown) =>
-                      onProblem(`Not taken back: ${messageOf(failure)}`),
+                      onProblem(
+                        `Could not withdraw the message. ${asSentence(messageOf(failure))}`,
+                      ),
                     );
                   }}
                   onChat={onChat}

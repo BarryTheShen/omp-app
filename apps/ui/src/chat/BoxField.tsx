@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useRef } from "react";
 import {
   desktopBridge,
@@ -75,7 +76,7 @@ export function BoxField({
     } catch (failure) {
       if (pasted !== "") {
         insertText(field, pasted);
-        setProblem(`Could not paste the copied file: ${errorText(failure)}`);
+        setProblem(`Could not paste the copied file. ${asSentence(errorText(failure))}`);
         return;
       }
     }
@@ -93,7 +94,7 @@ export function BoxField({
       const file = await readDesktopClipboardPicture(++windowPastes.current);
       if (file !== null) files.add([file]);
     } catch (failure) {
-      setProblem(`Could not paste the picture: ${errorText(failure)}`);
+      setProblem(`Could not paste the image. ${asSentence(errorText(failure))}`);
     }
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {

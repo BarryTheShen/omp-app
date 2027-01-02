@@ -18,7 +18,7 @@ export const GO_ON = {
   title: (program: string) => `Go on in ${program}`,
   what: (program: string, title: string) =>
     `A new chat on ${program} begins with a summary of “${title}” and its last messages. That one stays as it is.`,
-  go: "Go on",
+  go: "Continue",
   writing: "Writing the summary…",
   long: "This can take a few minutes. Hidden, it goes on, and the new chat stands in the list.",
   stop: "Stop",

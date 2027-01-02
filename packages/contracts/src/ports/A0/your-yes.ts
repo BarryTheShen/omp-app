@@ -26,7 +26,9 @@ export const YourYesPort = definePort({
     save: {
       args: z.strictObject({
         lines: z
-          .array(z.string().trim().min(1).max(YOUR_YES_LINE_MAX).regex(/^.*$/, "one line each"))
+          .array(
+            z.string().trim().min(1).max(YOUR_YES_LINE_MAX).regex(/^.*$/, "One action per line"),
+          )
           .max(YOUR_YES_LINES_MAX),
       }),
       result: YourYes,

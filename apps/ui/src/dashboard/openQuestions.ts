@@ -11,7 +11,7 @@ import { useWaitProbe } from "../perf/waits";
 import { inOrder } from "../sidebar/inOrder";
 import { problemWords } from "./problems";
 
-const LATER = "Questions from every chat come with the next server update.";
+const LATER = "This server cannot show questions from all chats yet. Update the server.";
 
 /** The list as this device saw it last: shown at once, after a reload too, while it is read again. */
 const kept = lastSeen<OpenQuestionsList>("open-questions", (stored) => {
@@ -59,7 +59,7 @@ export function useOpenQuestions(
             setProblem(null);
           },
           (failure: unknown) =>
-            active && setProblem(problemWords(failure, LATER, "read the questions")),
+            active && setProblem(problemWords(failure, LATER, "load the questions")),
         );
     };
     const stop = keepReading(client, QuestionsPort, read);

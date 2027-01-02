@@ -22,7 +22,7 @@ test("a message to an agent leaves the box at Send, goes once, and comes back in
   expect(boxes.of("a")).toEqual({
     draft: "look at the tests\n\nand the docs",
     going: [],
-    problem: "Not sent: it has ended",
+    problem: "Could not send the message. It has ended.",
     taken: [],
   });
   const again = boxes.send("a", steer);

@@ -195,12 +195,16 @@ function toFailure(error: unknown, operation: string): AppFailure {
   if (isAppFailure(error)) return error;
   const code = errorCode(error);
   if (code === "EACCES" || code === "EPERM") {
-    return failure("permission", `Cannot ${operation}: permission denied.`, false);
+    return failure("permission", `Could not ${operation}. Permission was denied.`, false);
   }
   if (code === "ENOENT") {
-    return failure("not_found", `Cannot ${operation}: file or folder not found.`, false);
+    return failure(
+      "not_found",
+      `Could not ${operation}. The file or folder does not exist.`,
+      false,
+    );
   }
-  return failure("internal", `Cannot ${operation}.`, false);
+  return failure("internal", `Could not ${operation}.`, false);
 }
 
 function reportError(callback: ConfigStoreOptions["onError"], error: unknown): void {
@@ -408,11 +412,11 @@ function snapshotValues(document: Document, path: string): LayerValues {
   let raw: unknown;
   try {
     if (document.errors.length > 0)
-      throw failure("invalid_args", "Configuration file contains malformed YAML.");
+      throw failure("invalid_args", "The settings file contains invalid YAML.");
     raw = document.toJS({ mapAsMap: false });
   } catch (error) {
     if (isAppFailure(error)) throw error;
-    throw failure("invalid_args", "Configuration file contains malformed YAML.");
+    throw failure("invalid_args", "The settings file contains invalid YAML.");
   }
   if (raw === null || raw === undefined) return new Map();
   let normalized: JsonValue;
@@ -420,10 +424,10 @@ function snapshotValues(document: Document, path: string): LayerValues {
     normalized = normalizeJson(raw);
   } catch (error) {
     if (isAppFailure(error)) throw error;
-    throw failure("invalid_args", "Configuration file contains malformed YAML.");
+    throw failure("invalid_args", "The settings file contains invalid YAML.");
   }
   if (!isPlainRecord(normalized)) {
-    throw failure("invalid_args", `Configuration file ${path} must contain a YAML mapping.`);
+    throw failure("invalid_args", `The settings file ${path} must contain a YAML mapping.`);
   }
   return collectValues(normalized);
 }
@@ -433,7 +437,7 @@ function parseYaml(content: string, path: string): ParsedYaml {
   try {
     document = parseDocument(content, { keepSourceTokens: true });
   } catch {
-    throw failure("invalid_args", "Configuration file contains malformed YAML.");
+    throw failure("invalid_args", "The settings file contains invalid YAML.");
   }
   return { document, values: snapshotValues(document, path) };
 }
@@ -535,7 +539,7 @@ export class ConfigStoreService {
     ) {
       throw failure(
         "conflict",
-        "Cannot write configuration: it changed while preparing the write.",
+        "Could not save the settings because the file changed. Try again.",
         true,
       );
     }
@@ -573,7 +577,7 @@ export class ConfigStoreService {
     } catch {
       throw failure(
         "invalid_args",
-        "This setting could not be written to the settings file. Check the settings file for an entry that conflicts with it.",
+        "Could not save this setting. Check the settings file for an entry that conflicts with it.",
       );
     }
 
@@ -828,13 +832,13 @@ export class ConfigStoreService {
       if (targetHash !== null)
         throw failure(
           "conflict",
-          "Cannot write configuration: the target file already exists.",
+          "Could not save the settings because the file already exists.",
           true,
         );
       return;
     }
     if (expected !== current && expected !== targetHash) {
-      throw failure("conflict", "Cannot write configuration: the file changed.", true);
+      throw failure("conflict", "Could not save the settings because the file changed.", true);
     }
   }
 
@@ -965,7 +969,7 @@ export class ConfigStoreService {
           provenance: { origin: "omp-config", ompVersion: OMP_FLOOR_VERSION },
         };
       }
-      throw failure("not_found", "Configuration key was not found.");
+      throw failure("not_found", "This setting does not exist.");
     }
     const provenance = this.provenance(resolved);
     const names = this.options.environmentVariables;

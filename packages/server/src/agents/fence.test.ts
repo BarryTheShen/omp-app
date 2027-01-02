@@ -106,7 +106,9 @@ onLinux("what the server believes of agents' chats", () => {
     expect(await sessions.resolveThread(MINE)).toEqual({ cwd: work, sessionFile: real });
     expect((await sessions.findSession(MINE))?.sessionFile).toBe(real);
     expect((await sessions.listFolders()).folders).toEqual([work]);
-    await expect(sessions.readEntryWindow({ sessionFile: planted })).rejects.toThrow("not listed");
+    await expect(sessions.readEntryWindow({ sessionFile: planted })).rejects.toThrow(
+      "not in the list",
+    );
     expect((await sessions.readEntryWindow({ sessionFile: real })).entries).toHaveLength(1);
   });
 
@@ -133,7 +135,7 @@ onLinux("what the server believes of agents' chats", () => {
         () => "taken",
         (error: Error) => error.message,
       );
-    const other = "The chat scout works in says it is another chat, so it was not opened.";
+    const other = "The chat of scout belongs to a different chat, so it was not opened.";
     // The person's chat, by its id, by its file, and by both.
     expect(await says(MINE, own)).toBe(other);
     expect(await says(JOB, mine)).toBe(other);
@@ -146,7 +148,7 @@ onLinux("what the server believes of agents' chats", () => {
     const elsewhere = own.replace("-scout-", "-other-") as SessionFilePath;
     await expect(
       fence.admit(store.homeOf("other"), { threadId: JOB, sessionFile: elsewhere }, known),
-    ).rejects.toThrow("another chat");
+    ).rejects.toThrow("belongs to a different chat");
     // The person's own hosts are not asked.
     expect(await says(MINE, mine, work as FolderPath)).toBe("taken");
     expect(book.agentOf(MINE)).toBeUndefined();
@@ -156,8 +158,8 @@ onLinux("what the server believes of agents' chats", () => {
 
     const session = { id: JOB, cwd: scout, file: own };
     expect(() => fence.found(session)).not.toThrow();
-    expect(() => fence.found({ ...session, id: MINE })).toThrow("another chat");
-    expect(() => fence.found({ ...session, file: mine })).toThrow("another chat");
+    expect(() => fence.found({ ...session, id: MINE })).toThrow("belongs to a different chat");
+    expect(() => fence.found({ ...session, file: mine })).toThrow("belongs to a different chat");
     expect(() => fence.found({ id: MINE, cwd: work, file: mine })).not.toThrow();
   });
 
@@ -191,13 +193,15 @@ onLinux("what the server believes of agents' chats", () => {
     expect(fence.starting(scout, undefined)?.id).toBe("scout");
     expect(fence.starting(scout, own)?.id).toBe("scout");
     expect(fence.starting(work, await file(work, MINE))).toBeUndefined();
-    expect(() => fence.starting(work, own)).toThrow("goes on in that agent's folder only");
-    expect(() => fence.starting(store.homeOf("other"), own)).toThrow("that agent's folder only");
-    expect(() => fence.starting(join(scout, "copy"), undefined)).toThrow("taken away");
+    expect(() => fence.starting(work, own)).toThrow("can continue only in that agent's folder");
+    expect(() => fence.starting(store.homeOf("other"), own)).toThrow("only in that agent's folder");
+    expect(() => fence.starting(join(scout, "copy"), undefined)).toThrow("deleted");
     // The wall is given to omp's program alone.
     expect(() => fence.starting(scout, undefined, "echo")).toThrow("works with omp only");
     expect(fence.starting(work, undefined, "echo")).toBeUndefined();
     await store.remove("scout");
-    expect(() => fence.starting(scout, own)).toThrow("it can be read, but it does not go on");
+    expect(() => fence.starting(scout, own)).toThrow(
+      "You can read the chat, but it cannot continue",
+    );
   });
 });

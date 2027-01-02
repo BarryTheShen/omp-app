@@ -184,7 +184,7 @@ export function WorkbenchScreen({
   const chatMenu = () => {
     const owners = [...new Set((list?.threads ?? []).map((thread) => thread.owner))];
     const options: { label: string; pick: ThreadId | null | undefined }[] = [
-      { label: "Every chat", pick: undefined },
+      { label: "All chats", pick: undefined },
       ...owners.map((owner) => ({ label: nameOf(owner), pick: owner })),
     ];
     showSheet(
@@ -206,9 +206,9 @@ export function WorkbenchScreen({
   const filterMenu = () => {
     const tags = tagsInUse(own);
     const options = [
-      { label: "Waiting on me", token: "is:waiting" },
+      { label: "Waiting for me", token: "is:waiting" },
       ...KINDS.map((one) => ({
-        label: one.kind === "new" ? "New (not sorted)" : one.label,
+        label: one.kind === "new" ? "New (unsorted)" : one.label,
         token: `kind:${one.kind}`,
       })),
       ...tags.map((tag) => ({ label: `#${tag}`, token: `tag:${tag}` })),
@@ -216,7 +216,7 @@ export function WorkbenchScreen({
     showSheet(
       {
         title: "Filter",
-        message: tags.length === 0 ? "No tags yet: add one in a thread." : undefined,
+        message: tags.length === 0 ? "No tags yet. Add one in a thread." : undefined,
         options: [
           ...options.map((one) => `${hasFilter(text, one.token) ? "✓ " : ""}${one.label}`),
           "Cancel",
@@ -315,7 +315,7 @@ export function WorkbenchScreen({
           ]
         : []),
       {
-        label: pinned ? "Unpin" : "Pin to the top",
+        label: pinned ? "Unpin" : "Pin to top",
         run: () => edit(() => edits.pin(thread.id, !pinned)),
       },
       {
@@ -348,7 +348,7 @@ export function WorkbenchScreen({
       <View style={styles.center}>
         {missing ? (
           <Text style={styles.empty}>
-            This app server has no Workbench yet; it needs an update.
+            This server does not support the Workbench yet. Update the server.
           </Text>
         ) : (
           <ActivityIndicator color={colors.muted} />
@@ -387,7 +387,7 @@ export function WorkbenchScreen({
         {every ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Show: ${only === undefined ? "Every chat" : nameOf(only)}`}
+            accessibilityLabel={`Show: ${only === undefined ? "All chats" : nameOf(only)}`}
             onPress={chatMenu}
             hitSlop={8}
           >
@@ -450,9 +450,9 @@ export function WorkbenchScreen({
                 ? every
                   ? `No ${tab.toLowerCase()} threads.`
                   : tab === "Open"
-                    ? "No open thread in this chat."
-                    : "No closed thread in this chat."
-                : `No ${tab.toLowerCase()} thread matches.`}
+                    ? "No open threads in this chat."
+                    : "No closed threads in this chat."
+                : `No matching ${tab.toLowerCase()} threads.`}
             </Text>
           }
           renderItem={({ item: entry }) => {
@@ -512,8 +512,8 @@ export function WorkbenchScreen({
             below={room.below}
             title="Workbench"
             label="Message the Workbench"
-            placeholder="Tell this chat what you want…"
-            sendLabel="Open a thread for it"
+            placeholder="Describe what you want…"
+            sendLabel="Create thread"
             kept={`compose:${chatId}`}
             sent={null}
             localFolder={localFolder}
@@ -611,11 +611,11 @@ const ThreadRow = memo(function ThreadRow({
     <ThreadSwipe thread={thread} onPin={() => onPin(thread)} onState={() => onState(thread)}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${due === null ? "" : `, ${due.text}`}${under ? ", sub-thread" : ""}${shared === null ? "" : `, shared ${shared}`}`}
+        accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting for you" : lit === "news" ? ", updated since you read it" : ""}${due === null ? "" : `, ${due.text}`}${under ? ", sub-thread" : ""}${shared === null ? "" : `, shared ${shared}`}`}
         accessibilityHint={
           arriving
             ? undefined
-            : "Swipe left to pin or close it; touch and hold to rename it or change its kind"
+            : "Swipe left to pin or close the thread. Touch and hold to rename it or change its kind"
         }
         onPress={() => onOpen(thread)}
         onLongPress={arriving ? undefined : () => onMenu(thread)}
@@ -754,7 +754,7 @@ function Briefing({
       <Text style={styles.groupName}>Briefing</Text>
       {briefing === null ? (
         <Text style={styles.said}>
-          No briefing yet: the first is written at 9:00 in the morning, server time.
+          No briefing yet. The first one is written at 9:00 in the morning, server time.
         </Text>
       ) : (
         <>
@@ -762,7 +762,7 @@ function Briefing({
           <Md text={briefing.text} />
         </>
       )}
-      {only === null ? null : <Text style={styles.said}>Showing {only}'s threads.</Text>}
+      {only === null ? null : <Text style={styles.said}>Showing threads of {only}.</Text>}
     </View>
   );
 }

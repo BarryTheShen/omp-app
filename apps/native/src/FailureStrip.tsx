@@ -4,6 +4,7 @@
  * app continues the chat by itself, the strip says when, Retry becomes Continue now, and Don't continue leaves the chat
  * stopped.
  */
+import { asSentence } from "@omp-app/contracts";
 import { type NoModel, noModelOf, type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -96,13 +97,15 @@ export function SignedOutStrip({
   if (!failed && missing !== true) return null;
   const back = missing === false && !signingIn;
   const retry = (): Promise<void> =>
-    actions.retry().catch((failure: unknown) => setProblem(`Could not retry: ${say(failure)}`));
+    actions
+      .retry()
+      .catch((failure: unknown) => setProblem(`Could not retry. ${asSentence(say(failure))}`));
   const signIn = (): void => {
     setSigningIn(true);
     setProblem(null);
     signsIn(what.name, what.mcp)
       .then((signedIn) => (signedIn && failed ? retry() : undefined))
-      .catch((failure: unknown) => setProblem(`Not signed in: ${say(failure)}`))
+      .catch((failure: unknown) => setProblem(`Could not sign in. ${asSentence(say(failure))}`))
       .finally(() => setSigningIn(false));
   };
   return (
@@ -130,7 +133,7 @@ export function SignedOutStrip({
       )}
       <View style={styles.buttons}>
         {back ? (
-          <Button icon="play.fill" label="Go on" primary onPress={() => void retry()} />
+          <Button icon="play.fill" label="Continue" primary onPress={() => void retry()} />
         ) : (
           <Button
             icon="person.badge.key"
@@ -209,7 +212,7 @@ export function NoModelStrip({
         {back ? (
           <Button
             icon="play.fill"
-            label="Go on"
+            label="Continue"
             primary
             onPress={() => {
               setProblem(null);
@@ -247,13 +250,13 @@ function Failure({ error, latest, tries }: FailureStripProps) {
       </Text>
       {long ? (
         <Pressable accessibilityRole="button" onPress={() => setWhole(!whole)} hitSlop={8}>
-          <Text style={styles.link}>{whole ? "Show less" : "Show all of it"}</Text>
+          <Text style={styles.link}>{whole ? "Show less" : "Show all"}</Text>
         </Pressable>
       ) : null}
       {continuing ? (
         <View style={styles.continues}>
           <Icon name="clock" size={13} color={colors.muted} />
-          <Text style={styles.note}>Continues by itself {atMoment(continuesAt)}.</Text>
+          <Text style={styles.note}>Continues automatically {atMoment(continuesAt)}.</Text>
         </View>
       ) : null}
       <View style={styles.buttons}>
@@ -267,8 +270,10 @@ function Failure({ error, latest, tries }: FailureStripProps) {
         ) : null}
         {continuing && actions !== null ? (
           <Button
-            label="Don't continue"
-            onPress={() => run("It will still continue", actions.dontContinue)}
+            label="Do not continue"
+            onPress={() =>
+              run("Could not cancel. The chat will still continue", actions.dontContinue)
+            }
           />
         ) : null}
         <Button

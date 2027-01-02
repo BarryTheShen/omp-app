@@ -115,7 +115,7 @@ function engineModels(session: AgentSession): Model[] {
 function engineModel(session: AgentSession, id: string): Model {
   const model = engineModels(session).find((each) => each.id === id);
   if (model === undefined)
-    throw new HostMethodError("invalid_params", `omp has no search engine "${id}".`);
+    throw new HostMethodError("invalid_params", `omp does not support the search engine "${id}".`);
   return model;
 }
 
@@ -123,7 +123,7 @@ function engineModel(session: AgentSession, id: string): Model {
 function keyProviderOf(model: Model): string {
   const provider = ENGINE_KEY_PROVIDERS[model.id];
   if (provider === undefined)
-    throw new HostMethodError("invalid_params", `${model.name} needs no key.`);
+    throw new HostMethodError("invalid_params", `${model.name} requires no key.`);
   return provider;
 }
 
@@ -246,11 +246,11 @@ export async function setSearchKey(
   if (login !== undefined && login.kind !== "api-key") {
     throw new HostMethodError(
       "invalid_params",
-      `${model.name} signs in with a ${policy?.name ?? keyProvider} account, not a key.`,
+      `${model.name} requires a ${policy?.name ?? keyProvider} account instead of a key.`,
     );
   }
   const trimmed = key.trim();
-  if (trimmed === "") throw new HostMethodError("invalid_params", "The key is empty.");
+  if (trimmed === "") throw new HostMethodError("invalid_params", "Enter a key.");
   const { authStorage } = session.modelRegistry;
   const before = storedKeys(authStorage, keyProvider);
   try {
@@ -267,7 +267,7 @@ export async function setSearchKey(
         onProgress: () => {},
         onPrompt: async () => trimmed,
       });
-      if (stored === undefined) throw new Error(`omp did not store a key for ${model.name}.`);
+      if (stored === undefined) throw new Error(`omp did not save a key for ${model.name}.`);
     }
   } catch (error) {
     // A provider's refusal may quote what it was sent: the key never goes back.
@@ -326,7 +326,7 @@ export async function testSearch(
       ok: false,
       ms: ms(),
       message: signal.aborted
-        ? `${model.name} gave no answer in ${TEST_TIMEOUT_MS / 1_000} s.`
+        ? `${model.name} did not respond within ${TEST_TIMEOUT_MS / 1_000} s.`
         : errorText(error),
     };
   }

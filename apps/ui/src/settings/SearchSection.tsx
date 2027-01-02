@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   ChatSearchPort,
   ChatSearchState,
   type ChatSearchTest,
@@ -50,7 +51,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
           setModel((now) => (now === (last?.model ?? "") ? next.settings.model : now));
         },
         (failure: unknown) =>
-          alive && setProblem(`Search by meaning could not be read: ${words(failure)}`),
+          alive && setProblem(`Could not load search by meaning. ${asSentence(words(failure))}`),
       );
     return () => {
       alive = false;
@@ -126,7 +127,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
               disabled={
                 saving || (!settings.enabled && (settings.address === "" || settings.model === ""))
               }
-              onCheckedChange={(enabled) => save({ enabled }, "The switch was not saved")}
+              onCheckedChange={(enabled) => save({ enabled }, "Could not save the setting")}
             />
           </Line>
           <form
@@ -139,7 +140,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
                   model: model.trim(),
                   ...(key === "" ? {} : { key }),
                 },
-                "The service was not saved",
+                "Could not save the service",
               );
             }}
           >
@@ -164,10 +165,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
               onChange={(event) => setModel(event.target.value)}
             />
             <label htmlFor={ids.key} className="grid gap-1 text-xs text-t2">
-              Key{" "}
-              {settings.hasKey
-                ? "(one is kept; type a new one to replace it)"
-                : "(if the service asks for one)"}
+              Key {settings.hasKey ? "(saved, enter a new one to replace it)" : "(if required)"}
             </label>
             <Input
               id={ids.key}
@@ -196,9 +194,9 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
                   size="sm"
                   variant="ghost"
                   disabled={saving}
-                  onClick={() => save({ key: "" }, "The key was not removed")}
+                  onClick={() => save({ key: "" }, "Could not remove the key")}
                 >
-                  Remove the key
+                  Remove key
                 </Button>
               )}
             </div>

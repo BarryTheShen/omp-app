@@ -56,7 +56,7 @@ describe.skipIf(process.platform === "win32")("the ways to what a person named",
     expect(way(join(root, "mine/work"))).toBe(join(root, "disk/work"));
     expect(way(join(root, "mine/work/a.txt"))).toBe(join(root, "disk/work/a.txt"));
     expect(() => way(join(root, "mine/work/its"))).toThrow(
-      `A link at ${join(root, "disk/work/its")}`,
+      `${join(root, "disk/work/its")} is a link on the way to`,
     );
     expect(waysPast([])(join(root, "mine/work/its/key"))).toBe(join(root, "secret/key"));
     expect(way(join(root, "gone/a.txt"))).toBeNull();

@@ -207,7 +207,11 @@ async function acquireFileLock(filePath: string): Promise<FileLock> {
         continue;
       }
       if (Date.now() - startedAt > LOCK_WAIT_TIMEOUT_MS) {
-        throw appError("conflict", "Cannot write: another writer still holds the file.", true);
+        throw appError(
+          "conflict",
+          "Could not save the file because another program is using it.",
+          true,
+        );
       }
       await waitForLock();
       continue;
@@ -333,7 +337,7 @@ function checkWhole(path: string, file: Stats): void {
       code: file.isDirectory() ? "EISDIR" : "EINVAL",
     });
   if (file.size > WHOLE_MAX_BYTES)
-    throw Object.assign(new Error(`${path} is too large to read here.`), { code: "EFBIG" });
+    throw Object.assign(new Error(`${path} is too large to open here.`), { code: "EFBIG" });
 }
 
 async function readWhole(path: string): Promise<Buffer> {
@@ -504,7 +508,7 @@ async function writeAtomic(
             options.expectedHash === null ? "no file" : "the previously read content";
           throw appError(
             "conflict",
-            `Cannot write: expected ${expected}, but the file changed.`,
+            `Could not save the file. Expected ${expected}, but the file changed.`,
             true,
           );
         }

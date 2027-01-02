@@ -362,16 +362,16 @@ pub fn server_names() -> std::collections::BTreeMap<String, String> {
 
 /// Names the server on `host` (an empty name takes it away).
 pub fn name_server(host: &str, name: &str) -> Result<(), String> {
-    let file = names_file().ok_or("The app has no folder to keep names in.")?;
+    let file = names_file().ok_or("The app has no folder to save names.")?;
     remote::set_name(&file, host, name)
-        .map_err(|error| format!("The name could not be kept: {error}"))
+        .map_err(|error| format!("Could not save the name. {error}"))
 }
 
 /// Forgets the server on `host` and its name; whether it was remembered.
 pub fn forget_remembered(host: &str) -> Result<bool, String> {
-    let file = servers_file().ok_or("The app has no folder of servers.")?;
+    let file = servers_file().ok_or("The app has no folder for servers.")?;
     let was = remote::forget_server(&file, host)
-        .map_err(|error| format!("The server could not be forgotten: {error}"))?;
+        .map_err(|error| format!("Could not remove the server. {error}"))?;
     let _ = name_server(host, "");
     Ok(was)
 }
@@ -896,13 +896,13 @@ fn build_window(app: &AppHandle, label: &str, page: WebviewUrl) -> tauri::Result
 /// carries that as `?window=<label>`, which tells its page which window it is.
 pub fn open_window_like(app: &AppHandle, source: &str) -> Result<(), String> {
     if with_state(app, |state| state.quitting) {
-        return Err("the app is quitting".to_owned());
+        return Err("The app is closing.".to_owned());
     }
     let origin = remote_origin_of(app, source);
     let address = match &origin {
         Some(origin) => link_for_origin(origin)
-            .ok_or_else(|| format!("the address of {origin} is not kept any more"))?,
-        None => running_server().ok_or("this computer's server does not answer")?,
+            .ok_or_else(|| format!("The address of {origin} is no longer saved."))?,
+        None => running_server().ok_or("The server on this computer does not respond.")?,
     };
     let handle = app.clone();
     app.run_on_main_thread(move || open_window_on(&handle, &address, origin))
@@ -913,7 +913,7 @@ pub fn open_window_like(app: &AppHandle, source: &str) -> Result<(), String> {
 /// asking window shows; the asking window stays where it is.
 pub fn open_server_window(app: &AppHandle, link: Url) -> Result<(), String> {
     if with_state(app, |state| state.quitting) {
-        return Err("the app is quitting".to_owned());
+        return Err("The app is closing.".to_owned());
     }
     let origin = remote::origin(&link);
     let handle = app.clone();
@@ -994,7 +994,7 @@ fn watch_page_loads(window: &WebviewWindow) {
                 &refused,
                 &refused_label,
                 uri,
-                "its certificate was not accepted",
+                "its certificate was rejected",
             )
         });
         view.connect_load_changed(move |view, event| {
@@ -1045,7 +1045,7 @@ fn remote_page_host(uri: &str, remote: Option<&str>) -> Option<String> {
 /// proxy answers so when the app behind it is stopped. None below 400.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn answer_problem(status: u32) -> Option<String> {
-    (status >= 400).then(|| format!("it answered with HTTP {status}"))
+    (status >= 400).then(|| format!("it returned HTTP {status}"))
 }
 
 /// Puts a download in the account's Downloads folder, keeping its name, or in a numbered name if that name is

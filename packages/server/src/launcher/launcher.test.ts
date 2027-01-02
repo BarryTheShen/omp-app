@@ -59,9 +59,9 @@ describe("omp-app thread", () => {
       title: "Unsorted threads",
       close: false,
     });
-    expect(parseThreadHook(["mx1", "--kind"])).toContain("--kind needs a value");
-    expect(parseThreadHook(["mx1"])).toContain("Say what happened");
-    expect(parseThreadHook(["--close"])).toContain("Name the thread");
+    expect(parseThreadHook(["mx1", "--kind"])).toContain("--kind requires a value");
+    expect(parseThreadHook(["mx1"])).toContain("Enter at least one of --step");
+    expect(parseThreadHook(["--close"])).toContain("Enter the thread");
     expect(parseThreadHook(["mx1", "--done"])).toContain("not --done");
   });
 });
@@ -105,11 +105,11 @@ describe("omp-app watch", () => {
   });
 
   test("says what is missing", () => {
-    expect(read("add", "cert", "--for", "a")).toContain("Say what to run, after --.");
-    expect(read("add", "cert", "--for", "a", "--")).toContain("Say what to run, after --.");
-    expect(read("add", "cert", "--", "x")).toContain("Say what it is for");
-    expect(read("add", "cert", "--for", "--", "x")).toContain("--for needs a value.");
-    expect(read("add", "cert", "--often", "--", "x")).toContain("--often is no option");
+    expect(read("add", "cert", "--for", "a")).toContain("Enter the command after --.");
+    expect(read("add", "cert", "--for", "a", "--")).toContain("Enter the command after --.");
+    expect(read("add", "cert", "--", "x")).toContain("Enter a purpose with --for");
+    expect(read("add", "cert", "--for", "--", "x")).toContain("--for requires a value.");
+    expect(read("add", "cert", "--often", "--", "x")).toContain("has no option --often");
     for (const wrong of [["add"], ["stop"], ["stop", "a", "b"], ["look", "a"], ["add", "--for"]])
       expect(read(...wrong)).toStartWith("Use omp-app watch add <name>");
   });
@@ -174,14 +174,14 @@ describe("parseLauncherArgs", () => {
   test("rejects a bad port, an unknown option and a second folder with a plain message", () => {
     expect(parseLauncherArgs(["--port", "http"])).toEqual({
       ok: false,
-      message: '--port needs a number from 0 to 65535, not "http".',
+      message: '--port requires a number from 0 to 65535, not "http".',
     });
     expect(parseLauncherArgs(["--port", "70000"])).toMatchObject({ ok: false });
     expect(parseLauncherArgs(["--port"])).toMatchObject({ ok: false });
     expect(parseLauncherArgs(["--open"])).toEqual({ ok: false, message: "Unknown option --open." });
     expect(parseLauncherArgs(["a", "b"])).toEqual({
       ok: false,
-      message: "Only one folder can be given.",
+      message: "Enter only one folder.",
     });
   });
 
@@ -210,7 +210,7 @@ describe("parseLauncherArgs", () => {
     });
     expect(parseLauncherArgs(["logs", "--lines", "many"])).toEqual({
       ok: false,
-      message: '--lines needs a number above 0, not "many".',
+      message: '--lines requires a number above 0, not "many".',
     });
     expect(parseLauncherArgs(["logs", "--lines", "0"])).toMatchObject({ ok: false });
   });
@@ -237,11 +237,11 @@ describe("parseLauncherArgs", () => {
     );
     expect(parseLauncherArgs(["/work/app", "--", "--resume"])).toEqual({
       ok: false,
-      message: "Only the tui command takes omp's options after --.",
+      message: "Only the tui command accepts omp's options after --.",
     });
     expect(parseLauncherArgs(["tui", "--port", "4400"])).toEqual({
       ok: false,
-      message: "The tui command takes a folder, then omp's own options after --.",
+      message: "The tui command accepts a folder, then omp's own options after --.",
     });
     expect(parseLauncherArgs(["tui", "--no-open"])).toMatchObject({ ok: false });
     // A folder that is really called tui is written ./tui.
@@ -475,7 +475,7 @@ describe("startOrAttach", () => {
       clock,
     });
     await expect(attempt).rejects.toThrow(
-      `port 4317 was taken while ${brand.name} was starting. Start it again.`,
+      `another program took port 4317 while omp app was starting. Start omp app again.`,
     );
     await expect(attempt).rejects.toBeInstanceOf(PortTakenError);
     expect(clock.sleeps.reduce((total, ms) => total + ms, 0)).toBe(ATTACH_WAIT_MS);
@@ -558,7 +558,7 @@ describe("installUnhandledRejectionLogger", () => {
     const { code, out } = await runChild(true);
     expect(code).toBe(0);
     expect(out).toContain("STILL RUNNING");
-    expect(out).toContain("the app keeps running");
+    expect(out).toContain("the app continues to run");
     expect(out).toContain("a chat's bug");
     expect(out).toContain("plain text reason");
   });

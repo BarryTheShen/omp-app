@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { type FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import { asSentence, type FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import {
   createContext,
   type ReactNode,
@@ -70,12 +70,14 @@ function follower(
   return (href) => {
     if (opener === null) return;
     if (folder === null) {
-      opener.say(`${href.trim()} names a file, but this text belongs to no chat's folder.`);
+      opener.say(`Could not open ${href.trim()}. This text is not linked to a chat folder.`);
       return;
     }
     const link = resolveFileLink(href, folder, from);
     if (link.kind === "outside") {
-      opener.say(`${link.path} is outside this chat's folder: links open only its own files.`);
+      opener.say(
+        `${link.path} is outside this chat's folder. Links open only files in this folder.`,
+      );
       return;
     }
     opener.open({ folder, path: link.path, readOnly }, back);
@@ -245,7 +247,7 @@ export function useMessageFiles(folder: (() => Promise<FolderPath>) | null | und
       wait.left();
       if (press === last.current)
         opener.say(
-          `Could not open ${name}: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not open ${name}. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         );
     }
     if (press === last.current) setOpening(null);

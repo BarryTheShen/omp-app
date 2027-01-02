@@ -1,5 +1,6 @@
 import { noteStep } from "@omp-app/client";
 import {
+  asSentence,
   type ChatSessionEvent,
   type ProcessStatus,
   splitAppNotice,
@@ -2099,7 +2100,8 @@ export class ChatStore {
       this.onNoBox?.(pending.sent);
     // A chat without a model says so already, with what to do about it; the message is back in the box.
     if (status === "error" && error !== undefined)
-      if (noModelOf(error.message) === null) this.#notify(`Not sent: ${error.message}`, "error");
+      if (noModelOf(error.message) === null)
+        this.#notify(`Could not send the message. ${asSentence(error.message)}`, "error");
       else this.#keptSignedOut(error.message);
   }
 
@@ -2419,7 +2421,7 @@ export class ChatStore {
   /** A message that did not go is given to the box, with why; false when no box is there to take it. */
   giveBack(sent: SentMessage, why: string): boolean {
     if (!this.handBack(sent)) return false;
-    this.#notify(`Not sent: ${why}`, "error");
+    this.#notify(`Could not send the message. ${asSentence(why)}`, "error");
     this.#publish();
     return true;
   }

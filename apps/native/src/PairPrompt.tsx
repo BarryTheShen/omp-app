@@ -61,7 +61,7 @@ export function PairPrompt({ client }: { client: AppClient }) {
                   <Text style={styles.warning}>{panelWarning(request)}</Text>
                 )}
                 <View style={styles.digitsBox}>
-                  <Text style={styles.small}>It should show the same digits:</Text>
+                  <Text style={styles.small}>The device should show the same digits:</Text>
                   <Text style={styles.digits}>
                     {request.code.slice(0, 3)} {request.code.slice(3)}
                   </Text>
@@ -85,9 +85,9 @@ export function PairPrompt({ client }: { client: AppClient }) {
             ))}
           </ScrollView>
           <Text style={styles.small}>
-            Once paired, a device can use the app as you: your chats, files and settings. Allow only
-            if the digits match and you just asked on that device. Deny turns it down; it can ask
-            again.
+            A paired device can use the app as you, including your chats, files and settings. Allow
+            only if the digits match and you just requested pairing on that device. Deny rejects the
+            request, and the device can ask again.
           </Text>
           {problem === null ? null : (
             <Text style={styles.problem} accessibilityRole="alert">
@@ -95,7 +95,9 @@ export function PairPrompt({ client }: { client: AppClient }) {
             </Text>
           )}
           <Pressable accessibilityRole="button" onPress={notNow} hitSlop={8}>
-            <Text style={styles.notNow}>Not now (it waits in Settings → App → Devices)</Text>
+            <Text style={styles.notNow}>
+              Not now (find the request in Settings → App → Devices)
+            </Text>
           </Pressable>
         </View>
       </View>

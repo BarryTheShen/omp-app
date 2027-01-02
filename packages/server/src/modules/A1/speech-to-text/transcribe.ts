@@ -103,7 +103,7 @@ export async function transcribe(request: TranscribeRequest): Promise<Heard> {
     });
     if (!response.ok) throw await failure(response);
     const body = (await response.json()) as { text?: unknown };
-    if (typeof body.text !== "string") throw new Error("The server's answer had no text.");
+    if (typeof body.text !== "string") throw new Error("The server's answer contained no text.");
     const language = namedLanguage(body.text);
     return {
       text: cleanAsrText(body.text),
@@ -143,7 +143,7 @@ export async function transcribe(request: TranscribeRequest): Promise<Heard> {
   };
   const choice = body.choices?.[0];
   const content = choice?.message?.content;
-  if (typeof content !== "string") throw new Error("The server's answer had no text.");
+  if (typeof content !== "string") throw new Error("The server's answer contained no text.");
   // llama-server moves Qwen3-ASR's "language X" out of the text into `reasoning_content`.
   const language = namedLanguage(choice?.message?.reasoning_content, content);
   return {

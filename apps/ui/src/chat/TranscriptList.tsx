@@ -1356,7 +1356,7 @@ export function TranscriptList({
                 </span>
               ) : olderLoad === "failed" && waiting === 0 ? (
                 <>
-                  <span>Couldn't load earlier messages.</span>
+                  <span>Could not load earlier messages.</span>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -1444,7 +1444,7 @@ function folderTail(folder: string): string {
 }
 
 /** The greeting of an empty chat where the framing app sets none. */
-const GREETING = "What are we working on?";
+const GREETING = "What do you want to work on?";
 
 /**
  * A new chat's first screen: where omp will work, and the keys of the message box (a phone's return key adds a line).

@@ -33,14 +33,14 @@ realTest.describe("a chat's wake-ups", () => {
       const page = await realApp.open({ path: "/", beforeLoad: link.attach });
       await open(page, "Seeded chat 1");
       await expect(dialog(page)).toContainText("Seeded chat 1");
-      await expect(dialog(page)).toContainText("None yet.");
-      await dialog(page).getByRole("button", { name: "Add a wake-up" }).click();
-      const form = dialog(page).getByRole("form", { name: "Add a wake-up" });
-      const text = form.getByRole("textbox", { name: "What it does then" });
+      await expect(dialog(page)).toContainText("No wake-ups yet.");
+      await dialog(page).getByRole("button", { name: "Add wake-up" }).click();
+      const form = dialog(page).getByRole("form", { name: "Add wake-up" });
+      const text = form.getByRole("textbox", { name: "Instructions" });
       const days = form.getByRole("group", { name: "Days" });
       await expect(days.getByRole("button", { pressed: true })).toHaveCount(7);
       await form.getByRole("button", { name: "Add", exact: true }).click();
-      await expect(form.getByRole("alert")).toHaveText("Write what it does then.");
+      await expect(form.getByRole("alert")).toHaveText("Enter the instructions.");
       await text.fill("Look for new papers.");
       await expect(form.getByRole("alert")).toHaveCount(0);
       for (const day of ["Sat", "Sun"]) await days.getByRole("button", { name: day }).click();
@@ -69,15 +69,15 @@ realTest.describe("a chat's wake-ups", () => {
       await page.keyboard.press("Escape");
       // The other chat has none of it.
       await open(page, "Seeded chat 2");
-      await expect(dialog(page)).toContainText("None yet.");
+      await expect(dialog(page)).toContainText("No wake-ups yet.");
       await page.keyboard.press("Escape");
 
       await page.reload();
       await open(page, "Seeded chat 1");
       await expect(mine).toContainText("Off");
       await mine.getByRole("button", { name: "Change: Weekdays at 9:00 AM" }).click();
-      const change = dialog(page).getByRole("form", { name: "Change the wake-up" });
-      await change.getByRole("textbox", { name: "What it does then" }).fill("Look for old papers.");
+      const change = dialog(page).getByRole("form", { name: "Edit wake-up" });
+      await change.getByRole("textbox", { name: "Instructions" }).fill("Look for old papers.");
       await change.getByRole("button", { name: "Save" }).click();
       // Changed, it is on again.
       await expect(on).toBeChecked();
@@ -98,7 +98,7 @@ realTest.describe("a chat's wake-ups", () => {
       await page.setViewportSize({ ...size, height: 560 });
       const again = rows(its).getByRole("button", { name: /^Change: / });
       await again.click();
-      const low = its.getByRole("form", { name: "Change the wake-up" });
+      const low = its.getByRole("form", { name: "Edit wake-up" });
       await expect(low.getByRole("button", { name: "Mon" })).toBeInViewport();
       await low.getByRole("button", { name: "Save" }).click();
       await expect(again).toBeInViewport();
@@ -107,11 +107,11 @@ realTest.describe("a chat's wake-ups", () => {
       await rows(its)
         .getByRole("button", { name: /^Remove: / })
         .click();
-      await expect(all).toContainText("None yet.", { timeout: 1_000 });
+      await expect(all).toContainText("No wake-ups yet.", { timeout: 1_000 });
       link.release();
       await page.reload();
       await open(page, "Seeded chat 1");
-      await expect(dialog(page)).toContainText("None yet.");
+      await expect(dialog(page)).toContainText("No wake-ups yet.");
       await page.keyboard.press("Escape");
 
       // On a phone they are in the menu under the chat's title too, and the form has all of its keys to reach.
@@ -121,7 +121,7 @@ realTest.describe("a chat's wake-ups", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.getByRole("heading", { level: 1 }).getByRole("button").click();
       await page.getByRole("menuitem", { name: "Wake-ups…" }).click();
-      await dialog(page).getByRole("button", { name: "Add a wake-up" }).click();
+      await dialog(page).getByRole("button", { name: "Add wake-up" }).click();
       await form.getByRole("button", { name: "Add", exact: true }).scrollIntoViewIfNeeded();
       await expect(form.getByRole("button", { name: "Add", exact: true })).toBeInViewport();
       await page.screenshot({ path: join(screenshots, "wake-ups-phone.png") });

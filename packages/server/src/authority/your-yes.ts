@@ -13,11 +13,11 @@ import type { Seal } from "./seal";
 /** What needs the user's yes until they say otherwise. */
 export const STANDARD: readonly string[] = [
   "Money, accounts and passwords",
-  "Anything sent or published outside",
-  "Deleting the user's data",
-  "An agent's rights, budget and rules",
+  "Sending or publishing anything outside",
+  "Deleting your data",
+  "Changing an agent's permissions, budget and rules",
   "Changing or shutting down a computer",
-  "A project's direction",
+  "Changing the direction of a project",
 ];
 
 /** `seal`: null for one saved while no device was paired. */
@@ -31,7 +31,7 @@ export function refuseOthers(isUser: boolean, what: string): void {
   if (isUser) return;
   throw new AppFailure({
     code: "permission",
-    message: `${what} on one of your devices: this page is not one whose words count as yours (Settings → App → Devices).`,
+    message: `${what} on one of your devices. This page is not verified as yours (Settings → App → Devices).`,
     retryable: false,
   });
 }

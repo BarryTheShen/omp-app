@@ -16,12 +16,12 @@ export type SecretCommand =
 export function secretsText(list: SecretsList): string {
   const lines = [
     list.hidden
-      ? "Hide Secrets is on: a chat's AI sees each secret as its placeholder, and omp puts the value in a command that uses it."
-      : "Hide Secrets is not on: a chat's AI sees your saved secrets as they are. omp-app secret add turns it on, as does Settings → Providers → Secrets in the app.",
+      ? "Hide Secrets is on. The agent sees only placeholders, and omp inserts the values in commands that use them."
+      : "Hide Secrets is off, so the agent sees your saved secrets. To turn it on, use omp-app secret add or Settings → Providers → Secrets.",
     "",
   ];
   if (list.secrets.length === 0) {
-    lines.push("No secret is saved. omp-app secret add <name> saves one.");
+    lines.push("No secrets saved. Save one with omp-app secret add <name>.");
   } else {
     const width = Math.max(...list.secrets.map((secret) => secret.name.length));
     for (const secret of list.secrets) {
@@ -32,7 +32,7 @@ export function secretsText(list: SecretsList): string {
   if (list.others > 0) {
     lines.push(
       "",
-      `${list.others === 1 ? "1 more entry" : `${list.others} more entries`} of ${list.path} ${list.others === 1 ? "is" : "are"} not listed: patterns, or secrets written there without a name.`,
+      `${list.others === 1 ? "1 more entry" : `${list.others} more entries`} of ${list.path} ${list.others === 1 ? "is" : "are"} not listed because they are patterns or have no name.`,
     );
   }
   return lines.join("\n");
@@ -57,12 +57,12 @@ export async function runSecretCommand(
   if (!args.success) {
     throw new AppFailure({
       code: "invalid_args",
-      message: args.error.issues[0]?.message ?? "This is not a secret omp can save.",
+      message: args.error.issues[0]?.message ?? "omp cannot save this secret.",
       retryable: false,
     });
   }
   const saved = await store.add(args.data);
-  return `${command.replace === true ? "Replaced" : "Saved"} ${saved.name}. A chat's AI sees it as ${saved.placeholder}: a command with that placeholder gets the value.`;
+  return `${command.replace === true ? "Replaced" : "Saved"} ${saved.name}. The agent sees it as ${saved.placeholder}, and commands with this placeholder receive the value.`;
 }
 
 /** What a terminal's stdin gives one key at a time: enough of `process.stdin` to read a value without showing it. */
@@ -88,13 +88,13 @@ export async function readSecretValue(
   prompt: (text: string) => void,
 ): Promise<string> {
   if (input.isTTY !== true || input.setRawMode === undefined) return readPiped();
-  prompt(`Paste or type the value of ${name} (it is not shown), then press Enter: `);
+  prompt(`Paste or enter the value of ${name} (it is not displayed), then press Enter: `);
   input.setRawMode(true);
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const severalLines = () =>
     reject(
       new Error(
-        `The value of ${name} has more than one line, and a terminal gives only the first. Pipe it in instead: … | omp-app secret add ${name}`,
+        `The value of ${name} has more than one line, which cannot be entered in a terminal. Pipe the value instead, with … | omp-app secret add ${name}`,
       ),
     );
   let value = "";

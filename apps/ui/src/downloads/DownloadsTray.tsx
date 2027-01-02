@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { sizeText } from "../panels/files/transfer";
@@ -68,8 +69,8 @@ function UploadLine({ row }: { readonly row: UploadRow }): ReactNode {
           : row.state === "saved"
             ? `Uploaded to ${place}`
             : row.state === "cancelled"
-              ? "Cancelled"
-              : `Not uploaded: ${row.detail}`
+              ? "Canceled"
+              : `Could not upload. ${asSentence(row.detail ?? "")}`
       }
       failed={row.state === "failed"}
       onCancel={() => uploads.cancel(row.id)}
@@ -166,11 +167,11 @@ function endText(row: DownloadRow): string {
     case "saved":
       return `Saved to ${row.detail ?? "your Downloads folder"}`;
     case "browser":
-      return `${sizeText(row.size)}: your browser's downloads show it`;
+      return `${sizeText(row.size)}. Shown in your browser's downloads`;
     case "cancelled":
-      return "Cancelled";
+      return "Canceled";
     case "failed":
-      return `Not downloaded: ${row.detail ?? "the download failed"}`;
+      return `Could not download. ${asSentence(row.detail ?? "Try again.")}`;
     default:
       return "";
   }

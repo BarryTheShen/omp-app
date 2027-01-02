@@ -79,7 +79,7 @@ async function show(page: Page, realApp: RealApp, chat: string): Promise<void> {
 
 /** The person signs in on another page, which sends them on with a code; that address is pasted here. */
 async function pasteAddress(page: Page): Promise<void> {
-  const elsewhere = page.getByRole("button", { name: "Use this device's browser instead" });
+  const elsewhere = page.getByRole("button", { name: "Use this device's browser" });
   const link = page.getByRole("link", { name: /Open the sign-in page/ });
   await expect(elsewhere.or(link).first()).toBeVisible({ timeout: MINUTE });
   if (await elsewhere.count()) await elsewhere.click();
@@ -152,7 +152,7 @@ otherTest(
     await send(page, "slow_tool 2");
     await expect(transcript(page)).toContainText("sleep 2", { timeout: MINUTE });
     await button(page, "Pause").click();
-    await expect(page.getByText("Every agent holds at its next step")).toBeVisible({
+    await expect(page.getByText("Agents pause at their next step")).toBeVisible({
       timeout: MINUTE,
     });
     await expect(transcript(page)).not.toContainText("tool said:");
@@ -297,7 +297,7 @@ otherTest(
       const row = chatList(page).getByRole("listitem").filter({ hasText: TITLE });
       await row.hover();
       await row.getByRole("button", { name: "More" }).click();
-      await page.getByRole("menuitem", { name: "Stop running" }).click();
+      await page.getByRole("menuitem", { name: "Stop chat" }).click();
       if ((await beside(page).count()) === 0) await panel(page, "Browser").click();
       await expect(
         beside(page).getByRole("region", { name: "Browser", exact: true }),
@@ -474,7 +474,7 @@ otherTest(
     await said(page, /with more thought[\s\S]*pong/);
 
     await panel(page, "Usage").click();
-    await expect(page.getByRole("group", { name: "The whole chat", exact: true })).toContainText(
+    await expect(page.getByRole("group", { name: "Entire chat", exact: true })).toContainText(
       /Replies\s*[4-9]/,
       { timeout: MINUTE },
     );
@@ -538,12 +538,12 @@ otherTest(
       writeFileSync(realApp.mcpConfigPath, JSON.stringify({ mcpServers }));
       const page = await realApp.open({ path: "/" });
       await show(page, realApp, await newChatOf("pi"));
-      await send(page, "system_has A project's direction");
+      await send(page, "system_has Changing the direction of a project");
       await said(page, "system has it");
 
       const secret = "sk-test-0123456789abcdef";
-      await button(page, "Add a secret").click();
-      const dialog = page.getByRole("dialog", { name: "Add a secret" });
+      await button(page, "Add secret").click();
+      const dialog = page.getByRole("dialog", { name: "Add secret" });
       await dialog.getByLabel("Name", { exact: true }).fill("API_KEY");
       await dialog.getByLabel("Value", { exact: true }).fill(secret);
       await dialog.getByRole("button", { name: "Save" }).click();
@@ -607,13 +607,16 @@ otherTest(
     await expect(alert).toContainText("The limit of your Made up account is used up.", {
       timeout: MINUTE,
     });
-    await expect(alert).toContainText(/Continues by itself at .*Continue now.*Don't continue/s, {
-      timeout: MINUTE,
-    });
+    await expect(alert).toContainText(
+      /Continues automatically at .*Continue now.*Do not continue/s,
+      {
+        timeout: MINUTE,
+      },
+    );
     await expect(alert).not.toContainText("retry-after");
     await page.reload();
     await live(page);
-    await expect(alert).toContainText("Continues by itself at", { timeout: MINUTE });
+    await expect(alert).toContainText("Continues automatically at", { timeout: MINUTE });
   },
 );
 

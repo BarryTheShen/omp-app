@@ -62,15 +62,15 @@ export const CapabilityKey: z.ZodType<CapabilityKey> = z.union([
  */
 export const D8_AP6_UNAVAILABLE_REASONS = {
   "upstream.goal-launch":
-    "omp can only open a chat with a goal already set from its terminal. Open the chat first, then set the goal.",
+    "omp can open a chat with a goal only from its terminal. Open the chat first, then set the goal.",
   "upstream.goal-update":
-    "omp cannot change an active goal or its budget from here. Drop the goal and set a new one instead.",
+    "omp cannot change an active goal or its budget here. Cancel the goal and set a new one.",
   "upstream.loop":
-    "The app cannot repeat a prompt automatically; use loop controls in omp's terminal.",
+    "The app cannot repeat a prompt automatically. Use the loop controls in omp's terminal.",
   "upstream.tan-dispatch":
-    "Start a side-task worker from omp's terminal; the app cannot start one here.",
+    "The app cannot start side-task workers. Start them from omp's terminal.",
   "upstream.vibe-worker":
-    "Start persistent workers from omp's terminal; the app cannot start them here.",
+    "The app cannot start persistent workers. Start them from omp's terminal.",
 } as const satisfies Record<
   | "upstream.goal-launch"
   | "upstream.goal-update"

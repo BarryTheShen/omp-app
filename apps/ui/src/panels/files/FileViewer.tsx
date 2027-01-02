@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
+  asSentence,
   type FileHash,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
@@ -76,7 +77,7 @@ const OTHER_VIEWS: Partial<Record<PanelChoice["kind"], string>> = {
   html: "Rendered",
   table: "Table",
   notebook: "Notebook",
-  json: "Folds",
+  json: "Tree",
 };
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
@@ -204,7 +205,9 @@ export function FileViewer({
               choice = { ...choice, kind: "json" };
             if (foreign !== null) {
               choice = { ...choice, editable: false };
-              setStatus(`This file is in ${foreign}, not UTF-8: it is shown, but not edited here.`);
+              setStatus(
+                `This file is encoded in ${foreign}, not UTF-8. It can be viewed here but not edited.`,
+              );
             }
             const kept = await keptEdits(keptKey);
             const restore = kept !== undefined && kept.text !== text && choice.editable && complete;
@@ -223,7 +226,7 @@ export function FileViewer({
             picture = await drawable(new Blob([read.bytes as BlobPart], { type: stat.mediaType }));
           } catch (error) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
-            setStatus(`This picture can't be drawn here: ${errorText(error)}`);
+            setStatus(`Could not display this image. ${asSentence(errorText(error))}`);
           }
         setShown({ state: "ready", stat, choice, bytes: read.bytes, picture, complete });
       };
@@ -254,7 +257,7 @@ export function FileViewer({
         // What is shown stays: the line went before its folder could say whether it still is that, or it is gone from there.
         if (before !== null) {
           if (missing) setBanner("deleted");
-          else setStatus("Shown as it was: could not check whether it changed");
+          else setStatus("Showing the last loaded version. Could not check for changes.");
           return;
         }
         setShown({
@@ -262,7 +265,7 @@ export function FileViewer({
           message: !missing
             ? errorText(error)
             : readOnly
-              ? `${name} is not in the chat's folder any more.`
+              ? `${name} is no longer in the chat's folder.`
               : `${path} is not in ${folder}.`,
         });
       }
@@ -398,7 +401,7 @@ export function FileViewer({
       setStatus("Saved");
       forget();
     } catch (error) {
-      setStatus(`Could not save it: ${errorText(error)}`);
+      setStatus(`Could not save the file. ${asSentence(errorText(error))}`);
     } finally {
       setBusy(false);
     }
@@ -424,13 +427,13 @@ export function FileViewer({
       setMine(outcome.diskText);
       nowOnDisk(outcome.diskText, outcome.diskHash);
       if (outcome.kind === "copied") {
-        setStatus(`Saved yours as ${baseName(outcome.copy)}`);
+        setStatus(`Your version was saved as ${baseName(outcome.copy)}`);
         onCopySaved?.(outcome.copy);
       } else {
-        setStatus("Your edits were dropped");
+        setStatus("Your edits were discarded");
       }
     } catch (error) {
-      setStatus(`Could not do that: ${errorText(error)}`);
+      setStatus(`Could not complete the action. ${asSentence(errorText(error))}`);
     } finally {
       setBusy(false);
     }
@@ -451,7 +454,7 @@ export function FileViewer({
       setStatus("Saved");
       forget();
     } catch (error) {
-      setStatus(`Could not save it: ${errorText(error)}`);
+      setStatus(`Could not save the file. ${asSentence(errorText(error))}`);
     } finally {
       setBusy(false);
     }
@@ -543,8 +546,8 @@ export function FileViewer({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Open over the chat"
-              title="Open over the chat"
+              aria-label="Open in a large window"
+              title="Open in a large window"
               onClick={onOpenWide}
             >
               <Maximize2 />
@@ -581,7 +584,7 @@ export function FileViewer({
       )}
       {banner === "deleted" && (
         <div role="alert" className="shrink-0 bg-warn/10 px-2 py-1 text-xs text-t1">
-          {editable ? "Deleted on disk. Saving puts it back." : "Deleted on disk."}
+          {editable ? "Deleted on disk. Saving restores the file." : "Deleted on disk."}
         </div>
       )}
       {banner === "restored" && (
@@ -599,7 +602,7 @@ export function FileViewer({
               forget();
             }}
           >
-            Drop them
+            Discard edits
           </Button>
         </div>
       )}
@@ -612,7 +615,7 @@ export function FileViewer({
         {shown.state === "loading" && <p className="p-3 text-sm text-t3">Opening…</p>}
         {shown.state === "failed" && (
           <p role="alert" className="p-3 text-sm text-bad-ink">
-            Could not open it: {shown.message}
+            Could not open the file. {asSentence(shown.message)}
           </p>
         )}
         {ready !== null && showsSource && (
@@ -676,14 +679,14 @@ export function FileViewer({
         )}
         {ready !== null && kind === "pdf" && pdfSource !== null && pdfFailure === null && (
           <Boundary>
-            <Suspense fallback={<p className="p-3 text-sm text-t3">Drawing the PDF…</p>}>
+            <Suspense fallback={<p className="p-3 text-sm text-t3">Loading the PDF…</p>}>
               <PdfView source={pdfSource} name={name} onFailed={setPdfFailure} />
             </Suspense>
           </Boundary>
         )}
         {ready !== null && kind === "pdf" && pdfFailure !== null && (
           <NotShown
-            why={`This PDF can't be drawn here: ${pdfFailure}`}
+            why={`Could not display this PDF. ${asSentence(pdfFailure)}`}
             onDownload={() => void download()}
           >
             <Button
@@ -732,7 +735,7 @@ export function FileViewer({
             <dd className="truncate text-t1">{name}</dd>
             <dt className="text-t3">Size</dt>
             <dd className="text-t1">{sizeText(ready.stat.size)}</dd>
-            <dt className="text-t3">Changed</dt>
+            <dt className="text-t3">Modified</dt>
             <dd className="text-t1">{begun(moment(ready.stat.modifiedMs))}</dd>
           </dl>
         )}
@@ -753,8 +756,8 @@ export function FileViewer({
             <DialogTitle>This file changed since you opened it</DialogTitle>
             <DialogDescription>
               {conflict?.stage === "compare"
-                ? "Merge on the right, then save it."
-                : `${name} was changed on disk, by an agent or someone else. Nothing is overwritten unless you choose it.`}
+                ? "Merge on the right, then save."
+                : `${name} was changed on disk by an agent or another program. Nothing is overwritten unless you choose Overwrite.`}
             </DialogDescription>
           </DialogHeader>
           {conflict?.stage === "compare" && (
@@ -777,7 +780,7 @@ export function FileViewer({
             ) : (
               <>
                 <Button variant="ghost" disabled={busy} onClick={() => void choose("discard")}>
-                  Discard mine
+                  Discard my edits
                 </Button>
                 <Button variant="ghost" disabled={busy} onClick={() => void choose("copy")}>
                   Save as copy
@@ -796,9 +799,9 @@ export function FileViewer({
       <Dialog open={confirmRecreate} onOpenChange={setConfirmRecreate}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Put the file back?</DialogTitle>
+            <DialogTitle>Restore the file?</DialogTitle>
             <DialogDescription>
-              {name} was deleted on disk. Saving makes it again with your text.
+              {name} was deleted on disk. Saving creates the file again with your text.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -811,7 +814,7 @@ export function FileViewer({
                 void save(true);
               }}
             >
-              Save it again
+              Restore file
             </Button>
           </DialogFooter>
         </DialogContent>

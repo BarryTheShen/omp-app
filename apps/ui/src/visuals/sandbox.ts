@@ -135,7 +135,7 @@ export function runCard(
     window.clearTimeout(watchdog);
     watchdog = window.setTimeout(() => {
       run.stop();
-      listen({ kind: "error", message: "The card stopped answering" });
+      listen({ kind: "error", message: "The card stopped responding" });
     }, ANSWER_MS);
   };
   listeners.set(id, (reply) => {

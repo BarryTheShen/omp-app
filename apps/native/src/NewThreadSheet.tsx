@@ -65,8 +65,8 @@ function Form({ client, chatId, onClose, onOpened }: Shown) {
         (failure: unknown) => {
           void formBack(client, box, post);
           Alert.alert(
-            "The thread was not opened",
-            `${say(failure)} What you wrote is in the New thread form.`,
+            "Could not create the thread",
+            `${say(failure)} Your text is saved in the New thread form.`,
           );
         },
       );

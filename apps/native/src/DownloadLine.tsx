@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import { asSentence, type FolderPath, type WorkspaceRelativePath } from "@omp-app/contracts";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { waitOnShow } from "../../ui/src/perf/waits";
@@ -45,12 +45,12 @@ export function useDownloadToShare(client: AppClient, folder: FolderPath) {
         whole,
         wait.shown,
       );
-      said(controller.signal.aborted ? `Download of ${name} cancelled` : null);
+      said(controller.signal.aborted ? `Download of ${name} canceled` : null);
     } catch (failure) {
       said(
         controller.signal.aborted
-          ? `Download of ${name} cancelled`
-          : `Could not download ${name}: ${failureText(failure)}`,
+          ? `Download of ${name} canceled`
+          : `Could not download ${name}. ${asSentence(failureText(failure))}`,
       );
     } finally {
       wait.left();

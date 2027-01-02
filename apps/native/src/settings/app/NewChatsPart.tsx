@@ -1,5 +1,7 @@
 /** App → New chats, as the web app's (`apps/ui/src/settings/NewChatsSection.tsx`): the program they run on. */
+
 import type { AppClient } from "@omp-app/client";
+import { asSentence } from "@omp-app/contracts";
 import { useState } from "react";
 import { Text } from "react-native";
 import { newChatsOn, STANDARD, useNewChatsOn } from "../../../../ui/src/chat/newChatsOn";
@@ -22,7 +24,7 @@ export function NewChatsPart({ client }: { client: AppClient }) {
             newChatsOn(client)
               .set(next)
               .catch((failure: unknown) =>
-                setProblem(`It was not saved: ${failureWords(failure)}`),
+                setProblem(`Could not save the setting. ${asSentence(failureWords(failure))}`),
               );
           }}
         />

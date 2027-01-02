@@ -385,7 +385,7 @@ export default function PdfView({
       aria-label={name}
       className="flex touch-pan-x touch-pan-y flex-col gap-2 p-2"
     >
-      {pdf === null && <p className="text-sm text-t3">Drawing the PDF…</p>}
+      {pdf === null && <p className="text-sm text-t3">Loading the PDF…</p>}
       {pdf !== null && (
         <div
           role="toolbar"

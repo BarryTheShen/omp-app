@@ -232,16 +232,16 @@ export class AgentStore {
       const given: Agent = { ...asked, sends, can: { ...asked.can, repo } };
       if (before !== undefined && sameAgent(before.agent, given)) return before.agent;
       if (revision === null && before !== undefined)
-        throw new AgentRefused(`There is an agent "${before.agent.name}" with this id already.`);
+        throw new AgentRefused(`An agent "${before.agent.name}" with this ID already exists.`);
       if (revision !== null && before === undefined)
-        throw new AgentRefused("This agent was taken away meanwhile.");
+        throw new AgentRefused("This agent was deleted in the meantime.");
       if (before !== undefined && before.revision !== revision)
-        throw new AgentRefused("It was changed on another device meanwhile: look at it again.");
+        throw new AgentRefused("The agent was changed on another device. Load it again.");
       const name = given.name.toLowerCase();
       if (this.list().some((other) => other.id !== given.id && other.name.toLowerCase() === name))
-        throw new AgentRefused(`There is an agent called "${given.name}" already.`);
+        throw new AgentRefused(`An agent named "${given.name}" already exists.`);
       if (new Set(given.wakes.map((wake) => wake.id)).size < given.wakes.length)
-        throw new AgentRefused("Two of the things that wake it have the same id.");
+        throw new AgentRefused("Two of the agent's triggers have the same ID.");
       for (const wake of given.wakes)
         if (wake.kind === "time" && !isZone(wake.zone))
           throw new AgentRefused(`This server does not know the time zone "${wake.zone}".`);
@@ -249,7 +249,7 @@ export class AgentStore {
       const port = ownPorts(given.can.hosts).find((each) => apps.includes(each));
       if (port !== undefined)
         throw new AgentRefused(
-          `Port ${port} of this computer is ${brand.name}'s own, with your chats or your browser behind it: no agent reaches it.`,
+          `Port ${port} belongs to the ${brand.name} itself. Agents cannot access it.`,
         );
       const now = this.#now();
       const agent: Agent = {
@@ -276,7 +276,9 @@ export class AgentStore {
     if (can.repo === undefined) return had;
     if (can.repo === null || can.repo === had) return can.repo;
     if (`${can.repo}/`.startsWith(`${this.folder}/`))
-      throw new AgentRefused("That is an agent's own folder: choose a repository of yours.");
+      throw new AgentRefused(
+        "This folder belongs to an agent. Select one of your own repositories.",
+      );
     return repositoryAt(can.repo);
   }
 

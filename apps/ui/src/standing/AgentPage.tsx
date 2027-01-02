@@ -94,8 +94,8 @@ export function AgentPageBody({
         )}
         <p className="grid flex-1 place-items-center px-6 text-center text-[0.8125rem] text-t3">
           {gone
-            ? "This agent is not there any more."
-            : (problem ?? (late ? "Reading the agent's page…" : null))}
+            ? "This agent is no longer available."
+            : (problem ?? (late ? "Loading the agent…" : null))}
         </p>
       </div>
     );
@@ -125,12 +125,12 @@ export function AgentPageBody({
               </Section>
             </Card>
             <Card>
-              <Section title="What it does" hint="Every job starts with this.">
+              <Section title="Instructions" hint="Every job starts with this.">
                 <Brief id={agent.id} text={agent.brief} state={state} />
               </Section>
               <Section
                 title="Notes"
-                hint="What its jobs leave for the next one. It writes them itself, a page at most."
+                hint="Notes that the agent's jobs leave for later jobs, up to one page."
               >
                 <Notes page={page} onThread={onThread} />
               </Section>
@@ -138,7 +138,7 @@ export function AgentPageBody({
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <Card>
-              <Section title="What wakes it" hint="Each gives it a job of its own.">
+              <Section title="Triggers" hint="Each trigger starts a separate job.">
                 <Wakes
                   agent={agent}
                   problems={page.problems}
@@ -150,17 +150,18 @@ export function AgentPageBody({
             </Card>
             <Card>
               <Section
-                title="What it may use"
-                hint="Beside a folder of its own. Nothing else on the computer is there for it."
+                title="Permissions"
+                hint="The agent has its own folder. It cannot use anything else on the computer unless you allow it here."
               >
                 {page.open !== null && (
                   <p className="rounded-lg border border-l2 px-3 py-2 text-xs text-warn-ink">
-                    On this computer its jobs reach all that your own chats do. {page.open}
+                    On this computer, its jobs can access everything that your own chats can.{" "}
+                    {page.open}
                   </p>
                 )}
                 <MayUse client={client} agent={agent} change={state.change} />
               </Section>
-              <Section title="How much" hint={`Last seven days: ${fmtCost(page.week)}`}>
+              <Section title="Limits" hint={`Last seven days: ${fmtCost(page.week)}`}>
                 <Limits client={client} agent={agent} change={state.change} />
               </Section>
             </Card>
@@ -215,7 +216,7 @@ function Head({
     if (naming === null) return;
     const name = naming.name.trim();
     if (name === "") {
-      setProblem("Give it a name.");
+      setProblem("Enter a name.");
       return;
     }
     const about = naming.about.trim();
@@ -242,7 +243,7 @@ function Head({
         <label className="flex h-11 items-center gap-2 text-xs text-t2">
           {agent.on ? "On" : "Off"}
           <Switch
-            aria-label="Something may wake it"
+            aria-label="Allow triggers"
             checked={agent.on}
             onCheckedChange={(on) => act(() => state.change("on", (as) => ({ ...as, on })))}
           />
@@ -284,7 +285,7 @@ function Head({
               onChange={(event) => setNaming({ ...naming, name: event.target.value })}
             />
           </Field>
-          <Field id={`${ids}-about`} label="What it is for, in a line (may stay empty)">
+          <Field id={`${ids}-about`} label="Purpose in one line (optional)">
             <Input
               id={`${ids}-about`}
               maxLength={AGENT_ABOUT_MAX}
@@ -346,16 +347,16 @@ function GiveJob({
   const id = state.page?.agent.id;
   if (id === undefined) return null;
   return (
-    <section aria-label="Give it a job">
+    <section aria-label="Assign a job">
       <WorkbenchBox
         client={client}
         kept={`new:agent:${id}`}
         to={null}
         place={{ kind: "agent", id }}
-        label={`Give ${name} a job`}
-        placeholder="Give it a job…"
-        sendLabel="Give it the job"
-        hint={(sending) => (sending === 0 ? "Opens a thread" : "On its way…")}
+        label={`Assign a job to ${name}`}
+        placeholder="Assign a job…"
+        sendLabel="Assign job"
+        hint={(sending) => (sending === 0 ? "Creates a thread" : "Sending…")}
         menuOf={null}
         sent={null}
         onSend={(out) => state.give(crypto.randomUUID(), out.message, uploadsOf(out.pictures))}
@@ -387,7 +388,7 @@ function Jobs({
   return (
     <div className="flex flex-col gap-2">
       {nothing ? (
-        <p className="text-[0.8125rem] text-t3">None yet.</p>
+        <p className="text-[0.8125rem] text-t3">No jobs yet.</p>
       ) : (
         <ul aria-label="Jobs" className="-mx-2 flex flex-col">
           {state.onItsWay.map((job) => (
@@ -395,7 +396,7 @@ function Jobs({
               <Mark mark="waiting" />
               <span className="flex min-w-0 flex-1 flex-col leading-tight">
                 <span className="truncate text-[0.8125rem]">{job.title}</span>
-                <span className="text-xs text-t3">On its way</span>
+                <span className="text-xs text-t3">Sending</span>
               </span>
             </li>
           ))}
@@ -439,7 +440,7 @@ function Notes({
   readonly onThread: (thread: string, chat: string | null) => void;
 }): ReactNode {
   const now = useMinute();
-  if (notes.length === 0) return <p className="text-[0.8125rem] text-t3">Nothing yet.</p>;
+  if (notes.length === 0) return <p className="text-[0.8125rem] text-t3">No notes yet.</p>;
   return (
     <ul aria-label="Notes" className="flex flex-col gap-3">
       {notes.map((note) => {
@@ -572,7 +573,7 @@ function Brief({
       <div className="flex flex-col items-start gap-2">
         {text.trim() === "" ? (
           <p className="text-[0.8125rem] text-warn-ink">
-            Not said yet: what does it do, and what must it not do?
+            No instructions yet. Describe what the agent does and what it must not do.
           </p>
         ) : (
           <div className="w-full text-sm break-words text-t1">
@@ -586,7 +587,7 @@ function Brief({
           onClick={() => setTyped(text)}
         >
           <Pencil />
-          Change
+          Edit
         </Button>
       </div>
     );
@@ -610,7 +611,7 @@ function Brief({
       }}
     >
       <Textarea
-        aria-label="What it does"
+        aria-label="Instructions"
         autoFocus
         rows={Math.min(20, Math.max(6, typed.split("\n").length + 1))}
         maxLength={AGENT_BRIEF_MAX}

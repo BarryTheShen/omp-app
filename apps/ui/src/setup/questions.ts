@@ -23,7 +23,8 @@ export const QUESTIONS: readonly SetupQuestion[] = [
   {
     id: "uses",
     title: "What will you mostly use it for?",
-    detail: "Pick all that fit. This picks a starting point; the next questions adjust it.",
+    detail:
+      "Select all that apply. Your answer sets a starting point that the next questions adjust.",
     multi: true,
     options: [
       {
@@ -34,7 +35,7 @@ export const QUESTIONS: readonly SetupQuestion[] = [
       {
         value: "writing",
         label: "Research and writing",
-        detail: "Balanced thinking; asks before changing files",
+        detail: "Balanced thinking, asks before changing files",
       },
       {
         value: "study",
@@ -44,7 +45,7 @@ export const QUESTIONS: readonly SetupQuestion[] = [
       {
         value: "parallel",
         label: "Running many agents at once",
-        detail: "Suggests splitting work; waits out usage limits",
+        detail: "Suggests splitting work and waits for usage limits",
       },
       { value: "trying", label: "Just trying it out", detail: "The defaults" },
     ],
@@ -52,7 +53,7 @@ export const QUESTIONS: readonly SetupQuestion[] = [
   {
     id: "devices",
     title: "Where will you use it?",
-    detail: "Pick all that fit.",
+    detail: "Select all that apply.",
     multi: true,
     options: [
       { value: "computer", label: "This computer" },
@@ -76,7 +77,7 @@ export const QUESTIONS: readonly SetupQuestion[] = [
   {
     id: "notify",
     title: "Notify you when a chat needs you or a reply ends?",
-    detail: "On this device; the setup turns them on and sends a test.",
+    detail: "On this device. The setup turns them on and sends a test.",
     options: [
       { value: "true", label: "Yes, on this device" },
       { value: "false", label: "Not now" },
@@ -93,15 +94,15 @@ export const QUESTIONS: readonly SetupQuestion[] = [
   },
   {
     id: "style",
-    title: "How should the app be drawn?",
-    detail: "Any style goes with light or dark. You can change it later in Settings → App.",
+    title: "Which style should the app have?",
+    detail: "Every style works with light and dark. You can change it later in Settings → App.",
     options: STYLES.map((style) => ({ value: style.id, label: style.name, detail: style.words })),
   },
   {
     id: "groupTools",
     title: "When a chat makes several tool calls in a row…",
     options: [
-      { value: "true", label: "Show them as one line", detail: "Click it to see each call" },
+      { value: "true", label: "Show them as one line", detail: "Select the line to see each call" },
       { value: "false", label: "Show every call" },
     ],
   },
@@ -111,15 +112,15 @@ export const QUESTIONS: readonly SetupQuestion[] = [
     options: [
       { value: "always-ask", label: "Ask before every action" },
       { value: "write", label: "Ask before changing files" },
-      { value: "yolo", label: "Just work", detail: "The default" },
+      { value: "yolo", label: "Never ask", detail: "The default" },
     ],
   },
   {
     id: "waitForReset",
     title: "When your model's usage limit is reached…",
     options: [
-      { value: "true", label: "Wait for it to reset, then go on" },
-      { value: "false", label: "Stop and tell me", detail: "The default" },
+      { value: "true", label: "Wait for the reset, then continue" },
+      { value: "false", label: "Stop and notify me", detail: "The default" },
     ],
   },
 ];

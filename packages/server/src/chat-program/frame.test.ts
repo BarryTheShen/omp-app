@@ -64,7 +64,7 @@ describe("a chat's program", () => {
         throw new HostMethodError("session_busy", "It works.");
       },
       set_session_name: async () => {
-        throw new Error("Session name cannot be empty");
+        throw new Error("Enter a name for the chat.");
       },
     }));
     await chat.ask("1", "fork", {});

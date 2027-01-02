@@ -48,7 +48,8 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
   }, [open]);
 
   if (open === 0) return round;
-  const counted = open === 1 ? "1 question waits for you" : `${open} questions wait for you`;
+  const counted =
+    open === 1 ? "1 question is waiting for you" : `${open} questions are waiting for you`;
 
   if (size === "folded")
     return (
@@ -92,8 +93,8 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Fold the questions"
-            title="Fold the questions"
+            aria-label="Collapse the questions"
+            title="Collapse the questions"
             onClick={() => setSize("folded")}
           >
             <Minus />

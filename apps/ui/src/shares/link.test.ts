@@ -5,7 +5,7 @@ import { keepShareLink } from "./link";
 
 const ended = () =>
   Promise.reject(
-    new AppFailure({ code: "not_found", message: "That share has ended.", retryable: false }),
+    new AppFailure({ code: "not_found", message: "This share has ended.", retryable: false }),
   );
 const lost = () =>
   Promise.reject(new AppFailure({ code: "unavailable", message: "No answer.", retryable: true }));

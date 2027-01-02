@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type FolderPath,
   type WorkspaceArchiveEntry,
   WorkspaceFilesPort,
@@ -38,12 +39,17 @@ export function ArchiveView({
   const { answer, failure } = useAnswer(ask);
   useWaitProbe(client, "files: an archive", answer === null && failure === null, "files");
   if (failure !== null)
-    return <NotShown why={`Could not list it: ${failure}`} onDownload={onDownload} />;
-  if (answer === null) return <SaidLate>Reading what is inside…</SaidLate>;
+    return (
+      <NotShown
+        why={`Could not list the contents. ${asSentence(failure)}`}
+        onDownload={onDownload}
+      />
+    );
+  if (answer === null) return <SaidLate>Loading the contents…</SaidLate>;
   if (answer.state === "damaged")
     return (
       <NotShown
-        why="What is inside cannot be listed: this archive is damaged, or a part of it is missing."
+        why="Could not list the contents. The archive is damaged or incomplete."
         onDownload={onDownload}
       />
     );
@@ -85,7 +91,7 @@ function Entries({
     <div className="@container flex h-full flex-col">
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
         <ul
-          aria-label={`Inside ${name}`}
+          aria-label={`Contents of ${name}`}
           className="relative"
           style={{ height: virtualizer.getTotalSize() }}
         >
@@ -129,7 +135,7 @@ function Entries({
       </div>
       <p className="shrink-0 border-t border-l2 px-3 py-1.5 text-xs text-t3">
         {more
-          ? `The first ${entries.length.toLocaleString()} names; there are more.`
+          ? `Only the first ${entries.length.toLocaleString()} names are shown.`
           : `${files.toLocaleString()} ${files === 1 ? "file" : "files"}, ${sizeText(unpacked)} unpacked.`}
       </p>
     </div>

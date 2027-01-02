@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -45,7 +46,7 @@ export function PlanCard({
       .catch((failure: unknown) => {
         if (!alive) return;
         setProblem(
-          `Could not read the plan: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not load the plan. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         );
         if (!lostWithTheLink(failure)) return;
         let away = false;
@@ -67,7 +68,7 @@ export function PlanCard({
       .approvePlan(proposal)
       .catch((failure: unknown) =>
         setProblem(
-          `Could not approve it: ${failure instanceof Error ? failure.message : String(failure)}`,
+          `Could not approve the plan. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
         ),
       )
       .finally(() => setApproving(false));
@@ -75,9 +76,9 @@ export function PlanCard({
 
   const text = (clamp: boolean): ReactNode =>
     plan === null ? (
-      <p className="text-t3">Reading the plan…</p>
+      <p className="text-t3">Loading the plan…</p>
     ) : (
-      <Clamped clamp={clamp} onReadAll={() => setWide(true)} label="The plan" className="text-t1">
+      <Clamped clamp={clamp} onReadAll={() => setWide(true)} label="Plan" className="text-t1">
         <Markdown text={plan} />
       </Clamped>
     );

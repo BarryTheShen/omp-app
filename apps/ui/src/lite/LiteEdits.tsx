@@ -39,7 +39,7 @@ export function LiteEdits({ controller }: { readonly controller: ChatController 
       }
     >
       <section
-        aria-label="What the last reply changed"
+        aria-label="Changes in the last reply"
         className="mx-auto flex min-h-0 w-full max-w-[720px] flex-1 flex-col overflow-hidden rounded-xl border border-l3 bg-card shadow-md"
       >
         <header className="flex shrink-0 items-center gap-1 py-1 pr-1 pl-3">

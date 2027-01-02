@@ -54,7 +54,7 @@ realTest.describe("new UI: a saved `!` run in a chat's windows", () => {
       await expect(run.getByText("MIDDLE-MARK")).toHaveCount(0);
       await run.getByRole("button", { name: "Show all output" }).click();
       await expect(run.getByText("MIDDLE-MARK")).toHaveCount(1);
-      await expect(run.getByText(/bytes left out/)).toHaveCount(0);
+      await expect(run.getByText(/bytes omitted/)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -196,7 +196,7 @@ realTest.describe("new UI: tool outputs in a chat's windows", () => {
       await expect(more).toBeVisible({ timeout: 30_000 });
       await more.click();
       await expect(transcript.getByText("MIDDLE-MARK")).toBeVisible();
-      await expect(transcript.getByText(/bytes left out/)).toHaveCount(0);
+      await expect(transcript.getByText(/bytes omitted/)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );

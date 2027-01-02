@@ -73,12 +73,16 @@ const SYSTEM_TIMER: ProcessTimer = {
 };
 
 function notFound(what: string): AppFailure {
-  return new AppFailure({ code: "not_found", message: `${what} was not found.`, retryable: false });
+  return new AppFailure({
+    code: "not_found",
+    message: `${what} does not exist.`,
+    retryable: false,
+  });
 }
 
 function errorText(error: unknown): string {
   if (error instanceof Error)
-    return error.name === "AbortError" ? "No answer in 60 s." : error.message;
+    return error.name === "AbortError" ? "No answer within 60 s." : error.message;
   return String(error);
 }
 
@@ -220,7 +224,7 @@ export class SpeechRecordings {
     return this.#locked(recordingId, async () => {
       const saved = await this.#read(recordingId);
       const piece = saved?.pieces[String(index)];
-      if (saved === undefined || piece === undefined) throw notFound("That piece");
+      if (saved === undefined || piece === undefined) throw notFound("This part");
       if (piece.state === "failed") {
         saved.pieces[String(index)] = { state: "stored", ms: piece.ms, size: piece.size };
         await this.#write(saved);
@@ -254,8 +258,8 @@ export class SpeechRecordings {
     } catch {
       throw notFound(
         index === undefined
-          ? "That recording's audio (it is not complete yet)"
-          : "That piece's audio",
+          ? "The recording is not complete yet, so its audio"
+          : "The audio of this part",
       );
     }
     try {
@@ -312,7 +316,7 @@ export class SpeechRecordings {
   /** Sends a second of silence to one saved server: a server that works answers, with no words. */
   async test(serverId: string): Promise<SpeechTestResult> {
     const server = (await this.#settings.servers()).find((each) => each.id === serverId);
-    if (server === undefined) throw notFound("That transcription server");
+    if (server === undefined) throw notFound("This transcription server");
     const { language, context } = await this.#settings.values();
     const started = this.#now();
     try {
@@ -367,7 +371,7 @@ export class SpeechRecordings {
       await this.#update(recordingId, index, (piece) => ({
         ...piece,
         state: "failed",
-        error: "The piece's audio is missing.",
+        error: "The audio of this part is missing.",
       }));
       return;
     }
@@ -390,8 +394,7 @@ export class SpeechRecordings {
     }
     const servers = await this.#settings.servers();
     const { language, context } = await this.#settings.values();
-    let lastError =
-      "Voice input has no transcription server. Add one in Settings → App → Voice input.";
+    let lastError = "No transcription server is set up. Add one in Settings → App → Voice input.";
     for (const server of servers) {
       for (let attempt = 0; attempt < TRIES; attempt++) {
         if (this.#stopped) return;

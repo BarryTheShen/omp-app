@@ -104,5 +104,5 @@ test("a file iOS cleared away meanwhile says that it has to be picked again", as
   files.clear();
   const { client, chat } = chatWith([]);
   await attachFiles(client, chat, [picked("a.txt")]);
-  expect(chips()).toEqual(["a.txt The picked file is gone from the phone: add it again."]);
+  expect(chips()).toEqual(["a.txt The selected file is no longer on the phone. Add it again."]);
 });

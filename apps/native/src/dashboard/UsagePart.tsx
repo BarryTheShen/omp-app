@@ -89,23 +89,23 @@ export function UsagePart({
         </Part>
       ))}
       <Part
-        title="Over the day"
-        hint="Each window's use over the last day, from the server's readings."
+        title="Last 24 hours"
+        hint="The use of each window over the last 24 hours, as checked by the server."
       >
         <OverTheDay client={client} />
       </Part>
       <Part
-        title="Each chat's part"
-        hint="Each provider's 5-hour window, split among the chats that used it."
+        title="Share per chat"
+        hint="Each provider's 5-hour window, divided among the chats that used it."
       >
         <ChatParts client={client} running={running} />
       </Part>
-      <Part title="Pace" hint="From the server's readings of the last hour.">
+      <Part title="Pace" hint="Based on the server's usage checks of the last hour.">
         <Pace client={client} />
       </Part>
       <Part
         title="Rules"
-        hint="Pause chats while a condition holds, and continue them once none does."
+        hint="Pause chats while a condition applies, and continue them when no condition applies."
       >
         <Rules
           client={client}
@@ -116,12 +116,12 @@ export function UsagePart({
         />
       </Part>
       <Part
-        title="Held chats"
-        hint="The chats the rules hold. They go on together, once nothing holds them."
+        title="Paused by rules"
+        hint="Chats that the rules paused. They continue together when no condition applies."
       >
         <Held client={client} running={running} control={control} />
       </Part>
-      <Part title="Activity" hint="What the rules did, newest first.">
+      <Part title="Activity" hint="Actions of the rules, newest first.">
         <Activity running={running} control={control} />
       </Part>
     </View>
@@ -131,13 +131,13 @@ export function UsagePart({
 /** Each window's use over the last day: its readings as columns, the newest at the right. */
 function OverTheDay({ client }: { client: AppClient }) {
   const history = useHistory(client);
-  if (history === null) return <Text style={kit.muted}>Reading…</Text>;
+  if (history === null) return <Text style={kit.muted}>Loading…</Text>;
   const windows = history.windows.filter((window) => window.readings.length >= 2);
   if (windows.length === 0)
     return (
       <Text style={kit.muted}>
-        Not enough readings yet: the server reads your accounts every 5 minutes, every minute near a
-        limit.
+        Not enough usage data yet. The server checks your accounts every 5 minutes, and every minute
+        near a limit.
       </Text>
     );
   return (
@@ -187,10 +187,12 @@ function OverTheDay({ client }: { client: AppClient }) {
 /** Each provider's 5-hour window split among the chats: a bar, a colour a chat, the part outside the app grey. */
 function ChatParts({ client, running }: { client: AppClient; running: readonly RunningChat[] }) {
   const shares = useShares(client);
-  if (shares === null) return <Text style={kit.muted}>Reading…</Text>;
+  if (shares === null) return <Text style={kit.muted}>Loading…</Text>;
   if (shares.providers.length === 0)
     return (
-      <Text style={kit.muted}>Each chat's part shows from the next reading of your accounts.</Text>
+      <Text style={kit.muted}>
+        The share of each chat appears after the next usage check of your accounts.
+      </Text>
     );
   const nameOf = (threadId: string): string =>
     running.find((chat) => chat.threadId === threadId)?.title ?? `A chat (${threadId.slice(0, 8)})`;
@@ -250,7 +252,8 @@ function ChatParts({ client, running }: { client: AppClient; running: readonly R
         );
       })}
       <Text style={kit.note}>
-        An estimate: each reading's growth goes to the chats by what each spent since the last.
+        An estimate. The growth between two usage checks is divided among the chats by what each one
+        spent.
       </Text>
     </>
   );
@@ -262,12 +265,12 @@ const NotRead = ({ problem }: { problem: string | null }) =>
 
 function Pace({ client }: { client: AppClient }) {
   const { pace, problem } = usePace(client);
-  if (pace === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
+  if (pace === null) return <Text style={kit.muted}>{problem ?? "Loading…"}</Text>;
   if (pace.windows.length === 0)
     return (
       <>
         <Text style={kit.muted}>
-          No readings yet: the server keeps them from its next usage read.
+          No usage data yet. The server stores it from the next usage check.
         </Text>
         <NotRead problem={problem} />
       </>
@@ -354,7 +357,7 @@ function Rules({
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };
-  if (rules === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
+  if (rules === null) return <Text style={kit.muted}>{problem ?? "Loading…"}</Text>;
   const editor = (rule: UsageRule) => (
     <RuleEditor
       key={rule.id}
@@ -370,8 +373,8 @@ function Rules({
     <>
       {rules.rules.length === 0 && editing === null ? (
         <Text style={kit.muted}>
-          No rules yet. A rule pauses the chats you pick, or every chat on a provider, while a
-          condition holds: a window's use, the pace, or the hours of the day.
+          No rules yet. A rule pauses selected chats, or all chats of a provider, while a condition
+          applies. Conditions are the use of a window, the pace and the time of day.
         </Text>
       ) : null}
       {rules.rules.map(({ rule, held }) =>
@@ -390,7 +393,7 @@ function Rules({
             <Text style={kit.note}>{conditionWords(rule)}</Text>
             <Text style={kit.note}>
               {scopeWords(rule, scopes.get(rule.id) ?? LISTED_CHATS)}
-              {held.length > 0 ? ` · holding ${held.length} now` : ""}
+              {held.length > 0 ? ` · ${held.length} paused now` : ""}
             </Text>
             <View style={kit.row}>
               <Button
@@ -423,7 +426,7 @@ function Rules({
           />
         </View>
       ) : null}
-      <Text style={kit.note}>Hours are the server's time ({rules.timeZone}).</Text>
+      <Text style={kit.note}>Times are in the server's time zone ({rules.timeZone}).</Text>
       <NotRead problem={problem} />
       {failure === null ? null : <Text style={kit.problem}>{failure}</Text>}
     </>
@@ -518,7 +521,7 @@ function RuleEditor({
   const pickProvider = () =>
     showSheet(
       {
-        title: "Running a model of",
+        title: "With a model of",
         options: ["any provider", ...providerChoices, "Cancel"],
         cancelButtonIndex: providerChoices.length + 1,
       },
@@ -538,15 +541,15 @@ function RuleEditor({
       (weeklyOn && weeklyAt === null) ||
       (paceOn && paceAt === null)
     ) {
-      setProblem("A percent is a whole number from 1 to 100.");
+      setProblem("Enter a whole number from 1 to 100.");
       return;
     }
     if (hoursOn && (!CLOCK.test(from) || !CLOCK.test(to))) {
-      setProblem("Write the hours as 08:00 and 23:00.");
+      setProblem("Enter the hours as 08:00 and 23:00.");
       return;
     }
     if (hoursOn && from === to) {
-      setProblem("The hours start and end at the same time.");
+      setProblem("The start and end time must be different.");
       return;
     }
     if (!fiveHourOn && !weeklyOn && !paceOn && !hoursOn) {
@@ -554,7 +557,7 @@ function RuleEditor({
       return;
     }
     if (name.trim() === "") {
-      setProblem("Give the rule a name.");
+      setProblem("Enter a name for the rule.");
       return;
     }
     setSaving(true);
@@ -588,7 +591,7 @@ function RuleEditor({
         maxLength={120}
         accessibilityLabel="Name"
       />
-      <Text style={kit.note}>Pause when any of these holds</Text>
+      <Text style={kit.note}>Pause when any condition applies</Text>
       <Condition label="the 5-hour window is at" on={fiveHourOn} onOn={setFiveHourOn}>
         <Small value={fiveHour} onChange={setFiveHour} label="5-hour window percent" />
         <Text style={kit.muted}>%</Text>
@@ -597,24 +600,24 @@ function RuleEditor({
         <Small value={weekly} onChange={setWeekly} label="Weekly window percent" />
         <Text style={kit.muted}>%</Text>
       </Condition>
-      <Condition label="the pace would pass" on={paceOn} onOn={setPaceOn}>
+      <Condition label="the pace would exceed" on={paceOn} onOn={setPaceOn}>
         <Small value={pace} onChange={setPace} label="Pace percent" />
         <Text style={kit.muted}>% at the 5-hour window's reset</Text>
       </Condition>
-      <Condition label="the clock is between" on={hoursOn} onOn={setHoursOn}>
+      <Condition label="the time is between" on={hoursOn} onOn={setHoursOn}>
         <Small value={from} onChange={setFrom} label="From" width={64} />
         <Text style={kit.muted}>and</Text>
         <Small value={to} onChange={setTo} label="To" width={64} />
       </Condition>
       <Text style={kit.note}>
-        A chat pauses at its next step and continues once none of these holds any more. A chat you
-        resume by hand runs on until the condition next starts.
+        Chats pause at their next step and continue when no condition applies. A chat that you
+        resume manually runs until a condition applies again.
       </Text>
-      <Text style={kit.note}>The chats it pauses</Text>
+      <Text style={kit.note}>Chats to pause</Text>
       {(
         [
-          [false, "The chats I pick"],
-          [true, "Every chat, also those started later"],
+          [false, "Selected chats"],
+          [true, "All chats, including new ones"],
         ] as const
       ).map(([every, label]) => (
         <Pressable
@@ -635,11 +638,11 @@ function RuleEditor({
         onPress={pickProvider}
         style={styles.condition}
       >
-        <Text style={kit.muted}>Running a model of</Text>
+        <Text style={kit.muted}>With a model of</Text>
         <Text style={kit.text}>{provider ?? "any provider"} ▾</Text>
       </Pressable>
       {!everyChat && listed.length === 0 ? (
-        <Text style={kit.muted}>No chat is running now.</Text>
+        <Text style={kit.muted}>No chats are running.</Text>
       ) : null}
       {everyChat
         ? null
@@ -683,11 +686,11 @@ function Held({
 }) {
   const { held, rules, heldProblem: problem, reload } = control;
   const { pressed, press, failure } = useHeldPresses(client, held, reload);
-  if (held === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
+  if (held === null) return <Text style={kit.muted}>{problem ?? "Loading…"}</Text>;
   if (held.chats.length === 0)
     return (
       <>
-        <Text style={kit.muted}>No chat is held: every chat a rule lists runs as you left it.</Text>
+        <Text style={kit.muted}>No chats are paused by rules.</Text>
         <NotRead problem={problem} />
       </>
     );
@@ -722,7 +725,7 @@ function Held({
           </View>
         );
       })}
-      <Text style={kit.note}>Skip leaves a chat paused for you to resume.</Text>
+      <Text style={kit.note}>Skip keeps a chat paused until you resume it.</Text>
       <NotRead problem={problem} />
       {failure === null ? null : <Text style={kit.problem}>{failure}</Text>}
     </>
@@ -733,11 +736,11 @@ function Held({
 function Activity({ running, control }: { running: readonly RunningChat[]; control: Control }) {
   const [all, setAll] = useState(false);
   const { activity, rules, activityProblem: problem } = control;
-  if (activity === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
+  if (activity === null) return <Text style={kit.muted}>{problem ?? "Loading…"}</Text>;
   if (activity.entries.length === 0)
     return (
       <>
-        <Text style={kit.muted}>Nothing yet: no rule has paused a chat.</Text>
+        <Text style={kit.muted}>No activity yet. No rule has paused a chat.</Text>
         <NotRead problem={problem} />
       </>
     );
@@ -749,10 +752,10 @@ function Activity({ running, control }: { running: readonly RunningChat[]; contr
       {shown.map((entry, index) => {
         const by =
           entry.rule === null
-            ? "Its own limit"
+            ? "Chat limit"
             : entry.rule === USAGE_BUDGET_HOLD_RULE
-              ? "Its own budget"
-              : (ruleList.find((each) => each.id === entry.rule)?.name ?? "A removed rule");
+              ? "Chat budget"
+              : (ruleList.find((each) => each.id === entry.rule)?.name ?? "Removed rule");
         const reason = entry.reason === null ? "" : `: ${REASON_WORDS[entry.reason]}`;
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: two entries can match in time, chat and action; the place tells them apart

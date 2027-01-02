@@ -163,7 +163,7 @@ export const DetailsPanel = memo(function DetailsPanel({
       case "workbench":
         return threadId === null ? (
           <Text style={[styles.empty, styles.pad]}>
-            This chat's Workbench opens once it has its first reply.
+            This chat's Workbench is available after its first reply.
           </Text>
         ) : (
           <WorkbenchScreen
@@ -183,7 +183,7 @@ export const DetailsPanel = memo(function DetailsPanel({
                 {dir === "" ? null : (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Up one folder"
+                    accessibilityLabel="Parent folder"
                     onPress={() => goInFiles(folder, { dir: parentOf(dir) })}
                     style={({ pressed }) => [styles.up, pressed && styles.pressed]}
                   >
@@ -259,7 +259,7 @@ export const DetailsPanel = memo(function DetailsPanel({
           accessibilityLabel={
             previous === null
               ? tabOf(tab).title
-              : `${tabOf(tab).title}; back to ${tabOf(previous).title}`
+              : `${tabOf(tab).title}, back to ${tabOf(previous).title}`
           }
           disabled={previous === null}
           onPress={() => previous !== null && onTab(previous)}
@@ -344,7 +344,7 @@ const TODO: Record<
   in_progress: { icon: "circle.dotted.circle", color: colors.accent, said: "Now" },
   pending: { icon: "circle", color: colors.muted, said: "To do" },
   completed: { icon: "checkmark.circle.fill", color: colors.muted, said: "Done" },
-  abandoned: { icon: "minus.circle", color: colors.muted, said: "Dropped" },
+  abandoned: { icon: "minus.circle", color: colors.muted, said: "Canceled" },
 };
 
 function Progress({ chat }: { chat: NativeChat }) {

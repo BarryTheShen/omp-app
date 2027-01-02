@@ -6,7 +6,13 @@
  * chat the box's thread goes to, while its screen is open) its files and omp's extensions' rows.
  */
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, ThreadId, WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
+import {
+  asSentence,
+  type FolderPath,
+  type ThreadId,
+  type WorkDraftKey,
+  type WorkThreadImageUpload,
+} from "@omp-app/contracts";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
@@ -111,7 +117,7 @@ export const ThreadBox = memo(function ThreadBox({
         (failure: unknown) => {
           if (message !== undefined) back(message.typed, message.items);
           box.current?.say(
-            `Not sent: ${failure instanceof Error ? failure.message : String(failure)}`,
+            `Could not send the message. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
           );
         },
       )
@@ -130,8 +136,8 @@ export const ThreadBox = memo(function ThreadBox({
     void changeKept(client, now.current.kept, (held) => spokenAt(held, held.length, words).text);
     if (andSend)
       Alert.alert(
-        "Not sent",
-        `You left ${now.current.title} before the recording was written out. Its words are in the box there.`,
+        "Could not send",
+        `You left ${now.current.title} before the recording was transcribed. The text is in the message box there.`,
       );
   };
 
@@ -156,7 +162,7 @@ export const ThreadBox = memo(function ThreadBox({
       quick={{ sent }}
       {...(below === undefined ? {} : { below })}
       label={label}
-      placeholder={sending === 0 ? placeholder : "Sending… you can type the next one"}
+      placeholder={sending === 0 ? placeholder : "Sending… You can type the next message"}
       sendLabel={sendLabel}
       testID={testID}
       // One in a thread leaves you writing in it, as a chat's does. Workbench's opens the thread it starts, and a job

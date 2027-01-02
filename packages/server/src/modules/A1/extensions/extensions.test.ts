@@ -228,7 +228,7 @@ describe("ExtensionCatalogService", () => {
         const { extensions } = await catalog.list({ folder: null });
         expect(extensions.map(({ id, error }) => [id, error])).toEqual([
           ["pack", undefined],
-          ["pack/skills", "Unable to read the skills folder."],
+          ["pack/skills", "Could not read the skills folder."],
           ["docs", undefined],
         ]);
       } finally {
@@ -268,7 +268,7 @@ describe("ExtensionCatalogService", () => {
         if (!(failure instanceof AppFailure)) throw new Error("expected an AppFailure");
         expect(failure.appError).toEqual({
           code: "permission",
-          message: "Unable to read the installed extensions.",
+          message: "Could not load the installed extensions.",
           retryable: true,
         });
         expect(failure.cause).toMatchObject({ code: "EACCES" });
@@ -298,7 +298,7 @@ describe("ExtensionCatalogService", () => {
         if (!(failure instanceof AppFailure)) throw new Error("expected an AppFailure");
         expect(failure.appError).toEqual({
           code: "permission",
-          message: "Unable to read the installed extensions.",
+          message: "Could not load the installed extensions.",
           retryable: true,
         });
         expect(failure.cause).toMatchObject({ code: "EACCES" });

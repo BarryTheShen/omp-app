@@ -64,7 +64,7 @@ realTest.describe("new UI lite view's start", () => {
     async ({ realApp, browser }) => {
       const page = await openLite(browser, realApp, "");
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      await expect(page.getByText("What are we working on?")).toBeVisible();
+      await expect(page.getByText("What do you want to work on?")).toBeVisible();
       await expect(suggestions(page)).toHaveCount(0);
       await expect(keys(page)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
@@ -84,7 +84,7 @@ realTest.describe("new UI lite view's start", () => {
       expect(looks).toEqual({ color: "rgb(154, 160, 166)", size: "16px" });
       const greeting = Number.parseFloat(
         await page
-          .getByText("What are we working on?")
+          .getByText("What do you want to work on?")
           .evaluate((element) => getComputedStyle(element).fontSize),
       );
       expect(greeting).toBeCloseTo((16 * 8) / 7, 1);
@@ -101,7 +101,7 @@ realTest.describe("new UI lite view's start", () => {
     );
     await startNewChat(page);
     await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-    await expect(page.getByText("What are we working on?")).toBeVisible();
+    await expect(page.getByText("What do you want to work on?")).toBeVisible();
     await expect(keys(page)).toBeVisible();
     await expect(folderLine(page, realApp.folder)).toBeVisible();
     await expect(page.getByText("Hello", { exact: true })).toHaveCount(0);

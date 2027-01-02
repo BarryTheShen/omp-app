@@ -19,7 +19,7 @@ export async function resolveChatSessionFile(
   if (parsed?.success) return parsed.data;
   throw new AppFailure({
     code: "not_found",
-    message: `The chat could not be found, so ${what} was not saved.`,
+    message: `Could not find the chat, so ${what} was not saved.`,
     retryable: false,
   });
 }

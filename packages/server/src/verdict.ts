@@ -154,12 +154,12 @@ function waitVerdict(event: DeviceEvent, steps: readonly MomentStep[], callOf: C
     network: [
       ...(offline > 0 ? [`the link was down ${span(offline)}`] : []),
       ...(slowNet ? [ping] : []),
-      ...(on === "" ? [] : [`waited on ${on}`]),
+      ...(on === "" ? [] : [`waited for ${on}`]),
     ].join("; "),
     server: `the server worked ${span(server)} on ${on}`,
-    design: `waited on ${on === "" ? "the link" : on} while ${ping}`,
-    app: `the app was held: ${named(held)}`,
-    unexplained: `${ping}${on === "" ? "" : `; waited on ${on}`}`,
+    design: `waited for ${on === "" ? "the link" : on} while ${ping}`,
+    app: `the app was busy with ${named(held)}`,
+    unexplained: `${ping}${on === "" ? "" : `, waited for ${on}`}`,
   };
   const whose = blame ?? "unexplained";
   return { blame: whose, why: words[whose], parts };
@@ -184,7 +184,7 @@ export function verdictOf(event: DeviceEvent, callOf: CallOf): Verdict {
   if (event.type === "wait" && steps.length > 0) return waitVerdict(event, steps, callOf);
   if (event.type === "jump") {
     const why = movedBy(steps);
-    return { blame: "app", why: why === "" ? "nothing recorded near it" : `as ${why}` };
+    return { blame: "app", why: why === "" ? "nothing was recorded at that time" : `as ${why}` };
   }
   if (event.type === "misfit") return { blame: "app", why: "it did not fit" };
   const total = event.ms ?? event.worstMs ?? 0;
@@ -199,7 +199,7 @@ export function verdictOf(event: DeviceEvent, callOf: CallOf): Verdict {
       why:
         waits.length === 0
           ? (event.name ?? "")
-          : `${event.name ?? ""}, while waiting on ${[...new Set(waits.map(calls))].slice(0, 2).join(", ")}`,
+          : `${event.name ?? ""}, while waiting for ${[...new Set(waits.map(calls))].slice(0, 2).join(", ")}`,
     };
   }
   const covered = event.type === "scroll" ? (event.worstMs ?? 0) : total;
@@ -208,7 +208,10 @@ export function verdictOf(event: DeviceEvent, callOf: CallOf): Verdict {
   if (where !== undefined && where !== "") return { blame: "app", why: `at ${where}` };
   return {
     blame: "unexplained",
-    why: held.length === 0 ? "nothing recorded held it" : `only ${named(held)} recorded`,
+    why:
+      held.length === 0
+        ? "the recording shows no cause"
+        : `the recording shows only ${named(held)}`,
   };
 }
 

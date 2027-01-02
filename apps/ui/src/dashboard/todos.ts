@@ -4,6 +4,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type TodoAuthor,
   TodoBoard,
   type TodoChange,
@@ -23,7 +24,7 @@ import { useStatusSection } from "../status/useStatus";
 import { usePresses } from "../useAtPress";
 import { problemWords } from "./problems";
 
-export const TODOS_LATER = "The to-do list comes with the next server update.";
+export const TODOS_LATER = "This server does not support the to-do list yet. Update the server.";
 
 /** The list as this device saw it last: shown at once, after a reload too, while it is read again. */
 const kept = lastSeen<TodoBoard>("todos", (stored) => {
@@ -103,7 +104,7 @@ export function useTodos(client: AppClient): {
           setProblem(null);
         },
         (failure: unknown) =>
-          active && setProblem(problemWords(failure, TODOS_LATER, "read the list")),
+          active && setProblem(problemWords(failure, TODOS_LATER, "load the list")),
       );
       todos.history({}).then(
         (history) => active && setChanges(history.changes),
@@ -191,7 +192,7 @@ export function overdue(day: string, today: Date = new Date()): boolean {
 /** Who made a change, in words. */
 export function authorWords(author: TodoAuthor): string {
   if (author.kind === "person") return "You";
-  if (author.kind === "siyuan") return "A tick in SiYuan";
+  if (author.kind === "siyuan") return "SiYuan";
   return author.title ?? "A chat";
 }
 
@@ -204,7 +205,7 @@ export function changeWords(change: TodoChange): string {
     case "remove":
       return "removed";
     case "undo":
-      return "took back a change to";
+      return "undid a change to";
     case "move":
       return `moved to ${after?.list ?? "another list"}`;
     case "update":
@@ -214,8 +215,8 @@ export function changeWords(change: TodoChange): string {
           : after.state === "doing"
             ? "started"
             : after.state === "dropped"
-              ? "dropped"
-              : "opened again";
+              ? "canceled"
+              : "reopened";
       }
       if (before !== null && after !== null && before.title !== after.title) return "renamed";
       return "changed";
@@ -231,7 +232,7 @@ export function listMarkdown(items: readonly TodoItem[], lists: readonly string[
     const lines = inList.map((item) => {
       const notes: string[] = [];
       if (item.state === "doing") notes.push("doing");
-      if (item.state === "dropped") notes.push("dropped");
+      if (item.state === "dropped") notes.push("canceled");
       if (item.due !== null && item.state !== "done") notes.push(`due ${item.due}`);
       const mark = item.state === "done" ? "x" : " ";
       return `- [${mark}] ${item.title}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
@@ -245,10 +246,10 @@ export function listMarkdown(items: readonly TodoItem[], lists: readonly string[
 export function copyWords(mirror: TodoMirror): string {
   if (mirror.target === null) return "Off.";
   const last = mirror.lastWrite;
-  if (last === null) return "Set; it is written after the next change.";
+  if (last === null) return "Set up. The copy is written after the next change.";
   return last.ok
-    ? `Written ${atMoment(last.at)}.`
-    : `The last write failed ${atMoment(last.at)}: ${last.problem ?? "no reason given"}.`;
+    ? `Last copied ${atMoment(last.at)}.`
+    : `Could not write the copy ${atMoment(last.at)}. ${asSentence(last.problem ?? "no reason given")}`;
 }
 
 /** What an item's editor holds. */
