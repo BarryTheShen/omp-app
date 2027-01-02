@@ -20,7 +20,8 @@ import { useAccessWork, useLastRuns } from "../../ui/src/panels/access/work";
 import { useGone } from "../../ui/src/useAtPress";
 import { JobCard, RequestCard, RequestSummary } from "./AccessCards";
 import { canAllow, ThisDeviceLine, useThisDevice } from "./AccessPhone";
-import { accessAnswers, othersOn, phonesOf } from "./AccessQuestion";
+import { accessAnswers, phonesOf } from "./AccessQuestion";
+import { scopeOf } from "./accessScope";
 import { Icon } from "./chrome";
 import { Button, Dot, kit } from "./dashboard/kit";
 import { DEVICE_NAME } from "./deviceName";
@@ -244,13 +245,13 @@ export function AccessTab({
             {work.asks
               .filter(({ machineId }) => machineId === machine.id)
               .map((ask) =>
-                canAllow(device, machine.id, phonesOf(work, machine.id)) ? (
+                canAllow(device, machine, phonesOf(work, machine.id)) ? (
                   <RequestCard
                     key={ask.id}
                     client={client}
                     ask={ask}
-                    others={othersOn(work, ask)}
-                    onAllow={(points, sending) => allow(ask, points, sending)}
+                    scope={scopeOf(work, ask)}
+                    onAllow={(parts, sending) => allow(ask, parts, sending)}
                     onDeny={() => deny(ask)}
                   />
                 ) : (
@@ -284,7 +285,7 @@ export function AccessTab({
               <ThisDeviceLine
                 client={client}
                 machine={machine}
-                allows={canAllow(device, machine.id, phonesOf(work, machine.id))}
+                allows={canAllow(device, machine, phonesOf(work, machine.id))}
                 onChanged={readAgain}
                 onSaid={setSaid}
               />

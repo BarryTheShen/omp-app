@@ -37,11 +37,13 @@ describe("agent access to a machine (#20)", () => {
   test("the server can send no frame that turns access on, extends it or grants sudo", () => {
     const types = ServerAccessFrame.options.map((option) => option.shape.type.value).sort();
     // `ask` (#41) only tells the machine that a chat asks for access: the person allows it there, with their password.
+    // `asks` is what the machine shows while no window is open there: the chats' requests, which give nothing.
     // `end-job` only takes a chat's access away.
     // `phone` carries what a phone of the person signed; the machine's guard checks it, and sudo is not among it.
     expect(types).toEqual([
       "ack",
       "ask",
+      "asks",
       "challenge",
       "close",
       "data",
@@ -66,12 +68,14 @@ describe("agent access to a machine (#20)", () => {
       chat: "c",
       minutes: 60,
       folders: [],
-      proof: "s".repeat(43),
+      shared: [],
+      signature: "s".repeat(86),
     };
     const sends = (ask: object) =>
       ServerAccessFrame.safeParse({ type: "phone", n: 1, ask }).success;
     expect(sends(allow)).toBe(true);
-    expect(sends({ ...allow, proof: undefined })).toBe(false);
+    expect(sends({ ...allow, signature: undefined })).toBe(false);
+    expect(sends({ ...allow, shared: undefined })).toBe(false);
     expect(sends({ ...allow, minutes: 481 })).toBe(false);
     expect(sends({ ...allow, sudoMinutes: 5 })).toBe(false);
   });

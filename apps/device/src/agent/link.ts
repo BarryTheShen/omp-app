@@ -16,7 +16,9 @@ import {
   accessLinkPath,
   DEVICE_ACCESS_PATHS,
   type MachineAccessFrame,
+  type PhoneFolder,
   ServerAccessFrame,
+  SHARED_FOLDERS_SAID,
 } from "@omp-app/contracts";
 import type { GuardStream } from "./guard-client";
 
@@ -51,6 +53,8 @@ export interface LinkDeps {
   readonly jobs?: () => readonly AccessJob[] | null;
   /** The phones that may allow jobs; null while this computer's guard takes none. */
   readonly phones?: () => readonly AccessPhone[] | null;
+  /** The folders shared with agents until they are removed, which a phone shows and signs. */
+  readonly shared?: () => readonly PhoneFolder[];
   /** A phone asks something of the guard, through the server: why not, or null, and the number it asked for. */
   readonly onPhone?: (
     ask: AccessPhoneAsk,
@@ -147,7 +151,14 @@ export class MachineLink {
       ...(state.on && reach !== undefined ? { reach: [...reach] } : {}),
       ...(grants === undefined ? {} : { grants: [...grants] }),
       ...(this.#knowsJobs ? { jobs: [...jobs] } : {}),
-      ...(phones === null ? {} : { phones: phones.map(({ id, name }) => ({ id, name })) }),
+      ...(phones === null
+        ? {}
+        : {
+            phones: phones.map(({ id, name }) => ({ id, name })),
+            shared: (this.#deps.shared?.() ?? [])
+              .slice(0, SHARED_FOLDERS_SAID)
+              .map(({ path, write }) => ({ path, write })),
+          }),
     });
   }
 

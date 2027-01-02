@@ -3,13 +3,19 @@
  * name, a folder's name, what a session wrote. Each stays one plain line, so nobody else writes a line of a dialog.
  */
 
-/** Text of others as one line: control and direction characters, and every kind of line break, become spaces. */
+/**
+ * Text of others as one line: control and direction characters, and every kind of line break, become spaces. Angle
+ * brackets become ones that start no tag, as a desktop may show a dialog as HTML once it finds a tag in it.
+ */
 export const oneLine = (text: string): string =>
-  text.replace(
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
-    /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
-    " ",
-  );
+  text
+    .replace(
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
+      /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+      " ",
+    )
+    .replaceAll("<", "‹")
+    .replaceAll(">", "›");
 
 /** At most `most` characters, the end cut away with a visible mark. */
 export const cutEnd = (text: string, most: number): string => {

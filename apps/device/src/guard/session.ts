@@ -1,7 +1,7 @@
 /**
  * Whether the person sits at this computer's own screen and it is unlocked, as logind says: their graphical session is
- * the one in front, and no lock screen covers it (`LockedHint`, which the desktops' lock screens set). Whatever cannot be
- * read counts as locked.
+ * the one in front of its screen (its seat; a remote desktop has none), and no lock screen covers it (`LockedHint`, which
+ * the desktops' lock screens set). Whatever cannot be read counts as locked.
  */
 
 /** What `loginctl` prints for these arguments; null when it fails. */
@@ -31,7 +31,9 @@ export async function isUnlocked(uid: number, ask: Loginctl = loginctl): Promise
   const printed = await ask([
     "show-session",
     session,
-    ...["User", "Type", "Remote", "State", "LockedHint"].map((name) => `--property=${name}`),
+    ...["User", "Type", "Remote", "Seat", "State", "LockedHint"].map(
+      (name) => `--property=${name}`,
+    ),
   ]);
   if (printed === null) return false;
   const said = fields(printed);
@@ -39,6 +41,7 @@ export async function isUnlocked(uid: number, ask: Loginctl = loginctl): Promise
     said.get("User") === String(uid) &&
     ["x11", "wayland"].includes(said.get("Type") ?? "") &&
     said.get("Remote") === "no" &&
+    (said.get("Seat") ?? "") !== "" &&
     said.get("State") === "active" &&
     said.get("LockedHint") === "no"
   );

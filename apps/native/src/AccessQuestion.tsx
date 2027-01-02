@@ -11,11 +11,11 @@ import {
 } from "@omp-app/contracts";
 import { type ReactNode, useState } from "react";
 import { Text } from "react-native";
-import type { Points } from "../../ui/src/panels/access/points";
 import { useAccessWork } from "../../ui/src/panels/access/work";
 import { RequestCard } from "./AccessCards";
 import { canAllow, useThisDevice } from "./AccessPhone";
 import type { Outcome } from "./accessKeys";
+import { scopeOf, type signedParts } from "./accessScope";
 import { kit } from "./dashboard/kit";
 import { sayFailure } from "./panelReads";
 import { accessKeys } from "./scanning";
@@ -31,8 +31,12 @@ export function accessAnswers(
 ) {
   const port = client.port(DeviceAccessPort);
   return {
-    allow: async (ask: AccessAsk, points: Points, sending: () => void): Promise<Outcome> => {
-      const came = await accessKeys().allowRequest(client, ask, points, sending);
+    allow: async (
+      ask: AccessAsk,
+      parts: ReturnType<typeof signedParts>,
+      sending: () => void,
+    ): Promise<Outcome> => {
+      const came = await accessKeys().allowRequest(client, ask, parts, sending);
       if (came === "done") port.work({}).then(take, () => undefined);
       else onKeyLost();
       return came;
@@ -46,12 +50,6 @@ export function accessAnswers(
 /** The phones a computer takes allowances from; undefined while it is not connected, or takes none. */
 export const phonesOf = (work: AccessWork, machineId: string) =>
   work.phones.find((each) => each.machineId === machineId)?.phones;
-
-/** The chats that have access to a computer beside the one that asks. */
-export const othersOn = (work: AccessWork, { machineId, threadId }: AccessAsk): string[] =>
-  work.jobs
-    .filter((job) => job.machineId === machineId && job.threadId !== threadId)
-    .map(({ chat }) => chat);
 
 /**
  * The request a question stands for, to be allowed in its place; null for any other, and where it cannot be. Nothing is
@@ -79,7 +77,11 @@ export function useAccessQuestion(
   if (
     asked === null ||
     request === undefined ||
-    !canAllow(device, request.machineId, phonesOf(work, request.machineId))
+    !canAllow(
+      device,
+      { id: request.machineId, alias: request.alias },
+      phonesOf(work, request.machineId),
+    )
   )
     return null;
   const { allow, deny } = accessAnswers(client, take, readAgain, (words) =>
@@ -92,9 +94,9 @@ export function useAccessQuestion(
         key={request.id}
         client={client}
         ask={request}
-        others={othersOn(work, request)}
-        onAllow={async (points, sending) => {
-          const came = await allow(request, points, () => {
+        scope={scopeOf(work, request)}
+        onAllow={async (parts, sending) => {
+          const came = await allow(request, parts, () => {
             onDid?.("Allowed");
             sending();
           });

@@ -41,7 +41,7 @@ if (machineId === "") throw new Error(`the server did not take it: ${answer.stat
 console.log(`machine ${machineId}`);
 
 const phones = new Phones(join(folder, "phones.json"));
-console.log(`code ${phoneCode(machineId, phones.show().key)}`);
+console.log(`code ${phoneCode({ machineId, name: "laptop", secret: phones.show().secret })}`);
 
 let jobs: AccessJob[] = [];
 function connect(): void {
@@ -69,14 +69,16 @@ function connect(): void {
         return { problem: null };
       }
       if (ask.op === "add") {
-        const problem = await phones.add({ id: ask.phone, name: ask.name }, ask.proof);
-        console.log(problem === null ? `added ${ask.name}` : `refused ${problem}`);
+        const { phone: id, name, key, proof } = ask;
+        const came = await phones.add({ id, name, key }, proof);
+        const problem = typeof came === "string" ? null : came.problem;
+        console.log(problem === null ? `added ${name}` : `refused ${problem}`);
         setTimeout(() => link.sendState());
         return { problem };
       }
-      const { phone, number, threadId, chat, minutes, folders, proof } = ask;
-      const allowance = { phone, number, threadId, chat, minutes, folders };
-      const allowed = await phones.allowed(allowance, proof);
+      const { op: _, signature, ...allowance } = ask;
+      const { threadId, chat, minutes, folders } = allowance;
+      const allowed = phones.allowed(allowance, signature);
       if ("problem" in allowed) {
         console.log(`refused ${allowed.problem}`);
         return allowed;

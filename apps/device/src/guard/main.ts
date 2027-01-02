@@ -240,7 +240,7 @@ log(JSON.stringify({ type: "started" }));
 // frozen with the user sessions before it could ask (it still turns off on a screen lock).
 const stopSleepWatch = watchLock(
   (event) => {
-    if (event !== "sleeping" || !guard.state().on) return;
+    if (event !== "sleeping" || !guard.live) return;
     log(JSON.stringify({ type: "sleep", note: "access turns off before this computer sleeps" }));
     void guard.off();
   },

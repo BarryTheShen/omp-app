@@ -39,7 +39,7 @@ export interface JobPlan extends Omit<Job, "startedAt" | "phone"> {
   /** The other chats with access at that time. */
   readonly others: readonly string[];
   /** The folders agents use already, beside its own: all chats work as one account, so this one can use them too. */
-  readonly already: readonly string[];
+  readonly already: readonly { readonly path: string; readonly write: boolean }[];
   /** Until when sudo is allowed already; null when it is not. */
   readonly sudoAlready: number | null;
   /** What the last access left to review, which the person says they did; empty when nothing was. */
@@ -49,6 +49,12 @@ export interface JobPlan extends Omit<Job, "startedAt" | "phone"> {
 /** Whether `inner` is `outer` or lies inside it. */
 export const covers = (outer: string, inner: string): boolean =>
   inner === outer || inner.startsWith(`${outer}/`);
+
+/** Whether these folders give `folder` already, with changes when it has them. */
+export const within = (
+  given: readonly { readonly path: string; readonly write: boolean }[],
+  folder: { readonly path: string; readonly write: boolean },
+): boolean => given.some((each) => covers(each.path, folder.path) && (each.write || !folder.write));
 
 /**
  * The folders to mount for everyone who holds one: each path once, to be changed when one holder may change it, and none
@@ -97,6 +103,10 @@ export const named = (chat: string, most: number): string =>
     most,
   )}”`;
 
+/** What every access with sudo leaves to review, before what was seen to have changed. */
+export const SUDO_WAS_ALLOWED =
+  "Sudo was allowed during this session. Commands run as root were not checked";
+
 /**
  * What the last access left to review, as a dialog says it: a path is an agent's own text there and could hold a line
  * break, a control character or an endless name, so each entry is one clean line, cut, and the list ends after `count`.
@@ -110,8 +120,11 @@ export function reviewText(review: readonly string[], count = 5): string {
 }
 
 /** What the person says, with their password, before anything is allowed again after sudo. */
-export const reviewedText = (review: readonly string[], count?: number): string =>
-  `you confirm that you have reviewed this computer after agents had sudo access: ${reviewText(review, count)}.`;
+export function reviewedText(review: readonly string[], count?: number): string {
+  const changed = review.filter((each) => each !== SUDO_WAS_ALLOWED);
+  const what = changed.length === 0 ? "" : `: ${reviewText(changed, count)}`;
+  return `you confirm that you have reviewed this computer after agents had sudo access${what}.`;
+}
 
 /** What the password dialog says: every point the guard will do, a line each, sudo before the folders. */
 export function jobText(plan: JobPlan, now: number): string {
