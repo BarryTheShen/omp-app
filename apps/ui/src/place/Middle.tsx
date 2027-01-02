@@ -21,7 +21,6 @@ import { DashboardPlace } from "../dashboard/DashboardPlace";
 import { attend } from "../inbox/feed";
 import { FileOpenerScope, LinkPlace } from "../links/LinkEngine";
 import { OpenFile } from "../panels/files/OpenFile";
-import { showPanel } from "../panels/panel-state";
 import { SidePanel } from "../panels/SidePanel";
 import { AgentPlace } from "../standing/AgentPlace";
 import { agentNamed } from "../standing/useAgents";
@@ -139,18 +138,6 @@ export function Middle({
       places.cameBack(newChatKey, threadId);
       void takeLeftOver(places);
     },
-    onHelper: (chat, folder, { id, file }) => {
-      const { threadId, sessionFile } = chat;
-      if (threadId !== null)
-        places.go({
-          place: {
-            kind: "helper",
-            id,
-            file,
-            chat: { kind: "chat", id: threadId, file: sessionFile, folder },
-          },
-        });
-    },
     onNewChat: () => places.go({ place: { kind: "new" } }),
   }));
 
@@ -173,8 +160,24 @@ export function Middle({
   const caretFor = chatShown ? main?.id : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: each step asks for the caret again
   useEffect(() => {
-    if (caretFor !== undefined) caret.request(caretFor);
+    // Not where its Agent Hub was opened over it: that has the keys, so that Esc closes it.
+    if (caretFor !== undefined && controller?.agentHub.getSnapshot() == null)
+      caret.request(caretFor);
   }, [caret, caretFor, here.n]);
+
+  // A subagent opened from the chat list lies over the chat: its Agent Hub is not open under it as well.
+  const helperShown = here.place.kind === "helper";
+  useEffect(() => {
+    if (helperShown) controller?.agentHub.close();
+  }, [helperShown, controller]);
+  // Opened from there or from a side panel, the hub takes the chat's place back.
+  useEffect(
+    () =>
+      controller?.agentHub.subscribe(() => {
+        if (controller.agentHub.getSnapshot() !== null) places.toChat();
+      }),
+    [controller, places],
+  );
 
   // A side panel that goes takes the keys that were in it: the chat's message box has them again.
   const mainId = main?.id;
@@ -236,7 +239,7 @@ export function Middle({
                     id={here.place.id}
                     file={here.place.file}
                     onChat={() => places.toChat()}
-                    onAll={() => showPanel("agents")}
+                    onAll={() => controller?.agentHub.open()}
                   />
                 </LinkPlace>
               </Boundary>

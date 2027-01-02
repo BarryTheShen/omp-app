@@ -4,14 +4,14 @@ import { expect, realTest, startNewChat } from "./real-omp";
 /**
  * A page that takes its view of a chat back (a kept chat shown again) must ask for the chat's subagent reports again.
  * Letting the view go took what the page had asked for; the view taken back asked for nothing, so once the other page
- * watching the chat left, the server told the chat to stop sending subagent reports: its subagents' numbers froze, and
- * one that ended showed as running, with Stop (an iPhone, 2026-11-24).
+ * watching the chat left, the server told the chat to stop sending subagent reports: the Agent Hub's numbers froze, and
+ * a subagent that ended showed as running, with Stop (an iPhone, 2026-11-24).
  */
 realTest.describe("new UI subagents of a chat shown again", () => {
   realTest.setTimeout(300_000);
   /** The button over the message box; the chat list has one of the same words, which unfolds them. */
-  const overBox = (page: Page) =>
-    page.getByRole("main").getByRole("button", { name: "1 subagent", exact: true });
+  const overBox = (page: Page, name = "1 subagent") =>
+    page.getByRole("main").getByRole("button", { name, exact: true });
   const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 
   realTest(
@@ -23,7 +23,7 @@ realTest.describe("new UI subagents of a chat shown again", () => {
       // Forty steps of two seconds: well over a minute of progress.
       await box(page).fill("spawn_steps_subagent 40");
       await box(page).press("Enter");
-      const running = page.getByRole("button", { name: "1 subagent running" });
+      const running = overBox(page, "1 subagent running");
       await expect(running).toBeVisible({ timeout: 60_000 });
       const row = (on: Page) =>
         on
@@ -35,7 +35,7 @@ realTest.describe("new UI subagents of a chat shown again", () => {
       const elsewhere = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const other = await realApp.open({ path: "/", context: elsewhere });
       await row(other).click();
-      await expect(other.getByRole("button", { name: "1 subagent running" })).toBeVisible({
+      await expect(overBox(other, "1 subagent running")).toBeVisible({
         timeout: 60_000,
       });
 
@@ -47,20 +47,20 @@ realTest.describe("new UI subagents of a chat shown again", () => {
       await page.waitForTimeout(2_000);
       await elsewhere.close();
 
-      // Its tool count goes on rising: the subagent's reports still come.
+      // The Hub's tool count goes on rising: the subagent's reports still come.
       await running.click();
-      const agent = page.getByRole("region", { name: "StepsProbe", exact: true });
-      const tools = agent.getByText(/^\d+ tools?$/);
+      const hub = page.getByRole("complementary", { name: "Agent Hub" });
+      await hub.getByText("StepsProbe").first().click();
+      const tools = hub.locator(".ag-stat", { hasText: "tools" }).locator(".ag-stat-value");
       await expect(tools).toBeVisible({ timeout: 30_000 });
-      const count = async () => Number(/\d+/.exec((await tools.textContent()) ?? "")?.[0]);
-      const first = await count();
-      await expect.poll(count, { timeout: 30_000 }).toBeGreaterThan(first + 2);
+      const first = Number(await tools.textContent());
+      await expect
+        .poll(async () => Number(await tools.textContent()), { timeout: 30_000 })
+        .toBeGreaterThan(first + 2);
 
       // And its end shows: no Stop, and the pill no longer says running.
-      await expect(agent.getByText("Finished", { exact: true })).toBeVisible({ timeout: 180_000 });
-      await expect(agent.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await expect(overBox(page)).toBeVisible();
+      await expect(overBox(page)).toBeVisible({ timeout: 180_000 });
+      await expect(hub.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     },
   );
 });

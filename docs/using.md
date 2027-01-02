@@ -159,11 +159,11 @@ The first button. **This chat** shows how full its context is (its tokens out of
 
 ### Subagents
 
-A chat can hand parts of its work to subagents. In the chat list a chat that had some at work in the last day says how many under its title ("3 subagents, 2 working"), and the arrow at the end of its row shows them under it: up to eight, those that work first, each with what it does now or what it came to ("Finished", "Failed", "Stopped") and for how long. A subagent's own subagent has its name before it ("Read the logs › Scan"). They are folded at first, and each browser or phone keeps per chat which are shown. While the mouse moves over the list, or a finger is on it, no subagent's row comes, goes or moves. A chat whose omp is still from before an update of the app shows them once it is renewed.
+A chat can hand parts of its work to subagents. In the chat list a chat that has some at work now says how many under its title ("2 subagents running"), and the arrow at the end of its row shows them under it, each with what it does and for how long. One that ends leaves the list, and the last one takes the line and the arrow with it. A subagent's own subagent has its name before it ("Read the logs › Scan"). They are folded at first, and each browser or phone keeps per chat which are shown. While the mouse moves over the list, or a finger is on it, no subagent's row comes, goes or moves. A chat whose omp is still from before an update of the app shows them once it is renewed.
 
 A click opens one in the middle, like a chat: its brief at the top, its steps below as it takes them, its state, how long it has worked, its tools, tokens, cost and model, and **Stop** while it works. The box at the bottom writes to it alone: one that works reads it at its next step, and until then the words stand above the box; one that has finished wakes up with your message and goes on. Its chat's name at the top leads back, and so do Esc, Alt+A and Back. The side panel stays its chat's: a subagent has no threads, files or to-dos of its own. What it did stays readable for as long as its chat is there.
 
-**Subagents** in the side panel lists all of the chat's, with their kind, state and what each does now: those that run on top, the one started last first, and the ones that ended under them. **All** under the rows of the chat list opens it. A click there, on a subagent in a task's card or on one under Jobs opens the same view; Alt+A from the message box, or the button above it ("N subagents running"), opens the one that works, or the last one.
+The **Agent Hub** has all of a chat's subagents, those that have ended too: the button above the message box opens it ("1 of 24 subagents running"), and so does Alt+A. It stands over the right side of the chat, those that run on top. A click on one shows its steps, its numbers, **Stop** and a box to write to it under the list. Alt+A, Esc or ✕ closes it. A subagent in a task's card, one under **Subagents** in the side panel (the same list beside the chat) and one under **Jobs** open there too, and so does **All** at the top of a subagent opened from the chat list.
 
 In the iPhone app a subagent is a screen of its own, opened from the chat list, from **Subagents** or **Jobs** in the chat's details, or from a task's step. The chat's name at the top leads to its chat, which need not be the one you came from; a swipe to the right goes back to what was on the screen before. A subagent of another chat shows its log at once, and takes your message once its chat is open.
 
@@ -178,7 +178,7 @@ In the iPhone app a subagent is a screen of its own, opened from the chat list, 
 
 ### Jobs
 
-The commands and subagents omp sends to the background, while they run and for a few minutes after. A click on a command shows its output (its last 64 KiB) and **Cancel job** stops one of this chat's own; a subagent opens in the chat's place. An omp extension's own background jobs are in the list too, by their names. At the top are **Pause all chats** and **Resume all**.
+The commands and subagents omp sends to the background, while they run and for a few minutes after. A click on a command shows its output (its last 64 KiB) and **Cancel job** stops one of this chat's own; a subagent opens in the [Agent Hub](#subagents). An omp extension's own background jobs are in the list too, by their names. At the top are **Pause all chats** and **Resume all**.
 
 ### Wake-ups
 
@@ -362,7 +362,7 @@ Without such a job the section shows only the version.
 |---|---|
 | Open or fold every tool card | Alt+O |
 | Show or hide thinking | Alt+T |
-| Show the chat's subagent, or go back to the chat | Alt+A |
+| Open or close the Agent Hub | Alt+A |
 
 | Workbench | Keys |
 |---|---|
@@ -407,7 +407,7 @@ Tours are click-through lessons that point at the real parts of the app. Those t
 Below 640 pixels wide the app uses the phone's layout, with one chat at a time; a touch screen wider than that is a tablet, where the chat list, the message box, the side panels and Settings have controls a finger's size, and the edge of the list or the side panel can be dragged from close to its line. See [Other devices](devices.md#how-do-i-put-the-app-on-an-iphone-or-ipad-home-screen) for adding the app to an iPhone or iPad Home Screen.
 
 - **The top bar** has **Chats**, which opens the list, and a pencil that starts a new chat. The app opens on what you looked at last, and the first time on a new chat. In the list, touch and hold a chat for its menu (Pin, Rename, Stop running, Add to the to-do list, Delete…), or swipe a row left for **Pin** and **Delete**. New chat, the inbox, the dashboard and Settings are at the foot of the list.
-- **The chat's details** (every part of [the side panel](#the-side-panel)) open from ⓘ in the top bar, as a screen of their own with a tab for each and **‹ Chat** to go back. While omp keeps a to-do list or the chat has subagents, that button shows how far the list got and how many subagents run instead of ⓘ. One picked under Subagents or Jobs opens in the chat's place.
+- **The chat's details** (every part of [the side panel](#the-side-panel)) open from ⓘ in the top bar, as a screen of their own with a tab for each and **‹ Chat** to go back. While omp keeps a to-do list or the chat has subagents, that button shows how far the list got and how many subagents run instead of ⓘ. One picked under Subagents or Jobs opens over the chat, in the [Agent Hub](#subagents).
 - **The message box** has **＋** beside it, which opens a sheet: **Pause** or **Resume** while omp works or is paused, **Photo or file**, **Secret**, **Quick prompts**, **Voice input** and **Recent recordings** where voice input is on, **Queue for later** once words are typed, and a group, "This chat", with the model, the thinking level, plan mode and the goal. The empty box names the model and its level. Once your text needs a second line it takes the box's whole width, with ＋, ⚡ and Send on a row under it, until the box is empty again; the box grows to six lines and then scrolls. **⚡** beside Send puts your quick prompts in the keyboard's place: a tap sends one as it is, a touch-and-hold puts it in the box to change first, and **Sent** lists what you sent in this chat. **⌨** brings the keyboard back. Quick prompts are edited in Settings → App → Quick prompts.
 - **Every style** fills the phone's screen: Glass's floating pane and Console's edge line are a computer's. In every style the box's ＋, ⚡ and Send are a finger's 44 pt with corners that follow the box's, and the empty box keeps the model's name on one line. A code block's Copy, a small button, takes a tap anywhere in the strip above the code.
 - **Menus** come up from the foot of the screen with rows a thumb's size, and a tap above one closes it. A touch-and-hold on your own message offers Copy and Edit.

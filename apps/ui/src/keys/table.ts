@@ -141,7 +141,7 @@ const TABLE = {
     hotkey: "alt+a",
     scope: "pane",
     group: "Transcript",
-    label: "Show the chat's subagent, or go back to the chat",
+    label: "Open or close the Agent Hub",
   },
   planMode: {
     hotkey: "alt+shift+p",

@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, WebSocketRoute } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -15,11 +15,16 @@ realTest.describe("new UI helpers in the chat list", () => {
   const list = (page: Page) => page.getByRole("navigation", { name: "Chats" });
   const chatRow = (page: Page) =>
     list(page).getByRole("button", { name: new RegExp(`^${CHAT}(,|$)`) });
-  const arrow = (page: Page) => list(page).getByRole("button", { name: /^\d+ subagents?(,|$)/ });
+  const arrow = (page: Page) =>
+    list(page).getByRole("button", { name: /^\d+ subagents? running$/ });
   const rows = (page: Page) => list(page).getByRole("list", { name: `Subagents of ${CHAT}` });
   const helper = (page: Page, name: string) =>
     rows(page).getByRole("button", { name: new RegExp(`^${name}, `) });
   const view = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+  const hub = (page: Page) => page.getByRole("complementary", { name: "Agent Hub" });
+  /** The button above the message box, which opens the hub. */
+  const pill = (page: Page, name: string) =>
+    page.getByRole("main").getByRole("button", { name, exact: true });
   const heightOf = async (row: Locator) => (await row.boundingBox())?.height;
 
   async function begin(page: Page, words: string): Promise<void> {
@@ -36,7 +41,7 @@ realTest.describe("new UI helpers in the chat list", () => {
   }
 
   realTest(
-    "two at work show under their chat while another is open; one opens, takes a message, the other stops, and its chat's name leads back",
+    "two at work show under their chat while another is open; one opens, ends and leaves the list, the other is stopped, and the hub has both",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await begin(page, CHAT);
@@ -44,7 +49,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       const height = await heightOf(chatRow(page));
       await startNewChat(page);
 
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents, 2 working$/, {
+      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents running$/, {
         timeout: 60_000,
       });
       expect(await heightOf(chatRow(page))).toBe(height);
@@ -54,6 +59,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       await arrow(page).click();
       await expect(helper(page, "FirstProbe")).toBeVisible({ timeout: 30_000 });
       await expect(helper(page, "SecondProbe")).toBeVisible();
+      await expect(rows(page).getByRole("button")).toHaveCount(2);
       expect(await heightOf(chatRow(page))).toBe(height);
 
       await helper(page, "FirstProbe").click();
@@ -77,23 +83,19 @@ realTest.describe("new UI helpers in the chat list", () => {
           await page.waitForTimeout(200);
         }
       })().catch(() => undefined);
-      const order = () => rows(page).getByRole("button").allInnerTexts();
+      const names = async () =>
+        (await rows(page).getByRole("button").allInnerTexts()).map((text) => text.split("\n")[0]);
       await write(page, "FirstProbe", "steer_probe: wrap up");
       await expect(first.getByText("Finished", { exact: true })).toBeVisible({ timeout: 60_000 });
       await expect(helper(page, "FirstProbe")).toHaveAccessibleName(/^FirstProbe, Finished/, {
         timeout: 30_000,
       });
-      expect((await order()).map((text) => text.split("\n")[0]).slice(0, 2)).toEqual([
-        "FirstProbe",
-        "SecondProbe",
-      ]);
-      // A mouse that only lies there holds nothing up.
+      expect(await names()).toEqual(["FirstProbe", "SecondProbe"]);
+      await expect(chatRow(page)).toHaveAccessibleName(/, 1 subagent running$/);
+      // A mouse that only lies there holds nothing up: the one that ended goes.
       aims = false;
       await aiming;
-      await expect
-        .poll(async () => (await order()).map((text) => text.split("\n")[0]).slice(0, 2))
-        .toEqual(["SecondProbe", "FirstProbe"]);
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents, 1 working$/);
+      await expect.poll(names).toEqual(["SecondProbe"]);
 
       await helper(page, "SecondProbe").click();
       const second = view(page, "SecondProbe");
@@ -102,7 +104,10 @@ realTest.describe("new UI helpers in the chat list", () => {
         timeout: 30_000,
       });
       await expect(second.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents$/, { timeout: 30_000 });
+      // None runs: the chat's row is as any other.
+      await expect(arrow(page)).toHaveCount(0, { timeout: 30_000 });
+      await expect(rows(page)).toHaveCount(0);
+      await expect(chatRow(page)).not.toHaveAccessibleName(/subagent/);
 
       // Its chat's name leads back, and the chat's box has the caret.
       await second.getByRole("button", { name: `Back to ${CHAT}` }).click();
@@ -110,12 +115,66 @@ realTest.describe("new UI helpers in the chat list", () => {
       await expect(box(page)).toBeFocused();
       await expect(chatRow(page)).toHaveAttribute("aria-current", "true");
 
-      // The last row shows all of them beside the chat.
-      await rows(page)
-        .getByRole("button", { name: `All 2 subagents of ${CHAT}` })
+      // The button above the box opens all of them; one is read there, and Esc closes it and stops nothing.
+      await pill(page, "2 subagents").click();
+      await expect(hub(page)).toBeFocused();
+      await hub(page)
+        .getByRole("button", { name: /^FirstProbe/ })
         .click();
-      const all = page.getByRole("region", { name: "Subagents", exact: true });
-      await expect(all.getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
+      await expect(hub(page).getByRole("region", { name: "FirstProbe's log" })).toContainText(
+        STEPS,
+      );
+      await expect(hub(page).getByRole("button", { name: /^SecondProbe/ })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(hub(page)).toHaveCount(0);
+      await expect(box(page)).toBeFocused();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "with the line held up, the arrow shows who works at once, and one opens with its log",
+    async ({ realApp }) => {
+      let held = false;
+      const waiting: (() => void)[] = [];
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: (opened) =>
+          opened.routeWebSocket(/\/ws/, (socket: WebSocketRoute) => {
+            const server = socket.connectToServer();
+            server.onMessage((data) => {
+              if (held) waiting.push(() => socket.send(data));
+              else socket.send(data);
+            });
+          }),
+      });
+      await begin(page, CHAT);
+      await expect(arrow(page)).toHaveAccessibleName("2 subagents running", { timeout: 60_000 });
+      // Who works is read ahead a moment after the line says so; the logs as the rows show.
+      await page.waitForTimeout(2_000);
+      held = true;
+      await arrow(page).click();
+      await expect(helper(page, "FirstProbe")).toBeVisible({ timeout: 1_000 });
+      await expect(helper(page, "SecondProbe")).toBeVisible({ timeout: 1_000 });
+      held = false;
+      for (const pass of waiting.splice(0)) pass();
+      await page.waitForTimeout(1_500);
+      held = true;
+      await helper(page, "SecondProbe").click();
+      await expect(
+        view(page, "SecondProbe").getByRole("region", { name: "SecondProbe's log" }),
+      ).toContainText(STEPS, { timeout: 1_000 });
+      held = false;
+      for (const pass of waiting.splice(0)) pass();
+      // It goes on from there, and its chat's list of all of them opens over the chat.
+      await expect(view(page, "SecondProbe").getByText("Working", { exact: true })).toBeVisible();
+      await view(page, "SecondProbe").getByRole("button", { name: "All 2 subagents" }).click();
+      await expect(view(page, "SecondProbe")).toHaveCount(0);
+      await expect(hub(page)).toBeFocused();
+      await expect(hub(page).getByRole("button", { name: /^(First|Second)Probe/ })).toHaveCount(2);
+      await page.keyboard.press("Alt+a");
+      await expect(hub(page)).toHaveCount(0);
+      await expect(arrow(page)).toHaveAccessibleName("2 subagents running");
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -144,7 +203,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       // Esc is the way back too, and stops nothing.
       await page.keyboard.press("Escape");
       await expect(second).toHaveCount(0);
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents, 2 working$/);
+      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents running$/);
     },
   );
 
@@ -156,10 +215,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       const page = await realApp.open({ path: "/" });
       const context = page.context();
       await begin(page, "spawn_subagent");
-      const one = page.getByRole("navigation", { name: "Chats" });
-      await expect(one.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
-        timeout: 90_000,
-      });
+      await expect(pill(page, "1 subagent")).toBeVisible({ timeout: 90_000 });
       await expect(page.getByRole("button", { name: /^Background job completed/ })).toBeVisible({
         timeout: 60_000,
       });
@@ -168,28 +224,25 @@ realTest.describe("new UI helpers in the chat list", () => {
       await realApp.restartServer();
 
       const again = await realApp.open({ path: "/", context });
-      const nav = again.getByRole("navigation", { name: "Chats" });
-      await nav.getByRole("button", { name: "1 subagent", exact: true }).click({ timeout: 60_000 });
-      await nav.getByRole("button", { name: /^NestedProbe, Finished/ }).click({ timeout: 30_000 });
-      // Alone it has no row under it that leads to all of them.
-      await expect(nav.getByRole("button", { name: /^All .*subagents of/ })).toHaveCount(0);
-      const nested = view(again, "NestedProbe");
-      await expect(nested.getByRole("region", { name: "NestedProbe's log" })).toContainText(
-        "nested_probe_child",
-        { timeout: 30_000 },
-      );
+      await pill(again, "1 subagent").click({ timeout: 60_000 });
+      await hub(again)
+        .getByRole("button", { name: /^NestedProbe/ })
+        .click({ timeout: 30_000 });
+      const nested = hub(again).getByRole("region", { name: "NestedProbe", exact: true });
+      const log = hub(again).getByRole("region", { name: "NestedProbe's log" });
+      await expect(log).toContainText("nested_probe_child", { timeout: 30_000 });
       const message = nested.getByRole("textbox", { name: "Message NestedProbe" });
       await expect(message).toHaveAttribute(
         "placeholder",
         "It has finished. A message wakes it up.",
         { timeout: 60_000 },
       );
-      await write(again, "NestedProbe", "slow_tool 5");
+      await message.fill("slow_tool 5");
+      await message.press("Enter");
       await expect(nested.getByText("Working", { exact: true })).toBeVisible({ timeout: 60_000 });
+      await expect(list(again).getByRole("button", { name: "1 subagent running" })).toBeVisible();
       await expect(nested.getByText("Finished", { exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(nested.getByRole("region", { name: "NestedProbe's log" })).toContainText(
-        "slow_tool 5",
-      );
+      await expect(log).toContainText("slow_tool 5");
     },
   );
 
@@ -205,7 +258,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       await box(page).fill(CHAT);
       await page.getByRole("button", { name: "Send" }).tap();
       await page.getByRole("button", { name: /^Chats/ }).tap();
-      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents, 2 working$/, {
+      await expect(chatRow(page)).toHaveAccessibleName(/, 2 subagents running$/, {
         timeout: 60_000,
       });
       const size = await arrow(page).boundingBox();

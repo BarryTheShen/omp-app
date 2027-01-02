@@ -218,7 +218,7 @@ const INSIDE_A_CHAT: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Subagents",
-      text: "While the chat has subagents, {helper} shows the one that works in the chat's place: what it does as it does it, Stop, and a box to write to it. {helper} or Esc goes back.",
+      text: "While the chat has subagents, {helper} opens the Agent Hub: all of them, those that run on top. Choose one to follow its steps, stop it or write to it. {helper} or Esc closes it.",
       action: next,
     },
     {
@@ -5500,7 +5500,7 @@ const HELPERS_TOUR: Tour = {
     {
       target: CHAT_LIST,
       title: "Subagents are listed below their chat",
-      text: "A chat shows how many subagents worked for it in the last day, for example “3 subagents, 2 working”. Use the arrow at the end of the row to show each subagent with its action and running time.",
+      text: "A chat shows how many of its subagents are running now, for example “2 subagents running”. Use the arrow at the end of the row to show each one with its action and running time.",
       action: next,
     },
     {
@@ -5603,11 +5603,40 @@ const NAMED_CHATS_TOUR: Tour = {
   ],
 };
 
+/** The chat list has only the subagents that run; the Agent Hub, with all of a chat's, is back (2027-01-03). */
+const AGENT_HUB_TOUR: Tour = {
+  id: "agent-hub-2027-01-03",
+  title: "Running subagents and the Agent Hub",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: CHAT_LIST,
+      title: "Only running subagents",
+      text: "The chat list shows only the subagents that are running now. One that finishes leaves the list.",
+      action: next,
+    },
+    {
+      target: MESSAGE_BOX,
+      title: "All subagents of a chat",
+      text: "The button above the message box opens the Agent Hub again, and so does {helper}. It lists all subagents of the chat, the running ones first. Select one to follow its work, stop it, or send it a message.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-03-agent-hub",
+    when: "2027-01-02T15:40:00Z",
+    summary:
+      "The chat list shows only the subagents that are running now, and opens them at once. The button above the message box opens the Agent Hub again, with all subagents of the chat.",
+    tours: [AGENT_HUB_TOUR],
+  },
   {
     id: "2027-01-02-named-chats",
     when: "2027-01-02T14:00:00Z",
@@ -5633,7 +5662,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-helpers-in-the-list",
     when: "2027-01-02T13:57:00Z",
     summary:
-      "The chat list shows a chat's subagents below the chat, with their number and current action. Open a subagent like a chat to follow its work, send a message, or stop it. A message also resumes a finished subagent. Chats are named after their topic and keep that name.",
+      "The chat list shows a chat's running subagents below the chat, with their number and current action. Open a subagent like a chat to follow its work, send a message, or stop it. A message also resumes a finished subagent. Chats are named after their topic and keep that name.",
     tours: [HELPERS_TOUR],
   },
   {

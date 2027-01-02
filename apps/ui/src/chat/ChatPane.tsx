@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { AgentHub } from "../agents/AgentHub";
 import { agentRuns } from "../agents/agentOrder";
 import { useHere } from "../here";
 import { KEYS } from "../keys/table";
@@ -63,8 +64,8 @@ export interface ComposerRestore {
 
 /**
  * One chat: its transcript, what omp waits on, and the message box. Alt+O opens or folds every tool card and Alt+T
- * shows or hides every thinking block, anywhere in the pane; Alt+A shows the subagent that works, or the last one, in the
- * chat's place, as does the agents pill above the box, and a task card's agent that agent; Ctrl+P and Shift+Ctrl+P switch to the next or
+ * shows or hides every thinking block, anywhere in the pane; Alt+A opens or closes the Agent Hub, as does the agents
+ * pill above the box, and a task card's agent opens it on that agent; Ctrl+P and Shift+Ctrl+P switch to the next or
  * previous role's model, as in omp.
  */
 export function ChatPane({
@@ -132,7 +133,15 @@ export function ChatPane({
   const [editing, setEditing] = useState(false);
   const editingNow = useRef(false);
   const [folds, setFolds] = useState<Folds>(NO_FOLDS);
-  const openAgents = useCallback(() => controller.openHelper(), [controller]);
+  /** The Agent Hub, while it is open: the subagent shown, or null for the list alone (the side panel opens it too). */
+  const hub = useSyncExternalStore(controller.agentHub.subscribe, controller.agentHub.getSnapshot);
+  const root = useRef<HTMLDivElement | null>(null);
+  const openAgents = useCallback(() => controller.agentHub.open(), [controller]);
+  const closeAgents = useCallback(() => {
+    controller.agentHub.close();
+    // The caret goes back to where Alt+A or the pill took it from.
+    root.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+  }, [controller]);
   // Task cards link the agents omp's roster knows; the ids change only when an agent comes or goes, not with progress.
   const agentIds = snapshot.agents.map((agent) => agent.id).join("\n");
   // Of a chat with many only the newest were read: one that is not among them is found as it is opened.
@@ -141,7 +150,7 @@ export function ChatPane({
     const known = new Set(agentIds.split("\n"));
     return {
       hasAgent: (id) => moreAgents || known.has(id),
-      openAgent: (id) => controller.openHelper(id),
+      openAgent: (id) => controller.agentHub.open(id),
       attachedFiles: (files) => <FileChips files={files} folder={() => controller.localFolder()} />,
       // An HTML file the chat wrote, as a page of its own on the paired devices (#2836).
       pageShare: (path) => {
@@ -242,7 +251,8 @@ export function ChatPane({
     }
     if (matchesHotkey(event.nativeEvent, KEYS.helper.hotkey)) {
       event.preventDefault();
-      openAgents();
+      if (hub === null) openAgents();
+      else closeAgents();
       return;
     }
     // omp's plan mode, on or off; a refusal (work running, a goal active) is said in the transcript.
@@ -300,7 +310,7 @@ export function ChatPane({
   };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the pane's keys, from its message box or its transcript
-    <div className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <div ref={root} className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <FoldContext value={folds}>
         <WholeStepContext value={controller.wholeStep}>
           <WholeEntryContext value={wholeEntry}>
@@ -380,6 +390,16 @@ export function ChatPane({
         goal={snapshot.goal}
         widgets={snapshot.widgets}
       />
+      {hub !== null && (
+        <AgentHub
+          controller={controller}
+          agents={snapshot.agents}
+          unread={snapshot.agentsUnread}
+          selected={hub.selected}
+          onSelect={(id) => controller.agentHub.open(id)}
+          onClose={closeAgents}
+        />
+      )}
       {/* omp's Alt+M: the Models dialog, opened by the key or the palette. */}
       <ModelHub controller={controller} />
     </div>

@@ -18,7 +18,7 @@ import {
   RunningChatsPort,
   type SessionEntryOutputArgs,
   type SessionEntryWindow,
-  SessionFilePath,
+  type SessionFilePath,
   SessionFileStore,
   type TaskWhen,
   type ThreadId,
@@ -60,6 +60,7 @@ import {
   type ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
 import { readEnded, wakeFailure } from "../agents/endedRead";
+import { AgentHubState } from "../agents/hub-state";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../btw/btw";
 import { addTask } from "../dashboard/addTask";
 import { follow } from "../follow";
@@ -201,14 +202,12 @@ export interface ChatUsage {
 export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
 
 /**
- * What a chat asks of its pane. One that could not open: to open it afresh, after Try again (`person`) or once the link
+ * What a chat that could not open asks of its pane: to open it afresh, after Try again (`person`) or once the link
  * to the server was back (`link`); or a new chat in its place, with the text typed in the chat it replaces (`draft`).
  */
 export type PaneAsk =
   | { readonly kind: "reopen"; readonly by: "person" | "link" }
-  | { readonly kind: "new-chat"; readonly draft?: string }
-  /** To show one of the chat's helpers in its place. */
-  | { readonly kind: "helper"; readonly id: string; readonly file: SessionFilePath | null };
+  | { readonly kind: "new-chat"; readonly draft?: string };
 
 export type ChatTarget =
   | {
@@ -298,6 +297,8 @@ export class ChatController {
   #openFrames: ReturnType<typeof watchFrames> | null = null;
   /** The page was hidden at some moment of the open (its frames then say nothing about how it draws). */
   #hiddenDuringOpen = false;
+  /** This pane's Agent Hub, the list of the chat's subagents: closed, or open on one of them or on the list alone. */
+  readonly agentHub = new AgentHubState();
   /** What the pane does for a chat that could not open: open it afresh, or start a new chat in its place. */
   readonly #paneListeners = new Set<(ask: PaneAsk) => void>();
   /** Stops waiting for the link to come back, for a chat whose open the link dropped under. */
@@ -727,13 +728,6 @@ export class ChatController {
   /** New chat in place of a chat that could not open; `draft`: the text typed in this one, for the new chat's box. */
   startNewChat(draft?: string): void {
     this.#askPane({ kind: "new-chat", ...(draft === undefined || draft === "" ? {} : { draft }) });
-  }
-
-  /** Shows one of the chat's helpers in the chat's place; without an id the first of its list: one that works, else the last. */
-  openHelper(id = this.store.getSnapshot().agents[0]?.id): void {
-    if (id === undefined) return;
-    const file = this.store.getSnapshot().agents.find((agent) => agent.id === id)?.sessionFile;
-    this.#askPane({ kind: "helper", id, file: SessionFilePath.safeParse(file).data ?? null });
   }
 
   #askPane(ask: PaneAsk): void {

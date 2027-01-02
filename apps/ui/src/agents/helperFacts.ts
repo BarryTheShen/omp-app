@@ -90,7 +90,7 @@ export function useHelperNumbers(agent: KnownAgent | undefined): readonly string
  * The run time to show: omp's last reported figure, counted on each second while the agent runs (`runTime.ts`). A
  * report that arrives is taken in as the component draws (React's way to adjust state when a prop changes).
  */
-function useRunTime(reported: number | undefined, running: boolean): number | undefined {
+export function useRunTime(reported: number | undefined, running: boolean): number | undefined {
   const [mark, setMark] = useState<RunTimeMark | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

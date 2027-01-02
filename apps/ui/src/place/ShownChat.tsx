@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, SessionFilePath, ThreadId } from "@omp-app/contracts";
+import type { SessionFilePath, ThreadId } from "@omp-app/contracts";
 import {
   type MouseEvent,
   type ReactNode,
@@ -43,12 +43,6 @@ export interface ChatHost {
   ) => void;
   /** That message came back to the box, and nothing was said in the chat: it is a new one still. */
   readonly onBack: (chat: ChatController) => void;
-  /** Shows one of the chat's helpers in its place. */
-  readonly onHelper: (
-    chat: ChatController,
-    folder: FolderPath,
-    helper: { readonly id: string; readonly file: SessionFilePath | null },
-  ) => void;
   /** New chat, in place of one that could not open. */
   readonly onNewChat: () => void;
 }
@@ -85,10 +79,7 @@ export function ShownChat({
   const { client, caret, composers } = host;
   const root = useRef<HTMLDivElement | null>(null);
   const opened = useOpenedChat(client, chat.id, chat, {
-    onAsk: (ask, shown) => {
-      if (ask.kind === "new-chat") host.onNewChat();
-      else host.onHelper(shown, chat.folder, ask);
-    },
+    onAsk: () => host.onNewChat(),
     onController: (controller) => host.onController(chat, controller),
     pane: () => root.current,
   });

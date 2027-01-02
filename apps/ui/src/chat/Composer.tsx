@@ -178,7 +178,7 @@ export const Composer = memo(function Composer({
   readonly approval: string | null;
   /** Receives the box's handle, and null once the box is gone. */
   readonly onHandle?: ((handle: ComposerHandle | null) => void) | undefined;
-  /** The chat's subagents: how many run, of how many; a pill above the box opens the first of them. */
+  /** The chat's subagents: how many run, of how many; a pill above the box opens the Agent Hub. */
   readonly agentsRunning: number;
   readonly agentsTotal: number;
   readonly onOpenAgents: () => void;

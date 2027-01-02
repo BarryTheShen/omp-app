@@ -17,8 +17,8 @@ const DOT = {
 
 /**
  * The focused chat's subagents, compact, those that run on top (`agentsInOrder`): each one's name, kind and state, and
- * what it does now, in the words of the chat list. A click opens it in the chat's place, with its live transcript; on a
- * phone the details step aside for it (#18).
+ * what it does now, in the words of the chat list. A click opens it in the Agent Hub over the chat
+ * (`agents/AgentHub.tsx`), with its live transcript; on a phone the details step aside for it (#18).
  */
 export function AgentsPanel({ chat }: { readonly chat: ChatController | null }): ReactNode {
   if (chat === null) {
@@ -63,7 +63,7 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
             <li key={agent.id}>
               <button
                 type="button"
-                onClick={() => openInChat(() => chat.openHelper(agent.id))}
+                onClick={() => openInChat(() => chat.agentHub.open(agent.id))}
                 aria-label={`${name}: ${agent.agent}, ${said}${now === undefined ? "" : `, ${now}`}`}
                 className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring"
               >

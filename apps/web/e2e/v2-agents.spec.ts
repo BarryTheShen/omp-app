@@ -4,9 +4,9 @@ import type { Page, WebSocketRoute } from "@playwright/test";
 import { codeToType, expect, realTest, startNewChat } from "./real-omp";
 
 /**
- * A chat's subagents from the chat itself, on real omp: the pill above the message box, Alt+A and a task card's agent open
- * one in the chat's place, with its transcript, Stop and a message to it, and Esc and Alt+A lead back; on a phone, one
- * picked in the chat's details takes their place (#18). Those of the chat list: `v2-helpers.spec.ts`.
+ * The new UI's Agent Hub (`apps/ui`, under `/v2/`) on real omp: a chat's subagents in a pill above the message box and
+ * in the Hub, with the chosen one's transcript, Stop and a message to it; Alt+A and Esc; a task card's agent opens it;
+ * on a phone, an agent picked in the chat's details opens the Hub over them (#18).
  */
 
 /** A subagent type that runs inline: `blocking: true` makes the parent wait, so its task card shows it running. */
@@ -20,13 +20,13 @@ const FOREGROUND_AGENT = [
   "",
 ].join("\n");
 
-realTest.describe("new UI subagents of a chat", () => {
+realTest.describe("new UI Agent Hub", () => {
   realTest.setTimeout(240_000);
   /** The button over the message box; the chat list has one of the same words, which unfolds them. */
-  const overBox = (page: Page) =>
-    page.getByRole("main").getByRole("button", { name: "1 subagent", exact: true });
+  const overBox = (page: Page, name = "1 subagent") =>
+    page.getByRole("main").getByRole("button", { name, exact: true });
   const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
-  const viewOf = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+  const hubOf = (page: Page) => page.getByRole("complementary", { name: "Agent Hub" });
 
   async function newChat(page: Page): Promise<void> {
     await startNewChat(page);
@@ -34,44 +34,48 @@ realTest.describe("new UI subagents of a chat", () => {
   }
 
   realTest(
-    "a running subagent shows in the chat's place with its transcript, and Stop stops it",
+    "a running subagent shows in the Hub with its transcript, and Stop stops it",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await newChat(page);
       await box(page).fill("spawn_long_subagent");
       await box(page).press("Enter");
-      const pill = page.getByRole("button", { name: "1 subagent running" });
+      const pill = overBox(page, "1 subagent running");
       await expect(pill).toBeVisible({ timeout: 60_000 });
 
       await pill.click();
-      const agent = viewOf(page, "LongProbe");
-      await expect(agent).toBeFocused();
+      const hub = hubOf(page);
+      await expect(hub).toBeFocused();
+      await hub.getByRole("button", { name: /^LongProbe/ }).click();
+      const agent = hub.getByRole("region", { name: "LongProbe", exact: true });
       await expect(agent.getByText("Working", { exact: true })).toBeVisible();
       // The model it runs, by its name, with omp's own `provider/id` as the tooltip.
-      const model = agent.getByTitle(/^fake\/fake-model/);
+      const model = agent.locator(".ag-chip--model");
       await expect(model).toContainText("Fake Model", { timeout: 30_000 });
-      await expect(agent.getByRole("region", { name: "LongProbe's log" })).toContainText(
+      await expect(model).toHaveAttribute("title", /^fake\/fake-model/);
+      await expect(hub.getByRole("region", { name: "LongProbe's log" })).toContainText(
         "sleep 60; echo long-probe-done",
         { timeout: 30_000 },
       );
 
       await agent.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(agent.locator("header").getByText("Stopped", { exact: true })).toBeVisible({
+      // The agent's status chip.
+      await expect(agent.locator(".ag-chip", { hasText: /^Stopped$/ })).toBeVisible({
         timeout: 30_000,
       });
       await expect(agent.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-
-      // Esc leads back, also after Stop went away, and the caret goes to the chat's message box.
-      await page.keyboard.press("Escape");
-      await expect(agent).toHaveCount(0);
-      await expect(box(page)).toBeFocused();
       await expect(overBox(page)).toBeVisible();
+
+      // Esc closes the Hub, also after Stop went away, and the caret goes back to the message box.
+      await page.keyboard.press("Escape");
+      await expect(hub).toHaveCount(0);
+      await expect(box(page)).toBeFocused();
       expect(realApp.problems).toEqual([]);
     },
   );
 
   realTest(
-    "a subagent that ended is still there with its transcript after the server restarts",
+    "a subagent that ended is still in the Hub with its transcript after the server restarts",
     async ({ realApp }) => {
       // The restart closes the old page's connection.
       realApp.allowProblem(/WebSocket|401|403|expired/i);
@@ -96,7 +100,9 @@ realTest.describe("new UI subagents of a chat", () => {
       await expect(box(again)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // omp's roster starts empty after the restart; the subagent's transcript beside the chat brings it back.
       await overBox(again).click({ timeout: 60_000 });
-      await expect(again.getByRole("region", { name: "NestedProbe's log" })).toContainText(
+      const hub = hubOf(again);
+      await hub.getByRole("button", { name: /^NestedProbe/ }).click();
+      await expect(hub.getByRole("region", { name: "NestedProbe's log" })).toContainText(
         "nested_probe_child",
         { timeout: 30_000 },
       );
@@ -135,7 +141,7 @@ realTest.describe("new UI subagents of a chat", () => {
         await newChat(page);
         await box(page).fill("spawn_intent_subagent 20");
         await box(page).press("Enter");
-        await expect(page.getByRole("button", { name: "1 subagent running" })).toBeVisible({
+        await expect(overBox(page, "1 subagent running")).toBeVisible({
           timeout: 60_000,
         });
 
@@ -175,26 +181,28 @@ realTest.describe("new UI subagents of a chat", () => {
         await expect(overBox(page)).toBeVisible({
           timeout: 60_000,
         });
-        await expect(page.getByRole("button", { name: "1 subagent running" })).toHaveCount(0);
+        await expect(overBox(page, "1 subagent running")).toHaveCount(0);
         // The fixture checks the page's problems at the end, leaving out the restart's refused reconnects.
       },
     );
   });
 
   realTest(
-    "Alt+A shows the running subagent, a message reaches it, and Alt+A leads back",
+    "Alt+A opens the Hub, a message reaches a running subagent, and Alt+A closes it",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await newChat(page);
       await box(page).fill("spawn_steerable_subagent");
       await box(page).press("Enter");
-      await expect(page.getByRole("button", { name: "1 subagent running" })).toBeVisible({
+      await expect(overBox(page, "1 subagent running")).toBeVisible({
         timeout: 60_000,
       });
 
       await box(page).press("Alt+a");
-      const agent = viewOf(page, "SteerProbe");
-      await expect(agent).toBeFocused();
+      const hub = hubOf(page);
+      await expect(hub).toBeFocused();
+      await hub.getByRole("button", { name: /^SteerProbe/ }).click();
+      const agent = hub.getByRole("region", { name: "SteerProbe", exact: true });
       const message = agent.getByRole("textbox", { name: "Message SteerProbe" });
       await message.fill("please carry on");
       await agent.getByRole("button", { name: "Send" }).click();
@@ -209,13 +217,13 @@ realTest.describe("new UI subagents of a chat", () => {
       await expect(agent.getByText("Finished", { exact: true })).toBeVisible({ timeout: 60_000 });
 
       await message.press("Alt+a");
-      await expect(agent).toHaveCount(0);
+      await expect(hub).toHaveCount(0);
       await expect(box(page)).toBeFocused();
       expect(realApp.problems).toEqual([]);
     },
   );
 
-  realTest("a task card's agent opens that agent", async ({ realApp }) => {
+  realTest("a task card's agent opens the Hub on that agent", async ({ realApp }) => {
     // A project agent of the chat's folder (`<folder>/.omp/agents`), which omp reads alike in every version. User agents
     // moved: omp 18.18.9 reads them from its agent folder (`PI_CODING_AGENT_DIR`), earlier versions from
     // `~/.omp/agent/agents`, and the fixture keeps those two apart (HOME at `<root>/home`).
@@ -237,8 +245,9 @@ realTest.describe("new UI subagents of a chat", () => {
     const link = transcript.getByRole("button", { name: /^IntentProbe/ });
     await expect(link).toBeVisible();
     await link.click();
-    await expect(viewOf(page, "IntentProbe")).toBeVisible();
-    await expect(page.getByRole("region", { name: "IntentProbe's log" })).toContainText(
+    const hub = hubOf(page);
+    await expect(hub.getByRole("region", { name: "IntentProbe", exact: true })).toBeVisible();
+    await expect(hub.getByRole("region", { name: "IntentProbe's log" })).toContainText(
       "intent-child-done",
       { timeout: 30_000 },
     );
@@ -246,7 +255,7 @@ realTest.describe("new UI subagents of a chat", () => {
   });
 
   realTest(
-    "on a phone, an agent picked in the chat's details opens, the details stepping aside (#18)",
+    "on a phone, an agent picked in the chat's details opens the Hub on it, the details stepping aside (#18)",
     async ({ realApp, browser }) => {
       const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
@@ -269,7 +278,9 @@ realTest.describe("new UI subagents of a chat", () => {
       );
       await details.getByRole("button", { name: /^SteerProbe/ }).tap();
       await expect(details).toHaveCount(0);
-      await expect(viewOf(page, "SteerProbe")).toBeVisible({ timeout: 30_000 });
+      await expect(
+        hubOf(page).getByRole("region", { name: "SteerProbe", exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
       expect(realApp.problems).toEqual([]);
       await context.close();
     },

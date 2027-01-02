@@ -63,7 +63,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /**
  * The focused chat's background jobs, as omp's jobs sheet lists them: running, then recent. A click opens a job's
- * command and output, with Cancel job for one of the chat's own; a subagent's job opens that subagent. omp emits
+ * command and output, with Cancel job for one of the chat's own; a subagent's job opens the Agent Hub on it. omp emits
  * no event for a job, so the tab reads them every second while the page shows. Above them, Pause all and Resume all
  * hold or release every running chat (omp's `/pause` in each).
  */
@@ -250,7 +250,7 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
                     now={now}
                     onOpen={() =>
                       job.type === "task" && job.agentId !== undefined
-                        ? openInChat(() => chat.openHelper(job.agentId))
+                        ? openInChat(() => chat.agentHub.open(job.agentId))
                         : setOpenId(job.id)
                     }
                   />

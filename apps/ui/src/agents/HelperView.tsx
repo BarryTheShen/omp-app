@@ -31,7 +31,7 @@ import { useAgentOpenTrace } from "./openTrace";
 import { agentBoxes, useAgentBox } from "./useAgentBox";
 
 /** A helper's log only shows: nothing in it can be retried, edited or stopped from here. */
-const READ_ONLY: RowActions = {
+export const READ_ONLY: RowActions = {
   continuesAt: null,
   onDontContinue: async () => undefined,
   onStopShell: async () => undefined,
@@ -91,8 +91,8 @@ export function HelperView({
   /** Its transcript, where what led here knew it: its log is read before the chat is open. */
   readonly file: SessionFilePath | null;
   readonly onChat: () => void;
-  /** Shows the chat's list of them; none in the lite view, which has no panels. */
-  readonly onAll?: (() => void) | undefined;
+  /** Shows the chat with its list of all of them. */
+  readonly onAll: () => void;
 }): ReactNode {
   const agents = useAgentsOf(controller);
   const unread = useSyncExternalStore(
@@ -228,7 +228,7 @@ function Head({
   /** How many helpers the chat has. */
   readonly count: number;
   readonly onChat: () => void;
-  readonly onAll?: (() => void) | undefined;
+  readonly onAll: () => void;
 }): ReactNode {
   const running = agent !== undefined && agentRuns(agent);
   const numbers = useHelperNumbers(agent);
@@ -249,7 +249,7 @@ function Head({
           </span>
         </button>
         <span className="flex-1" />
-        {onAll !== undefined && count > 1 && (
+        {count > 1 && (
           <button
             type="button"
             aria-label={`All ${count} subagents of the chat`}
@@ -298,7 +298,7 @@ function Head({
   );
 }
 
-function Stop({
+export function Stop({
   controller,
   id,
 }: {
@@ -372,7 +372,7 @@ function Brief({
 const boxOf = (controller: ChatController, id: string): string => `${controller.threadId}:${id}`;
 
 /** Its message box: for one that works, and one that has finished where a message can wake it. */
-function Box({
+export function Box({
   controller,
   agent,
   name,

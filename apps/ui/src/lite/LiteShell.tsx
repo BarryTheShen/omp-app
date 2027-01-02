@@ -8,7 +8,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -33,11 +32,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { HelperView } from "../agents/HelperView";
 import { ConnectionBanner } from "../ConnectionBanner";
 import { ChatPane } from "../chat/ChatPane";
 import { useChatTitle } from "../chat/chatTitle";
-import type { ChatController, ChatTarget, PaneAsk } from "../chat/controller";
+import type { ChatController, ChatTarget } from "../chat/controller";
 import { deliverUnsentChats } from "../chat/deliverUnsentChats";
 import { ChatDraft } from "../chat/drafts";
 import { firstPromptOf } from "../chat/firstPrompts";
@@ -209,8 +207,6 @@ function LiteChats({
     { target: shown.target, folder, box: newChatName(folder) },
     {
       onAsk: (ask) => {
-        // A helper opens over the chat (`LiteChat`).
-        if (ask.kind !== "new-chat") return;
         // Text typed in the chat this one replaces is the new chat's, under the key its box reads (`ChatDraft.forNewChat`).
         if (ask.draft !== undefined)
           ChatDraft.forNewChat(client, newChatName(folder)).change(ask.draft);
@@ -280,17 +276,6 @@ function LiteChat({
   // A result image opens over the view: a side panel has no room beside the chat, and its frame usually may not open a
   // window (the full app opens it beside the chat). A reply's file links: the app's link engine, over the view too.
   const [image, setImage] = useState<ToolResultImage | null>(null);
-  /** The chat's helper shown over it, and the way back into its box. */
-  const [helper, setHelper] = useState<Extract<PaneAsk, { kind: "helper" }> | null>(null);
-  useEffect(
-    () => controller.onPaneAsk((ask) => (ask.kind === "helper" ? setHelper(ask) : undefined)),
-    [controller],
-  );
-  const pane = useRef<HTMLDivElement | null>(null);
-  const backToChat = (): void => {
-    setHelper(null);
-    requestAnimationFrame(() => pane.current?.querySelector("textarea")?.focus());
-  };
   // The framing page's tools go to the chat shown here, and to no other (`lite/embed.ts`).
   useEffect(() => (embed === null ? undefined : bindChat(embed, controller)), [controller]);
   // This page's address names the chat shown (`?chat=`), so loading the page again (the update's Reload, a reload of
@@ -380,25 +365,7 @@ function LiteChat({
         <HostFileLinks>
           <OpenImageContext value={setImage}>
             <NamedThreads client={controller.client} chat={threadId}>
-              <div className="relative flex min-h-0 flex-1 flex-col">
-                <div
-                  ref={pane}
-                  className={cn("flex min-h-0 flex-1 flex-col", helper !== null && "invisible")}
-                  inert={helper !== null}
-                >
-                  <ChatPane controller={controller} />
-                </div>
-                {helper !== null && (
-                  <HelperView
-                    key={helper.id}
-                    client={controller.client}
-                    controller={controller}
-                    id={helper.id}
-                    file={helper.file}
-                    onChat={backToChat}
-                  />
-                )}
-              </div>
+              <ChatPane controller={controller} />
             </NamedThreads>
           </OpenImageContext>
         </HostFileLinks>
