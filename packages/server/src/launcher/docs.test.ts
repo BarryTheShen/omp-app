@@ -291,13 +291,16 @@ describe("the guide", () => {
         const inCode = code
           ? [text]
           : [...text.matchAll(/`([^`]+)`/g)].map(([, span = ""]) => span);
-        for (const span of inCode)
+        for (const span of inCode) {
+          // A folder among the downloads.
+          if (span === "omp-app browser") continue;
           for (const [, command = ""] of span.matchAll(/(?<![\w./-])omp-app ([a-z][a-z-]*)/g)) {
             // A word that is no command is a folder to open.
             const parsed = parseLauncherArgs([command]);
             if (parsed.ok && parsed.args.command === "run")
               wrong.push(`${at} has “omp-app ${command}”, and there is no such command.`);
           }
+        }
       }
     nothingWrong(wrong);
   });
