@@ -17,6 +17,7 @@ import { writeClipboard } from "../../clipboard";
 import { begun, moment } from "../../clock";
 import { isImeEnter } from "../../keys/ime";
 import { useTyped } from "../../standing/typed";
+import { useStillText } from "../../stillText";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { useThreadsNamed } from "../../vendor/collab-web/components/transcript/threadNames";
 
@@ -226,6 +227,7 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const threadRef = useRef<HTMLElement>(null);
+  useStillText(threadRef);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   /** Whether the thread follows its newest text: until the reader scrolls up. */
   const following = useRef(true);

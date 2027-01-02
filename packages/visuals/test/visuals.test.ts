@@ -268,8 +268,13 @@ describe("figures", () => {
 
   test("heights are clamped and follow proportions", () => {
     expect(estimateFigureHeight("svg", '<svg viewBox="0 0 400 300">', 400)).toBe(300);
-    expect(estimateFigureHeight("svg", '<svg viewBox="0 0 400 3000">', 400)).toBe(800);
+    expect(estimateFigureHeight("svg", '<svg viewBox="0 0 400 3000">', 400)).toBe(3000);
     expect(estimateFigureHeight("svg", '<svg viewBox="0 0 300 120">', 600)).toBe(120);
+    // Its own size in pixels is the one it shows at, whatever its viewBox says.
+    expect(
+      estimateFigureHeight("svg", '<svg width="200" height="50" viewBox="0 0 300 120">', 600),
+    ).toBe(50);
+    expect(estimateFigureHeight("svg", '<svg width="100%" height="50">', 600)).toBe(320);
     expect(estimateFigureHeight("mermaid", "graph TD\nA-->B", 400)).toBe(200);
     expect(figureKey("svg", "<svg/>")).toBe(figureKey("svg", "<svg/>"));
     expect(figureKey("svg", "<svg/>")).not.toBe(figureKey("svg", "<svg />"));

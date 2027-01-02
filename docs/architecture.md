@@ -251,7 +251,8 @@ What goes on without the person looking is kept and started by the server, each 
 | `settings/` | The settings sheet: omp's settings from `omp-settings.json`, sign-in, MCP servers, devices, quick prompts |
 | `models/`, `agents/`, `goal/`, `plan/`, `todos/`, `questions/`, `btw/` | The model hub, a chat's subagents, goals, plan review, the checklist and the questions the agent asks |
 | `pairing/`, `inbox/`, `palette/`, `keys/`, `shares/`, `dashboard/`, `folders/` | Pairing screens, the inbox, the command palette, the key table, shared pages, the dashboard and the folder choice |
-| `visuals/` | The figures in replies, over `packages/visuals`: diagrams, charts, and the sandboxed frames that cards and small pages run in |
+| `visuals/` | The figures in replies, over `packages/visuals`: diagrams, charts, and the sandboxed frames that cards and small pages run in. `figureHeights.ts` keeps how high each was drawn, for its room the next time |
+| `readLine.ts`, `stillText.ts`, `scrollUnderWay.ts` | What keeps the line that is read where it is while the text over it changes height: the line itself, the keeper of a scroll list (threads, files, wherever a figure or a picture stands), and whether the reader is scrolling. The chat's own list does the same with `readLine.ts` in `chat/TranscriptList.tsx` |
 | `standing/`, `wakeUps/`, `watches/` | Agents and their pages, messages to all, wake-ups and watches |
 | `look/`, `setup/`, `secrets/`, `push/`, `voice/` | The look kept for every device, the setup questions, saved secrets, notifications and voice input |
 | `status/` | The page's side of [the status streams](#the-status-streams) |
