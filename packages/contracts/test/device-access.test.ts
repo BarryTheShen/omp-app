@@ -37,11 +37,13 @@ describe("agent access to a machine (#20)", () => {
   test("the server can send no frame that turns access on, extends it or grants sudo", () => {
     const types = ServerAccessFrame.options.map((option) => option.shape.type.value).sort();
     // `ask` (#41) only tells the machine that a chat asks for access: the person allows it there, with their password.
+    // `asks` is what the machine shows while no window is open there: the chats' requests, which give nothing.
     // `end-job` only takes a chat's access away.
     // `phone` carries what a phone of the person signed; the machine's guard checks it, and sudo is not among it.
     expect(types).toEqual([
       "ack",
       "ask",
+      "asks",
       "challenge",
       "close",
       "data",
