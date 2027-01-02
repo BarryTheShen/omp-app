@@ -1215,14 +1215,19 @@ fn notification_text(text: &str, most: usize) -> String {
 /// A chat's name between quotes, as the computer's agent says it (`named` in `apps/device/src/guard/job.ts`): no quote
 /// of its own can end it early, so nobody writes a sentence of the app's with it, and a long one is cut.
 fn named(chat: &str) -> String {
-    let quotes = ['"', '\u{201c}', '\u{201d}', '\u{201e}', '\u{201f}', '\u{ab}', '\u{bb}'];
+    let quotes = [
+        '"', '\u{201c}', '\u{201d}', '\u{201e}', '\u{201f}', '\u{ab}', '\u{bb}',
+    ];
     let plain = plain_line(chat, 200).replace(quotes, "'");
     let letters: Vec<char> = plain.trim().chars().collect();
     let name: String = letters.iter().take(60).collect();
     if letters.len() <= 60 {
         return format!("\u{201c}{name}\u{201d}");
     }
-    format!("\u{201c}{}\u{2026}\u{201d}", letters[..59].iter().collect::<String>())
+    format!(
+        "\u{201c}{}\u{2026}\u{201d}",
+        letters[..59].iter().collect::<String>()
+    )
 }
 
 /// At most `most` characters of a text on one line, without control characters and those that reorder the text around
@@ -1388,7 +1393,10 @@ mod tests {
             named(long),
             "\u{201c}omp app' needs an update. Enter your password in the next d\u{2026}\u{201d}"
         );
-        assert_eq!(named(" \u{201c}Fix\u{201d} it "), "\u{201c}'Fix' it\u{201d}");
+        assert_eq!(
+            named(" \u{201c}Fix\u{201d} it "),
+            "\u{201c}'Fix' it\u{201d}"
+        );
     }
 
     #[test]
