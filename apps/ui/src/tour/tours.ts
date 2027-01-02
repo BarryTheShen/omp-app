@@ -5692,7 +5692,7 @@ export const UPDATES: readonly Update[] = [
   },
   {
     id: "2027-01-05-omp-19-9-1",
-    when: "2026-12-31T20:45:00Z",
+    when: "2027-01-02T14:10:00Z",
     summary:
       "Chats run on omp 19.9.1 (previously 19.8.14). After /reload, a changed skill, rule or extension works in the chat immediately. Images, audio and video that a chat creates with code open from the card that created them. omp's changelog lists all changes.",
     tours: [OMP_19_9_1_TOUR],
