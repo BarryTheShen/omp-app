@@ -333,7 +333,7 @@ realTest.describe("a chat of another program than omp", () => {
       await page.keyboard.press("Escape");
 
       const omps =
-        /thinking|plan mode|goal|subagent|helper|a secret|pause at|budget|resets|model for |side question|^\/(compact|usage)/i;
+        /thinking|plan mode|goal|subagent|helper|a secret|pause this chat at|budget|resets|model for |side question|^\/(compact|usage)/i;
       expect(offered.filter((each) => omps.test(each))).toEqual([]);
       nothingRefused(realApp);
       expect(realApp.problems).toEqual([]);

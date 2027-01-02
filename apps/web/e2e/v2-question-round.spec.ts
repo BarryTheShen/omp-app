@@ -242,7 +242,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
 
       // Its thread opens in the window, at the question; Esc comes back to the same question, and once more closes.
       await asked(page, "Three")
-        .getByRole("button", { name: "Open thread Three to answer" })
+        .getByRole("button", { name: "Open the thread Three to answer" })
         .click();
       const thread = round(page).getByRole("region", { name: "Thread: Three to answer" });
       await expect(thread).toBeVisible({ timeout: 30_000 });
