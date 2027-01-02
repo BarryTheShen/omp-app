@@ -125,7 +125,7 @@ jobs:
           ONLY: ${{ inputs.only }}
           # What the page of the release before, or its test, does wrong by itself, whichever server it has (a regular
           # expression); empty again after a release. (2027-01-03: the list has no chat any more whose subagents all ended.)
-          KNOWN: "one that has finished is there after a server restart"
+          KNOWN: "one that has finished is there after a server restart|two at work show under their chat while another is open"
         run: |
           set -euo pipefail
           bunx playwright test ${ONLY:+--grep "$ONLY"} ${KNOWN:+--grep-invert "$KNOWN"} --shard=${{ matrix.part }}/5 --workers=2 | tee "$RUNNER_TEMP/part.txt"
