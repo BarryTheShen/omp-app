@@ -35,7 +35,7 @@ appId: app.ompapp.native
 - tapOn: "More panels"
 - tapOn: "Usage"
 - extendedWaitUntil:
-    visible: "Current context"
+    visible: ".* of .* tokens"
     timeout: 60000
 - takeScreenshot: line-usage-${ROUND}
 - tapOn: "Jobs"
