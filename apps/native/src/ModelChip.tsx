@@ -10,7 +10,6 @@ import {
   type ComponentRef,
   useCallback,
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,8 +28,7 @@ import {
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel } from "../../ui/src/chat/store";
-import { type MenuSection, modelKey, quickModels } from "../../ui/src/models/menu";
-import { modelPreferencesFor } from "../../ui/src/models/preferences";
+import { modelKey } from "../../ui/src/models/menu";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
@@ -38,7 +36,7 @@ import { serverOrigin } from "./connection";
 import { useKeyboardNow } from "./KeyboardNow";
 import { boxHome } from "./keyboard";
 import { gutterOf } from "./layout";
-import { type KeptMenu, modelCache } from "./modelCache";
+import { modelCache } from "./modelCache";
 import {
   FULL_SIDES,
   lineIn,
@@ -50,6 +48,7 @@ import {
   TYPE_MOST,
 } from "./modelLine";
 import { usePanePlace } from "./panePlace";
+import { useQuickModels } from "./quickModels";
 import { rolesInUse } from "./rolesInUse";
 import { colors } from "./theme";
 import { useViewJumps } from "./viewJumps";
@@ -256,7 +255,7 @@ function ModelMenu({
   const jumps = useViewJumps(chat.client, "model-menu");
   const [levels, setLevels] = useState<readonly string[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const quick = useQuickModels(chat, model, open);
+  const quick = useQuickModels(chat, model, open, serverOrigin());
   useWaitProbe(chat.client, "models: thinking levels", open && levels === null, "models");
   useEffect(() => {
     if (!open) return;
@@ -424,43 +423,6 @@ function ModelMenu({
       </View>
     </Modal>
   );
-}
-
-/**
- * The favorite and the last used models as the menu opened: a star or a list read anew while it is open would move the
- * rows under a finger, so they come with its next opening (a phone that has none yet takes the first list).
- */
-function useQuickModels(
-  chat: NativeChat,
-  model: ChatModel | null,
-  open: boolean,
-): readonly MenuSection[] {
-  const now = useEffectEvent((menu: KeptMenu | null): readonly MenuSection[] => {
-    const marks = modelPreferencesFor(chat.client).getSnapshot();
-    return menu === null
-      ? []
-      : quickModels(
-          {
-            ...menu,
-            favorites: marks.kind === "ready" ? marks.preferences.favorites : [],
-            hidden: marks.kind === "ready" ? marks.preferences.hidden : [],
-          },
-          model === null ? null : modelKey(model),
-        );
-  });
-  const [shown, setShown] = useState<readonly MenuSection[]>([]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    setShown(now(modelCache(serverOrigin()).menu()));
-    chat.modelMenu().then(
-      (read) => {
-        modelCache(serverOrigin()).keepMenu(read);
-        setShown((was) => (was.length === 0 ? now(read) : was));
-      },
-      () => undefined,
-    );
-  }, [open, chat]);
-  return shown;
 }
 
 const styles = StyleSheet.create({
