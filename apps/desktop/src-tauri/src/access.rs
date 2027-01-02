@@ -1352,7 +1352,7 @@ fn refresh_tray(app: &AppHandle) {
 mod tests {
     use super::{
         answered, chat_requests, denial, folder_requests, job_request, job_requests, may_ring,
-        notification_text, refused_for, QUIET_AFTER_A_REQUEST,
+        named, notification_text, refused_for, QUIET_AFTER_A_REQUEST,
     };
     use serde_json::{json, Value};
     use std::collections::HashMap;

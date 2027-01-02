@@ -59,6 +59,18 @@ describe("omp-app access", () => {
     expect(parseAccess(["done", "laptop"])).toEqual({ action: "done", computer: "laptop" });
   });
 
+  test("a folder whose ~ the shell wrote out is the one in the home folder there", () => {
+    const words = ["ask", "laptop", "--for", "1h", "--why", "x", "--folder"];
+    for (const [folder, path] of [
+      ["/home/server/app", "~/app"],
+      ["/home/server2/app", "/home/server2/app"],
+      ["~/app", "~/app"],
+    ] as const)
+      expect(parseAccess([...words, folder], "/home/server")).toMatchObject({
+        folders: [{ path, write: false }],
+      });
+  });
+
   test("refuses, with what is wrong, what could not be allowed anyway", () => {
     expect(ask("--why", "x")).toContain("for how long");
     expect(ask("--for", "9h", "--why", "x")).toContain("8h at most");
