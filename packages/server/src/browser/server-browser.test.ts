@@ -6,6 +6,7 @@ import {
   browserDownloads,
   chromeUserAgent,
   devToolsAddress,
+  fontsWith,
   ServerBrowser,
   streamPage,
 } from "./server-browser";
@@ -176,6 +177,14 @@ describe("chromeUserAgent: what the app's browser tells websites it is", () => {
   });
 });
 
+test("fontsWith: a folder of fonts beside the system's, or beside those a person set up", () => {
+  expect(fontsWith("/srv/fonts & more")).toContain("<dir>/srv/fonts &amp; more</dir>");
+  expect(fontsWith("/srv/fonts")).toContain(">/etc/fonts/fonts.conf</include>");
+  expect(fontsWith("/srv/fonts", "/home/me/fonts.conf")).toContain(
+    ">/home/me/fonts.conf</include>",
+  );
+});
+
 /** The stand-in is a script: Windows starts none as a program. */
 const scripted = test.skipIf(process.platform === "win32");
 
@@ -302,6 +311,8 @@ describe("ServerBrowser: how it is started, over a stand-in for Chrome", () => {
       downloadsDir: join(home, "downloads"),
       port: 0,
     });
-    await expect(browser.start()).rejects.toThrow(/Could not start the app's browser\. .*no-chrome/);
+    await expect(browser.start()).rejects.toThrow(
+      /Could not start the app's browser\. .*no-chrome/,
+    );
   });
 });
