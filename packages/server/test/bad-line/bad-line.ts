@@ -40,6 +40,12 @@ const FIRST_WINDOW = 10 * PACKET;
 const LAST_WINDOW = 1024 * 1024;
 /** What waits in the line for one connection before its sender is held back, as a socket's buffers do. */
 const BUFFER = 256 * 1024;
+/**
+ * A packet is lost at most this many times in a row. On the evening's line a fourth time comes once in 1,200 packets and
+ * holds its connection for 5 to 9 s: which step of a test met it changed with every change of the app, and no limit holds
+ * for that step.
+ */
+const LOST_MOST = 3;
 /** How often the line moves its packets on. */
 const TICK_MS = 4;
 /** The longest a connection sleeps on after an outage, before it tries again. */
@@ -249,9 +255,11 @@ export class BadLine {
       way.freeAt = Math.max(way.freeAt, now) + takes;
       let at = way.freeAt + delayMs + this.#random() * jitterMs;
       // Lost: the sender notices after a round trip, later each time the same packet is lost again.
-      for (let wait = 2 * delayMs; this.#random() < loss; wait *= 2) {
+      let wait = 2 * delayMs;
+      for (let lost = 0; lost < LOST_MOST && this.#random() < loss; lost += 1) {
         at += wait;
         way.freeAt += takes;
+        wait *= 2;
       }
       flow.lastAt = Math.max(at, flow.lastAt);
       flow.onWay.push({ at: flow.lastAt, data });
