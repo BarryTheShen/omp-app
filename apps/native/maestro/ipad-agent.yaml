@@ -5,9 +5,9 @@ appId: app.ompapp.native
     stopApp: true
 - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
-    visible: "Board keeper, When you give it a job"
+    visible: "Board keeper, When you assign a job"
     timeout: 60000
-- tapOn: "Board keeper, When you give it a job"
+- tapOn: "Board keeper, When you assign a job"
 - extendedWaitUntil:
     visible:
       id: "agent-job"
