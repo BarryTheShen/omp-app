@@ -20,5 +20,5 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: "Close"
 - extendedWaitUntil:
-    visible: "Spent in 24 hours.*"
+    visible: "Limits"
     timeout: 20000
