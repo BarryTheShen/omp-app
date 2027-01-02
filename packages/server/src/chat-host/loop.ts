@@ -87,6 +87,7 @@ import { cancelJob, inspectJob, listJobs } from "./jobs";
 import { LeftNotices } from "./left-notices";
 import { LiveVoice } from "./live";
 import { localFolder } from "./local-folder";
+import { settledConnection } from "./mcp-standing";
 import {
   applyModelPreset,
   assignModelRole,
@@ -804,6 +805,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         status = manager.getConnectionStatus(name);
       }
       if (status !== undefined && manager !== undefined) {
+        status = await settledConnection(manager, name);
         await session.refreshMCPTools(manager.getTools());
       }
       return { name, status: status ?? null, cancelled: false };
