@@ -69,7 +69,7 @@ const PANELS: readonly Feature[] = [
   sidePanel("Side questions", /./),
   sidePanel("Files", new RegExp(Object.keys(FILES)[0] as string)),
   sidePanel("Ports", /./),
-  sidePanel("Browser", /Chats use/),
+  sidePanel("Browser", /Browser for chats/),
   sidePanel("Agent access", /./),
 ];
 
