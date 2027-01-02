@@ -221,7 +221,7 @@ export function summaryText(
   reviewPending: boolean,
 ): string {
   const sessions = `${tally.runs} session${tally.runs === 1 ? "" : "s"}${tally.shells > 0 ? ` (${tally.shells} interactive)` : ""}`;
-  let text = `Agent access is off. While on: ${sessions}; ${tally.sudo ? "sudo was allowed" : "no sudo"}.`;
+  let text = `Agent access is off. Agents had ${sessions}, ${tally.sudo ? "with sudo allowed" : "without sudo"}.`;
   if (removed.length > 0) {
     const named = removed.slice(0, 5).join(", ") + (removed.length > 5 ? " and more" : "");
     text += ` Removed what the agent account left that could run later: ${named}.`;
@@ -481,7 +481,7 @@ export class Agent {
     const answer = await guardRequest(this.#options.guardSocket, { op: "off" }, GUARD_WAIT_MS);
     if (!answer.ok)
       this.#notice(
-        `Agent access may still be on at this computer (${answer.reason}): no new session can start, and it ends by itself at its deadline.`,
+        `Agent access may still be on at this computer (${answer.reason}). No new session can start, and access ends at its deadline.`,
       );
   }
 
@@ -600,13 +600,13 @@ export class Agent {
     if (answer !== "new") return;
     const asked = this.#chats.requests.find((each) => each.threadId === threadId);
     this.#notice(
-      `The chat "${asked?.chat ?? chat}" on ${new URL(server).host} asks to reach this computer. Allow or deny it in Agent access.`,
+      `The chat "${asked?.chat ?? chat}" on ${new URL(server).host} requests access to this computer. Allow or deny it in Agent access.`,
       "request",
     );
     this.#popup(
       `chat:${threadId}`,
-      "A chat asks to reach this computer",
-      `\u201c${asked?.chat ?? chat}\u201d on ${new URL(server).host}. Click to open Agent access, where Allow asks your password.`,
+      "A chat requests access to this computer",
+      `\u201c${asked?.chat ?? chat}\u201d on ${new URL(server).host}. Select to open Agent access. Allow asks for your password.`,
     );
     this.#chatsChanged();
   }
@@ -819,7 +819,7 @@ export class Agent {
       this.#popup(
         `folder:${ask.id}`,
         `${ask.chat === undefined ? "An agent" : "A chat"} asks to ${how} a folder`,
-        `${ask.chat === undefined ? "" : `\u201c${ask.chat}\u201d asks for `}${ask.path}${why}. Click to open Agent access, where Allow asks your password.`,
+        `${ask.chat === undefined ? "" : `\u201c${ask.chat}\u201d asks for `}${ask.path}${why}. Select to open Agent access. Allow asks for your password.`,
       );
     }
     const waiting = new Set(folders.asks.map((ask) => ask.id));
@@ -956,7 +956,7 @@ export class Agent {
       if (state.data.on && !this.#state.on && this.#turningOn === 0 && !this.#stopping) {
         this.#stopping = true;
         this.#notice(
-          "Agent access was still on when this computer's agent started again; it is now off. Turn it on again if agents still need it.",
+          "Agent access was still on when the agent on this computer started again. It is off now. Turn it on again if agents still need it.",
         );
         void guardRequest(this.#options.guardSocket, { op: "off" });
         return;

@@ -163,7 +163,7 @@ export function ChatRequests({
           >
             <p className="text-t2 [overflow-wrap:anywhere]">
               The chat <span className="text-t1">{request.chat.replace(REORDERING, "")}</span> on{" "}
-              {hostOf(request.server)} asks to reach this computer.
+              {hostOf(request.server)} requests access to this computer.
             </p>
             <p className="mt-1 text-t3">
               Once allowed, it can run commands here whenever agent access is on, until you remove

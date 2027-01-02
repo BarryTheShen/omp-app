@@ -534,7 +534,7 @@ pub async fn access_set_up_here(
         .unwrap_or_default();
     if host == "127.0.0.1" || host == "localhost" || host == "[::1]" {
         return Err(
-            "This window shows the app's server on this computer; agent access lets agents of a server on another computer in here."
+            "This window shows the server that runs on this computer. Agent access is for the agents of a server on another computer."
                 .to_owned(),
         );
     }
@@ -886,8 +886,8 @@ fn chat_requests(chats: &Value) -> Vec<RequestNotice> {
             let host = notification_text(server.split("://").nth(1).unwrap_or(server).trim_end_matches('/'), 80);
             Some((
                 format!("chat:{thread}"),
-                "A chat asks to reach this computer".to_owned(),
-                format!("\u{201c}{chat}\u{201d} on {host}. Click to open Agent access, where Allow asks your password."),
+                "A chat requests access to this computer".to_owned(),
+                format!("\u{201c}{chat}\u{201d} on {host}. Select to open Agent access. Allow asks for your password."),
             ))
         })
         .collect()
@@ -914,7 +914,7 @@ fn folder_requests(folders: &Value) -> Vec<RequestNotice> {
             Some((
                 format!("folder:{id}"),
                 format!("{who} asks to {how} a folder"),
-                format!("{from}{path}{reason}. Click to open Agent access, where Allow asks your password."),
+                format!("{from}{path}{reason}. Select to open Agent access. Allow asks for your password."),
             ))
         })
         .collect()
@@ -1349,13 +1349,13 @@ mod tests {
         let listed = chat_requests(&chats);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].0, "chat:t1");
-        assert_eq!(listed[0].1, "A chat asks to reach this computer");
+        assert_eq!(listed[0].1, "A chat requests access to this computer");
         assert!(listed[0]
             .2
             .starts_with("\u{201c}Fix &lt;b&gt;it&lt;/b&gt;\u{201d} on server.example:8443."));
         assert!(listed[0]
             .2
-            .ends_with("Click to open Agent access, where Allow asks your password."));
+            .ends_with("Select to open Agent access. Allow asks for your password."));
 
         let folders = json!({ "asks": [
             { "id": "a1", "path": "~/Documents", "write": false, "why": "read the notes", "server": null },

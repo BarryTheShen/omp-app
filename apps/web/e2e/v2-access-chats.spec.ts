@@ -108,7 +108,7 @@ realTest.describe("new UI: a chat asks to reach this computer (#20, PLAN §7f)",
         .getByRole("list", { name: "Chat requests" })
         .getByRole("listitem", { name: `Request from ${REQUEST.chat}` });
       await expect(request).toContainText(
-        "The chat Fix the build on lab.example asks to reach this computer.",
+        "The chat Fix the build on lab.example requests access to this computer.",
       );
       await expect(request).toContainText("until you remove it");
       await page.screenshot({ path: realTest.info().outputPath("chat-request.png") });

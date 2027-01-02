@@ -227,7 +227,7 @@ export type JobRequest = Omit<Extract<z.infer<typeof Control>, { op: "job" }>, "
 const TURNED_OFF = "agent access was turned off meanwhile";
 
 const SUDO_WAS_ALLOWED =
-  "Sudo was allowed during this session; commands run as root were not checked";
+  "Sudo was allowed during this session. Commands run as root were not checked";
 
 /** The turn-on's public key as sshd reads it, or null when it is none. */
 function keyLine(publicKey: string): string | null {
@@ -990,7 +990,7 @@ export class Guard {
         if (covering.path !== check.path)
           return answer({
             answer: "refused",
-            reason: `${check.path} is inside ${covering.path}, which is shared read only (at ${at}): ask for ${covering.path} itself to change files`,
+            reason: `${check.path} is inside ${covering.path}, which is shared read only (at ${at}). To change files, ask for ${covering.path} itself`,
           });
       }
       if (this.#until === null) return answer({ answer: "refused", reason: "agent access is off" });
@@ -1116,7 +1116,7 @@ export class Guard {
         ? `${check.path} is already shared`
         : `${check.path} is already shared as part of ${covering.path}`;
     if (covering !== undefined && covering.path !== check.path)
-      return `${check.path} is inside ${covering.path}, which is shared read only: share ${covering.path} itself with changes allowed`;
+      return `${check.path} is inside ${covering.path}, which is shared read only. Share ${covering.path} itself with changes allowed`;
     const conflict = this.#jobConflict({ ...check, write });
     if (conflict !== null) return conflict;
     const given = await this.#options.verify(

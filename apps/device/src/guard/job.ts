@@ -77,7 +77,7 @@ export function folderConflict(
     for (const other of [...held, ...wanted]) {
       if (other.path === folder.path) continue;
       if (folder.write && !other.write && covers(other.path, folder.path))
-        return `~/${folder.place} is inside ~/${other.place}, which is shared read only: ask for ~/${other.place} with changes`;
+        return `~/${folder.place} is inside ~/${other.place}, which is shared read only. Ask for ~/${other.place} with changes`;
       if (!folder.write && other.write && covers(folder.path, other.path))
         return `~/${other.place}, inside ~/${folder.place}, is shared with changes: ask for ~/${folder.place} with changes, or for other folders inside it`;
     }
