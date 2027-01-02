@@ -132,12 +132,23 @@ async function setUp(old = false) {
   });
   stops.push(() => listener.stop(true));
   const links: FakeLink[] = [];
+  /** The notifications of the agent's own. */
+  const shown: { summary: string; body: string; open: boolean }[] = [];
   const agent = await Agent.open({
     dataDir: data,
     runtimeDir: join(dir, "run"),
     guardSocket: join(dir, "guard.sock"),
     tellTerminals: async () => undefined,
     readReach: async () => [],
+    showPopup: (summary, body) => {
+      const popup = { summary, body, open: true };
+      shown.push(popup);
+      return {
+        close: () => {
+          popup.open = false;
+        },
+      };
+    },
     socket: (url) => {
       const link = new FakeLink(url);
       links.push(link);
@@ -171,7 +182,7 @@ async function setUp(old = false) {
     if (last === undefined) throw new Error("no link opened");
     return last;
   };
-  return { agent, asked, guard, tell, ask, link, links };
+  return { agent, asked, guard, tell, ask, link, links, shown };
 }
 
 const PHONE = { id: "p".repeat(22), name: "Ada's iPhone", addedAt: new Date().toISOString() };
@@ -215,6 +226,9 @@ describe("a chat's whole job through the person's agent", () => {
       server: "server.example",
     });
     expect(h.agent.state.on).toBe(true);
+    // That the person reviewed the last access goes along with it, for the one password to confirm.
+    expect(await h.ask({ ...WANTED, reviewed: true })).toStartWith("ok ");
+    expect(h.asked.findLast((each) => each.op === "job")).toMatchObject({ reviewed: true });
     expect(events).toContainEqual(
       expect.objectContaining({
         type: "jobs",
@@ -307,6 +321,56 @@ describe("a phone that may allow jobs", () => {
     expect(links).toHaveLength(1);
   });
 
+  test("with no window open, a chat's request is shown by the agent itself until it is answered", async () => {
+    const { agent, guard, tell, link, shown } = await setUp();
+    guard.phones = [PHONE];
+    await tell();
+    await link().frame(challenge);
+    const wish = (id: string, threadId = "t-1") => ({
+      id,
+      threadId,
+      chat: "Fix the build",
+      minutes: 90,
+      folders: [{ path: "~/projects/app", write: true }],
+      sudoMinutes: 30,
+      why: "To find out why it stops",
+    });
+    const asks = (...wishes: object[]) => link().frame({ type: "asks", asks: wishes });
+    const open = () => shown.filter((each) => each.open).length;
+    await asks(wish("a1"));
+    expect(shown).toEqual([
+      {
+        summary: "\u201cFix the build\u201d requests access to this computer",
+        body: "1 hour 30 minutes, the folder ~/projects/app, administrator rights (sudo). Reason: To find out why it stops",
+        open: true,
+      },
+    ]);
+    // Another chat's beside it: the first is not shown a second time.
+    await asks(wish("a1"), wish("b1", "t-2"));
+    expect([shown.length, open()]).toEqual([2, 2]);
+    // Answered or taken back: it goes. The same chat again is quiet at first.
+    await asks(wish("b1", "t-2"));
+    await asks(wish("b1", "t-2"), wish("a2"));
+    expect([shown.length, open()]).toEqual([2, 1]);
+    // Once it was allowed something, its next request is one that nobody knows of.
+    guard.jobs = [RUNNING];
+    await tell();
+    await asks(wish("b1", "t-2"), wish("a3"));
+    expect([shown.length, open()]).toEqual([3, 2]);
+    // A window shows them itself.
+    const unwatch = agent.watch(() => undefined);
+    expect(open()).toBe(0);
+    await asks(wish("c1", "t-3"));
+    expect(shown).toHaveLength(3);
+    unwatch();
+    // The link goes with the last phone: an answer would not be heard of any more.
+    await asks(wish("d1", "t-4"));
+    expect([shown.length, open()]).toEqual([4, 1]);
+    guard.phones = [];
+    await tell();
+    expect(open()).toBe(0);
+  });
+
   test("what it asks goes to the guard as it is, and the guard's answer back to it; an allowance turns access on here", async () => {
     const { agent, asked, guard, tell, link } = await setUp();
     const notices: string[] = [];
@@ -346,7 +410,11 @@ describe("a phone that may allow jobs", () => {
       jobs: [{ threadId: "t-1" }],
     });
     expect(link().last("state")).toHaveProperty("sessionKey");
-    expect(notices.filter((text) => text.includes("allowed on Ada's iPhone"))).toHaveLength(1);
+    expect(
+      notices.filter((text) =>
+        text.startsWith("Ada's iPhone allowed the chat \u201cFix the build\u201d"),
+      ),
+    ).toHaveLength(1);
   });
 
   test("off ends the link, and a new one without the key of the sessions takes its place", async () => {

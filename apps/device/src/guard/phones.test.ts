@@ -309,6 +309,7 @@ test("nothing while sudo is allowed, by whoever: all chats work as one account",
   expect(await withSudo("t-9")).toBeNull();
   expect(await allow(setting, key)).toContain("sudo is allowed there now");
   await guard.off();
+  expect(await allow(setting, key)).toContain("must be reviewed first");
   await guard.acknowledge(process.pid);
   // Its own sudo too: more time for the job would be more time beside it.
   expect(await withSudo("t-1")).toBeNull();

@@ -15,9 +15,9 @@ import {
   type GuardOptions,
   type JobRequest,
   LONGEST_ON_MINUTES,
-  reviewText,
   type WrapperEvent,
 } from "./guard";
+import { reviewText } from "./job";
 import { ChildLauncher } from "./launcher";
 import { SharedFolders } from "./shared";
 import { REQUIRED_SETTINGS, sessionConfig } from "./sshd-config";
@@ -692,6 +692,59 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
     expect(refused).toContain("omp-app-device acknowledge");
     expect(await h.guard.acknowledge(process.pid)).toBeNull();
     expect(await h.guard.on(process.pid, 30, h.clientPublic)).toBeNull();
+  });
+
+  test("what the last access left is confirmed with the password of the next one", async () => {
+    const said: string[] = [];
+    let password = true;
+    const h = await setUp(async (_pid, _action, message) => {
+      said.push(message);
+      return password;
+    });
+    const withSudo = async () => {
+      expect(await h.guard.on(process.pid, 30, h.clientPublic)).toBeNull();
+      expect(await h.guard.sudo(process.pid, 10)).toBeNull();
+      await h.guard.off();
+      expect(h.guard.state().reviewPending).toBe(true);
+      said.length = 0;
+    };
+    const job = (reviewed?: boolean) =>
+      h.guard.job({
+        pid: process.pid,
+        publicKey: h.clientPublic,
+        thread: "t-1",
+        chat: "x",
+        minutes: 5,
+        folders: [],
+        sudoMinutes: null,
+        reviewed,
+        others: [],
+      });
+    const confirmed =
+      /^By continuing, you confirm that you have reviewed this computer .*Sudo was allowed/;
+
+    await withSudo();
+    expect(await job()).toContain("must be reviewed first");
+    expect(said).toEqual([]);
+    password = false;
+    expect(await job(true)).toBe("the password was not given");
+    expect(h.guard.state().reviewPending).toBe(true);
+    password = true;
+    expect(await job(true)).toBeNull();
+    expect(said.at(-1)).toMatch(confirmed);
+    expect(h.guard.state()).toMatchObject({ on: true, reviewPending: false, changed: [] });
+    await h.guard.off();
+
+    await withSudo();
+    expect(await h.guard.on(process.pid, 30, h.clientPublic, undefined, true)).toBeNull();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(confirmed);
+    await h.guard.off();
+
+    // Nothing was left: nothing is confirmed.
+    said.length = 0;
+    expect(await job(true)).toBeNull();
+    expect(said[0]).toStartWith("The chat “x” ");
   });
 
   test("a session that asks for a folder in another chat's name asks in its own", async () => {

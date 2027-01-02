@@ -7,10 +7,12 @@ import {
   ACCESS_KNOWS_JOBS,
   ACCESS_LIMITS,
   type AccessActivity,
+  type AccessAskShown,
   type AccessJob,
   type AccessPhone,
   type AccessPhoneAsk,
   type AccessState,
+  ASKS_SHOWN,
   accessChallengeSigningText,
   accessRecordSigningText,
   MachineAccessFrame,
@@ -124,6 +126,8 @@ export class AccessLink {
   #jobs: readonly AccessJob[] | null = null;
   /** The phones its guard takes allowances from; null for a machine whose version takes none. */
   #phones: readonly AccessPhone[] | null = null;
+  /** The requests it was told of last: none yet, as it begins. */
+  #asksTold = "[]";
   /** What phones asked and the machine has not answered, by the number of the frame. */
   readonly #phoneAsks = new Map<number, (said: PhoneSaid) => void>();
   #phoneAsked = 0;
@@ -503,6 +507,16 @@ export class AccessLink {
     if (this.#machine === null || this.#closed || this.#jobs === null) return false;
     this.#deps.send({ type: "end-job", threadId });
     return true;
+  }
+
+  /** Tells the machine of the requests that wait for its person, when it can show them and does not know these. */
+  tellAsks(asks: readonly AccessAskShown[]): void {
+    if (this.#machine === null || this.#closed || this.#phones === null) return;
+    const shown = asks.slice(-ASKS_SHOWN);
+    const told = JSON.stringify(shown);
+    if (told === this.#asksTold) return;
+    this.#asksTold = told;
+    this.#deps.send({ type: "asks", asks: shown });
   }
 
   /** Passes on what a phone asks of the machine's guard, and brings its answer. */

@@ -60,6 +60,7 @@ import {
 } from "../../ui/src/panels/workbench/round";
 import { RoundRun } from "../../ui/src/panels/workbench/roundRun";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useAccessQuestion } from "./AccessQuestion";
 import { useWaitingOf } from "./chatAsks";
 import { Icon } from "./chrome";
 import { FileScreen } from "./FileScreen";
@@ -230,6 +231,11 @@ function RoundScreen({
   const [reminding, setReminding] = useState<string | null>(null);
   if (reminding !== null && reminding !== item?.key) setReminding(null);
 
+  const request = useAccessQuestion(
+    client,
+    item?.kind === "thread" ? item.asked : null,
+    (words) => item !== undefined && run.did(item.key, words),
+  );
   const draft = (item === undefined ? undefined : round?.drafts[item.key]) ?? EMPTY_DRAFT;
   const answer = answerOf(draft);
   /** A tap opened the field for words (Other…, Add a note): it takes the keyboard as it comes. */
@@ -294,6 +300,7 @@ function RoundScreen({
                       run={run}
                       round={round}
                       item={item}
+                      request={request}
                       opensField={opensField}
                       below={room.below}
                       onLayout={() => setDrawn(true)}
@@ -327,7 +334,7 @@ function RoundScreen({
         {round === null || ended || item === undefined ? null : (
           <>
             {/* Always there, so that nothing moves as an answer is marked. */}
-            {item.kind === "omp" ? null : (
+            {item.kind === "omp" || request !== null ? null : (
               <View style={styles.keys}>
                 {item.asked.question.options.length === 0 ? null : (
                   <Key

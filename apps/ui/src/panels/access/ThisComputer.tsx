@@ -62,12 +62,18 @@ export function ThisComputer({
   const [allowing, setAllowing] = useState(false);
   const state = status?.state ?? null;
   const reviewing = status?.review.pending === true;
+  const changed = status?.review.changed ?? [];
   const shared = status?.folders?.shared ?? [];
   const granted = status?.chats?.granted ?? [];
   // What the computer itself heard of: a chat of a server from before jobs, and a folder asked for from a session.
   const chatRequests = status?.chats?.requests ?? [];
   const folderAsks = status?.folders?.asks ?? [];
   const jobs = status?.jobs ?? null;
+  /** The changes the person ticked as reviewed: others need another look. */
+  const [looked, setLooked] = useState<string | null>(null);
+  const changes = changed.join("\n");
+  const reviewed = reviewing && jobs !== null && looked === changes;
+  const held = reviewing && !reviewed;
   // A request is answered on the server it was made on: a window on another one does not know of it.
   const asks =
     machine === null ? [] : work.asks.filter(({ machineId }) => machineId === machine.id);
@@ -113,7 +119,7 @@ export function ThisComputer({
     </>
   );
   const steps = state !== null && (
-    <Switch state={state} reviewing={reviewing} act={act} waiting={waiting} />
+    <Switch state={state} held={held} reviewed={reviewed} act={act} waiting={waiting} />
   );
   const name = machine?.alias ?? here.linked?.alias ?? null;
 
@@ -154,7 +160,16 @@ export function ThisComputer({
           </p>
         )
       )}
-      {reviewing && <Review changed={status?.review.changed ?? []} act={act} waiting={waiting} />}
+      {reviewing && (
+        <Review
+          changed={changed}
+          tick={
+            jobs === null ? null : { on: reviewed, set: (on) => setLooked(on ? changes : null) }
+          }
+          act={act}
+          waiting={waiting}
+        />
+      )}
       {asks.length > 0 && (
         <ul aria-label="Requests for this computer" className="mt-2 flex flex-col gap-2">
           {asks.map((ask) =>
@@ -172,12 +187,13 @@ export function ThisComputer({
                 ask={ask}
                 others={others(ask.threadId)}
                 disabled={waiting}
-                held={reviewing}
+                held={held}
                 onAllow={(points) =>
                   act("access_job", WAITING_FOR_PASSWORD, {
                     threadId: ask.threadId,
                     chat: ask.chat,
                     ...jobArgs(points),
+                    ...(reviewed && { reviewed }),
                   })
                 }
                 onDeny={() => deny(ask.id)}
@@ -313,7 +329,7 @@ export function ThisComputer({
           folder={folder}
           current={current}
           others={others}
-          disabled={waiting || reviewing}
+          disabled={waiting || held}
           // A phone reaches this computer through the server both are linked to, which this window then shows.
           phones={
             elsewhere === null && status?.phones != null ? (
@@ -324,7 +340,12 @@ export function ThisComputer({
             act(
               "access_job",
               WAITING_FOR_PASSWORD,
-              { threadId: chat.threadId, chat: chat.name, ...jobArgs(points) },
+              {
+                threadId: chat.threadId,
+                chat: chat.name,
+                ...jobArgs(points),
+                ...(reviewed && { reviewed }),
+              },
               () => setAllowing(false),
             )
           }

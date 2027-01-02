@@ -94,7 +94,10 @@ export async function openDeviceAccess(options: {
     endJob: (machineId, threadId) => hub.endJob(machineId, threadId),
     notify: (threadId, text) => options.notify?.(threadId, text),
     news: (threadId, text) => options.news?.(threadId, text),
-    changed: (work) => options.onWorkChanged?.(work),
+    changed: (work) => {
+      hub.asksChanged(work);
+      options.onWorkChanged?.(work);
+    },
     asked: (ask) => options.onAsked?.(ask),
     ...(options.questions === undefined ? {} : { questions: options.questions }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
