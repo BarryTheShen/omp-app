@@ -6,6 +6,7 @@
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
+import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import {
   ACCESS_JOB_LIMITS,
@@ -233,8 +234,11 @@ function minutesOf(text: string): number | null {
   return all > 0 ? all : null;
 }
 
-/** `access`'s words after the command; a message when they ask for nothing it knows. */
-export function parseAccess(argv: readonly string[]): AccessAsked | string {
+/**
+ * `access`'s words after the command; a message when they ask for nothing it knows. `home` is this computer's home folder:
+ * what a shell makes of an unquoted `~/app`, which means the folder there.
+ */
+export function parseAccess(argv: readonly string[], home = homedir()): AccessAsked | string {
   const [action = "status", computer, ...rest] = argv;
   if (computer?.startsWith("-") === true) return ACCESS_USE;
   if (action === "status" || action === "done")
@@ -257,6 +261,8 @@ export function parseAccess(argv: readonly string[]): AccessAsked | string {
       const value = rest[at] ?? "";
       if (value.trim() === "") return `${flag} requires a value.`;
       if (flag !== "--folder") said.set(flag.slice(2), value);
+      else if (value.startsWith(`${home}/`))
+        folders.push({ path: `~${value.slice(home.length)}`, write: false });
       else if (/^~?\//.test(value)) folders.push({ path: value, write: false });
       else
         return `--folder takes a full path on that computer, or '~/<folder>' in quotes for one in its owner's home, not ${value}.`;
