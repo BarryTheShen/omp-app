@@ -26,6 +26,7 @@ const machine = (id: string, alias: string, on = false): AccessMachine => ({
 const ask = (machineId: string, more: Partial<AccessWork["asks"][number]> = {}) => ({
   id: `ask-${machineId.slice(-1)}`,
   machineId,
+  alias: machineId === SERVER ? "server" : "laptop",
   threadId: "t-1",
   chat: "Scrolling in the old app",
   minutes: 60,
@@ -33,6 +34,7 @@ const ask = (machineId: string, more: Partial<AccessWork["asks"][number]> = {}) 
   sudoMinutes: 30,
   why: "Find out why scrolling stops for a moment.",
   askedAt: "2027-01-01T10:00:00.000Z",
+  question: null,
   ...more,
 });
 
@@ -46,7 +48,12 @@ const job = (more: object = {}) => ({
 });
 
 /** A server with these computers, requests and jobs; what the page calls of it is kept. */
-function server(machines: AccessMachine[], work: AccessWork, runs: AccessActivity[] = []) {
+function server(
+  machines: AccessMachine[],
+  given: Omit<AccessWork, "phones"> & Partial<AccessWork>,
+  runs: AccessActivity[] = [],
+) {
+  const work: AccessWork = { phones: [], ...given };
   const calls: [string, unknown][] = [];
   const listeners = new Map<string, (payload: unknown) => void>();
   const answers: Record<string, unknown> = {
@@ -290,7 +297,7 @@ it("a request that comes while the panel is open shows, and the history takes wh
   const { client, tell } = server([machine(SERVER, "server")], { asks: [], jobs: [] });
   const { page, now } = await shown(client);
   expect(page.textContent).not.toContain("Scrolling");
-  await now(() => tell("workChanged", { asks: [ask(SERVER)], jobs: [] }));
+  await now(() => tell("workChanged", { asks: [ask(SERVER)], jobs: [], phones: [] }));
   labelled(page, "Request from Scrolling in the old app");
   await now(() => button(page, "History of server").click());
   expect(labelled(page, "What ran on server").textContent).toContain("No commands have run");
@@ -339,6 +346,49 @@ it("access given before a chat asks is one step too, with the folders and sudo c
       },
     ],
   ]);
+});
+
+it("an iPhone is added with a code that the page never sees, listed, and removed; a job says where it was allowed", async () => {
+  const { client } = server([machine(LAPTOP, "laptop")], { asks: [], jobs: [] });
+  const phone = { id: "phone-1", name: "iPhone", addedAt: "2027-01-01T10:00:00.000Z" };
+  const desktop = desktopWindow({ phones: [phone], jobs: [job({ phone: "iPhone" })] });
+  const { page, now } = await shown(client);
+  expect(labelled(page, "Access of Scrolling in the old app").textContent).toContain(
+    "allowed on iPhone",
+  );
+  await now(() => button(page, "Allow access…").click());
+  const phones = labelled(page, "Allow requests on an iPhone or iPad");
+  expect(labelled(phones, "iPhones and iPads").textContent).toContain("iPhone");
+  await now(() => button(phones, "Add iPhone or iPad…").click());
+  await now(() => button(phones, "Remove iPhone").click());
+  expect(desktop.asked()).toEqual([
+    ["access_phone_code", undefined],
+    ["access_remove_phone", { phone: "phone-1" }],
+  ]);
+});
+
+it("a computer whose version takes no iPhones offers to add none, nor does one linked to another server", async () => {
+  const { client } = server([machine(LAPTOP, "laptop")], { asks: [], jobs: [] });
+  desktopWindow({ phones: null });
+  const first = await shown(client);
+  await first.now(() => button(first.page, "Allow access…").click());
+  expect(first.page.textContent).not.toContain("iPhone");
+  desktopWindow({ phones: [] }, false);
+  const second = await shown(client);
+  await second.now(() => button(second.page, "Allow access…").click());
+  expect(labelled(second.page, "This computer").textContent).not.toContain("iPhone");
+});
+
+it("where another computer has an iPhone added, its requests say that they can be allowed there too", async () => {
+  const { client } = server([machine(SERVER, "server")], {
+    asks: [ask(SERVER)],
+    jobs: [],
+    phones: [{ machineId: SERVER, phones: [{ id: "phone-1", name: "iPhone" }] }],
+  });
+  const { page } = await shown(client);
+  expect(labelled(page, "Requests for server").textContent).toContain(
+    "To allow this request, open the app on server, or on an iPhone or iPad that was added there.",
+  );
 });
 
 it("what is already shared counts neither the chat's own folders nor one inside another", () => {
@@ -418,7 +468,7 @@ it("the window is handed the requests for its own computer, and told once they a
   expect(calls.filter(([method]) => method === "deny")).toEqual([]);
   await deny("t-1");
   expect(calls.filter(([method]) => method === "deny")).toEqual([["deny", { id: "ask-1" }]]);
-  await page.now(() => tell("workChanged", { asks: [], jobs: [] }));
+  await page.now(() => tell("workChanged", { asks: [], jobs: [], phones: [] }));
   await page.now(() => undefined);
   expect(handed().at(-1)).toEqual(["access_requests", { requests: [] }]);
 });

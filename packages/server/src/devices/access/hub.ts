@@ -3,11 +3,23 @@
  * through `device-ssh`, the files that `ssh` reads, and what the pages hear. One link per machine: a new one that checks
  * out replaces the old.
  */
-import type { AccessActivity, AccessMachine, ServerAccessFrame } from "@omp-app/contracts";
+import type {
+  AccessActivity,
+  AccessMachine,
+  AccessPhoneAsk,
+  ServerAccessFrame,
+} from "@omp-app/contracts";
 import type { Logger } from "../../logging";
 import type { ActivityLog } from "./activity";
 import { type AccessAsks, askCommand } from "./asks";
-import { AccessLink, ASK_INSTEAD, LINK_CLOSE, type StreamHandle, type StreamSink } from "./link";
+import {
+  AccessLink,
+  ASK_INSTEAD,
+  LINK_CLOSE,
+  type PhoneSaid,
+  type StreamHandle,
+  type StreamSink,
+} from "./link";
 import type { SshFiles } from "./ssh-files";
 import type { AccessStore } from "./store";
 
@@ -95,6 +107,7 @@ export class AccessHub {
           until: changed.state.on ? changed.state.until : null,
           grants: changed.grants,
           jobs: changed.jobs,
+          phones: changed.phones,
         });
         this.#changed();
       },
@@ -179,6 +192,19 @@ export class AccessHub {
   /** Ends a chat's job on a machine; false when it has no link, or its version knows no jobs. */
   endJob(machineId: string, threadId: string): boolean {
     return this.#links.get(machineId)?.endJob(threadId) ?? false;
+  }
+
+  /** Passes on what a phone asks of a machine's guard. The guard alone decides; this server only carries it. */
+  async phone(machineId: string, ask: AccessPhoneAsk): Promise<PhoneSaid> {
+    const link = this.#links.get(machineId);
+    if (link === undefined) return { problem: "it is not connected", number: null };
+    const said = await link.phone(ask);
+    this.#deps.logger?.info("device_access.phone", {
+      machine: link.machine?.alias,
+      asked: ask.op,
+      problem: said.problem,
+    });
+    return said;
   }
 
   /**

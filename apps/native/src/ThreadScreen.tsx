@@ -70,6 +70,7 @@ import {
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useAccessQuestion } from "./AccessQuestion";
 import { ClockTap } from "./ClockTap";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
@@ -860,6 +861,7 @@ function QuestionView({
   };
   const { multi } = question;
   const { typed } = now;
+  const access = useAccessQuestion(client, { thread: threadId, ask: ask.id, question });
   // With one answer to give, Other… is it: this app kept, and sent, the choice above it too until 2026-12-25.
   const picked = choices && !multi && typed !== undefined ? [] : now.picked;
   const named = useThreadsNamed();
@@ -937,7 +939,8 @@ function QuestionView({
           )}
         </View>
       )}
-      {question.context === undefined ? null : <Md text={question.context} selectable />}
+      {access ??
+        (question.context === undefined ? null : <Md text={question.context} selectable />)}
       <Text style={styles.questionText}>{named(question.question)}</Text>
       <GoesAhead client={client} thread={threadId} ask={ask.id} question={question.id} />
       {question.options.map((option, at) =>

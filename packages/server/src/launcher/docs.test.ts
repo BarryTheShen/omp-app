@@ -118,6 +118,9 @@ const QUOTED_FROM_PARTS: ReadonlySet<string> = new Set([
   "Message to all…",
   "Reconnecting to the app…",
   "Moving a chat from the app to the terminal…",
+  // The iPhone app names the device it runs on.
+  "Add iPhone…",
+  "Add iPad…",
 ]);
 
 /** A point of a list that begins with what it is about, not with a name: "**The folder** is the button…". */
@@ -208,6 +211,29 @@ describe("the guide", () => {
       for (const { 1: label = "", index } of prose.matchAll(/"([A-Z][^"<\d\n]*\p{L}…)"/gu))
         if (!QUOTED_FROM_PARTS.has(label)) check(label, index);
     }
+    nothingWrong(wrong);
+  });
+
+  test("every part of Settings → App that a page names is one there", () => {
+    const titles = [
+      "apps/ui/src/settings/appSections.ts",
+      "apps/native/src/settings/phoneSections.ts",
+    ].flatMap((file) =>
+      [...readFileSync(join(ROOT, file), "utf8").matchAll(/^\s*(?:\{.*)?title: "([^"]+)"/gm)].map(
+        ({ 1: title = "" }) => title,
+      ),
+    );
+    expect(titles).toContain("Devices");
+    // Headings the search has under another name, or not at all.
+    titles.push("Set up", "Agents");
+    const wrong: string[] = [];
+    for (const page of ALL_PAGES)
+      for (const { at, text } of linesOf(page))
+        for (const { 1: rest = "" } of text.matchAll(/Settings → App → (?:\*\*)?\[?(.*)/g))
+          if (!titles.some((title) => rest.startsWith(title)))
+            wrong.push(
+              `${at} names “${rest.slice(0, 30)}…” in Settings → App, which has no such part.`,
+            );
     nothingWrong(wrong);
   });
 

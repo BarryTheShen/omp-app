@@ -38,6 +38,7 @@ describe("agent access to a machine (#20)", () => {
     const types = ServerAccessFrame.options.map((option) => option.shape.type.value).sort();
     // `ask` (#41) only tells the machine that a chat asks for access: the person allows it there, with their password.
     // `end-job` only takes a chat's access away.
+    // `phone` carries what a phone of the person signed; the machine's guard checks it, and sudo is not among it.
     expect(types).toEqual([
       "ack",
       "ask",
@@ -47,6 +48,7 @@ describe("agent access to a machine (#20)", () => {
       "end-job",
       "off",
       "open",
+      "phone",
       "ping",
     ]);
     expect(ServerAccessFrame.safeParse({ type: "state", state: { on: true } }).success).toBe(false);
@@ -56,6 +58,22 @@ describe("agent access to a machine (#20)", () => {
     expect(
       ServerAccessFrame.safeParse({ type: "ask", threadId: "t", chat: "c", granted: true }).success,
     ).toBe(false);
+    const allow = {
+      op: "allow",
+      phone: "p".repeat(22),
+      number: "n".repeat(43),
+      threadId: "t",
+      chat: "c",
+      minutes: 60,
+      folders: [],
+      proof: "s".repeat(43),
+    };
+    const sends = (ask: object) =>
+      ServerAccessFrame.safeParse({ type: "phone", n: 1, ask }).success;
+    expect(sends(allow)).toBe(true);
+    expect(sends({ ...allow, proof: undefined })).toBe(false);
+    expect(sends({ ...allow, minutes: 481 })).toBe(false);
+    expect(sends({ ...allow, sudoMinutes: 5 })).toBe(false);
   });
 
   test("a data frame holds at most the frame's bytes, as base64", () => {

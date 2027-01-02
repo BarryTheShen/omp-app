@@ -1,4 +1,4 @@
-# Forget server, from the drawer (sim-check.ts, right after `pair`, which ends in the drawer): the app asks, ends the
+# Remove server, from the drawer (sim-check.ts, right after `pair`, which ends in the drawer): the app asks, ends the
 # pairing on the server too, so it says nothing of a server it could not reach, and is back at pairing.
 appId: app.ompapp.native
 ---
@@ -7,7 +7,7 @@ appId: app.ompapp.native
     visible: "Remove this server.*"
     timeout: 10000
 - tapOn:
-    text: "Forget"
+    text: "Remove"
     below: "Remove this server.*"
 - extendedWaitUntil:
     visible: "Server address"

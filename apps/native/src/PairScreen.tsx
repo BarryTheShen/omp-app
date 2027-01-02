@@ -3,30 +3,18 @@
  * typed, then either a request another paired device allows or a one-time code. Both devices show the same 6 digits as
  * one is to be allowed. Paired, the key goes to `onPaired` to be kept.
  */
-import type { ScanLink } from "@omp-app/contracts";
-import { requireOptionalNativeModule } from "expo";
+import { readScanLink, type ScanLink } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput,
-} from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, StyleSheet, Text, TextInput } from "react-native";
+import { DEVICE_NAME } from "./deviceName";
 import { PairButton as Button } from "./PairButton";
 import { askToPair, claimPairing, enterPairingCode, serverOrigin } from "./pairing";
 import type { SavedServer } from "./saved";
+import { canScan, scanning } from "./scanning";
 import { colors } from "./theme";
-
-/** Whether this app file has the camera; one from before December 27, 2026 has not (`ScanScreen.tsx`). */
-const canScan = requireOptionalNativeModule("ExpoCamera") !== null;
-const scanning = () => require("./ScanScreen") as typeof import("./ScanScreen");
 
 /** How often a waiting request asks whether it was answered. */
 const CLAIM_EVERY_MS = 2_000;
-
-const DEVICE_NAME = Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone";
 
 const SCANNED_TWICE =
   "Another device also scanned this code, so neither device was paired. Create a new code there and scan it.";
@@ -176,6 +164,10 @@ export function PairScreen({
     const { ScanScreen } = scanning();
     return (
       <ScanScreen
+        read={readScanLink}
+        hint="On a paired device, open Settings → App → Devices and select Pair a new device."
+        different="This is a different type of code. Scan the code under Pair a new device."
+        refused="This app cannot use the camera. Turn it on in the iOS settings, or go back and enter your server's address."
         onScanned={(link) => setStep({ kind: "scanned", link })}
         onCancel={() => setStep({ kind: "address" })}
       />

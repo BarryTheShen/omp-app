@@ -29,6 +29,8 @@ linux_only!(
     access_events,
     access_job,
     access_end_job,
+    access_phone_code,
+    access_remove_phone,
     access_requests,
     access_remove,
     access_allow_folder,

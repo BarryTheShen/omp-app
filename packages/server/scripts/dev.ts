@@ -217,7 +217,7 @@ import {
   systemdUserScopes,
 } from "../src/process";
 import { createPushRegistration, PushService } from "../src/push/service";
-import { type Told, watchForPush } from "../src/push/triggers";
+import { type JobNews, type Told, watchForPush } from "../src/push/triggers";
 import { readWaitingQuestions } from "../src/questions/open-questions";
 import { ReadChats } from "../src/read-chats";
 import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
@@ -1291,6 +1291,8 @@ export async function createCompositionServer(
   // which machines enroll with and sign into their answers. What a chat waits for there (its access, a folder) reaches it
   // as a notice through the queue of messages for chats, set up below.
   let accessNotice: (threadId: string, text: string) => void = () => undefined;
+  /** The notifications, which a request for a computer goes out with too: its person may be anywhere. */
+  const accessNews = new Set<(news: JobNews) => void>();
   const deviceAccess =
     env.OMP_APP_DEVICE_ACCESS === "1" && remote !== undefined
       ? await openDeviceAccess({
@@ -1315,6 +1317,11 @@ export async function createCompositionServer(
             deviceAccessPublishers(publish).machinesChanged(machines),
           onActivity: (activity) => deviceAccessPublishers(publish).activity(activity),
           onWorkChanged: (work) => deviceAccessPublishers(publish).workChanged(work),
+          onAsked: ({ threadId, chat, alias, waits }) => {
+            const says = `Asks for access to ${alias}`;
+            const news = { title: chat, says, chat: ThreadId.parse(threadId), done: false };
+            for (const tell of accessNews) tell({ ...news, still: waits });
+          },
           questions: accessQuestions(workThreadStore, sharedThreads, questionTypes),
           notify: (threadId, text) => accessNotice(threadId, text),
           // A chat at work hears it at its next step, any other with its next turn: an end is no reason to begin one.
@@ -1921,7 +1928,14 @@ export async function createCompositionServer(
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
     onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
     ofAgent: (threadId) => agentChats.agentOf(threadId) !== undefined,
-    onNews: (listener) => agents.onNews(listener),
+    onNews: (listener) => {
+      const stop = agents.onNews(listener);
+      accessNews.add(listener);
+      return () => {
+        stop();
+        accessNews.delete(listener);
+      };
+    },
     // An app that goes on behind others, or whose link is gone without a word, shows the chat to nobody.
     watchers: (threadId) =>
       a0Runtime.views.watcherCount(threadId, (id) => resting.has(id) || links.silent(id)),

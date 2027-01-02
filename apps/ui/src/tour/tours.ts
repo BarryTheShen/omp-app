@@ -3634,8 +3634,8 @@ const AGENT_ACCESS_TOUR: Tour = {
     },
     {
       target: ACCESS_PANEL,
-      title: "Turned on only at the computer",
-      text: "Access is turned on at the computer itself, with its owner's password, and ends after the time selected there. <b>Turn off</b> here ends all sessions immediately, from any device. Each command is listed with its chat, its result and its time.",
+      title: "Turned on only by you",
+      text: "Access is turned on at the computer itself, with its owner's password, or on an iPhone or iPad that was added there. It ends after the time selected. <b>Turn off</b> here ends all sessions immediately, from any device. Each command is listed with its chat, its result and its time.",
       action: next,
     },
   ],
@@ -5619,6 +5619,22 @@ const OMP_19_9_1_TOUR: Tour = {
   ],
 };
 
+/** Every text of the apps was written anew, by the rules in docs/development.md (2027-01-06). */
+const CLEAR_TEXTS_TOUR: Tour = {
+  id: "clear-texts",
+  title: "Clearer texts",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Clearer texts",
+      text: "All texts in the apps and the guides are now in plain language, and each thing has one name everywhere. Times and durations also have one format.",
+      action: next,
+    },
+  ],
+};
+
 /** A chat asks once for a whole job on a computer, and one password allows it (2027-01-06). */
 const ACCESS_JOBS_TOUR: Tour = {
   id: "access-jobs",
@@ -5644,6 +5660,12 @@ const ACCESS_JOBS_TOUR: Tour = {
       target: null,
       title: "See it and end it from any device",
       text: "Each chat with access has a card. It shows what the chat can do, how much time is left, and which commands it runs. <b>End access</b> takes everything away, and so does the end of the time. <b>Allow access…</b> at the computer allows a chat before it asks.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "Allow a request on your iPhone",
+      text: "At the computer, select <b>Allow access…</b> and then <b>Add iPhone or iPad…</b>. In the app on the iPhone, open Agent access, tap <b>Add iPhone…</b> and scan the code. Requests can then be allowed on the iPhone with Face ID while the computer is unlocked. The iPhone can never allow sudo.",
       action: next,
     },
   ],
@@ -5716,8 +5738,15 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-06-access-jobs",
     when: "2027-01-01T20:30:00Z",
     summary:
-      "A chat that needs one of your computers asks once for everything its work needs: the time, folders, and administrator rights (sudo). You allow it at the computer with one password, and can leave out a part or make it smaller. The Agent access panel shows what each chat can do, how much time is left and which commands it runs. You can end its access from any device, and everything is taken away when the time is over. To use it, install the new version of the desktop app on that computer.",
+      "A chat that needs one of your computers asks once for everything its work needs: the time, folders, and administrator rights (sudo). You allow it at the computer with one password, and can leave out a part or make it smaller. The Agent access panel shows what each chat can do, how much time is left and which commands it runs. You can end its access from any device, and everything is taken away when the time is over. An iPhone or iPad that you add at the computer can allow requests with Face ID, except for sudo. To use it, install the new version of the desktop app on that computer.",
     tours: [ACCESS_JOBS_TOUR],
+  },
+  {
+    id: "2027-01-06-clear-texts",
+    when: "2027-01-01T20:25:00Z",
+    summary:
+      "All texts in the apps and the guides are now in plain language, and each thing has one name everywhere. Times and durations also have one format. On the iPhone, a new device that asks to pair is shown above every page. A subagent that ends without an answer says so, and a message that you stop or edit is back in the message box even if you leave the chat at once.",
+    tours: [CLEAR_TEXTS_TOUR],
   },
   {
     id: "2027-01-05-omp-19-9-1",

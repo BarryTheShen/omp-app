@@ -26,6 +26,7 @@ import {
   type ThreadItem,
 } from "../../ui/src/panels/workbench/round";
 import type { RoundRun } from "../../ui/src/panels/workbench/roundRun";
+import { useAccessQuestion } from "./AccessQuestion";
 import { Icon } from "./chrome";
 import { GoesAhead } from "./GoesAhead";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
@@ -136,6 +137,7 @@ export function RoundQuestion({
   };
   const named = useThreadsNamed();
   const reason = question.context?.trim() || words?.trim() || null;
+  const access = useAccessQuestion(client, item.asked);
 
   return (
     <>
@@ -175,7 +177,7 @@ export function RoundQuestion({
           ask={item.asked.ask}
           question={question.id}
         />
-        {reason === null ? null : <Reason text={reason} />}
+        {access ?? (reason === null ? null : <Reason text={reason} />)}
         {question.options.length === 0 ? null : (
           // The answers stand low, near the thumb, when there is room.
           <View style={styles.answers}>

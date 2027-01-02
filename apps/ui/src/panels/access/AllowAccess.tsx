@@ -25,6 +25,7 @@ export function AllowAccess({
   disabled,
   onAllow,
   children,
+  phones,
 }: {
   readonly client: AppClient;
   /** The folder whose recent chats are offered. */
@@ -34,7 +35,10 @@ export function AllowAccess({
   readonly others: (threadId: string | null) => Others;
   readonly disabled: boolean;
   readonly onAllow: (chat: ChatPick, points: Points) => void;
+  /** What is allowed until it is removed. */
   readonly children: ReactNode;
+  /** The iPhones and iPads that can allow requests; null while this computer's version takes none. */
+  readonly phones: ReactNode;
 }): ReactNode {
   const pathId = useId();
   const [points, setPoints] = useState(START);
@@ -111,6 +115,7 @@ export function AllowAccess({
         <h4 className="text-xs font-medium text-t2">Access until you remove it</h4>
         {children}
       </section>
+      {phones !== null && <div className="mt-3 border-t border-l1 pt-3">{phones}</div>}
     </div>
   );
 }

@@ -2,6 +2,6 @@
 appId: app.ompapp.native
 ---
 - extendedWaitUntil:
-    visible: "The server restarts with omp-app 0.4.1. .*"
+    visible: "The server is restarting with omp-app 0.4.1. .*"
     timeout: 60000
 - takeScreenshot: f14-server-gone

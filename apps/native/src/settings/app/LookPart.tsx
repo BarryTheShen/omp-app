@@ -14,6 +14,7 @@ import { STYLES } from "../../../../ui/src/theme/style";
 import { THEMES, type ThemeInfo } from "../../../../ui/src/theme/themes";
 import { AppSwitch } from "../../AppSwitch";
 import { Icon } from "../../chrome";
+import { DEVICE_NAME } from "../../deviceName";
 import { Fold } from "../../Fold";
 import { styleLook } from "../../styleLook";
 import { colors } from "../../theme";
@@ -24,7 +25,7 @@ import { useReading } from "./useKept";
 import { useLook } from "./useLook";
 
 const MODES = [
-  { value: "system", label: "iPhone" },
+  { value: "system", label: DEVICE_NAME },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const;
