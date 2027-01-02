@@ -143,9 +143,8 @@ export function WorkbenchScreen({
   const every = chatId === null;
   const query = useMemo(() => parseQuery(text), [text]);
   const found = useThreadSearch(client, query.words);
-  // The app starts with open threads and recent closed ones: the Closed tab, a search or every chat's Workbench (the
-  // dashboard's) reads every thread.
-  useEveryThread(client, every || tab === "Closed" || !emptyQuery(query));
+  // The app starts with open threads and recent closed ones: the Closed tab or a search reads every thread.
+  useEveryThread(client, tab === "Closed" || !emptyQuery(query));
   /** The chat whose threads show, those shared with it too; undefined: every chat's. */
   const shown = every ? only : chatId;
   const own = useMemo(
