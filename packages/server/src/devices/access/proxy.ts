@@ -194,7 +194,7 @@ function flush(socket: Bun.Socket<ProxyData>): void {
 }
 
 function refuse(socket: Bun.Socket<ProxyData>, reason: string): void {
-  socket.write(`refused ${reason.replace(/\s+/g, " ").slice(0, 200)}\n`);
+  socket.write(`refused ${reason.replace(/\s+/g, " ").slice(0, 1_000)}\n`);
   end(socket);
 }
 

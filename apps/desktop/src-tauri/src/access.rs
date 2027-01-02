@@ -362,6 +362,85 @@ pub async fn access_share_folder(
     .await
 }
 
+/// Gives a chat its whole job with one password: access for `minutes` (1 to 480), each of `folders` (`{ path, write }`)
+/// and sudo for `sudo_minutes` (1 to 30). The guard checks every part first and writes the dialog's words from them;
+/// any part that fails leaves nothing. For a chat with a job it only adds: longer, or more.
+#[tauri::command]
+pub async fn access_job(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    thread_id: String,
+    chat: String,
+    minutes: u32,
+    folders: Vec<Value>,
+    sudo_minutes: Option<u32>,
+) -> Result<Value, String> {
+    let request = job_request(
+        std::process::id(),
+        &thread_id,
+        &chat,
+        minutes,
+        &folders,
+        sudo_minutes,
+    );
+    for_linked_window(&app, &window, false, move |_| one_dialog(request)).await
+}
+
+fn job_request(
+    pid: u32,
+    thread_id: &str,
+    chat: &str,
+    minutes: u32,
+    folders: &[Value],
+    sudo_minutes: Option<u32>,
+) -> Value {
+    json!({
+        "op": "job",
+        "pid": pid,
+        "threadId": thread_id,
+        "chat": chat,
+        "minutes": minutes.clamp(1, LONGEST_ON),
+        "folders": folders
+            .iter()
+            .map(|folder| json!({ "path": folder["path"], "write": folder["write"] == json!(true) }))
+            .collect::<Vec<_>>(),
+        "sudoMinutes": sudo_minutes.map(|minutes| minutes.clamp(1, LONGEST_SUDO)),
+    })
+}
+
+/// Ends a chat's job: all it allowed is taken away (no password: it only takes away).
+#[tauri::command]
+pub async fn access_end_job(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    thread_id: String,
+) -> Result<Value, String> {
+    for_linked_window(&app, &window, false, move |_| {
+        ask(json!({ "op": "end-job", "threadId": thread_id }))
+    })
+    .await
+}
+
+/// The requests for jobs on this computer that wait, as the page of the server they were made on knows them: each
+/// shows a notification until it is answered. Only from a window on the server this computer is linked to, and nothing
+/// is allowed by it: Review opens the panel, where Allow asks the person's password, and Deny denies.
+#[tauri::command]
+pub async fn access_requests(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    requests: Vec<Value>,
+) -> Result<Value, String> {
+    let origin = crate::server::window_origin(&app, window.label());
+    for_linked_window(&app, &window, false, move |linked| {
+        if linked["server"].as_str() != origin.as_deref() {
+            return Err("This computer is not linked to the server this window shows.".to_owned());
+        }
+        keep_request_notifications("job:", job_requests(&requests));
+        Ok(Value::Null)
+    })
+    .await
+}
+
 /// The program the app installs for agent access (idle until set up).
 const PROGRAM: &str = "/usr/lib/omp-app-device/omp-app-device";
 
@@ -455,7 +534,7 @@ pub async fn access_set_up_here(
         .unwrap_or_default();
     if host == "127.0.0.1" || host == "localhost" || host == "[::1]" {
         return Err(
-            "This window shows the app's server on this computer; agent access lets agents of a server on another computer in here."
+            "This window shows the server that runs on this computer. Agent access is for the agents of a server on another computer."
                 .to_owned(),
         );
     }
@@ -683,14 +762,17 @@ pub fn watch(app: AppHandle) {
     let _ = started().set(Instant::now());
     let clicks = app.clone();
     let _ = app.run_on_main_thread(move || {
-        commands::on_notification_click(move |id| {
-            let ours = requests()
+        commands::on_notification_action(move |id, deny| {
+            let request = requests()
                 .lock()
                 .expect("the requests lock")
-                .values()
-                .any(|each| *each == id);
-            if ours {
-                open_access_panel(&clicks);
+                .iter()
+                .find(|(_, shown)| **shown == id)
+                .map(|(key, _)| key.clone());
+            match request {
+                Some(key) if deny => deny_request(&clicks, &key),
+                Some(_) => open_access_panel(&clicks),
+                None => {}
             }
         });
     });
@@ -714,7 +796,10 @@ pub fn watch(app: AppHandle) {
                 &app,
                 json!({ "type": "state", "state": { "on": false }, "linked": false }),
             );
-            keep_request_notifications("", Vec::new());
+            // (Requests for jobs are the server's to keep: they go on waiting.)
+            for of_the_agent in ["chat:", "folder:"] {
+                keep_request_notifications(of_the_agent, Vec::new());
+            }
         }
         thread::sleep(Duration::from_secs(3));
     });
@@ -777,7 +862,8 @@ fn take(app: &AppHandle, event: Value) {
     }
 }
 
-/// The notifications shown for requests that wait for the person, by request (`chat:<thread>`, `folder:<id>`).
+/// The notifications shown for requests that wait for the person, by request (`chat:<thread>`, `folder:<id>`,
+/// `job:<thread>`).
 fn requests() -> &'static Mutex<HashMap<String, u32>> {
     static REQUESTS: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
     REQUESTS.get_or_init(|| Mutex::new(HashMap::new()))
@@ -800,8 +886,8 @@ fn chat_requests(chats: &Value) -> Vec<RequestNotice> {
             let host = notification_text(server.split("://").nth(1).unwrap_or(server).trim_end_matches('/'), 80);
             Some((
                 format!("chat:{thread}"),
-                "A chat asks to reach this computer".to_owned(),
-                format!("\u{201c}{chat}\u{201d} on {host}. Click to open Agent access, where Allow asks your password."),
+                "A chat requests access to this computer".to_owned(),
+                format!("\u{201c}{chat}\u{201d} on {host}. Select to open Agent access. Allow asks for your password."),
             ))
         })
         .collect()
@@ -828,15 +914,83 @@ fn folder_requests(folders: &Value) -> Vec<RequestNotice> {
             Some((
                 format!("folder:{id}"),
                 format!("{who} asks to {how} a folder"),
-                format!("{from}{path}{reason}. Click to open Agent access, where Allow asks your password."),
+                format!("{from}{path}{reason}. Select to open Agent access. Allow asks for your password."),
             ))
         })
         .collect()
 }
 
+/// The most requests for jobs shown at once.
+const JOB_REQUESTS: usize = 20;
+
+/// The requests for jobs (`access_requests`): what is asked for, and the chat's reason.
+fn job_requests(requests: &[Value]) -> Vec<RequestNotice> {
+    requests
+        .iter()
+        .take(JOB_REQUESTS)
+        .filter_map(|request| {
+            let thread = request["threadId"].as_str()?;
+            let chat = plain_line(request["chat"].as_str().unwrap_or("A chat"), 120);
+            let mut asks = vec![length(request["minutes"].as_u64().unwrap_or(0))];
+            for folder in request["folders"].as_array().into_iter().flatten() {
+                asks.push(format!(
+                    "the folder {}",
+                    notification_text(folder["path"].as_str().unwrap_or(""), 200)
+                ));
+            }
+            if request["sudoMinutes"].is_u64() {
+                asks.push("administrator rights (sudo)".to_owned());
+            }
+            let why = notification_text(request["why"].as_str().unwrap_or(""), 300);
+            Some((
+                format!("job:{thread}"),
+                // A summary is plain text in the specification: only the body may be read as markup.
+                format!("\u{201c}{chat}\u{201d} requests access to this computer"),
+                format!("{}. Reason: {why}", asks.join(", ")),
+            ))
+        })
+        .collect()
+}
+
+/// "45 minutes", "1 hour", "1 hour 30 minutes".
+fn length(minutes: u64) -> String {
+    let part = |count: u64, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {one}s")),
+    };
+    [part(minutes / 60, "hour"), part(minutes % 60, "minute")]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// How long after a chat's request was shown another of the same chat shows no notification: a chat that asks again
+/// and again changes its card, and cannot ring each time.
+const QUIET_AFTER_A_REQUEST: Duration = Duration::from_secs(600);
+
+/// Whether a chat's request may ring now; noted as shown when it may. Only requests for jobs are held back: the
+/// computer's guard limits the other kinds itself.
+fn may_ring(rung: &mut HashMap<String, Instant>, key: &str, now: Instant) -> bool {
+    if !key.starts_with("job:") {
+        return true;
+    }
+    rung.retain(|_, at| now.duration_since(*at) < QUIET_AFTER_A_REQUEST);
+    if rung.contains_key(key) {
+        return false;
+    }
+    rung.insert(key.to_owned(), now);
+    true
+}
+
 /// Shows a notification for each request of this kind (`prefix`) that has none yet, and takes away the notifications
-/// of requests no longer waiting (answered in the panel, given up, or the agent stopped). An empty prefix is every kind.
+/// of requests no longer waiting (answered in the panel, given up, or the agent stopped).
 fn keep_request_notifications(prefix: &str, waiting: Vec<RequestNotice>) {
+    static RUNG: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    // One at a time: two windows that hand over the same requests show one notification for each.
+    static KEEPING: Mutex<()> = Mutex::new(());
+    let _keeping = KEEPING.lock().expect("the notifications lock");
     let gone: Vec<u32> = {
         let mut shown = requests().lock().expect("the requests lock");
         let keys: Vec<String> = shown
@@ -859,6 +1013,14 @@ fn keep_request_notifications(prefix: &str, waiting: Vec<RequestNotice>) {
         {
             continue;
         }
+        let rung = RUNG.get_or_init(|| Mutex::new(HashMap::new()));
+        if !may_ring(
+            &mut rung.lock().expect("the rung lock"),
+            &key,
+            Instant::now(),
+        ) {
+            continue;
+        }
         // Off the lock: the notification service is asked on this (the watcher's) thread.
         if let Some(id) = commands::notify_request(&summary, &body) {
             requests()
@@ -867,6 +1029,37 @@ fn keep_request_notifications(prefix: &str, waiting: Vec<RequestNotice>) {
                 .insert(key, id);
         }
     }
+}
+
+/// Deny on a request's notification: it only takes away, so it needs no password. The computer's agent holds a chat's
+/// and a folder's request; one for a job is the server's, which the page tells (`omp-app:deny-access`,
+/// `apps/ui/src/panels/access/requestNotifications.ts`). The notification goes once the request is gone.
+fn deny_request(app: &AppHandle, key: &str) {
+    if let Some(request) = denial(key) {
+        thread::spawn(move || {
+            if let Err(error) = ask(request) {
+                eprintln!("omp app: a request could not be denied: {error}");
+            }
+        });
+    } else if let Some(thread) = key.strip_prefix("job:") {
+        let told = format!(
+            "window.dispatchEvent(new CustomEvent(\"omp-app:deny-access\", {{ detail: {} }}))",
+            json!(thread)
+        );
+        // The page of the server it was made on knows it; any other leaves it alone.
+        for window in app.webview_windows().values() {
+            let _ = window.eval(&told);
+        }
+    }
+}
+
+/// What the agent is asked to deny a request it holds itself; None for a job's.
+fn denial(key: &str) -> Option<Value> {
+    if let Some(thread) = key.strip_prefix("chat:") {
+        return Some(json!({ "op": "deny-chat", "threadId": thread }));
+    }
+    key.strip_prefix("folder:")
+        .map(|id| json!({ "op": "deny-folder", "id": id }))
 }
 
 /// When the app started (`watch`).
@@ -908,7 +1101,7 @@ fn open_access_panel(app: &AppHandle) {
 /// characters.
 fn notification_text(text: &str, most: usize) -> String {
     let mut out = String::new();
-    for character in text.chars().filter(|each| !each.is_control()).take(most) {
+    for character in plain_line(text, most).chars() {
         match character {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
@@ -917,6 +1110,17 @@ fn notification_text(text: &str, most: usize) -> String {
         }
     }
     out
+}
+
+/// At most `most` characters of a text on one line, without control characters and those that reorder the text around
+/// them (bidirectional overrides and isolates), which could hide a part.
+fn plain_line(text: &str, most: usize) -> String {
+    text.chars()
+        .filter(|each| {
+            !each.is_control() && !matches!(each, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .take(most)
+        .collect()
 }
 
 /// "Agent access on · 1 h 42 min left", from the deadline the agent last gave.
@@ -1018,8 +1222,84 @@ fn refresh_tray(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{chat_requests, folder_requests, notification_text, refused_for};
+    use super::{
+        chat_requests, denial, folder_requests, job_request, job_requests, may_ring,
+        notification_text, refused_for, QUIET_AFTER_A_REQUEST,
+    };
     use serde_json::{json, Value};
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_job_is_asked_for_as_the_page_says_it_within_the_longest_lengths() {
+        let folders = [json!({ "path": "~/app", "write": false })];
+        assert_eq!(
+            job_request(7, "t1", "Fix it", 60, &folders, Some(15)),
+            json!({ "op": "job", "pid": 7, "threadId": "t1", "chat": "Fix it", "minutes": 60,
+                "folders": [{ "path": "~/app", "write": false }], "sudoMinutes": 15 })
+        );
+        let most = job_request(7, "t1", "Fix it", 9_999, &[], Some(600));
+        assert_eq!(
+            (&most["minutes"], &most["sudoMinutes"]),
+            (&json!(480), &json!(30))
+        );
+        assert_eq!(
+            job_request(7, "t1", "Fix it", 60, &[], None)["sudoMinutes"],
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn a_request_for_a_job_says_all_it_asks_for_and_why_as_text() {
+        let listed = job_requests(&[
+            json!({ "threadId": "t1", "chat": "Scrolling \u{202e}<b>", "minutes": 90, "sudoMinutes": 30,
+                "folders": [{ "path": "~/a&b", "write": true }], "why": "find out why <it> stops" }),
+            json!({ "threadId": "t2", "chat": "Other", "minutes": 1, "sudoMinutes": null, "folders": [], "why": "x" }),
+            json!({ "chat": "no thread id: skipped" }),
+        ]);
+        assert_eq!(listed.len(), 2);
+        assert_eq!(
+            listed[0],
+            (
+                "job:t1".to_owned(),
+                "\u{201c}Scrolling <b>\u{201d} requests access to this computer".to_owned(),
+                "1 hour 30 minutes, the folder ~/a&amp;b, administrator rights (sudo). Reason: find out why &lt;it&gt; stops"
+                    .to_owned()
+            )
+        );
+        assert_eq!(listed[1].2, "1 minute. Reason: x");
+    }
+
+    #[test]
+    fn deny_on_a_notification_goes_to_who_holds_the_request() {
+        assert_eq!(
+            denial("chat:t1"),
+            Some(json!({ "op": "deny-chat", "threadId": "t1" }))
+        );
+        assert_eq!(
+            denial("folder:a1"),
+            Some(json!({ "op": "deny-folder", "id": "a1" }))
+        );
+        // The server's: its page is told.
+        assert_eq!(denial("job:t1"), None);
+    }
+
+    #[test]
+    fn a_chat_that_asks_again_within_ten_minutes_does_not_ring_again() {
+        let mut rung = HashMap::new();
+        let start = Instant::now();
+        assert!(may_ring(&mut rung, "job:t1", start));
+        assert!(!may_ring(
+            &mut rung,
+            "job:t1",
+            start + Duration::from_secs(300)
+        ));
+        // Another chat rings, and a request of the computer's own guard always does.
+        assert!(may_ring(&mut rung, "job:t2", start));
+        assert!(may_ring(&mut rung, "chat:t1", start));
+        assert!(may_ring(&mut rung, "chat:t1", start));
+        assert!(may_ring(&mut rung, "job:t1", start + QUIET_AFTER_A_REQUEST));
+    }
 
     #[test]
     fn a_window_on_any_server_controls_this_computers_agent_access() {
@@ -1069,13 +1349,13 @@ mod tests {
         let listed = chat_requests(&chats);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].0, "chat:t1");
-        assert_eq!(listed[0].1, "A chat asks to reach this computer");
+        assert_eq!(listed[0].1, "A chat requests access to this computer");
         assert!(listed[0]
             .2
             .starts_with("\u{201c}Fix &lt;b&gt;it&lt;/b&gt;\u{201d} on server.example:8443."));
         assert!(listed[0]
             .2
-            .ends_with("Click to open Agent access, where Allow asks your password."));
+            .ends_with("Select to open Agent access. Allow asks for your password."));
 
         let folders = json!({ "asks": [
             { "id": "a1", "path": "~/Documents", "write": false, "why": "read the notes", "server": null },

@@ -367,6 +367,20 @@ describe("a machine's access link (#20)", () => {
     ]);
   });
 
+  test("a run that ends after its session closed keeps its chat", () => {
+    const h = harness();
+    h.auth();
+    h.on();
+    h.link.openStream("thread-1", sink().value);
+    h.record({ seq: 1, endedAt: null, exitCode: null });
+    h.frame({ type: "close", stream: 1 });
+    h.record({ seq: 1 });
+    expect(h.activity.map((each) => [each.record.endedAt === null, each.threadId])).toEqual([
+      [true, "thread-1"],
+      [false, "thread-1"],
+    ]);
+  });
+
   test("a record said started may be finished once under its number; a second finish shows unverified", () => {
     const h = harness();
     h.auth();

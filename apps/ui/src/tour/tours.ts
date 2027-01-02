@@ -1020,7 +1020,7 @@ const CHANGE_SERVER_TOUR: Tour = {
     {
       target: part("settings-tab-app"),
       title: "App",
-      text: "Click <b>App</b>.",
+      text: "Select <b>App</b>.",
       action: { kind: "click" },
     },
     {
@@ -3353,7 +3353,7 @@ const DESKTOP_ACCESS_ACL_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: 'No more "not allowed by ACL"',
-      text: "In the desktop app's Agent access panel, giving a chat access and sharing a folder work again: the window had not let the page use those two commands. Update the desktop app to get it.",
+      text: "In the desktop app's Agent access panel, you can give a chat access and share a folder again. The window had blocked these two commands. Update the desktop app to get the fix.",
       action: next,
     },
   ],
@@ -3384,7 +3384,7 @@ const PASTE_AND_EDITED_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Ctrl+V a picture",
+      title: "Paste images with Ctrl+V",
       text: "In the desktop app, you can now paste images in <b>Workbench</b>. An open file shows if its changes are not saved, and the app asks before you close it.",
       action: next,
     },
@@ -3629,13 +3629,13 @@ const AGENT_ACCESS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "An Agent access panel",
-      text: "Click <b>Agent access</b> on this rail: the side panel lists the computers agents may reach through the app, and whether each is on.",
+      text: "Select <b>Agent access</b> here. The side panel lists the computers that agents can reach through the app, and shows for each one whether access is on.",
       action: { kind: "appears", selector: ACCESS_PANEL },
     },
     {
       target: ACCESS_PANEL,
-      title: "On only at the computer, off from anywhere",
-      text: "A computer is turned on at the computer itself, with its owner's password, for up to two hours. <b>Turn off</b> here ends its sessions at once, from any device. Each command that ran is listed with its chat, how it ended and when.",
+      title: "Turned on only at the computer",
+      text: "Access is turned on at the computer itself, with its owner's password, and ends after the time selected there. <b>Turn off</b> here ends all sessions immediately, from any device. Each command is listed with its chat, its result and its time.",
       action: next,
     },
   ],
@@ -3657,7 +3657,7 @@ const SHARING_TOUR: Tour = {
     {
       target: PORTS_PANEL,
       title: "Services of your chats first",
-      text: "Services that your chats started and shared services are listed first. All other ports are collapsed under <b>Other services on this machine</b>. If a shared service has stopped, this is shown here and in the chat.",
+      text: "Services that your chats started and shared services are listed first. All other ports are collapsed under <b>Other services on the server</b>. If a shared service has stopped, this is shown here and in the chat.",
       action: next,
     },
   ],
@@ -3711,19 +3711,19 @@ const BROWSER_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "A Browser panel",
-      text: "Click <b>Browser</b> on this rail: the side panel opens on the browsers your chats can use.",
+      text: "Select <b>Browser</b> here. The side panel lists the browsers that your chats can use.",
       action: { kind: "appears", selector: BROWSER_PANEL },
     },
     {
       target: BROWSER_PANEL,
       title: "Which browser chats use",
-      text: "<b>omp's hidden one</b> is a browser omp runs out of sight on the app's computer, signed in to nothing. <b>The one shown here</b> is a Chrome on the app's computer, shown live: type an address, click and type in the page, and chats drive the same tabs; sign in to your sites in it once. <b>Your own browser</b> lets chats drive the browser on your computer.",
+      text: "<b>omp's hidden one</b> runs on the server in the background and is not signed in to any website. <b>The one shown here</b> is a Chrome on the server that you see live. You can open pages in it and sign in to your sites once, and chats use the same tabs. <b>Your own browser</b> lets chats use the browser on your computer.",
       action: next,
     },
     {
       target: BROWSER_PANEL,
       title: "Your own browser",
-      text: "Chrome, Edge or another Chromium browser with omp's relay extension: your computer runs the line shown here to reach the app's computer, and once the browser connects, its tabs are listed here. While it is on, anything on the app's computer can drive it, so put the extension in a profile of its own. Chosen here, it stays until you choose another browser.",
+      text: "This is Chrome, Edge or another Chromium browser with omp's relay extension. Run the command shown here on your computer. The tabs are listed here once the browser is connected. Programs on the server can control this browser while it is on, so use a separate browser profile for the extension. Your choice stays until you select another browser.",
       action: next,
     },
   ],
@@ -3739,13 +3739,13 @@ const BROWSER_STAYS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "The Browser panel",
-      text: "Click <b>Browser</b> on this rail: the side panel opens on the browsers your chats can use.",
+      text: "Select <b>Browser</b> here. The side panel lists the browsers that your chats can use.",
       action: { kind: "appears", selector: BROWSER_PANEL },
     },
     {
       target: BROWSER_PANEL,
       title: "Your own browser stays",
-      text: "Chosen here, <b>Your own browser</b> no longer turns itself off after 30 minutes: chats use it until you choose another browser, and its relay starts again after the app restarts.",
+      text: "<b>Your own browser</b> no longer turns off after 30 minutes. Chats use it until you select another browser, and its relay starts again after the app restarts.",
       action: next,
     },
   ],
@@ -4126,20 +4126,20 @@ const TOOL_GROUPS_TOUR: Tour = {
 /** Agent access given without being asked, and its answers reaching the chats as notices (2026-11-22). */
 const ACCESS_GRANTS_TOUR: Tour = {
   id: "access-grants-2026-11-22",
-  title: "Give access first; answers come to the chat",
+  title: "Allow access before a chat asks",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Agent access",
-      text: "Click <b>Agent access</b> on this rail.",
+      text: "Select <b>Agent access</b> here.",
       action: { kind: "appears", selector: ACCESS_PANEL },
     },
     {
       target: ACCESS_PANEL,
-      title: "Give access first",
-      text: "In the desktop app on a computer with agent access, <b>This computer</b> now offers <b>Give a chat access</b> (the chat open beside the panel first, then recent ones) and <b>Share a folder</b> by its path, each with your password, so an agent need not ask first. When a chat does ask, or asks for a folder, your answer comes into that chat as an <b>Agent access</b> notice: it neither waits nor tries again.",
+      title: "Allow access first",
+      text: "On a computer with agent access, the desktop app shows <b>Allow access…</b> here. Select it to give a chat access before the chat asks for it. When a chat asks for access or a folder, your answer appears in that chat as an <b>Agent access</b> notice.",
       action: next,
     },
   ],
@@ -4331,7 +4331,7 @@ const VOICE_DETECTOR_TOUR: Tour = {
     {
       target: null,
       title: "Other sounds are ignored",
-      text: "Voice input now detects speech in each part before it is transcribed, so coughs, music and clicks no longer produce text. You can select your languages in Settings → App → Voice input → <b>Language</b>. Text in other languages is then ignored.",
+      text: "Voice input now detects speech in each part before it is transcribed, so coughs, music and other noise no longer produce text. You can select your languages in Settings → App → Voice input → <b>Language</b>. Text in other languages is then ignored.",
       action: next,
     },
   ],
@@ -5328,7 +5328,7 @@ const WATCHES_TOUR: Tour = {
     {
       target: part("settings-tab-app"),
       title: "App settings",
-      text: "Click <b>App</b>.",
+      text: "Select <b>App</b>.",
       action: { kind: "click" },
     },
     {
@@ -5619,11 +5619,48 @@ const OMP_19_9_1_TOUR: Tour = {
   ],
 };
 
+/** A chat asks once for a whole job on a computer, and one password allows it (2027-01-06). */
+const ACCESS_JOBS_TOUR: Tour = {
+  id: "access-jobs",
+  title: "One request for a chat's work on your computer",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Agent access",
+      text: "Select <b>Agent access</b> here.",
+      action: { kind: "appears", selector: ACCESS_PANEL },
+      notOnPhone: true,
+    },
+    {
+      target: ACCESS_PANEL,
+      title: "One request, one password",
+      text: "A chat asks once for everything its work needs on your computer: the time, folders, and administrator rights (sudo). The computer shows a notification with <b>Review</b> and <b>Deny</b>. In the panel you can leave out a part or make it smaller. <b>Allow…</b> asks for your password once.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: null,
+      title: "See it and end it from any device",
+      text: "Each chat with access has a card. It shows what the chat can do, how much time is left, and which commands it runs. <b>End access</b> takes everything away, and so does the end of the time. <b>Allow access…</b> at the computer allows a chat before it asks.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-06-access-jobs",
+    when: "2027-01-01T20:30:00Z",
+    summary:
+      "A chat that needs one of your computers asks once for everything its work needs: the time, folders, and administrator rights (sudo). You allow it at the computer with one password, and can leave out a part or make it smaller. The Agent access panel shows what each chat can do, how much time is left and which commands it runs. You can end its access from any device, and everything is taken away when the time is over. To use it, install the new version of the desktop app on that computer.",
+    tours: [ACCESS_JOBS_TOUR],
+  },
   {
     id: "2027-01-05-omp-19-9-1",
     when: "2026-12-31T20:45:00Z",

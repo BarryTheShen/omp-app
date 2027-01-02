@@ -89,10 +89,14 @@ export interface GuardStream {
   end(): void;
 }
 
-/** Opens stream `stream` on the guard; the guard's `ok` comes before any byte. */
+/**
+ * Opens stream `stream` on the guard; the guard's `ok` comes before any byte. `job`: the chat, when only its job lets it
+ * in, so that the guard ends the session with the job.
+ */
 export async function guardOpen(
   socketPath: string,
   stream: number,
+  job: string | undefined,
   handlers: { data(bytes: Uint8Array): void; close(reason: string): void },
 ): Promise<GuardStream | string> {
   const answered = Promise.withResolvers<string | null>();
@@ -129,7 +133,9 @@ export async function guardOpen(
   } catch {
     return "the guard is not running";
   }
-  socket.write(`${JSON.stringify({ op: "open", stream })}\n`);
+  socket.write(
+    `${JSON.stringify({ op: "open", stream, ...(job === undefined ? {} : { job }) })}\n`,
+  );
   const refused = await answered.promise;
   if (refused !== null) return refused;
   return {

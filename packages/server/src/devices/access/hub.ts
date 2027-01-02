@@ -6,7 +6,8 @@
 import type { AccessActivity, AccessMachine, ServerAccessFrame } from "@omp-app/contracts";
 import type { Logger } from "../../logging";
 import type { ActivityLog } from "./activity";
-import { AccessLink, LINK_CLOSE, type StreamHandle, type StreamSink } from "./link";
+import { type AccessAsks, askCommand } from "./asks";
+import { AccessLink, ASK_INSTEAD, LINK_CLOSE, type StreamHandle, type StreamSink } from "./link";
 import type { SshFiles } from "./ssh-files";
 import type { AccessStore } from "./store";
 
@@ -14,6 +15,8 @@ export interface AccessHubDeps {
   readonly store: AccessStore;
   readonly activity: ActivityLog;
   readonly files: SshFiles;
+  /** What the chats ask for and were given. */
+  readonly asks: AccessAsks;
   /** This server's address, as machines enrolled with it. */
   readonly serverOrigin: string;
   /** The chat a chat process's systemd scope id belongs to (`omp-app-chat-<id>.scope`), or null. */
@@ -24,6 +27,8 @@ export interface AccessHubDeps {
   readonly onActivity: (activity: AccessActivity) => void;
   /** Puts a notice into a chat (agent access given, taken away or denied; a folder request answered). */
   readonly notify?: (threadId: string, text: string) => void;
+  /** The same for what is over, which begins no turn of its own. */
+  readonly news?: (threadId: string, text: string) => void;
   readonly logger?: Logger;
 }
 
@@ -43,19 +48,22 @@ export class AccessHub {
       void deps.files.write(deps.store.list()).catch((error: unknown) => hub.#warn("files", error));
       hub.#changed();
     });
-    deps.store.onRemoved((machineId) => {
+    deps.store.onRemoved((machineId, alias) => {
       hub.#links.get(machineId)?.end(LINK_CLOSE.removed, "removed");
+      void deps.asks.machineGone(machineId, alias);
       void deps.activity.remove(machineId);
     });
     return hub;
   }
 
-  /** A machine's link socket opened: the link challenges it at once. */
+  /** A machine's link socket opened: the link challenges it at once. `knowsJobs`: the machine said so in its address. */
   attach(
     send: (frame: ServerAccessFrame) => void,
     close: (code: number, reason: string) => void,
+    knowsJobs = false,
   ): AccessLink {
     const link = new AccessLink({
+      knowsJobs,
       send,
       close,
       machine: (id) => this.#deps.store.byId(id),
@@ -82,6 +90,12 @@ export class AccessHub {
           machine: machine.alias,
           on: changed.state.on,
         });
+        this.#deps.asks.heard(machine.id, {
+          on: changed.state.on && !changed.reviewPending,
+          until: changed.state.on ? changed.state.until : null,
+          grants: changed.grants,
+          jobs: changed.jobs,
+        });
         this.#changed();
       },
       onActivity: (_link, activity) => {
@@ -105,9 +119,21 @@ export class AccessHub {
           .remove(machine.id)
           .catch((error: unknown) => this.#warn("leave", error));
       },
-      notify: (threadId, text) => {
+      notify: (threadId, text, kind) => {
+        const machine = link.machine;
+        if (machine !== null && kind === "denied")
+          void this.#deps.asks.denied(machine.id, threadId);
+        // A chat whose request this answers is told once, with the answer to all it asked for.
+        if (
+          machine !== null &&
+          kind === "allowed" &&
+          link.state.on &&
+          this.#deps.asks.answeredByGrant(machine.id, threadId, link.jobs !== null)
+        )
+          return;
         this.#deps.logger?.info("device_access.notice", { thread: threadId });
-        this.#deps.notify?.(threadId, text);
+        if (kind === "removed") this.#deps.news?.(threadId, text);
+        else this.#deps.notify?.(threadId, text);
       },
     });
     link.start();
@@ -120,6 +146,7 @@ export class AccessHub {
     const machine = link.machine;
     if (machine === null || this.#links.get(machine.id) !== link) return;
     this.#links.delete(machine.id);
+    this.#deps.asks.unlinked(machine.id);
     void this.#deps.files
       .setKey(machine.alias, null)
       .catch((error: unknown) => this.#warn("key", error));
@@ -149,9 +176,15 @@ export class AccessHub {
     return true;
   }
 
+  /** Ends a chat's job on a machine; false when it has no link, or its version knows no jobs. */
+  endJob(machineId: string, threadId: string): boolean {
+    return this.#links.get(machineId)?.endJob(threadId) ?? false;
+  }
+
   /**
    * Opens a session for an agent's `ssh <alias>`, from a chat process's scope (or none); a reason when refused. The
-   * chat's name goes with it, so a machine that keeps chat grants can name the chat to its person.
+   * chat's name goes with it, so a machine that keeps chat grants can name the chat to its person. A chat that has to ask
+   * first is told the command that asks for all it needs at once.
    */
   async openStream(
     alias: string,
@@ -165,9 +198,14 @@ export class AccessHub {
       threadId === null ? null : await (this.#deps.chatName?.(threadId) ?? Promise.resolve(null));
     // Looked up after the name: the link may have gone meanwhile.
     const link = this.#links.get(machine.id);
-    if (link === undefined) return `${alias}: agent access is off`;
-    const handle = link.openStream(threadId, sink, chat ?? undefined);
-    return typeof handle === "string" ? `${alias}: ${handle}` : handle;
+    const handle =
+      link === undefined ? ASK_INSTEAD.off : link.openStream(threadId, sink, chat ?? undefined);
+    if (typeof handle !== "string") return handle;
+    const reasons: readonly string[] = Object.values(ASK_INSTEAD);
+    if (threadId === null || !reasons.includes(handle)) return `${alias}: ${handle}`;
+    return this.#deps.asks.waits(machine.id, threadId)
+      ? `${alias}: ${handle}. Your request waits for its owner, and their answer comes into this chat as a notice: do not try again until then`
+      : `${alias}: ${handle}. Ask its owner once for all this job needs: ${askCommand(alias)}`;
   }
 
   #changed(): void {

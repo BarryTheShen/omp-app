@@ -3,6 +3,7 @@
  * run, so a test file naming fewer of them failed the next one, in the order the build Mac lists the files.
  */
 import { mock } from "bun:test";
+import { createElement, type ReactNode } from "react";
 import { views } from "./fakeViews";
 
 /** The addresses given to the share sheet. */
@@ -12,6 +13,26 @@ export const opened: string[] = [];
 export const alerts: string[] = [];
 /** The link iOS started the app with. */
 export const startedWith: { link: string | null } = { link: null };
+
+/** A text, and what is pressed, as a page has them: a test finds a button by its label. */
+const Text = ({ children }: { readonly children?: ReactNode }) =>
+  createElement("span", null, children);
+const Pressable = ({
+  accessibilityLabel,
+  disabled,
+  onPress,
+  children,
+}: {
+  readonly accessibilityLabel?: string;
+  readonly disabled?: boolean;
+  readonly onPress?: () => void;
+  readonly children?: ReactNode;
+}) =>
+  createElement(
+    "button",
+    { type: "button", "aria-label": accessibilityLabel, disabled, onClick: onPress },
+    children,
+  );
 
 const appListeners = new Set<(state: string) => void>();
 /** Whether the app is in front: "active", or "background" once it was put away. */
@@ -25,6 +46,9 @@ export const appState = {
 
 mock.module("react-native", () => ({
   ...views,
+  Text,
+  Pressable,
+  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 / 3 },
   Alert: { alert: (_title: string, words: string) => void alerts.push(words) },
   AppState: {
     get currentState() {
@@ -50,6 +74,12 @@ mock.module("react-native", () => ({
   },
   Platform: { OS: "ios" },
   Share: { share: async ({ url }: { url: string }) => void shared.push(url) },
+}));
+
+// iOS's own symbols and its blur.
+mock.module("expo-symbols", () => ({ SymbolView: () => null }));
+mock.module("expo-blur", () => ({
+  BlurView: ({ children }: { readonly children?: ReactNode }) => children,
 }));
 
 // Its taps in the hand, which a computer has none of.
