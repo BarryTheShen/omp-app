@@ -10,7 +10,7 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "New chat"
 - extendedWaitUntil:
-    visible: "What should omp do\\?"
+    visible: "What do you want to work on\\?"
     timeout: 20000
 # Its omp has started by then.
 - extendedWaitUntil:
@@ -20,7 +20,7 @@ appId: app.ompapp.native
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "What should omp do\\?"
+    visible: "What do you want to work on\\?"
     timeout: 30000
 - takeScreenshot: new-again
 - tapOn:
