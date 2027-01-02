@@ -75,7 +75,9 @@ realTest.describe("a chat gone on with in another program", () => {
       await page.keyboard.press("Escape");
 
       await pick("Continue in pi…");
-      await expect(dialog(page)).toContainText("a summary of “count_reply roof”");
+      await expect(dialog(page)).toContainText(
+        "a summary and the last messages of “count_reply roof”",
+      );
       const along = dialog(page).getByRole("checkbox");
       await expect(along).toHaveCount(2);
       for (const name of ["Move its open thread and the feature requests", "Move its wake-up"])

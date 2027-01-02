@@ -81,7 +81,7 @@ realTest(
       .click();
     await expect(settings.getByText(why)).toBeVisible();
     await expect(settings.getByText("Updated from", { exact: false })).toHaveCount(0);
-    await expect(settings.getByRole("button", { name: "Go back to 0.3.9" })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Restore 0.3.9" })).toBeVisible();
     expect(realApp.problems).toEqual([]);
   },
 );

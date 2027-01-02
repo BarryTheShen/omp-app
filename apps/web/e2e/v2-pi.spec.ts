@@ -356,11 +356,11 @@ otherTest(
     await said(page, "tool said: Started background task");
     await panel(page, "Jobs").click();
     await beside(page)
-      .getByRole("button", { name: /Long job/ })
+      .getByRole("button", { name: /^Long job/ })
       .click();
     await expect(beside(page)).toContainText(/Output\s*begun/, { timeout: MINUTE });
-    await button(page, "Cancel job").click();
-    await expect(beside(page)).toContainText("Cancelled", { timeout: MINUTE });
+    await button(page, "Stop job").click();
+    await expect(beside(page)).toContainText("Canceled", { timeout: MINUTE });
     // Its end is a line of the chat, as any background job's.
     await said(page, /Background job cancelled\s*\[bash\]\s*Long job[\s\S]*pong\s*$/);
 
@@ -474,6 +474,7 @@ otherTest(
     await said(page, /with more thought[\s\S]*pong/);
 
     await panel(page, "Usage").click();
+    await button(page, "Tokens and messages").click({ timeout: MINUTE });
     await expect(page.getByRole("group", { name: "Entire chat", exact: true })).toContainText(
       /Replies\s*[4-9]/,
       { timeout: MINUTE },
@@ -512,17 +513,16 @@ otherTest(
     const topic = beside(page).getByRole("region", { name: "Side question" });
     const answers = topic.getByRole("article");
     await expect(answers).toContainText(/What is this about\?[\s\S]*pong/, { timeout: MINUTE });
-    await button(page, "Follow up").click();
-    const field = beside(page).getByRole("textbox", { name: "Follow up:" });
+    const field = beside(page).getByRole("textbox", { name: "Follow-up question" });
     await field.fill("Say more.");
     await field.press("Enter");
     await expect(answers.last()).toContainText(/Say more\.[\s\S]*pong/, { timeout: MINUTE });
     await expect(transcript(page)).not.toContainText("What is this about?");
-    await panel(page, "Questions").click();
+    await panel(page, "Side questions").click();
     await expect(topic).toHaveCount(0);
     await page.reload();
     await live(page);
-    await panel(page, "Questions").click();
+    await panel(page, "Side questions").click();
     await expect(answers).toHaveCount(2, { timeout: MINUTE });
   },
 );

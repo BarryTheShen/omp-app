@@ -165,7 +165,7 @@ realTest.describe("a chat of another program than omp", () => {
       await answered(page, "bread and butter");
       await expect(runsOn(page)).toHaveCount(0);
       await page.keyboard.press("Control+Alt+KeyB");
-      const facts = page.getByRole("region", { name: "This chat" });
+      const facts = page.getByRole("region", { name: "This chat", exact: true });
       await expect(facts).toContainText("Runs onEcho");
 
       // The choice was for that chat alone; the setting is for every one after it, on every device.
@@ -438,6 +438,7 @@ realTest.describe("a chat of another program than omp", () => {
       await other.close();
 
       await page.keyboard.press("Control+Alt+KeyB");
+      await page.getByRole("button", { name: "Tokens and messages" }).click({ timeout: MINUTE });
       const numbers = (title: string) => page.getByRole("group", { name: title, exact: true });
       await expect(numbers("Current context")).toContainText(/Your messages\s*2\s*Replies\s*2/, {
         timeout: MINUTE,
@@ -557,30 +558,35 @@ realTest.describe("a chat of another program than omp", () => {
         await send(page, "hello there");
         await answered(page, "hello there");
         await page.keyboard.press("Control+Alt+KeyB");
-        const accounts = page.getByRole("region", { name: "Your accounts in Echo" });
+        const accounts = page.getByRole("region", { name: "Limits in Echo" });
         const full = (within: Locator) =>
           within.getByRole("progressbar", { name: "echo, 5 hour limit" });
         await expect(full(accounts)).toHaveAttribute("aria-valuenow", "60", { timeout: MINUTE });
 
-        const pause = page.getByRole("region", { name: "Pause at the limit" });
-        await pause.getByRole("textbox", { name: "Pause at this percent" }).fill("50");
-        await pause.getByRole("switch", { name: "Pause this chat at its usage limit" }).click();
+        const pause = page.getByRole("region", { name: "Pause this chat at" });
+        await pause.getByRole("button", { name: "Limit", exact: true }).click();
+        const percent = pause.getByRole("textbox", { name: "Percent of the 5-hour window" });
+        await percent.fill("50");
+        await percent.press("Enter");
         const paused = page.locator('[data-tour="paused"]');
         await expect(paused).toContainText("At 50% of echo's 5-hour limit", { timeout: MINUTE });
-        await pause.getByRole("switch", { name: "Pause this chat at its usage limit" }).click();
+        await pause.getByRole("button", { name: "Off", exact: true }).click();
         await expect(paused).toHaveCount(0, { timeout: MINUTE });
 
         // An omp chat's panel has omp's accounts, which are none here.
         await startNewChat(page);
         await live(page);
-        await expect(
-          page.getByRole("region", { name: "Your accounts", exact: true }),
-        ).toContainText("Your accounts report no usage limits.", { timeout: MINUTE });
+        await expect(page.getByRole("region", { name: "Limits", exact: true })).toContainText(
+          "Your accounts report no usage limits.",
+          { timeout: MINUTE },
+        );
         await expect(accounts).toHaveCount(0);
         await page.keyboard.press("Control+Shift+KeyD");
-        await expect(
-          full(page.getByRole("region", { name: "Usage windows in Echo" })),
-        ).toHaveAttribute("aria-valuenow", "60", { timeout: MINUTE });
+        await expect(full(page.getByRole("region", { name: "Limits in Echo" }))).toHaveAttribute(
+          "aria-valuenow",
+          "60",
+          { timeout: MINUTE },
+        );
         nothingRefused(realApp);
         expect(realApp.problems).toEqual([]);
       },
