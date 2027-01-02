@@ -204,9 +204,10 @@ test("what is to be stored while the server is away is stored once it is there, 
   expect(await tool("retain", { items: [{ content: "tea" }] })).toBe("1 memory queued.");
   memory?.answered([say("user", "one")]);
   await memory?.end();
-  // Of the person alone, as the chats are.
-  for (const name of await kept())
-    expect((await stat(join(waiting(), name))).mode & 0o777).toBe(0o600);
+  // Of the person alone, as the chats are (Windows has no such rights).
+  if (process.platform !== "win32")
+    for (const name of await kept())
+      expect((await stat(join(waiting(), name))).mode & 0o777).toBe(0o600);
   expect(await kept()).toHaveLength(2);
   // Tried a few times more.
   await Bun.sleep(100);

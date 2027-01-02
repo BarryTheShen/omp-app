@@ -128,6 +128,8 @@ test("it is what omp reads itself", async () => {
   const [said, wrong] = await Promise.all([
     new Response(omp.stdout).text(),
     new Response(omp.stderr).text(),
+    // Windows removes no folder a program still has files open in.
+    omp.exited,
   ]);
   const line = said.split("\n").find((each) => each.startsWith("told "));
   if (line === undefined) throw new Error(wrong);
