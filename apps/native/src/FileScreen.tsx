@@ -134,6 +134,8 @@ interface Merging {
   readonly mine: string;
   /** The right side, as it is edited. */
   readonly merged: string;
+  /** Why the last press did nothing: both texts stay. */
+  readonly problem?: string;
 }
 
 /** A file on a screen of its own, its name in the bar over it. */
@@ -419,18 +421,27 @@ export function FileContent({
     };
   }, [client, folder, path]);
 
-  /** Saves the text over the version read, or as a file again when it was deleted; says its new version. */
+  /** What went wrong, in the file's line and, while they show, beside both texts. */
+  const failed = (why: string): void => {
+    setStatus(why);
+    setMerging((was) => (was === null ? null : { ...was, problem: why }));
+  };
+
+  /**
+   * Saves the text over the version read, or as a file again when it was deleted; says its new version. A file that
+   * changed once more shows beside `latest`: what was typed since the press, or the right side of the two texts.
+   */
   async function write(
     mine: string,
     expected: string | null,
     done: string,
+    latest = (): string => typed.current?.text ?? mine,
   ): Promise<string | null> {
     setBusy(true);
     try {
       const written = await writeBytes(client, folder, path, encodeUtf8(mine), expected);
       if (written.kind === "conflict") {
-        // With what was typed since the press.
-        await compare(typed.current?.text ?? mine);
+        await compare(latest());
         return null;
       }
       openedFiles(client).drop(folder, path);
@@ -441,8 +452,7 @@ export function FileContent({
       setStatus(done);
       return written.hash;
     } catch (failure) {
-      setMerging(null);
-      setStatus(`Could not save the file. ${asSentence(failureText(failure))}`);
+      failed(`Could not save the file. ${asSentence(failureText(failure))}`);
       return null;
     } finally {
       setBusy(false);
@@ -481,7 +491,7 @@ export function FileContent({
       }
       setMerging({ disk, hash, mine, merged: mine });
     } catch (failure) {
-      setStatus(`Could not load the file from disk. ${asSentence(failureText(failure))}`);
+      failed(`Could not load the file from disk. ${asSentence(failureText(failure))}`);
     } finally {
       setBusy(false);
     }
@@ -505,7 +515,7 @@ export function FileContent({
 
   /** Saves the right side over the disk's text, which Undo writes back. */
   async function keepMine({ disk, hash, merged }: Merging): Promise<void> {
-    const saved = await write(merged, hash, "Saved");
+    const saved = await write(merged, hash, "Saved", () => merged);
     if (saved === null) return;
     setDraft(merged);
     settled();
@@ -538,8 +548,7 @@ export function FileContent({
       await discard();
       setStatus(`Your version was saved as ${copy}`);
     } catch (failure) {
-      setMerging(null);
-      setStatus(`Could not save the file. ${asSentence(failureText(failure))}`);
+      failed(`Could not save the file. ${asSentence(failureText(failure))}`);
     } finally {
       setBusy(false);
     }
@@ -758,6 +767,11 @@ export function FileContent({
               An agent or another program changed {name}. Your version is on the right, where you
               can edit it before you save.
             </Text>
+            {merging.problem === undefined ? null : (
+              <Text accessibilityRole="alert" style={styles.problem}>
+                {merging.problem}
+              </Text>
+            )}
             <View style={styles.choices}>
               <Button
                 tall

@@ -152,6 +152,8 @@ export function FileViewer({
   const [status, setStatus] = useState<string | null>(null);
   /** Both texts of a file that changed since it was opened, side by side. */
   const [conflict, setConflict] = useState<(OnDisk & { readonly mine: string }) | null>(null);
+  /** Why the last step of settling it did nothing. */
+  const [unsettled, setUnsettled] = useState<string | null>(null);
   const [merged, setMerged] = useState("");
   const [confirmRecreate, setConfirmRecreate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -413,13 +415,16 @@ export function FileViewer({
     }
   };
 
-  /** One step of settling a changed file; what goes wrong is said in the file's line. */
+  /** One step of settling a changed file. What goes wrong is said in the file's line, and beside both texts, which stay. */
   const settle = async (step: () => Promise<void>): Promise<void> => {
     setBusy(true);
+    setUnsettled(null);
     try {
       await step();
     } catch (error) {
-      setStatus(`Could not complete the action. ${asSentence(errorText(error))}`);
+      const why = `Could not complete the action. ${asSentence(errorText(error))}`;
+      setStatus(why);
+      setUnsettled(why);
     } finally {
       setBusy(false);
     }
@@ -428,6 +433,7 @@ export function FileViewer({
   /** Shows the disk's text beside `text`. */
   const compare = async (text: string): Promise<void> => {
     const there = await onDisk(files, folder, path);
+    setUnsettled(null);
     setMerged(text);
     setConflict({ ...there, mine: text });
   };
@@ -792,6 +798,11 @@ export function FileViewer({
                 />
               </Suspense>
             </Boundary>
+          )}
+          {unsettled !== null && (
+            <p role="alert" className="text-sm text-bad-ink">
+              {unsettled}
+            </p>
           )}
           {conflict !== null && (
             <DialogFooter className="flex-wrap gap-2">

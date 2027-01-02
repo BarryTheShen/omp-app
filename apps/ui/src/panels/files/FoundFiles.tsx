@@ -29,14 +29,21 @@ export function useFoundList({
   const { found, problem } = searched;
   const [at, setAt] = useState(0);
   const list = useRef<HTMLDivElement | null>(null);
+  const open = (each: FileSearchCandidate | undefined) => {
+    if (each !== undefined) onOpen(each.path, each.kind === "directory");
+  };
+  /** Whether the list answers what is typed: until then it shows the answer for the letters before. */
+  const isOfWord = searched.word === word.trim();
+  /** Enter was pressed before that answer came: its best one opens then. */
+  const entered = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another word's answer starts at its best
   useEffect(() => {
     setAt(0);
     list.current?.scrollTo({ top: 0 });
+    if (!entered.current || !isOfWord) return;
+    entered.current = false;
+    open(found?.[0]);
   }, [searched.word]);
-  const open = (each: FileSearchCandidate | undefined) => {
-    if (each !== undefined) onOpen(each.path, each.kind === "directory");
-  };
   const go = (to: number) => {
     const next = Math.max(0, Math.min((found?.length ?? 0) - 1, to));
     setAt(next);
@@ -60,13 +67,18 @@ export function useFoundList({
           placeholder="Search files"
           className="min-w-0 flex-1 self-stretch bg-transparent text-sm text-t1 outline-none placeholder:text-t3 max-sm:text-base"
           value={word}
-          onChange={(event) => onWord(event.target.value)}
+          onChange={(event) => {
+            entered.current = false;
+            onWord(event.target.value);
+          }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || word === "") return;
             if (event.key === "ArrowDown") go(at + 1);
             else if (event.key === "ArrowUp") go(at - 1);
-            else if (event.key === "Enter") open(found?.[at]);
-            else if (event.key === "Escape") onWord("");
+            else if (event.key === "Enter") {
+              if (isOfWord) open(found?.[at]);
+              else entered.current = true;
+            } else if (event.key === "Escape") onWord("");
             else return;
             event.preventDefault();
             event.stopPropagation();

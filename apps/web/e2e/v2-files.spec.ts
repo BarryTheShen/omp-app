@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { openFiles, panel, row, tree } from "./files-panel";
@@ -326,6 +326,15 @@ realTest.describe("new UI: the Files panel", () => {
         timeout: 10_000,
       });
       await page.getByRole("button", { name: "Save" }).click();
+      await expect(both).toContainText("mine again");
+      // A save that fails says so beside both texts, which stay.
+      await rm(plan);
+      await mkdir(plan);
+      await dialog.getByRole("button", { name: "Keep mine" }).click();
+      await expect(dialog.getByRole("alert")).toContainText("Could not complete the action.");
+      await expect(both).toContainText("mine again");
+      await rmdir(plan);
+      await writeFile(plan, "mine\ntheirs again\n");
       await dialog.getByRole("button", { name: "Save mine as copy" }).click();
       await expect(dialog).toHaveCount(0);
       expect(await readFile(plan, "utf8")).toBe("mine\ntheirs again\n");
@@ -591,6 +600,13 @@ try {
       await expect(panel(page)).toContainText("No file or folder name contains “no-such-name”.");
       await search.press("Escape");
       await expect(tree(page)).toBeVisible();
+
+      // Enter right after the letters: the list still shows what it found before, and the file typed opens.
+      await search.fill("notes");
+      await expect(found.getByRole("option").first()).toBeVisible();
+      await search.fill("plan.txt");
+      await search.press("Enter");
+      await expect(editor(page)).toHaveText("the plan");
       expect(realApp.problems).toEqual([]);
     },
   );
