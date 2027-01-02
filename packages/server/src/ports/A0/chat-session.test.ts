@@ -6778,13 +6778,17 @@ describe("the chat session runtime: what an omp update relies on", () => {
     await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
     const process = created[0];
     if (process === undefined) throw new Error("missing fake host");
-    const row = { threadId: authorityThread, sessionFile: authorityFile };
+    const row = {
+      threadId: authorityThread,
+      sessionFile: authorityFile,
+      at: expect.any(Number) as number,
+    };
     // A host from before says nothing of them.
     process.emitEvent({ type: "agent_start" });
     expect(helpers.list()).toEqual([]);
     process.emitEvent({ type: "helpers", working: ["a", "b"], ended: [] });
     process.emitEvent({ type: "helpers", working: ["b"], ended: [{ id: "a", at: Date.now() }] });
-    expect(helpers.list()).toEqual([{ ...row, working: 1, recent: 2 }]);
+    expect(helpers.list()).toEqual([{ ...row, working: 1, recent: 1 }]);
     expect(JSON.stringify(replayed(runtimeContext, authorityThread))).not.toContain("helpers");
 
     // One the person woke works while the chat itself has settled: its omp is not stopped under it.
@@ -6796,12 +6800,12 @@ describe("the chat session runtime: what an omp update relies on", () => {
     process.emitEvent({ type: "helpers", working: ["b"], ended: [] });
 
     process.crash();
-    expect(helpers.list()).toEqual([{ ...row, working: 0, recent: 2 }]);
+    expect(helpers.list()).toEqual([]);
     await getHandler(handlers, "request")(request(authorityThread, "get_state"), call("one"));
     created.at(-1)?.emitEvent({ type: "helpers", working: ["c"], ended: [] });
-    expect(helpers.list()).toEqual([{ ...row, working: 1, recent: 3 }]);
+    expect(helpers.list()).toEqual([{ ...row, working: 1, recent: 1 }]);
     await runtimeContext.processRegistry.stop(authorityThread, 1);
-    expect(helpers.list()).toEqual([{ ...row, working: 0, recent: 3 }]);
+    expect(helpers.list()).toEqual([]);
     await helpers.close();
     await removeTree(root);
   });
