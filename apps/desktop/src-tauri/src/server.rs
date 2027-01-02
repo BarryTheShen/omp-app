@@ -91,7 +91,7 @@ const REMOTE_ERROR_PAGE: &str = "remote-error.html";
 /// turning on, off, extending, sudo, the review, what sessions show, and Remove. Each of the switch's commands acts
 /// only for a window whose server is the one this computer is linked to, and each that grants anything asks the
 /// person's password in the system's dialog, worded by the agent's guard from what it grants.
-const PAGE_PERMISSIONS: [&str; 44] = [
+const PAGE_PERMISSIONS: [&str; 46] = [
     "allow-read-clipboard-png",
     "allow-list-clipboard-files",
     "allow-read-clipboard-file",
@@ -116,6 +116,8 @@ const PAGE_PERMISSIONS: [&str; 44] = [
     "allow-access-events",
     "allow-access-job",
     "allow-access-end-job",
+    "allow-access-phone-code",
+    "allow-access-remove-phone",
     "allow-access-requests",
     "allow-access-remove",
     "allow-access-allow-folder",
@@ -366,8 +368,7 @@ pub fn server_names() -> std::collections::BTreeMap<String, String> {
 /// Names the server on `host` (an empty name takes it away).
 pub fn name_server(host: &str, name: &str) -> Result<(), String> {
     let file = names_file().ok_or("The app has no folder to save names.")?;
-    remote::set_name(&file, host, name)
-        .map_err(|error| format!("Could not save the name. {error}"))
+    remote::set_name(&file, host, name).map_err(|error| format!("Could not save the name. {error}"))
 }
 
 /// Forgets the server on `host` and its name; whether it was remembered.
@@ -740,7 +741,10 @@ pub fn quit(app: AppHandle) {
 
 /// The labels of the windows that are open now.
 fn open_labels(app: &AppHandle) -> Vec<String> {
-    app.webview_windows().into_keys().collect()
+    app.webview_windows()
+        .into_keys()
+        .filter(|label| windows::is_of_the_app(label))
+        .collect()
 }
 
 /// The window a launch or a command that names none means (see `windows::pick`): None when no window is open.
@@ -839,7 +843,7 @@ fn web_data_folder(app: &AppHandle) -> Option<PathBuf> {
         .clone()
 }
 
-fn new_window<'a>(
+pub fn new_window<'a>(
     app: &'a AppHandle,
     label: &str,
     page: WebviewUrl,
@@ -1305,7 +1309,7 @@ mod tests {
         assert_eq!(answer_problem(304), None);
         assert_eq!(answer_problem(399), None);
         let proxy = answer_problem(502);
-        assert_eq!(proxy.as_deref(), Some("it answered with HTTP 502"));
+        assert_eq!(proxy.as_deref(), Some("it returned HTTP 502"));
         assert!(answer_problem(404).is_some());
     }
 

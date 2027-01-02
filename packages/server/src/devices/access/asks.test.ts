@@ -26,6 +26,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
   const told: unknown[] = [];
   const settled: object[] = [];
   const questions: object[] = [];
+  const rung: Parameters<NonNullable<AccessAsksDeps["asked"]>>[0][] = [];
   const world = { linked: true };
   const all: AccessAsksDeps = {
     folder,
@@ -48,6 +49,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
     notify: (threadId, text) => notices.push([threadId, text]),
     news: (threadId, text) => news.push([threadId, text]),
     changed: (work) => told.push(work),
+    asked: (ask) => rung.push(ask),
     questions: {
       ask: async (question) => {
         questions.push(question);
@@ -87,6 +89,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
     until: at(2 * HOUR),
     grants,
     jobs,
+    phones: null,
   });
   return {
     asks: await open(),
@@ -101,6 +104,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
     told,
     settled,
     questions,
+    rung,
     world,
     pass: (ms: number) => {
       now += ms;
@@ -134,6 +138,19 @@ describe("what chats ask for on other computers", () => {
     expect(h.notices).toEqual([]);
   });
 
+  test("the person is told of each request, and it holds only while that one waits", async () => {
+    const h = await setUp();
+    await h.asks.command(h.ask());
+    await h.asks.command(h.ask({ minutes: 30 }));
+    expect(h.rung).toMatchObject([
+      { threadId: "t-1", chat: "Chat t-1", alias: "laptop" },
+      { threadId: "t-1", chat: "Chat t-1", alias: "laptop" },
+    ]);
+    expect(h.rung.map(({ waits }) => waits())).toEqual([false, true]);
+    await h.asks.command({ action: "withdraw", scope: "t-1", computer: "laptop" });
+    expect(h.rung.map(({ waits }) => waits())).toEqual([false, false]);
+  });
+
   test("outside a chat, and for a computer that is not there, it is refused with the reason", async () => {
     const h = await setUp();
     await expect(h.asks.command(h.ask({ scope: null }))).rejects.toThrow("in a chat");
@@ -156,8 +173,13 @@ describe("what chats ask for on other computers", () => {
       expect.objectContaining({
         thread: "mx1",
         chat: "t-1",
+        text: "Allow this chat to use laptop?",
         context: expect.stringContaining("~/work/app (read and change)"),
       }),
+    ]);
+    // A page that shows the question finds the request by it, with the computer's name.
+    expect(h.asks.work().asks).toMatchObject([
+      { alias: "laptop", threadId: "t-1", question: { thread: "mx1", ask: "e1" } },
     ]);
     // Another chat's job answers nothing of this one's.
     h.asks.heard(LAPTOP, h.on([h.job({ threadId: "t-2" })]));
@@ -240,7 +262,7 @@ describe("what chats ask for on other computers", () => {
     h.asks.heard(LAPTOP, h.on([]));
     expect(over()).toContain("its owner ended it");
     h.asks.heard(LAPTOP, h.on([h.job()]));
-    h.asks.heard(LAPTOP, { on: false, until: null, grants: [], jobs: [] });
+    h.asks.heard(LAPTOP, { on: false, until: null, grants: [], jobs: [], phones: null });
     expect(over()).toContain("turned off");
     h.asks.heard(LAPTOP, h.on([h.job()]));
     h.pass(HOUR);
@@ -312,7 +334,7 @@ describe("what chats ask for on other computers", () => {
     expect(h.ended).toEqual(["t-1"]);
     expect(h.asks.work().asks.map((each) => each.threadId)).toEqual(["t-2"]);
     await h.asks.machineGone(LAPTOP, "laptop");
-    expect(h.asks.work()).toEqual({ asks: [], jobs: [] });
+    expect(h.asks.work()).toEqual({ asks: [], jobs: [], phones: [] });
     expect(h.news.at(-1)).toEqual(["t-2", expect.stringContaining("was removed")]);
   });
 

@@ -11,6 +11,10 @@ export const shared: string[] = [];
 /** The addresses opened outside the app, and the words of the alerts shown. */
 export const opened: string[] = [];
 export const alerts: string[] = [];
+/** The choices of iOS's sheets, as they were shown; a test picks one by its words. */
+export const sheets: { readonly title: string; readonly pick: (label: string) => void }[] = [];
+/** What the app was launched with (`Settings`). */
+export const launchedWith: Record<string, unknown> = {};
 /** The link iOS started the app with. */
 export const startedWith: { link: string | null } = { link: null };
 
@@ -49,6 +53,17 @@ mock.module("react-native", () => ({
   Text,
   Pressable,
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 / 3 },
+  ActionSheetIOS: {
+    showActionSheetWithOptions: (
+      { title, options }: { title: string; options: string[] },
+      picked: (index: number) => void,
+    ) => void sheets.push({ title, pick: (label) => picked(options.indexOf(label)) }),
+  },
+  FlatList: views.View,
+  Modal: views.View,
+  Settings: { get: (name: string) => launchedWith[name] },
+  TextInput: views.View,
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   Alert: { alert: (_title: string, words: string) => void alerts.push(words) },
   AppState: {
     get currentState() {

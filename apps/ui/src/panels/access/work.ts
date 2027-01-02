@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { afterOutage, follow } from "../../follow";
 import { oneRowPerRun } from "./machines";
 
-const NONE: AccessWork = { asks: [], jobs: [] };
+const NONE: AccessWork = { asks: [], jobs: [], phones: [] };
 
 /** The open requests and running jobs; none from a server whose version knows none. `take` shows an answer at once. */
 export function useAccessWork(client: AppClient | null): {

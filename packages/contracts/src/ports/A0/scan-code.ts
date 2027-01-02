@@ -62,8 +62,8 @@ export function toBase64Url(bytes: Uint8Array): string {
 
 const ascii = (text: string): Uint8Array => Uint8Array.from(text, (each) => each.charCodeAt(0));
 
-/** HMAC-SHA-256 with a key of 32 bytes. */
-async function hmac(sha256: Sha256, key: Uint8Array, text: string): Promise<Uint8Array> {
+/** HMAC-SHA-256 of an ASCII text, with a key of 32 bytes. */
+export async function hmac(sha256: Sha256, key: Uint8Array, text: string): Promise<Uint8Array> {
   const padded = (pad: number, rest: Uint8Array): Uint8Array => {
     const bytes = new Uint8Array(64 + rest.length).fill(pad, 0, 64);
     key.forEach((byte, at) => {

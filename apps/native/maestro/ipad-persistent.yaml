@@ -50,7 +50,7 @@ appId: app.ompapp.native
 # Its wake-ups, from the same menu: the list and the form of one stand in one sheet.
 - tapOn: "Wake-ups…"
 - extendedWaitUntil:
-    visible: "None yet."
+    visible: "No wake-ups yet."
     timeout: 10000
 - waitForAnimationToEnd
 - tapOn: "Add wake-up"

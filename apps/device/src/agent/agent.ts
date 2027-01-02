@@ -1,8 +1,9 @@
 /**
  * `omp-app-device` (#20): the person's agent on a machine. It enrolls the machine with a server, turns access on (the
- * guard asks the person's password), keeps the access link open only while on, relays sessions between the link and the
+ * guard asks the person's password), keeps the access link open while on, relays sessions between the link and the
  * guard, and signs what the guard reports into records for the server. The guard owns the deadline: when it says off,
- * the agent closes the link.
+ * the agent closes the link. Once the person added a phone that may allow jobs, a link without any session stays open
+ * while access is off, as the phone reaches the guard through it.
  *
  * Files: `<data>/machine.json` (server, id, alias), `<data>/identity.pem` (the identity key, owner-only), `<data>/seq`
  * (the last record number). A local control socket `<runtime>/agent.sock` (owner-only) serves the desktop app and the
@@ -14,11 +15,15 @@ import { join } from "node:path";
 import {
   AccessEnrolled,
   type AccessJob,
+  type AccessPhone,
+  type AccessPhoneAsk,
   type AccessRecord,
   type AccessState,
   accessRecordSigningText,
   DEVICE_ACCESS_PATHS,
+  phoneCode,
 } from "@omp-app/contracts";
+import { encode } from "uqr";
 import { z } from "zod";
 import { type ChatGrant, ChatGrants, type ChatRequest, chatName } from "./chat-grants";
 import {
@@ -102,16 +107,44 @@ const GuardStateBody = z.object({
         until: z.string(),
         folders: z.array(z.object({ path: z.string(), at: z.string(), write: z.boolean() })),
         sudoUntil: z.string().nullable(),
+        /** The phone that allowed it; null when it was the password. */
+        phone: z.string().nullable().default(null),
       }),
     )
     .nullable()
     .default(null),
+  /** The phones that may allow jobs; a guard before them has no such list, and takes none. */
+  phones: z
+    .array(z.object({ id: z.string(), name: z.string(), addedAt: z.string() }))
+    .nullable()
+    .default(null),
 });
+
+/** What the guard answers a phone. */
+const PhoneAnswer = z.object({
+  problem: z.string().nullable(),
+  number: z.string().optional(),
+  state: GuardStateBody,
+});
+
+/** A phone that may allow jobs, as the window shows it. */
+export interface KnownPhone extends AccessPhone {
+  /** ISO time. */
+  readonly addedAt: string;
+}
+
+/** The code for one more phone, as the window draws it: each row of its squares as 0 and 1, and until when it holds. */
+export interface PhoneCode {
+  readonly rows: readonly string[];
+  readonly until: string;
+}
 
 /** A job that runs, as the window shows it. */
 export interface RunningJob extends AccessJob {
   readonly chat: string;
   readonly startedAt: string;
+  /** The phone that allowed it; null when it was the password. */
+  readonly phone: string | null;
 }
 
 /** What a chat is given with one password. */
@@ -196,7 +229,8 @@ export type AgentEvent =
   | { readonly type: "notice"; readonly text: string; readonly kind?: "request" }
   | { readonly type: "folders"; readonly folders: Folders }
   | { readonly type: "chats"; readonly chats: Chats }
-  | { readonly type: "jobs"; readonly jobs: readonly RunningJob[] };
+  | { readonly type: "jobs"; readonly jobs: readonly RunningJob[] }
+  | { readonly type: "phones"; readonly phones: readonly KnownPhone[] };
 
 /** Chats asking to reach this computer, and the chats allowed to (PLAN §7f), for the linked server. */
 export interface Chats {
@@ -257,6 +291,10 @@ export class Agent {
   #folders: Folders = { asks: [], shared: [] };
   /** The running jobs as the guard last said; null while its version knows none. */
   #jobs: readonly RunningJob[] | null = null;
+  /** The phones that may allow jobs, as the guard last said; null while its version takes none. */
+  #phones: readonly KnownPhone[] | null = null;
+  /** Runs while a code for one more phone is shown: that phone adds itself over the link. */
+  #codeShown: ReturnType<typeof setTimeout> | null = null;
   /** Folder requests already told about. */
   #asksTold = new Set<string>();
   /** The chat each session stream was opened for, by stream (the last 500): what a session runs or asks is named by it. */
@@ -310,6 +348,8 @@ export class Agent {
 
   async stop(): Promise<void> {
     this.#stopped = true;
+    if (this.#codeShown !== null) clearTimeout(this.#codeShown);
+    this.#codeShown = null;
     this.#stopWatch?.();
     this.#closeLink();
   }
@@ -429,6 +469,65 @@ export class Agent {
     }
   }
 
+  /** The phones that may allow jobs; null while the guard's version takes none. */
+  get phones(): readonly KnownPhone[] | null {
+    return this.#phones;
+  }
+
+  /**
+   * A code for one more phone (`callerPid` asks the person's password), for a window of this computer's own to show: who
+   * reads it has the phone's key, so it goes to no page of a server. Returns why not as a text.
+   */
+  async showPhoneCode(callerPid: number): Promise<PhoneCode | string> {
+    const machine = this.#machine;
+    if (machine === null) return "this computer is not linked to a server";
+    if (this.#phones === null)
+      return "this computer's guard is an earlier version. Install the update and try again";
+    const answer = await guardRequest(
+      this.#options.guardSocket,
+      { op: "show-code", pid: callerPid, ...this.#server() },
+      PASSWORD_WAIT_MS,
+    );
+    if (!answer.ok) return answer.reason;
+    const { key, until } = z.object({ key: z.string(), until: z.string() }).parse(answer.body);
+    if (this.#codeShown !== null) clearTimeout(this.#codeShown);
+    this.#codeShown = setTimeout(
+      () => {
+        this.#codeShown = null;
+        if (!this.#keepsLink) this.#closeLink();
+      },
+      Math.max(0, Date.parse(until) - Date.now()),
+    );
+    this.#connect();
+    const { data } = encode(phoneCode(machine.machineId, key), { ecc: "M", border: 2 });
+    return { rows: data.map((row) => row.map((dark) => (dark ? "1" : "0")).join("")), until };
+  }
+
+  /** The guard takes no more allowances from this phone (no password: it only takes away). */
+  async removePhone(phone: string): Promise<string | null> {
+    return (await this.#phoneAsks({ op: "remove", phone })).problem;
+  }
+
+  /** What a phone asks of the guard. An allowance turns access on when it is off, as a password does. */
+  async #phoneAsks(
+    ask: AccessPhoneAsk,
+  ): Promise<{ readonly problem: string | null; readonly number?: string }> {
+    if (this.#phones === null)
+      return { problem: "its agent access is an earlier version. Install the update there" };
+    if (ask.op !== "allow") {
+      const answer = await guardRequest(this.#options.guardSocket, { op: "phone", ask });
+      if (!answer.ok) return { problem: answer.reason };
+      const { problem, number } = PhoneAnswer.parse(answer.body);
+      return { problem, ...(number === undefined ? {} : { number }) };
+    }
+    this.#turningOn += 1;
+    try {
+      return { problem: await this.#askOn({ op: "phone", ask }) };
+    } finally {
+      this.#turningOn -= 1;
+    }
+  }
+
   /** Ends a chat's job: everything it had goes (no password: it only takes away). Returns why not, or null. */
   async endJob(threadId: string): Promise<string | null> {
     const answer = await guardRequest(this.#options.guardSocket, {
@@ -449,11 +548,13 @@ export class Agent {
       PASSWORD_WAIT_MS,
     );
     if (!answer.ok) return answer.reason;
+    const byPhone = PhoneAnswer.safeParse(answer.body);
+    if (byPhone.success && byPhone.data.problem !== null) return byPhone.data.problem;
     if (key !== null) {
       this.#sessionKey = key.privateKey;
       this.#publicOfSession = key.publicKey;
     }
-    const guard = GuardStateBody.parse(answer.body);
+    const guard = byPhone.success ? byPhone.data.state : GuardStateBody.parse(answer.body);
     this.#takeJobs(guard.jobs);
     this.#setState({
       on: true,
@@ -510,6 +611,29 @@ export class Agent {
     for (const { threadId } of before ?? [])
       if (!this.#mayReach(threadId)) this.#link?.endChat(threadId);
     this.#tell({ type: "jobs", jobs: jobs ?? [] });
+    // Whoever sits at this computer hears what was allowed on a phone: no dialog said it here.
+    for (const { threadId, chat, until, phone } of jobs ?? []) {
+      const was = before?.find((each) => each.threadId === threadId);
+      if (phone !== null && (was === undefined || was.until !== until))
+        this.#notice(
+          `The chat \u201c${chat}\u201d${this.#onServer()} can use this computer until ${new Date(until).toLocaleTimeString()}. It was allowed on ${phone}.`,
+        );
+    }
+  }
+
+  /** The guard's phones: watchers and the server hear a change, and the link stays open while there is one. */
+  #takePhones(phones: z.infer<typeof GuardStateBody>["phones"]): void {
+    if (JSON.stringify(phones) === JSON.stringify(this.#phones)) return;
+    this.#phones = phones;
+    this.#tell({ type: "phones", phones: phones ?? [] });
+    this.#link?.sendState();
+    if (this.#keepsLink) this.#connect();
+    else this.#closeLink();
+  }
+
+  /** The link is open while access is on, for a phone that may turn it on, and for one that is being added. */
+  get #keepsLink(): boolean {
+    return this.#state.on || (this.#phones?.length ?? 0) > 0 || this.#codeShown !== null;
   }
 
   /** Whether a chat may open sessions: allowed until removed, or for a job that runs. */
@@ -841,6 +965,8 @@ export class Agent {
     this.#reach = [];
     this.#setState({ on: false });
     this.#closeLink();
+    // A new one, which carries no session, for a phone that may allow the next job.
+    this.#connect();
   }
 
   #closeLink(): void {
@@ -851,11 +977,14 @@ export class Agent {
     link?.close();
   }
 
-  /** Opens the link while on; a dropped link is opened again, waiting longer each time, while access stays on. */
+  /** Opens the link where it is kept (`#keepsLink`); a dropped one is opened again, waiting longer each time. */
   #connect(): void {
     const machine = this.#machine;
     const identity = this.#identity;
-    if (machine === null || identity === null || this.#link !== null || !this.#state.on) return;
+    if (this.#stopped || machine === null || identity === null || this.#link !== null) return;
+    if (!this.#keepsLink) return;
+    if (this.#retry !== null) clearTimeout(this.#retry);
+    this.#retry = null;
     const link: MachineLink = new MachineLink({
       serverOrigin: machine.serverOrigin,
       machineId: machine.machineId,
@@ -887,6 +1016,8 @@ export class Agent {
           sudoUntil,
           folders: folders.map(({ path, at, write }) => ({ path, at, write })),
         })) ?? null,
+      phones: () => this.#phones,
+      onPhone: (ask) => this.#phoneAsks(ask),
       onEndJob: (threadId) => void this.endJob(threadId),
       allowed: (threadId) => this.#mayReach(threadId),
       onAsk: (threadId, chat) => this.#chatAsked(threadId, chat),
@@ -905,7 +1036,7 @@ export class Agent {
         this.#link = null;
         this.#options.log?.(`link closed: ${code} ${reason}`);
         this.#tell({ type: "state", state: this.#state, linked: false });
-        if (!this.#state.on) return;
+        if (!this.#keepsLink) return;
         this.#retry = setTimeout(() => {
           this.#retry = null;
           this.#connect();
@@ -913,6 +1044,7 @@ export class Agent {
         this.#retryMs = Math.min(this.#retryMs * 2, 30_000);
       },
       onAuthenticated: () => {
+        this.#retryMs = 1_000;
         // Records made while no link was up (it dropped, or access went off before they ended), oldest first.
         const waiting = this.#unsent.splice(0);
         for (const [at, record] of waiting.entries()) {
@@ -925,7 +1057,6 @@ export class Agent {
       ...(this.#options.socket === undefined ? {} : { socket: this.#options.socket }),
     });
     this.#link = link;
-    this.#retryMs = 1_000;
   }
 
   /** The chat, when its job alone lets it in: its sessions then end with the job. */
@@ -950,6 +1081,7 @@ export class Agent {
         shared: state.data.shared,
       });
       this.#takeJobs(state.data.jobs);
+      this.#takePhones(state.data.phones);
       if (!state.data.on) this.#stopping = false;
       // On at the guard, but neither on here nor being turned on or off here: this agent restarted while access was on.
       // Nothing here shows or controls that access any more, so it goes off.

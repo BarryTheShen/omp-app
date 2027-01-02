@@ -1,6 +1,8 @@
 /** Settings → App → Stay connected: how long the app goes on after its person leaves it (`stayConnected.ts`). */
+
 import { Text } from "react-native";
 import { kit } from "../../dashboard/kit";
+import { DEVICE_NAME } from "../../deviceName";
 import { setStayMinutes, useStayMinutes } from "../../stayConnected";
 import { STAY_CHOICES } from "../../stayMinutes";
 import { Section } from "../../UsageTab";
@@ -19,7 +21,7 @@ export function StayPart() {
       <Segments label="Stay connected" choices={CHOICES} chosen={minutes} onPick={setStayMinutes} />
       <Text style={kit.muted}>
         iOS allows this only for apps that play sound, so the app plays silence in the background.
-        If your headphones switch to this iPhone automatically, turn this off.
+        If your headphones switch to this {DEVICE_NAME} automatically, turn this off.
       </Text>
     </Section>
   );

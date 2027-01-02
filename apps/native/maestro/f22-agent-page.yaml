@@ -72,19 +72,19 @@ appId: app.ompapp.native
     centerElement: true
 - tapOn: "Select repository"
 - extendedWaitUntil:
-    visible: "Choose workspace"
+    visible: "Select workspace"
     timeout: 10000
 # The folder it opens in is no repository: it says so and stays.
-- tapOn: "Choose workspace"
+- tapOn: "Select workspace"
 - extendedWaitUntil:
     visible: "There is no git repository in .*"
     timeout: 20000
 - takeScreenshot: f22-no-repository
 - tapOn: "site"
 - extendedWaitUntil:
-    visible: "Choose site"
+    visible: "Select site"
     timeout: 10000
-- tapOn: "Choose site"
+- tapOn: "Select site"
 - extendedWaitUntil:
     visible: "Select another"
     timeout: 20000

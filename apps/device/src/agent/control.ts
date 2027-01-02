@@ -75,6 +75,9 @@ const Request = z.discriminatedUnion("op", [
     sudoMinutes: z.number().int().min(1).max(30).nullable(),
   }),
   z.strictObject({ op: z.literal("end-job"), threadId: z.string().min(1).max(200) }),
+  /** A code for one more phone that may allow jobs, answered with the code itself: only for a window of the app's own. */
+  z.strictObject({ op: z.literal("phone-code"), pid: z.number().int().positive() }),
+  z.strictObject({ op: z.literal("remove-phone"), phone: z.string().min(1).max(60) }),
   z.strictObject({ op: z.literal("watch") }),
   /** Enrolls the running agent itself, so it links at the next turn-on without a restart. */
   z.strictObject({
@@ -106,6 +109,8 @@ export function agentStatus(agent: Agent): object {
     chats: agent.chats,
     /** Null: this computer's guard knows no jobs yet. */
     jobs: agent.jobs,
+    /** Null: this computer's guard takes no allowance from a phone yet. */
+    phones: agent.phones,
     /** What `~/` stands for in a folder a chat asks for. */
     home: homedir(),
   };
@@ -195,6 +200,18 @@ export async function serveControl(path: string, agent: Agent): Promise<() => vo
           }
           case "end-job":
             void agent.endJob(request.threadId).then(answer);
+            return;
+          case "phone-code":
+            void agent
+              .showPhoneCode(request.pid)
+              .then((code) =>
+                socket.end(
+                  typeof code === "string" ? `error ${code}\n` : `ok ${JSON.stringify(code)}\n`,
+                ),
+              );
+            return;
+          case "remove-phone":
+            void agent.removePhone(request.phone).then(answer);
             return;
           case "enroll":
             void agent

@@ -16,7 +16,7 @@ appId: app.ompapp.native
     env: { PAGE: "Shell", SAYS: "Allow Compound Commands", TIMES: "2" }
 - runFlow:
     file: settings-page.yaml
-    env: { PAGE: "Tools", SAYS: "Add a server", TIMES: "5" }
+    env: { PAGE: "Tools", SAYS: "Add server", TIMES: "5" }
 - runFlow:
     file: settings-page.yaml
     env: { PAGE: "Tasks", SAYS: "Plan Mode", TIMES: "4" }

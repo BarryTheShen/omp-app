@@ -8,13 +8,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { longLength } from "../../lengths";
 import { REORDERING } from "./grants";
-import { type FolderPoint, JOB_LENGTHS, type Points, SUDO_LENGTHS } from "./points";
-
-/** The lengths offered, with the one that was asked for among them. */
-const offered = (lengths: readonly number[], asked: number): readonly number[] =>
-  [...new Set([...lengths, asked])].sort((a, b) => a - b);
+import { type FolderPoint, JOB_LENGTHS, lengthChoices, type Points, SUDO_LENGTHS } from "./points";
 
 /** A small list of choices at the end of a row. */
 export function Choice<Value extends string | number>({
@@ -59,11 +54,6 @@ export function Choice<Value extends string | number>({
     </Select>
   );
 }
-
-const length = (minutes: number): { readonly value: number; readonly label: string } => ({
-  value: minutes,
-  label: longLength(minutes * 60_000),
-});
 
 /** One point: what it allows, whether it is selected (null: it belongs to every job), and its choice. */
 function Row({
@@ -121,7 +111,7 @@ export function PointRows({
           <Choice
             label="Time"
             value={points.minutes}
-            choices={offered(JOB_LENGTHS, points.minutes).map(length)}
+            choices={lengthChoices(JOB_LENGTHS, points.minutes)}
             disabled={disabled}
             onPick={(minutes) => onChange({ ...points, minutes })}
           />
@@ -165,7 +155,7 @@ export function PointRows({
             <Choice
               label="Time for sudo"
               value={points.sudoMinutes}
-              choices={offered(SUDO_LENGTHS, points.sudoMinutes).map(length)}
+              choices={lengthChoices(SUDO_LENGTHS, points.sudoMinutes)}
               disabled={disabled || !points.sudo}
               onPick={(sudoMinutes) => onChange({ ...points, sudoMinutes })}
             />

@@ -12,6 +12,7 @@ import { debugLogFailureText } from "../../../../ui/src/debugLogWords";
 import { AppSwitch } from "../../AppSwitch";
 import { setBoxJumpsOn, useBoxJumpsOn } from "../../boxJumpsSwitch";
 import { Button, kit } from "../../dashboard/kit";
+import { DEVICE_NAME } from "../../deviceName";
 import { shareBase64 } from "../../fileTransfer";
 import { setQuickPrompts, useQuickPrompts } from "../../quickPrompts";
 import { Section } from "../../UsageTab";
@@ -62,11 +63,11 @@ export function QuickPromptsPart() {
   );
 }
 
-/** The server this iPhone is paired with, and Forget (it pairs again before it reaches it). */
+/** The server this device is paired with, and Remove (it pairs again before it reaches it). */
 export function ServerPart({ origin, onForget }: { origin: string; onForget: () => void }) {
   return (
     <Section title="Server">
-      <Line title={new URL(origin).host} detail="This iPhone is paired with this server.">
+      <Line title={new URL(origin).host} detail={`This ${DEVICE_NAME} is paired with this server.`}>
         <Button label="Remove server" onPress={onForget} />
       </Line>
     </Section>

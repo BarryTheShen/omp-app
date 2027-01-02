@@ -24,7 +24,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
 
-use crate::commands;
+use crate::{commands, windows};
 
 const TRAY: &str = "agent-access";
 /// The most events kept for the panel (each session's output comes as events), and the most of their output.
@@ -421,6 +421,74 @@ pub async fn access_end_job(
     .await
 }
 
+/// Adds an iPhone or iPad that can allow requests with Face ID: the system asks the person's password, and the code with
+/// that phone's key is then shown in a window of the app's own. The page that asked is a server's and never has the code.
+#[tauri::command]
+pub async fn access_phone_code(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Value, String> {
+    let pid = std::process::id();
+    let own = app.clone();
+    for_linked_window(&app, &window, false, move |_| {
+        let code = one_dialog(json!({ "op": "phone-code", "pid": pid }))?;
+        show_phone_code(&own, &code)?;
+        ask(json!({ "op": "status" }))
+    })
+    .await
+}
+
+/// A phone added before can allow nothing more (no password: it only takes away).
+#[tauri::command]
+pub async fn access_remove_phone(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    phone: String,
+) -> Result<Value, String> {
+    for_linked_window(&app, &window, false, move |_| {
+        ask(json!({ "op": "remove-phone", "phone": phone }))
+    })
+    .await
+}
+
+/// The app's own page that draws a phone's code, which its window is given before it loads (`ui/phone-code.js`).
+const PHONE_CODE_PAGE: &str = "phone-code.html";
+
+/// What the window of the code is told: `{ rows, until }`, each row of the code's squares as 0 and 1.
+fn phone_code_script(code: &Value) -> String {
+    format!(
+        "window.phoneCode = {};",
+        json!({ "rows": code["rows"], "until": code["until"] })
+    )
+}
+
+/// Shows a phone's code in its window; a code shown before is replaced, as it no longer counts.
+fn show_phone_code(app: &AppHandle, code: &Value) -> Result<(), String> {
+    let script = phone_code_script(code);
+    let own = app.clone();
+    app.run_on_main_thread(move || {
+        if let Some(window) = own.get_webview_window(windows::PHONE_CODE) {
+            let _ = window.eval(format!("{script} drawPhoneCode();"));
+            let _ = window.set_focus();
+            return;
+        }
+        let built = crate::server::new_window(
+            &own,
+            windows::PHONE_CODE,
+            tauri::WebviewUrl::App(PHONE_CODE_PAGE.into()),
+        )
+        .title("Add an iPhone or iPad")
+        .inner_size(440.0, 680.0)
+        .min_inner_size(360.0, 480.0)
+        .initialization_script(&script)
+        .build();
+        if let Err(error) = built {
+            eprintln!("omp app: the window with the phone's code did not open: {error}");
+        }
+    })
+    .map_err(|error| error.to_string())
+}
+
 /// The requests for jobs on this computer that wait, as the page of the server they were made on knows them: each
 /// shows a notification until it is answered. Only from a window on the server this computer is linked to, and nothing
 /// is allowed by it: Review opens the panel, where Allow asks the person's password, and Deny denies.
@@ -749,7 +817,7 @@ pub async fn access_events(
 
 /// Brings the app's window forward (the tray's "Show the app"): agent access lives in its side bar's panel.
 fn show_app(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(crate::windows::MAIN) {
+    if let Some(window) = app.get_webview_window(windows::MAIN) {
         let _ = window.show();
         let _ = window.set_focus();
     }
@@ -857,6 +925,15 @@ fn take(app: &AppHandle, event: Value) {
             let waiting = folder_requests(&event["folders"]);
             open_if_just_started(app, !waiting.is_empty());
             keep_request_notifications("folder:", waiting);
+        }
+        // The phone that read the code was added: the code is used up.
+        Some("phones") => {
+            let own = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(window) = own.get_webview_window(windows::PHONE_CODE) {
+                    let _ = window.close();
+                }
+            });
         }
         _ => {}
     }
@@ -1089,7 +1166,7 @@ fn open_if_just_started(app: &AppHandle, waiting: bool) {
 /// (`omp-app:show-panel`, `apps/ui/src/panels/panel-state.ts`).
 fn open_access_panel(app: &AppHandle) {
     show_app(app);
-    if let Some(window) = app.get_webview_window(crate::windows::MAIN) {
+    if let Some(window) = app.get_webview_window(windows::MAIN) {
         let _ = window.eval(
             "window.dispatchEvent(new CustomEvent(\"omp-app:show-panel\", { detail: \"access\" }))",
         );
@@ -1367,11 +1444,13 @@ mod tests {
             ["folder:a1", "folder:a2"]
         );
         assert_eq!(asked[0].1, "An agent asks to read a folder");
-        assert!(asked[0].2.starts_with("~/Documents: read the notes. Click"));
+        assert!(asked[0]
+            .2
+            .starts_with("~/Documents: read the notes. Select"));
         assert_eq!(asked[1].1, "A chat asks to read and change a folder");
         assert!(asked[1]
             .2
-            .starts_with("\u{201c}Fix &lt;b&gt;it&lt;/b&gt;\u{201d} asks for ~/code. Click"));
+            .starts_with("\u{201c}Fix &lt;b&gt;it&lt;/b&gt;\u{201d} asks for ~/code. Select"));
         // A guard before folder requests sends none: no notifications.
         assert!(folder_requests(&json!({})).is_empty());
         assert!(chat_requests(&json!({})).is_empty());

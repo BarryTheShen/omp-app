@@ -2,8 +2,9 @@
 
 Lets the app's agents run commands on another computer of yours, over the app's own connection, while you allow it.
 
-- **Off by default, on only from the computer.** You turn access on from the computer itself (its Agent access
-  window, or `omp-app-device on` in any login of yours there, ssh too), with your own password, for up to eight hours.
+- **Off by default, on only by you.** You turn access on from the computer itself (its Agent access
+  window, or `omp-app-device on` in any login of yours there, ssh too), with your own password, for up to eight hours, or
+  on an iPhone or iPad that you added there with that password ("Phones" below).
   Any page of the app, the computer's tray icon or `omp-app-device off` turns it off. It also turns off by itself when
   the screen locks or the computer goes to sleep (read from logind with `gdbus`, part of GLib's tools). The app's
   server can never turn it on.
@@ -98,6 +99,7 @@ Include /run/user/<uid>/omp-app-access/ssh_config
 | Turn off | Tray → Turn off, or the panel on any device | `omp-app-device off` |
 | More time (asks your password) | Panel → Extend by 15 min, 30 min or 1 h; tray → Extend 1 h | `omp-app-device extend [--for <minutes>]` |
 | Give a chat all it asked for (asks your password once) | The request's card → Allow | `omp-app-device job <chat id> [--for <minutes>] [--folder <path> [--write]]... [--sudo <minutes>]` |
+| Let an iPhone or iPad allow that (asks your password once) | Panel → Allow access… → Add iPhone or iPad… | no command: the code is shown in a window |
 | End that | The chat's card → End access | `omp-app-device end-job <chat id>` |
 | Sudo for the agent account (asks your password) | Panel → Allow sudo for 5, 15 or 30 min; tray → 30 min | `omp-app-device sudo [--for <minutes>]` |
 | What runs now | The panel → Agent sessions on this computer | `omp-app-device watch` |
@@ -120,6 +122,16 @@ unmounts them and removes its sudo, but for what another job or a shared folder 
 turned on goes off with the last job; access you turned on yourself keeps its own time. The guard holds the jobs in its
 memory only, so none outlives it. A sudo grant leaves its review behind also when the guard or the computer stops
 without an off.
+
+**Phones.** An iPhone or iPad that the person added can allow a job in place of the password (the polkit action
+`dev.ompapp.device.phone` asks for it once). The guard makes a key for it and shows it as a code, in a window of the
+desktop app's own: the server never has it, and passes on only what is signed with it. Each allowance is signed over the
+chat, its name, the time, the folders and a number that the guard gives out for that one allowance, so nothing that
+passes the server can be changed, sent twice or made up by it. A phone shows less than the password dialog, so it allows
+less: never sudo, nothing while sudo is allowed, nothing while the screen is locked or nobody is signed in at it
+(`src/guard/session.ts`, read from logind), and no folder that is a link to another place. On the phone, the key lies in
+its Keychain behind Face ID. While a phone is added, the link to the server stays open when access is off, without any
+session. At most five phones; they are in `phones.json` in the guard's state folder, readable by root only.
 
 **Chats and folders.** Only chats the person allowed reach the computer: a chat's first `ssh` is refused, the person is
 asked (a notification that stays, and the panel), and their answer goes into that chat as an `agent-access` notice
