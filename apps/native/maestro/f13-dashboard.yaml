@@ -23,7 +23,7 @@ appId: app.ompapp.native
     direction: DOWN
 - tapOn: "Workbench"
 - extendedWaitUntil:
-    visible: "Briefing"
+    visible: "Briefing.*"
     timeout: 20000
 # F10 closed its thread: it is under Closed.
 - tapOn: "Closed.*"
@@ -43,7 +43,7 @@ appId: app.ompapp.native
     end: "95%,55%"
     duration: 300
 - extendedWaitUntil:
-    visible: "Briefing"
+    visible: "Briefing.*"
     timeout: 10000
 - swipe:
     start: "1%,50%"

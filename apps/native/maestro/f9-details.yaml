@@ -41,10 +41,10 @@ appId: app.ompapp.native
     direction: UP
     timeout: 90000
 - takeScreenshot: f9-usage
+- tapOn: "More panels"
 - tapOn: "Subagents"
 - assertVisible: "No subagents in this chat yet. The agent starts them with the task tool."
-# The bar holds Progress, Workbench, Subagents and Files; the rest are under More modules (PanelTabBar's sheet).
-- tapOn: "More panels"
+# The bar holds Workbench, Progress, Files and Jobs; the rest are under More (PanelTabBar's sheet).
 - tapOn: "Jobs"
 - extendedWaitUntil:
     visible: "No background jobs"

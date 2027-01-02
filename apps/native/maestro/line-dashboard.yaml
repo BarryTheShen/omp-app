@@ -33,7 +33,7 @@ appId: app.ompapp.native
     end: "95%,55%"
     duration: 300
 - extendedWaitUntil:
-    visible: "Briefing"
+    visible: "Briefing.*"
     timeout: 20000
 - swipe:
     start: "1%,50%"
