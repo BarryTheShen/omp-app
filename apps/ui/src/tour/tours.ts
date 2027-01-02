@@ -5678,14 +5678,14 @@ const ACCESS_JOBS_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2027-01-06-access-jobs",
-    when: "2027-01-01T20:30:00Z",
+    when: "2027-01-02T14:16:00Z",
     summary:
       "A chat that needs one of your computers asks once for everything its work needs: the time, folders, and administrator rights (sudo). You allow it at the computer with one password, and can leave out a part or make it smaller. The Agent access panel shows what each chat can do, how much time is left and which commands it runs. You can end its access from any device, and everything is taken away when the time is over. An iPhone or iPad that you add at the computer can allow requests with Face ID, except for sudo. To use it, install the new version of the desktop app on that computer.",
     tours: [ACCESS_JOBS_TOUR],
   },
   {
     id: "2027-01-06-clear-texts",
-    when: "2027-01-01T20:25:00Z",
+    when: "2027-01-02T14:15:00Z",
     summary:
       "All texts in the apps and the guides are now in plain language, and each thing has one name everywhere. Times and durations also have one format. On the iPhone, a new device that asks to pair is shown above every page. A subagent that ends without an answer says so, and a message that you stop or edit is back in the message box even if you leave the chat at once.",
     tours: [CLEAR_TEXTS_TOUR],
