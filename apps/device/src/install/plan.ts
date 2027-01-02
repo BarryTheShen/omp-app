@@ -17,6 +17,7 @@ export const PATHS = {
   stateDir: "/var/lib/omp-app-device",
   /** The person's shared folders (the guard's `shared.json`): removing agent access forgets them. */
   sharedFolders: "/var/lib/omp-app-device/shared.json",
+  phones: "/var/lib/omp-app-device/phones.json",
   logDir: "/var/log/omp-app-device",
   logrotate: "/etc/logrotate.d/omp-app-device",
   agentHome: "/var/lib/omp-agent",

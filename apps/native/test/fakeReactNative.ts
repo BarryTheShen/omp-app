@@ -12,7 +12,11 @@ export const shared: string[] = [];
 export const opened: string[] = [];
 export const alerts: string[] = [];
 /** The choices of iOS's sheets, as they were shown; a test picks one by its words. */
-export const sheets: { readonly title: string; readonly pick: (label: string) => void }[] = [];
+export const sheets: {
+  readonly title: string;
+  readonly options: readonly string[];
+  readonly pick: (label: string) => void;
+}[] = [];
 /** What the app was launched with (`Settings`). */
 export const launchedWith: Record<string, unknown> = {};
 /** The link iOS started the app with. */
@@ -57,7 +61,7 @@ mock.module("react-native", () => ({
     showActionSheetWithOptions: (
       { title, options }: { title: string; options: string[] },
       picked: (index: number) => void,
-    ) => void sheets.push({ title, pick: (label) => picked(options.indexOf(label)) }),
+    ) => void sheets.push({ title, options, pick: (label) => picked(options.indexOf(label)) }),
   },
   FlatList: views.View,
   Modal: views.View,

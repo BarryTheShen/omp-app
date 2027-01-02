@@ -17,6 +17,7 @@ import { AccessPhoneAsk, type PhoneAllowance } from "@omp-app/contracts";
 import { z } from "zod";
 import { SERVER_NAME } from "../agent/guard-client";
 import type { AgentAccount } from "./account";
+import { SteadyClock } from "./clock";
 import { checkFolder, sharedAt } from "./folders";
 import {
   covers,
@@ -29,11 +30,12 @@ import {
   named,
   outermost,
   reviewedText,
-  reviewText,
+  SUDO_WAS_ALLOWED,
+  within,
 } from "./job";
 import { peerPid } from "./peer";
 import { changedSince, type Snapshot, snapshot } from "./persistence";
-import { type ListedPhone, Phones, phoneText } from "./phones";
+import { type ListedPhone, Phones, phoneText, REMOVED } from "./phones";
 import type { FolderMounter, SharedFolder, SharedFolders } from "./shared";
 import { authorizedKeyLine, sessionConfig } from "./sshd-config";
 import type { SudoGrants } from "./sudo";
@@ -231,12 +233,14 @@ const Control = z.discriminatedUnion("op", [
   }),
   /** Ends a chat's job: no password, it only takes away. */
   z.strictObject({ op: z.literal("end-job"), thread: ThreadId }),
-  /** A code for one more phone that may allow jobs (the person's password): answered with its key. */
+  /** A code for one more phone that may allow jobs (the person's password): answered with its secret. */
   z.strictObject({
     op: z.literal("show-code"),
     pid: z.number().int().positive(),
     server: ServerName.optional(),
   }),
+  /** The computer leaves its server (no password: it only takes away). */
+  z.strictObject({ op: z.literal("forget-phones") }),
   /** What a phone asks, as the server passed it on. `publicKey` and `server`: for a job, which may turn access on. */
   z.strictObject({
     op: z.literal("phone"),
@@ -255,8 +259,8 @@ type JobParts = Omit<JobRequest, "pid">;
 /** What a grant is answered with when access went off while it was asked or done. */
 const TURNED_OFF = "agent access was turned off meanwhile";
 
-const SUDO_WAS_ALLOWED =
-  "Sudo was allowed during this session. Commands run as root were not checked";
+/** How often an end that is near is looked for: a timer alone neither counts sleep nor hears of a clock set back. */
+const LOOK_EVERY_MS = 30_000;
 
 /** The turn-on's public key as sshd reads it, or null when it is none. */
 function keyLine(publicKey: string): string | null {
@@ -410,6 +414,11 @@ export class Guard {
   #sudoTimer: ReturnType<typeof setTimeout> | null = null;
   /** Counts offs: a grant asked during one access never outlives it, even when its password comes late. */
   #offs = 0;
+  /** The offs under way: what gives access waits for them, as they may leave a review. */
+  #ending: Promise<unknown> = Promise.resolve();
+  /** Grants under way, from their first look on. */
+  #giving = 0;
+  readonly #clock = new SteadyClock();
   /** Releases logind's delay lock on sleep, held while on (`holdSleep`). */
   #sleepRelease: (() => void) | null = null;
   /** The server named at the last turn-on: whose agents ask for folders. */
@@ -534,7 +543,25 @@ export class Guard {
   }
 
   #now(): number {
-    return (this.#options.now ?? Date.now)();
+    return this.#options.now?.() ?? this.#clock.now();
+  }
+
+  /** Whether an off has something to end: access that is on, or that is being given. */
+  get live(): boolean {
+    return this.#until !== null || this.#giving > 0;
+  }
+
+  /** Does what gives access: an off that comes meanwhile ends it. */
+  async #whileGiving<T>(body: () => Promise<T>): Promise<T> {
+    this.#giving += 1;
+    try {
+      await this.#ending;
+      // Nothing that was given still runs: the clock may have been set since.
+      if (this.#until === null && this.#giving === 1) this.#clock.follow();
+      return await body();
+    } finally {
+      this.#giving -= 1;
+    }
   }
 
   /** Runs `body` after the one before it: two grants never do their parts at the same time. */
@@ -563,12 +590,22 @@ export class Guard {
   }
 
   /** Turns access on for `minutes` with this key, once the person gave their password. */
-  async on(
+  on(
     pid: number,
     minutes: number,
     publicKey: string,
     server?: string,
     reviewed?: boolean,
+  ): Promise<string | null> {
+    return this.#whileGiving(() => this.#on(pid, minutes, publicKey, server, reviewed));
+  }
+
+  async #on(
+    pid: number,
+    minutes: number,
+    publicKey: string,
+    server: string | undefined,
+    reviewed: boolean | undefined,
   ): Promise<string | null> {
     const line = keyLine(publicKey);
     if (line === null) return "not an Ed25519 public key";
@@ -583,13 +620,16 @@ export class Guard {
     );
     if (!asked) return "the password was not given";
     return this.#alone(async () => {
+      await this.#ending;
+      const access = this.#offs;
+      const problem = await this.#options.agentAccount.problem();
+      if (problem !== null) return problem;
+      if (this.#offs !== access) return TURNED_OFF;
       // An off with a review may have come while the password was asked.
       if (this.#review !== review)
         return "the changes made during the last session must be reviewed first";
-      const problem = await this.#options.agentAccount.problem();
-      if (problem !== null) return problem;
       await this.#confirmReview();
-      const refused = await this.#begin(line, server, this.#offs);
+      const refused = await this.#begin(line, server, access);
       if (refused !== null) return refused;
       this.#byHand = this.#now() + Math.min(minutes * 60_000, this.#options.maxOnMs);
       this.#settle();
@@ -632,7 +672,8 @@ export class Guard {
     this.#deadline = null;
     if (this.#until === null) return;
     const next = Math.min(this.#until, ...[...this.#jobs.values()].map((job) => job.until));
-    this.#deadline = setTimeout(() => void this.#atAnEnd(), Math.max(0, next - this.#now()));
+    const wait = Math.min(LOOK_EVERY_MS, Math.max(0, next - this.#now()));
+    this.#deadline = setTimeout(() => void this.#atAnEnd(), wait);
   }
 
   async #atAnEnd(): Promise<void> {
@@ -653,18 +694,19 @@ export class Guard {
    * not, or null.
    */
   async job(request: JobRequest): Promise<string | null> {
-    return this.#give(request, null, async (plan, now) =>
+    const agreed = async (plan: JobPlan, now: number) =>
       (await this.#options.verify(request.pid, "job", jobText(plan, now)))
         ? null
-        : "the password was not given",
-    );
+        : "the password was not given";
+    return this.#whileGiving(() => this.#give(request, null, { agreed }));
   }
 
   /**
    * A job the person allows on a phone they added, in place of the password: what the phone signed is checked first, then
    * everything that a job with the password is checked for. A phone shows less than the dialog here, so it allows less:
    * nothing while the screen is locked, nothing while sudo is allowed (all chats work as one account, so this one could
-   * use it too), and no folder that leads elsewhere than its name says.
+   * use it too), no folder that leads elsewhere than its name says, and nothing beyond what was signed: what the chat has
+   * already and what it could use through others is part of it.
    */
   async phoneJob(
     {
@@ -674,36 +716,43 @@ export class Guard {
       chat,
       minutes,
       folders,
-      proof,
-    }: PhoneAllowance & {
-      readonly proof: string;
-    },
+      shared,
+      signature,
+    }: PhoneAllowance & { readonly signature: string },
     publicKey: string,
     server?: string,
   ): Promise<string | null> {
-    const allowed = await this.#phones.allowed(
-      { phone, number, threadId, chat, minutes, folders },
-      proof,
+    const allowed = this.#phones.allowed(
+      { phone, number, threadId, chat, minutes, folders, shared },
+      signature,
     );
     if ("problem" in allowed) return allowed.problem;
-    if ((await this.#options.unlocked?.()) !== true)
-      return "its screen is locked, or nobody is signed in there. Unlock it and try again";
-    return this.#give(
-      {
-        publicKey,
-        ...(server === undefined ? {} : { server }),
-        thread: threadId,
-        chat,
-        minutes,
-        folders: [...folders],
-        sudoMinutes: null,
-        others: [],
-      },
-      allowed.name,
-      async (plan) =>
-        plan.sudoUntil === null && plan.sudoAlready === null
-          ? null
-          : "sudo is allowed there now, and every chat with access can use it. Allow this request at the computer",
+    const locked = async () =>
+      (await this.#options.unlocked?.()) === true
+        ? null
+        : "its screen is locked, or nobody is signed in there. Unlock it and try again";
+    const asked: JobParts = {
+      publicKey,
+      ...(server === undefined ? {} : { server }),
+      thread: threadId,
+      chat,
+      minutes,
+      folders: [...folders],
+      sudoMinutes: null,
+      others: [],
+    };
+    return this.#whileGiving(
+      async () =>
+        (await locked()) ??
+        (await this.#give(asked, allowed.name, {
+          agreed: async ({ sudoUntil, sudoAlready, already }) =>
+            sudoUntil !== null || sudoAlready !== null
+              ? "sudo is allowed there now, and every chat with access can use it. Allow this request at the computer"
+              : already.every((each) => within(shared, each))
+                ? null
+                : "other folders are shared with agents there now. Check the request and try again",
+          still: async () => (this.#phones.has(phone) ? locked() : REMOVED),
+        })),
     );
   }
 
@@ -715,21 +764,17 @@ export class Guard {
   }: PhoneRequest): Promise<{ readonly problem: string | null; readonly number?: string }> {
     switch (ask.op) {
       case "add": {
-        const problem = await this.#phones.add({ id: ask.phone, name: ask.name }, ask.proof);
-        if (problem === null) this.#phonesChanged("phone-added", ask.name);
-        return { problem };
+        const { phone: id, name, key, proof } = ask;
+        const came = await this.#phones.add({ id, name, key }, proof);
+        if (came === "added") this.#phonesChanged("phone-added", name);
+        return { problem: typeof came === "string" ? null : came.problem };
       }
       case "number": {
         const number = this.#phones.number(ask.phone);
-        return number === null
-          ? { problem: "this device was removed on the computer. Add it again there" }
-          : { problem: null, number };
+        return number === null ? { problem: REMOVED } : { problem: null, number };
       }
-      case "remove": {
-        const name = this.#phones.list().find(({ id }) => id === ask.phone)?.name;
-        if (await this.#phones.remove(ask.phone)) this.#phonesChanged("phone-removed", name);
-        return { problem: null };
-      }
+      case "remove":
+        return { problem: await this.#removePhone(ask.phone) };
       case "allow": {
         const problem = await this.phoneJob(ask, publicKey ?? "", server);
         if (problem !== null)
@@ -741,15 +786,31 @@ export class Guard {
     }
   }
 
-  /** A code for one more phone, once the person gave their password: its key, and until when it can be scanned. */
+  async #removePhone(phone: string): Promise<string | null> {
+    const name = this.#phones.list().find(({ id }) => id === phone)?.name;
+    try {
+      if (await this.#phones.remove(phone)) this.#phonesChanged("phone-removed", name);
+      return null;
+    } catch {
+      this.#phonesChanged("phone-removed", name);
+      return "it can allow nothing now, but this could not be saved, so it is there again when the computer restarts. Check the free disk space there and remove it again";
+    }
+  }
+
+  /** The computer leaves its server: the phones were added for that one, and none may allow anything any more. */
+  async forgetPhones(): Promise<void> {
+    for (const { id } of this.#phones.list()) await this.#removePhone(id);
+  }
+
+  /** A code for one more phone, once the person gave their password: its secret, and until when it can be scanned. */
   async showCode(
     pid: number,
     server?: string,
-  ): Promise<{ readonly key: string; readonly until: string } | { readonly problem: string }> {
+  ): Promise<{ readonly secret: string; readonly until: string } | { readonly problem: string }> {
     if (!(await this.#options.verify(pid, "phone", phoneText(whose(server)))))
       return { problem: "the password was not given" };
-    const { key, until } = this.#phones.show();
-    return { key, until: new Date(until).toISOString() };
+    const { secret, until } = this.#phones.show();
+    return { secret, until: new Date(until).toISOString() };
   }
 
   #phonesChanged(type: "phone-added" | "phone-removed", name: string | undefined): void {
@@ -757,11 +818,19 @@ export class Guard {
     this.#tell({ type: "state", state: this.state() });
   }
 
-  /** Does a job once `agreed` says null to all of it. `phone`: the phone it is allowed on, null for the password. */
+  /** Does a job that the person agreed to. `phone`: the phone it is allowed on, null for the password. */
   async #give(
     request: JobParts,
     phone: string | null,
-    agreed: (plan: JobPlan, now: number) => Promise<string | null>,
+    {
+      agreed,
+      still = async () => null,
+    }: {
+      /** Why all of this is not agreed to, or null. */
+      readonly agreed: (plan: JobPlan, now: number) => Promise<string | null>;
+      /** The same, asked once more when all is done, before access starts. */
+      readonly still?: () => Promise<string | null>;
+    },
   ): Promise<string | null> {
     const line = keyLine(request.publicKey);
     if (line === null) return "not an Ed25519 public key";
@@ -774,6 +843,7 @@ export class Guard {
           ? null
           : Math.min(now + Math.min(request.sudoMinutes * 60_000, this.#longestSudo), until),
     };
+    await this.#ending;
     const access = this.#offs;
     const review = this.#review;
     const plan = await this.#plan(request, ends, phone !== null);
@@ -788,13 +858,14 @@ export class Guard {
       if (JSON.stringify(again) !== JSON.stringify(plan) || this.#review !== review)
         return "something changed on this computer while the password was asked. Try again";
       await this.#confirmReview();
-      return this.#startJob(again, request.sudoMinutes !== null, line, access, phone);
+      return this.#startJob(again, request.sudoMinutes !== null, line, access, phone, still);
     });
   }
 
   /**
    * A job's parts as the guard would do them, each checked; or the first thing that stands against it. `onPhone`: what
-   * is allowed there is seen by its name alone, so a folder whose name leads to another one is refused.
+   * is allowed there is seen by its name alone, so a folder whose name leads to another one is refused; and it is all
+   * that the person was shown, so what the chat has already must be among it.
    */
   async #plan(
     request: JobParts,
@@ -827,12 +898,24 @@ export class Guard {
           return {
             problem: `${oneLine(path)} has characters in its name that cannot be displayed`,
           };
+        if (onPhone && /\/\.{0,2}(?:\/|$)/.test(path))
+          return { problem: `${oneLine(path)} is not the folder's plain name` };
         if (onPhone && check.path !== path && check.place !== placeNamed(path, sharing.person.home))
           return {
             problem: `${oneLine(path)} leads to ~/${check.place}. Allow this request at the computer`,
           };
         checked.push({ ...check, write });
       }
+    const signed = checked.slice(running?.folders.length ?? 0);
+    if (
+      onPhone &&
+      running !== undefined &&
+      (running.until > ends.until || !running.folders.every((each) => within(signed, each)))
+    )
+      return {
+        problem:
+          "this chat already has access there, for longer or with other folders. Check the request and try again",
+      };
     const others = [...this.#jobs.values()].filter((job) => job.thread !== request.thread);
     const conflict = folderConflict(checked, [
       ...this.#shared,
@@ -855,8 +938,8 @@ export class Guard {
       turnsOn: this.#until === null,
       others: [...new Set([...others.map((job) => job.chat), ...request.others])],
       already: outermost([...this.#shared, ...others.flatMap((job) => job.folders)])
-        .map((each) => each.path)
-        .filter((path) => !folders.some((each) => covers(each.path, path))),
+        .filter(({ path }) => !folders.some((each) => covers(each.path, path)))
+        .map(({ path, write }) => ({ path, write })),
       sudoAlready: this.#sudoEnd(others),
       reviewed: this.#review,
     };
@@ -869,6 +952,7 @@ export class Guard {
     line: string,
     access: number,
     phone: string | null,
+    still: () => Promise<string | null>,
   ): Promise<string | null> {
     const before = this.#jobs.get(plan.thread);
     const {
@@ -892,7 +976,9 @@ export class Guard {
         const why = this.#whyNotMounted(folder.path);
         if (why !== null) return `~/${folder.place} could not be shared: ${why}`;
       }
-      return sudo ? await this.#allowSudo(ended) : null;
+      if (sudo) return this.#allowSudo(ended);
+      const late = await still();
+      return ended() ? TURNED_OFF : late;
     })();
     if (problem !== null) {
       if (ended()) {
@@ -951,6 +1037,7 @@ export class Guard {
    */
   async extend(pid: number, minutes: number, server?: string): Promise<string | null> {
     if (this.#until === null) return "agent access is off";
+    const access = this.#offs;
     const longest = Math.floor(this.#options.maxOnMs / 60_000);
     const asked = await this.#options.verify(
       pid,
@@ -958,8 +1045,8 @@ export class Guard {
       `${whose(server)} will keep their access to this computer for an additional ${lengthText(Math.min(minutes, longest))}, up to ${lengthText(longest)} from now.`,
     );
     if (!asked) return "the password was not given";
-    // It may have turned off while the password was asked.
-    if (this.#until === null) return "agent access is off";
+    // It may have turned off while the password was asked, and another access may be on.
+    if (this.#until === null || this.#offs !== access) return "agent access is off";
     const now = this.#now();
     const until = Math.min(this.#until + minutes * 60_000, now + this.#options.maxOnMs);
     this.#byHand = until;
@@ -973,7 +1060,13 @@ export class Guard {
    * Off: the key and any sudo grant go first, then every session and every process of the agent account ends (also one
    * outside the slice), then what it left that could start something later is removed.
    */
-  async off(): Promise<void> {
+  off(): Promise<void> {
+    const done = this.#turnOff();
+    this.#ending = Promise.allSettled([this.#ending, done]);
+    return done;
+  }
+
+  async #turnOff(): Promise<void> {
     const wasOn = this.#until !== null;
     this.#until = null;
     this.#byHand = null;
@@ -1091,7 +1184,8 @@ export class Guard {
     this.#sudoUntil = until;
     if (this.#sudoTimer !== null) clearTimeout(this.#sudoTimer);
     // Looked at again then: a longer grant may just be on its way, and its rule must not stay without an end.
-    this.#sudoTimer = setTimeout(() => void this.#settleSudo(true), until - this.#now());
+    const wait = Math.min(LOOK_EVERY_MS, until - this.#now());
+    this.#sudoTimer = setTimeout(() => void this.#settleSudo(true), wait);
   }
 
   async #endSudo(tell = true): Promise<void> {
@@ -1112,13 +1206,15 @@ export class Guard {
 
   /** The person looked at what changed (with their password): the next turn-on may go ahead. */
   async acknowledge(pid: number, server?: string): Promise<string | null> {
-    if (this.#review.length === 0) return null;
+    const review = this.#review;
+    if (review.length === 0) return null;
     const asked = await this.#options.verify(
       pid,
       "acknowledge",
-      `By continuing, you confirm that you have reviewed this computer after agents had sudo access: ${reviewText(this.#review)}. ${whose(server)} may then be given access again.`,
+      `By continuing, ${reviewedText(review)} ${whose(server)} may then be given access again.`,
     );
     if (!asked) return "the password was not given";
+    if (this.#review !== review) return "there are other changes to review now. Try again";
     await this.#confirmReview();
     this.#tell({ type: "state", state: this.state() });
     return null;
@@ -1518,7 +1614,7 @@ export class Guard {
         return;
       }
       case "off":
-        await this.off();
+        if (this.live) await this.off();
         socket.end("ok\n");
         return;
       case "state":
@@ -1648,6 +1744,10 @@ export class Guard {
         );
         return;
       }
+      case "forget-phones":
+        await this.forgetPhones();
+        socket.end("ok\n");
+        return;
       case "phone": {
         const { op: _, ...asked } = request;
         const answer = await this.phone(asked);

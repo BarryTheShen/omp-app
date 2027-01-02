@@ -9,7 +9,7 @@ described in [apps/device/README.md](../apps/device/README.md).
 - **Off until you allow it.** You allow access at the computer itself with your password, or on an iPhone or iPad that
   you added there. It lasts for eight hours at most. You can turn it off from any page of the app, with the computer's
   tray icon or with `omp-app-device off`. It also ends when the screen is locked or the computer goes to sleep. The app's
-  server can never turn it on.
+  server cannot turn it on itself.
 - **Only the chats you allow.** A chat asks for what its work needs, and you allow it for a set time. When the time is
   over, or when you or the chat end the access, everything is taken away.
 - **A separate account.** Agents work as the `omp-agent` account, which cannot read your files. They can use a folder of
@@ -75,13 +75,19 @@ Add the iPhone or iPad at the computer first. This is needed once:
 A chat's request on that device then has a button that allows it with Face ID, or with Touch ID on an iPad that has it.
 You find the request in **Agent access**. If the chat asked in a Workbench thread, it is also there and among the
 questions that wait for you. Before you allow it, you can leave out a folder, change it to "Read" or select a shorter
-time.
+time. The request also shows the folders that this chat was given before and the ones that agents already use there,
+because the chat can use them too.
 
 The device can allow less than your password at the computer can:
 
 - It can never allow sudo. If a chat asks for it, you can allow the rest of the request.
-- The computer must be on, connected and unlocked, and sudo must not be allowed there at that time.
+- The computer must be on, connected and unlocked, and sudo must not be allowed there at that time. Only the computer's
+  own screen counts, not a remote desktop.
 - A folder that is a link to another place can be allowed only at the computer.
+
+The app on the iPhone or iPad gets its updates from the app's server. Someone who has control of that server could
+therefore give you a changed app. If this is a concern for a computer, do not add an iPhone or iPad there: then only your
+password at the computer allows access.
 
 To take this away again, select **Remove** next to the device in the computer's panel, or "Remove iPhone" in the app on the
 iPhone itself.

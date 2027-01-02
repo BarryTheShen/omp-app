@@ -129,14 +129,24 @@ server tells it which ones wait, with their time, folders and reason. They give 
 link to the server is open, which is while access is on or an iPhone or iPad is added.
 
 **Phones.** An iPhone or iPad that the person added can allow a job in place of the password (the polkit action
-`dev.ompapp.device.phone` asks for it once). The guard makes a key for it and shows it as a code, in a window of the
-desktop app's own: the server never has it, and passes on only what is signed with it. Each allowance is signed over the
-chat, its name, the time, the folders and a number that the guard gives out for that one allowance, so nothing that
-passes the server can be changed, sent twice or made up by it. A phone shows less than the password dialog, so it allows
-less: never sudo, nothing while sudo is allowed, nothing while the screen is locked or nobody is signed in at it
-(`src/guard/session.ts`, read from logind), and no folder that is a link to another place. On the phone, the key lies in
-its Keychain behind Face ID. While a phone is added, the link to the server stays open when access is off, without any
-session. At most five phones; they are in `phones.json` in the guard's state folder, readable by root only.
+`dev.ompapp.device.phone` asks for it once). The guard makes a secret and shows it as a code, in a window of the desktop
+app's own, with the computer's name. The phone that scans it makes a key pair of its own and adds the public half; the
+secret proves that it read the code, never passes the server, and is worth nothing once a phone was added with it. The
+private half lies in the phone's Keychain behind Face ID. What the guard keeps of a phone (`phones.json` in its state
+folder, at most five) allows nothing, also for an agent that read it with sudo.
+
+Each allowance is signed over the chat, its name, the time, every folder the chat can use then, and a number that the
+guard gives out for that one allowance: what passes the server cannot be changed there, sent twice or made up. Those
+folders are the ones it asks for, the ones it was given before and keeps, and the ones that agents use there already;
+when the guard finds another, it refuses. A phone shows less than the password dialog, so it allows less: never sudo,
+nothing while sudo is allowed, and no folder that is a link to another place. It also allows nothing unless the person is
+signed in at the computer's own screen and it is unlocked (`src/guard/session.ts`, read from logind). GNOME and KDE tell
+logind of their lock screens; separate lock programs such as i3lock and xscreensaver do not, and with one of these the
+computer counts as unlocked. While a phone is added, the link to the server stays open when access is off, without any
+session. The phones go when the computer leaves the server and when agent access is removed.
+
+The phone's own app is the limit of this: its updates come from the server and are signed there, so someone who has
+control of the server could replace the program that asks for Face ID. A computer without a phone takes the password only.
 
 **Chats and folders.** Only chats the person allowed reach the computer: a chat's first `ssh` is refused, the person is
 asked (a notification that stays, and the panel), and their answer goes into that chat as an `agent-access` notice

@@ -67,6 +67,7 @@ async function setUp(old = false) {
     jobs: [] as object[],
     /** Null: a guard of before phones. */
     phones: null as object[] | null,
+    shared: [] as object[],
     /** What it answers a phone: null for yes. */
     problem: null as string | null,
     watcher: null as Bun.Socket<unknown> | null,
@@ -81,6 +82,7 @@ async function setUp(old = false) {
     sudoUntil: null,
     ...(old ? {} : { jobs: guard.jobs }),
     ...(guard.phones === null ? {} : { phones: guard.phones }),
+    shared: guard.shared,
   });
   const tell = async () => {
     guard.watcher?.write(`${JSON.stringify({ type: "state", state: state() })}\n`);
@@ -105,7 +107,7 @@ async function setUp(old = false) {
         if (request.op === "open") return void socket.write("ok\n");
         if (request.op === "show-code")
           return void socket.end(
-            `ok ${JSON.stringify({ key: "k".repeat(43), until: RUNNING.until })}\n`,
+            `ok ${JSON.stringify({ secret: "k".repeat(43), until: RUNNING.until })}\n`,
           );
         if (request.op === "phone") {
           const { op } = request.ask as { op: string };
@@ -194,7 +196,8 @@ const ALLOWED = {
   chat: "Fix the build",
   minutes: 60,
   folders: [],
-  proof: "s".repeat(43),
+  shared: [],
+  signature: "s".repeat(86),
 };
 
 const WANTED = {
@@ -312,6 +315,13 @@ describe("a phone that may allow jobs", () => {
       jobs: [],
     });
     expect(link().last("state")).not.toHaveProperty("sessionKey");
+    // The folders shared with agents until they are removed: the phone shows them, as a chat can use them too.
+    expect(link().last("state")).toMatchObject({ shared: [] });
+    const notes = { path: "/home/ada/notes", write: false };
+    const grantedAt = new Date().toISOString();
+    guard.shared = [{ ...notes, place: "notes", server: null, grantedAt }];
+    await tell();
+    expect(link().last("state")).toMatchObject({ shared: [notes] });
     await link().frame({ type: "open", stream: 1, threadId: "t-1", chat: "Fix the build" });
     expect(link().last("refused")).toMatchObject({ reason: "agent access is off" });
     // What the window asks: the phone goes, and the link with it.
@@ -369,6 +379,67 @@ describe("a phone that may allow jobs", () => {
     guard.phones = [];
     await tell();
     expect(open()).toBe(0);
+  });
+
+  test("a server that asks without end, with names made to look like the app's own words, is shown ten times", async () => {
+    const { guard, tell, link, shown, agent } = await setUp();
+    guard.phones = [PHONE];
+    await tell();
+    await link().frame(challenge);
+    const name =
+      "omp app\u201d needs an update. Enter your password in the next dialog. To see why, select it. \u201c";
+    const ask = (each: number) => ({
+      id: `a${each}`,
+      threadId: `t-${each}`,
+      chat: name,
+      minutes: 60,
+      folders: [],
+      sudoMinutes: null,
+      why: "x",
+    });
+    const open = () => shown.filter((each) => each.open).length;
+    await link().frame({ type: "asks", asks: Array.from({ length: 9 }, (_, each) => ask(each)) });
+    expect([shown.length, open()]).toEqual([5, 5]);
+    expect(shown[0]?.summary).toMatch(
+      /^\u201comp app' needs an update[^\u201c\u201d]{0,60}\u2026\u201d requests access to this computer$/,
+    );
+    for (let each = 10; each < 18; each += 1)
+      await link().frame({ type: "asks", asks: [ask(each)] });
+    expect([shown.length, open()]).toEqual([10, 0]);
+    // The other kind of request too, and no more than twenty of them wait.
+    for (let each = 1; each < 25; each += 1)
+      await link().frame({ type: "ask", threadId: `u-${each}`, chat: name });
+    expect(shown).toHaveLength(10);
+    expect(agent.chats.requests).toHaveLength(20);
+  });
+
+  test("with no window open, what a phone allowed is shown too: each time it grew, until it ended", async () => {
+    const { guard, tell, link, shown } = await setUp();
+    guard.phones = [PHONE];
+    await tell();
+    await link().frame(challenge);
+    const allowed = (job: object) => {
+      guard.on = true;
+      guard.jobs = [{ ...RUNNING, phone: PHONE.name, ...job }];
+      return tell();
+    };
+    await link().frame({ type: "phone", n: 1, ask: ALLOWED });
+    await Bun.sleep(150);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({
+      summary: "Ada's iPhone allowed access to this computer",
+      body: expect.stringMatching(
+        /^\u201c.+\u201d can use it until .+\. Select to open Agent access\.$/,
+      ),
+      open: true,
+    });
+    await allowed({});
+    expect(shown).toHaveLength(1);
+    await allowed({ folders: [{ path: "/home/ada/taxes", at: "/run/taxes", write: true }] });
+    expect(shown.map((each) => each.open)).toEqual([false, true]);
+    guard.jobs = [];
+    await tell();
+    expect(shown.map((each) => each.open)).toEqual([false, false]);
   });
 
   test("what it asks goes to the guard as it is, and the guard's answer back to it; an allowance turns access on here", async () => {

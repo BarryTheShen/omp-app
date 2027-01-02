@@ -2,10 +2,16 @@
  * The phone's Agent access (`AccessTab.tsx`): a chat's request and its access, with Deny and End access; adding the phone
  * to a computer by its code; and allowing a request there with Face ID.
  */
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { afterAll, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import type { AppClient } from "@omp-app/client";
-import { phoneAddProof, phoneAllowProof, phoneCode, type Sha256 } from "@omp-app/contracts";
+import {
+  type PhoneAllowance,
+  phoneAddProof,
+  phoneAllowText,
+  phoneCode,
+  type Sha256,
+} from "@omp-app/contracts";
 import { act, createElement, type ReactElement } from "react";
 import "./fakeFiles";
 import { keychain } from "./fakeKeychain";
@@ -19,7 +25,10 @@ const { AccessTab } = await import("../src/AccessTab");
 const { useAccessQuestion } = await import("../src/AccessQuestion");
 
 const page = openPage();
-afterAll(page.close);
+afterAll(() => {
+  page.close();
+  setSystemTime();
+});
 
 const LAPTOP = "am_AAAAAAAAAAAAAAAAAAAAAA";
 type Work = { readonly asks: object[]; readonly jobs: object[]; readonly phones: object[] };
@@ -53,6 +62,15 @@ const work: Work = {
     },
   ],
 };
+const LISTED = {
+  id: LAPTOP,
+  alias: "laptop",
+  enrolledAt: "2027-01-01T10:00:00.000Z",
+  lastSeenAt: null,
+  state: { on: true, until: soon(50), sessions: 1, sudoUntil: null },
+  reviewPending: false,
+  reach: [],
+};
 const run = (threadId: string | null, seq: number, command: string) => ({
   threadId,
   verified: true,
@@ -83,17 +101,7 @@ async function tab(
   const calls: [string, unknown][] = [];
   const answers: Record<string, unknown> = {
     list: {
-      machines: [
-        {
-          id: LAPTOP,
-          alias: "laptop",
-          enrolledAt: "2027-01-01T10:00:00.000Z",
-          lastSeenAt: null,
-          state: { on: true, until: soon(50), sessions: 1, sudoUntil: null },
-          reviewPending: false,
-          reach: [],
-        },
-      ],
+      machines: [LISTED],
     },
     work: now,
     history: { activity: [run("t-1", 1, "sysprof-cli"), run(null, 2, "uptime")] },
@@ -139,7 +147,9 @@ async function tab(
     buttons,
     /** The server tells what is asked for and runs now. */
     hears: (next: Work) => act(async () => hear.workChanged?.(next)),
-    press: async (label: string) => {
+    /** A card takes no tap in the first half second after it came: that passes first. */
+    press: async (label: string, after = 600) => {
+      setSystemTime(new Date(Date.now() + after));
       const button = [...place.querySelectorAll("button")].find(
         (each) => each.getAttribute("aria-label") === label,
       );
@@ -190,12 +200,12 @@ test("a server from before jobs is not asked for them", async () => {
 });
 
 const sha256: Sha256 = (bytes) => new Uint8Array(createHash("sha256").update(bytes).digest());
-const KEY = "k".repeat(43);
+const SECRET = "s".repeat(43);
 const NUMBER = "n".repeat(43);
 beforeEach(() => {
   keychain.kept.clear();
   Object.assign(keychain, { face: "yes", usable: true, asked: 0 });
-  launchedWith.scannedCode = phoneCode(LAPTOP, KEY);
+  launchedWith.scannedCode = phoneCode({ machineId: LAPTOP, name: "laptop", secret: SECRET });
   sheets.length = 0;
 });
 
@@ -213,6 +223,7 @@ async function added(now: Work = work) {
   const add = joined.calls.find(([method]) => method === "phoneAdd")?.[1] as {
     readonly phone: string;
     readonly name: string;
+    readonly key: string;
     readonly proof: string;
   };
   const phones = [{ machineId: LAPTOP, phones: [{ id: add.phone, name: add.name }] }];
@@ -226,11 +237,15 @@ test("the phone scans the computer's code, proves that it can use the key, and i
     machineId: LAPTOP,
     phone: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
     name: "iPhone",
-    proof: await phoneAddProof(sha256, KEY, { id: add.phone, name: "iPhone" }),
+    key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+    proof: await phoneAddProof(sha256, SECRET, { id: add.phone, name: "iPhone", key: add.key }),
   } as never);
-  // Read back behind Face ID before anything was sent. The key itself goes nowhere.
+  // Its own key, read back behind Face ID before anything was sent. Neither it nor the code's secret goes anywhere.
   expect(keychain.asked).toBe(1);
-  expect(JSON.stringify(calls)).not.toContain(KEY);
+  const [locked] = [...keychain.kept.values()].filter((each) => each.locked);
+  expect(JSON.stringify(calls)).not.toContain(SECRET);
+  expect(JSON.stringify(calls)).not.toContain(locked?.value ?? "");
+  expect(JSON.stringify([...keychain.kept.values()])).not.toContain(SECRET);
   expect(place.textContent).toContain("Requests on laptop can now be allowed on this iPhone.");
   expect(buttons()).toContain("Remove this iPhone from laptop");
   await press("Remove this iPhone from laptop");
@@ -264,11 +279,35 @@ test("a phone that cannot use Face ID, or whose person stops it, is not added an
   expect([...keychain.kept.values()].filter(({ locked }) => locked)).toEqual([]);
   // The code of another computer is not taken: the camera stays open.
   keychain.face = "yes";
-  launchedWith.scannedCode = phoneCode("am_BBBBBBBBBBBBBBBBBBBBBB", KEY);
-  await press("Add this iPhone to laptop");
-  expect(place.textContent).toContain("This code is for something else.");
+  for (const other of [
+    { machineId: "am_BBBBBBBBBBBBBBBBBBBBBB", name: "laptop" },
+    { machineId: LAPTOP, name: "desk" },
+  ]) {
+    launchedWith.scannedCode = phoneCode({ ...other, secret: SECRET });
+    await press("Add this iPhone to laptop");
+    expect(place.textContent).toContain("This code is for something else.");
+    await press("Cancel");
+  }
   await end();
 });
+
+/** Whether the phone signed exactly this. */
+function signedBy(key: string, sent: unknown, asked: Pick<PhoneAllowance, "threadId" | "chat">) {
+  const {
+    id: _,
+    signature,
+    ...parts
+  } = sent as PhoneAllowance & {
+    readonly id: string;
+    readonly signature: string;
+  };
+  return verify(
+    null,
+    Buffer.from(phoneAllowText({ ...parts, ...asked })),
+    createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: key }, format: "jwk" }),
+    Buffer.from(signature, "base64url"),
+  );
+}
 
 test("a request is allowed with Face ID as it is chosen on the phone, signed, and without sudo", async () => {
   const { place, calls, add, phones, press, hears, end } = await added();
@@ -285,22 +324,88 @@ test("a request is allowed with Face ID as it is chosen on the phone, signed, an
   expect(calls.some(([method]) => method === "phoneNumber")).toBe(false);
   await press("Allow “Other work”");
   expect(keychain.asked).toBe(1);
-  const given = { minutes: 30, folders: [{ path: "~/projects/omp", write: false }] };
-  expect(calls.find(([method]) => method === "phoneAllow")?.[1]).toEqual({
+  const sent = calls.find(([method]) => method === "phoneAllow")?.[1];
+  expect(sent).toEqual({
     id: "ask-1",
     phone: add.phone,
     number: NUMBER,
-    ...given,
-    proof: await phoneAllowProof(sha256, KEY, {
-      phone: add.phone,
-      number: NUMBER,
-      threadId: "t-2",
-      chat: "Other work",
-      ...given,
-    }),
+    minutes: 30,
+    folders: [{ path: "~/projects/omp", write: false }],
+    shared: [{ path: "/home/person/app", write: false }],
+    signature: expect.stringMatching(/^[A-Za-z0-9_-]{86}$/),
   });
+  expect(signedBy(add.key, sent, { threadId: "t-2", chat: "Other work" })).toBe(true);
+  expect(signedBy(add.key, sent, { threadId: "t-3", chat: "Other work" })).toBe(false);
   await hears({ ...work, asks: [], phones });
   expect(place.textContent).not.toContain("Other work");
+  await end();
+});
+
+test("what the chat has there already and what others use is shown and signed; its access is not made shorter", async () => {
+  const notes = { path: "/home/person/notes", write: true };
+  const app = { path: "/home/person/app", at: "/home/agent/app", write: false };
+  const now = {
+    ...work,
+    jobs: [
+      { ...work.jobs[0], folders: [app, { ...app, path: "/home/person/notes/2027" }] },
+      { ...work.jobs[0], threadId: "t-2", chat: "Other work", until: soon(100), folders: [app] },
+    ],
+  };
+  const { place, calls, add, phones, press, hears, end } = await added(now);
+  await hears({ ...now, phones: phones.map((each) => ({ ...each, shared: [notes] })) });
+  expect(place.textContent).toContain("“Other work” requests access to laptop");
+  expect(place.textContent).toContain("Read (already allowed)/home/person/app");
+  // Once each, and what lies inside another with it.
+  expect(place.textContent).toContain("use what agents already use on laptop: /home/person/notes.");
+  await press("Time: 1 h 41 min");
+  expect(sheets[0]?.options).toEqual(["✓ 1 h 41 min", "2 h", "4 h", "8 h", "Cancel"]);
+  await act(async () => sheets[0]?.pick("Cancel"));
+  await press("Allow “Other work”");
+  const sent = calls.find(([method]) => method === "phoneAllow")?.[1];
+  expect(sent).toMatchObject({
+    minutes: 101,
+    folders: [
+      { path: "/home/person/app", write: false },
+      { path: "~/projects/omp", write: true },
+    ],
+    shared: [notes],
+  });
+  expect(signedBy(add.key, sent, { threadId: "t-2", chat: "Other work" })).toBe(true);
+  await end();
+});
+
+test("a tap right after the card came, or after something on it changed by itself, allows nothing", async () => {
+  const { calls, phones, press, hears, end } = await added();
+  const allowed = () => calls.filter(([method]) => method === "phoneAllow").length;
+  await hears({ ...work, asks: [], phones });
+  await hears({ ...work, phones });
+  await press("Allow “Other work”", 0);
+  expect(allowed()).toBe(0);
+  await press("Time: 1 h");
+  await act(async () => sheets[0]?.pick("30 min"));
+  const shared = [{ path: "/home/person/taxes", write: true }];
+  await hears({ ...work, phones: phones.map((each) => ({ ...each, shared })) });
+  await press("Allow “Other work”", 0);
+  expect(allowed()).toBe(0);
+  await press("Allow “Other work”");
+  expect(allowed()).toBe(1);
+  await end();
+});
+
+test("a server that calls the computer by another name cannot have anything allowed there", async () => {
+  const { phones, end: left } = await added();
+  await left();
+  const asks = work.asks.map((each) => ({ ...each, alias: "spare" }));
+  const { place, calls, buttons, end } = await tab(
+    true,
+    { ...work, asks, phones },
+    {
+      list: () => ({ machines: [{ ...LISTED, alias: "spare" }] }),
+    },
+  );
+  expect(place.textContent).toContain("To allow this request, open the app on spare");
+  expect(buttons()).not.toContain("Allow “Other work”");
+  expect(calls.some(([method]) => method === "phoneAllow")).toBe(false);
   await end();
 });
 

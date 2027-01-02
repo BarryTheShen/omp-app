@@ -129,7 +129,7 @@ test("the computer keeps the chats allowed to reach it: others are refused and a
   expect(asked.filter((each) => each.op === "open")).toEqual([]);
   expect(agent.chats.requests).toMatchObject([{ threadId: "t-1", chat: "Fix the  build" }]);
   expect(told.filter((each) => each.includes("requests access to this computer"))).toEqual([
-    'The chat "Fix the  build" on server.example requests access to this computer. Allow or deny it in Agent access.',
+    "The chat \u201cFix the  build\u201d on server.example requests access to this computer. Allow or deny it in Agent access.",
   ]);
   // No chat at all: refused, nobody asked.
   link.frame({ type: "open", stream: 2, threadId: null });

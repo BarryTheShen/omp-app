@@ -90,6 +90,7 @@ async function setUp(deps: Partial<AccessAsksDeps> = {}) {
     grants,
     jobs,
     phones: null,
+    shared: [],
   });
   return {
     asks: await open(),
@@ -262,7 +263,14 @@ describe("what chats ask for on other computers", () => {
     h.asks.heard(LAPTOP, h.on([]));
     expect(over()).toContain("its owner ended it");
     h.asks.heard(LAPTOP, h.on([h.job()]));
-    h.asks.heard(LAPTOP, { on: false, until: null, grants: [], jobs: [], phones: null });
+    h.asks.heard(LAPTOP, {
+      on: false,
+      until: null,
+      grants: [],
+      jobs: [],
+      phones: null,
+      shared: [],
+    });
     expect(over()).toContain("turned off");
     h.asks.heard(LAPTOP, h.on([h.job()]));
     h.pass(HOUR);

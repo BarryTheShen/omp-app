@@ -11,6 +11,7 @@ function says(
     User: "1000",
     Type: "wayland",
     Remote: "no",
+    Seat: "seat0",
     State: "active",
     LockedHint: "no",
     ...differs,
@@ -39,6 +40,8 @@ test("a desktop in front with no lock screen is unlocked; everything else, and n
     // Another account is in front, or a session over ssh stands for the person.
     { State: "online" },
     { Remote: "yes" },
+    // A remote desktop that does not say so (xrdp) has no seat, and logind calls it active at any time.
+    { Seat: "" },
     { Type: "tty" },
     { User: "1001" },
   ];

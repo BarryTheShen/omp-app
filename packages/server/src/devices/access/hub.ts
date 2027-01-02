@@ -109,6 +109,7 @@ export class AccessHub {
           grants: changed.grants,
           jobs: changed.jobs,
           phones: changed.phones,
+          shared: changed.shared,
         });
         this.asksChanged(this.#deps.asks.work(), machine.id);
         this.#changed();
