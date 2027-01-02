@@ -100,11 +100,12 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Allow a folder"
     timeout: 10000
+# (The folder that is open; the page's own title begins the same.)
 - extendedWaitUntil:
-    visible: "Allow .*"
+    visible: "Allow (?!a folder).*"
     timeout: 10000
 - takeScreenshot: f22-folder
-- tapOn: "Allow .*"
+- tapOn: "Allow (?!a folder).*"
 - extendedWaitUntil:
     visible: ".*, May read"
     timeout: 20000

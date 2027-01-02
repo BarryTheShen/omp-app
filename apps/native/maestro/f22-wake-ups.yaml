@@ -44,7 +44,7 @@ appId: app.ompapp.native
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: f22-wake-ups
-- tapOn: "On: Weekdays at 9:30.AM"
+- tapOn: "On, Weekdays at 9:30.AM"
 - extendedWaitUntil:
     visible: "Weekdays at 9:30.AM, Look at the boards, Off"
     timeout: 5000
