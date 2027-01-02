@@ -132,6 +132,74 @@ test("the app's relay takes a browser from another computer only through a carri
   await until("the chats lose it", () => !discovery.published.includes(door.port));
 });
 
+test("the app's own relay takes a browser at omp's port and says that one is linked; the browser itself is there only for chats of the version before", async () => {
+  const port = freePort();
+  let older = false;
+  let cuts = 0;
+  const relay = new EdgeRelay({
+    port,
+    door: chatsDoor(),
+    discovery: memoryDiscovery(),
+    olderChats: () => older,
+    cut: () => {
+      cuts += 1;
+    },
+  });
+  cleanup.push(() => relay.stop());
+  await relay.ensure();
+  const at = `127.0.0.1:${port}`;
+  const ask = (path: string, origin?: string) =>
+    fetch(`http://${at}${path}`, { headers: origin === undefined ? {} : { origin } });
+  expect((await ask("/json/version")).status).toBe(503);
+  // Only an extension that omp installed gets in from a browser.
+  expect(await outcome(`ws://${at}/ext`, `chrome-extension://${"a".repeat(32)}`)).toStartWith(
+    "closed",
+  );
+
+  const extension = open(`ws://${at}/ext`, null);
+  await new Promise((opened) => {
+    extension.onopen = opened;
+  });
+  const tab = {
+    tabId: 7,
+    url: "https://a.test/",
+    title: "A",
+    active: true,
+    discarded: false,
+    windowId: 1,
+    pinned: false,
+    groupId: -1,
+  };
+  extension.send(
+    JSON.stringify({
+      t: "hello",
+      userAgent: "Test",
+      browserVersion: "TestBrowser/1",
+      discardedTabsProtocol: 1,
+      tabs: [tab],
+      attachedTabIds: [],
+    }),
+  );
+  await until("its tab", async () => (await relay.refresh()).tabs.length === 1);
+  expect(relay.state()).toMatchObject({ carried: false, tabs: [{ url: "https://a.test/" }] });
+  expect(await (await ask("/json/version")).json()).toMatchObject({ Browser: "TestBrowser/1" });
+  for (const path of ["/json", "/json/list", "/json/new?https://b.test/", "/cdp"]) {
+    const answer = await ask(path);
+    expect([path, answer.status]).toEqual([path, 403]);
+    expect(await answer.text()).toContain("through omp's browser tool");
+  }
+  expect(await outcome(`ws://${at}/cdp`, null)).toStartWith("closed");
+
+  older = true;
+  expect(await (await ask("/json/list")).json()).toMatchObject([{ url: "https://a.test/" }]);
+  expect(await outcome(`ws://${at}/cdp`, null)).toBe("open");
+  expect((await ask("/cdp", "https://example.com")).status).toBe(403);
+
+  expect(cuts).toBe(0);
+  extension.close();
+  await until("the line is cut", () => cuts === 1);
+});
+
 test("a carried browser is joined to the app's own relay only, never to whatever holds its port", async () => {
   const port = freePort();
   let reached = 0;

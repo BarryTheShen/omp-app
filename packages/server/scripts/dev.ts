@@ -1843,6 +1843,7 @@ export async function createCompositionServer(
     door: browserDoor,
     uses,
     cut: () => appLine.close(),
+    olderChats: a0Runtime.own.olderPrograms,
     logger,
   });
   uses.onChange(() => edgeRelay.keepAwake(uses.needsComputer()));
