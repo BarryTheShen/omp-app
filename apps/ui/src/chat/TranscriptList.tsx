@@ -30,6 +30,8 @@ import { noteScrollWrite } from "../perf/scrollTrace";
 import { useStillness } from "../perf/stillness";
 import { useWaitProbe } from "../perf/waits";
 import { usePhone } from "../phone";
+import { ReadLine } from "../readLine";
+import { SCROLL_KEYS, ScrollUnderWay, writesIn } from "../scrollUnderWay";
 import { ToolCard } from "../vendor/collab-web/components/transcript/ToolCard";
 import {
   AssistantBody,
@@ -132,6 +134,131 @@ export function movesView(
   return row.end <= top;
 }
 
+/** What TanStack does with a correction: writes it, or holds it while nothing can be written (`_canWriteScroll`). */
+interface CorrectionInternals {
+  applyScrollAdjustment?: (delta: number) => boolean;
+  _awaitingCommandReadBack?: () => boolean;
+  /** Set while the page's notice of changed rows is gone through: with `sync`, the rows are drawn in the same frame. */
+  _resizeBatch?: { sync: boolean } | null;
+}
+
+/**
+ * Keeps the line that is read where it is when something over it changes its height within its own row: a diagram that is
+ * drawn or a card that answers, further up in a long reply. `movesView` leaves such a row alone, as it may as well have
+ * changed under the line, and WebKitGTK (the desktop window's engine) then moved the text by all of it. The line is found
+ * when the reader scrolls or presses, before anything changes (`ReadLine`), and asked how far it went when its row is
+ * measured again. The browser's own anchoring is off (`.tl-scroll`): it would do the same a second time, and in WebKit a
+ * frame late. Returns how much of a row's change stands over the line.
+ */
+function useLineInRow(
+  scrollRef: RefObject<HTMLDivElement | null>,
+  instance: Virtualizer<HTMLDivElement, Element>,
+): {
+  readonly grown: (item: VirtualItem) => number;
+  /** Notes the position just written for the line. */
+  readonly wrote: () => void;
+  /** Finds the line once its row is on the screen, where none was found yet. */
+  readonly shown: () => void;
+  /** Finds it to the letter once the list rests. */
+  readonly rested: () => void;
+} {
+  const read = useRef<{
+    readonly key: VirtualItem["key"];
+    readonly row: Element;
+    readonly line: ReadLine;
+  } | null>(null);
+  /** What the list's position, whole pixels, left of the line's way. */
+  const rest = useRef(0);
+  /** The position as written for the line: its scroll is not the reader's. */
+  const written = useRef(Number.NaN);
+  /** The line is to be found anew once the list has heard of its row's change. */
+  const later = useRef(false);
+  /** The row changed in the very frame the reader scrolls in: the list has yet to hear of it, and by how much from the line. */
+  const unheard = useRef<() => boolean>(() => false);
+  unheard.current = () => {
+    const row = read.current?.row;
+    return (
+      row instanceof HTMLElement &&
+      row.isConnected &&
+      Math.abs(row.offsetHeight - (instance.itemSizeCache.get(read.current?.key ?? "") ?? 0)) > 1
+    );
+  };
+  /** `passing`: as the list scrolls on, which takes less than the line itself (`ReadLine.in`). */
+  const look = useRef<(passing: boolean) => void>(() => undefined);
+  look.current = (passing) => {
+    later.current = false;
+    read.current = null;
+    rest.current = 0;
+    const element = scrollRef.current;
+    if (element === null || element.clientHeight === 0) return;
+    const top = instance.scrollOffset ?? 0;
+    const item = instance.getVirtualItemForOffset(top);
+    const row = item === undefined ? undefined : instance.elementsCache.get(item.key);
+    if (item === undefined || row === undefined || !row.isConnected || item.start >= top) return;
+    const line = ReadLine.in(
+      row,
+      element.getBoundingClientRect().top,
+      row.getBoundingClientRect().top,
+      passing,
+    );
+    if (line !== null) read.current = { key: item.key, row, line };
+  };
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (element === null) return;
+    if (
+      typeof (instance as unknown as CorrectionInternals).applyScrollAdjustment !== "function" ||
+      typeof (instance as unknown as CorrectionInternals)._awaitingCommandReadBack !== "function"
+    )
+      console.error(
+        "TanStack Virtual has no applyScrollAdjustment: what is drawn late in a long reply moves its text again.",
+      );
+    const stop = new AbortController();
+    const quietly = { passive: true, signal: stop.signal } as const;
+    element.addEventListener(
+      "scroll",
+      () => {
+        if (element.scrollTop === written.current) return;
+        if (!later.current && unheard.current()) later.current = true;
+        else look.current(true);
+      },
+      quietly,
+    );
+    element.addEventListener("pointerdown", () => look.current(false), {
+      ...quietly,
+      capture: true,
+    });
+    return () => stop.abort();
+  }, [scrollRef, instance]);
+  return {
+    grown: (item) => {
+      const { start } = instance.measurementsCache[item.index] ?? item;
+      if (start >= (instance.scrollOffset ?? 0)) return 0;
+      const last = read.current;
+      const moved =
+        last?.key === item.key && last.row.isConnected
+          ? last.line.moved(last.row.getBoundingClientRect().top)
+          : null;
+      if (moved === null) {
+        look.current(true);
+        return 0;
+      }
+      const grown = Math.round(moved + rest.current);
+      rest.current += moved - grown;
+      return grown;
+    },
+    wrote: () => {
+      written.current = scrollRef.current?.scrollTop ?? Number.NaN;
+    },
+    shown: () => {
+      if (read.current === null || (later.current && !unheard.current())) look.current(true);
+    },
+    rested: () => {
+      if (!unheard.current()) look.current(false);
+    },
+  };
+}
+
 /** How near the end still counts as at the end: the list then follows new output. */
 const AT_END_PX = 80;
 
@@ -183,17 +310,6 @@ const START_DATE = new Intl.DateTimeFormat("en", {
   year: "numeric",
 });
 
-/** Keys that scroll the transcript when it has the focus: WebKit animates them, as it does the wheel. */
-const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
-
-/** How long a wheel or a scroll key may go without scrolling before it counts as one at an edge, which moves nothing. */
-const NO_SCROLL_MS = 150;
-
-/** Whether the page says itself when a scroll has ended. */
-const TELLS_END = "onscrollend" in globalThis;
-/** A scroll that stood still for this long has ended without the page saying so: its list was hidden in the middle of it. */
-const NO_END_MS = 2_000;
-
 /**
  * Holds the list's position corrections while the reader scrolls with the wheel or the keys, and writes them once the
  * scroll has ended. A correction (for a row above the view measured for the first time) is a `scrollTop` write, and
@@ -202,10 +318,11 @@ const NO_END_MS = 2_000;
  * corrections while a write cannot land (`_canWriteScroll`, for a touch on iOS): it shows the rows shifted back by the
  * amount held, so the line being read stays put, and writes the whole amount in one paint once a write can land. The
  * reader's own scroll is one of those times here; the list's own writes (following new output, jumping to the end) are
- * not, and neither is a scroll that already ended. A wheel at an edge scrolls nothing: the hold ends after
- * `NO_SCROLL_MS`, and a render writes what it held. The page itself says when a scroll has ended (`scrollend`): TanStack
+ * not, and neither is a scroll that already ended. A wheel at an edge scrolls nothing: the hold ends soon after, and a
+ * render writes what it held. The page itself says when a scroll has ended (`scrollend`): TanStack
  * takes 150 ms without a scroll event for it, and a page that halted for longer in the middle of a scroll then wrote what
- * it held and cut the rest of it off (up to 90 px of 400 in the desktop window's engine). The hook is TanStack's own;
+ * it held and cut the rest of it off (up to 90 px of 400 in the desktop window's engine). All that is `ScrollUnderWay`,
+ * which the app's other lists go by too. The hook is TanStack's own;
  * should a new version drop it, the page says so in the console (which fails every end-to-end spec) and scrolls as it did
  * before.
  */
@@ -227,63 +344,15 @@ function useHoldCorrectionsWhileReading(
       );
       return;
     }
-    /** The reader's wheel or key started a scroll that has not ended yet. */
-    let reading = false;
-    const setReading = (value: boolean): void => {
-      reading = value;
-      holding.current = value;
-    };
-    /** The element scrolled since that wheel or key. */
-    let moved = false;
-    let idle = 0;
-    const input = (): void => {
-      setReading(true);
-      moved = false;
-      window.clearTimeout(idle);
-      idle = window.setTimeout(() => {
-        if (!reading || moved) return;
-        setReading(false);
-        render();
-      }, NO_SCROLL_MS);
-    };
-    const onKey = (event: KeyboardEvent): void => {
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.closest("input, textarea") !== null)
-      )
-        return;
-      if (SCROLL_KEYS.has(event.key)) input();
-    };
-    const onEnd = (): void => {
-      if (!reading || !moved) return;
-      window.clearTimeout(idle);
-      setReading(false);
-      render();
-    };
-    const onScroll = (): void => {
-      if (!reading) return;
-      moved = true;
-      if (!TELLS_END) return;
-      window.clearTimeout(idle);
-      idle = window.setTimeout(onEnd, NO_END_MS);
-    };
-    element.addEventListener("wheel", input, { passive: true });
-    element.addEventListener("keydown", onKey);
-    element.addEventListener("scroll", onScroll, { passive: true });
-    element.addEventListener("scrollend", onEnd);
-    // TanStack asks before every correction and flush; a scroll that moved and then ended ends the hold.
-    internals._canWriteScroll = () => {
-      if (!TELLS_END && reading && moved && !instance.isScrolling) setReading(false);
-      return canWrite() && !reading;
-    };
+    const reading = new ScrollUnderWay(element, (on) => {
+      holding.current = on;
+      if (!on) render();
+    });
+    // TanStack asks before every correction and flush.
+    internals._canWriteScroll = () => canWrite() && !reading.on;
     return () => {
-      window.clearTimeout(idle);
-      setReading(false);
-      element.removeEventListener("wheel", input);
-      element.removeEventListener("keydown", onKey);
-      element.removeEventListener("scroll", onScroll);
-      element.removeEventListener("scrollend", onEnd);
+      reading.stop();
+      holding.current = false;
       internals._canWriteScroll = canWrite;
     };
   }, [scrollRef, instance]);
@@ -366,7 +435,7 @@ function useEndRoom(
   instance: Virtualizer<HTMLDivElement, Element>,
   following: RefObject<boolean>,
   reader: RefObject<ReaderScroll>,
-): () => void {
+): { readonly note: () => void; readonly moved: EndRoom["moved"] } {
   const [room] = useState(() => new EndRoom());
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const note = useRef<() => void>(() => undefined);
@@ -420,7 +489,7 @@ function useEndRoom(
       internals._getLayoutTotalSize = length;
     };
   }, [instance, room, following, reader]);
-  return () => note.current();
+  return { note: () => note.current(), moved: (row, px) => room.moved(row, px) };
 }
 
 /**
@@ -744,13 +813,7 @@ function useFollowLatest(
     // Which way a finger goes, the scroll itself tells: until then it may go up.
     const onDrag = (): void => input(true);
     const onKey = (event: KeyboardEvent): void => {
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.closest("input, textarea") !== null)
-      )
-        return;
-      if (SCROLL_KEYS.has(event.key)) input(UP_KEYS.has(event.key));
+      if (!writesIn(event.target) && SCROLL_KEYS.has(event.key)) input(UP_KEYS.has(event.key));
     };
     // A press on the scrollbar (outside the content box) can drag the view; a press on the content cannot.
     const onPointer = (event: PointerEvent): void => {
@@ -1029,12 +1092,33 @@ export function TranscriptList({
       elementScroll(offset, options, instance);
     },
   });
-  // During the reader's scroll, a row measured above the view takes spare room too, while some is left.
+  const lineInRow = useLineInRow(scrollRef, virtualizer);
+  // During the reader's scroll, what grows above the view takes spare room too, while some is left.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, delta, instance) => {
-    if (!movesView(item, delta, instance)) return false;
-    if (spare.current <= 0 || !moving.current || delta > spare.current) return true;
-    spare.current -= delta;
-    instance.options.paddingStart = headRoom + spare.current;
+    const whole = movesView(item, delta, instance);
+    const internals = instance as unknown as CorrectionInternals;
+    const grown = whole ? delta : lineInRow.grown(item);
+    if (grown === 0) return false;
+    // A list that follows its end is moved to it; what is lost over the line leaves no room under it.
+    if (!whole && following.current) {
+      endRoom.moved(item.key, grown);
+      return false;
+    }
+    if (spare.current > 0 && moving.current && grown <= spare.current) {
+      spare.current -= grown;
+      instance.options.paddingStart = headRoom + spare.current;
+      return false;
+    }
+    if (whole) return true;
+    if (internals._awaitingCommandReadBack?.() === true) {
+      // Told where to go and not there yet: what it goes to is that much further down in its row.
+      const going = gone.current?.place;
+      if (going !== undefined) goTo({ key: going.key, into: going.into + grown });
+    } else {
+      internals.applyScrollAdjustment?.(grown);
+      lineInRow.wrote();
+    }
+    if (internals._resizeBatch) internals._resizeBatch.sync = true;
     return false;
   };
   measured.current = virtualizer.itemSizeCache;
@@ -1045,6 +1129,7 @@ export function TranscriptList({
     const element = scrollRef.current;
     if (element === null) return;
     keepPlace.current();
+    lineInRow.rested();
     rests.current += 1;
     // A correction held during the swipe is written first: `settleBounce`, then the draw's `_willUpdate`.
     settleBounce(element, virtualizer);
@@ -1090,12 +1175,13 @@ export function TranscriptList({
   toEnd.current = goToEnd;
   useEffect(() => onSending?.(() => toEnd.current()), [onSending]);
   useTopWhileItFits(scrollRef, virtualizer);
-  const noteEnd = useEndRoom(virtualizer, following, reader);
+  const endRoom = useEndRoom(virtualizer, following, reader);
   const watchText = useStillness(scrollRef, virtualizer.elementsCache, following, reader, client);
   const beaconPlace = useRef<HTMLDivElement>(null);
   useOnScreen(beaconPlace, () => {
-    noteEnd();
+    endRoom.note();
     watchText();
+    lineInRow.shown();
   });
   const atEnd = virtualizer.isAtEnd(AT_END_PX);
   useFollowTrace(scrollRef, virtualizer, {
@@ -1148,7 +1234,7 @@ export function TranscriptList({
     if (!go()) return false;
     gone.current = { place: at, at: performance.now() };
     requestAnimationFrame(() => {
-      if (!following.current) go();
+      if (!following.current && gone.current?.place === at) go();
     });
     return true;
   };
@@ -1211,6 +1297,7 @@ export function TranscriptList({
   const placeNow = useRef<{ readonly key: VirtualItem["key"]; readonly into: number } | null>(
     kept === undefined ? null : { key: kept.key, into: kept.into },
   );
+  const notePlace = useRef<() => void>(() => undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `goTo` reads the rows of the moment through a ref
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -1229,6 +1316,7 @@ export function TranscriptList({
       const item = virtualizer.getVirtualItemForOffset(top);
       if (item !== undefined) placeNow.current = { key: item.key, into: top - item.start };
     };
+    notePlace.current = note;
     const resized = new ResizeObserver(() => {
       const now = element.clientHeight > 0;
       const at = placeNow.current;
@@ -1248,6 +1336,8 @@ export function TranscriptList({
   /** Kept as the scroll rests and as the page goes away, for the page a reload brings. */
   keepPlace.current = () => {
     if (place === null || place === undefined) return;
+    // The list may have moved since its last scroll was told, with a figure drawn over the line.
+    notePlace.current();
     places.keep(place, following.current ? null : placeNow.current);
   };
   useEffect(() => {
