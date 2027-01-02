@@ -5,6 +5,7 @@
 import type { AccessState } from "@omp-app/contracts";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { moment } from "../../clock";
 import { longLength } from "../../lengths";
 import type { Job } from "./points";
 
@@ -39,6 +40,13 @@ export interface ChatEntry {
  * What this computer's agent says of itself (`access_status`): the switch, the review its guard holds, and agents'
  * folder requests and shared folders (an agent of before has none).
  */
+/** An iPhone or iPad that can allow requests on this computer. */
+export interface PhoneEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly addedAt: string;
+}
+
 export interface Status {
   readonly state: AccessState;
   readonly review: { readonly pending: boolean; readonly changed: readonly string[] };
@@ -51,7 +59,11 @@ export interface Status {
     readonly granted: readonly ChatEntry[];
   };
   /** The jobs that run; null or absent while this computer's version knows none: a chat is then allowed step by step. */
-  readonly jobs?: readonly (Job & { readonly chat: string })[] | null;
+  readonly jobs?:
+    | readonly (Job & { readonly chat: string; readonly phone?: string | null })[]
+    | null;
+  /** The iPhones and iPads that can allow a request; null or absent while this computer's version takes none. */
+  readonly phones?: readonly PhoneEntry[] | null;
   /** The person's home folder: what `~/` stands for. */
   readonly home?: string;
 }
@@ -444,6 +456,61 @@ export function FoldersShared({
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * The iPhones and iPads that can allow a request here with Face ID, and a code for one more. The code is shown in a
+ * window of the desktop app's own: this page comes from the server, which must never have it.
+ */
+export function PhonesAllowed({
+  phones,
+  act,
+  waiting,
+}: {
+  readonly phones: readonly PhoneEntry[];
+  readonly act: Act;
+  readonly waiting: boolean;
+}): ReactNode {
+  return (
+    <section aria-label="Allow requests on an iPhone or iPad">
+      <h4 className="text-xs font-medium text-t2">Allow requests on an iPhone or iPad</h4>
+      <p className="mt-0.5 text-xs text-t3">
+        Once added, it can allow a request with Face ID while this computer is unlocked. It can
+        never allow sudo.
+      </p>
+      {phones.length > 0 && (
+        <ul aria-label="iPhones and iPads" className="mt-1 flex flex-col gap-1">
+          {phones.map(({ id, name, addedAt }) => (
+            <li key={id} className="flex items-center gap-2 text-xs">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                <span className="block text-t1">{name.replace(REORDERING, "")}</span>
+                <span className="block text-t3">Added {moment(addedAt)}</span>
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="max-sm:h-11"
+                aria-label={`Remove ${name}`}
+                disabled={waiting}
+                onClick={() => act("access_remove_phone", `Removing ${name}…`, { phone: id })}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button
+        size="sm"
+        variant="outline"
+        className="mt-2 max-sm:h-11"
+        disabled={waiting}
+        onClick={() => act("access_phone_code", WAITING_FOR_PASSWORD)}
+      >
+        Add iPhone or iPad…
+      </Button>
+    </section>
   );
 }
 

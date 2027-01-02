@@ -1,12 +1,25 @@
-/** A chat's request for a computer, and a chat's access that runs: what each may do, to read, with what takes it away. */
+/** A chat's request for a computer, and a chat's access that runs: what each may do, with what takes it away. */
+import type { AppClient } from "@omp-app/client";
 import type { AccessActivity, AccessAsk, AccessWork } from "@omp-app/contracts";
-import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { type ReactNode, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { clock } from "../../ui/src/clock";
 import { longLength } from "../../ui/src/lengths";
-import { folderName } from "../../ui/src/panels/access/points";
+import {
+  type FolderPoint,
+  folderName,
+  JOB_LENGTHS,
+  lengthChoices,
+  type Points,
+  pointsOf,
+} from "../../ui/src/panels/access/points";
 import { timeLeft } from "../../ui/src/panels/access/time";
+import { useWaitProbe } from "../../ui/src/perf/waits";
+import type { Outcome } from "./accessKeys";
+import { useChoices } from "./choices";
+import { Icon } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
+import { DEVICE_NAME } from "./deviceName";
 import { colors } from "./theme";
 
 /** Characters that reorder the text around them: shown, they could hide a part of what is asked for. */
@@ -16,14 +29,15 @@ function Card({ color, children }: { color: string; children: ReactNode }) {
   return <View style={[kit.card, styles.card, { borderLeftColor: color }]}>{children}</View>;
 }
 
-/** What a chat asks for. It is allowed only at the computer itself. */
-export function RequestCard({
+/** What a chat asks for, where it cannot be allowed. */
+export function RequestSummary({
   ask,
-  alias,
+  hint,
   onDeny,
 }: {
   ask: AccessAsk;
-  alias: string;
+  /** Where it can. */
+  hint: string;
   onDeny: () => void;
 }) {
   return (
@@ -41,9 +55,212 @@ export function RequestCard({
           • Administrator rights (sudo) for {longLength(ask.sudoMinutes * 60_000)}
         </Text>
       )}
-      <Text style={kit.note}>To allow this request, open the app on {alias}.</Text>
+      <Text style={kit.note}>{hint}</Text>
       <View style={kit.row}>
         <Button label="Deny" accessibilityLabel={`Deny “${plain(ask.chat)}”`} onPress={onDeny} />
+      </View>
+    </Card>
+  );
+}
+
+/** One point: what it allows, whether it is selected (null: it belongs to every access), and its choice. */
+function Point({
+  says,
+  path,
+  on,
+  onSwitch,
+  children,
+}: {
+  says: string;
+  path?: string;
+  on: boolean | null;
+  onSwitch?: () => void;
+  children?: ReactNode;
+}) {
+  const words = path === undefined ? says : `${says} ${plain(path)}`;
+  return (
+    <View style={styles.point}>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityLabel={words}
+        accessibilityState={{ checked: on ?? true, disabled: on === null }}
+        disabled={on === null || onSwitch === undefined}
+        onPress={onSwitch}
+        style={[kit.row, kit.grow, styles.says]}
+      >
+        <Icon
+          name={(on ?? true) ? "checkmark.square.fill" : "square"}
+          size={20}
+          color={on === true ? colors.accent : colors.muted}
+        />
+        <View style={kit.grow}>
+          <Text style={kit.text}>{says}</Text>
+          {path === undefined ? null : <Text style={styles.path}>{plain(path)}</Text>}
+        </View>
+      </Pressable>
+      {children}
+    </View>
+  );
+}
+
+/** The choice at the end of a point: its value, which opens the others. */
+function Pick<Value>({
+  label,
+  value,
+  choices,
+  disabled,
+  onPick,
+}: {
+  label: string;
+  value: Value;
+  choices: readonly { readonly value: Value; readonly label: string }[];
+  disabled: boolean;
+  onPick: (value: Value) => void;
+}) {
+  const { open, sheet } = useChoices({ title: label, choices, chosen: value, onPick });
+  const shown = choices.find((each) => each.value === value)?.label ?? "";
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${shown}`}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        hitSlop={4}
+        onPress={open}
+        style={({ pressed }) => [styles.pick, (pressed || disabled) && styles.dim]}
+      >
+        <Text style={styles.picked}>{shown}</Text>
+        <Icon name="chevron.down" size={10} color={colors.muted} />
+      </Pressable>
+      {sheet}
+    </>
+  );
+}
+
+const FOLDER_CHOICES = [
+  { value: false, label: "Read" },
+  { value: true, label: "Change" },
+] as const;
+
+/**
+ * A chat's request on a device that can allow it: each point can be left out or made smaller, and Allow asks for Face ID
+ * once for all that is selected. Sudo is shown and cannot be selected.
+ */
+export function RequestCard({
+  client,
+  ask,
+  alias,
+  others,
+  onAllow,
+  onDeny,
+}: {
+  client: AppClient;
+  ask: AccessAsk;
+  alias: string;
+  /** The chats that have access to the computer now. */
+  others: readonly string[];
+  /** Calls `sending` once the person was recognized and the computer is waited for. */
+  onAllow: (points: Points, sending: () => void) => Promise<Outcome>;
+  onDeny: () => void;
+}) {
+  const [points, setPoints] = useState(() => pointsOf(ask));
+  const [step, setStep] = useState<"ready" | "asking" | "sending">("ready");
+  const [problem, setProblem] = useState<string | null>(null);
+  useWaitProbe(client, "agent access: allowing a request", step === "sending", "access");
+  const busy = step !== "ready";
+  const setFolder = (path: string, next: Partial<FolderPoint>): void =>
+    setPoints((was) => ({
+      ...was,
+      folders: was.folders.map((each) => (each.path === path ? { ...each, ...next } : each)),
+    }));
+  const allow = async (): Promise<void> => {
+    setStep("asking");
+    setProblem(null);
+    const came = await onAllow(points, () => setStep("sending"));
+    // Once allowed, the card goes as the server hears of the access; until then it stays as it is.
+    if (came === "done") return;
+    setStep("ready");
+    setProblem(came === "canceled" ? null : came.problem);
+  };
+  const on = points.folders.filter((each) => each.on);
+  return (
+    <Card color={colors.warning}>
+      <Text style={kit.text}>“{plain(ask.chat)}”</Text>
+      <Text style={kit.muted}>{plain(ask.why)}</Text>
+      <View>
+        <Point says="Run commands as the agent account" on={null}>
+          <Pick
+            label="Time"
+            value={points.minutes}
+            choices={lengthChoices(JOB_LENGTHS, ask.minutes)}
+            disabled={busy}
+            onPick={(minutes) => setPoints((was) => ({ ...was, minutes }))}
+          />
+        </Point>
+        {points.folders.map(({ path, on: selected, write, mayWrite }) => (
+          <Point
+            key={path}
+            says={write ? "Read and change" : "Read"}
+            path={path}
+            on={selected}
+            {...(busy ? {} : { onSwitch: () => setFolder(path, { on: !selected }) })}
+          >
+            {mayWrite ? (
+              <Pick
+                label={`Access to ${plain(path)}`}
+                value={write}
+                choices={FOLDER_CHOICES}
+                disabled={busy || !selected}
+                onPick={(next) => setFolder(path, { write: next })}
+              />
+            ) : null}
+          </Point>
+        ))}
+        {ask.sudoMinutes === null ? null : (
+          <View style={styles.point}>
+            <Text style={[kit.muted, kit.grow]}>
+              Administrator rights (sudo) can be allowed only on {alias}.
+            </Text>
+          </View>
+        )}
+      </View>
+      {others.length === 0 ? null : (
+        <Text style={kit.note}>
+          Other chats with access{on.length === 0 ? "" : ", which can use the same folders"}:{" "}
+          {others.map((each) => `“${plain(each)}”`).join(", ")}.
+        </Text>
+      )}
+      {on.some(({ write }) => write) ? (
+        <Text style={kit.note}>
+          Changed files can include ones that run later, such as a project's scripts or Git hooks.
+        </Text>
+      ) : null}
+      {problem === null ? null : (
+        <Text style={kit.problem} accessibilityLiveRegion="polite">
+          {problem}
+        </Text>
+      )}
+      <View style={[kit.row, styles.ends]}>
+        <Button
+          label="Deny"
+          accessibilityLabel={`Deny “${plain(ask.chat)}”`}
+          disabled={busy}
+          onPress={onDeny}
+        />
+        <Button
+          label={
+            step === "sending"
+              ? "Allowing…"
+              : DEVICE_NAME === "iPad"
+                ? "Allow"
+                : "Allow with Face ID"
+          }
+          accessibilityLabel={`Allow “${plain(ask.chat)}”`}
+          primary
+          disabled={busy}
+          onPress={() => void allow()}
+        />
       </View>
     </Card>
   );
@@ -105,4 +322,28 @@ export function JobCard({
 const styles = StyleSheet.create({
   card: { borderLeftWidth: 4 },
   run: { color: colors.muted, fontSize: 12, fontFamily: "Menlo" },
+  point: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 44,
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  says: { gap: 10 },
+  path: { color: colors.muted, fontSize: 13, fontFamily: "Menlo" },
+  pick: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  picked: { color: colors.text, fontSize: 14 },
+  dim: { opacity: 0.55 },
+  ends: { justifyContent: "space-between" },
 });

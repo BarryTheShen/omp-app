@@ -1,11 +1,12 @@
 /**
  * Agent access, as the omp app's panel shows it: the computers agents may reach through the app, as each computer says
- * it, what chats ask for there, their access that runs, and what ran. The phone can deny, end, turn off and remove;
- * access is allowed only at that computer, with its owner's password. Command lines, results and times only.
+ * it, what chats ask for there, their access that runs, and what ran. The phone can deny, end, turn off and remove. It
+ * allows a request only where it was added at the computer, with Face ID. Command lines, results and times only.
  */
 import type { AppClient } from "@omp-app/client";
 import {
   type AccessActivity,
+  type AccessAsk,
   type AccessMachine,
   DeviceAccessPort,
   type ThreadId,
@@ -15,13 +16,18 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { moment } from "../../ui/src/clock";
 import { useLastSeen } from "../../ui/src/lastSeen";
 import { keptMachines, oneRowPerRun, useWhatRan } from "../../ui/src/panels/access/machines";
+import type { Points } from "../../ui/src/panels/access/points";
 import { lastConnected, shortState } from "../../ui/src/panels/access/time";
 import { useAccessWork, useLastRuns } from "../../ui/src/panels/access/work";
 import { useGone } from "../../ui/src/useAtPress";
-import { JobCard, RequestCard } from "./AccessCards";
+import { JobCard, RequestCard, RequestSummary } from "./AccessCards";
+import { canAllow, ThisDeviceLine, useThisDevice } from "./AccessPhone";
+import type { Outcome } from "./accessKeys";
 import { Icon } from "./chrome";
 import { Button, Dot, kit } from "./dashboard/kit";
+import { DEVICE_NAME } from "./deviceName";
 import { isUnknownPort, sayFailure } from "./panelReads";
+import { accessKeys } from "./scanning";
 import { colors } from "./theme";
 
 /** The most recent things that ran, as the tab keeps them while open. */
@@ -120,10 +126,30 @@ export function AccessTab({
     [machines, work],
   );
   const runs = useLastRuns(client, working, feed);
+  const { device, readAgain } = useThisDevice();
+  /** The phones a computer takes allowances from; undefined while it is not connected, or takes none. */
+  const phonesOf = (machineId: string) =>
+    work.phones.find((each) => each.machineId === machineId)?.phones;
 
   const failedTo = (failure: unknown): void => setSaid({ text: sayFailure(failure), failed: true });
   const deny = (id: string): void => {
     client.port(DeviceAccessPort).deny({ id }).then(take, failedTo);
+  };
+  const allow = async (
+    alias: string,
+    ask: AccessAsk,
+    points: Points,
+    sending: () => void,
+  ): Promise<Outcome> => {
+    const came = await accessKeys().allowRequest(client, alias, ask, points, sending);
+    if (came === "done")
+      client
+        .port(DeviceAccessPort)
+        .work({})
+        .then(take, () => undefined);
+    // The key may be gone, and this device is then to be added again.
+    else readAgain();
+    return came;
   };
   const endJob = (machine: AccessMachine, threadId: string): void => {
     setSaid({ text: `The access to ${machine.alias} is ending.`, failed: false });
@@ -169,8 +195,8 @@ export function AccessTab({
     <View style={styles.tab}>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       <Text style={kit.note}>
-        Access is allowed only at the computer itself, in its desktop app. It can be ended from any
-        device.
+        Access is allowed at the computer itself, or on an iPhone or iPad that was added there. It
+        can be ended from any device.
       </Text>
       {said === null ? null : (
         <Text style={said.failed ? kit.problem : kit.note} accessibilityLiveRegion="polite">
@@ -239,14 +265,32 @@ export function AccessTab({
             </Text>
             {work.asks
               .filter(({ machineId }) => machineId === machine.id)
-              .map((ask) => (
-                <RequestCard
-                  key={ask.id}
-                  ask={ask}
-                  alias={machine.alias}
-                  onDeny={() => deny(ask.id)}
-                />
-              ))}
+              .map((ask) =>
+                canAllow(device, machine.id, phonesOf(machine.id)) ? (
+                  <RequestCard
+                    key={ask.id}
+                    client={client}
+                    ask={ask}
+                    alias={machine.alias}
+                    others={work.jobs.flatMap(({ machineId, threadId, chat }) =>
+                      machineId === machine.id && threadId !== ask.threadId ? [chat] : [],
+                    )}
+                    onAllow={(points, sending) => allow(machine.alias, ask, points, sending)}
+                    onDeny={() => deny(ask.id)}
+                  />
+                ) : (
+                  <RequestSummary
+                    key={ask.id}
+                    ask={ask}
+                    hint={`To allow this request, open the app on ${machine.alias}${
+                      device === null || phonesOf(machine.id) === undefined
+                        ? ""
+                        : `, or add this ${DEVICE_NAME} below`
+                    }.`}
+                    onDeny={() => deny(ask.id)}
+                  />
+                ),
+              )}
             {work.jobs
               .filter(({ machineId }) => machineId === machine.id)
               .map((job) => (
@@ -261,6 +305,15 @@ export function AccessTab({
             {machine.state.on && machine.reach.length > 0 ? (
               <Text style={kit.note}>Reachable from this computer: {machine.reach.join(", ")}</Text>
             ) : null}
+            {device === null || phonesOf(machine.id) === undefined ? null : (
+              <ThisDeviceLine
+                client={client}
+                machine={machine}
+                allows={canAllow(device, machine.id, phonesOf(machine.id))}
+                onChanged={readAgain}
+                onSaid={setSaid}
+              />
+            )}
             {open === machine.id ? (
               history === null || ran(machine.id).length === 0 ? (
                 <Text style={kit.note}>

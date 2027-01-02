@@ -11,6 +11,7 @@ import {
   FolderRequests,
   FoldersShared,
   hostOf,
+  PhonesAllowed,
   Review,
   Sessions,
   Switch,
@@ -313,6 +314,12 @@ export function ThisComputer({
           current={current}
           others={others}
           disabled={waiting || reviewing}
+          // A phone reaches this computer through the server both are linked to, which this window then shows.
+          phones={
+            elsewhere === null && status?.phones != null ? (
+              <PhonesAllowed phones={status.phones} act={act} waiting={waiting} />
+            ) : null
+          }
           onAllow={(chat, points) =>
             act(
               "access_job",

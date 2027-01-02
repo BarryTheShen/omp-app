@@ -1,49 +1,54 @@
 /**
- * The camera, reading the code that a paired device shows (Settings → App → Devices → Pair a new device), and the request
- * for it. The camera and the hashing are in app files made since December 27, 2026; an older one takes this code over the
- * air too, so `PairScreen.tsx` loads this file only where they are.
+ * The camera, reading a code that another screen shows, and the request for the code of a paired device (Settings → App →
+ * Devices → Pair a new device). Not every app file has the camera and the hashing: `scanning.ts` loads this one.
  */
-import { readScanLink, SCANNER_BYTES, type ScanLink } from "@omp-app/contracts";
+import { SCANNER_BYTES, type ScanLink } from "@omp-app/contracts";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { CryptoDigestAlgorithm, digest, getRandomBytes } from "expo-crypto";
+import { getRandomBytes } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { Linking, Settings, StyleSheet, Text, View } from "react-native";
 import { PairButton } from "./PairButton";
 import { askWithScan } from "./pairing";
+import { sha256 } from "./sha256";
 import { colors } from "./theme";
 
 /** The same for every try: one whose answer was lost would else count as a second device. */
 const own = getRandomBytes(SCANNER_BYTES);
 
 /** Asks the screen that shows the scanned code to allow this device. */
-export const askScreen = (link: ScanLink, name: string) =>
-  askWithScan(
-    link,
-    name,
-    own,
-    async (bytes) =>
-      new Uint8Array(await digest(CryptoDigestAlgorithm.SHA256, bytes as BufferSource)),
-  );
+export const askScreen = (link: ScanLink, name: string) => askWithScan(link, name, own, sha256);
 
-export function ScanScreen({
+export function ScanScreen<Code>({
+  read,
+  hint,
+  different,
+  refused,
   onScanned,
   onCancel,
 }: {
-  onScanned: (link: ScanLink) => void;
+  /** What a scanned text says; null for a code of something else. */
+  read: (text: string) => Code | null;
+  /** Where the code to scan is shown. */
+  hint: string;
+  /** Said in its place once a code of something else was read. */
+  different: string;
+  /** Said when the app may not use the camera. */
+  refused: string;
+  onScanned: (code: Code) => void;
   onCancel: () => void;
 }) {
   const [permission, ask] = useCameraPermissions();
-  /** A code was read that is none of the app's. */
+  /** A code was read that is not one to scan here. */
   const [other, setOther] = useState(false);
-  const read = useRef(false);
+  const done = useRef(false);
 
   const take = (text: string): void => {
-    if (read.current) return;
-    const link = readScanLink(text);
-    setOther(link === null);
-    if (link === null) return;
-    read.current = true;
-    onScanned(link);
+    if (done.current) return;
+    const code = read(text);
+    setOther(code === null);
+    if (code === null) return;
+    done.current = true;
+    onScanned(code);
   };
 
   // A simulator has no camera: its checks give the code as a launch argument, which only Xcode's tools can set.
@@ -61,10 +66,7 @@ export function ScanScreen({
   if (permission !== null && !permission.granted && !permission.canAskAgain)
     return (
       <View style={styles.refused}>
-        <Text style={styles.words}>
-          This app cannot use the camera. Turn it on in the iOS settings, or go back and enter your
-          server's address.
-        </Text>
+        <Text style={styles.words}>{refused}</Text>
         <PairButton label="Open iOS settings" onPress={() => void Linking.openSettings()} />
         <PairButton label="Back" quiet onPress={onCancel} />
       </View>
@@ -81,11 +83,7 @@ export function ScanScreen({
         />
       ) : null}
       <View style={styles.over} pointerEvents="none">
-        <Text style={styles.hint}>
-          {other
-            ? "This is a different type of code. Scan the code under Pair a new device."
-            : "On a paired device, open Settings → App → Devices and select Pair a new device."}
-        </Text>
+        <Text style={styles.hint}>{other ? different : hint}</Text>
         <View style={styles.frame} />
       </View>
       <View style={styles.foot}>
