@@ -181,6 +181,7 @@ function steerChildReply(messages: readonly Message[], offers: boolean): Reply |
 /**
  * Whether a worker that waits for a steer got its last step back undone: a command refused (an agent's, with no wall and
  * nobody to ask) comes back at once, and 300 such steps were over in 19 seconds. The second it asked for passes here.
+ * Only the line it prints says that it ran: an answer may name the command too.
  */
 function steerStepUndone(messages: readonly Message[] | undefined): boolean {
   const last = messages?.at(-1);
@@ -189,7 +190,7 @@ function steerStepUndone(messages: readonly Message[] | undefined): boolean {
     messages?.some(
       (message) => message.role === "user" && text(message.content).includes("nested_steer_child"),
     ) === true &&
-    !text(last.content).includes("steer-wait-")
+    !/^steer-wait-\d+$/m.test(text(last.content))
   );
 }
 
