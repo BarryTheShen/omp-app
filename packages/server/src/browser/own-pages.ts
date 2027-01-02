@@ -90,14 +90,11 @@ export const isOwnPage = (url: string, origins: readonly string[]): boolean =>
 const isDeviceKey = (cookie: unknown): boolean =>
   isDeviceCookieName(String((cookie as { name?: unknown } | null)?.name));
 
-/**
- * Whether a text is one whole script, read here and not run. What closes the block it is put in would get out of it.
- * (`vm.Script` took any text in Bun 1.3, and found what is wrong with it only as it ran.)
- */
+/** Whether a text is whole statements. What closes the block it is put in would get out of it. */
 function isScript(text: string): boolean {
   try {
-    compileFunction(text);
-    return true;
+    // It is read and not run. (Bun 1.3, which runs the server, reads a `Script` only as it runs it.)
+    return compileFunction(text) !== null;
   } catch {
     return false;
   }
