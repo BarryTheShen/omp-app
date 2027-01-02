@@ -24,6 +24,7 @@ test("a link the app says nothing on any more is given up and made again; one of
       endpoints: async () => ["http://127.0.0.1:1"],
       say: () => undefined,
       unpaired: () => undefined,
+      awake: () => undefined,
       silentMs: 90,
     });
     // It looks every two seconds.

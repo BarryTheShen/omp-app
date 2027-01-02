@@ -72,6 +72,8 @@ import {
   withAppNotice,
 } from "@omp-app/contracts";
 import {
+  type ApproveAnswer,
+  type ApproveDialog,
   type ChatEvent,
   type ChatHostHello,
   type ChatHostHostMethod,
@@ -263,6 +265,8 @@ interface ChatEntry {
   givenFrom?: number | undefined;
   /** A reply is under way (from omp's `agent_start` until it settles). */
   working?: boolean;
+  /** The tool call that began last, in the agent's own words: what it is for. */
+  doing?: string | null;
   /** Stop was asked of that reply, which has not come to rest yet: nothing goes on with it by itself. */
   stopping?: boolean;
   /** The process ended by itself in the middle of a reply, for this reason: the next one is told (`#takeUp`). */
@@ -1451,6 +1455,53 @@ export class ChatSessionPortRuntime {
     },
   };
 
+  /** Questions of the app's own about a chat, for the person in that chat. */
+  readonly own = {
+    /**
+     * Asks the person in the chat, as the chat's own approvals are asked and answered: on every device, in the list of
+     * waiting chats and in notifications. Undefined for a chat that runs nowhere here. Its answer is null once the question
+     * is gone unanswered: taken back, or the chat's process ended.
+     */
+    ask: (
+      threadId: ThreadId,
+      dialog: ApproveDialog,
+    ): { readonly answer: Promise<ApproveAnswer | null>; withdraw(): void } | undefined => {
+      const entry = this.#entryOrUndefined(threadId);
+      if (entry === undefined) return undefined;
+      const request = {
+        id: `app-${crypto.randomUUID()}`,
+        method: "ui.approve",
+        params: dialog,
+      } as const;
+      const answer = new Promise<ApproveAnswer | null>((resolve) => {
+        entry.openRequests.set(request.id, {
+          request,
+          at: Date.now(),
+          resolve: (given) => resolve(given as ApproveAnswer),
+          reject: () => resolve(null),
+        });
+        this.#waitingChanged();
+        this.#receive(entry, { kind: "host_request", request });
+      });
+      const withdraw = () => {
+        if (entry.openRequests.has(request.id))
+          this.#receive(entry, {
+            kind: "event",
+            event: { type: "ui_cancel", requestId: request.id },
+          });
+      };
+      return { answer, withdraw };
+    },
+    /** Whether a chat still runs in the program of a version before: it is started anew once its turn is over. */
+    olderPrograms: (): boolean =>
+      [...this.#entries.values()].some(
+        ({ restartWhenSettled, takeover }) =>
+          restartWhenSettled === true || takeover?.restartWhenSettled === true,
+      ),
+    /** What the chat's agent does now, in its own words. */
+    doing: (threadId: ThreadId): string | null => this.#entryOrUndefined(threadId)?.doing ?? null,
+  };
+
   #waitingChanged(): void {
     for (const listener of this.#waitingListeners) {
       try {
@@ -2283,7 +2334,8 @@ export class ChatSessionPortRuntime {
     if (SESSION_SWITCH_METHODS.has(method)) {
       // Another session: its first message is still to come.
       entry.firstPrompt = undefined;
-      await this.#refreshIdentity(entry);
+      // A changed message goes on in the same chat; the others begin one of their own.
+      await this.#refreshIdentity(entry, method === "branch");
     }
     // A chat held at a usage limit whose model moved to another provider continues when that one's window is clear.
     if (MODEL_SWITCH_METHODS.has(method)) void this.#usagePause?.onModelChanged(args.threadId);
@@ -3328,7 +3380,7 @@ export class ChatSessionPortRuntime {
       // omp moved the chat to a new file (another omp holds its file, or the file changed under it); omp's RPC mode says so
       // with this notice (18.18.5 `modes/rpc/rpc-mode.ts`, `onPersistenceNotice`), as the host does. The chat goes on under
       // its new id: every view follows (`moved`), and the old id stays an alias.
-      void this.#refreshIdentity(entry).catch((error: unknown) =>
+      void this.#refreshIdentity(entry, true).catch((error: unknown) =>
         this.#context.logger?.warn("chat_session.move_failed", {
           threadId: entry.bootstrap.threadId,
           error: error instanceof Error ? error.message : String(error),
@@ -3417,6 +3469,11 @@ export class ChatSessionPortRuntime {
         threadId,
         paused: event.pausedAt !== null,
       });
+    } else if (event.type === "tool_execution_start") {
+      const entry = this.#entryOrUndefined(threadId);
+      const title = (event.args as { title?: unknown } | null)?.title;
+      if (entry !== undefined)
+        entry.doing = event.intent ?? (typeof title === "string" ? title : null);
     } else if (event.type === "session_info_update") {
       // omp named the chat (#2798): the list reads its title again.
       this.#context.processRegistry.noteTitleChanged(threadId);
@@ -4850,9 +4907,10 @@ export class ChatSessionPortRuntime {
 
   /**
    * After a session switch, the chat moves to omp's new id for it: the registry is rekeyed, viewers on the old id hear
-   * the move, the stream carries on under the new id with its history, and the old id stays an alias.
+   * the move, the stream carries on under the new id with its history, and the old id stays an alias. `same`: for the
+   * person it is the chat they had.
    */
-  async #refreshIdentity(entry: ChatEntry): Promise<void> {
+  async #refreshIdentity(entry: ChatEntry, same: boolean): Promise<void> {
     entry.queue = undefined;
     const identity = await this.#identity(entry);
     const current = entry.bootstrap.threadId;
@@ -4873,7 +4931,7 @@ export class ChatSessionPortRuntime {
     this.#usageResume?.move(current, identity.threadId);
     this.#signInResume?.move(current, identity.threadId);
     this.#context.usageShares?.move(current, identity.threadId);
-    this.#context.said?.moved(current, identity.threadId);
+    this.#context.said?.moved(current, identity.threadId, same);
     this.#context.persistent?.moved(current, identity.threadId);
     this.#context.wakeUps?.moved(current, identity.threadId);
     this.#context.helpers?.left(current);

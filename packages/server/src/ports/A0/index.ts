@@ -1,5 +1,7 @@
 import type { SessionFilePath, TaskTarget, ThreadId, UsagePauseHold } from "@omp-app/contracts";
 import type {
+  ApproveAnswer,
+  ApproveDialog,
   ChatHostHello,
   ChatHostImage,
   ChatHostMethod,
@@ -113,6 +115,15 @@ export interface A0Runtime {
     asks(): readonly WaitingAsks[];
     onWaitingChange(listener: () => void): () => void;
   };
+  /** Questions of the app's own about a chat, and what its agent does now (see the chat runtime). */
+  readonly own: {
+    ask(
+      threadId: ThreadId,
+      dialog: ApproveDialog,
+    ): { readonly answer: Promise<ApproveAnswer | null>; withdraw(): void } | undefined;
+    doing(threadId: ThreadId): string | null;
+    olderPrograms(): boolean;
+  };
   /** Ends a chat's turn as Esc does, for the running list's Stop (D1; the chat runtime's `abort` request). */
   abortTurn(threadId: ThreadId, call: PortHandlerContext): Promise<unknown>;
   /** The app does not go on with a stopped chat by itself any more ("Don't continue", and the running list's Stop). */
@@ -200,6 +211,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     continuing: chat.runtime.continuing,
     usagePauses: chat.runtime.usagePauses,
     waiting: chat.runtime.waiting,
+    own: chat.runtime.own,
     abortTurn: (threadId, call) =>
       chat.runtime.request({ threadId, method: "abort", params: {} }, call),
     cancelContinue: (threadId) => {

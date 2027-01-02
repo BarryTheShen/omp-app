@@ -74,7 +74,7 @@ appId: app.ompapp.native
 - tapOn: "More panels"
 - tapOn: "Browser"
 - extendedWaitUntil:
-    visible: "(Chats use|This server has no browser yet.*|Could not reach the app's browser.*)"
+    visible: "(Browser for chats|This server does not have the browser yet.*|Could not load the browser.*)"
     timeout: 15000
 - takeScreenshot: f9-browser
 - tapOn: "More panels"

@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
 import { installRelayExtension } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/installs";
 import { startRelayServer } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
+import { SOCKET_PROTOCOL } from "@omp-app/contracts";
+import { BrowserDoor } from "../browser/door";
 import { EdgeRelay } from "../browser/edge-relay";
 import { openDevicePairing } from "../devices";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createAppServer } from "../server";
-import { startRelayCarrier } from "./relay-carrier";
+import { carrierName, carriersComputer, startRelayCarrier } from "./relay-carrier";
 
 const OMP_VERSION = (
   (await Bun.file(
@@ -39,6 +41,31 @@ afterEach(async () => {
   for (const each of cleanup.splice(0).reverse()) await each();
 });
 
+/** The carrier's computer, which stays awake while a link wants it. */
+function computer() {
+  const wanted = new Set<object>();
+  return {
+    stays: () => wanted.size > 0,
+    want: async (link: object, on: boolean) => {
+      if (on) wanted.add(link);
+      else wanted.delete(link);
+      return on;
+    },
+  };
+}
+
+/** The chats' door to the browser, on the app's computer. */
+function chatsDoor(): BrowserDoor {
+  const door = new BrowserDoor();
+  cleanup.push(() => door.stop());
+  return door;
+}
+
+test("the chats' question names the computer, not its carrier, and keeps a name the person gave", () => {
+  expect(carriersComputer(carrierName("laptop"))).toBe("laptop");
+  expect(carriersComputer("Work laptop")).toBe("Work laptop");
+});
+
 test("omp-app relay pairs once with a code, carries the browser's extension to the app's relay, refuses web pages, and stops when its device is removed", async () => {
   const folder = await mkdtemp(join(tmpdir(), "omp-app-relay-"));
   cleanup.push(() => removeTree(folder));
@@ -46,6 +73,7 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
   // omp's discovery in memory: the real one writes under the user's `~/.omp`.
   const relay = new EdgeRelay({
     port: freePort(),
+    door: chatsDoor(),
     discovery: { publish: async () => async () => undefined, endpoints: async () => [] },
   });
   cleanup.push(() => relay.stop());
@@ -59,6 +87,7 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
   await relay.ensure();
 
   const said: string[] = [];
+  const awake = computer();
   const keysFile = join(folder, "state", "relay-keys.json");
   const start = (code: string | undefined) =>
     startRelayCarrier({
@@ -73,6 +102,7 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
       say: (line) => said.push(line),
       // No relay of omp's native host on this computer: the user's own `~/.omp` is not read.
       endpoints: async () => [],
+      awake,
     });
   const code = devices.desk.newCode().code;
   expect(await start("WRONG1")).toStartWith("Not paired: that code is not right");
@@ -99,6 +129,8 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
   const extension = new WebSocket(`ws://127.0.0.1:${carrier.port}/ext`, {
     headers: { Origin: EXTENSION },
   } as unknown as string[]);
+  const heard: string[] = [];
+  extension.onmessage = ({ data }) => heard.push(String(data));
   await new Promise((opened) => {
     extension.onopen = opened;
   });
@@ -114,10 +146,20 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
   await until("the browser reaches the app's relay", async () => (await relay.refresh()).connected);
   expect(relay.state().carried).toBe(true);
 
+  // Its computer stays awake while the app wants it, and says so; the extension hears nothing of it.
+  relay.keepAwake(true);
+  await until("the computer stays awake", () => relay.awake && awake.stays());
+  relay.keepAwake(false);
+  await until("the computer may sleep", () => !relay.awake && !awake.stays());
+  relay.keepAwake(true);
+  await until("the computer stays awake again", () => relay.awake);
+  expect(heard.filter((line) => line.includes("awake"))).toEqual([]);
+
   // Removed in Devices: its connection ends, the carrier stops and says why, and forgets the key.
   const [device] = devices.store.list();
   await devices.store.remove(device?.id ?? "");
   expect(await carrier.done).toContain("no longer paired");
+  await until("nothing keeps the computer awake", () => !relay.awake && !awake.stays());
   await until("the key is forgotten", async () => {
     const left = JSON.parse(await readFile(keysFile, "utf8")) as Record<string, unknown>;
     return Object.keys(left).length === 0;
@@ -132,6 +174,7 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
   const published: number[] = [];
   const relay = new EdgeRelay({
     port: freePort(),
+    door: chatsDoor(),
     discovery: {
       publish: async (port) => {
         published.unshift(port);
@@ -203,6 +246,8 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
     }),
   );
   let browserRuns = true;
+  const awake = computer();
+  relay.keepAwake(true);
   const carrier = await startRelayCarrier({
     server: app.url,
     port: freePort(),
@@ -212,6 +257,7 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
     askCode: async () => "",
     say: () => undefined,
     endpoints: async () => (browserRuns ? [`http://127.0.0.1:${browserRelay.port}`] : []),
+    awake,
   });
   if (typeof carrier === "string") throw new Error(carrier);
   cleanup.push(() => carrier.stop());
@@ -224,6 +270,8 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
     tabs: [{ url: "https://a.test/", title: "A page" }],
   });
   await until("the chats find it", () => published.length === 1);
+  // A chat waited for it: its computer stays awake from the start.
+  await until("the computer stays awake", () => relay.awake && awake.stays());
   const proxy = `127.0.0.1:${published[0]}`;
 
   // As a chat reads it: the relay's socket address is the proxy's, not the browser computer's port.
@@ -260,4 +308,60 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
   browserRuns = false;
   await until("the proxy is withdrawn", () => published.length === 0);
   expect((await relay.refresh()).carried).toBe(false);
+  await until("nothing keeps the computer awake", () => !relay.awake && !awake.stays());
+});
+
+test("an extension's link the app says nothing on any more ends, and its computer may sleep", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "omp-app-relay-silent-"));
+  cleanup.push(() => removeTree(folder));
+  const asked: string[] = [];
+  const app = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request, server) => {
+      asked.push(new URL(request.url).search);
+      const headers = { "sec-websocket-protocol": SOCKET_PROTOCOL };
+      return server.upgrade(request, { headers }) ? undefined : new Response(null, { status: 400 });
+    },
+    websocket: {
+      // Then the line is gone without a word.
+      open: (socket) => {
+        socket.send('{"t":"awake","on":true}');
+        socket.send('{"t":"beat"}');
+      },
+      message: () => undefined,
+    },
+  });
+  cleanup.push(() => app.stop(true));
+  const server = `http://127.0.0.1:${app.port}`;
+  const keysFile = join(folder, "relay-keys.json");
+  await Bun.write(keysFile, JSON.stringify({ [server]: { deviceId: "d", key: "k".repeat(43) } }));
+  const awake = computer();
+  const carrier = await startRelayCarrier({
+    server,
+    port: freePort(),
+    keysFile,
+    name: "Browser relay on test",
+    code: undefined,
+    askCode: async () => "",
+    say: () => undefined,
+    endpoints: async () => [],
+    awake,
+    silentMs: 300,
+  });
+  if (typeof carrier === "string") throw new Error(carrier);
+  cleanup.push(() => carrier.stop());
+  const extension = new WebSocket(`ws://127.0.0.1:${carrier.port}/ext`, {
+    headers: { Origin: EXTENSION },
+  } as unknown as string[]);
+  const heard: string[] = [];
+  extension.onmessage = ({ data }) => heard.push(String(data));
+  const closed = new Promise((done) => {
+    extension.onclose = done;
+  });
+  await until("the computer stays awake", () => awake.stays());
+  await closed;
+  expect(awake.stays()).toBe(false);
+  expect(heard).toEqual([]);
+  expect(asked).toEqual(["?awake=1&beat=1"]);
 });

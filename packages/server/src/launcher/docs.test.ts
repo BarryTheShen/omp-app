@@ -241,6 +241,7 @@ describe("the guide", () => {
     /** Given by the app to what it starts, not set by anybody. */
     const GIVEN = new Set([
       "OMP_APP_AGENT_NOTE",
+      "OMP_APP_BROWSER_DOOR",
       "OMP_APP_HOST_SOCKET",
       "OMP_APP_WALL",
       "OMP_APP_YOUR_YES",

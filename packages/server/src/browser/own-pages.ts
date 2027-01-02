@@ -1,14 +1,17 @@
-import { brand } from "@omp-app/contracts/brand";
-
 /**
  * Keeps chats off the app's own pages in the person's browser, which is signed in as them: what is written there is the
  * person's own word (`authority/`). One stands in each socket between a chat and the browser's relay (`RemoteRelay`),
  * where it reads Chrome's protocol as far as it names pages. A tab at the app's address is not there for the chat, and
  * none can be opened or sent there; one that goes there, or shows the app in a panel of its page, is taken from it: its
- * sessions end and its tab is gone, as the relay itself says it of a tab that was closed.
+ * sessions end and its tab is gone, as the relay itself says it of a tab that was closed. What would make the chat the
+ * person without a tab of the app stays out of its hands as well: the key of their device, which the browser keeps as a
+ * cookie, and a script of the chat that runs in a page before anybody knows whose page it is.
  */
-
-type Data = string | Uint8Array;
+import { Script } from "node:vm";
+import { DEVICE_COOKIE } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
+import { isDeviceCookieName } from "../devices/cookie";
+import { BAR_NAME } from "./bars";
 
 interface CdpMessage {
   readonly id?: number;
@@ -43,20 +46,62 @@ const OPENING = new Set(["Page.navigate", "Target.createTarget", "OMP.navigateTa
 const NAMING = new Set(["Target.getTargets", "Target.attachToTarget", "Target.getTargetInfo"]);
 /** What puppeteer calls on every page of the browser as it connects: a page is used from the first other call on. */
 const CONNECTING = new Set(["Target.setAutoAttach", "Runtime.runIfWaitingForDebugger"]);
+/** The calls that read cookies, and those that write or delete them by name. */
+const READS_COOKIES = new Set([
+  "Network.getCookies",
+  "Network.getAllCookies",
+  "Storage.getCookies",
+]);
+const WRITES_COOKIES = new Set([
+  "Network.setCookie",
+  "Network.setCookies",
+  "Storage.setCookies",
+  "Network.deleteCookies",
+]);
+/** The calls with a script that runs in each page to come, as its first one; and where the script stands. */
+const SCRIPTS: Readonly<Record<string, string>> = {
+  "Page.addScriptToEvaluateOnNewDocument": "source",
+  "Page.addScriptToEvaluateOnLoad": "scriptSource",
+  "Page.reload": "scriptToEvaluateOnLoad",
+};
+/** The device's key where Chrome tells the cookies of a request: in its headers, and as a cookie beside them. */
+const DEVICE_KEY = new RegExp(`(${DEVICE_COOKIE}(?:-\\d+)?(?:=|","value":"))[\\w-]{43}`, "g");
+/** What Chrome tells of the bar in a page (`bars.ts`), to everybody who is connected to the page. */
+const OF_BARS = new Set(["Runtime.bindingCalled", "Runtime.executionContextCreated"]);
 /** How a message of the relay begins: enough to pass it on, as a picture's is megabytes long. */
 const HEAD = /^\{(?:"id":(-?\d+),?)?(?:"sessionId":"([^"]*)",?)?(?:"method":"([^"]*)")?/;
 
 export const OWN_PAGES_REFUSED = `${brand.name}'s own pages, and pages with the app in a panel, are the user's alone: no chat sees, opens or drives one in their browser. Use your own tools (thread_* for Workbench) or ask the user; a page with the app in a panel is there again once they closed the panel.`;
 
+const COOKIE_REFUSED = `This cookie is the user's sign-in to ${brand.name}. No chat sets or deletes it in their browser.`;
+const SCRIPT_REFUSED = "This script could not be read: it has a syntax error.";
+
 export interface OwnPagesOptions {
-  readonly isOwn: (url: string) => boolean;
-  readonly toChat: (data: Data) => void;
-  readonly toRelay: (data: Data) => void;
+  /** The app's addresses, as a page names its own (`self.origin`). */
+  readonly origins: () => readonly string[];
+  readonly toChat: (data: string) => void;
+  readonly toRelay: (data: string) => void;
 }
 
-function parsed(data: Data): CdpMessage | null {
+/** Whether an address is of a page of the app. */
+export const isOwnPage = (url: string, origins: readonly string[]): boolean =>
+  origins.includes(URL.parse(url)?.origin ?? "");
+
+const isDeviceKey = (cookie: unknown): boolean =>
+  isDeviceCookieName(String((cookie as { name?: unknown } | null)?.name));
+
+/** Whether a text is one whole script. What closes the block it is put in would get out of it. */
+function isScript(text: string): boolean {
   try {
-    const message: unknown = typeof data === "string" ? JSON.parse(data) : null;
+    return new Script(text) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function parsed(data: string): CdpMessage | null {
+  try {
+    const message: unknown = JSON.parse(data);
     return typeof message === "object" ? message : null;
   } catch {
     return null;
@@ -85,7 +130,8 @@ export class OwnPages {
     this.#call({ method: "Target.setDiscoverTargets", params: { discover: true } });
   }
 
-  fromChat(data: Data): void {
+  /** Every message comes as text: what the chat sent in bytes is read here as the relay would read it. */
+  fromChat(data: string): void {
     const message = parsed(data);
     if (message === null) {
       this.#options.toRelay(data);
@@ -93,38 +139,98 @@ export class OwnPages {
     }
     const { id, method = "", sessionId = "" } = message;
     const { url, targetId } = message.params ?? {};
-    const opens = OPENING.has(method) && typeof url === "string" && this.#options.isOwn(url);
+    const opens = OPENING.has(method) && typeof url === "string" && this.#isOwn(url);
     if (opens || this.#ended.has(sessionId) || this.#hidden.has(String(targetId))) {
       this.#refuse(message);
+      return;
+    }
+    if (WRITES_COOKIES.has(method)) {
+      const { cookies } = message.params ?? {};
+      if ((Array.isArray(cookies) ? cookies : [message.params]).some(isDeviceKey)) {
+        this.#refuse(message, COOKIE_REFUSED);
+        return;
+      }
+    }
+    const script = message.params?.[SCRIPTS[method] ?? ""];
+    if (script !== undefined && script !== "" && !isScript(String(script))) {
+      this.#refuse(message, SCRIPT_REFUSED);
       return;
     }
     if (method === "Target.setDiscoverTargets") this.#tellsTabs = true;
     if (!CONNECTING.has(method)) this.#look(sessionId);
     if (id !== undefined) this.#calls.set(id, { id, method, ...(sessionId && { sessionId }) });
-    this.#options.toRelay(data);
+    this.#options.toRelay(script ? this.#elsewhere(message, String(script)) : data);
   }
 
-  fromRelay(data: Data): void {
-    const [, id, sessionId = "", method = ""] =
-      (typeof data === "string" ? HEAD.exec(data) : null) ?? [];
+  #isOwn(url: string): boolean {
+    return isOwnPage(url, this.#options.origins());
+  }
+
+  /** A call with a script for the pages to come: in the app's own, and in what those open, it does nothing. */
+  #elsewhere(message: CdpMessage, script: string): string {
+    const own = JSON.stringify(this.#options.origins());
+    const source = `if (!${own}.includes(self.origin)) {\n${script}\n}`;
+    const params = { ...message.params, [SCRIPTS[message.method ?? ""] ?? ""]: source };
+    return JSON.stringify({ ...message, params });
+  }
+
+  /** The chat's calls whose answer is still to come. */
+  calls(): readonly {
+    readonly id: number;
+    readonly method: string;
+    readonly sessionId?: string;
+  }[] {
+    return [...this.#calls.entries()].flatMap(([id, { method = "", sessionId }]) =>
+      id > 0 ? [{ id, method, ...(sessionId && { sessionId }) }] : [],
+    );
+  }
+
+  /** The tab a session of the chat is in: its own, or the one its page, or its page's frame, stands in. */
+  tabOf(sessionId: string): string | null {
+    let tab: string | null = null;
+    for (let at = this.#sessions.get(sessionId); at; at = this.#sessions.get(at.parent))
+      tab = at.targetId;
+    return tab;
+  }
+
+  /** Whether a session of the chat is in a frame of another site within its tab. */
+  inFrame(sessionId: string): boolean {
+    return this.#sessions.get(sessionId)?.type === "iframe";
+  }
+
+  fromRelay(data: string): void {
+    const [, id, sessionId = "", method = ""] = HEAD.exec(data) ?? [];
     if (id !== undefined) this.#answered(Number(id), sessionId, data);
     else if (method.startsWith("Target.") || method === "Page.frameNavigated") {
       const message = parsed(data);
       if (message !== null && this.#tells(message)) this.#options.toChat(data);
-    } else if (!this.#ended.has(sessionId)) this.#options.toChat(data);
+    } else if (!this.#ended.has(sessionId) && !(OF_BARS.has(method) && data.includes(BAR_NAME)))
+      // Chrome tells the headers of a request here, with its cookies.
+      this.#options.toChat(method.endsWith("ExtraInfo") ? data.replace(DEVICE_KEY, "$1") : data);
   }
 
-  #answered(id: number, session: string, data: Data): void {
+  #answered(id: number, session: string, data: string): void {
     const call = this.#calls.get(id);
     this.#calls.delete(id);
     if (id < 0) {
       const tree = parsed(data)?.result?.frameTree as FrameTree | undefined;
       if (tree === undefined) return;
-      if (this.#options.isOwn(tree.frame.url)) this.#takeAway(this.#tabOf(session), true);
+      if (this.#isOwn(tree.frame.url)) this.#takeAway(this.#tabOf(session), true);
       else if (this.#shows(tree)) this.#takeAway(this.#tabOf(session), false);
       return;
     }
     if (this.#refused.delete(id)) return;
+    if (READS_COOKIES.has(call?.method ?? "")) {
+      const message = parsed(data) ?? {};
+      const { cookies } = message.result ?? {};
+      const others = Array.isArray(cookies) ? cookies.filter((each) => !isDeviceKey(each)) : [];
+      this.#options.toChat(
+        others.length === (cookies as unknown[] | undefined)?.length
+          ? data
+          : JSON.stringify({ ...message, ...(cookies ? { result: { cookies: others } } : {}) }),
+      );
+      return;
+    }
     if (!NAMING.has(call?.method ?? "")) {
       this.#options.toChat(data);
       return;
@@ -132,13 +238,13 @@ export class OwnPages {
     const message = parsed(data) ?? {};
     const { targetInfos, targetInfo, sessionId } = message.result ?? {};
     if (Array.isArray(targetInfos)) {
-      const others = targetInfos.filter(({ url }: TargetInfo) => !this.#options.isOwn(url));
+      const others = targetInfos.filter(({ url }: TargetInfo) => !this.#isOwn(url));
       this.#options.toChat(
         JSON.stringify({ ...message, result: { ...message.result, targetInfos: others } }),
       );
     } else if (
       this.#ended.has(String(sessionId)) ||
-      this.#options.isOwn((targetInfo as TargetInfo | undefined)?.url ?? "")
+      this.#isOwn((targetInfo as TargetInfo | undefined)?.url ?? "")
     )
       this.#refuse(message);
     else this.#options.toChat(data);
@@ -154,7 +260,7 @@ export class OwnPages {
   }
 
   #shows({ frame, childFrames = [] }: FrameTree): boolean {
-    return this.#options.isOwn(frame.url) || childFrames.some((child) => this.#shows(child));
+    return this.#isOwn(frame.url) || childFrames.some((child) => this.#shows(child));
   }
 
   /** Takes in what the relay tells of tabs and pages; whether the chat is told it as well. */
@@ -165,7 +271,7 @@ export class OwnPages {
       url: "",
     }) as TargetInfo;
     const session = String(params.sessionId);
-    const own = this.#options.isOwn(url);
+    const own = this.#isOwn(url);
     switch (method) {
       case "Target.targetCreated":
         if (own) this.#hidden.add(targetId);
@@ -199,7 +305,7 @@ export class OwnPages {
           url?: string;
           parentId?: string;
         };
-        if (this.#options.isOwn(to)) this.#takeAway(this.#tabOf(parent), parentId === undefined);
+        if (this.#isOwn(to)) this.#takeAway(this.#tabOf(parent), parentId === undefined);
         return !this.#ended.has(parent);
       }
       default:
@@ -259,8 +365,8 @@ export class OwnPages {
     this.#options.toChat(JSON.stringify({ ...(sessionId && { sessionId }), method, params }));
   }
 
-  #refuse({ id, sessionId }: CdpMessage): void {
-    const error = { code: -32000, message: OWN_PAGES_REFUSED };
+  #refuse({ id, sessionId }: CdpMessage, why = OWN_PAGES_REFUSED): void {
+    const error = { code: -32000, message: why };
     this.#options.toChat(JSON.stringify({ id, sessionId, error }));
   }
 }

@@ -131,7 +131,9 @@ export const PANELS: readonly Panel[] = [
     id: "browser",
     title: "Browser",
     icon: Globe,
-    render: ({ client }) => <BrowserPanel client={client} />,
+    render: ({ client, chat, openChat }) => (
+      <BrowserPanel client={client} current={chat?.threadId ?? null} openChat={openChat} />
+    ),
   },
   {
     id: "access",

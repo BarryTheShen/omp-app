@@ -32,7 +32,7 @@ const ALLOWED = /What['’]s new|Don['’]t build it|\b(?:right|double)-click\b/
 
 /** No texts for the person who uses the app: records, a prompt for a model, and a page that is being written anew. */
 const SKIPPED =
-  /\.test\.|\.d\.ts$|\/(?:vendor|perf|generated)\/|diagnostics\.ts$|setup\/proposal\.ts$|panels\/browser\/|BrowserTab\.tsx$/;
+  /\.test\.|\.d\.ts$|\/(?:vendor|perf|generated)\/|diagnostics\.ts$|setup\/proposal\.ts$/;
 /** Attributes that hold no text. */
 const NAMES =
   /^(?:className|style|id|key|name|type|role|variant|size|href|src|viewBox|data-.*|testID|tone|kind|side|align)$/;

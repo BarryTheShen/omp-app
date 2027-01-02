@@ -1,15 +1,23 @@
 import {
   AppFailure,
+  type BrowserExtension,
   type BrowserGo,
   type BrowserInput,
   BrowserPort,
   type BrowserStatus,
   type BrowserTarget,
+  type BrowserUseDoes,
+  type BrowserUses,
+  pictureOfChat,
   type StreamKey,
   streamKey,
+  type ThreadId,
 } from "@omp-app/contracts";
+import { tabOf } from "../../../browser/chat-line";
 import type { RelayHost } from "../../../browser/edge-relay";
+import type { OwnTabs } from "../../../browser/own-tabs";
 import type { BrowserFrame, ServerBrowser } from "../../../browser/server-browser";
+import type { ChatsInBrowser } from "../../../browser/uses";
 import type { Logger } from "../../../logging";
 import type { PortRegistration } from "../../../registry/ports";
 import type { StreamActivityListener } from "../../../replay";
@@ -35,6 +43,11 @@ export interface BrowserPortContext {
   readonly browser: ServerBrowser | null;
   /** omp's relay for the user's own browser. */
   readonly edge: RelayHost;
+  /** The chats in the user's own browser, and the app's own way into its tabs. */
+  readonly chats: Pick<ChatsInBrowser, "list" | "does" | "onChange">;
+  readonly ownTabs: Pick<OwnTabs, "show" | "watch">;
+  /** omp's extension for that browser, unless `have` is its version. */
+  readonly extension: (have: string | null) => Promise<BrowserExtension | null>;
   readonly edgeChoice: EdgeChoiceStore;
   readonly settings: BrowserSettings;
   /** Publishes an event into the replay hub. */
@@ -61,11 +74,16 @@ const unavailable = (message: string) =>
 const DEFAULT_SIZE = { width: 1280, height: 800 } as const;
 /** How often the relay is looked at while chats use it. */
 const EDGE_POLL_MS = 2_000;
+/** What the chats do in the user's browser is told no more often than this. */
+const USES_MS = 1_000;
+/** As `pictureOfChat` names it. */
+const CHAT_PICTURE = /^chat:/;
 
 /**
  * The Browser panel's port (B2, B4, B5, B7): the app's browser's state and tabs, pages opened and shown, the viewer's
  * input, the live picture of a tab while anyone watches it (`frame` scoped by the tab's id), and which browser chats use.
- * The picture starts with the first watcher and stops with the last; frames are delivered live and never kept.
+ * The picture starts with the first watcher and stops with the last; frames are delivered live and never kept. The chats
+ * in the user's own browser are told as they change, each with a small picture of the tab it is in while anyone watches.
  *
  * Which browser chats use is omp's own settings: `browser.relay` (the user's own browser; whoever set it) before
  * `browser.cdpUrl` (the app's browser when it names it). "Your own browser", chosen in the panel or set in omp's settings
@@ -79,7 +97,7 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
   const framePrefix = `${BrowserPort.name}/frame/`;
   const announce = () => context.publish(changed, { at: now() });
   let problem: string | null =
-    browser === null ? "No Chrome or Chromium was found on the server's machine." : null;
+    browser === null ? "No Chrome or Chromium was found on the server." : null;
   const sizes = new Map<string, { width: number; height: number }>();
   /** The tabs anyone looks at now. */
   const watched = new Set<string>();
@@ -204,6 +222,40 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
     watching.set(id, started);
   };
 
+  /** The small pictures of chats in the user's browser that anyone looks at now: the tab each is in, and its end. */
+  const chatPictures = new Map<
+    string,
+    { readonly tab: string | null; readonly stop: () => void }
+  >();
+  /** Shows the tab a chat is in now, if that is another than before. */
+  const followChat = (id: string, uses: BrowserUses["uses"]): void => {
+    const at = tabOf(uses.find(({ chat }) => pictureOfChat(chat) === id)?.at);
+    const shown = chatPictures.get(id);
+    if (shown?.tab === at) return;
+    shown?.stop();
+    const stream = streamKey(BrowserPort.name, "frame", id);
+    const stop =
+      at === null
+        ? () => undefined
+        : context.ownTabs.watch(at, (frame) => context.publishLive(stream, frame));
+    chatPictures.set(id, { tab: at, stop });
+  };
+  const usesStream = streamKey(BrowserPort.name, "uses");
+  let usesSaid = "";
+  let usesTimer: ReturnType<typeof setTimeout> | undefined;
+  const sayUses = (): void => {
+    usesTimer = undefined;
+    const now = context.chats.list();
+    for (const id of chatPictures.keys()) followChat(id, now.uses);
+    const said = JSON.stringify(now);
+    if (said === usesSaid) return;
+    usesSaid = said;
+    context.publishLive(usesStream, now);
+  };
+  const stopUses = context.chats.onChange(() => {
+    usesTimer ??= setTimeout(sayUses, USES_MS);
+  });
+
   const stopTabs = browser?.onTabs(() => announce()) ?? (() => undefined);
   const stopRunning =
     browser?.onRunning((running) => {
@@ -223,7 +275,13 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
     }) ?? (() => undefined);
   const stopStreams = context.watchStreams(framePrefix, (stream, active) => {
     const id = stream.slice(framePrefix.length);
-    if (active) {
+    if (CHAT_PICTURE.test(id)) {
+      if (active) followChat(id, context.chats.list().uses);
+      else {
+        chatPictures.get(id)?.stop();
+        chatPictures.delete(id);
+      }
+    } else if (active) {
       watched.add(id);
       startWatching(id);
     } else {
@@ -299,6 +357,19 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
       await needBrowser().input(id, input);
       return null;
     },
+    uses: async (): Promise<BrowserUses> => context.chats.list(),
+    use: async (args: unknown): Promise<null> => {
+      const { chat, does } = args as { chat: ThreadId; does: BrowserUseDoes };
+      context.chats.does(chat, does);
+      return null;
+    },
+    showOwn: async (args: unknown): Promise<null> => {
+      const tab = tabOf((args as { id: string }).id);
+      if (tab !== null) await context.ownTabs.show(tab);
+      return null;
+    },
+    extension: (args: unknown): Promise<BrowserExtension | null> =>
+      context.extension((args as { have: string | null }).have),
     view: async (args: unknown): Promise<null> => {
       const { id, width, height } = args as { id: string; width: number; height: number };
       const before = sizes.get(id);
@@ -320,6 +391,9 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
     ready,
     async stop() {
       stopStreams();
+      stopUses();
+      clearTimeout(usesTimer);
+      for (const { stop } of chatPictures.values()) stop();
       stopTabs();
       stopRunning();
       clearInterval(edgePoll);

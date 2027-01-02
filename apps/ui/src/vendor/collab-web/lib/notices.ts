@@ -143,6 +143,7 @@ const APP_NOTICE_SOURCES: Readonly<Record<string, string>> = {
 	"issue-watch": "From the issue watcher",
 	wake: "Scheduled wake-up",
 	"agent-access": "Agent access",
+	browser: "Your browser",
 	thread: "From Workbench",
 	"chat-thread": "From another chat's agent",
 	job: "Agent's job",

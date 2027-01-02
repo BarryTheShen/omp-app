@@ -3,15 +3,19 @@
  * the server's machine, an address bar, and the page in front, live. A tap on the page is a click there, a drag scrolls
  * it, and the field under it types into it.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type BrowserFrame,
   type BrowserGo,
   type BrowserInput,
   BrowserPort,
   type BrowserStatus,
   type BrowserTarget,
+  type ThreadId,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -27,6 +31,7 @@ import {
   View,
 } from "react-native";
 import { InputLine } from "../../ui/src/panels/browser/inputLine";
+import { useChatsInOwnBrowser } from "../../ui/src/panels/browser/uses";
 import { useGone, usePresses } from "../../ui/src/useAtPress";
 import { useAddress } from "./addressTyped";
 import { Icon, type IconName } from "./chrome";
@@ -35,6 +40,7 @@ import { useWatched } from "./inView";
 import { useOwnKeyboardKey } from "./KeyboardKey";
 import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
 import { colors } from "./theme";
+import { FoldedTabs, UseCards } from "./UseCards";
 
 const TARGETS: readonly {
   readonly id: BrowserTarget;
@@ -43,23 +49,33 @@ const TARGETS: readonly {
 }[] = [
   {
     id: "off",
-    title: "The hidden one",
-    said: "A browser that runs out of sight on the app's computer, signed in to nothing.",
+    title: "Hidden browser",
+    said: "The agent opens pages in the background on the server. This browser is not signed in to any website.",
   },
   {
     id: "app",
-    title: "The one shown here",
-    said: "The browser below, on the app's computer: sign in to sites in it, and watch chats use it or take over.",
+    title: "The app's browser",
+    said: "This browser runs on the server and is shown below. You can sign in to websites in it, watch what chats do, and take over.",
   },
   {
     id: "edge",
     title: "Your own browser",
-    said: "The browser on your own computer: Chrome, Edge or another Chromium browser with the relay extension, signed in as you.",
+    said: "Chats use Chrome, Edge or another Chromium browser on your own computer, with your sign-ins. The browser needs the relay extension.",
   },
 ];
 
-export function BrowserTab({ client }: { client: AppClient }) {
+export function BrowserTab({
+  client,
+  current,
+  onOpenChat,
+}: {
+  client: AppClient;
+  /** The chat the panel belongs to. */
+  current: ThreadId | null;
+  onOpenChat: (chat: ThreadId) => void;
+}) {
   const [status, setStatus] = useState<BrowserStatus | null>(null);
+  const chats = useChatsInOwnBrowser(client);
   const [problem, setProblem] = useState<string | null>(null);
   const [choosing, setChoosing] = useState<BrowserTarget | null>(null);
   const [starting, setStarting] = useState(false);
@@ -82,8 +98,8 @@ export function BrowserTab({ client }: { client: AppClient }) {
           if (mine !== asked.current) return;
           setProblem(
             isUnknownPort(failure)
-              ? "This server has no browser yet: it needs the app's next update."
-              : `Could not reach the app's browser: ${sayFailure(failure)}`,
+              ? `This server does not have the browser yet. Update ${brand.name} on the server.`
+              : `Could not load the browser. ${asSentence(sayFailure(failure))}`,
           );
         },
       );
@@ -120,20 +136,20 @@ export function BrowserTab({ client }: { client: AppClient }) {
   };
 
   if (status === null)
-    return (
-      <Text style={[kit.muted, styles.pad]}>{problem ?? "Looking for the app's browser…"}</Text>
-    );
+    return <Text style={[kit.muted, styles.pad]}>{problem ?? "Loading the browser…"}</Text>;
   const { app, edge } = status;
   const target = choosing ?? status.target;
   const tabs = app.tabs.filter((page) => !closed.has(page.id));
   // The page in front is the one that draws and takes input, or the one just picked; none known: the first.
   const front = picks.at(-1)?.on ?? app.front;
   const shown = tabs.find((each) => each.id === front) ?? tabs[0] ?? null;
+  const own = target === "edge";
+  const showOwn = (id: string): void => void browser.showOwn({ id }).catch(fail);
   return (
     <View style={styles.tab}>
       <View style={styles.pad}>
         {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
-        <Text style={kit.note}>Chats use</Text>
+        <Text style={kit.note}>Browser for chats</Text>
         <View style={styles.segments} accessibilityRole="radiogroup">
           {TARGETS.map((each) => (
             <Pressable
@@ -159,28 +175,55 @@ export function BrowserTab({ client }: { client: AppClient }) {
           ))}
         </View>
         <Text style={kit.note}>{TARGETS.find((each) => each.id === target)?.said}</Text>
-        {target === "edge" || edge.problem !== null ? (
+        {own || edge.problem !== null ? (
           <Text style={edge.problem === null ? kit.note : kit.problem}>
             {edge.problem ??
               (edge.connected
-                ? `Your browser is connected${edge.browser === null ? "" : ` (${edge.browser})`}: ${edge.tabs.length} tab${edge.tabs.length === 1 ? "" : "s"}.`
+                ? chats?.where
+                  ? `Connected to ${chats.where}. Each chat requests access before it uses the browser.`
+                  : `Your browser is connected${edge.browser === null ? "" : ` (${edge.browser})`}.`
                 : edge.carried
-                  ? "Waiting for the browser's relay extension to connect."
-                  : "Waiting for your computer: its desktop app carries its browser here, or run omp-app relay with this server's address there.")}
+                  ? "Waiting for the relay extension of the browser."
+                  : "Waiting for your computer. Open the desktop app there, or run omp-app relay with the address of this server.")}
           </Text>
         ) : null}
       </View>
+      {own ? (
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          style={styles.own}
+          contentContainerStyle={styles.pad}
+        >
+          {chats === null ? null : (
+            <UseCards
+              client={client}
+              chats={chats}
+              current={current}
+              onOpenChat={onOpenChat}
+              onShow={showOwn}
+              onFail={fail}
+            />
+          )}
+          {edge.connected && edge.tabs.length > 0 ? (
+            <FoldedTabs
+              title={`All tabs (${edge.tabs.length})`}
+              tabs={edge.tabs}
+              onShow={showOwn}
+            />
+          ) : null}
+        </ScrollView>
+      ) : null}
       {!app.running ? (
         <View style={styles.pad}>
           <Text style={kit.muted}>
             {app.available
-              ? "The app's own browser runs on the server's machine: you sign in to your sites in it, and your chats can use it."
+              ? "The app's browser runs on the server. You can sign in to websites in it, and your chats can use it."
               : (app.problem ?? "The app's browser is not available here.")}
           </Text>
           {app.available ? (
             <View style={kit.row}>
               <Button
-                label={starting ? "Starting…" : "Start the browser"}
+                label={starting ? "Starting…" : "Start browser"}
                 primary
                 disabled={starting}
                 onPress={() => {
@@ -255,13 +298,16 @@ export function BrowserTab({ client }: { client: AppClient }) {
           {shown === null ? (
             <Text style={[kit.muted, styles.pad]}>No page is open.</Text>
           ) : (
-            <LiveView
-              key={shown.id}
-              client={client}
-              id={shown.id}
-              title={shown.title}
-              onFail={fail}
-            />
+            // Beside your own browser's chats, which scroll then, it keeps a height to work in.
+            <View style={[styles.shownPage, own && styles.beside]}>
+              <LiveView
+                key={shown.id}
+                client={client}
+                id={shown.id}
+                title={shown.title}
+                onFail={fail}
+              />
+            </View>
           )}
         </>
       )}
@@ -313,7 +359,7 @@ function AddressBar({
       <TextInput
         accessibilityLabel="Address"
         value={field.text}
-        placeholder="Type an address"
+        placeholder="Enter an address"
         placeholderTextColor={colors.muted}
         autoCapitalize="none"
         autoCorrect={false}
@@ -517,7 +563,7 @@ export function LiveView({
         {...gestures.panHandlers}
       >
         {frame === null ? (
-          <Text style={[kit.note, styles.pad]}>Drawing the page…</Text>
+          <Text style={[kit.note, styles.pad]}>Loading the page…</Text>
         ) : (
           // Not to be touched itself: a touch's place is told in the view it landed on.
           <View pointerEvents="none" style={[styles.picture, { top: -up, height: page.height }]}>
@@ -532,9 +578,9 @@ export function LiveView({
       </View>
       <View style={styles.typeRow}>
         <TextInput
-          accessibilityLabel="Type into the page"
+          accessibilityLabel="Type in the page"
           value={typing}
-          placeholder="Type into the page, then Return"
+          placeholder="Type in the page, then press Return"
           placeholderTextColor={colors.muted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -618,6 +664,9 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 13,
   },
+  own: { flexGrow: 0, flexShrink: 1 },
+  shownPage: { flex: 1 },
+  beside: { minHeight: 240 },
   live: { flex: 1, gap: 6 },
   screen: {
     flex: 1,

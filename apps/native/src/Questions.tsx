@@ -216,7 +216,7 @@ function Card({
       break;
     }
     case "ui.approve":
-      body = <Approval prompt={request.params.prompt} sending={sending} onAnswer={answer} />;
+      body = <Approval dialog={request.params} sending={sending} onAnswer={answer} />;
       break;
   }
 
@@ -561,21 +561,23 @@ function FormCard({
 
 /** A tool's approval: what omp asks, all it sent on request, then omp's choices in omp's order (`approvalChoices`). */
 function Approval({
-  prompt,
+  dialog,
   sending,
   onAnswer,
 }: {
-  prompt: ApproveDialog["prompt"];
+  dialog: ApproveDialog;
   sending: boolean;
   onAnswer: (answer: HostDialogAnswer) => void;
 }) {
+  const { prompt, access } = dialog;
   const [full, setFull] = useState(false);
   useBoxSized();
   const details = approvalDetails(prompt, full);
   return (
     <>
       <Text style={styles.title}>{prompt.compact.split("\n")[0] ?? "Allow this tool?"}</Text>
-      {details === "" ? null : (
+      {access ? <Text style={styles.sentences}>{details}</Text> : null}
+      {access || details === "" ? null : (
         <ScrollView
           automaticallyAdjustsScrollIndicatorInsets={false}
           style={styles.details}
@@ -591,7 +593,7 @@ function Approval({
           <Text style={styles.link}>{full ? "Show less" : "Show everything that was sent"}</Text>
         </Pressable>
       )}
-      {approvalChoices(prompt).map((choice) => (
+      {approvalChoices(dialog).map((choice) => (
         <Pressable
           key={choice.label}
           accessibilityRole="button"
@@ -1117,6 +1119,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 17, fontWeight: "600" },
   text: { color: colors.text, fontSize: 15, lineHeight: 21 },
   mono: { color: colors.text, fontFamily: "Menlo", fontSize: 13 },
+  sentences: { color: colors.text, fontSize: 14, lineHeight: 20 },
   choice: {
     flexDirection: "row",
     alignItems: "flex-start",

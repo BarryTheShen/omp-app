@@ -286,11 +286,8 @@ const OF_ANY_CHAT = /^(?:apps\/(?!qt\/)|packages\/server\/src\/(?:process|chat-p
 const OMPS_OWN: Readonly<Record<string, readonly RegExp[]>> = {
   // A word Settings is found by.
   "apps/native/src/goTo.ts": [/^options preferences omp$/],
-  // The group omp's extension puts its tabs in, and a command of omp's own.
-  "apps/ui/src/panels/browser/BrowserPanel.tsx": [
-    /grouped as "omp"/,
-    /^omp browser-relay install$/,
-  ],
+  // A command of omp's own.
+  "apps/ui/src/panels/browser/BrowserPanel.tsx": [/^omp browser-relay install$/],
   // What a widget's script calls.
   "packages/server/src/chat-program/access-note.ts": [/Its kit `omp`/],
   "packages/server/src/harness/omp.ts": [/^omp$/],

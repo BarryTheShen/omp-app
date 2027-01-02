@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { BrowserPort, type BrowserStatus, type BrowserTarget, streamKey } from "@omp-app/contracts";
+import {
+  BrowserPort,
+  type BrowserStatus,
+  type BrowserTarget,
+  type BrowserUses,
+  pictureOfChat,
+  streamKey,
+  ThreadId,
+} from "@omp-app/contracts";
 import type { EdgeRelayState, RelayHost } from "../../../browser/edge-relay";
 import type { BrowserFrame, ServerBrowser } from "../../../browser/server-browser";
 import {
@@ -64,6 +72,17 @@ function choiceStore(chosen: boolean): EdgeChoiceStore & { saved: () => boolean 
   };
 }
 
+/** The user's own browser with no chat in it. */
+const noChats = {
+  chats: {
+    list: (): BrowserUses => ({ where: null, awake: null, uses: [] }),
+    does: () => undefined,
+    onChange: () => () => undefined,
+  },
+  ownTabs: { show: async () => undefined, watch: () => () => undefined },
+  extension: async () => null,
+};
+
 const runtimes: BrowserRuntime[] = [];
 afterEach(async () => {
   for (const runtime of runtimes.splice(0)) await runtime.stop();
@@ -99,6 +118,7 @@ function runtimeOver(
   browser: ServerBrowser | null = null,
 ) {
   const runtime = createBrowserRuntime({
+    ...noChats,
     browser,
     edge,
     edgeChoice,
@@ -138,6 +158,7 @@ describe("a page's pictures", () => {
       },
     } as unknown as ServerBrowser;
     const runtime = createBrowserRuntime({
+      ...noChats,
       browser,
       edge: relay().host,
       edgeChoice: choiceStore(false),
@@ -264,5 +285,88 @@ describe("which browser chats use: omp's browser.relay", () => {
     await runtime.ready;
     expect((await choose("off")).target).toBe("off");
     expect(settings.map.has("browser.relay")).toBe(false);
+  });
+});
+
+describe("the chats in the user's own browser", () => {
+  const MAIL = ThreadId.parse("mail");
+  const use = (at: string | null, doing: string | null): BrowserUses => ({
+    where: "Edge on laptop",
+    awake: null,
+    uses: [
+      {
+        chat: MAIL,
+        title: "Mail rules",
+        state: "works",
+        always: false,
+        at,
+        doing,
+        tabs: [],
+        finished: null,
+      },
+    ],
+  });
+
+  test("are told as they change, and a chat's picture follows it from tab to tab", async () => {
+    let now = use("PAGEone", "Typing");
+    let changed: () => void = () => undefined;
+    let looks: (stream: string, active: boolean) => void = () => undefined;
+    const sent: [string, unknown][] = [];
+    const watched: string[] = [];
+    const did: unknown[] = [];
+    const runtime = createBrowserRuntime({
+      browser: null,
+      edge: relay().host,
+      edgeChoice: choiceStore(false),
+      settings: settingsOf({}),
+      chats: {
+        list: () => now,
+        does: (...what) => void did.push(what),
+        onChange: (listener) => {
+          changed = listener;
+          return () => undefined;
+        },
+      },
+      ownTabs: {
+        show: async (tab) => void did.push(tab),
+        watch: (tab, seen) => {
+          watched.push(tab);
+          seen({ data: tab, width: 4, height: 3 });
+          return () => void watched.push(`no more ${tab}`);
+        },
+      },
+      extension: async () => null,
+      publish: () => undefined,
+      publishLive: (stream, payload) => void sent.push([stream, payload]),
+      watchStreams: (_prefix, listener) => {
+        looks = listener as typeof looks;
+        return () => undefined;
+      },
+    });
+    runtimes.push(runtime);
+    await runtime.ready;
+    const pictures = streamKey(BrowserPort.name, "frame", pictureOfChat(MAIL));
+    looks(pictures, true);
+    expect(sent).toEqual([[pictures, { data: "one", width: 4, height: 3 }]]);
+
+    now = use("PAGEtwo", "Clicking");
+    changed();
+    changed();
+    await Bun.sleep(1_100);
+    expect(watched).toEqual(["one", "no more one", "two"]);
+    expect(sent.slice(1)).toEqual([
+      [pictures, { data: "two", width: 4, height: 3 }],
+      [streamKey(BrowserPort.name, "uses"), now],
+    ]);
+    looks(pictures, false);
+    expect(watched.at(-1)).toBe("no more two");
+
+    const handlers = runtime.registration.handlers as {
+      use: (args: unknown) => Promise<null>;
+      showOwn: (args: unknown) => Promise<null>;
+    };
+    await handlers.use({ chat: MAIL, does: "stop" });
+    await handlers.showOwn({ id: "PAGEtwo" });
+    expect(did).toEqual([[MAIL, "stop"], "two"]);
   });
 });

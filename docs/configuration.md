@@ -174,6 +174,8 @@ The folder is `~/.local/state/omp-app`, or `$XDG_STATE_HOME/omp-app` when that v
 | `session-summaries.json`, `session-subagents.json`, `omp-probe-cache.json` | Caches of chat titles, subagents, and what omp reported at its last start. |
 | `launch-links.json` | Hashes of earlier launch tokens, never the tokens. With them, the app can say that an old link has expired. |
 | `browser-edge.json` | Whether "Your own browser" is selected in the Browser panel. |
+| `browser-uses.json` | Which chats may use your own browser, for how long, and which of its tabs are theirs. |
+| `browser-door.json` | The port on 127.0.0.1 where the chats reach your own browser. The app keeps it, so the chats find the browser again after a restart. |
 | `server-browser/profile/` | The profile of the app's own browser, including sign-ins and cookies you created in it. |
 | `omp-app-usage-reset-policy.yml` | A small omp settings file that the app adds to every chat it runs (see below). |
 | `tasks.json` | The queue of messages for chats in the Tasks list. It contains scheduled messages and notices from programs. The app sends each message when its chat is free. |
@@ -243,9 +245,9 @@ The app changes two settings in the global file when you choose a browser in the
 
 | Setting | What the app does with it |
 |---|---|
-| `browser.relay` | Set to `true` when you choose "Your own browser", and removed when you choose another browser. A `browser.relay` that you set by hand counts as that choice and remains until you choose another browser in the panel. |
-| `browser.cdpUrl` | Set to the address of the app's own browser (`http://127.0.0.1:<port>`, the DevTools port) when you choose "The one shown here". The setting is removed when chats stop using it. |
+| `browser.relay` | Set to `true` when you select "Your own browser", and removed when you select another option. A `browser.relay` that you set by hand counts as that choice and remains until you select another browser in the panel. |
+| `browser.cdpUrl` | Set to the address of the app's own browser (`http://127.0.0.1:<port>`, the DevTools port) when you select "The app's browser". The setting is removed when chats stop using it. |
 
-Choosing "The hidden one" leaves both settings unset. The app's relay for a browser on another computer listens on port 9224 of 127.0.0.1. A browser on the app's own computer has its own relay from omp's helper program (see [Using the app](using.md#browser)).
+With "Hidden browser", both settings are unset. With "Your own browser", the app gives each chat its own address for the browser as omp's `browser.relayUrl`, for that chat only. A `browser.relayUrl` that you set yourself stays. Such a chat then uses the browser without the app's question, card, and bar. The app's relay for a browser on another computer listens on port 9224 of 127.0.0.1. It tells programs whether a browser is connected, but does not let them use it. A browser on the app's own computer has its own relay from omp's helper program (see [Using the app](using.md#browser)).
 
 The app also gives every chat it runs one settings file of its own through omp's `PI_CONFIG_FILES`. This is `omp-app-usage-reset-policy.yml` in the data folder. It turns off `codexResets.autoRedeem` and `claudeResets.autoRedeem`, so that a chat does not use your saved provider resets without telling you. Chats that you open with `omp-app tui` do not get this file.

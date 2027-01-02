@@ -6,7 +6,7 @@
  * - omp's external runtime dependencies (`COMPILED_EXTERNAL_DEPENDENCIES`), which omp installs on demand;
  * - omp's native addon written next to the program (`native-addon.ts`: one file per CPU variant, loaded from the
  *   program's folder; omp's own binary embeds it, which put four copies in the desktop package), and the stats
- *   dashboard embedded, as omp's `gen:stats` does;
+ *   dashboard and the browser's extension embedded, as omp's `gen:stats` and `embed-relay-extension.ts` do;
  * - omp's legacy-module registry (`omp-legacy-pi-modules`), which a compiled omp loads before any extension: built from
  *   the installed packages, as omp's `scripts/legacy-pi-virtual-module.ts` builds it from its monorepo;
  * - on the Bun omp's release is built with. On the test machine's Bun 1.3.14 each chat kept about 130 MB more memory (SDK plan, H0).
@@ -68,6 +68,24 @@ async function embeddedStatsDashboard(): Promise<Record<string, string>> {
     [join(statsDir, "src/embedded-client.generated.txt")]: Buffer.from(
       Bun.gzipSync(tar, { level: 9 }),
     ).toString("base64"),
+  };
+}
+
+/**
+ * omp's extension for a browser, embedded as omp's build does (`scripts/embed-relay-extension.ts` at v19.9.0): the built
+ * extension the npm package ships, compressed, in place of the package's empty `embedded-extension.ts`.
+ */
+async function embeddedRelayExtension(): Promise<Record<string, string | Uint8Array>> {
+  const folder = join(await realpath(packageDir), "src/tools/browser/relay");
+  const text = await readFile(join(folder, "extension.generated.json"), "utf8");
+  const { build } = JSON.parse(text) as { build: string };
+  return {
+    [join(folder, "extension.generated.json.zst")]: await Bun.zstdCompress(text, { level: 19 }),
+    [join(folder, "embedded-extension.ts")]:
+      'import * as path from "node:path";\n' +
+      'import zstPath from "./extension.generated.json.zst" with { type: "file" };\n' +
+      "export const embeddedRelayExtensionZstPath: string | null = path.resolve(import.meta.dir, zstPath);\n" +
+      `export const embeddedRelayExtensionBuild: string | null = ${JSON.stringify(build)};\n`,
   };
 }
 
@@ -226,7 +244,7 @@ const output = await Bun.build({
   entrypoints: [join(import.meta.dir, "../src/chat-host/main.ts")],
   // omp's own (COMPILED_EXTERNAL_DEPENDENCIES): native runtime dependencies come from omp's on-demand install.
   external: ["@huggingface/transformers", "fastembed", "onnxruntime-node"],
-  files: await embeddedStatsDashboard(),
+  files: { ...(await embeddedStatsDashboard()), ...(await embeddedRelayExtension()) },
   define: {
     "process.env.PI_COMPILED": JSON.stringify("true"),
     "process.env.PI_DOCS_EMBED": JSON.stringify(docsEmbed),

@@ -112,16 +112,16 @@ A related message, "This chat is still finishing a reply from before the app upd
 
 ## The Browser panel finds no Chrome
 
-**What you see.** The Browser panel shows "No Chrome or Chromium was found on the server's machine." The choice "The one shown here" is greyed out.
+**What you see.** The Browser panel says "No Chrome or Chromium was found on the server.", and the option "The app's browser" is not available.
 
 **Why.** The app's own browser is Chrome or Chromium on the server, not on the phone or laptop you are using. The app looks for the program named by `OMP_APP_CHROME`. It also looks for `google-chrome`, `google-chrome-stable`, `chromium`, and `chromium-browser` in the path. It found none of these.
 
-**What to do.** Install Google Chrome or Chromium on the server, or set `OMP_APP_CHROME` to the program's path. For the user service, see [Configuration](configuration.md#how-do-i-set-variables-for-the-user-service). Then restart the server. The other two choices do not need Chrome on the server.
+**What to do.** Install Google Chrome or Chromium on the server, or set `OMP_APP_CHROME` to the program's path. For the user service, see [Configuration](configuration.md#how-do-i-set-variables-for-the-user-service). Then restart the server. The other two options do not need Chrome on the server.
 
 Two more messages come from the same part:
 
-- "The app's browser did not start." followed by the last line Chrome printed. Fix the problem that the line describes, then select **Start the browser** again. If Chrome's sandbox cannot start, for example in a container without user namespaces, `OMP_APP_BROWSER_NO_SANDBOX=1` runs Chrome without it. This weakens Chrome's protection against a harmful page.
-- "No relay could listen on port 9224: another program holds it." The relay for "Your own browser" could not start. Stop the program that holds the port.
+- "Could not start the app's browser.", followed by the last line that Chrome printed. Fix the problem that the line describes, then select **Start browser** again. If Chrome's sandbox cannot start, for example in a container without user namespaces, `OMP_APP_BROWSER_NO_SANDBOX=1` runs Chrome without it. This weakens Chrome's protection against a harmful page.
+- "Could not start the relay. Another program uses port 9224." The relay is needed for "Your own browser". Stop the program that uses the port.
 
 ## A port is already in use
 

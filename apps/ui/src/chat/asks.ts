@@ -170,10 +170,11 @@ export interface ApprovalChoice {
 
 /**
  * omp's choices for a tool approval in omp's order (`tools/approval.ts`, `approvalChoiceLabels`): each grant, each
- * grant's "always", Approve (Approve Once beside grants), the session's, Deny.
+ * grant's "always", Approve (Approve Once beside grants; Allow for a request of the app), the session's, Deny.
  */
-export function approvalChoices(prompt: ApproveDialog["prompt"]): readonly ApprovalChoice[] {
+export function approvalChoices({ prompt, access }: ApproveDialog): readonly ApprovalChoice[] {
   const grants = prompt.grants ?? [];
+  const yes = access ? "Allow" : grants.length > 0 ? "Approve Once" : "Approve";
   return [
     ...grants.map((grant) => ({
       label: grant.label,
@@ -185,7 +186,7 @@ export function approvalChoices(prompt: ApproveDialog["prompt"]): readonly Appro
       answer: { grant: grant.scope, always: true } as const,
       kind: "other" as const,
     })),
-    { label: grants.length > 0 ? "Approve Once" : "Approve", answer: "once", kind: "once" },
+    { label: yes, answer: "once", kind: "once" },
     ...(prompt.session === undefined
       ? []
       : [{ label: prompt.session, answer: "session" as const, kind: "other" as const }]),

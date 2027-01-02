@@ -249,7 +249,7 @@ class FakeChatHost implements OmpProcess {
       this.extraState = { ...this.extraState, messageCount: 0 };
     }
     if (
-      (request.method === "branch" || request.method === "set_session_name") &&
+      ["branch", "new_session", "set_session_name"].includes(request.method) &&
       this.nextIdentity !== undefined
     ) {
       this.identity = this.nextIdentity;
@@ -2028,6 +2028,30 @@ describe("the chat session runtime: opening a chat", () => {
     expect(runtimeContext.replay.latestSeq(chatSessionEventStream(switchedThread))).toBeGreaterThan(
       0,
     );
+  });
+
+  test("a changed message goes on in the same chat for who listens, a fork and a new chat do not", async () => {
+    const moves: boolean[] = [];
+    const created: FakeChatHost[] = [];
+    const handlers = handlersFor({
+      ...context(created),
+      said: { sent: () => undefined, moved: (_from, _to, same) => void moves.push(same) },
+    });
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    let at = authorityThread;
+    for (const [method, params] of [
+      ["branch", { entryId: "entry-1" }],
+      ["new_session", {}],
+    ] as const) {
+      const [process] = created;
+      if (process === undefined) throw new Error("missing fake host");
+      const threadId = ThreadId.parse(`omp-session-${method}`);
+      const sessionFile = SessionFilePath.parse(hostPath(`/workspace/a0-7/.omp/${method}.jsonl`));
+      process.nextIdentity = { threadId, sessionFile };
+      await getHandler(handlers, "request")(request(at, method, params), call("one"));
+      at = threadId;
+    }
+    expect(moves).toEqual([true, false]);
   });
 
   test("after a branch the old id opens a fresh host on its original file, and the moved host keeps running", async () => {

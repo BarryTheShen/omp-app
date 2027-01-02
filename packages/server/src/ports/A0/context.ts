@@ -244,6 +244,7 @@ export interface A0PortContext {
   /** Hears what the user writes in chats, and over which connection it came (`authority/said.ts`). */
   readonly said?: {
     readonly sent: (threadId: ThreadId, text: string, connectionId: string) => void;
-    readonly moved: (from: ThreadId, to: ThreadId) => void;
+    /** A chat's program goes on under another id; `same`: with the chat it had, and not with a new one. */
+    readonly moved: (from: ThreadId, to: ThreadId, same: boolean) => void;
   };
 }

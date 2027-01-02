@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createAppServer } from "../server";
+import { BrowserDoor } from "./door";
 import { EdgeRelay, type RelayDiscovery } from "./edge-relay";
 
 /** A port nothing listens on now. */
@@ -51,6 +52,13 @@ afterEach(async () => {
   for (const each of cleanup.splice(0).reverse()) await each();
 });
 
+/** The chats' door to it. */
+function chatsDoor(): BrowserDoor {
+  const door = new BrowserDoor();
+  cleanup.push(() => door.stop());
+  return door;
+}
+
 /** omp's discovery as the chats read it, in memory: the published ports, the newest first. */
 function memoryDiscovery(): RelayDiscovery & { readonly published: number[] } {
   const published: number[] = [];
@@ -69,7 +77,8 @@ function memoryDiscovery(): RelayDiscovery & { readonly published: number[] } {
 test("the app's relay takes a browser from another computer only through a carrier the app's server let in, and lists itself for the chats only while one is joined", async () => {
   const port = freePort();
   const discovery = memoryDiscovery();
-  const relay = new EdgeRelay({ port, discovery });
+  const door = chatsDoor();
+  const relay = new EdgeRelay({ port, door, discovery, beatMs: 30 });
   cleanup.push(() => relay.stop());
   const app = createAppServer({
     port: 0,
@@ -94,6 +103,8 @@ test("the app's relay takes a browser from another computer only through a carri
 
   // A carrier the server let in: the extension's hello reaches the relay, and the browser shows as connected.
   const carrier = open(carrierUrl);
+  const heard: unknown[] = [];
+  carrier.onmessage = ({ data }) => heard.push(data);
   await new Promise((opened) => {
     carrier.onopen = opened;
   });
@@ -108,13 +119,100 @@ test("the app's relay takes a browser from another computer only through a carri
   );
   await until("the browser connects", async () => (await relay.refresh()).connected);
   expect(relay.state()).toMatchObject({ running: true, connected: true, carried: true });
-  await until("the chats find it", () => discovery.published.includes(port));
+  await until("the chats find it", () => discovery.published.includes(door.port));
+  // An older carrier would give the browser's extension everything it hears: it is not asked to keep its computer awake,
+  // and is not told that the app is there.
+  relay.keepAwake(true);
+  await Bun.sleep(100);
+  expect(heard.filter((data) => /awake|beat/.test(String(data)))).toEqual([]);
+  let beats = 0;
+  const end = {
+    send: (data: unknown) => {
+      if (data === '{"t":"beat"}') beats += 1;
+    },
+    close: () => undefined,
+  };
+  const link = relay.carry(end, { kind: "extension", device: null, beat: true });
+  if (typeof link === "string") throw new Error(link);
+  await until("two beats", () => beats > 1);
+  link.close();
+  const then = beats;
+  await Bun.sleep(100);
+  expect(beats).toBe(then);
 
   // The carrier gone, the browser is gone too, and the chats no longer find the relay.
   carrier.close();
   await until("the browser leaves", async () => !(await relay.refresh()).connected);
   expect(relay.state().carried).toBe(false);
-  await until("the chats lose it", () => !discovery.published.includes(port));
+  await until("the chats lose it", () => !discovery.published.includes(door.port));
+});
+
+test("the app's own relay takes a browser at omp's port and says that one is linked; the browser itself is there only for chats of the version before", async () => {
+  const port = freePort();
+  let older = false;
+  let cuts = 0;
+  const relay = new EdgeRelay({
+    port,
+    door: chatsDoor(),
+    discovery: memoryDiscovery(),
+    olderChats: () => older,
+    cut: () => {
+      cuts += 1;
+    },
+  });
+  cleanup.push(() => relay.stop());
+  await relay.ensure();
+  const at = `127.0.0.1:${port}`;
+  const ask = (path: string, origin?: string) =>
+    fetch(`http://${at}${path}`, { headers: origin === undefined ? {} : { origin } });
+  expect((await ask("/json/version")).status).toBe(503);
+  // Only an extension that omp installed gets in from a browser.
+  expect(await outcome(`ws://${at}/ext`, `chrome-extension://${"a".repeat(32)}`)).toStartWith(
+    "closed",
+  );
+
+  const extension = open(`ws://${at}/ext`, null);
+  await new Promise((opened) => {
+    extension.onopen = opened;
+  });
+  const tab = {
+    tabId: 7,
+    url: "https://a.test/",
+    title: "A",
+    active: true,
+    discarded: false,
+    windowId: 1,
+    pinned: false,
+    groupId: -1,
+  };
+  extension.send(
+    JSON.stringify({
+      t: "hello",
+      userAgent: "Test",
+      browserVersion: "TestBrowser/1",
+      discardedTabsProtocol: 1,
+      tabs: [tab],
+      attachedTabIds: [],
+    }),
+  );
+  await until("its tab", async () => (await relay.refresh()).tabs.length === 1);
+  expect(relay.state()).toMatchObject({ carried: false, tabs: [{ url: "https://a.test/" }] });
+  expect(await (await ask("/json/version")).json()).toMatchObject({ Browser: "TestBrowser/1" });
+  for (const path of ["/json", "/json/list", "/json/new?https://b.test/", "/cdp"]) {
+    const answer = await ask(path);
+    expect([path, answer.status]).toEqual([path, 403]);
+    expect(await answer.text()).toContain("through omp's browser tool");
+  }
+  expect(await outcome(`ws://${at}/cdp`, null)).toStartWith("closed");
+
+  older = true;
+  expect(await (await ask("/json/list")).json()).toMatchObject([{ url: "https://a.test/" }]);
+  expect(await outcome(`ws://${at}/cdp`, null)).toBe("open");
+  expect((await ask("/cdp", "https://example.com")).status).toBe(403);
+
+  expect(cuts).toBe(0);
+  extension.close();
+  await until("the line is cut", () => cuts === 1);
 });
 
 test("a carried browser is joined to the app's own relay only, never to whatever holds its port", async () => {
@@ -129,12 +227,12 @@ test("a carried browser is joined to the app's own relay only, never to whatever
     },
   });
   cleanup.push(() => other.stop(true));
-  const relay = new EdgeRelay({ port, discovery: memoryDiscovery() });
+  const relay = new EdgeRelay({ port, door: chatsDoor(), discovery: memoryDiscovery() });
   cleanup.push(() => relay.stop());
   await relay.ensure();
   const asked = reached;
   const carrier = { send: () => undefined, close: () => undefined };
-  expect(relay.carry(carrier, { kind: "extension" })).toContain(`holds port ${port}`);
+  expect(relay.carry(carrier, { kind: "extension", device: null })).toContain(`uses port ${port}`);
   expect(relay.state().carried).toBe(false);
   expect(reached).toBe(asked);
 });
@@ -157,7 +255,8 @@ test("with no browser carried, the state is the relay a browser on this computer
   });
   cleanup.push(() => native.stop(true));
   await discovery.publish(local);
-  const relay = new EdgeRelay({ port: own, discovery });
+  const door = chatsDoor();
+  const relay = new EdgeRelay({ port: own, door, discovery });
   cleanup.push(() => relay.stop());
   await relay.ensure();
   expect(await relay.refresh()).toMatchObject({

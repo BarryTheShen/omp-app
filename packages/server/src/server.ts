@@ -222,14 +222,17 @@ export interface UpgradePolicy {
 
 /** What a carrier's `/browser-relay` socket brings, by its query; the device it signed in as is added at its open. */
 type CarryLinkKind =
-  | { readonly kind: "extension" }
-  | { readonly kind: "relay" }
+  | { readonly kind: "extension" | "relay"; readonly awake: boolean; readonly beat: boolean }
   | { readonly kind: "channel"; readonly id: string };
 
 function carryLinkKind(url: URL): CarryLinkKind {
   const channel = url.searchParams.get("channel");
   if (channel !== null) return { kind: "channel", id: channel };
-  return url.searchParams.get("link") === "relay" ? { kind: "relay" } : { kind: "extension" };
+  return {
+    kind: url.searchParams.get("link") === "relay" ? "relay" : "extension",
+    awake: url.searchParams.has("awake"),
+    beat: url.searchParams.has("beat"),
+  };
 }
 
 function requestedPort(options: AppServerOptions): number {
@@ -848,8 +851,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         }
         if (socket.data.relayCarrier !== undefined && options.browserRelay !== undefined) {
           const kind = socket.data.relayCarrier;
-          const link: CarryLink =
-            kind.kind === "extension" ? kind : { ...kind, device: socket.data.deviceId };
+          const link: CarryLink = { ...kind, device: socket.data.deviceId };
           const carried = options.browserRelay.carry(
             {
               send: (data) => {
