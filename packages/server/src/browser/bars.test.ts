@@ -30,12 +30,24 @@ let line: AppLine;
 let cut = false;
 let bars: TabBars;
 
+/** Pages with a form of their own. */
+const FORMS: Readonly<Record<string, string>> = {
+  "/choices": `<select><option disabled>Choose<option>A<option>B</select><input type=checkbox checked>
+    <iframe srcdoc="<input>"></iframe>`,
+  "/search": "<textarea>boats</textarea>",
+};
+
 /** A page that lets no script or style of others in, with a button and another site's frame under the bar. */
 const site: Bun.Server<undefined> = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   fetch: (request) => {
-    const { pathname } = new URL(request.url);
+    const { pathname, search } = new URL(request.url);
+    const form = FORMS[pathname];
+    if (form !== undefined)
+      return new Response(`<!doctype html><title>${pathname}${search}</title>${form}`, {
+        headers: { "content-type": "text/html" },
+      });
     if (pathname === "/frame")
       return new Response("<!doctype html><style>body { background: #0a0 }</style>", {
         headers: { "content-type": "text/html" },
@@ -96,6 +108,7 @@ beforeAll(async () => {
     pressed: (chat, press) => void heard.push(`${chat} ${press}`),
     used: (tab) => void heard.push(`used ${tab}`),
     navigated: (tab) => void heard.push(`next page in ${tab}`),
+    opened: (chat, url) => void heard.push(`${chat} opens ${new URL(url).pathname}`),
     changed: () => void heard.push("changed"),
     said: () => undefined,
   });
@@ -289,6 +302,7 @@ inChrome(
       pressed: (chat, what) => void heard.push(`next: ${chat} ${what}`),
       used: () => undefined,
       navigated: () => undefined,
+      opened: () => undefined,
       changed: () => void heard.push("next: changed"),
       said: () => undefined,
     });
@@ -374,6 +388,32 @@ inChrome(
 );
 
 inChrome(
+  "a page that a press of the chat opens in a new tab is the chat's, and one the person opens is not",
+  async () => {
+    const { tab, evaluate, shows, press, send } = await page("/form");
+    await evaluate(`document.body.prepend(Object.assign(document.createElement("a"),
+      { href: "/other", target: "_blank", rel: "noopener", textContent: "Open", style: "display: block; padding: 30px" }))`);
+    bars.at(tab, MAIL, reads);
+    await shows("“Mail rules”");
+    const link = { x: 40, y: 40 };
+    heard.length = 0;
+    // The new tab is in front at once, and the page behind it answers no more.
+    void press(link).catch(() => undefined);
+    await hears(`used ${tab}`);
+    await Bun.sleep(500);
+    await send("Page.bringToFront");
+    bars.at(tab, MAIL, {
+      method: "Input.dispatchMouseEvent",
+      params: { type: "mousePressed", ...link },
+    });
+    void press(link).catch(() => undefined);
+    await hears("mail opens /other");
+    expect(heard.filter((each) => each.includes("opens"))).toHaveLength(1);
+    bars.end(MAIL.chat);
+  },
+);
+
+inChrome(
   "the app sees what a tab holds, also one behind another, and closes it",
   async () => {
     const tabs = new OwnTabs(line);
@@ -382,6 +422,18 @@ inChrome(
     expect(await tabs.filled(tab)).toBe(false);
     await evaluate("document.querySelector('#name').value = 'Ada'");
     expect(await tabs.filled(tab)).toBe(true);
+    // As it came, as the person left it, and a search that was sent.
+    const form = async (path: string, does = "") => {
+      const made = await page(path);
+      await made.evaluate(does);
+      return tabs.filled(made.tab);
+    };
+    const within = "document.querySelector('iframe').contentDocument";
+    expect(await form("/choices")).toBe(false);
+    expect(await form("/choices", "document.querySelector('select').value = 'B'")).toBe(true);
+    expect(await form("/choices", "document.querySelector('input').checked = false")).toBe(true);
+    expect(await form("/choices", `${within}.querySelector('input').value = 'A'`)).toBe(true);
+    expect(await form("/search?q=boats")).toBe(false);
 
     const pictures: BrowserFrame[] = [];
     const stop = tabs.watch(tab, (picture) => pictures.push(picture));
@@ -393,6 +445,26 @@ inChrome(
         .subarray(0, 2)
         .toString("hex"),
     ).toBe("ffd8");
+    // After a cut they go on by themselves.
+    line.close();
+    await evaluate("document.body.style.background = 'blue'");
+    await until("a picture after the cut", () => pictures.length > 1);
+    pictures.length = 1;
+    // A chat's own film goes on beside them.
+    const film = await page("/filmed");
+    let frames = 0;
+    const off = person.on(({ method }) => {
+      if (method === "Page.screencastFrame") frames += 1;
+    });
+    await film.send("Page.startScreencast", { format: "jpeg" });
+    await until("its first frame", () => frames > 0);
+    tabs.films(film.tab, true);
+    const beside: BrowserFrame[] = [];
+    const end = tabs.watch(film.tab, (picture) => beside.push(picture));
+    await until("a picture beside it", () => beside.length > 0);
+    end();
+    off();
+    await tabs.show(tab);
     // The next one comes once the page has changed.
     await evaluate("document.body.style.background = 'red'");
     await until("the page as it is now", () => pictures.length > 1);

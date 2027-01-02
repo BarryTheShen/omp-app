@@ -1806,6 +1806,7 @@ export async function createCompositionServer(
     pressed: (chat, press) => uses[press](chat),
     used: (tab) => uses.usedByPerson(tab),
     navigated: (tab) => uses.navigated(tab),
+    opened: (chat, url) => uses.opensPage(chat, url),
     said: () => uses.listed(),
     changed: () => browserDoor.changed(),
     logger,

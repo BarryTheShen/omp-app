@@ -43,6 +43,7 @@ async function rules(folder?: string) {
   /** The tabs that are open in the browser, and those whose form holds something. */
   const open = new Map<string, EdgeTab>();
   const filled = new Set<string>();
+  const films: string[] = [];
   const uses = new ChatsInBrowser({
     book,
     bars: {
@@ -59,6 +60,7 @@ async function rules(folder?: string) {
     tabs: {
       close: async (tab) => void open.delete(tab),
       filled: async (tab) => filled.has(tab),
+      films: (tab, on) => void films.push(`${tab} ${on}`),
     },
     where: () => at.where,
     awake: () => null,
@@ -107,6 +109,7 @@ async function rules(folder?: string) {
     bars,
     open,
     filled,
+    films,
     notices,
     asked,
     withdrawn,
@@ -566,6 +569,30 @@ test("once a chat has rested for ten minutes its tabs close, but those that hold
   await Bun.sleep(0);
   expect([...open.keys()]).toEqual(["theirs"]);
   expect(uses.list().uses).toMatchObject([{ state: "rests", tabs: [], finished: null }]);
+});
+
+test("a tab that the chat's press opened is the chat's, and one that the person opened is not", async () => {
+  const { call, uses, says, opens, open, films } = await rules();
+  call("mail");
+  await says("session");
+  opens(MAIL, "list");
+  uses.opensPage(MAIL, "https://next/");
+  const tab = (id: string, url: string) =>
+    open.set(id, { id: `PAGE${id}`, url, title: id, active: false });
+  // It is listed before it has its address.
+  tab("next", "about:blank");
+  uses.seen([...open.values()]);
+  tab("next", "https://next/");
+  tab("theirs", "https://theirs/");
+  uses.seen([...open.values()]);
+  // Once: the next with that address is another's.
+  tab("again", "https://next/");
+  uses.seen([...open.values()]);
+  expect(uses.list().uses[0]?.tabs.map(({ title }) => title)).toEqual(["list", "next"]);
+
+  call("mail", "next", "Page.startScreencast");
+  call("mail", "next", "Page.stopScreencast");
+  expect(films).toEqual(["next true", "next false"]);
 });
 
 test("what was kept for the person is listed for two hours", async () => {

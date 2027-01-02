@@ -45,6 +45,8 @@ const NOTE_MS = 60_000;
 const LOOK_MS = 60_000;
 /** After a start, how long the questions of before wait for the browser, which they name. */
 const ASK_AGAIN_MS = 20_000;
+/** A page that a chat's press opened is in the list of tabs by then, at its address. */
+const OPENS_MS = 10_000;
 /** What a chat says it does is its own text: one short line of it, or it could look like words of the app. */
 const reasonOf = (doing: string | null): string | null =>
   oneLine(doing ?? "").slice(0, 200) || null;
@@ -93,7 +95,7 @@ export interface ChatsInBrowserOptions {
     TabBars,
     "at" | "lets" | "show" | "resume" | "asked" | "pause" | "end" | "says"
   >;
-  readonly tabs: Pick<OwnTabs, "close" | "filled">;
+  readonly tabs: Pick<OwnTabs, "close" | "filled" | "films">;
   /** The person's browser as they know it: what it is called and where it is ("Edge on laptop"); null while it is away. */
   readonly where: () => string | null;
   /** The computer of the browser while it says that it stays awake (`needsComputer`). */
@@ -140,6 +142,13 @@ export class ChatsInBrowser {
   #left: KeptTab[] = [];
   /** The chat that each program went on with, by the one it had before. */
   readonly #goesAs = new Map<ThreadId, ThreadId>();
+  /** The pages that chats' presses opened in new tabs, and the tabs there were before. */
+  #opening: {
+    readonly chat: ThreadId;
+    readonly url: string;
+    readonly before: ReadonlyMap<string | null, EdgeTab>;
+    readonly at: number;
+  }[] = [];
   /** The chats that had tabs when the server before stopped, and did nothing there since. */
   readonly #resuming = new Set<ThreadId>();
   #askAgain: ReturnType<typeof setTimeout> | undefined;
@@ -329,6 +338,8 @@ export class ChatsInBrowser {
         if (opened !== null) this.opened(use.chat, opened);
       };
     if (tab === null) return undefined;
+    if (call.method === "Page.startScreencast") this.#options.tabs.films(tab, true);
+    if (call.method === "Page.stopScreencast") this.#options.tabs.films(tab, false);
     if (closes) this.#options.bars.end(use.chat, tab);
     // What omp does between the chat's turns is not the chat at work.
     else if (this.#options.busy(use.chat))
@@ -352,8 +363,21 @@ export class ChatsInBrowser {
   opened(chat: ThreadId, tab: string): void {
     const use = this.#options.book.get(chat);
     if (use === undefined) return;
-    const made: KeptTab = { id: tab, opened: true, at: this.#now(), kept: false, entered: null };
-    this.#put({ ...use, tabs: [...use.tabs.filter(({ id }) => id !== tab), made] });
+    const held = use.tabs.find(({ id }) => id === tab);
+    const made: KeptTab = {
+      kept: false,
+      entered: null,
+      ...held,
+      id: tab,
+      opened: true,
+      at: this.#now(),
+    };
+    this.#put({ ...use, tabs: [...use.tabs.filter((each) => each !== held), made] });
+  }
+
+  /** A press of the chat opened a page in a new tab: that one is the chat's once the browser lists it. */
+  opensPage(chat: ThreadId, url: string): void {
+    this.#opening.push({ chat, url, before: this.#open, at: this.#now() });
   }
 
   /** The person did something in a tab: it is theirs now when its chat is finished. */
@@ -531,6 +555,12 @@ export class ChatsInBrowser {
   /** The browser's tabs as they are now; null while it is away. */
   seen(tabs: readonly EdgeTab[] | null): void {
     this.#open = new Map(tabs?.map((tab) => [tabOf(tab.id), tab]));
+    this.#opening = this.#opening.filter(({ chat, url, before, at }) => {
+      const [id] =
+        [...this.#open].find(([each, tab]) => tab.url === url && !before.has(each)) ?? [];
+      if (id) this.opened(chat, id);
+      return !id && this.#now() - at < OPENS_MS;
+    });
     // Whoever looks at a tab of a chat that rests, it is the person.
     for (const { chat, tabs: held } of this.#options.book.list())
       if (!this.#options.busy(chat))

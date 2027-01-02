@@ -57,6 +57,8 @@ export interface TabBarsOptions {
   readonly used: (tab: string) => void;
   /** Another page is in such a tab. */
   readonly navigated: (tab: string) => void;
+  /** A press of the chat in such a tab opened a page in a new one. */
+  readonly opened: (chat: ThreadId, url: string) => void;
   /** What a call waited for (`lets`) is there. */
   readonly changed: () => void;
   /** A bar says something else (`says`). */
@@ -355,6 +357,12 @@ export class TabBars {
       if (parentId !== undefined) return;
       this.#options.navigated(tab);
       void this.#draw(bar, id).catch(() => undefined);
+      return;
+    }
+    if (method === "Page.windowOpen") {
+      // What the person presses there opens a tab of theirs.
+      if (Date.now() - bar.inputAt < CHATS_INPUT_MS)
+        this.#options.opened(bar.of.chat, String(params.url));
       return;
     }
     if (method !== "Runtime.bindingCalled" || params.name !== bar.name) return;
