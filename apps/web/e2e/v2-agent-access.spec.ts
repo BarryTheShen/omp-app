@@ -462,7 +462,8 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
           });
           const phone = await realApp.open({ path: "/", context });
           await phone.getByRole("button", { name: "Details" }).click({ timeout: 120_000 });
-          await phone.getByRole("tab", { name: "Agent access" }).click();
+          await phone.getByRole("button", { name: "More" }).click();
+          await phone.getByRole("menuitem", { name: "Agent access" }).click();
           const laptop = phone
             .getByRole("tabpanel", { name: "Agent access" })
             .getByRole("list", { name: "Computers" })
