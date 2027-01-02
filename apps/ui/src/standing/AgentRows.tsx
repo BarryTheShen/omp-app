@@ -120,7 +120,7 @@ export function AgentRows({
                         arrow={
                           count !== undefined && (
                             <HelpersArrow
-                              said={helpersSaid(count.working, count.recent)}
+                              said={helpersSaid(count.working)}
                               open={open}
                               onFold={() => helpers.onFold(job.chat)}
                             />

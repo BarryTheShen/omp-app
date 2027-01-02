@@ -2,17 +2,13 @@
  * A chat's helpers (omp's subagents) as rows under it in the chat list, and as a view of one names them: words and order,
  * for the web and the iPhone app, no DOM.
  */
-import { HELPERS_RECENT_MS } from "@omp-app/contracts";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { agentRuns, byStart } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
 
-/** The rows an unfolded chat shows at most; the rest are in its Subagents panel. */
-export const HELPER_ROWS = 8;
-
-/** "3 subagents, 2 working". */
-export const helpersSaid = (working: number, recent: number): string =>
-  `${recent} ${recent === 1 ? "subagent" : "subagents"}${working === 0 ? "" : `, ${working} working`}`;
+/** "1 subagent running". The button above the message box says how many the chat has had (`agentsSaid`). */
+export const helpersSaid = (working: number): string =>
+  `${working === 0 ? "No" : working} ${working < 2 ? "subagent" : "subagents"} running`;
 
 /** What a helper came to, or that it works. */
 export const STATE_WORDS = {
@@ -67,37 +63,24 @@ export function workedFor(agent: KnownAgent, now: number): number | null {
 }
 
 /**
- * The rows under a chat: those that work, the one started last at the end, then those that ended in the last day, the
- * latest first. `before` are the rows shown until now: one that works keeps its place among them, and one that is in
- * neither list for a moment (it has just ended, and its transcript is not read yet) stays, unless none works any more.
+ * The rows under a chat in the chat list: those that work and no other, the one started last at the end. One that is
+ * among the rows shown until now (`before`) keeps its place.
  */
 export function helperRows(
   live: readonly KnownAgent[],
-  ended: readonly KnownAgent[],
   before: readonly KnownAgent[],
-  { working, now }: { readonly working: number; readonly now: number },
-): KnownAgent[] {
+): readonly KnownAgent[] {
   const runs = new Map(live.filter(agentRuns).map((agent) => [agent.id, agent]));
-  const over = ended.filter(
-    ({ id, lastUpdate }) => !runs.has(id) && lastUpdate > now - HELPERS_RECENT_MS,
-  );
-  const known = new Set(over.map(({ id }) => id));
-  const kept = before
-    .filter((agent) => agentRuns(agent) && !known.has(agent.id))
-    .flatMap((agent) => runs.get(agent.id) ?? (working === 0 ? [] : agent));
+  const kept = before.flatMap(({ id }) => runs.get(id) ?? []);
   const there = new Set(kept.map(({ id }) => id));
-  const begun = byStart([...runs.values()].filter(({ id }) => !there.has(id)));
-  return [...kept, ...begun, ...over.sort((a, b) => b.lastUpdate - a.lastUpdate)].slice(
-    0,
-    HELPER_ROWS,
-  );
+  return [...kept, ...byStart([...runs.values()].filter(({ id }) => !there.has(id)))];
 }
 
 /** The rows as they stand while the list holds still (`ListHold`): none comes, goes or moves; each says what is so now. */
 export function inPlace(
   shown: readonly KnownAgent[],
-  next: readonly KnownAgent[],
+  live: readonly KnownAgent[],
 ): readonly KnownAgent[] {
-  const now = new Map(next.map((agent) => [agent.id, agent]));
+  const now = new Map(live.map((agent) => [agent.id, agent]));
   return shown.map((agent) => now.get(agent.id) ?? agent);
 }

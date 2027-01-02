@@ -429,7 +429,6 @@ export class Browser extends Page {
       onSettings: none,
       onAgent: none,
       onHelper: none,
-      onAllHelpers: none,
       onToAll: none,
       onDashboard: none,
       dashboardWaiting: waiting,
@@ -458,7 +457,7 @@ export class Browser extends Page {
             section,
             name: String(row.title),
             mark: row.state as string | null,
-            helpers: count === undefined ? null : helpersSaid(count.working, count.recent),
+            helpers: count === undefined ? null : helpersSaid(count.working),
           },
         ];
       });
@@ -613,7 +612,7 @@ export class Phone extends Page {
       if (item.kind !== "row") return [];
       const { id, title, mark } = item.row;
       const count = counts.get(id);
-      const helpers = count === undefined ? null : helpersSaid(count.working, count.recent);
+      const helpers = count === undefined ? null : helpersSaid(count.working);
       return [{ id, section, name: title, mark, helpers }];
     });
     return { rows, running, inbox: useInbox(), waiting };

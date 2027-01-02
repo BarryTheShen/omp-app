@@ -3,109 +3,96 @@ import {
   type ChatHelpers,
   HELPERS_SECTION,
   HelpersOfChats,
-  type SessionFilePath,
-  SessionFileStore,
   type ThreadId,
 } from "@omp-app/contracts";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { endedAgent, type KnownAgent } from "../agents/endedAgent";
-import { HELPER_ROWS, helperRows, inPlace } from "../agents/helpers";
+import { useMemo, useRef, useSyncExternalStore } from "react";
+import type { KnownAgent } from "../agents/endedAgent";
+import { helperRows, inPlace } from "../agents/helpers";
 import { useMinute } from "../panels/workbench/threads";
 import { useWaitProbe } from "../perf/waits";
 import { useStatusSection } from "../status/useStatus";
+import { keptHelpers } from "./keptHelpers";
 import type { ListHold } from "./listHold";
 
+const NONE: readonly KnownAgent[] = [];
+
 /**
- * How many helpers each chat has, as the server tells it: nothing is asked for them. None on a server from before them,
- * nor for a chat whose omp is.
+ * The chats that have helpers at work, as the server tells it: nothing is asked for them. None on a server from before
+ * them, nor for a chat whose omp is.
  */
 export function useHelperCounts(client: AppClient): ReadonlyMap<ThreadId, ChatHelpers> {
   const { value } = useStatusSection<unknown>(client, "app", HELPERS_SECTION);
   return useMemo(() => {
     const told = HelpersOfChats.safeParse(value);
-    return new Map(told.success ? told.data.map((chat) => [chat.threadId, chat]) : []);
+    return new Map(
+      (told.success ? told.data : []).flatMap((chat) =>
+        chat.working > 0 ? [[chat.threadId, chat] as const] : [],
+      ),
+    );
   }, [value]);
 }
 
 /**
- * The chat's unfolded rows: who works, followed for as long as they show, and those that ended last. `watched`: whether
- * somebody can see them (the phone's list stays drawn in its shut drawer); else nothing is followed or read.
+ * The same as the list shows them: a chat whose last helper has ended keeps its line and its rows for as long as somebody
+ * aims at something in the list, so that nothing moves under the mouse.
+ */
+export function useListedCounts(
+  told: ReadonlyMap<ThreadId, ChatHelpers>,
+  hold: ListHold,
+): ReadonlyMap<ThreadId, ChatHelpers> {
+  const shown = useRef(told);
+  const keeps = useRef(false);
+  // The list is drawn again as the hand leaves, where something was kept for it, and not for every move of the mouse.
+  useSyncExternalStore(hold.subscribe, () => keeps.current && hold.get());
+  const over = hold.get()
+    ? [...shown.current.values()].filter((chat) => !told.has(chat.threadId))
+    : [];
+  keeps.current = over.length > 0;
+  shown.current = keeps.current
+    ? new Map([...told, ...over.map((chat) => [chat.threadId, { ...chat, working: 0 }] as const)])
+    : told;
+  return shown.current;
+}
+
+/**
+ * The chat's unfolded rows: who works, followed for as long as they show. `watched`: whether somebody can see them (the
+ * phone's list stays drawn in its shut drawer); else nothing is followed.
  */
 export function useHelperRows(
   client: AppClient,
-  { threadId, sessionFile, working, recent }: ChatHelpers,
+  { threadId, working }: ChatHelpers,
   hold: ListHold,
   watched = true,
 ): {
   readonly rows: readonly KnownAgent[];
-  /** How many helpers the chat ever had; null until read. */
-  readonly total: number | null;
   /** Rows still to come, for which there is room already. */
   readonly coming: number;
   readonly now: number;
 } {
-  // Nothing until the server has said who works: null where no omp runs.
-  const { value: live } = useStatusSection<readonly SubagentSnapshot[] | null>(
+  // Nothing until it is known who works: null where no omp runs.
+  const { value, live } = useStatusSection<readonly SubagentSnapshot[] | null>(
     client,
     watched ? `chat:${threadId}` : null,
     "subagents",
+    keptHelpers(client),
   );
-  const ended = useEnded(client, sessionFile, recent - working, watched);
   const now = Math.max(useMinute(), Date.now());
   const held = useSyncExternalStore(hold.subscribe, hold.get);
-  const shown = useRef<readonly KnownAgent[]>([]);
-  const read = ended !== null && live !== undefined;
-  const settled = useRef(false);
-  const next = helperRows(live ?? [], ended?.agents ?? [], shown.current, { working, now });
-  // They hold still for a hand once they are all there.
-  shown.current = held && settled.current ? inPlace(shown.current, next) : next;
-  settled.current ||= read;
-  useWaitProbe(client, "chat list: helpers", watched && !read, "chat list");
-  return {
-    rows: shown.current,
-    total: ended?.total ?? null,
-    coming: read ? 0 : Math.max(0, Math.min(HELPER_ROWS, recent) - shown.current.length),
-    now,
-  };
-}
-
-interface Ended {
-  readonly agents: readonly KnownAgent[];
-  readonly total: number;
-}
-
-/** The newest ended ones, read as the rows unfold and again as their number (`count`) changes. */
-function useEnded(
-  client: AppClient,
-  sessionFile: SessionFilePath,
-  count: number,
-  watched: boolean,
-): Ended | null {
-  const [ended, setEnded] = useState<Ended | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another count is what asks for them again
-  useEffect(() => {
-    if (!watched) return;
-    let active = true;
-    client
-      .port(SessionFileStore)
-      .listSubagents({ sessionFile, newest: HELPER_ROWS })
-      .then(
-        ({ transcripts, total }) => {
-          if (active)
-            setEnded({
-              agents: transcripts.flatMap(endedAgent),
-              total: total ?? transcripts.length,
-            });
-        },
-        // Those that work show all the same; the next change asks again.
-        () => {
-          if (active) setEnded((before) => before ?? { agents: [], total: 0 });
-        },
-      );
-    return () => {
-      active = false;
-    };
-  }, [client, sessionFile, count, watched]);
-  return ended;
+  const shown = useRef(NONE);
+  /** How many rows there is room for: as many as the chat's line says, until the server has named them. */
+  const room = useRef(0);
+  const known = value ?? NONE;
+  const next = helperRows(known, shown.current);
+  if (held && room.current > 0) {
+    // For a hand the rows hold still, and the room that is left fills up.
+    const there = new Set(shown.current.map(({ id }) => id));
+    const come = next.filter(({ id }) => !there.has(id));
+    shown.current = [...inPlace(shown.current, known), ...come].slice(0, room.current);
+  } else {
+    shown.current = next;
+    room.current = live ? next.length : Math.max(working, next.length);
+  }
+  useWaitProbe(client, "chat list: helpers", watched && value === undefined, "chat list");
+  return { rows: shown.current, coming: room.current - shown.current.length, now };
 }

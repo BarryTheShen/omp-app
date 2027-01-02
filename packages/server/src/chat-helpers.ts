@@ -11,7 +11,7 @@ import { readKept, writeKept } from "./modules/A1/fs";
 /** The ends kept of one chat, the latest: an agent's host behind its wall may name as many as it likes. */
 const ENDS_KEPT = 1_000;
 
-/** The count follows an end's age no closer than this. */
+/** An end is let go no closer to its age than this. */
 const AGE_LOOK_MS = 60_000;
 
 const Kept = z.object({
@@ -34,6 +34,8 @@ type End = HelpersEvent["ended"][number];
 interface Chat {
   file: SessionFilePath;
   working: ReadonlySet<string>;
+  /** When who works last changed. */
+  at: number;
   /** Those that ended and do not work again, by id. */
   readonly ended: Map<string, End>;
 }
@@ -49,10 +51,10 @@ interface Logger {
 }
 
 /**
- * Which helpers (omp's subagents) each chat had at work in the last day, for its row in the chat list. A chat's host says
- * who works at each start and end; here the ends are kept over the end of its omp and of this server, which both forget
- * them. One whose omp is gone has ended, whether or not it could say so. A host from before says nothing: its chat has
- * no helpers here.
+ * Which helpers (omp's subagents) each chat has at work, for its row in the chat list, and what those of the last day came
+ * to, for the list of all of them. A chat's host says who works at each start and end; here the ends are kept over the end
+ * of its omp and of this server, which both forget them. One whose omp is gone has ended, whether or not it could say so.
+ * A host from before says nothing: its chat has no helpers here.
  */
 export class ChatHelpersBook {
   readonly #path: string;
@@ -83,6 +85,7 @@ export class ChatHelpersBook {
         book.#chats.set(ThreadId.parse(id), {
           file: file as SessionFilePath,
           working: new Set(),
+          at: 0,
           ended: new Map(
             [...ended, ...working.map((each) => ({ id: each, at: kept?.at ?? 0 }))].map((end) => [
               end.id,
@@ -102,7 +105,7 @@ export class ChatHelpersBook {
     const said = HelpersEvent.safeParse(event);
     if (!said.success) return;
     const now = this.#now();
-    const chat = this.#chats.get(threadId) ?? { file, working: new Set(), ended: new Map() };
+    const chat = this.#chats.get(threadId) ?? { file, working: new Set(), at: 0, ended: new Map() };
     chat.file = file;
     const working = new Set(said.data.working);
     for (const end of said.data.ended)
@@ -111,6 +114,8 @@ export class ChatHelpersBook {
     for (const id of chat.working)
       if (!working.has(id) && !chat.ended.has(id)) chat.ended.set(id, { id, at: now });
     for (const id of working) chat.ended.delete(id);
+    if (working.size !== chat.working.size || said.data.working.some((id) => !chat.working.has(id)))
+      chat.at = now;
     chat.working = working;
     keepLatest(chat.ended);
     this.#chats.set(threadId, chat);
@@ -124,6 +129,7 @@ export class ChatHelpersBook {
     const at = this.#now();
     for (const id of chat.working) chat.ended.set(id, { id, at });
     chat.working = new Set();
+    chat.at = at;
     keepLatest(chat.ended);
     this.#changed();
   }
@@ -133,14 +139,18 @@ export class ChatHelpersBook {
     return (this.#chats.get(threadId)?.working.size ?? 0) > 0;
   }
 
-  /** The chats that had helpers in the last day. */
+  /** The chats that have helpers at work. */
   list(): ChatHelpers[] {
-    const since = this.#now() - HELPERS_RECENT_MS;
-    return [...this.#chats].flatMap(([threadId, { file, working, ended }]) => {
-      const recent =
-        working.size + [...ended.values()].reduce((sum, { at }) => sum + (at > since ? 1 : 0), 0);
-      return recent === 0 ? [] : [{ threadId, sessionFile: file, working: working.size, recent }];
-    });
+    return [...this.#chats].flatMap(
+      ([
+        threadId,
+        {
+          file,
+          working: { size },
+          at,
+        },
+      ]) => (size === 0 ? [] : [{ threadId, sessionFile: file, working: size, recent: size, at }]),
+    );
   }
 
   /** The ends known of the chat with this file, by the helper's id. */
@@ -183,7 +193,13 @@ export class ChatHelpersBook {
       if (working.size + ended.size === 0) this.#chats.delete(threadId);
     }
     if (next === Number.POSITIVE_INFINITY) return;
-    this.#ageing = setTimeout(() => this.#changed(), Math.max(next, AGE_LOOK_MS));
+    this.#ageing = setTimeout(
+      () => {
+        this.#age();
+        this.#write();
+      },
+      Math.max(next, AGE_LOOK_MS),
+    );
     this.#ageing.unref?.();
   }
 

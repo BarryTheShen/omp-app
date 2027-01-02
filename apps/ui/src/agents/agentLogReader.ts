@@ -25,7 +25,7 @@ export interface LogSource {
   readonly older: (now: "loading" | "failed") => void;
 }
 
-const entriesOf = (page: SubagentReadResult): readonly SessionEntry[] =>
+export const entriesOf = (page: SubagentReadResult): readonly SessionEntry[] =>
   page.entries as unknown as readonly SessionEntry[];
 
 /**

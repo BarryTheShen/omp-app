@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { agentRuns } from "../agents/agentOrder";
 import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../agents/helpers";
+import { useLogAtRest, useLogsAhead } from "../agents/keptLogs";
 import type { ListHold } from "./listHold";
 import { useHelperRows } from "./useHelpers";
 
@@ -27,11 +28,12 @@ export interface HelpersHost {
   /** The helper in the middle of the window. */
   readonly shown: Pick<HelperOfChat, "chat" | "id"> | null;
   readonly onOpen: (helper: HelperOfChat) => void;
-  /** Shows the chat with its list of all of them. */
-  readonly onAll: (chat: ThreadId) => void;
 }
 
-/** The arrow at the end of a chat's row, which unfolds its helpers. `said`: "3 subagents, 2 working". */
+/** How many of a chat's rows are read ahead as they show: those at the top. */
+const READ_AHEAD = 6;
+
+/** The arrow at the end of a chat's row, which unfolds its helpers. `said`: "2 subagents running". */
 export function HelpersArrow({
   said,
   open,
@@ -63,9 +65,9 @@ const ROW =
   "flex h-8 w-full min-w-0 items-center gap-2 rounded-md pr-2 pl-6 text-left text-xs text-t2 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:text-t1 max-sm:h-11 tablet:h-11";
 
 /**
- * A chat's helpers under it: at most eight, those that work first, each with what it does and for how long. A click opens
- * one in the middle; the last row leads to all of them, where there is more than one. That hangs on the rows, not
- * on the number still to be read, so that nothing moves as it comes. While they are folded nothing of this is there.
+ * A chat's helpers under it: those that work, each with what it does and for how long. A click opens one in the middle;
+ * its log is read ahead, so that it is there at once. All the chat's helpers, those that ended too, are in its Agent Hub.
+ * While they are folded nothing of this is there.
  */
 export function HelperRows({
   host,
@@ -77,7 +79,9 @@ export function HelperRows({
   /** The chat's. */
   readonly title: string;
 }): ReactNode {
-  const { rows, total, coming, now } = useHelperRows(host.client, chat, host.hold);
+  const { rows, coming, now } = useHelperRows(host.client, chat, host.hold);
+  useLogsAhead(host.client, rows.slice(0, READ_AHEAD));
+  const rest = useLogAtRest(host.client);
   return (
     <li>
       <ul aria-label={`Subagents of ${title}`}>
@@ -98,6 +102,8 @@ export function HelperRows({
                     : undefined
                 }
                 aria-label={[name, doing, time].filter((part) => part !== null).join(", ")}
+                onPointerEnter={() => rest(agent.sessionFile ?? null)}
+                onPointerLeave={() => rest(null)}
                 onClick={() =>
                   host.onOpen({
                     chat: chat.threadId,
@@ -131,18 +137,6 @@ export function HelperRows({
           // biome-ignore lint/suspicious/noArrayIndexKey: empty room, one like the other
           <li key={at} aria-hidden="true" className="h-8 max-sm:h-11 tablet:h-11" />
         ))}
-        {rows.length + coming > 1 && (
-          <li className="rounded-md hover:bg-l1">
-            <button
-              type="button"
-              className={cn(ROW, "pl-[38px] text-t3")}
-              aria-label={`All ${total ?? ""} subagents of ${title}`.replace("  ", " ")}
-              onClick={() => host.onAll(chat.threadId)}
-            >
-              All{total === null || total === 0 ? "" : ` ${total}`}
-            </button>
-          </li>
-        )}
       </ul>
     </li>
   );

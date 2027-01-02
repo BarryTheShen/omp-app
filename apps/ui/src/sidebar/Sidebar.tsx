@@ -101,11 +101,12 @@ import { WakeUpsDialog } from "../wakeUps/WakeUps";
 import { WAKE_UPS } from "../wakeUps/words";
 import { useFolded, useUnfoldedHelpers } from "./folding";
 import { type HelperOfChat, HelperRows, HelpersArrow, type HelpersHost } from "./HelperRows";
+import { useHelpersAhead } from "./keptHelpers";
 import { ListHold } from "./listHold";
 import { snippet, useMeaningSearch } from "./meaning";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
-import { useHelperCounts } from "./useHelpers";
+import { useHelperCounts, useListedCounts } from "./useHelpers";
 
 /** How long the pointer rests on a chat before it is read ahead. */
 const PREFETCH_REST_MS = 120;
@@ -151,8 +152,8 @@ const REVEAL =
  * Each row has its state (running, waiting for you), and the one shown is marked; search narrows every list. A click opens
  * a chat. Each row's menu renames or deletes its chat, or makes it a persistent agent. A chat whose first reply still runs
  * has its row before omp has written its file, at the top, with no pin or menu until that file comes. The chats at work in
- * other folders (D1) stand after this folder's running ones, each with its folder's name. A chat that had helpers at work
- * in the last day says how many, and its arrow shows them under it.
+ * other folders (D1) stand after this folder's running ones, each with its folder's name. A chat that has helpers at work
+ * says how many, and its arrow shows them under it.
  */
 export function Sidebar({
   client,
@@ -171,7 +172,6 @@ export function Sidebar({
   onSettings,
   onAgent,
   onHelper,
-  onAllHelpers,
   onToAll,
   onDashboard,
   dashboardWaiting,
@@ -211,8 +211,6 @@ export function Sidebar({
   readonly onAgent: (id: AgentId) => void;
   /** Opens one of a chat's helpers. */
   readonly onHelper: (target: ChatTarget, helper: HelperOfChat) => void;
-  /** Opens a chat with its list of all its helpers beside it. */
-  readonly onAllHelpers: (target: ChatTarget) => void;
   /** Opens the message to all agents and chats. */
   readonly onToAll: () => void;
   /** Opens the dashboard: every chat's questions, the to-do list, usage and statistics (#2836, D7). */
@@ -282,9 +280,11 @@ export function Sidebar({
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
   const section = (label: string) => ({ folded: shut(label), onFold: () => fold(label) });
-  const counts = useHelperCounts(client);
-  const [unfolded, foldHelpers] = useUnfoldedHelpers();
   const [hold] = useState(() => new ListHold());
+  const working = useHelperCounts(client);
+  const counts = useListedCounts(working, hold);
+  useHelpersAhead(client, working, !hidden);
+  const [unfolded, foldHelpers] = useUnfoldedHelpers();
   const waiting = new Set(
     running.filter((chat) => chat.state === "waiting").map((chat) => chat.threadId),
   );
@@ -478,7 +478,6 @@ export function Sidebar({
     hold,
     shown: middle.helper,
     onOpen: (helper) => onHelper(chatOf(helper.chat), helper),
-    onAll: (id) => onAllHelpers(chatOf(id)),
   };
   /** What a chat's row says of its helpers. Folded, the row stands for the one that is in the middle. */
   const helpersOf = (id: ThreadId) => {
@@ -486,9 +485,7 @@ export function Sidebar({
     const open = unfolded.has(id);
     return {
       current: middle.chat === id || (middle.helper?.chat === id && !(count !== undefined && open)),
-      ...(count === undefined
-        ? {}
-        : { helpers: helpersSaid(count.working, count.recent), unfolded: open }),
+      ...(count === undefined ? {} : { helpers: helpersSaid(count.working), unfolded: open }),
     };
   };
   /** A chat's row, and under it its helpers while they are unfolded. */

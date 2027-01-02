@@ -78,7 +78,6 @@ import {
 } from "./chatPanes";
 import { LIST_LIMIT } from "./chatRefresh";
 import type { ChatRow } from "./chatRows";
-import { askDetails } from "./detailsAsked";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
 import { goInFiles } from "./filesPlace";
@@ -433,11 +432,6 @@ export function Navigator({
     onDashboard: () => toPage("Dashboard", { fromDrawer: true }),
     onAgent: (id) => toPage("Agent", { id, fromDrawer: true }),
     onHelper: (helper) => toPage("Helper", { ...helper, fromDrawer: true }),
-    onAllHelpers: (threadId, folder) => {
-      openChat(threadId, folder);
-      askDetails(threadId, "agents");
-      toPage("Chat");
-    },
     onOpenChatId: (threadId, folder) => {
       openChat(threadId, folder);
       toPage("Chat");
@@ -470,12 +464,6 @@ export function Navigator({
     onHelper: (helper) => {
       toChats();
       chatsRoute.current?.navigate("Helper", { ...helper, fromDrawer: true });
-    },
-    onAllHelpers: (threadId, folder) => {
-      openChat(threadId, folder);
-      toChats();
-      setPanelTab("agents");
-      setLayout((was) => withPanel(was, true));
     },
     onOpenChatId: (threadId, folder) => {
       openChat(threadId, folder);

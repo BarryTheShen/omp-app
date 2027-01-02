@@ -37,14 +37,15 @@ async function kept() {
   return { path, clock, open };
 }
 
-/** How many work, and how many there were in the last day. */
-const counts = (book: ChatHelpersBook, threadId = chat) => {
+/** How many of the chat's work, as its row in the chat list has it, and how many ends are kept. */
+const counts = (book: ChatHelpersBook, threadId = chat, at = file) => {
   const row = book.list().find((each) => each.threadId === threadId);
-  return row === undefined ? null : [row.working, row.recent];
+  return [row?.working ?? 0, book.endsOf(at).size];
 };
 
 test("two helpers at once count as they start and end, and one that is woken counts once", async () => {
-  const book = await (await kept()).open();
+  const { open, clock } = await kept();
+  const book = await open();
   let told = 0;
   book.subscribe(() => {
     told += 1;
@@ -52,13 +53,31 @@ test("two helpers at once count as they start and end, and one that is woken cou
   expect(book.list()).toEqual([]);
   book.onEvent(chat, file, said(["a"]));
   book.onEvent(chat, file, said(["a", "b"]));
-  expect(book.list()).toEqual([{ threadId: chat, sessionFile: file, working: 2, recent: 2 }]);
-  book.onEvent(chat, file, said(["b"], [{ id: "a", at: Date.now(), name: "Reads" }]));
-  expect(counts(book)).toEqual([1, 2]);
+  const row = { threadId: chat, sessionFile: file, working: 2, recent: 2, at: clock.now };
+  expect(book.list()).toEqual([row]);
+  clock.now += 1;
+  book.onEvent(chat, file, said(["b"], [{ id: "a", at: clock.now, name: "Reads" }]));
+  expect(counts(book)).toEqual([1, 1]);
   expect(book.endsOf(file).get("a")?.name).toBe("Reads");
   book.onEvent(chat, file, said(["b", "a"]));
-  expect(counts(book)).toEqual([2, 2]);
+  expect(counts(book)).toEqual([2, 0]);
   expect(told).toBe(4);
+});
+
+test("a chat of which none works any more is not in the list, and one that takes another's place is told", async () => {
+  const { open, clock } = await kept();
+  const book = await open();
+  const at = () => book.list()[0]?.at;
+  book.onEvent(chat, file, said(["a"]));
+  const began = clock.now;
+  clock.now += 1;
+  // Said again as it was: nothing changed.
+  book.onEvent(chat, file, said(["a"]));
+  expect(at()).toBe(began);
+  book.onEvent(chat, file, said(["b"], [{ id: "a", at: clock.now }]));
+  expect(at()).toBe(clock.now);
+  book.onEvent(chat, file, said([], [{ id: "b", at: clock.now }]));
+  expect(book.list()).toEqual([]);
 });
 
 test("the ends outlast the server, and what worked as the computer went down has ended, until its host says it works", async () => {
@@ -74,19 +93,18 @@ test("the ends outlast the server, and what worked as the computer went down has
   expect(after.endsOf(file).get("a")?.name).toBe("Reads");
   // Its omp outlived the server: it says what it has at work, and what ended while nobody listened.
   after.onEvent(chat, file, said(["b"], [{ id: "c", at: clock.now }]));
-  expect(counts(after)).toEqual([1, 3]);
+  expect(counts(after)).toEqual([1, 2]);
 });
 
-test("an end counts for a day, and a chat without one is gone from the file too", async () => {
+test("an end is kept for a day, and a chat without one is gone from the file too", async () => {
   const { open, clock, path } = await kept();
   const book = await open();
   book.onEvent(chat, file, said([], [{ id: "a", at: clock.now }]));
   clock.now += 23 * HOUR;
   const other = ThreadId.parse("chat-two");
-  book.onEvent(other, file, said(["b"]));
+  book.onEvent(other, SessionFilePath.parse("/sessions/-w/chat-two.jsonl"), said(["b"]));
   expect(counts(book)).toEqual([0, 1]);
   clock.now += 2 * HOUR;
-  expect(counts(book)).toBeNull();
   book.onEvent(other, file, said(["b", "c"]));
   await book.close();
   expect(Object.keys(JSON.parse(await readFile(path, "utf8")).chats)).toEqual([other]);
@@ -98,8 +116,9 @@ test("a chat whose omp goes on to another session leaves its helpers behind, end
   book.left(chat);
   // The host lets its helpers go as the session changes, and says so when the chat has its new id already.
   const next = ThreadId.parse("chat-next");
-  book.onEvent(next, SessionFilePath.parse("/sessions/-w/chat-next.jsonl"), said([]));
-  expect(counts(book, next)).toBeNull();
+  const nextFile = SessionFilePath.parse("/sessions/-w/chat-next.jsonl");
+  book.onEvent(next, nextFile, said([]));
+  expect(counts(book, next, nextFile)).toEqual([0, 0]);
   expect(counts(book)).toEqual([0, 2]);
   for (const event of [
     { type: "helpers", working: "a" },

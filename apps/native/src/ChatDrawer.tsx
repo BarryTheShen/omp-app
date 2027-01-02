@@ -42,11 +42,12 @@ import {
 } from "react-native";
 import Animated, { runOnJS, useAnimatedReaction } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { HELPER_ROWS, helpersSaid } from "../../ui/src/agents/helpers";
+import { helpersSaid } from "../../ui/src/agents/helpers";
 import { dashboardLabel, useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useHelpersAhead } from "../../ui/src/sidebar/keptHelpers";
 import { ListHold } from "../../ui/src/sidebar/listHold";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
 import { useHelperCounts } from "../../ui/src/sidebar/useHelpers";
@@ -65,9 +66,9 @@ import { useFolded, useUnfoldedHelpers } from "./foldedSections";
 import { type Place, placesFound } from "./goTo";
 import { HelperLines, HelpersArrow } from "./HelperLines";
 import type { HelperPlace } from "./HelperScreen";
-import { type HelpersOf, helperRooms } from "./helperRooms";
+import { helperRooms } from "./helperRooms";
 import { InboxSheet } from "./InboxSheet";
-import { SightContext, useInSight, useMinutes, usePart } from "./inView";
+import { SightContext, useInSight, useMinutes, usePart, useWatched } from "./inView";
 import { useLatest } from "./latest";
 import { SwipeRow } from "./SwipeRow";
 import { PanelScroll } from "./sideSwipeScroll";
@@ -112,8 +113,6 @@ export interface ChatListCalls {
   readonly onAgent: (id: AgentId) => void;
   /** One of a chat's helpers. */
   readonly onHelper: (helper: HelperPlace) => void;
-  /** A chat with its details at the list of all its helpers. */
-  readonly onAllHelpers: (threadId: ThreadId, folder: FolderPath | null) => void;
   /** A chat by its id: an inbox row, a match by meaning. */
   readonly onOpenChatId: (threadId: ThreadId, folder?: FolderPath) => void;
   readonly onSettings: () => void;
@@ -134,7 +133,7 @@ interface ChatDrawerProps {
   readonly list: ChatList;
   /** The server's agents that work job by job, in the order they were made. */
   readonly agents: readonly AgentRow[];
-  /** How many helpers each chat had in the last day; none on a server from before them. */
+  /** The chats that have helpers at work; none on a server from before them. */
   readonly helpers: ReadonlyMap<ThreadId, ChatHelpers>;
   readonly currentId: string | null;
   readonly calls: ChatListCalls;
@@ -151,13 +150,9 @@ interface ChatDrawerProps {
 
 /** The chats as a column of a wide window. */
 export function ChatColumn(props: Omit<ChatDrawerProps, "agents" | "helpers">) {
-  return (
-    <ChatDrawer
-      {...props}
-      agents={useAgents(props.client).agents}
-      helpers={useHelperCounts(props.client)}
-    />
-  );
+  const helpers = useHelperCounts(props.client);
+  useHelpersAhead(props.client, helpers, useWatched());
+  return <ChatDrawer {...props} agents={useAgents(props.client).agents} helpers={helpers} />;
 }
 
 /**
@@ -185,6 +180,7 @@ export function SlidingChats(props: Omit<ChatDrawerProps, "column" | "agents" | 
   // biome-ignore lint/correctness/useExhaustiveDependencies: each time it opens or shuts
   useLayoutEffect(() => setPulled(false), [open]);
   const seen = open || pulled;
+  useHelpersAhead(props.client, helpers, seen);
   const [sight] = useState(() => {
     const made = new Sight();
     made.hide("shut", !seen);
@@ -227,8 +223,8 @@ function useListedHelpers(told: ReadonlyMap<ThreadId, ChatHelpers>) {
   if (!touched.get()) counts.current = told;
   const helpers = counts.current;
   const wanted = new Map(
-    [...helpers.values()].flatMap(({ threadId, recent }) =>
-      unfolded.has(threadId) ? [[threadId as string, Math.min(HELPER_ROWS, recent)] as const] : [],
+    [...helpers.values()].flatMap(({ threadId, working }) =>
+      unfolded.has(threadId) ? [[threadId as string, working] as const] : [],
     ),
   );
   rooms.current = helperRooms(rooms.current, wanted, (chat) => {
@@ -257,7 +253,7 @@ function useListedHelpers(told: ReadonlyMap<ThreadId, ChatHelpers>) {
     fold,
     said: (chat: ThreadId): string | null => {
       const count = helpers.get(chat);
-      return count === undefined ? null : helpersSaid(count.working, count.recent);
+      return count === undefined ? null : helpersSaid(count.working);
     },
     /** Those unfolded, each with the room it has. */
     under: new Map(
@@ -279,10 +275,7 @@ const ChatDrawer = memo(function ChatDrawer({
   calls,
 }: ChatDrawerProps) {
   const { onOpen, onNew, onServer, onDashboard, onAgent, onOpenChatId, onSettings, onGo } = calls;
-  const { onHelper, onAllHelpers } = calls;
-  const allHelpers = useLatest(({ chat, folder }: HelpersOf) =>
-    onAllHelpers(chat.threadId, folder ?? list.folder),
-  );
+  const { onHelper } = calls;
   const insets = useSafeAreaInsets();
   const atTop = useToTop();
   useDrawn("chat list");
@@ -604,7 +597,6 @@ const ChatDrawer = memo(function ChatDrawer({
                       room={item.room}
                       touched={helpers.touched}
                       onOpen={onHelper}
-                      onAll={allHelpers}
                     />
                   );
                 const { row } = item;

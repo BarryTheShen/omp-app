@@ -25,25 +25,13 @@ const over = (id: string, minutesAgo: number, status: SubagentSnapshot["status"]
   ({ id, status, lastUpdate: NOW - minutesAgo * MINUTE }) as KnownAgent;
 const ids = (rows: readonly KnownAgent[]) => rows.map(({ id }) => id).join(" ");
 
-test("those that work stand first, the one begun last at their end, then the ended ones of the last day, the latest first", () => {
-  const live = [works("New", 2), works("Old", 9)];
-  const ended = [over("Yesterday", 25 * 60), over("First", 90), over("Last", 5, "failed")];
-  const rows = helperRows(live, ended, [], { working: 2, now: NOW });
-  expect(ids(rows)).toBe("Old New Last First");
-  const many = Array.from({ length: 12 }, (_, at) => over(`E${at}`, at + 1));
-  expect(ids(helperRows(live, many, [], { working: 2, now: NOW }))).toBe(
-    "Old New E0 E1 E2 E3 E4 E5",
-  );
-});
-
-test("one that has just ended keeps its row until its transcript says what it came to", () => {
-  const before = helperRows([works("A", 9), works("B", 5)], [], [], { working: 2, now: NOW });
-  const between = helperRows([works("B", 5)], [], before, { working: 1, now: NOW });
-  expect(ids(between)).toBe("A B");
-  const after = helperRows([works("B", 5)], [over("A", 0)], between, { working: 1, now: NOW });
-  expect(after.map(({ id, status }) => `${id} ${status}`)).toEqual(["B running", "A completed"]);
-  // Its omp is gone and nothing is known of its end: it does not stand as working for ever.
-  expect(helperRows([], [], before, { working: 0, now: NOW })).toEqual([]);
+test("only those that work have a row, the one begun last at the end, and each keeps its place", () => {
+  const before = helperRows([works("New", 2), over("Done", 5), works("Old", 9)], []);
+  expect(ids(before)).toBe("Old New");
+  // The first one ends, and one that says no start time begins: the other stays where it was.
+  const after = helperRows([over("Old", 0), works("Third", 1), works("New", 3)], before);
+  expect(ids(after)).toBe("New Third");
+  expect(helperRows([over("New", 0)], after)).toEqual([]);
 });
 
 test("under the pointer the rows stay where they are, and say what is so now", () => {
@@ -63,7 +51,11 @@ test("a helper goes by what it is for, and a helper's own helper has its name be
 });
 
 test("how many and how long are said in words", () => {
-  expect([helpersSaid(0, 1), helpersSaid(2, 3)]).toEqual(["1 subagent", "3 subagents, 2 working"]);
+  expect([0, 1, 3].map(helpersSaid)).toEqual([
+    "No subagent running",
+    "1 subagent running",
+    "3 subagents running",
+  ]);
   expect([30_000, 12 * MINUTE, 60 * MINUTE, 65 * MINUTE].map(howLong)).toEqual([
     "<1 min",
     "12 min",

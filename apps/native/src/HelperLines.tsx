@@ -4,6 +4,7 @@ import { SessionFilePath } from "@omp-app/contracts";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../../ui/src/agents/helpers";
+import { useLogsAhead } from "../../ui/src/agents/keptLogs";
 import type { ListHold } from "../../ui/src/sidebar/listHold";
 import { useHelperRows } from "../../ui/src/sidebar/useHelpers";
 import { Icon } from "./chrome";
@@ -15,7 +16,10 @@ import { colors } from "./theme";
 /** A row's height, which grows with the phone's text size: each has the same, as a chat's block is as high as its room (`helperRooms`). */
 const ROW = 44;
 
-/** The arrow which unfolds a chat's helpers. `said`: "3 subagents, 2 working". */
+/** How many of a chat's rows are read ahead as they show: those at the top. */
+const READ_AHEAD = 6;
+
+/** The arrow which unfolds a chat's helpers. `said`: "2 subagents running". */
 export function HelpersArrow({
   said,
   open,
@@ -39,9 +43,8 @@ export function HelpersArrow({
 }
 
 /**
- * A chat's helpers under it: `room` rows, those that work first, each with what it does and for how long, and a row that
- * leads to all of them where there is room for more than one. Nothing is followed or read for them while the list is out
- * of sight.
+ * A chat's helpers under it: `room` rows for those that work, each with what it does and for how long. A tap opens one;
+ * its log is read ahead, so that it is there at once. Nothing is followed or read for them while the list is out of sight.
  */
 export function HelperLines({
   client,
@@ -49,7 +52,6 @@ export function HelperLines({
   room,
   touched,
   onOpen,
-  onAll,
 }: {
   client: AppClient;
   of: HelpersOf;
@@ -57,10 +59,11 @@ export function HelperLines({
   /** A finger is on the list: the rows hold still. */
   touched: ListHold;
   onOpen: (helper: HelperPlace) => void;
-  onAll: (of: HelpersOf) => void;
 }) {
-  const { rows, total, now } = useHelperRows(client, chat, touched, useWatched());
+  const watched = useWatched();
+  const { rows, now } = useHelperRows(client, chat, touched, watched);
   const shown = rows.slice(0, room);
+  useLogsAhead(client, shown.slice(0, READ_AHEAD), watched);
   const row = Math.round(ROW * Math.max(1, useWindowDimensions().fontScale));
   return (
     <View>
@@ -111,18 +114,6 @@ export function HelperLines({
         );
       })}
       <View style={{ height: (room - shown.length) * row }} />
-      {room > 1 ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`All ${total ?? ""} subagents of ${title}`.replace("  ", " ")}
-          onPress={() => onAll({ chat, title, folder })}
-          style={({ pressed }) => [styles.row, { height: row }, pressed && styles.pressed]}
-        >
-          <Text style={[styles.words, styles.all]} numberOfLines={1}>
-            All{total === null || total === 0 ? "" : ` ${total}`}
-          </Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }
@@ -142,8 +133,6 @@ const styles = StyleSheet.create({
   name: { color: colors.text, fontSize: 14 },
   doing: { color: colors.muted, fontSize: 11 },
   time: { color: colors.muted, fontSize: 12, fontVariant: ["tabular-nums"] },
-  // Under the names, past the dot.
-  all: { color: colors.muted, fontSize: 14, paddingLeft: 16 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   works: { backgroundColor: colors.accent },
   failed: { backgroundColor: colors.danger },

@@ -6,11 +6,14 @@ appId: app.ompapp.native
     stopApp: true
 - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
-    visible: "spawn_two_steerable, .*2 subagents, 2 working"
+    visible: "spawn_two_steerable, .*2 subagents running"
     timeout: 120000
-- tapOn: "2 subagents, 2 working"
+# The chat itself, where it is open, has a button with the same words.
+- tapOn:
+    text: "2 subagents running"
+    rightOf: "spawn_two_steerable, .*2 subagents running"
 - extendedWaitUntil:
-    visible: "All 2 subagents of spawn_two_steerable"
+    visible: "SecondProbe, .*"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-helpers

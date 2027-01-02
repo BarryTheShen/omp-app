@@ -902,10 +902,6 @@ function Shell({
                   onSettings={showSettings}
                   onAgent={showAgent}
                   onHelper={showHelper}
-                  onAllHelpers={(target) => {
-                    openChat(target);
-                    showPanel("agents");
-                  }}
                   onToAll={() => setToAll(true)}
                   onDashboard={showDashboard}
                   dashboardWaiting={dashboardWaiting}
