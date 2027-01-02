@@ -1784,7 +1784,7 @@ describe("the chat session runtime: opening a chat", () => {
       };
       expect(await failing("loading\nError: No API key for echo\n")).toEqual({
         ...stopped,
-        message: `${stopped.message}: Error: No API key for echo`,
+        message: `${stopped.message}. Error: No API key for echo.`,
       });
       expect(await failing("")).toEqual({ ...stopped, message: `${stopped.message}. Try again.` });
     });

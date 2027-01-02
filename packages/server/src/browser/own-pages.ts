@@ -7,7 +7,7 @@
  * person without a tab of the app stays out of its hands as well: the key of their device, which the browser keeps as a
  * cookie, and a script of the chat that runs in a page before anybody knows whose page it is.
  */
-import { Script } from "node:vm";
+import { compileFunction } from "node:vm";
 import { DEVICE_COOKIE } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { isDeviceCookieName } from "../devices/cookie";
@@ -90,10 +90,14 @@ export const isOwnPage = (url: string, origins: readonly string[]): boolean =>
 const isDeviceKey = (cookie: unknown): boolean =>
   isDeviceCookieName(String((cookie as { name?: unknown } | null)?.name));
 
-/** Whether a text is one whole script. What closes the block it is put in would get out of it. */
+/**
+ * Whether a text is one whole script, read here and not run. What closes the block it is put in would get out of it.
+ * (`vm.Script` took any text in Bun 1.3, and found what is wrong with it only as it ran.)
+ */
 function isScript(text: string): boolean {
   try {
-    return new Script(text) !== null;
+    compileFunction(text);
+    return true;
   } catch {
     return false;
   }

@@ -68,8 +68,11 @@ interface FrameTree {
   readonly childFrames?: readonly FrameTree[];
 }
 
-/** One call may take so long; a page that computes answers none. */
-const CALL_MS = 20_000;
+/**
+ * One call may take so long; a page that computes answers none. More than the door to the person's own browser holds one
+ * (`HOLD_MS` in `browser/chat-line.ts`): the chat is to read why it waited in vain.
+ */
+export const CALL_MS = 30_000;
 /** How long a thing is waited for that is out of view, moves, or has something over it. */
 const REACH_MS = 3_000;
 /** Between two looks at the page. */
@@ -152,7 +155,11 @@ export class Tab {
       this.#framesOf(page),
       // The person's relay shows that this tab is worked in; a browser without one knows no such call.
       this.theirs && this.#send("OMP.claimTarget", {}, page).catch(() => undefined),
-    ]);
+    ]).catch((error: unknown) => {
+      // Half taken on: the next call does it anew.
+      if (this.#page === page) this.#page = null;
+      throw error;
+    });
     this.#frame = frameTree.frame.id;
   }
 

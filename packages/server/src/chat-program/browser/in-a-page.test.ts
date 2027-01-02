@@ -6,8 +6,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { CdpConnection } from "../../browser/cdp";
+import { HOLD_MS } from "../../browser/chat-line";
 import { findChrome, ServerBrowser } from "../../browser/server-browser";
 import { Browser } from "./browser";
+import { CALL_MS } from "./tab";
 import { browserTools } from "./tools";
 
 const chrome = findChrome(process.env);
@@ -56,6 +58,10 @@ async function until(check: () => boolean): Promise<void> {
   for (const end = Date.now() + 5_000; !check(); await Bun.sleep(20))
     if (Date.now() > end) throw new Error(`timed out: ${check}`);
 }
+
+test("a call waits longer than the door to the person's browser holds it, so its reason is heard", () => {
+  expect(CALL_MS).toBeGreaterThan(HOLD_MS + 1_000);
+});
 
 test("a tab that the browser lists before it has said that it is open is not taken for the user's", async () => {
   const targets = [{ targetId: "theirs", type: "page", title: "Theirs", url: "about:blank" }];

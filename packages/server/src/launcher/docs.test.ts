@@ -156,7 +156,7 @@ function textsOnScreen(): ReadonlySet<string> {
     if (file === "apps/ui/src/tour/tours.ts") continue;
     const source = readFileSync(join(ROOT, file), "utf8")
       .replace(/^\s*(?:\/\/|\/?\*).*$/gm, "")
-      .replace(/\$?\{brand\.name\}/g, brand.name)
+      .replace(/\$?\{brand\.(name|short)\}/g, (_, key: "name" | "short") => brand[key])
       .replace(/\$?\{OMP\}/g, "omp");
     for (const [, quoted, template] of source.matchAll(
       /"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g,
@@ -291,16 +291,13 @@ describe("the guide", () => {
         const inCode = code
           ? [text]
           : [...text.matchAll(/`([^`]+)`/g)].map(([, span = ""]) => span);
-        for (const span of inCode) {
-          // A folder among the downloads.
-          if (span === "omp-app browser") continue;
+        for (const span of inCode)
           for (const [, command = ""] of span.matchAll(/(?<![\w./-])omp-app ([a-z][a-z-]*)/g)) {
             // A word that is no command is a folder to open.
             const parsed = parseLauncherArgs([command]);
             if (parsed.ok && parsed.args.command === "run")
               wrong.push(`${at} has “omp-app ${command}”, and there is no such command.`);
           }
-        }
       }
     nothingWrong(wrong);
   });

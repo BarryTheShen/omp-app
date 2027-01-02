@@ -46,7 +46,7 @@ it("a list that could not be read is not said to be empty", async () => {
     async () => [],
     "/b",
   );
-  expect(page.textContent).toContain("Could not load omp's MCP files. The file is not JSON.");
+  expect(page.textContent).toContain("Could not load the MCP files. The file is not JSON.");
   expect(page.textContent).not.toContain("No servers yet");
 });
 

@@ -478,7 +478,7 @@ test(
     const home = FolderPath.parse(join(pc.appDataDir, "agents", scout.id, "home"));
     expect(await refusal(app.openNew("echo", home))).toMatchObject({
       code: "conflict",
-      message: "Scout works with omp only: start this chat in a folder of yours.",
+      message: "Scout works with omp only. Start this chat in another folder.",
     });
   },
   TEST_MS,

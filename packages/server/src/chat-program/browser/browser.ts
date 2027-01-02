@@ -33,6 +33,15 @@ export interface OpenedTab {
 
 type Line = BrowserForChat & { readonly line: CdpConnection };
 
+/** The tabs that the person's browser shows this chat: without those other chats work in. Null where it does not say. */
+async function shownAt(address: string): Promise<ReadonlySet<string> | null> {
+  const answer = await fetch(`${address}/json/list`, {
+    signal: AbortSignal.timeout(ANSWER_MS),
+  }).catch(() => null);
+  const tabs: unknown = answer?.ok ? await answer.json().catch(() => null) : null;
+  return Array.isArray(tabs) ? new Set(tabs.map(({ id }: { id: string }) => id)) : null;
+}
+
 /** What those know of one another that work in the same browser: a chat and its helpers. */
 interface Together {
   /** Whose each tab is that one of them works in, by its target. One that was closed stays: its end takes a moment. */
@@ -116,6 +125,8 @@ export class Browser {
     try {
       await tab.on(line, downloads ?? "the user's own folder for downloads");
     } catch (error) {
+      // The person may have the browser themselves now, or it is away: the tab is still the chat's then.
+      if (await this.#stands(line, tab.target)) throw error;
       this.#forget(asked);
       const why = error instanceof Error ? ` (${error.message})` : "";
       throw new Error(`Your tab ${asked} is not there any more${why}.`);
@@ -124,14 +135,23 @@ export class Browser {
     return { name: asked, tab, whose };
   }
 
+  /** Whether the browser has the tab, as far as it says. */
+  #stands(line: CdpConnection, target: string): Promise<boolean> {
+    return line.send<{ targetInfos: readonly TargetInfo[] }>("Target.getTargets").then(
+      ({ targetInfos }) => targetInfos.some(({ targetId }) => targetId === target),
+      () => true,
+    );
+  }
+
   /** Every tab of the browser: the chat's own, with what its pages opened, and the others. */
   async list(
     signal?: AbortSignal,
   ): Promise<{ readonly own: readonly ListedTab[]; readonly others: readonly ListedTab[] }> {
-    const { line } = await this.#connected(signal);
-    const { targetInfos } = await line.send<{ targetInfos: readonly TargetInfo[] }>(
-      "Target.getTargets",
-    );
+    const { line, whose, address } = await this.#connected(signal);
+    const [{ targetInfos }, shown] = await Promise.all([
+      line.send<{ targetInfos: readonly TargetInfo[] }>("Target.getTargets"),
+      whose === "person" ? shownAt(address) : null,
+    ]);
     await Promise.allSettled(this.#together.opening.keys());
     const own: ListedTab[] = [];
     const others: ListedTab[] = [];
@@ -141,7 +161,8 @@ export class Browser {
       if (name === undefined && openerId !== undefined && this.#nameOf(openerId) !== undefined)
         name = this.#take(new Tab(targetId, false));
       if (name !== undefined) own.push({ name, title, url });
-      else others.push({ name: this.#listed(targetId), title, url });
+      else if (shown?.has(targetId) !== false)
+        others.push({ name: this.#listed(targetId), title, url });
     }
     this.#leaveUnused();
     return { own, others };

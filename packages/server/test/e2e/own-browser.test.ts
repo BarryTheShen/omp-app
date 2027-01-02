@@ -20,6 +20,8 @@ import { type CarriedLink, EdgeRelay } from "../../src/browser/edge-relay";
 import { OwnTabs } from "../../src/browser/own-tabs";
 import { ChatsInBrowser } from "../../src/browser/uses";
 import { UsesBook } from "../../src/browser/uses-book";
+import { Browser } from "../../src/chat-program/browser/browser";
+import { browserTools } from "../../src/chat-program/browser/tools";
 import { type PersonsBrowser, personsChrome, startPersonsBrowser } from "./persons-browser";
 import { type Chat, chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
 
@@ -321,3 +323,72 @@ for (const { name, command } of PROGRAMS) {
     180_000,
   );
 }
+
+(Bun.env.OMP_APP_REAL_OMP !== "1" || chrome === null ? test.skip : test)(
+  "a chat of a program that has no browser of its own works there by the same rules",
+  async () => {
+    /** Such a chat, and what its agent reads of a call. */
+    const chatOn = (name: string) => {
+      const id = ThreadId.parse(name);
+      const own = new Browser(async () => ({ address: relay.addressFor(id), whose: "person" }));
+      const call = async (tool: string, params: object): Promise<string> => {
+        const made = browserTools(own).find((each) => each.name === tool);
+        if (made === undefined) throw new Error(`no tool ${tool}`);
+        try {
+          const { content } = await made.run(params, { agent: "main", signal: undefined });
+          return content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+        } catch (error) {
+          return String(error);
+        }
+      };
+      return { id, own, call };
+    };
+    asked.length = 0;
+    const first = chatOn("first-without");
+    expect(await first.call("browser_open", { url: url("/one") })).toContain(
+      "The user was asked to let this chat use their browser",
+    );
+    expect(asked.map(({ chat }) => chat)).toEqual([first.id]);
+    asked[0]?.answer("session");
+    await Bun.sleep(0);
+    const opened = await first.call("browser_open", { url: url("/one") });
+    expect(opened).toContain("the user's own browser");
+    expect(opened).toContain(url("/one"));
+
+    // Another such chat asks for itself, and is shown nothing of the first one's tab.
+    const second = chatOn("second-without");
+    const opening = second.call("browser_open", { url: url("/two") });
+    await until("the second asked", () => asked.length === 2);
+    asked[1]?.answer("session");
+    expect(await opening).toContain(url("/two"));
+    const listed = await second.call("browser_tabs", {});
+    expect(listed).toContain(url("/two"));
+    expect(listed).not.toContain(url("/one"));
+
+    // The line is cut for a moment: the call waits, and goes on in the same tab. For longer: the chat reads why, and the
+    // tab is still its own.
+    cutLine();
+    const reading = first.call("browser_look", {});
+    await Bun.sleep(1_000);
+    cut = false;
+    expect(await reading).toContain(url("/one"));
+    cutLine();
+    expect(await first.call("browser_look", {})).toContain(`is not connected to ${brand.name}`);
+    cut = false;
+    await linked();
+    expect(await first.call("browser_look", {})).toContain(url("/one"));
+
+    // The user takes over: the chat reads that, and has its tab again after.
+    uses.take(first.id);
+    expect(await first.call("browser_look", {})).toContain("has taken over the browser");
+    uses.give(first.id);
+    expect(await first.call("browser_look", {})).toContain(url("/one"));
+
+    await Promise.all([first.own.end(), second.own.end()]);
+    const { targetInfos } = await person.send<{ targetInfos: { url: string }[] }>(
+      "Target.getTargets",
+    );
+    expect(targetInfos.map((target) => target.url)).not.toContain(url("/one"));
+  },
+  120_000,
+);
