@@ -1444,7 +1444,9 @@ mod tests {
             ["folder:a1", "folder:a2"]
         );
         assert_eq!(asked[0].1, "An agent asks to read a folder");
-        assert!(asked[0].2.starts_with("~/Documents: read the notes. Select"));
+        assert!(asked[0]
+            .2
+            .starts_with("~/Documents: read the notes. Select"));
         assert_eq!(asked[1].1, "A chat asks to read and change a folder");
         assert!(asked[1]
             .2

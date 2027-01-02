@@ -368,8 +368,7 @@ pub fn server_names() -> std::collections::BTreeMap<String, String> {
 /// Names the server on `host` (an empty name takes it away).
 pub fn name_server(host: &str, name: &str) -> Result<(), String> {
     let file = names_file().ok_or("The app has no folder to save names.")?;
-    remote::set_name(&file, host, name)
-        .map_err(|error| format!("Could not save the name. {error}"))
+    remote::set_name(&file, host, name).map_err(|error| format!("Could not save the name. {error}"))
 }
 
 /// Forgets the server on `host` and its name; whether it was remembered.
