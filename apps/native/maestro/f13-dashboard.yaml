@@ -66,8 +66,8 @@ appId: app.ompapp.native
     start: "50%,45%"
     end: "50%,98%"
     duration: 400
+# Its time is about an hour from now.
 - tapOn: "At a set time"
-- tapOn: "In an hour"
 # The keyboard covers the form's lower half: the page scrolls up to Queue it.
 - scrollUntilVisible:
     element: "Queue message"
