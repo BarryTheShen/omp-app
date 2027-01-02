@@ -74,7 +74,7 @@ realTest.describe("new UI: a chat in your own browser", () => {
       const section = panel.getByRole("region", { name: "Your own browser" });
       await expect(section).toContainText("Waiting for your browser", { timeout: 30_000 });
       await openBrowser(join(realApp.agentDir, "../home"));
-      await expect(section).toContainText("Each chat asks you before it uses it.", {
+      await expect(section).toContainText("Each chat requests access before it uses the browser.", {
         timeout: 60_000,
       });
 

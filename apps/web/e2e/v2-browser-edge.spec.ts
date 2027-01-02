@@ -94,7 +94,7 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       await expect(section).toContainText("Waiting for your browser", { timeout: 30_000 });
       // No ssh line and no account name: on the app's own computer, the browser joins through omp's extension.
       await expect(section).not.toContainText("ssh");
-      await expect(section).toContainText("open Chrome or Edge with omp's extension");
+      await expect(section).toContainText("Open Chrome or Edge with omp's extension");
       await expect(section).toContainText("Chats use your browser until you select another one.");
       await expect(choice.getByRole("button", { name: "Your own browser" })).toHaveAttribute(
         "aria-pressed",
@@ -109,7 +109,7 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       await page.screenshot({ path: join(screenshots, "browser-edge-waiting.png") });
 
       extension = await standInExtension();
-      await expect(section).toContainText("Connected: Edge. Each chat asks you", {
+      await expect(section).toContainText("Connected to Edge. Each chat requests access", {
         timeout: 30_000,
       });
       await section.getByRole("button", { name: "All tabs (1)" }).click();
