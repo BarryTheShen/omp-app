@@ -314,7 +314,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         ),
       );
       const theirs = await said.holds(thread, entry);
-      const notice = messageNotice(summary, entry.text, pictures, theirs);
+      const notice = messageNotice(summary, entry.id, entry.text, pictures, theirs);
       await chats.tell(chat, withAppNotice("thread", notice));
     }
     void Promise.all([

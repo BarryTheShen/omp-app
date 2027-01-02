@@ -41,9 +41,9 @@ import {
   PinOff,
   Plus,
   Sparkles,
-  Tag,
 } from "lucide-react";
 import {
+  Fragment,
   type KeyboardEvent,
   memo,
   type ReactNode,
@@ -128,7 +128,17 @@ import {
   useQuestionTypes,
   waitsFor,
 } from "./questionTypes";
-import { standsAt } from "./quotes";
+import {
+  ALL_FOLDED,
+  type AnswersRow,
+  askedText,
+  earlierText,
+  foldOf,
+  referencesOf,
+  rowWith,
+  type TimelineRow,
+  threadRows,
+} from "./rows";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { chatName, hereOf, isOf, sharedWith, withWords } from "./shares";
 import { ShownViews, type WorkbenchView } from "./shownViews";
@@ -171,7 +181,6 @@ import {
   opensAt,
   opensWhereLeft,
   type ReadingPlace,
-  readingOrder,
   recordOf,
   SORTED_KINDS,
   STATE_LABELS,
@@ -1162,11 +1171,36 @@ export function ThreadView({
   const thread = read ?? (listed === undefined ? null : { summary: listed });
   const entries = read?.entries ?? NO_ENTRIES;
   const state = thread?.summary.state;
-  const { asks, timed, waiting } = useMemo(() => {
+  /** What was read as it was opened: what newer updates replaced of that is folded, and nothing folds while you look. */
+  const [readTo, setReadTo] = useState<number | null>(null);
+  if (readTo === null && read !== null) setReadTo(read.summary.seenAt ?? 0);
+  const [unfolded, setUnfolded] = useState(ALL_FOLDED);
+  const quotes = read?.quotes;
+  const {
+    asks,
+    shown: inOrder,
+    waiting,
+    references,
+  } = useMemo(() => {
     const asks = asksIn(entries);
-    const timed = readingOrder(entries);
-    return { asks, timed, waiting: waitingIn(timed, asks, state) };
-  }, [entries, state]);
+    const shown = threadRows(entries, readTo ?? 0, unfolded);
+    const rowOf = (entry: string) => rowWith(shown, entries, entry);
+    const references = new Map(
+      shown.rows.map((row, at) => [
+        row.id,
+        referencesOf(quotes?.[row.id], id, shown.rows, at, rowOf),
+      ]),
+    );
+    return { asks, shown, waiting: waitingIn(shown.rows, asks, state), references };
+  }, [entries, state, readTo, unfolded, quotes, id]);
+  const timed = inOrder.rows;
+  // Opened for an entry that is folded away, it unfolds there.
+  const [ledTo, setLedTo] = useState<string | undefined>(undefined);
+  if (read !== null && asked !== undefined && ledTo !== asked) {
+    setLedTo(asked);
+    const fold = foldOf(timed, rowWith(inOrder, entries, asked));
+    if (fold !== undefined) setUnfolded((now) => new Set([...now, fold]));
+  }
   const replyBox = `reply:${id}` as const;
   const [working, setBusy] = useState(false);
   const busy = working || arriving;
@@ -1204,7 +1238,7 @@ export function ThreadView({
     if (opens.current === undefined) {
       const left = PLACES.get(id);
       const at = opensAt(timed, asks, seenAt, state);
-      const wanted = asked === undefined ? undefined : standsAt(entries, asked);
+      const wanted = asked === undefined ? undefined : rowWith(inOrder, entries, asked);
       if (wanted !== undefined && timed.some((entry) => entry.id === wanted))
         opens.current = { entry: wanted };
       else if (opensWhereLeft(timed, seenAt, left)) opens.current = left;
@@ -1222,6 +1256,16 @@ export function ThreadView({
     (thread: WorkThreadId, entry?: string) => threadOpens.current?.(thread, entry),
     [],
   );
+  const goToRow = useCallback((row: string) => {
+    if (timeline.current !== null) showEntry(timeline.current, row);
+  }, []);
+  const foldNow = useCallback((row: string) => {
+    setUnfolded((now) => {
+      const next = new Set(now);
+      if (!next.delete(row)) next.add(row);
+      return next;
+    });
+  }, []);
   const { above, below } = useUndrawn(timeline, timed.length, () => {
     const at = opening();
     return at === null ? timed.length : timed.findIndex((entry) => entry.id === at.entry);
@@ -1252,6 +1296,7 @@ export function ThreadView({
       const place = atEnd.current ? null : placeIn(list);
       if (place === null) PLACES.delete(idNow.current);
       else PLACES.set(idNow.current, place);
+      setReadTo(null);
     },
     [],
   );
@@ -1627,15 +1672,18 @@ export function ThreadView({
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
             {read === null && <li className="text-sm text-t3">Reading the thread…</li>}
-            {drawn.map((entry) => (
+            {drawn.map((row) => (
               <TimelineEntry
-                key={entry.id}
+                key={row.id}
                 client={client}
                 thread={id}
-                entry={entry}
-                ask={entry.type === "question" ? asks.get(entry.id) : undefined}
+                row={row}
+                ask={row.type === "question" ? asks.get(row.id) : undefined}
+                answeredBelow={inOrder.answeredBelow.get(row.id)}
                 closed={state === "closed"}
-                quotes={read?.quotes?.[entry.id]}
+                quotes={references.get(row.id)}
+                onRow={goToRow}
+                onFold={foldNow}
                 openThread={onOpenThread === undefined ? undefined : openThreadNow}
                 openChat={openChat === undefined ? undefined : openChatNow}
                 here={here}
@@ -1698,7 +1746,7 @@ type AskState = { answers: Map<string, WorkThreadAnswer>; sent: Set<string> };
 
 /** What an event entry says, after who did it: one muted line, as a repository's issue shows a close or a label. */
 function eventText(
-  entry: WorkThreadEntry,
+  entry: TimelineRow,
   openChat: ((target: ChatTarget) => void) | undefined,
 ): { icon: LucideIcon; text: ReactNode } | null {
   switch (entry.type) {
@@ -1716,12 +1764,18 @@ function eventText(
         icon: ListChecks,
         text: `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
       };
-    case "link":
+    case "links":
       return {
         icon: ChevronRight,
         text: (
           <>
-            linked <LinkLine link={entry.link} openChat={openChat} />
+            linked{" "}
+            {entry.links.map((link, index) => (
+              <Fragment key={JSON.stringify(link)}>
+                {index > 0 && ", "}
+                <LinkLine link={link} openChat={openChat} />
+              </Fragment>
+            ))}
           </>
         ),
       };
@@ -1730,15 +1784,6 @@ function eventText(
         icon: ChevronRight,
         text: entry.owner === null ? "left it to no chat" : "handed it to a chat",
       };
-    case "kind":
-      return { icon: Tag, text: `made it a ${kindLabel(entry.kind)}` };
-    case "tags":
-      return {
-        icon: Tag,
-        text: entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}`,
-      };
-    case "title":
-      return { icon: Pencil, text: `named it “${entry.title}”` };
     default:
       return null;
   }
@@ -1751,10 +1796,13 @@ function eventText(
 const TimelineEntry = memo(function TimelineEntry({
   client,
   thread,
-  entry,
+  row,
   ask,
+  answeredBelow,
   closed,
   quotes,
+  onRow,
+  onFold,
   openThread,
   openChat,
   here,
@@ -1763,11 +1811,17 @@ const TimelineEntry = memo(function TimelineEntry({
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
-  readonly entry: WorkThreadEntry;
+  readonly row: TimelineRow;
   readonly ask: AskState | undefined;
+  /** For an ask with all its answers further down: the row that has them. */
+  readonly answeredBelow: string | undefined;
   readonly closed: boolean;
-  /** Your own words that a chat put under it. */
+  /** What you said, that a chat referred to. */
   readonly quotes: readonly WorkThreadQuote[] | undefined;
+  /** Scrolls to a row. */
+  readonly onRow: (row: string) => void;
+  /** Folds or unfolds earlier updates. */
+  readonly onFold: (row: string) => void;
   readonly openThread: ((id: WorkThreadId, entry?: string) => void) | undefined;
   readonly openChat: ((target: ChatTarget) => void) | undefined;
   /** The chat whose entries say "This chat"; the others go by their names. */
@@ -1777,43 +1831,95 @@ const TimelineEntry = memo(function TimelineEntry({
   /** The minute it is, for how long ago. */
   readonly now: number;
 }): ReactNode {
-  const who = authorName(entry.by, here);
-  const event = eventText(entry, openChat);
-  if (event !== null) {
-    const Icon = event.icon;
+  const who = authorName(row.by, here);
+  const since = isStandIn(row.id) ? SENDING : sinceText(row.at, now);
+  const line = (Icon: LucideIcon, text: ReactNode): ReactNode => (
+    <span className="flex min-w-0 items-center gap-1.5 text-xs text-t3">
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      <span className="min-w-0 break-words">
+        <span className="font-medium text-t2">{who}</span> {text}
+      </span>
+      <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(row.at)}>
+        {since}
+      </time>
+    </span>
+  );
+  if (row.type === "earlier")
     return (
-      <li data-entry={entry.id} className="flex min-w-0 items-center gap-1.5 text-xs text-t3">
-        <Icon aria-hidden className="size-3.5 shrink-0" />
-        <span className="min-w-0 break-words">
-          <span className="font-medium text-t2">{who}</span> {event.text}
-        </span>
-        <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(entry.at)}>
-          {isStandIn(entry.id) ? SENDING : sinceText(entry.at, now)}
-        </time>
+      <li data-entry={row.id} className="flex">
+        <button
+          type="button"
+          aria-expanded={row.open}
+          className="flex min-h-7 items-center gap-1.5 rounded-md text-xs text-t3 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 tablet:min-h-11"
+          onClick={() => onFold(row.id)}
+        >
+          <ChevronRight
+            aria-hidden
+            className={`size-3.5 shrink-0 transition-transform ${row.open ? "rotate-90" : ""}`}
+          />
+          {earlierText(row)}
+        </button>
       </li>
     );
-  }
-  const mine = entry.by.kind === "person";
+  const event = eventText(row, openChat);
+  if (event !== null) return <li data-entry={row.id}>{line(event.icon, event.text)}</li>;
+  const mine = row.by.kind === "person";
   return (
-    <li data-entry={entry.id} className="flex flex-col gap-1">
-      <span className="flex items-baseline gap-1.5 text-xs">
-        <span className="font-medium text-t2">{who}</span>
-        <time className="text-t3" title={WHEN.format(entry.at)}>
-          {isStandIn(entry.id) ? SENDING : sinceText(entry.at, now)}
-        </time>
-      </span>
-      <div className={mine ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}>
-        <EntryBody
-          client={client}
-          thread={thread}
-          entry={entry}
-          ask={ask}
-          closed={closed}
-          filesIn={filesIn}
-        />
+    <li data-entry={row.id} className="flex flex-col gap-1">
+      {answeredBelow === undefined && (
+        <span className="flex items-baseline gap-1.5 text-xs">
+          <span className="font-medium text-t2">{who}</span>
+          <time className="text-t3" title={WHEN.format(row.at)}>
+            {since}
+          </time>
+        </span>
+      )}
+      <div
+        className={mine && row.type !== "answers" ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}
+      >
+        {row.type === "answers" ? (
+          <Answered
+            records={row.ask.questions
+              .filter(({ id }) => row.answers.has(id))
+              .map((question) => recordOf(row.ask.id, question, row.ask.at))}
+            answers={row.answers}
+          />
+        ) : (
+          <EntryBody
+            client={client}
+            thread={thread}
+            entry={row}
+            ask={ask}
+            below={
+              answeredBelow === undefined || row.type !== "question"
+                ? undefined
+                : line(
+                    MessageCircleQuestionMark,
+                    <>
+                      {askedText(row)}{" "}
+                      <button
+                        type="button"
+                        className="text-accent-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => onRow(answeredBelow)}
+                      >
+                        Answered below
+                      </button>
+                    </>,
+                  )
+            }
+            closed={closed}
+            filesIn={filesIn}
+          />
+        )}
       </div>
-      {quotes !== undefined && (
-        <EntryQuotes quotes={quotes} openThread={openThread} openChat={openChat} />
+      {quotes !== undefined && quotes.length > 0 && (
+        <EntryQuotes
+          quotes={quotes}
+          here={{ thread, chat: here }}
+          now={now}
+          openThread={openThread}
+          openChat={openChat}
+        />
       )}
     </li>
   );
@@ -1824,13 +1930,16 @@ function EntryBody({
   thread,
   entry,
   ask,
+  below,
   closed,
   filesIn,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
-  readonly entry: WorkThreadEntry;
+  readonly entry: Exclude<TimelineRow, AnswersRow>;
   readonly ask: AskState | undefined;
+  /** What stands for an ask that is answered further down. */
+  readonly below: ReactNode | undefined;
   readonly closed: boolean;
   readonly filesIn: ThreadId | null;
 }): ReactNode {
@@ -1861,7 +1970,16 @@ function EntryBody({
         </div>
       );
     case "question":
-      return <AskCard client={client} thread={thread} entry={entry} ask={ask} closed={closed} />;
+      return (
+        <AskCard
+          client={client}
+          thread={thread}
+          entry={entry}
+          ask={ask}
+          below={below}
+          closed={closed}
+        />
+      );
     default:
       return null;
   }
@@ -2018,12 +2136,18 @@ export function AskCard({
   thread,
   entry,
   ask,
+  below,
+  alone = false,
   closed = false,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
   readonly entry: WorkThreadEntry & { type: "question" };
   readonly ask: { answers: Map<string, WorkThreadAnswer>; sent: Set<string> } | undefined;
+  /** What stands here once all of it is answered, where the answers stand further down; else the answers. */
+  readonly below?: ReactNode;
+  /** It stands without its thread, which would show what the chat went on with. */
+  readonly alone?: boolean;
   /** In a closed thread, which waits for nothing: the questions can still be answered. */
   readonly closed?: boolean;
 }): ReactNode {
@@ -2094,6 +2218,7 @@ export function AskCard({
     );
   };
   const open = records.filter((record) => !sent.has(record.questionId));
+  if (open.length === 0 && below !== undefined && problem === null) return below;
   if (open.length === 0)
     return (
       <Answered records={records} answers={ask?.answers}>
@@ -2107,7 +2232,8 @@ export function AskCard({
     );
   /** What the chat went on with while the others wait. */
   const gone = records.filter(
-    (record) => sent.has(record.questionId) && wentAhead(ask?.answers.get(record.questionId)),
+    (record) =>
+      alone && sent.has(record.questionId) && wentAhead(ask?.answers.get(record.questionId)),
   );
   const ready = open.filter((record) => decided(drafts.get(record.questionId) as Draft));
   const all = ready.length === open.length;

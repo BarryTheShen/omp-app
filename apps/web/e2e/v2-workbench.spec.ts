@@ -499,8 +499,11 @@ realTest.describe("Workbench", () => {
         `call_tool thread_update {"id":"${id}","kind":"feature","title":"Job app ETA"}`,
       );
       const named = panel.getByRole("region", { name: "Thread: Job app ETA" });
-      await expect(named).toContainText("made it a Feature", { timeout: 60_000 });
-      await expect(named).toContainText("named it “Job app ETA”");
+      await expect(named.getByRole("button", { name: "Kind: Feature" })).toBeVisible({
+        timeout: 60_000,
+      });
+      // Its head says both: they are no lines of their own.
+      await expect(named.getByRole("list", { name: "Timeline" }).locator("> li")).toHaveCount(1);
 
       // The person renames it by its title; the chat is told, and its own rename no longer takes.
       await named.getByRole("button", { name: "Job app ETA. Rename" }).click();
@@ -724,10 +727,11 @@ realTest.describe("Workbench", () => {
       await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
       const list = page.getByRole("region", { name: "Every chat's threads" });
 
-      for (const [title, at] of [
-        ["Long work", COUNT],
-        ["Long work that asks", 70],
-        ["Long work never read", 1],
+      for (const [title, at, rows] of [
+        ["Long work", COUNT, COUNT],
+        // Of what was read, the updates between the first and the last before the question are one line.
+        ["Long work that asks", 70, COUNT - 65],
+        ["Long work never read", 1, COUNT],
       ] as const) {
         /** Where the entry it opens at stands in the thread's view, in each frame from the first that shows it. */
         await page.evaluate((entry) => {
@@ -751,7 +755,7 @@ realTest.describe("Workbench", () => {
         const timeline = page
           .getByRole("region", { name: `Thread: ${title}` })
           .getByRole("list", { name: "Timeline" });
-        await expect(timeline.locator("> li")).toHaveCount(COUNT);
+        await expect(timeline.locator("> li")).toHaveCount(rows);
         await page.waitForTimeout(300);
         const seen = await page.evaluate(
           () => (window as unknown as { seen: { top: number; inView: boolean }[] }).seen,
@@ -1104,9 +1108,6 @@ realTest.describe("Workbench", () => {
       await thread.getByRole("button", { name: "Kind: Task" }).click();
       await page.getByRole("menuitemradio", { name: "Feature" }).click();
       await expect(thread.getByRole("button", { name: "Kind: Feature" })).toBeVisible();
-      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText(
-        "made it a Feature",
-      );
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -1157,7 +1158,7 @@ realTest.describe("Workbench", () => {
       await expect(rows.first()).toHaveAccessibleName(/^Scroll jumps/);
       await expect(panel.getByRole("tab", { name: "Open 1" })).toBeVisible();
 
-      // A tag from the thread's own button: a chip, and a line in its timeline.
+      // A tag from the thread's own button: a chip.
       await search.fill("");
       await rows.filter({ hasText: "Release notes" }).click();
       const thread = panel.getByRole("region", { name: "Thread: Release notes" });
@@ -1166,7 +1167,6 @@ realTest.describe("Workbench", () => {
       await page.getByRole("option", { name: "Make “docs”" }).click();
       const tags = thread.getByRole("list", { name: "Tags" });
       await expect(tags).toContainText("docs");
-      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText("tagged it docs");
       await panel.getByRole("button", { name: "Threads", exact: true }).first().click();
 
       // The Filter menu writes the same words into the box.

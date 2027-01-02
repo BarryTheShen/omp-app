@@ -5625,11 +5625,40 @@ const AGENT_HUB_TOUR: Tour = {
   ],
 };
 
+/** A thread in the order it was written in, with references in place of quoted messages (2027-01-04). */
+const THREAD_ORDER_TOUR: Tour = {
+  id: "thread-order-2027-01-04",
+  title: "Threads from top to bottom",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: WORKBENCH_PANEL,
+      title: "Your answers stand where you gave them",
+      text: "Open a thread in Workbench and read it from top to bottom. Your answer now stands at the time you gave it, and no longer at the old question.",
+      action: next,
+    },
+    {
+      target: WORKBENCH_PANEL,
+      title: "Less to read",
+      text: "Updates that you have read become one line, for example “6 earlier updates”. Select it to show them. What an agent refers to is a small link, for example “You, 11:11 PM”. Select it to read your message.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-04-thread-order",
+    when: "2027-01-02T16:20:00Z",
+    summary:
+      "Threads read from top to bottom. Your answers stand where you gave them, updates that you have read become one line, and quoted messages are small links.",
+    tours: [THREAD_ORDER_TOUR],
+  },
   {
     id: "2027-01-03-agent-hub",
     when: "2027-01-02T15:40:00Z",

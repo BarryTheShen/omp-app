@@ -276,6 +276,8 @@ function Sent({
       {sent.quotes.length > 0 && (
         <EntryQuotes
           quotes={sent.quotes}
+          here={{ chat: null }}
+          now={now}
           openThread={(thread) => openThread?.(thread)}
           openChat={onChat}
         />

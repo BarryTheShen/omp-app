@@ -39,7 +39,7 @@ const ETA = {
     'When the user will have the result: "+90m", "+2h", "+3d", or an ISO time with its zone; "none" takes it off. Give one to every bug, feature and task that does not wait on the user, and a new one as soon as it moves: the app shows it on the thread in their own time zone, so they need not ask, and tells you when it passed',
 } as const;
 
-/** The user's own words under the agent's: it names where they stand, and the app puts them in (`authority/quotes.ts`). */
+/** A reference to the user's own words under the agent's: it names where they stand, and the app looks them up (`authority/quotes.ts`). */
 const quotes = (description: string) =>
   ({
     type: "array",
@@ -56,9 +56,9 @@ const quotes = (description: string) =>
     },
   }) as const;
 export const QUOTES = quotes(
-  "Where the user said what you pass on or go by: { thread, entry } or { chat, words }. The app looks there and puts their own words under yours. Your account of what they said counts as your word only, for another chat and for the user",
+  "Where the user said what you pass on or go by: { thread, entry } or { chat, words }. The app looks there and puts a small reference under your text, which shows their own words when pressed: do not copy them into your text. Your account of what they said counts as your word only, for another chat and for the user",
 );
-const QUOTES_TOO = quotes("The user's own words under yours, as in thread_open");
+const QUOTES_TOO = quotes("References to the user's own words, as in thread_open");
 
 interface ThreadToolSpec {
   readonly name: WorkThreadTool;
@@ -332,7 +332,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
     name: "thread_split",
     label: "Split a Workbench thread",
     description: [
-      "Splits a thread that bundles several pieces of work into sub-threads under it, as a repository's sub-issues: one per piece, each with its own title, kind and the user's words for that piece; the thread stays as their parent and says it was split.",
+      "Splits a thread that bundles several pieces of work into sub-threads under it, as a repository's sub-issues: one per piece, each with its own title and kind; the thread stays as their parent and says it was split.",
       "Use it when a thread (often one the user opened from Workbench's box) asks for several things; work and post in each sub-thread after. A sub-thread is split under its own parent (one level). Returns the sub-threads' ids.",
     ].join(" "),
     parameters: {
@@ -353,8 +353,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
               kind: { type: "string", enum: ["bug", "feature", "task", "question"] },
               text: {
                 type: "string",
-                description:
-                  "The user's words for this piece, and what done looks like, in Markdown",
+                description: "What this piece is, and what done looks like, in Markdown",
               },
             },
             required: ["title", "kind", "text"],

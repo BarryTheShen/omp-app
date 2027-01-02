@@ -15,6 +15,7 @@ import type {
   WorkThreadSummary,
 } from "@omp-app/contracts";
 import type { QuestionRecord } from "@omp-app/contracts/chat-host";
+import type { TimelineRow } from "./rows";
 
 /** The kinds a person picks from; New (not sorted yet) first: the chat that takes the thread gives it its kind. */
 export const KINDS: readonly { readonly kind: WorkThreadKind; readonly label: string }[] = [
@@ -93,41 +94,8 @@ export function asksIn(
   return asks;
 }
 
-/**
- * A chat's text that lands this soon after its question went out in one go with it. The question is the shorter work, and
- * until Dec 24 it often passed the text on the way: of 393 questions 66, of which the chat had sent the text first in 64.
- */
-const TOGETHER_MS = 5_000;
-
-/**
- * A thread's entries as they are read: in the order they were posted, what was written last at the end, but a text that
- * a chat posted together with its question before that question. Answers and their sending show in their ask's card, not
- * as entries of their own.
- */
-export function readingOrder(entries: readonly WorkThreadEntry[]): WorkThreadEntry[] {
-  const read: WorkThreadEntry[] = [];
-  for (const entry of entries)
-    if (entry.type === "update") read.splice(beforeItsQuestion(read, entry), 0, entry);
-    else if (entry.type !== "answer" && entry.type !== "sent") read.push(entry);
-  return read;
-}
-
-/** Where a chat's `text` goes in what was `read` before it: ahead of the question it was posted together with, or last. */
-function beforeItsQuestion(read: readonly WorkThreadEntry[], text: WorkThreadEntry): number {
-  let place = read.length;
-  for (let at = read.length - 1; at >= 0; at -= 1) {
-    const before = read[at] as WorkThreadEntry;
-    if (text.at - before.at > TOGETHER_MS || !sameChat(before.by, text.by)) break;
-    if (before.type === "question") place = at;
-  }
-  return place;
-}
-
-const sameChat = (one: WorkThreadAuthor, other: WorkThreadAuthor): boolean =>
-  one.kind === "chat" && other.kind === "chat" && one.threadId === other.threadId;
-
 /** The entries that hold words to read, not one line about what changed. */
-const WORDS = new Set<WorkThreadEntry["type"]>(["created", "update", "message", "question"]);
+const WORDS = new Set<TimelineRow["type"]>(["created", "update", "message", "question"]);
 
 type Sent = ReadonlyMap<string, { readonly sent: ReadonlySet<string> }>;
 
@@ -136,7 +104,7 @@ type Sent = ReadonlyMap<string, { readonly sent: ReadonlySet<string> }>;
  * closed one asks nothing more, though a question in it has no answer.
  */
 export function waitingIn(
-  shown: readonly WorkThreadEntry[],
+  shown: readonly TimelineRow[],
   asks: Sent,
   state: WorkThreadSummary["state"] | undefined,
 ): { readonly asks: readonly WorkThreadEntry["id"][]; readonly questions: number } {
@@ -160,11 +128,11 @@ export const questionsWait = (count: number): string =>
  * Null: at its end.
  */
 export function opensAt(
-  shown: readonly WorkThreadEntry[],
+  shown: readonly TimelineRow[],
   asks: Sent,
   seenAt: number,
   state: WorkThreadSummary["state"] | undefined,
-): WorkThreadEntry | null {
+): TimelineRow | null {
   const [waits] = waitingIn(shown, asks, state).asks;
   if (waits === undefined) return null;
   const at = shown.findIndex((entry) => entry.id === waits);
@@ -172,7 +140,7 @@ export function opensAt(
   return firstUnread(shown, seenAt) ?? (wrote > at ? null : (shown[at] ?? null));
 }
 
-const firstUnread = (shown: readonly WorkThreadEntry[], seenAt: number) =>
+const firstUnread = (shown: readonly TimelineRow[], seenAt: number) =>
   shown.find((entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.has(entry.type));
 
 /** Where a thread was left: the first entry in view, and how far under the view's top it began (above it: less than 0). */
@@ -183,7 +151,7 @@ export interface ReadingPlace {
 
 /** Whether a thread opens where it was left: the entry is still there, and there are no new words to read instead. */
 export const opensWhereLeft = (
-  shown: readonly WorkThreadEntry[],
+  shown: readonly TimelineRow[],
   seenAt: number,
   place: ReadingPlace | undefined,
 ): place is ReadingPlace =>

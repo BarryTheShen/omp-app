@@ -53,17 +53,24 @@ import {
   typeOf,
   useQuestionTypes,
 } from "../../ui/src/panels/workbench/questionTypes";
-import { standsAt } from "../../ui/src/panels/workbench/quotes";
+import {
+  ALL_FOLDED,
+  askedText,
+  earlierText,
+  foldOf,
+  referencesOf,
+  rowWith,
+  type TimelineRow,
+  threadRows,
+} from "../../ui/src/panels/workbench/rows";
 import { hereOf } from "../../ui/src/panels/workbench/shares";
 import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
 import { useLeftWords } from "../../ui/src/panels/workbench/useLeftWords";
 import {
   asksIn,
   authorName,
-  kindLabel,
   opensAt,
   questionsWait,
-  readingOrder,
   waitingIn,
 } from "../../ui/src/panels/workbench/words";
 import { useDrawn } from "../../ui/src/perf/drawn";
@@ -104,6 +111,7 @@ import { useThread } from "./workbench";
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
 type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
 const NO_ANSWERS: ReadonlyMap<string, AnswerEntry> = new Map();
+const NO_QUESTIONS: readonly WorkThreadQuestion[] = [];
 
 /** This near its end (points) the thread counts as read at its end. */
 const AT_END_WITHIN = 120;
@@ -189,12 +197,34 @@ export function ThreadScreen({
   const keyRoom = useKeyboardKeyRoom();
   // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already. The same ones
   // until an entry comes: with a list of its own at every drawing, each tap drew every entry in view again (0.1 s).
-  const { answers, asks, shown } = useMemo(() => {
+  /** What was read as it was opened: what newer updates replaced of that is folded, and nothing folds while you look. */
+  const [readTo, setReadTo] = useState<number | null>(null);
+  if (readTo === null && readSummary !== null) setReadTo(readSummary.seenAt ?? 0);
+  const [unfolded, setUnfolded] = useState(ALL_FOLDED);
+  const unfold = (row: string) => setUnfolded((now) => new Set([...now, row]));
+  const { answers, asks, timeline, references } = useMemo(() => {
     const answers = new Map<string, AnswerEntry>();
     for (const entry of entries)
       if (entry.type === "answer") answers.set(`${entry.ask}:${entry.questionId}`, entry);
-    return { answers, asks: asksIn(entries), shown: readingOrder(entries) };
-  }, [entries]);
+    const timeline = threadRows(entries, readTo ?? 0, unfolded);
+    const rowOf = (entry: string) => rowWith(timeline, entries, entry);
+    const references = new Map(
+      timeline.rows.map((row, place) => [
+        row.id,
+        referencesOf(quotes?.[row.id], id, timeline.rows, place, rowOf),
+      ]),
+    );
+    return { answers, asks: asksIn(entries), timeline, references };
+  }, [entries, readTo, unfolded, quotes, id]);
+  const shown = timeline.rows;
+  // Opened for an entry that is folded away, it unfolds there.
+  const [ledTo, setLedTo] = useState<string | undefined>(undefined);
+  const named = at === undefined ? undefined : rowWith(timeline, entries, at);
+  const foldedAway = named === undefined || ledTo === at ? undefined : foldOf(shown, named);
+  if (readSummary !== null && ledTo !== at) {
+    setLedTo(at);
+    if (foldedAway !== undefined) unfold(foldedAway);
+  }
   const owner = summary?.owner ?? null;
   const shared = useSharedWith(client, id);
   const isHere = (chat: ThreadId | null): boolean =>
@@ -224,13 +254,12 @@ export function ThreadScreen({
   // (`opensAt`), and stays there while its entries arrive and their heights settle (Markdown, pictures and question
   // cards measure taller than the list's first guess), until the person scrolls it themselves. The list starts there by
   // itself (`initialScrollIndex`), and goes by its first tenth of a second only.
-  const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
+  const listRef = useRef<FlashListRef<TimelineRow>>(null);
   const stays = useRef(true);
   /** What the thread stands on: an entry, its end, or the place it is at. Chosen once it is as the server has it. */
   const standsOn = useRef<WorkThreadEntry["id"] | "end" | "here">("end");
   const chosen = useRef(false);
-  if (!chosen.current && readSummary !== null && shown.length > 0) {
-    const named = at === undefined ? undefined : standsAt(entries, at);
+  if (!chosen.current && readSummary !== null && shown.length > 0 && foldedAway === undefined) {
     standsOn.current =
       shown.find((entry) => entry.id === named)?.id ??
       opensAt(shown, asks, readSummary.seenAt ?? 0, readSummary.state)?.id ??
@@ -361,13 +390,35 @@ export function ThreadScreen({
   const openChat = useLatest(onOpenChat);
   const openQuoted = useLatest((thread: WorkThreadSummary["id"], entry: string | undefined) => {
     if (thread !== id) openLinkedThread(thread, entry);
-    else if (entry !== undefined) goTo(standsAt(entries, entry));
+    else if (entry !== undefined) {
+      const row = rowWith(timeline, entries, entry);
+      const fold = foldOf(shown, row);
+      if (fold === undefined) goTo(row);
+      else {
+        // It stands there once it is unfolded.
+        hand.rests();
+        wayToTop.stops();
+        stays.current = true;
+        standsOn.current = row;
+        unfold(fold);
+      }
+    }
+  });
+  const goToRow = useLatest(goTo);
+  const turnFold = useLatest((row: string) => {
+    // What is unfolded stands under its line, which stays where it is.
+    stays.current = false;
+    setUnfolded((now) => {
+      const next = new Set(now);
+      if (!next.delete(row)) next.add(row);
+      return next;
+    });
   });
   const openNamed = useLatest((name: string) => openSent?.(name));
   const onOpenSent = openSent === undefined ? undefined : openNamed;
   const renderEntry = useCallback(
-    ({ item }: { item: WorkThreadEntry }) => {
-      const quoted = quotes?.[item.id];
+    ({ item }: { item: TimelineRow }) => {
+      const quoted = references.get(item.id);
       return (
         <RowKeyContext.Provider value={item.id}>
           <EntryView
@@ -377,13 +428,22 @@ export function ThreadScreen({
             entry={item}
             answers={item.type === "question" ? answers : null}
             sent={asks.get(item.id)?.sent ?? null}
+            answeredBelow={timeline.answeredBelow.get(item.id)}
+            onRow={goToRow}
+            onFold={turnFold}
             minute={minute}
             onOpenChat={openChat}
             onOpenThread={openLinkedThread}
             onOpenSent={onOpenSent}
           />
-          {quoted === undefined ? null : (
-            <EntryQuotes quotes={quoted} onOpenThread={openQuoted} onOpenChat={openChat} />
+          {quoted === undefined || quoted.length === 0 ? null : (
+            <EntryQuotes
+              row={item.id}
+              quotes={quoted}
+              here={{ thread: id, chat: here }}
+              onOpenThread={openQuoted}
+              onOpenChat={openChat}
+            />
           )}
         </RowKeyContext.Provider>
       );
@@ -394,7 +454,10 @@ export function ThreadScreen({
       here,
       answers,
       asks,
-      quotes,
+      timeline,
+      references,
+      goToRow,
+      turnFold,
       minute,
       openChat,
       openLinkedThread,
@@ -416,7 +479,7 @@ export function ThreadScreen({
             {summary === null ? null : (
               <ThreadBar summary={summary} due={due} plan={plan} onOpen={() => setDetails(true)} />
             )}
-            <FlashList<WorkThreadEntry>
+            <FlashList<TimelineRow>
               ref={listRef}
               automaticallyAdjustsScrollIndicatorInsets={false}
               // The app takes it there (`ClockTap`).
@@ -458,7 +521,7 @@ export function ThreadScreen({
                 wayToTop.laidOut();
               }}
               keyExtractor={(entry) => entry.id}
-              getItemType={(entry) => entry.type}
+              getItemType={(row) => (timeline.answeredBelow.has(row.id) ? "asked" : row.type)}
               // A thread shorter than the screen starts right under its head, as written, with no gap above it
               // (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
               // (-1: its entries are not read yet, and it starts once they are.)
@@ -559,6 +622,9 @@ const EntryView = memo(function EntryView({
   entry,
   answers,
   sent,
+  answeredBelow,
+  onRow,
+  onFold,
   onOpenChat,
   onOpenThread,
   onOpenSent,
@@ -567,11 +633,17 @@ const EntryView = memo(function EntryView({
   threadId: WorkThreadSummary["id"];
   /** The chat it calls "This chat". */
   here: ThreadId | null;
-  entry: WorkThreadEntry;
+  entry: TimelineRow;
   /** For an ask: the answers of the thread; null for any other entry. */
   answers: ReadonlyMap<string, AnswerEntry> | null;
   /** For an ask: the questions already sent to the chat. */
   sent: ReadonlySet<string> | null;
+  /** For an ask with all its answers further down: the row that has them. */
+  answeredBelow: string | undefined;
+  /** Goes to a row. */
+  onRow: (row: string) => void;
+  /** Folds or unfolds earlier updates. */
+  onFold: (row: string) => void;
   /** The minute it is: with a new one, how long ago the entry was is said anew. */
   minute: number;
   onOpenChat: (threadId: ThreadId) => void;
@@ -656,13 +728,26 @@ const EntryView = memo(function EntryView({
           !(sent?.has(question.id) ?? false) &&
           answers?.get(`${entry.id}:${question.id}`) !== undefined,
       ).length;
+      const left = entry.questions.filter(({ id }) => !(sent?.has(id) ?? false));
+      const below = answeredBelow !== undefined;
       return (
-        <View style={styles.entry}>
-          {head}
+        <View style={below ? null : styles.entry}>
+          {below ? (
+            <Pressable accessibilityRole="button" onPress={() => onRow(answeredBelow)} hitSlop={8}>
+              <Text style={styles.line}>
+                {authorName(entry.by, here)} {askedText(entry)}{" "}
+                <Text style={styles.leads}>Answered below</Text>
+              </Text>
+            </Pressable>
+          ) : (
+            head
+          )}
           <AskQuestions
             client={client}
             threadId={threadId}
             ask={entry}
+            // Answers that went at different times stand where they were given.
+            shown={below ? NO_QUESTIONS : left.length === 0 ? entry.questions : left}
             answers={answers ?? NO_ANSWERS}
           />
           {waiting > 0 && ready > 0 ? (
@@ -677,23 +762,50 @@ const EntryView = memo(function EntryView({
         </View>
       );
     }
-    case "link":
+    case "answers":
+      return (
+        <View style={styles.entry}>
+          {head}
+          {entry.ask.questions.map((question) => {
+            const answer = entry.answers.get(question.id);
+            return answer === undefined ? null : (
+              <AnsweredQuestion key={question.id} question={question} answer={answer} />
+            );
+          })}
+        </View>
+      );
+    case "earlier":
+      return (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: entry.open }}
+          onPress={() => onFold(entry.id)}
+          style={styles.fold}
+        >
+          <Icon
+            name={entry.open ? "chevron.down" : "chevron.right"}
+            size={11}
+            color={colors.muted}
+          />
+          <Text style={styles.lineText}>{earlierText(entry)}</Text>
+        </Pressable>
+      );
+    case "links":
       return (
         <View style={styles.linkLine}>
           <Text style={styles.lineText}>{authorName(entry.by, here)} linked </Text>
-          <LinkLine link={entry.link} onOpenChat={onOpenChat} onOpenThread={onOpenThread} />
+          {entry.links.map((link, at) => (
+            <View key={JSON.stringify(link)} style={styles.link}>
+              {at === 0 ? null : <Text style={styles.lineText}>, </Text>}
+              <LinkLine link={link} onOpenChat={onOpenChat} onOpenThread={onOpenThread} />
+            </View>
+          ))}
         </View>
       );
     case "state":
       return event(entry.state === "open" ? "reopened it" : "closed it");
-    case "kind":
-      return event(`made it a ${kindLabel(entry.kind)}`);
     case "owner":
       return event(entry.owner === null ? "left it to no chat" : "handed it to a chat");
-    case "tags":
-      return event(
-        entry.tags.length === 0 ? "took its tags off" : `tagged it ${entry.tags.join(", ")}`,
-      );
     default:
       return null;
   }
@@ -768,11 +880,14 @@ function AskQuestions({
   client,
   threadId,
   ask,
+  shown,
   answers,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
   ask: QuestionEntry;
+  /** Those that stand here. */
+  shown: readonly WorkThreadQuestion[];
   answers: ReadonlyMap<string, AnswerEntry>;
 }) {
   const answered = (question: WorkThreadQuestion) =>
@@ -797,7 +912,7 @@ function AskQuestions({
   useLeftWords(client, threadId, leftWith(ask.questions, ends, kept, isOwn), change);
   const types = useQuestionTypes(client);
   const clockOf = useQuestionClocks(client);
-  return ask.questions.map((question) => (
+  return shown.map((question) => (
     <QuestionView
       key={question.id}
       client={client}
@@ -823,6 +938,28 @@ function AskQuestions({
       }}
     />
   ));
+}
+
+/** A question with what you answered to it. */
+function AnsweredQuestion({
+  question,
+  answer,
+}: {
+  question: WorkThreadQuestion;
+  answer: WorkThreadAnswer;
+}) {
+  const named = useThreadsNamed();
+  const withdrawn = withdrawnFor(answer);
+  const said = answer.skipped
+    ? "Skipped"
+    : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(", ");
+  return (
+    <View style={styles.question}>
+      <Text style={styles.questionText}>{named(question.question)}</Text>
+      <Text style={styles.answered}>{withdrawn === null ? named(said) : "Withdrawn"}</Text>
+      {endedWithout(answer) ? <Text style={styles.meta}>{withdrawn ?? answer.note}</Text> : null}
+    </View>
+  );
 }
 
 /** A question of an ask: its answers to pick (or words of your own), Answer or Skip; once answered, what you said. */
@@ -898,21 +1035,7 @@ function QuestionView({
     }
   };
 
-  if (answered !== null) {
-    const withdrawn = withdrawnFor(answered);
-    const said = answered.skipped
-      ? "Skipped"
-      : [...answered.picked, ...(answered.typed === undefined ? [] : [answered.typed])].join(", ");
-    return (
-      <View style={styles.question}>
-        <Text style={styles.questionText}>{named(question.question)}</Text>
-        <Text style={styles.answered}>{withdrawn === null ? named(said) : "Withdrawn"}</Text>
-        {endedWithout(answered) ? (
-          <Text style={styles.meta}>{withdrawn ?? answered.note}</Text>
-        ) : null}
-      </View>
-    );
-  }
+  if (answered !== null) return <AnsweredQuestion question={question} answer={answered} />;
 
   return (
     <View style={styles.question}>
@@ -1098,6 +1221,15 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   lineText: { color: colors.muted, fontSize: 13 },
+  link: { flexDirection: "row", alignItems: "center", flexShrink: 1 },
+  leads: { color: colors.accent },
+  fold: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    minHeight: 44,
+    paddingHorizontal: 16,
+  },
   sendNow: {
     flexDirection: "row",
     alignItems: "center",

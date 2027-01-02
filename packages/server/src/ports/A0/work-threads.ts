@@ -222,9 +222,13 @@ export function openedNotice(
   ].join("\n");
 }
 
-/** The notice for what the person wrote (or the images they sent) in a thread; `theirs`: over one of their devices. */
+/**
+ * The notice for what the person wrote (or the images they sent) in a thread, which is its `entry`; `theirs`: over one of
+ * their devices.
+ */
 export function messageNotice(
   summary: WorkThreadSummary,
+  entry: string,
   text: string,
   images: readonly string[] = [],
   theirs = true,
@@ -236,7 +240,7 @@ export function messageNotice(
     ...imagesLine(images),
     ...namedLine(text),
     "",
-    `Reply in the thread, not in this chat (thread_update; its id: ${summary.id}). In this chat, one line at most, naming the thread.`,
+    `Reply in the thread, not in this chat (thread_update; its id: ${summary.id}, this entry: ${entry}). In this chat, one line at most, naming the thread.`,
   ].join("\n");
 }
 
@@ -1075,7 +1079,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
               entry.type === "message" ? entry.images : undefined,
               images,
             );
-            const words = (paths: readonly string[]) => messageNotice(summary, text, paths, theirs);
+            const words = (paths: readonly string[]) =>
+              messageNotice(summary, entry.id, text, paths, theirs);
             await tellWords(summary, entry.id, words, sent);
             if (call !== undefined) await store.told(call);
           });

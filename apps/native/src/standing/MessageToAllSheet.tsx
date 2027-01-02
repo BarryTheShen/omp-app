@@ -214,7 +214,12 @@ function Sent({
       <Text style={kit.note}>{sentLine(sent, now)}</Text>
       <Md text={sent.text} />
       {sent.quotes.length === 0 ? null : (
-        <EntryQuotes quotes={sent.quotes} onOpenChat={onOpenChat} />
+        <EntryQuotes
+          row={sent.id}
+          quotes={sent.quotes}
+          here={{ chat: null }}
+          onOpenChat={onOpenChat}
+        />
       )}
       <Text style={kit.note}>
         {onItsWay ? "Sending…" : `${countsLine(sent, now)} · ${readBy(sent, agentNamed)}`}

@@ -5,8 +5,8 @@ import { threadNamedIn } from "./chat-tools";
 import { codeToType, expect, realTest, screenshots, startNewChat } from "./real-omp";
 
 /**
- * The person's own words under what a chat posts, on real omp: the chat names the place, the app looks them up and shows
- * them as a card, and a press goes to where they stand. Settings says which devices' words count as the person's, and
+ * The person's own words under what a chat posts, on real omp: the chat names the place, the app looks them up and puts a
+ * reference there, which shows them, and a press on them goes to where they stand. Settings says which devices' words count as the person's, and
  * the page tells when what the server checks them with was replaced.
  */
 const box = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
@@ -77,10 +77,13 @@ realTest.describe("your own words, quoted", () => {
       await there.getByRole("button", { name: "Threads" }).click();
       await panel.getByRole("button", { name: /^Send the letter, Open/ }).click();
       const thread = panel.getByRole("region", { name: "Thread: Send the letter" });
-      const quoted = (entry: string) =>
-        thread.locator(`[data-entry="${entry}"]`).getByRole("list", { name: "Your words" });
-      await expect(quoted("e1")).toContainText(`You in “The landlord”`);
-      await expect(quoted("e1")).toContainText(words);
+      const entry = (id: string) => thread.locator(`[data-entry="${id}"]`);
+      const reference = (id: string) =>
+        entry(id).getByRole("list", { name: "Your words" }).getByRole("button");
+      await expect(reference("e1")).toHaveText(/^You in “The landlord”, \d\d:\d\d [AP]M$/);
+      await expect(thread.getByText(words)).toHaveCount(0);
+      await reference("e1").click();
+      await expect(entry("e1")).toContainText(words);
 
       // Posted while the thread is open: its card comes with it.
       const told = 'Keep the name "Mr Ferris" out of every file.';
@@ -88,11 +91,12 @@ realTest.describe("your own words, quoted", () => {
       await expect(transcript(page).getByText(told, { exact: true })).toBeVisible();
       const update = { id, text: "Written.", quotes: [{ chat: "this", words: told }] };
       await call("thread_update", update, /tool said: Posted e2 to thread/);
-      await expect(quoted("e2")).toContainText(told, { timeout: 30_000 });
-      await expect(quoted("e2")).toContainText(/You in “.+” · /);
+      await expect(reference("e2")).toHaveText(/^You in the chat, /, { timeout: 30_000 });
+      await reference("e2").click();
+      await expect(entry("e2")).toContainText(told);
       await page.screenshot({ path: join(screenshots, "quotes-thread.png") });
 
-      await quoted("e1").getByRole("button").click();
+      await entry("e1").getByRole("button", { name: words }).click();
       await expect(there.locator('[data-entry="e2"]')).toBeInViewport({ timeout: 30_000 });
       await expect(there.getByText("Step 40 of the letter.")).not.toBeInViewport();
 
@@ -103,7 +107,8 @@ realTest.describe("your own words, quoted", () => {
       await expect(row.or(back)).toBeVisible({ timeout: 60_000 });
       if (await back.isVisible()) await back.click();
       await row.click();
-      await expect(quoted("e1")).toContainText(words, { timeout: 30_000 });
+      await reference("e1").click({ timeout: 30_000 });
+      await expect(entry("e1")).toContainText(words);
     },
   );
 

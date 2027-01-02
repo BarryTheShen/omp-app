@@ -37,6 +37,7 @@ export function ThreadOpenAsks({
           thread={id}
           entry={entry}
           ask={asks.get(entry.id)}
+          alone
         />
       ))}
     </section>
