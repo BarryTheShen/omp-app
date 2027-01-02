@@ -68,12 +68,14 @@ describe("agent access to a machine (#20)", () => {
       chat: "c",
       minutes: 60,
       folders: [],
-      proof: "s".repeat(43),
+      shared: [],
+      signature: "s".repeat(86),
     };
     const sends = (ask: object) =>
       ServerAccessFrame.safeParse({ type: "phone", n: 1, ask }).success;
     expect(sends(allow)).toBe(true);
-    expect(sends({ ...allow, proof: undefined })).toBe(false);
+    expect(sends({ ...allow, signature: undefined })).toBe(false);
+    expect(sends({ ...allow, shared: undefined })).toBe(false);
     expect(sends({ ...allow, minutes: 481 })).toBe(false);
     expect(sends({ ...allow, sudoMinutes: 5 })).toBe(false);
   });
