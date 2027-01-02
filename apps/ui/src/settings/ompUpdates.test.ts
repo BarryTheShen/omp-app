@@ -9,7 +9,7 @@ import {
   windowWords,
 } from "./ompUpdates";
 
-describe("Settings → App → omp's words for the update schedule", () => {
+describe("omp's words for the update schedule", () => {
   test("how often, as a person says it", () => {
     expect(everyWords(1)).toBe("Every night");
     expect(everyWords(2)).toBe("Every second night");

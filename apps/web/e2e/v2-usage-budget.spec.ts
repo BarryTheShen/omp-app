@@ -58,11 +58,11 @@ function sharesFile(chats: readonly string[]): string {
   })}\n`;
 }
 
-const section = (page: Page) => page.getByRole("region", { name: "Chat budget" });
-const toggle = (page: Page) =>
-  section(page).getByRole("switch", { name: "Pause this chat at its own share" });
+const section = (page: Page) => page.getByRole("region", { name: "Pause this chat at" });
+const choice = (page: Page, name: "Off" | "Limit" | "Chat share") =>
+  section(page).getByRole("button", { name, exact: true });
 const percent = (page: Page) =>
-  section(page).getByRole("textbox", { name: "Pause at this chat's own percent" });
+  section(page).getByRole("textbox", { name: "Percent of the 5-hour window" });
 const paused = (page: Page) => page.locator('[data-tour="paused"]');
 
 async function setPercent(page: Page, value: string): Promise<void> {
@@ -114,31 +114,28 @@ realTest.describe("new UI: a chat's own budget of its provider's window", () => 
         "This chat used about 25% of fake's 5-hour window ($1.50).",
         { timeout: 60_000 },
       );
-      await expect(percent(page)).toHaveValue("40");
-      await expect(toggle(page)).toBeEnabled({ timeout: 30_000 });
+      await expect(choice(page, "Chat share")).toBeEnabled({ timeout: 30_000 });
 
       // A budget of 40%: its part is under it, and the chat runs on.
-      await toggle(page).click();
-      await expect(toggle(page)).toBeChecked();
+      await choice(page, "Chat share").click();
+      await expect(choice(page, "Chat share")).toHaveAttribute("aria-pressed", "true");
+      await expect(percent(page)).toHaveValue("40");
       await expect(paused(page)).toHaveCount(0);
 
       // 20%: its 25% is past it, so the chat pauses at once, and both the chat and Usage say why.
       await setPercent(page, "20");
       await expect(paused(page)).toContainText(
-        /At its budget for fake's 5-hour window · resumes at \d/,
+        /At its budget for fake's 5-hour window · resumes (at|tomorrow) \d/,
         { timeout: 30_000 },
       );
       await expect(section(page).getByRole("status")).toContainText(
-        "Paused at its budget of 20% · resumes at",
+        /Paused at its own share of 20% · resumes (at|tomorrow) \d/,
       );
-      // The mark's own section says nothing of it: the budget holds the chat, not the mark.
-      await expect(
-        page.getByRole("region", { name: "Pause at the limit" }).getByRole("status"),
-      ).toHaveCount(0);
-
       // The server keeps the budget and the hold: a reload shows both.
       await page.reload();
-      await expect(toggle(page)).toBeChecked({ timeout: 60_000 });
+      await expect(choice(page, "Chat share")).toHaveAttribute("aria-pressed", "true", {
+        timeout: 60_000,
+      });
       await expect(percent(page)).toHaveValue("20");
       await expect(paused(page)).toContainText("At its budget for fake's 5-hour window", {
         timeout: 30_000,
@@ -150,11 +147,11 @@ realTest.describe("new UI: a chat's own budget of its provider's window", () => 
       await expect(section(page).getByRole("status")).toHaveCount(0);
 
       // Off: no budget is kept.
-      await toggle(page).click();
-      await expect(toggle(page)).not.toBeChecked();
+      await choice(page, "Off").click();
+      await expect(choice(page, "Off")).toHaveAttribute("aria-pressed", "true");
       await page.reload();
-      await expect(toggle(page)).not.toBeChecked({ timeout: 60_000 });
-      await expect(toggle(page)).toBeEnabled({ timeout: 30_000 });
+      await expect(choice(page, "Off")).toBeEnabled({ timeout: 60_000 });
+      await expect(choice(page, "Off")).toHaveAttribute("aria-pressed", "true");
       expect(realApp.problems).toEqual([]);
     },
   );

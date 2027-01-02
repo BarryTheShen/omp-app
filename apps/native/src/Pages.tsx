@@ -20,7 +20,7 @@ import { createContext, memo, type ReactNode, type RefObject, useContext } from 
 import { StyleSheet, Text } from "react-native";
 import { baseName } from "../../ui/src/panels/files/names";
 import { agentNamed } from "../../ui/src/standing/useAgents";
-import { DashboardScreen } from "./DashboardScreen";
+import { type DashboardPart, DashboardPartScreen, DashboardScreen } from "./DashboardScreen";
 import { askDetails } from "./detailsAsked";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
@@ -62,6 +62,7 @@ export type Screens = {
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
   Files: { readonly folder: FolderPath; readonly dir: string };
   Dashboard: DrawerOpened;
+  DashboardPart: { readonly part: DashboardPart };
   /** One of a chat's helpers (omp's subagents). */
   Helper: HelperPlace & { readonly fromDrawer?: true };
   /** An agent's page. */
@@ -295,7 +296,6 @@ export const Pages = memo(function Pages({
                 onOpenChat(threadId, folder);
                 navigation.popToTop();
               }}
-              onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
               onOpenThread={(thread, folder) =>
                 navigation.push("Thread", {
                   id: thread.id,
@@ -304,8 +304,38 @@ export const Pages = memo(function Pages({
                   folder,
                 })
               }
+              onOpenPart={(part) => navigation.push("DashboardPart", { part })}
               onAnswer={() => navigation.navigate("Questions")}
               onToDo={() => navigation.navigate("ToDo")}
+            />
+          </Page>
+        )}
+      </Stack.Screen>
+      <Stack.Screen
+        name="DashboardPart"
+        options={({ route }) => ({
+          title: route.params.part,
+          headerBackTitle: "Dashboard",
+          fullScreenGestureEnabled: true,
+        })}
+      >
+        {({ route, navigation }) => (
+          <Page>
+            <DashboardPartScreen
+              client={client}
+              part={route.params.part}
+              onOpenChat={(threadId, folder) => {
+                onOpenChat(threadId, folder);
+                navigation.popToTop();
+              }}
+              onOpenThread={(thread, folder) =>
+                navigation.push("Thread", {
+                  id: thread.id,
+                  title: thread.title,
+                  chatId: null,
+                  folder,
+                })
+              }
             />
           </Page>
         )}

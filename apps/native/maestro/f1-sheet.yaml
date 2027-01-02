@@ -1,4 +1,4 @@
-# ＋ → This chat: the model, the thinking level and plan mode; the model menu finds a model.
+# The model chip's menu, All models with its search, and plan mode's switch in ＋.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -6,18 +6,12 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Chats"
     timeout: 30000
-- tapOn: "Attach"
-- swipe:
-    start: "50%,88%"
-    end: "50%,48%"
-    duration: 300
-- tapOn: "This chat"
+- tapOn: "Model: .*"
 - extendedWaitUntil:
-    visible: "Done"
+    visible: "All models"
     timeout: 10000
-- assertVisible: "Model, .*"
 - takeScreenshot: f1-sheet
-- tapOn: "Model, .*"
+- tapOn: "All models"
 - extendedWaitUntil:
     visible: "Search models"
     timeout: 20000
@@ -25,12 +19,16 @@ appId: app.ompapp.native
 - tapOn: "Search models"
 - inputText: "fake"
 - takeScreenshot: f1-models-search
-- tapOn: "‹ This chat"
+- tapOn: "Close"
+- tapOn: "Attach"
+- swipe:
+    start: "50%,88%"
+    end: "50%,48%"
+    duration: 300
 - tapOn:
     text: "Plan mode"
     optional: true
 - takeScreenshot: f1-plan
-- tapOn: "Done"
 - extendedWaitUntil:
     visible:
       id: "message-box"

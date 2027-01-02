@@ -119,7 +119,14 @@ export const SessionListResult = z.strictObject({
 export type SessionListResult = z.infer<typeof SessionListResult>;
 
 /** A chat as a search by its name finds it (`named`). */
-export const FoundByName = z.object({ id: ThreadId, name: z.string() });
+export const FoundByName = z.object({
+  id: ThreadId,
+  name: z.string(),
+  /** Where it is and when it last had a message; absent from a server of before. */
+  at: z
+    .object({ folder: FolderPath, sessionFile: SessionFilePath, updatedAt: Timestamp })
+    .optional(),
+});
 export type FoundByName = z.infer<typeof FoundByName>;
 
 /** `harnesses`: also folders where only others' chats than omp's lie (`host.harnesses`). */

@@ -1,4 +1,4 @@
-import { Gauge } from "lucide-react";
+import { LayoutDashboard } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -9,6 +9,18 @@ import { KEYS, keycap } from "../keys/table";
 import { hidePanel, showPanel, usePanelState } from "./panel-state";
 import { panelsOf } from "./registry";
 import { type ListState, litColor, litOf, newIn } from "./workbench/threads";
+
+/** A button of the rail in a wide window: its word under its sign. */
+const WORDED =
+  "min-[1600px]:h-auto min-[1600px]:w-[4.75rem] min-[1600px]:flex-col min-[1600px]:gap-1 min-[1600px]:px-1 min-[1600px]:py-1.5";
+const Word = ({ children }: { readonly children: string }): ReactNode => (
+  <span
+    aria-hidden="true"
+    className="hidden text-center text-[10px] leading-3 whitespace-normal min-[1600px]:block"
+  >
+    {children}
+  </span>
+);
 
 /**
  * The side panel's opener, along the window's right edge where the panel opens: one button per panel. A click shows the
@@ -68,12 +80,13 @@ export function PanelRail({
                   aria-label={label}
                   aria-pressed={shown}
                   data-lit={lit}
-                  className={`relative aria-pressed:bg-l2 aria-pressed:text-t1 tablet:size-11 ${litColor(lit, "text-t3 hover:text-t1")}`}
+                  className={`relative aria-pressed:bg-l2 aria-pressed:text-t1 tablet:size-11 ${WORDED} ${litColor(lit, "text-t3 hover:text-t1")}`}
                   onClick={() => (shown ? hidePanel() : showPanel(item.id))}
                 />
               }
             >
               <item.icon />
+              <Word>{item.title}</Word>
               {count > 0 && (
                 <span
                   aria-hidden="true"
@@ -100,12 +113,13 @@ export function PanelRail({
               aria-label={dashboardLabel(dashboardWaiting)}
               aria-pressed={dashboardShown}
               aria-keyshortcuts="Control+Shift+D"
-              className="relative text-t3 hover:text-t1 aria-pressed:bg-l2 aria-pressed:text-t1 tablet:size-11"
+              className={`relative text-t3 hover:text-t1 aria-pressed:bg-l2 aria-pressed:text-t1 tablet:size-11 ${WORDED}`}
               onClick={onDashboard}
             />
           }
         >
-          <Gauge />
+          <LayoutDashboard />
+          <Word>Dashboard</Word>
           {dashboardWaiting > 0 && (
             <span
               aria-hidden="true"

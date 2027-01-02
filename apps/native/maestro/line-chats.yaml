@@ -42,16 +42,8 @@ appId: app.ompapp.native
     visible: "Why does the build fail?"
     timeout: 60000
 - takeScreenshot: line-chat-${ROUND}
-- tapOn: "Attach"
-- swipe:
-    start: "50%,88%"
-    end: "50%,48%"
-    duration: 300
-- tapOn: "This chat"
-- extendedWaitUntil:
-    visible: "Done"
-    timeout: 20000
-- tapOn: "Model, .*"
+- tapOn: "Model: .*"
+- tapOn: "All models"
 - extendedWaitUntil:
     visible: "Search models"
     timeout: 60000

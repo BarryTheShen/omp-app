@@ -1,9 +1,9 @@
 import { asSentence } from "@omp-app/contracts";
+import { ArrowUp, X } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
-  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -62,22 +62,40 @@ function QuestionLabel({ text }: { readonly text: string }): ReactNode {
   });
 }
 
+/** One of the two things the field can ask. */
+function TabChoice({
+  on,
+  onPress,
+  children,
+}: {
+  readonly on: boolean;
+  readonly onPress: () => void;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      className="rounded-md px-2 py-1 text-xs text-t3 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-l2 aria-pressed:text-t1 max-sm:min-h-11 max-sm:px-3 tablet:min-h-11 tablet:px-3"
+      onClick={onPress}
+    >
+      {children}
+    </button>
+  );
+}
+
 /** A button that names its key in its tooltip, as omp's history does. */
 function KeyButton({
   label,
   keyName,
   ariaKeys,
-  primary = false,
-  disabled = false,
   onClick,
 }: {
   readonly label: string;
-  /** The key as the tooltip says it: "Esc", "Enter", "X". */
+  /** The key as the tooltip says it: "X", "C". */
   readonly keyName: string;
-  /** The key for `aria-keyshortcuts`: "Escape", "Enter", "x". */
+  /** The key for `aria-keyshortcuts`: "x", "c". */
   readonly ariaKeys: string;
-  readonly primary?: boolean;
-  readonly disabled?: boolean;
   readonly onClick: () => void;
 }): ReactNode {
   return (
@@ -87,8 +105,7 @@ function KeyButton({
           <Button
             type="button"
             size="sm"
-            variant={primary ? "default" : "outline"}
-            disabled={disabled}
+            variant="outline"
             aria-keyshortcuts={ariaKeys}
             onClick={onClick}
           />
@@ -144,7 +161,7 @@ function Turn({ turn, index }: { readonly turn: BtwTurn; readonly index: number 
 }
 
 /**
- * The Questions panel, beside the chat it belongs to: the side questions asked with omp's `/btw`
+ * The Side questions panel, beside the chat it belongs to: the side questions asked with omp's `/btw`
  * (its BTW history). What stops the chat until you answer, and questions asked in threads, are in its Workbench.
  */
 export function BtwPanel({ chat }: { readonly chat: ChatController | null }): ReactNode {
@@ -196,23 +213,22 @@ export function TabButton({
 }
 
 function BtwHistory({ controller }: { readonly controller: ChatController }): ReactNode {
-  const { records, selected, session } = useSyncExternalStore(
+  const { records, selected, session, waiting } = useSyncExternalStore(
     controller.btw.subscribe,
     controller.btw.getSnapshot,
   );
   const [problem, setProblem] = useState<string | null>(null);
-  const [composing, setComposing] = useState(false);
   /** Kept while another panel or another chat is shown. */
-  const [typed, setDraft] = useTyped<string>(`follow-up:${controller.threadId ?? "new"}`);
+  const [typed, setDraft] = useTyped<string>(`side-question:${controller.threadId ?? "new"}`);
   const draft = typed ?? "";
-  const [notice, setNotice] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  /** The field asks something new, although the topic it could go on in was chosen. */
+  const [fresh, setFresh] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const threadRef = useRef<HTMLElement>(null);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
   /** Whether the thread follows its newest text: until the reader scrolls up. */
   const following = useRef(true);
-  const fieldId = useId();
 
   // While this is drawn, the chat's side questions are on screen: an answer of the chat's ends without a word.
   useEffect(() => {
@@ -239,30 +255,27 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
 
   const current = records?.find((record) => record.id === selected) ?? records?.[0];
   const currentId = current?.id;
-  const anyRunning = records?.some(isRunning) ?? false;
-  const canFollowUp = current !== undefined && !pending && !anyRunning;
+  // Where the words go: on in the topic that was just asked or chosen, else a topic of its own.
+  const topic = fresh || current === undefined || selected !== currentId ? undefined : currentId;
   const copyable = current !== undefined && copyText(current) !== undefined;
   const copied = copiedId !== null && copiedId === currentId;
   const turns = current === undefined ? [] : turnsOf(current);
   const answered = turns.reduce((length, turn) => length + turn.answer.length + 1, 0);
 
-  // The follow-up field belongs to one topic of one chat.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another topic or another chat starts without the field
-  useEffect(() => {
-    setComposing(false);
-    setNotice(null);
-  }, [currentId, controller]);
+  // A topic that comes forward is gone on in.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: at each topic that comes forward
+  useEffect(() => setFresh(false), [selected, controller]);
 
   // A topic opens at its newest turn, and the thread follows the answer as it comes until the reader scrolls up.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another topic is picked
   useEffect(() => {
     following.current = true;
   }, [currentId]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the topic's text grows or the field opens
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the topic's text grows
   useEffect(() => {
     const thread = threadRef.current;
     if (thread !== null && following.current) thread.scrollTop = thread.scrollHeight;
-  }, [currentId, answered, composing]);
+  }, [currentId, answered]);
 
   const stop = (): void => {
     if (current === undefined) return;
@@ -285,26 +298,12 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
       );
   };
 
-  const sendFollowUp = (): void => {
+  const ask = (): void => {
     const question = draft.trim();
-    if (question === "") {
-      setNotice("Enter a follow-up question.");
-      return;
-    }
-    if (current === undefined || anyRunning || pending) {
-      setNotice("Another side question is running. Try again when it finishes.");
-      return;
-    }
-    setPending(true);
-    setNotice(null);
-    controller
-      .askBtw(question, current.id)
-      .then(() => {
-        setComposing(false);
-        setDraft(null);
-      })
-      .catch((failure: unknown) => setNotice(failureText(failure)))
-      .finally(() => setPending(false));
+    if (question === "") return;
+    setDraft(null);
+    following.current = true;
+    controller.btw.askLater(controller.sendBtw, question, topic);
   };
 
   /** Moves the list's pick (arrows, Home, End), and the focus with it. */
@@ -331,7 +330,7 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
     );
   };
 
-  /** The history's keys, as omp's: X stops the answer, C copies it, F (or Enter in the list) follows up. */
+  /** The history's keys, as omp's: X stops the answer, C copies it, F (or Enter in the list) goes to the field. */
   const onKeys = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
@@ -344,13 +343,18 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
       event.preventDefault();
       copy();
     } else if (
-      (key === "f" || (event.key === "Enter" && target.getAttribute("role") === "option")) &&
-      canFollowUp &&
-      !composing
+      current !== undefined &&
+      (key === "f" || (event.key === "Enter" && target.getAttribute("role") === "option"))
     ) {
       event.preventDefault();
-      setComposing(true);
+      goOnIn(current.id);
     }
+  };
+
+  const goOnIn = (id: string): void => {
+    controller.btw.select(id);
+    setFresh(false);
+    fieldRef.current?.focus();
   };
 
   const empty = records !== null && records.length === 0;
@@ -362,11 +366,10 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
           {problem === null ? "Loading the side questions…" : problem}
         </p>
       ) : empty ? (
-        <div className="flex flex-col gap-2 px-4 py-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-6">
           <p className="font-medium text-t1">No side questions yet</p>
           <p className="text-[0.8125rem] text-t3">
-            Ask one with <code className="font-mono">/btw &lt;question&gt;</code>. The answer stays
-            out of the main conversation.
+            Ask about this chat here. The answer stays out of the main conversation.
           </p>
         </div>
       ) : (
@@ -432,32 +435,20 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
               // biome-ignore lint/suspicious/noArrayIndexKey: a topic's turns only grow at the end
               <Turn key={index} turn={turn} index={index} />
             ))}
-            {composing && (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor={fieldId} className="text-xs font-medium text-accent-ink">
-                  Follow up:
-                </label>
-                <Textarea
-                  id={fieldId}
-                  autoFocus
-                  rows={2}
-                  value={draft}
-                  placeholder="Ask about this answer…"
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                    setNotice(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      setComposing(false);
-                    } else if (event.key === "Enter" && !event.shiftKey && !isImeEnter(event)) {
-                      event.preventDefault();
-                      sendFollowUp();
-                    }
-                  }}
-                />
-                {notice !== null && <p className="text-xs text-warn-ink">{notice}</p>}
+            {(copyable || (current !== undefined && isRunning(current))) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {current !== undefined && isRunning(current) && (
+                  <KeyButton label="Stop answer" keyName="X" ariaKeys="x" onClick={stop} />
+                )}
+                {copyable && (
+                  <KeyButton
+                    label={copied ? "Copy again" : "Copy answer"}
+                    keyName="C"
+                    ariaKeys="c"
+                    onClick={copy}
+                  />
+                )}
+                {copyable && copied && <span className="text-xs text-ok-ink">✓ Copied</span>}
               </div>
             )}
           </section>
@@ -468,52 +459,82 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
           {problem}
         </p>
       )}
-      {current !== undefined && (
-        <footer className="flex flex-wrap items-center gap-2 border-t border-l2 px-3 py-2.5">
-          {composing ? (
-            <>
-              <span className="flex-1" />
-              <KeyButton
-                label="Cancel"
-                keyName="Esc"
-                ariaKeys="Escape"
-                onClick={() => setComposing(false)}
-              />
-              <KeyButton
-                label={pending ? "Sending…" : "Send"}
-                keyName="Enter"
-                ariaKeys="Enter"
-                primary
-                disabled={pending}
-                onClick={sendFollowUp}
-              />
-            </>
-          ) : (
-            <>
-              {isRunning(current) && (
-                <KeyButton label="Stop answer" keyName="X" ariaKeys="x" onClick={stop} />
+      {records !== null && (
+        <footer className="flex shrink-0 flex-col gap-2 border-t border-l2 px-3 py-2.5">
+          {waiting.map(({ key, question, state, problem: why }) => (
+            <div key={key} className="flex items-start gap-2 text-xs">
+              <p className="min-w-0 flex-1 wrap-anywhere text-t2">
+                {question}
+                {state === "failed" ? (
+                  <span role="alert" className="block text-bad-ink">
+                    Could not ask the question. {asSentence(why ?? "")}
+                  </span>
+                ) : (
+                  <span className="block text-t3">
+                    {state === "sent" ? "Asking…" : "Asked when the answer before it ends."}
+                  </span>
+                )}
+              </p>
+              {state === "failed" && (
+                <Button size="xs" variant="outline" onClick={() => controller.btw.askAgain(key)}>
+                  Ask again
+                </Button>
               )}
-              {copyable && (
-                <KeyButton
-                  label={copied ? "Copy again" : "Copy answer"}
-                  keyName="C"
-                  ariaKeys="c"
-                  onClick={copy}
-                />
+              {state !== "sent" && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  className="text-t3 tablet:size-11 max-sm:size-11"
+                  aria-label="Remove the question"
+                  onClick={() => controller.btw.forget(key)}
+                >
+                  <X />
+                </Button>
               )}
-              {copyable && copied && <span className="text-xs text-ok-ink">✓ Copied</span>}
-              <span className="flex-1" />
-              {canFollowUp && (
-                <KeyButton
-                  label="Follow up"
-                  keyName="F"
-                  ariaKeys="f"
-                  primary
-                  onClick={() => setComposing(true)}
-                />
-              )}
-            </>
+            </div>
+          ))}
+          {current !== undefined && (
+            <fieldset className="flex gap-1" aria-label="What you ask">
+              <TabChoice on={topic !== undefined} onPress={() => goOnIn(current.id)}>
+                Follow-up
+              </TabChoice>
+              <TabChoice
+                on={topic === undefined}
+                onPress={() => {
+                  setFresh(true);
+                  fieldRef.current?.focus();
+                }}
+              >
+                New question
+              </TabChoice>
+            </fieldset>
           )}
+          <div className="flex items-end gap-2">
+            <Textarea
+              ref={fieldRef}
+              rows={1}
+              className="max-h-40 min-h-9 flex-1 max-sm:min-h-11 tablet:min-h-11"
+              aria-label={topic === undefined ? "Side question" : "Follow-up question"}
+              placeholder={topic === undefined ? "Ask a side question" : "Ask about this answer"}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || isImeEnter(event)) return;
+                event.preventDefault();
+                ask();
+              }}
+            />
+            <Button
+              size="icon"
+              className="shrink-0 max-sm:size-11 tablet:size-11"
+              aria-label="Ask the question"
+              title="Ask the question  Enter"
+              disabled={draft.trim() === ""}
+              onClick={ask}
+            >
+              <ArrowUp />
+            </Button>
+          </div>
         </footer>
       )}
     </div>

@@ -193,6 +193,9 @@ function Failure({ error, latest, tries }: FailureStripProps) {
             }
           />
         ) : null}
+        {latest && actions !== null ? (
+          <Button icon="arrow.triangle.swap" label="Switch model" onPress={actions.switchModel} />
+        ) : null}
         <Button
           icon="doc.on.doc"
           label={copied ? "Copied" : "Copy error"}
@@ -203,9 +206,6 @@ function Failure({ error, latest, tries }: FailureStripProps) {
             });
           }}
         />
-        {latest && actions !== null ? (
-          <Button icon="arrow.triangle.swap" label="Switch model" onPress={actions.switchModel} />
-        ) : null}
       </View>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </View>

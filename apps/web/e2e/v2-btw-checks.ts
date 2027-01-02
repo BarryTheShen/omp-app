@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
- * omp's `/btw` in the new UI (`apps/ui`) on real omp: a side question opens the side panel's Questions panel (the side
- * questions, omp's BTW history) beside the chat, which stays usable, and is answered there, out of the chat; a
+ * omp's `/btw` in the new UI (`apps/ui`) on real omp: a side question opens the side panel's Side questions (omp's
+ * BTW history) beside the chat, which stays usable, and is answered there, out of the chat; a
  * follow-up joins its topic; putting the history away while an answer still comes says so, and the chat says when it is
  * ready; Stop answer cancels one and keeps what came; the history is there again after a reload. In Chromium and in
  * WebKit, the desktop window's engine.
@@ -14,12 +14,12 @@ const transcript = (page: Page) => page.getByRole("region", { name: "Transcript"
 export const history = (page: Page) =>
   page
     .getByRole("complementary", { name: "Side panel" })
-    .getByRole("tabpanel", { name: "Questions" });
-/** The rail's button for the Questions panel: it shows the panel, or puts it away when it shows. */
+    .getByRole("tabpanel", { name: "Side questions" });
+/** The rail's button for the side questions: it shows the panel, or puts it away when it shows. */
 const railButton = (page: Page) =>
   page
     .getByRole("navigation", { name: "Side panel" })
-    .getByRole("button", { name: "Questions", exact: true });
+    .getByRole("button", { name: "Side questions", exact: true });
 const topics = (page: Page) => history(page).getByRole("listbox", { name: "Side questions" });
 const thread = (page: Page) => history(page).getByRole("region", { name: "Side question" });
 
@@ -41,7 +41,7 @@ export function defineBtwChecks(engine: "chromium" | "webkit"): void {
       realTest.setTimeout(240_000);
 
       realTest(
-        "a side question is answered in the Questions panel beside the chat, out of the chat, and a follow-up joins it",
+        "a side question is answered in the side panel beside the chat, out of the chat, and a follow-up joins it",
         async ({ realApp }) => {
           const page = await realApp.open({ path: "/" });
           await newChat(page);
@@ -66,25 +66,16 @@ export function defineBtwChecks(engine: "chromium" | "webkit"): void {
           await expect(box(page)).toHaveValue("typed while it shows");
           await box(page).fill("");
 
-          // Follow up opens a field under the answer; an empty one is refused in omp's words.
-          await history(page).getByRole("button", { name: "Follow up" }).click();
-          const field = history(page).getByRole("textbox", { name: "Follow up:" });
-          await expect(field).toBeFocused();
-          await field.press("Enter");
-          await expect(history(page).getByText("Enter a follow-up question.")).toBeVisible();
-          // Esc in the field puts the field away, not the history.
-          await field.press("Escape");
-          await expect(field).toBeHidden();
-          await expect(history(page)).toBeVisible();
-          await history(page).getByRole("button", { name: "Follow up" }).click();
+          // The field at the foot goes on in the topic that was just asked; what was written in it stays while the panel
+          // is put away.
+          const field = history(page).getByRole("textbox", { name: "Follow-up question" });
           await field.fill("Say more.");
-          // The panel put away and shown again: what was written is in the field.
           await railButton(page).click();
           await expect(history(page)).toBeHidden();
           await railButton(page).click();
-          await history(page).getByRole("button", { name: "Follow up" }).click();
           await expect(field).toHaveValue("Say more.");
           await field.press("Enter");
+          await expect(field).toHaveValue("");
           const followUp = thread(page).getByRole("article", { name: "Follow-up" });
           await expect(followUp).toContainText("Say more.");
           await expect(followUp).toContainText("pong", { timeout: 60_000 });
@@ -102,6 +93,30 @@ export function defineBtwChecks(engine: "chromium" | "webkit"): void {
             await expect(history(page).getByRole("button", { name: "Copy again" })).toBeVisible();
             expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("pong");
           }
+
+          // A question of its own is a press and the words, without a command.
+          await history(page).getByRole("button", { name: "New question" }).click();
+          const own = history(page).getByRole("textbox", { name: "Side question", exact: true });
+          await expect(own).toBeFocused();
+          await own.fill("stream_steady");
+          await own.press("Enter");
+          await expect(topics(page).getByRole("option")).toHaveCount(2);
+          await expect(thread(page)).toContainText("Steady line 0", { timeout: 60_000 });
+          // While that one is answered, the next waits for it, and is asked once the answer ends.
+          await field.fill("And then?");
+          await field.press("Enter");
+          await expect(
+            history(page).getByText("Asked when the answer before it ends."),
+          ).toBeVisible();
+          await history(page).getByRole("button", { name: "Stop answer" }).click();
+          await expect(thread(page).getByRole("article", { name: "Follow-up" })).toContainText(
+            "And then?",
+            { timeout: 60_000 },
+          );
+          await expect(
+            history(page).getByText("Asked when the answer before it ends."),
+          ).toBeHidden();
+          await expect(thread(page).getByText("Answering")).toHaveCount(0, { timeout: 60_000 });
 
           // The rail's button puts it away; the chat never held the side questions.
           await railButton(page).click();
@@ -125,7 +140,7 @@ export function defineBtwChecks(engine: "chromium" | "webkit"): void {
           await expect(box(page)).toHaveValue("/btw ");
           await box(page).press("Enter");
           await expect(history(page)).toBeVisible();
-          await expect(topics(page).getByRole("option")).toHaveCount(1);
+          await expect(topics(page).getByRole("option")).toHaveCount(2);
           await expect(thread(page).getByRole("article")).toHaveCount(2);
           await expect(box(page)).toHaveValue("");
           await railButton(page).click();

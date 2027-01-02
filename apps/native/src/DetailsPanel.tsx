@@ -108,13 +108,11 @@ export const DetailsPanel = memo(function DetailsPanel({
   useEffect(() => {
     if (tab === "agents" && unread !== null) chat.readAllAgents();
   }, [tab, unread, chat]);
-  // The module open before this one: the title goes back to it. And every module opened, kept drawn.
-  const [previous, setPrevious] = useState<DetailsTab | null>(null);
+  // Every module opened, kept drawn.
   const [visited, setVisited] = useState<ReadonlySet<DetailsTab>>(() => new Set([tab]));
   const shown = useRef(tab);
   useEffect(() => {
     if (shown.current === tab) return;
-    setPrevious(shown.current);
     shown.current = tab;
     setVisited((before) => (before.has(tab) ? before : new Set([...before, tab])));
   }, [tab]);
@@ -194,7 +192,7 @@ export const DetailsPanel = memo(function DetailsPanel({
                   </Pressable>
                 )}
                 <FilesScreen
-                  key={dir}
+                  key={`${folder} ${dir}`}
                   client={client}
                   folder={folder}
                   dir={dir}
@@ -232,7 +230,7 @@ export const DetailsPanel = memo(function DetailsPanel({
       case "jobs":
         return body(id, <JobsTab chat={chat} onAgent={onOpenHelper} />);
       case "questions":
-        return body(id, <QuestionsTab chat={chat} />);
+        return <QuestionsTab chat={chat} />;
       case "usage":
         return body(id, <UsageTab chat={chat} />);
       case "ports":
@@ -254,28 +252,9 @@ export const DetailsPanel = memo(function DetailsPanel({
   return (
     <View style={[styles.panel, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={styles.head}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            previous === null
-              ? tabOf(tab).title
-              : `${tabOf(tab).title}, back to ${tabOf(previous).title}`
-          }
-          disabled={previous === null}
-          onPress={() => previous !== null && onTab(previous)}
-          hitSlop={8}
-          style={({ pressed }) => [styles.titleButton, pressed && styles.pressed]}
-        >
-          <Text style={styles.title}>{tabOf(tab).title}</Text>
-          {previous === null ? null : (
-            <View style={styles.back}>
-              <Icon name="arrow.uturn.backward" size={11} color={colors.muted} />
-              <Text style={styles.backText} numberOfLines={1}>
-                {tabOf(previous).title}
-              </Text>
-            </View>
-          )}
-        </Pressable>
+        <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
+          {tabOf(tab).title}
+        </Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close the details"
@@ -498,10 +477,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 4,
   },
-  title: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  titleButton: { flexDirection: "row", alignItems: "baseline", gap: 10, flexShrink: 1 },
-  back: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
-  backText: { color: colors.muted, fontSize: 13 },
+  title: { flexShrink: 1, color: colors.text, fontSize: 17, fontWeight: "600" },
   close: { width: 44, height: 32, alignItems: "center", justifyContent: "center" },
   hidden: { display: "none" },
   body: { paddingBottom: 40 },

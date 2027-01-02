@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { LinkLost } from "@omp-app/client";
 import type { FileHash, FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { resolveConflict, saveText } from "./save";
+import { onDisk, saveCopy, saveText } from "./save";
 import { type FilesClient, fromBase64, toBase64, uploadBytes } from "./transfer";
 
 const folder = "/work" as FolderPath;
@@ -81,7 +81,7 @@ function fakeFiles(initial: Record<string, string>) {
   return { files: files as unknown as FilesClient, disk };
 }
 
-describe("saving a file and the four ways out of a conflict (#2782)", () => {
+describe("saving a file that may have changed on disk (#2782)", () => {
   const opened = sha(new TextEncoder().encode("first"));
 
   test("a save against the hash it opened with is written; against a changed file it is a conflict and writes nothing", async () => {
@@ -118,43 +118,25 @@ describe("saving a file and the four ways out of a conflict (#2782)", () => {
     expect(text(disk.get(notes))).toBe("mine");
   });
 
-  test("Overwrite puts mine on disk over theirs", async () => {
+  test("the disk's text and hash are what the next save goes over; a file gone by then is empty, and saved as a new one", async () => {
     const { files, disk } = fakeFiles({ [notes]: "theirs" });
-    const outcome = await resolveConflict("overwrite", files, folder, notes, "mine");
-    expect(outcome.kind).toBe("overwritten");
+    const { diskText, diskHash } = await onDisk(files, folder, notes);
+    expect(diskText).toBe("theirs");
+    expect(await saveText(files, folder, notes, "mine", diskHash)).toMatchObject({ kind: "saved" });
+    disk.delete(notes);
+    const gone = await onDisk(files, folder, notes);
+    expect(gone).toEqual({ diskText: "", diskHash: null });
+    expect(await saveText(files, folder, notes, "mine", gone.diskHash)).toMatchObject({
+      kind: "saved",
+    });
     expect(text(disk.get(notes))).toBe("mine");
   });
 
-  test("Save as copy puts mine in a dated copy beside it and leaves theirs, which the editor shows again", async () => {
+  test("a copy is dated, stands beside the file and leaves the file as it is", async () => {
     const { files, disk } = fakeFiles({ [notes]: "theirs" });
-    const outcome = await resolveConflict(
-      "copy",
-      files,
-      folder,
-      notes,
-      "mine",
-      new Date(2026, 10, 1, 21, 5),
-    );
-    expect(outcome).toMatchObject({
-      kind: "copied",
-      copy: "notes/a (conflict 2026-11-01 2105).md",
-      diskText: "theirs",
-    });
-    expect(text(disk.get("notes/a (conflict 2026-11-01 2105).md"))).toBe("mine");
-    expect(text(disk.get(notes))).toBe("theirs");
-  });
-
-  test("Discard mine gives back the disk's text, and Compare the disk's text and hash to merge against; neither writes", async () => {
-    const { files, disk } = fakeFiles({ [notes]: "theirs" });
-    expect(await resolveConflict("discard", files, folder, notes, "mine")).toMatchObject({
-      kind: "discarded",
-      diskText: "theirs",
-    });
-    expect(await resolveConflict("compare", files, folder, notes, "mine")).toEqual({
-      kind: "compare",
-      diskText: "theirs",
-      diskHash: sha(new TextEncoder().encode("theirs")),
-    });
+    const copy = await saveCopy(files, folder, notes, "mine", new Date(2026, 10, 1, 21, 5));
+    expect(copy).toBe("notes/a (conflict 2026-11-01 2105).md");
+    expect(text(disk.get(copy))).toBe("mine");
     expect(text(disk.get(notes))).toBe("theirs");
   });
 });

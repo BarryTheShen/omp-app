@@ -1,6 +1,6 @@
 import type { AskDialog, HostDialogAnswer } from "@omp-app/contracts/chat-host";
 import { cn } from "cn";
-import { Check, X } from "lucide-react";
+import { Check, ChevronRight, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,7 +9,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { isImeEnter } from "../keys/ime";
 import { KEYS, keycap } from "../keys/table";
 import { useSidewaysRow } from "../sidewaysRow";
-import { matchesHotkey } from "../tour/keys";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
 import { useThreadsNamed } from "../vendor/collab-web/components/transcript/threadNames";
 import {
@@ -19,16 +18,21 @@ import {
   type Chosen,
   canSubmitAsk,
   clock,
+  goesOnByItself,
   goOnStep,
   isAnswered,
   type KeptChosen,
   NOTHING_CHOSEN,
   questionName,
   reviewLine,
+  SECOND_TAP_MS,
+  stepFrom,
   useSecondsLeft,
   withOther,
+  YOUR_ANSWERS,
 } from "./asks";
 import { type HalfAnswer, writtenText } from "./keptAnswers";
+import { useCardHidden } from "./useCardHidden";
 
 /** The radio value of Other…: no option of omp's can have it, as omp reserves its own rows' labels. */
 const OTHER = "\u0000other";
@@ -43,13 +47,13 @@ interface GivenAsk {
 }
 
 /**
- * omp's questions (#2795), as omp's own question dialog asks them: one question at a time, a tab for each and a Review
- * tab when there are two or more; answers with their descriptions, the recommended one marked, Other… for a typed
+ * omp's questions (#2795), as omp's own question dialog asks them: one question at a time, a tab for each and "Your
+ * answers" when there are two or more; answers with their descriptions, the recommended one marked, Other… for a typed
  * answer, and the highlighted answer's preview; Hide, Note, and one button to go on: Skip while the question has no
- * answer, Next once it has one (#2804), Submit on the last; and omp's keys (Esc skips them all). A click only marks an
- * answer; Enter on it is omp's own, and goes on. Hide folds it to one line above the message box until Show. In the
- * Questions panel and on the dashboard (`inPanel`) the same card lists them, without Hide and Alt+H, which belong to the
- * chat's own.
+ * answer, Next once it has one (#2804), Submit at the end; and omp's keys. Where only one answer fits, a pick goes on by
+ * itself; nothing is sent before Submit. Hide and Esc fold it to one line above the message box, with what was picked,
+ * until Show; only "Skip all" ends it. In the Questions panel and on the dashboard (`inPanel`) the same card lists them,
+ * without Hide, which is the chat's own.
  */
 export function QuestionsDialog({
   dialog,
@@ -99,9 +103,9 @@ export function QuestionsDialog({
   const [highlight, setHighlight] = useState<readonly number[]>(() =>
     questions.map((question) => question.recommended ?? 0),
   );
-  const [hidden, setHidden] = useState(false);
   const tabRow = useSidewaysRow(tab);
   const root = useRef<HTMLDivElement | null>(null);
+  const [hidden, setHidden] = useCardHidden(root, inPanel);
   /** What to focus once the next render is on screen: a row, the typed answer, or the note. */
   const focusNext = useRef<string | null>(null);
   const secondsLeft = useSecondsLeft(dialog.timeout);
@@ -112,21 +116,6 @@ export function QuestionsDialog({
     focusNext.current = null;
     root.current?.querySelector<HTMLElement>(selector)?.focus();
   });
-
-  // omp's Alt+H (`app.ask.hide`) anywhere in this chat (`data-chat-pane`; in the lite view the whole page); an open menu
-  // that takes the key first keeps it. The chat's own card only.
-  useEffect(() => {
-    if (inPanel) return;
-    const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.defaultPrevented || !matchesHotkey(event, KEYS.askHide.hotkey)) return;
-      const pane = root.current?.closest("[data-chat-pane]") ?? document.body;
-      if (!(event.target instanceof Node) || !pane.contains(event.target)) return;
-      event.preventDefault();
-      setHidden((value) => !value);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [inPanel]);
 
   const update = (index: number, next: (current: KeptChosen) => KeptChosen): void =>
     setChosen((all) => all.map((current, at) => (at === index ? next(current) : current)));
@@ -141,21 +130,23 @@ export function QuestionsDialog({
 
   const skip = (): void => onAnswer({ cancelled: true });
 
-  const onLastStep = goOnStep(questions, chosen, tab).last;
+  const { last: onLastStep, label: goOnLabel } = goOnStep(questions, chosen, tab);
   /** A lone single-answer question needs an answer: sent empty, omp reads it as skipped. */
   const canSubmit = (all: readonly Chosen[] = chosen): boolean => canSubmitAsk(questions, all);
 
-  /** Next, or Submit on the last question and on Review. */
-  const primary = (all: readonly Chosen[] = chosen): void => {
-    if (!onLastStep) goTo(tab + 1);
+  /** Skip or Next, or Submit on a lone question and on the last step. */
+  const goOn = (all: readonly Chosen[] = chosen): void => {
+    if (!onLastStep) goTo(stepFrom(questions, all, tab));
     else if (canSubmit(all)) submit(all);
   };
-
-  /** The question on screen has no answer yet: the button to go on skips it (#2804), a lone question too. */
-  const goOnLabel = goOnStep(questions, chosen, tab).label;
-  const goOn = (): void => {
-    if (goOnLabel === "Skip" && onLastStep) skip();
-    else primary();
+  /** When a question last opened by itself. */
+  const openedAt = useRef(Number.NEGATIVE_INFINITY);
+  /** An answer picked by mouse or finger: where only one fits, it goes on to the next question. */
+  const press = (index: number, label: string): void => {
+    const question = questions[index];
+    if (reviewTab === null || question === undefined || !goesOnByItself(question)) return;
+    openedAt.current = performance.now();
+    goTo(stepFrom(questions, choose(index, label), index));
   };
 
   /** A single answer's option chosen: the answers with it, which the caller may send at once. */
@@ -187,8 +178,8 @@ export function QuestionsDialog({
     focusNext.current = `[data-row="${highlight[index] ?? 0}"]`;
   };
 
-  // omp's keys in the dialog: Enter chooses and moves on, Tab and Shift+Tab change question, N adds a note, Esc
-  // skips; Arrow keys move between tick boxes (round marks move by themselves). In a text box, its own keys win, except
+  // omp's keys in the dialog: Enter chooses and moves on, Tab and Shift+Tab change question, N adds a note; Esc puts the
+  // questions away with what was picked; Arrow keys move between tick boxes (round marks move by themselves). In a text box, its own keys win, except
   // Enter in the box for your own answer, which moves on as everywhere else; Shift+Enter starts a new line there. Held
   // down, Enter and Esc act once: the repeats fell on the questions after, and gave each its first answer.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>): void => {
@@ -203,6 +194,7 @@ export function QuestionsDialog({
       event.stopPropagation();
     };
     if (event.key === "Escape") {
+      if (inPanel && !target.matches("[data-typed], [data-note]")) return;
       stop();
       if (event.repeat) return;
       if (target.matches("[data-typed]") && question !== undefined) {
@@ -212,7 +204,7 @@ export function QuestionsDialog({
         if ((chosen[tab]?.note ?? "").trim() === "")
           update(tab, (current) => ({ ...current, note: undefined }));
         focusNext.current = `[data-row="${highlight[tab] ?? 0}"]`;
-      } else skip();
+      } else setHidden(true);
       return;
     }
     if (event.key === "Enter" && !event.shiftKey && !isImeEnter(event)) {
@@ -232,7 +224,7 @@ export function QuestionsDialog({
           return;
         }
       }
-      primary(all);
+      goOn(all);
       return;
     }
     if (typing) return;
@@ -295,11 +287,12 @@ export function QuestionsDialog({
             variant="ghost"
             disabled={busy}
             onClick={skip}
-            title="Skip without answering  Esc"
+            title="Skip without answering"
           >
             {count > 1 ? "Skip all" : "Skip"}
           </Button>
           <Button
+            data-show
             size="sm"
             onClick={() => setHidden(false)}
             title={`Show the questions  ${keycap(KEYS.askHide)}`}
@@ -326,39 +319,46 @@ export function QuestionsDialog({
             aria-label="Questions"
             className="row-scroll flex shrink-0 gap-1 border-b border-l2 px-2 pt-1.5"
           >
-            {[...questions.map((question, index) => questionName(question, index)), "Review"].map(
-              (name, index) => {
-                const selected = index === tab;
-                const done = index < count && isAnswered(chosen[index]);
-                return (
-                  <button
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the questions' order is their identity
-                    key={index}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    className={cn(
-                      "flex shrink-0 items-center gap-1 rounded-t-md px-2.5 py-1.5 text-xs",
-                      selected ? "bg-l2 text-t1" : "text-t3 hover:text-t1",
-                    )}
-                    onClick={() => goTo(index)}
-                  >
-                    {done && <Check aria-hidden className="size-3 text-accent-ink" />}
-                    {name}
-                    {done && <span className="sr-only"> (answered)</span>}
-                  </button>
-                );
-              },
-            )}
+            {[
+              ...questions.map((question, index) => questionName(question, index)),
+              YOUR_ANSWERS,
+            ].map((name, index) => {
+              const selected = index === tab;
+              const done = index < count && isAnswered(chosen[index]);
+              return (
+                <button
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the questions' order is their identity
+                  key={index}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={cn(
+                    "flex shrink-0 items-center gap-1 rounded-t-md px-2.5 py-1.5 text-xs",
+                    selected ? "bg-l2 text-t1" : "text-t3 hover:text-t1",
+                  )}
+                  onClick={() => goTo(index)}
+                >
+                  {done && <Check aria-hidden className="size-3 text-accent-ink" />}
+                  {name}
+                  {done && <span className="sr-only"> (answered)</span>}
+                </button>
+              );
+            })}
           </div>
         )}
         <div
           role="tabpanel"
-          aria-label={current === undefined ? "Review" : questionName(current, tab)}
+          aria-label={current === undefined ? YOUR_ANSWERS : questionName(current, tab)}
           className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-3"
+          // The second click of a double one picks nothing in the question that came under it.
+          onClickCapture={(event) => {
+            if (performance.now() - openedAt.current > SECOND_TAP_MS) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
         >
           {current === undefined ? (
-            <Review questions={questions} chosen={chosen} onOpen={(index) => goTo(index)} />
+            <YourAnswers questions={questions} chosen={chosen} onOpen={(index) => goTo(index)} />
           ) : (
             <QuestionBody
               key={tab}
@@ -370,6 +370,7 @@ export function QuestionsDialog({
                 setHighlight((all) => all.map((value, i) => (i === tab ? at : value)))
               }
               onChoose={(label) => choose(tab, label)}
+              onPress={(label) => press(tab, label)}
               onToggle={(label, on) =>
                 update(tab, (now) => ({
                   ...now,
@@ -395,7 +396,7 @@ export function QuestionsDialog({
               size="sm"
               variant="ghost"
               onClick={() => setHidden(true)}
-              title={`Hide until you are ready to answer  ${keycap(KEYS.askHide)}`}
+              title="Hide until you are ready to answer. Your answers are kept.  Esc"
             >
               Hide
             </Button>
@@ -404,6 +405,17 @@ export function QuestionsDialog({
             <span className="text-xs text-t3">
               {waiting === 1 ? "1 more is waiting." : `${waiting} more are waiting.`}
             </span>
+          )}
+          {(reviewTab === null || inPanel) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={skip}
+              title="Skip without answering"
+            >
+              {reviewTab === null ? "Skip" : "Skip all"}
+            </Button>
           )}
           <span className="flex-1" />
           {current !== undefined && (
@@ -419,12 +431,8 @@ export function QuestionsDialog({
           <Button
             size="sm"
             disabled={busy || (goOnLabel === "Submit" && !canSubmit())}
-            onClick={goOn}
-            title={
-              goOnLabel === "Skip"
-                ? "Skip this question (Esc skips all questions)"
-                : `${goOnLabel}  Enter`
-            }
+            onClick={() => goOn()}
+            title={goOnLabel === "Skip" ? "Skip this question" : `${goOnLabel}  Enter`}
           >
             {goOnLabel}
           </Button>
@@ -442,6 +450,7 @@ function QuestionBody({
   lone,
   onHighlight,
   onChoose,
+  onPress,
   onToggle,
   onOther,
   onTyped,
@@ -456,6 +465,8 @@ function QuestionBody({
   readonly onHighlight: (at: number) => void;
   /** A value change: a click, or an arrow key in the round marks. */
   readonly onChoose: (label: string) => void;
+  /** An answer of a single-answer question, clicked. */
+  readonly onPress: (label: string) => void;
   readonly onToggle: (label: string, on: boolean) => void;
   readonly onOther: (on: boolean) => void;
   readonly onTyped: (text: string) => void;
@@ -527,7 +538,16 @@ function QuestionBody({
         >
           {question.options.map((option, at) => (
             // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
-            <label key={option.label} className={CHOICE_ROW} onMouseEnter={() => onHighlight(at)}>
+            // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on the round mark goes on too
+            <label
+              key={option.label}
+              className={CHOICE_ROW}
+              onMouseEnter={() => onHighlight(at)}
+              // A click an arrow key or a screen reader makes of a pick has no press in it.
+              onClick={(event) => {
+                if (event.detail > 0) onPress(option.label);
+              }}
+            >
               <RadioGroupItem
                 className="mt-0.5"
                 value={option.label}
@@ -549,6 +569,9 @@ function QuestionBody({
             {otherRow}
           </label>
         </RadioGroup>
+      )}
+      {!lone && goesOnByItself(question) && (
+        <p className="text-xs text-t3">Selecting an answer opens the next question.</p>
       )}
       {otherOn && (
         <Textarea
@@ -592,8 +615,8 @@ function QuestionBody({
   );
 }
 
-/** Review: what is still unanswered, then each question with its answer; a question opens its tab. */
-function Review({
+/** What is still unanswered, then each question with its answer; a row opens its question. */
+function YourAnswers({
   questions,
   chosen,
   onOpen,
@@ -602,44 +625,45 @@ function Review({
   readonly chosen: readonly Chosen[];
   readonly onOpen: (index: number) => void;
 }): ReactNode {
-  const { unanswered, words } = reviewLine(questions, chosen);
+  const missing = reviewLine(questions, chosen);
   return (
     <>
-      <p className="text-sm">
-        {unanswered === 0 ? (
-          <span className="text-t2">{words}</span>
-        ) : (
-          <>
-            <span className="text-warn-ink">{unanswered} unanswered</span>
-            <span className="text-t2"> · {words}</span>
-          </>
-        )}
-      </p>
-      <dl className="flex flex-col gap-1.5">
+      {missing !== null && (
+        <p className="text-sm">
+          <span className="text-warn-ink">{missing.unanswered} unanswered</span>
+          <span className="text-t2"> · {missing.words}</span>
+        </p>
+      )}
+      <ul className="flex flex-col divide-y divide-l2">
         {questions.map((question, index) => {
           const current = chosen[index] ?? NOTHING_CHOSEN;
           const note = current.note?.trim();
           return (
-            <div key={question.id} className="flex min-w-0 flex-col">
-              <dt>
-                <button
-                  type="button"
-                  className="text-left text-xs wrap-anywhere text-t3 hover:text-t1"
-                  onClick={() => onOpen(index)}
-                >
-                  {questionName(question, index)}: {question.question}
-                </button>
-              </dt>
-              <dd
-                className={cn("wrap-anywhere text-sm", isAnswered(current) ? "text-t1" : "text-t3")}
+            <li key={question.id}>
+              <button
+                type="button"
+                className="flex min-h-9 w-full min-w-0 items-center gap-3 rounded-sm text-left text-sm outline-none hover:bg-l2 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 tablet:min-h-11"
+                title={question.question}
+                onClick={() => onOpen(index)}
               >
-                {answerSummary(current)}
-                {note && <span className="text-t3"> · note: {note}</span>}
-              </dd>
-            </div>
+                <span className="min-w-0 flex-1 wrap-anywhere text-t3">
+                  {questionName(question, index)}
+                </span>
+                <span
+                  className={cn(
+                    "max-w-[65%] text-right wrap-anywhere",
+                    isAnswered(current) ? "text-t1" : "text-t3",
+                  )}
+                >
+                  {answerSummary(current)}
+                  {note && <span className="text-t3"> · note: {note}</span>}
+                </span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-t3" />
+              </button>
+            </li>
           );
         })}
-      </dl>
+      </ul>
     </>
   );
 }

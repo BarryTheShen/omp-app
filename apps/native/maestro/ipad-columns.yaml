@@ -63,7 +63,7 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: "Model: .*"
 - extendedWaitUntil:
-    visible: "All models…"
+    visible: "All models"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-model-menu
@@ -71,7 +71,7 @@ appId: app.ompapp.native
     point: "50%,10%"
 - tapOn: "Dashboard.*"
 - extendedWaitUntil:
-    visible: "Spent in 24 hours.*"
+    visible: "Limits"
     timeout: 20000
 - assertVisible: "Plan the trip, .*"
 - waitForAnimationToEnd

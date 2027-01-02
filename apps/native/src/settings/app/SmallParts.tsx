@@ -1,11 +1,11 @@
 /**
  * App page's short parts, as the web app's: Quick prompts (`QuickPromptsSection.tsx`), the server this iPhone is
- * paired with (Forget), Sharing (`SharingSection.tsx`) and Debug log (`DebugLog.tsx`, here shared through iOS's sheet).
+ * paired with (Forget) and Debug log (`DebugLog.tsx`, here shared through iOS's sheet).
  */
 
 import type { AppClient } from "@omp-app/client";
-import { AppPort, asSentence, SharesPort, type SharesSettings } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import { AppPort } from "@omp-app/contracts";
+import { useState } from "react";
 import { Keyboard, Text, View } from "react-native";
 import { promptsFrom, STARTING_PROMPTS } from "../../../../ui/src/chat/quickPrompts";
 import { debugLogFailureText } from "../../../../ui/src/debugLogWords";
@@ -17,8 +17,7 @@ import { shareBase64 } from "../../fileTransfer";
 import { setQuickPrompts, useQuickPrompts } from "../../quickPrompts";
 import { Section } from "../../UsageTab";
 import { encodeUtf8, toBase64 } from "../../utf8";
-import { failureWords, Line, LinesField } from "./kit";
-import { useKept, useReading } from "./useKept";
+import { Line, LinesField } from "./kit";
 
 /** The prompts ⚡ offers above the keyboard, one a line, kept on this phone. */
 export function QuickPromptsPart() {
@@ -70,61 +69,6 @@ export function ServerPart({ origin, onForget }: { origin: string; onForget: () 
       <Line title={new URL(origin).host} detail={`This ${DEVICE_NAME} is paired with this server.`}>
         <Button label="Remove server" onPress={onForget} />
       </Line>
-    </Section>
-  );
-}
-
-/** Whether a service a chat starts is shared with the paired devices by itself. */
-export function SharingPart({ client }: { client: AppClient }) {
-  const [settings, setSettings] = useKept<SharesSettings>("sharing");
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useReading(client, "sharing", settings === null && problem === null);
-  useEffect(() => {
-    let alive = true;
-    client
-      .port(SharesPort)
-      .settings({})
-      .then(
-        (read) => alive && setSettings(read),
-        (failure: unknown) =>
-          alive && setProblem(`Could not load the shares. ${asSentence(failureWords(failure))}`),
-      );
-    return () => {
-      alive = false;
-    };
-  }, [client, setSettings]);
-  if (settings === null)
-    return (
-      <Section title="Sharing">
-        <Text style={problem === null ? kit.muted : kit.problem}>{problem ?? "Loading…"}</Text>
-      </Section>
-    );
-  const save = (autoShare: boolean): Promise<void> => {
-    setSaving(true);
-    setProblem(null);
-    return client
-      .port(SharesPort)
-      .setSettings({ autoShare })
-      .then(setSettings, (failure: unknown) =>
-        setProblem(`Could not save the setting. ${asSentence(failureWords(failure))}`),
-      )
-      .finally(() => setSaving(false));
-  };
-  return (
-    <Section title="Sharing">
-      <Line
-        title="Share services that chats start"
-        detail="Services that chats start, such as development servers, are shared with your paired devices after 5 seconds. When this is off, you can still share services in the Ports panel. Services that are already shared stay shared."
-      >
-        <AppSwitch
-          accessibilityLabel="Share services that chats start"
-          value={settings.autoShare}
-          disabled={saving}
-          onValueChange={save}
-        />
-      </Line>
-      {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
     </Section>
   );
 }

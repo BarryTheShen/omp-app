@@ -214,6 +214,29 @@ describe("the guide", () => {
     nothingWrong(wrong);
   });
 
+  test("every part of Settings → App that a page names is one there", () => {
+    const titles = [
+      "apps/ui/src/settings/appSections.ts",
+      "apps/native/src/settings/phoneSections.ts",
+    ].flatMap((file) =>
+      [...readFileSync(join(ROOT, file), "utf8").matchAll(/^\s*(?:\{.*)?title: "([^"]+)"/gm)].map(
+        ({ 1: title = "" }) => title,
+      ),
+    );
+    expect(titles).toContain("Devices");
+    // Headings the search has under another name, or not at all.
+    titles.push("Set up", "Agents");
+    const wrong: string[] = [];
+    for (const page of ALL_PAGES)
+      for (const { at, text } of linesOf(page))
+        for (const { 1: rest = "" } of text.matchAll(/Settings → App → (?:\*\*)?\[?(.*)/g))
+          if (!titles.some((title) => rest.startsWith(title)))
+            wrong.push(
+              `${at} names “${rest.slice(0, 30)}…” in Settings → App, which has no such part.`,
+            );
+    nothingWrong(wrong);
+  });
+
   test("the variables in Configuration are read by the code, and the ones the code reads are told", () => {
     /** Given by the app to what it starts, not set by anybody. */
     const GIVEN = new Set([

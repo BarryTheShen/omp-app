@@ -73,13 +73,13 @@ const YOUR_CHATS: Tour = {
     {
       target: CHAT_LIST,
       title: "Your chats",
-      text: "The chats in this folder, with the newest first and the pinned ones at the top. Chats that wait for an approval or an answer are listed first in each part, followed by running chats. Select a chat to show it.",
+      text: "The chats in this folder, with the newest first and the pinned ones at the top. Chats that wait for an approval or an answer are listed first, followed by running chats. The list does not change its order while you point at it, and pinned chats keep their places. Select a chat to show it.",
       action: next,
     },
     {
       target: SEARCH_CHATS,
       title: "Search chats",
-      text: "Enter text to filter the list.",
+      text: "Enter part of a chat's title. The chats in this folder are listed first, followed by the chats in your other folders.",
       action: next,
     },
     {
@@ -410,13 +410,13 @@ const SIDE_QUESTIONS: Tour = {
     {
       target: MESSAGE_BOX,
       title: "Ask a side question",
-      text: "Enter <b>/btw</b>, select it in the menu with Enter, and press Enter again. The side panel opens <b>Questions</b> with the tab <b>Side questions</b>, where this chat's side questions are saved.",
+      text: "Enter <b>/btw</b>, select it in the menu with Enter, and press Enter again. The side panel opens <b>Side questions</b>, where this chat's side questions are saved.",
       action: { kind: "appears", selector: BTW_PANEL },
     },
     {
       target: BTW_PANEL,
       title: "Your side questions",
-      text: "<b>/btw</b> with a question asks about this chat, even while it works. The answer appears here and stays out of the chat. <b>Follow up</b> continues, and <b>Copy answer</b> copies it. You can close the panel while an answer is written. The chat tells you when it is ready.",
+      text: "Ask about this chat in the field below, even while the agent works. The answer appears here and stays out of the chat. <b>Follow-up</b> continues the question shown, <b>New question</b> starts another, and <b>Copy answer</b> copies the answer. <b>/btw</b> with a question in the message box asks here too. You can close the panel while an answer is written. The chat tells you when it is ready.",
       action: next,
     },
     {
@@ -444,17 +444,17 @@ const ASYNC_QUESTIONS_TOUR: Tour = {
   ],
 };
 
-/** The side panel's BTW history became Questions. */
+/** The side panel's BTW history became Side questions. */
 const QUESTIONS_PANEL_TOUR: Tour = {
   id: "questions-panel-2026-11-07",
-  title: "The Questions panel",
+  title: "The Side questions panel",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Questions",
-      text: "<b>BTW history</b> in the side panel is now called <b>Questions</b>. It contains the agent's questions under <b>Questions for you</b> and your <b>/btw</b> questions under <b>Side questions</b>. The button on this bar shows the number of waiting questions. <b>/btw</b> opens your side questions.",
+      title: "Side questions",
+      text: "<b>Side questions</b> contains what you asked about this chat on the side. <b>/btw</b> opens it. A question that stops a chat is at the top of its <b>Workbench</b>, and the Workbench button on this bar shows how many wait.",
       action: next,
     },
   ],
@@ -572,7 +572,7 @@ const DASHBOARD_PARTS_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Questions"]`,
+      target: `${DASHBOARD} #dashboard-now`,
       title: "Questions from all chats",
       text: "Questions that any chat asked while it continued to work appear here, under the chat's name. An answer waits until all questions of its chat are answered. The answers are then sent to the chat as your message.",
       action: next,
@@ -726,7 +726,7 @@ const ZEN_ONE_CHAT_TOUR: Tour = {
   ],
 };
 
-/** Settings → App → omp: the omp the chats run on, and its automatic updates (2026-11-13). */
+/** About and updates, omp: the omp the chats run on, and its automatic updates (2026-11-13). */
 const OMP_UPDATES_TOUR: Tour = {
   id: "omp-updates-2026-11-13",
   title: `${OMP} in Settings`,
@@ -748,7 +748,7 @@ const OMP_UPDATES_TOUR: Tour = {
     {
       target: part("omp-updates"),
       title: OMP,
-      text: `The ${OMP} version of your chats. You can turn automatic updates at night on or off here, and see the last result and any available version.`,
+      text: `The ${OMP} version of your chats. If ${OMP} is updated at night, select the row to turn automatic updates on or off and to see the last result.`,
       action: next,
     },
     {
@@ -1545,7 +1545,7 @@ const JOBS_TOUR: Tour = {
     {
       target: JOBS_PANEL,
       title: "What runs in the background",
-      text: "Commands and subagents that the chat runs in the background, and those that ended a few minutes ago. Select a command to see its output. <b>Cancel job</b> stops a job of this chat. You can also open a subagent.",
+      text: "Commands and subagents that the chat runs in the background, and those that ended a few minutes ago. Select a command to see its output. <b>Stop job</b> stops a job of this chat. You can also open a subagent.",
       action: next,
     },
   ],
@@ -1569,7 +1569,7 @@ const FILES_TOUR: Tour = {
     {
       target: FILES_PANEL,
       title: "View, edit and share files",
-      text: "Select a file to display it below the list. Text files have <b>Edit</b> and <b>Save</b>, and the app asks before it overwrites a changed file. Drop files here to upload them. The menu of a row creates, renames, downloads and deletes files (with Undo). It can also insert a file's name in your chat.",
+      text: "Select a file to display it below the list. <b>Search files</b> finds a file in any folder of the chat. Text files have <b>Edit</b> and <b>Save</b>, and the app asks before it overwrites a changed file. Drop files here to upload them. The menu of a row creates, renames, downloads and deletes files (with Undo). It can also insert a file's name in your chat.",
       action: next,
     },
   ],
@@ -1598,7 +1598,7 @@ const PAUSE_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "All chats at once",
-      text: "<b>Pause all chats</b> and <b>Resume all chats</b> are at the top of <b>Jobs</b> in the side panel, and in the palette ({palette}).",
+      text: "<b>Pause all</b> is on the dashboard, above the running chats. The palette ({palette}) has <b>Pause all chats</b> and <b>Resume all chats</b>. You can undo each for eight seconds.",
       action: next,
     },
   ],
@@ -2173,7 +2173,7 @@ const ACTIVITY_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Activity"]`,
+      target: `${DASHBOARD} [aria-label="Rules"]`,
       title: "Activity",
       text: "<b>Activity</b> lists the actions of your rules, newest first. Each entry shows the chat, the time, the rule and the condition. <b>Paused by rules</b> shows if a chat's prompt cache is probably still valid or must be written again. It is valid for about 5 minutes after the pause.",
       action: next,
@@ -2201,7 +2201,7 @@ const DASHBOARD_TOUR: Tour = {
       action: next,
     },
     {
-      target: `${DASHBOARD} [aria-label="Paused by rules"]`,
+      target: `${DASHBOARD} [aria-label="Rules"]`,
       title: "Paused by rules",
       text: "The chats that your rules paused, with the reason and the end of the pause. They continue together when no condition applies. <b>Continue now</b> continues a chat immediately. <b>Skip</b> keeps it paused until you resume it.",
       action: next,
@@ -2328,13 +2328,13 @@ const USAGE_PAUSE_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Select <b>Usage</b>, the first button on this bar.",
+      text: "Select <b>Usage</b> on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
       target: part("usage-pause"),
-      title: "Pause at the limit",
-      text: "Turn this on to pause the chat when its provider's 5-hour window reaches this percentage. The default is 95. The chat continues automatically when the window resets. Each chat has its own percentage, and a paused chat shows the reason and the time.",
+      title: "Pause this chat at",
+      text: "<b>Limit</b> pauses the chat when its provider's 5-hour window reaches this percentage. The default is 95. The chat resumes automatically when the window resets. Each chat has its own percentage, and a paused chat shows the reason and the time.",
       action: next,
     },
     {
@@ -2356,11 +2356,11 @@ const USAGE_ACCOUNTS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Select <b>Usage</b>, the first button on this bar.",
+      text: "Select <b>Usage</b> on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
-      target: `${SIDE_PANEL} section[aria-label="Your accounts"]`,
+      target: `${SIDE_PANEL} section[aria-label="Limits"]`,
       title: "By account",
       text: "If a provider has two or more accounts, each line shows their total use. It also shows when the most used account resets. <b>By account</b> shows the limits of each account under its email address.",
       action: next,
@@ -2384,19 +2384,19 @@ const USAGE_BUDGET_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Select <b>Usage</b>, the first button on this bar.",
+      text: "Select <b>Usage</b> on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
-      target: `${SIDE_PANEL} [data-tour="usage-budget"]`,
-      title: "Chat budget",
-      text: "After the first reply, this shows the chat's share of its provider's 5-hour window. The share is estimated from the growth of the window and the spending of each chat. <b>Pause this chat at its own share</b> pauses only this chat until the window resets.",
+      target: `${SIDE_PANEL} [data-tour="usage-pause"]`,
+      title: "Chat share",
+      text: "After the first reply, this shows the chat's share of its provider's 5-hour window. The share is estimated from the growth of the window and the spending of each chat. <b>Chat share</b> pauses only this chat at this percentage until the window resets.",
       action: next,
     },
     {
-      target: `${SIDE_PANEL} section[aria-label="Your accounts"]`,
+      target: `${SIDE_PANEL} section[aria-label="Limits"]`,
       title: "A provider's chats",
-      text: "Under each provider, <b>Pause chats</b> and <b>Continue chats</b> apply to all its running chats. On the dashboard, a rule can pause all chats, or all chats of one provider, including new ones.",
+      text: "These are the limits of your accounts. On the dashboard, <b>Pause chats</b> under a provider pauses all its running chats, and a rule can pause all chats, or all chats of one provider, including new ones.",
       action: next,
     },
     {
@@ -2418,13 +2418,13 @@ const USAGE_THIS_CHAT_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Usage",
-      text: "Select <b>Usage</b>, the first button on this bar.",
+      text: "Select <b>Usage</b> on this bar.",
       action: { kind: "appears", selector: SIDE_PANEL },
     },
     {
-      target: `${SIDE_PANEL} section[aria-label="This chat"]`,
-      title: "This chat",
-      text: "After the first reply, <b>Entire chat</b> shows the cost, replies, tool calls, subagents and tokens of the whole history. <b>Current context</b> shows the figures of /session. After a chat is compacted, these include only the messages since then.",
+      target: `${SIDE_PANEL} [data-tour="usage-numbers"]`,
+      title: "Tokens and messages",
+      text: "Open this after the first reply. <b>Entire chat</b> shows the cost, replies, tool calls, subagents and tokens of the whole history. <b>Current context</b> shows the figures of /session. After a chat is compacted, these include only the messages since then.",
       action: next,
     },
     {
@@ -2436,7 +2436,7 @@ const USAGE_THIS_CHAT_TOUR: Tour = {
   ],
 };
 
-/** #14: the dashboard's Tasks, and Queue for later beside Send (on a phone, in ＋). */
+/** #14: the dashboard's Tasks, and Send later beside Send (on a phone, in ＋). */
 const TASKS_TOUR: Tour = {
   id: "tasks-2026-11-11",
   title: "Queued tasks",
@@ -2452,7 +2452,7 @@ const TASKS_TOUR: Tour = {
     {
       target: `${DASHBOARD} [aria-label="Tasks"]`,
       title: "Tasks",
-      text: "A task is a message for a chat, or for a new chat in a folder. The server sends it when the chat is idle, after the 5-hour window resets, or at a set time. It is never sent while the chat is working or paused. The tasks of a chat are sent in this order, which you can change with the arrows. <b>Send now</b> sends one immediately. <b>Queue for later</b> next to Send (on a phone, in <b>＋</b>) turns your message into a task.",
+      text: "A task is a message for a chat, or for a new chat in a folder. The server sends it when the chat is idle, after the 5-hour window resets, or at a set time. It is never sent while the chat is working or paused. The tasks of a chat are sent in this order, which you can change with the arrows. <b>Send now</b> sends one immediately. <b>Send later</b> next to Send (on a phone, in <b>＋</b>) turns your message into a task.",
       action: next,
     },
   ],
@@ -2472,15 +2472,15 @@ const DASHBOARD_OVERVIEW_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Overview"]`,
-      title: "Overview",
-      text: "Your costs in the last 24 hours and 7 days, recent tokens and failures, and the status of your chats. Each usage window is a half ring, with a warning color from 75% and a danger color from 90%.",
+      target: `${DASHBOARD} [aria-label="Limits"]`,
+      title: "Limits",
+      text: "The usage windows of your accounts, with a warning color from 75% and a danger color from 90%. <b>Usage</b> below shows your costs in the last 24 hours and 7 days.",
       action: next,
     },
     {
-      target: `${DASHBOARD} [aria-label="Chats"]`,
+      target: `${DASHBOARD} [aria-label="Running"]`,
       title: "All running chats",
-      text: "The status, model and cost of each chat, and its share of the provider's 5-hour window. <b>Pause</b> and <b>Continue</b> work like /pause in the chat.",
+      text: "The status, model and cost of each chat, and its share of the provider's 5-hour window. Select a chat to open it. <b>Pause</b> and <b>Resume</b> work like /pause in the chat, and <b>Pause all</b> pauses all of them at once.",
       action: next,
     },
     {
@@ -3771,19 +3771,19 @@ const QUESTIONS_TOUR: Tour = {
     {
       target: QUESTIONS,
       title: "A tab for each question",
-      text: "Select an answer, or <b>Other…</b> to write your own. <b>Next</b> or <b>Skip</b> moves on, and <b>Review</b> shows all answers before you <b>Submit</b> them. <b>Note</b> adds a note to your answer for the agent.",
+      text: "Select an answer and the next question opens, or select <b>Other…</b> to write your own. <b>Your answers</b> shows all of them before you <b>Submit</b> them, and nothing is sent before that. <b>Note</b> adds a note to your answer for the agent.",
       action: next,
     },
     {
       target: QUESTIONS,
       title: "Hide the questions",
-      text: "Select <b>Hide</b>, or press {askHide}, to collapse the questions to one line above the message box.",
+      text: "Select <b>Hide</b>, or press Esc, to collapse the questions to one line above the message box. Your answers are kept.",
       action: { kind: "appears", selector: QUESTIONS_HIDDEN },
     },
     {
       target: QUESTIONS_HIDDEN,
       title: "Show the questions again",
-      text: "Select <b>Show</b> to continue where you stopped. Answer the questions and select <b>Submit</b>. <b>Skip all</b> or Esc closes them without an answer.",
+      text: "Select <b>Show</b> to continue where you stopped. Answer the questions and select <b>Submit</b>. <b>Skip all</b> closes them without an answer.",
       action: { kind: "appears", selector: QUESTIONS },
     },
   ],
@@ -3907,7 +3907,7 @@ const ZEN_NO_ANSWER_TOUR: Tour = {
   ],
 };
 
-/** Settings → App → omp: how often omp is looked for, the install hour and Update now (2026-11-15). */
+/** About and updates, omp: how often omp is looked for, the install hour and Update now (2026-11-15). */
 const OMP_UPDATE_SETTINGS_TOUR: Tour = {
   id: "omp-update-settings-2026-11-15",
   title: `Set the time of ${OMP} updates`,
@@ -3929,7 +3929,7 @@ const OMP_UPDATE_SETTINGS_TOUR: Tour = {
     {
       target: part("omp-updates"),
       title: `Time of ${OMP} updates`,
-      text: `<b>Check for ${OMP} updates</b> sets how often a new ${OMP} version is tested, from every night to every 14 nights. <b>Install time</b> sets the hour when a tested version can be installed. <b>Update now</b> checks and tests immediately, which takes about 45 minutes. The version is then installed at the set hour, even if automatic updates are off.`,
+      text: `Select the row to open its settings. <b>Check for ${OMP} updates</b> sets how often a new ${OMP} version is tested, from every night to every 14 nights. <b>Install time</b> sets the hour when a tested version can be installed. <b>Update now</b> checks and tests immediately, which takes about 45 minutes. The version is then installed at the set hour, even if automatic updates are off.`,
       action: next,
     },
     {
@@ -5141,7 +5141,7 @@ const HELD_TOGETHER_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Paused by rules"]`,
+      target: `${DASHBOARD} [aria-label="Rules"]`,
       title: "Paused by rules",
       text: "Each chat shows why it is paused and until when. When the usage window resets, all of them continue at the same time. <b>Continue now</b> continues a chat earlier. <b>Skip</b> keeps it paused until you resume it.",
       action: next,
@@ -5179,7 +5179,7 @@ const QUESTION_TYPES_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Questions in threads"]`,
+      target: `${DASHBOARD} #dashboard-now`,
       title: "Decision, Information, Action",
       text: "Every question is sorted by what is required from you. This is a decision, information that only you have, or an action. Select a question to open its thread, or select its label to change the type. The iPhone asks the first two types one at a time and lists the third separately.",
       action: next,
@@ -5306,7 +5306,7 @@ const QUESTION_CLOCKS_TOUR: Tour = {
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
-      target: `${DASHBOARD} [aria-label="Questions in threads"]`,
+      target: `${DASHBOARD} #dashboard-now`,
       title: "Minor questions do not stop the work",
       text: "A question whose answer can be undone may have a time limit. It shows when the chat continues and with which answer. The thread explains how to undo that choice. <b>Wait for my answer</b> keeps the question open.",
       action: next,
@@ -5673,11 +5673,69 @@ const ACCESS_JOBS_TOUR: Tour = {
   ],
 };
 
+/** The menus with fewer steps (2027-01-07). */
+const SIMPLER_MENUS_TOUR: Tour = {
+  id: "simpler-menus",
+  title: "Simpler menus",
+  minutes: 2,
+  sandbox: true,
+  steps: [
+    PLUS_STEP,
+    {
+      target: part("model"),
+      title: "Model and thinking",
+      text: "The menu lists your favorites and the models of your roles first. The thinking level is in the same menu.",
+      action: next,
+    },
+    {
+      target: MESSAGE_BOX,
+      title: "Send a message later",
+      text: "While there is text in the box, the clock next to <b>Send</b> opens <b>Send later</b>. Select when this chat is idle, when the limit resets, or a time. The message is sent automatically then.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: SEARCH_CHATS,
+      title: "Find a chat in any folder",
+      text: "The search lists the chats of this folder first, followed by the chats in your other folders.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Side panels",
+      text: "The most used panels are listed first. In a window of 1,600 pixels or more, each button shows its name.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: part("dashboard-button"),
+      title: "Dashboard",
+      text: "The dashboard has five parts: <b>Now</b>, <b>Workbench</b>, <b>To do</b>, <b>Tasks</b> and <b>Usage</b>. One button, <b>Pause all</b>, pauses and resumes your running chats.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: null,
+      title: "Undo",
+      text: "After you pause all chats, delete a file, or remove a task or a rule, <b>Undo</b> is available for eight seconds.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-07-simpler-menus",
+    when: "2027-01-02T02:00:00Z",
+    summary:
+      "The menus have fewer steps. The model menu lists your favorites and the models of your roles first, and includes the thinking level. The clock next to Send sends a message later. The search in the chat list covers all folders. The Files panel has a search, and the side panels, the usage panel and the dashboard are shorter. After you pause all chats, delete a file, or remove a task or a rule, Undo is available for eight seconds.",
+    tours: [SIMPLER_MENUS_TOUR],
+  },
   {
     id: "2027-01-06-access-jobs",
     when: "2027-01-01T20:30:00Z",
@@ -6633,7 +6691,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-15-omp-update-settings",
     when: "2026-11-15T23:20:00-06:00",
     summary:
-      "Settings → App → omp says when omp updates: Check for omp updates sets how often a newer omp is tested (every night up to every 14 nights, every third as before), and Install time the hour one that passed installs, for two hours (3 a.m. as before). Update now looks for one at once and tests it, about 45 minutes, and it installs at that hour, also while automatic updates are off. Each install is now tried first on a throwaway copy of the app, and your app is touched only when the copy moved over cleanly.",
+      "Settings → App → About and updates says when omp updates, in the row omp: Check for omp updates sets how often a newer omp is tested (every night up to every 14 nights, every third as before), and Install time the hour one that passed installs, for two hours (3 a.m. as before). Update now looks for one at once and tests it, about 45 minutes, and it installs at that hour, also while automatic updates are off. Each install is now tried first on a throwaway copy of the app, and your app is touched only when the copy moved over cleanly.",
     tours: [OMP_UPDATE_SETTINGS_TOUR],
   },
   {
@@ -7367,7 +7425,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-10-31-jobs",
     when: "2026-10-31T05:20:00-05:00",
     summary:
-      "A Jobs panel: the commands and subagents omp runs in the background, their output, and Cancel job.",
+      "A Jobs panel: the commands and subagents omp runs in the background, their output, and Stop job.",
     tours: [JOBS_TOUR],
   },
   {

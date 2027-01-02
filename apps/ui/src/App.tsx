@@ -131,6 +131,7 @@ import { MessageToAll } from "./standing/MessageToAll";
 import { isAgentFolder } from "./standing/useAgents";
 import { setTourReveal } from "./tour/runner";
 import { WhatsNewList } from "./tour/WhatsNewList";
+import { UndoLine } from "./UndoLine";
 import {
   ChatLinkContext,
   ThreadLinkContext,
@@ -582,6 +583,7 @@ function Shell({
     [shownChat],
   );
   const showSettings = useCallback(() => openSettings("app"), [openSettings]);
+  const showSearchSettings = useCallback(() => openSettings("search"), [openSettings]);
   const showServers = useCallback(() => openSettings("server"), [openSettings]);
   // The desktop window's bridge (null in a browser); the page's globals do not change while it runs.
   const [desktopBridgeNow] = useState(desktopBridge);
@@ -916,6 +918,7 @@ function Shell({
                   }}
                   onDelete={forget}
                   onSettings={showSettings}
+                  onSearchSettings={showSearchSettings}
                   onAgent={showAgent}
                   onHelper={showHelper}
                   onAllHelpers={(target) => {
@@ -1101,6 +1104,7 @@ function Shell({
                   />
                 )}
                 <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
+                <UndoLine />
                 <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} places={places} />
                 <SetupHost
                   client={client}

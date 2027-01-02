@@ -1,4 +1,4 @@
-/** Which of a chat's side questions the Questions tab shows in full, and when it counts as showing them. */
+/** Which of a chat's side questions the Side questions tab shows in full, and when it counts as showing them. */
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { BtwStore } from "../../ui/src/btw/btw";
 

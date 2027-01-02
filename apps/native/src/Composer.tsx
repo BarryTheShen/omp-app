@@ -9,32 +9,23 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import {
-  AppFailure,
-  asSentence,
-  expandMentions,
-  type TaskWhen,
-  withChatsNamed,
-} from "@omp-app/contracts";
+import { AppFailure, asSentence, expandMentions, withChatsNamed } from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { btwQuestion } from "../../ui/src/btw/btw";
-import type { Lacks } from "../../ui/src/chat/harness";
+import type { LaterChoice } from "../../ui/src/chat/later";
 import { afterPause } from "../../ui/src/chat/pauseText";
 import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useTakeBack } from "../../ui/src/chat/takeBack";
-import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { useLacks } from "../../ui/src/chat/useLacks";
 import { TakenBack } from "../../ui/src/perf/sends";
-import { showSheet } from "./actionSheet";
 import { boxAttachments } from "./boxAttachments";
 import { backToBox, saidTo, showsBox } from "./boxBack";
 import { BoxDraft } from "./boxDraft";
-import { ChatSheet } from "./ChatSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { crumb } from "./diagnostics";
@@ -46,7 +37,9 @@ import {
   type SentBy,
 } from "./MessageBox";
 import { ModelChip } from "./ModelChip";
+import { ModelSheet } from "./ModelSheet";
 import { RowsAbove } from "./QueueRows";
+import { SendLaterSheet } from "./SendLaterSheet";
 import { colors } from "./theme";
 
 /**
@@ -91,7 +84,7 @@ export const Composer = memo(function Composer({
   thinking,
   planMode,
   mention,
-  sheetAsked,
+  modelsAsked,
   pausedAt,
   sent,
   onBtw,
@@ -122,15 +115,15 @@ export const Composer = memo(function Composer({
   thinking: string | null;
   planMode: PlanModeStatus | null;
   mention: Mention | null;
-  /** Counts the asks to open the ＋ sheet from elsewhere (a failed request's Switch model); each opens it once. */
-  sheetAsked: number;
+  /** Counts the asks to open All models from elsewhere (a failed request's Switch model); each opens it once. */
+  modelsAsked: number;
   /** When omp's pause began (epoch ms), or null; the row above the box says so. */
   pausedAt: number | null;
   /** What was sent in this chat, oldest first: the quick panel's Sent. */
   sent: readonly string[];
   /** `/btw` was typed: the chat's side questions show (Details, Questions). */
   onBtw: () => void;
-  /** omp's roles and models, from the ＋ sheet's model menu. */
+  /** omp's roles and models, from the foot of All models. */
   onRoles: () => void;
   /** The row above the box in its room (`ChatPills`): omp's pause, the to-do list's progress and the agents running. */
   pills: (room: number) => ReactNode;
@@ -141,12 +134,10 @@ export const Composer = memo(function Composer({
   startsTaller: RefObject<number>;
 }) {
   const lacks = useLacks(chat);
-  const [sheet, setSheet] = useState(false);
-  // The sheet opened from the model chip's All models…: straight on the model menu.
-  const [sheetPicking, setSheetPicking] = useState(false);
+  const [allModels, setAllModels] = useState(false);
   useEffect(() => {
-    if (sheetAsked > 0) setSheet(true);
-  }, [sheetAsked]);
+    if (modelsAsked > 0) setAllModels(true);
+  }, [modelsAsked]);
   const [text, setText] = useState(draft);
   const box = useRef<MessageBoxHandle>(null);
   const setProblem = (problem: string | null) => box.current?.say(problem);
@@ -178,60 +169,38 @@ export const Composer = memo(function Composer({
       was === "" || /\s$/.test(was) ? `${was}${mention.text}` : `${was} ${mention.text}`,
     );
   }, [mention]);
-  /**
-   * A touch and hold on Send: while omp works, "After this reply" (omp's follow-up queue, the web's Ctrl+Enter); and
-   * queue for later (#14), the typed words as a task for this chat.
-   */
-  function queueLater() {
-    const value = text.trim();
-    const afterReply = working ? ["After this reply"] : [];
-    const tasks: { label: string; when: TaskWhen }[] =
-      value === "" || boxAttachments.of(chat.box).length > 0
-        ? []
-        : [
-            { label: "When this chat is idle", when: { kind: "free" } },
-            // The app knows when the window of omp's accounts resets.
-            ...(chat.can("limits")
-              ? [{ label: "After the usage window resets", when: { kind: "reset" } as const }]
-              : []),
-            ...quickTimes(Date.now()).map((quick) => ({
-              label: quick.label,
-              when: { kind: "at", at: quick.at } as const,
-            })),
-          ];
-    if (afterReply.length === 0 && tasks.length === 0) {
-      setProblem("Queue for later supports only text without attachments.");
+  const [later, setLater] = useState(false);
+  /** A message waits as a task (#14) only as words alone, in a chat that has its first message. */
+  const tasks =
+    text.trim() !== "" && boxAttachments.of(chat.box).length === 0 && chat.threadId !== null;
+  /** Send later, from ＋ and from a touch and hold on Send. */
+  const openLater = () => {
+    if (!working && !tasks) {
+      setProblem("Send later is available for text without attachments, after the first message.");
       return;
     }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    showSheet(
-      {
-        title: working ? "Send later" : "Queue this message for later",
-        options: [...afterReply, ...tasks.map((choice) => choice.label), "Cancel"],
-        cancelButtonIndex: afterReply.length + tasks.length,
+    setProblem(null);
+    setLater(true);
+  };
+  const sendLater = (when: LaterChoice["when"]) => {
+    if (when === "reply") {
+      box.current?.send("hold");
+      return;
+    }
+    const value = text.trim();
+    chat.queueTask(value, when).then(
+      () => {
+        // Only what was queued leaves the box; anything typed since stays.
+        if (box.current?.text().trim() === value) box.current.put("");
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       },
-      (index) => {
-        if (index < afterReply.length) {
-          box.current?.send("hold");
-          return;
-        }
-        const choice = tasks[index - afterReply.length];
-        if (choice === undefined) return;
-        setProblem(null);
-        chat.queueTask(value, choice.when).then(
-          () => {
-            // Only what was queued leaves the box; anything typed since stays.
-            if (box.current?.text().trim() === value) box.current.put("");
-            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          },
-          (error: unknown) =>
-            setProblem(
-              `Could not queue the message. ${asSentence(error instanceof Error ? error.message : String(error))}`,
-            ),
-        );
-      },
+      (error: unknown) =>
+        setProblem(
+          `Could not queue the message. ${asSentence(error instanceof Error ? error.message : String(error))}`,
+        ),
     );
-  }
+  };
 
   /** Edit on a queued message: out of omp's queue and back into the box, with its pictures. */
   const takeBack = useTakeBack(queue, going, (message, queueName) => {
@@ -302,8 +271,8 @@ export const Composer = memo(function Composer({
         return;
       }
       try {
-        const record = await chat.askBtw(question);
-        chat.btw.reveal(record.id);
+        const record = await chat.btw.ask(chat.sendBtw, question);
+        chat.btw.reveal(record?.id);
         onBtw();
       } catch (error) {
         await backToBox(client, chat, [{ text: typed }]);
@@ -384,13 +353,23 @@ export const Composer = memo(function Composer({
       onSend={(message, by) => void send(message, by)}
       onQuick={sendQuick}
       onSpoken={spoken}
-      settings={{ detail: settingsOf(lacks), onOpen: () => setSheet(true) }}
+      {...(planMode?.available === false || lacks.has("plan")
+        ? {}
+        : {
+            plan: {
+              on: planMode?.enabled === true,
+              set: (on: boolean) =>
+                void chat
+                  .setPlanMode(on)
+                  .catch((error: unknown) =>
+                    setProblem(error instanceof Error ? error.message : String(error)),
+                  ),
+            },
+          })}
       stop={stoppable ? { stopping, run: () => void stop() } : null}
       hold={{
-        hint: working
-          ? "Touch and hold to send after this reply, or later"
-          : "Touch and hold to queue for later",
-        run: queueLater,
+        hint: "Touch and hold to send later",
+        run: openLater,
       }}
       chips={
         <ModelChip
@@ -398,11 +377,7 @@ export const Composer = memo(function Composer({
           model={model}
           thinking={thinking}
           plans={planMode?.enabled === true}
-          onAllModels={() => {
-            setSheetPicking(true);
-            setSheet(true);
-          }}
-          onRoles={onRoles}
+          onAllModels={() => setAllModels(true)}
         />
       }
       keys={
@@ -427,18 +402,23 @@ export const Composer = memo(function Composer({
       // While omp works, the box's Pause and Stop say so; no line above it (the owner, 2026-12-04: too crowded).
       top={<RowsAbove chat={chat} pills={pills} queue={queue} going={going} onEdit={takeBack} />}
     >
-      <ChatSheet
+      <SendLaterSheet
+        visible={later}
+        client={client}
+        provider={model?.provider ?? null}
+        working={working}
+        tasks={tasks}
+        resets={!lacks.has("limits")}
+        onClose={() => setLater(false)}
+        onSend={sendLater}
+      />
+      <ModelSheet
         chat={chat}
-        visible={sheet}
-        onClose={() => {
-          setSheet(false);
-          setSheetPicking(false);
-        }}
-        startPicking={sheetPicking}
+        visible={allModels}
+        onClose={() => setAllModels(false)}
         model={model}
-        planMode={planMode}
         onRoles={() => {
-          setSheet(false);
+          setAllModels(false);
           // The page opens once the sheet has gone (one presented screen at a time on iOS).
           setTimeout(onRoles, 450);
         }}
@@ -446,10 +426,3 @@ export const Composer = memo(function Composer({
     </MessageBox>
   );
 });
-
-/** What there is to set of this chat (`ChatSheet`): another program's may have no roles and no plan mode. */
-function settingsOf(lacks: Lacks): string {
-  const [roles, plan] = [!lacks.has("roles"), !lacks.has("plan")];
-  if (roles && plan) return "Model, roles and plan mode";
-  return `Model${roles ? " and roles" : ""}${plan ? " and plan mode" : ""}`;
-}

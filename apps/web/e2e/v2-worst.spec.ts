@@ -140,6 +140,16 @@ realTest(
         await panel.click();
         await look(`the panel ${name}`);
       }
+      if (phone) {
+        const more = page.getByRole("button", { name: "More", exact: true });
+        await more.click();
+        const rest = await page.getByRole("menuitem").allInnerTexts();
+        for (const name of rest) {
+          if (!(await page.getByRole("menu").isVisible())) await more.click();
+          await page.getByRole("menuitem", { name: name.trim() }).click();
+          await look(`the panel ${name.trim()}`);
+        }
+      }
       await page.goto(page.url().replace(/[#?].*$/, ""));
       if (phone) await list();
       await page

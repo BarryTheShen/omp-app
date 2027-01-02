@@ -480,15 +480,15 @@ export const ChatScreen = memo(function ChatScreen({
     [],
   );
   useMentions(front ? takeMention : null);
-  // A failed request's strip: Retry (or Continue now), Don't continue, and Switch model (the ＋ sheet, `sheetAsked`).
-  const [sheetAsked, setSheetAsked] = useState(0);
+  // A failed request's strip: Retry (or Continue now), Don't continue, and Switch model (All models, `modelsAsked`).
+  const [modelsAsked, setModelsAsked] = useState(0);
   const { continuesAt } = snapshot;
   const failureActions = useMemo(
     (): FailureActions => ({
       continuesAt,
       retry: () => chat.retry(),
       dontContinue: () => chat.cancelContinue(),
-      switchModel: () => setSheetAsked((asked) => asked + 1),
+      switchModel: () => setModelsAsked((asked) => asked + 1),
       ...(lacks.has("signIn") ? {} : { signIn: (name: string) => chat.signBackIn(name) }),
       isSignInMissing: (what) => chat.isSignInMissing(what),
     }),
@@ -1930,7 +1930,7 @@ export const ChatScreen = memo(function ChatScreen({
                                               thinking={snapshot.thinkingLevel}
                                               planMode={snapshot.planMode}
                                               mention={mention}
-                                              sheetAsked={sheetAsked}
+                                              modelsAsked={modelsAsked}
                                               pausedAt={snapshot.pausedAt}
                                               sent={sent}
                                               onBtw={showQuestions}

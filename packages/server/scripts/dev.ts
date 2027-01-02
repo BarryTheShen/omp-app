@@ -1406,7 +1406,7 @@ export async function createCompositionServer(
       ? {}
       : { address: () => env.OMP_APP_SHARE_ADDRESS ?? null }),
     stats: ompStats,
-    // Whether a chat's service is shared by itself (Settings → App → Sharing).
+    // Whether a chat's service is shared by itself (the Ports panel).
     settingsFile: join(appDataDir, "shares-settings.json"),
     keptFile: join(appDataDir, "shares.json"),
     logger,

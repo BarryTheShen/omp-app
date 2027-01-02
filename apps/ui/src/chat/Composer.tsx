@@ -52,16 +52,16 @@ import { ExtensionWidgets } from "./ExtensionWidgets";
 import type { Lacks } from "./harness";
 import { renumberImageMarkers } from "./imageMarkers";
 import { MessageBox, SendKey } from "./MessageBox";
-import { ModelPicker } from "./ModelPicker";
+import { ModelPicker, QuickModels } from "./ModelPicker";
 import { shortenMentions, typedOf } from "./mentionLabels";
 import { NewChatKind } from "./NewChatKind";
 import { PausedRow } from "./PausedRow";
 import { afterPause } from "./pauseText";
 import { PHONE_BOX_KEY } from "./phoneBoxKey";
 import { QueuedMessages } from "./QueuedMessages";
-import { QueueLater } from "./QueueLater";
 import { RoleTrack } from "./RoleTrack";
 import { afterSend, withRestored } from "./restored";
+import { SendLater } from "./SendLater";
 import { type Browsing, stepThroughSent } from "./sentBefore";
 import type {
   ChatActivity,
@@ -400,8 +400,7 @@ export const Composer = memo(function Composer({
   const submit = (out: Outgoing, mode: SendMode): void => {
     if (working) setJustQueued(true);
     setWentIn(working);
-    // omp's `/btw`: a side question, answered beside the chat on the Questions panel's Side questions tab; `/btw` alone
-    // opens that tab.
+    // omp's `/btw`: a side question, answered beside the chat in the Side questions panel; `/btw` alone opens it.
     const aside = lacks.has("asides") ? null : btwQuestion(out.text);
     if (aside !== null) {
       if (aside === "") {
@@ -413,11 +412,11 @@ export const Composer = memo(function Composer({
       if (asking) return;
       setAsking(true);
       setProblem(null);
-      controller
-        .askBtw(aside)
+      controller.btw
+        .ask(controller.sendBtw, aside)
         .then((record) => {
           leaves(out.typed);
-          controller.btw.reveal(record.id);
+          controller.btw.reveal(record?.id);
           showPanel("btw");
         })
         .catch((failure: unknown) =>
@@ -455,7 +454,7 @@ export const Composer = memo(function Composer({
       })
       .finally(() => countSends(-1));
   };
-  /** Queue for later (#14): the typed message becomes a task for this chat; only what was queued leaves the box. */
+  /** Send later (#14): the typed message becomes a task for this chat; only what was queued leaves the box. */
   const queueLater = async (when: TaskWhen): Promise<void> => {
     const sent = words.now();
     const value = expandMentions(sent.trim(), links);
@@ -596,8 +595,18 @@ export const Composer = memo(function Composer({
   };
 
   /** The box's settings: on a desktop under the text, on a phone in the ＋ sheet (`PlusMenu`). */
+  const switchFailed = (failure: unknown): void =>
+    setProblem(`Could not switch the model. ${asSentence(errorText(failure))}`);
   const settings = (
     <>
+      {phone && (
+        <QuickModels
+          controller={controller}
+          model={model}
+          onPicked={() => setPlusOpen(false)}
+          onError={switchFailed}
+        />
+      )}
       <ModelPicker
         controller={controller}
         model={model}
@@ -607,9 +616,7 @@ export const Composer = memo(function Composer({
         disabled={starting}
         open={modelPickerOpen}
         onOpenChange={onModelPickerOpenChange}
-        onError={(failure) =>
-          setProblem(`Could not switch the model. ${asSentence(errorText(failure))}`)
-        }
+        onError={switchFailed}
       />
       {thinkingLevel !== null && !lacks.has("thinking") && (
         <ThinkingMenu
@@ -644,7 +651,7 @@ export const Composer = memo(function Composer({
           thinkingLevel !== null && thinkingLevel !== "off" ? ` · ${thinkingLevel}` : ""
         }`
       : "Write a message");
-  /** Queue for later (#14) takes typed words alone, for a chat that is open. */
+  /** A message waits as a task (#14) only as words alone, in a chat that is open. */
   const canQueue =
     text.trim().length > 0 &&
     files.pictures.length === 0 &&
@@ -800,15 +807,21 @@ export const Composer = memo(function Composer({
             )
           }
           sendKey={sendOrStop}
-          queueLater={
-            canQueue ? (
-              <QueueLater
+          sendLater={
+            // On a phone its row of ＋ always stands in its place, and waits for words.
+            phone || canQueue || (working && box.typed) ? (
+              <SendLater
+                client={controller.client}
+                provider={model?.provider ?? null}
                 phone={phone}
-                disabled={closed}
+                disabled={closed || !(canQueue || (working && box.typed))}
+                working={working}
+                tasks={canQueue}
                 resets={!lacks.has("limits")}
-                onQueue={async (when) => {
-                  await queueLater(when);
-                  // The message left the box: the ＋ sheet it was queued from closes with its own.
+                onSend={async (when) => {
+                  if (when === "reply") box.send("followUp");
+                  else await queueLater(when);
+                  // The message left the box: the ＋ sheet it was sent from closes with its own.
                   setPlusOpen(false);
                 }}
               />

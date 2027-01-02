@@ -284,9 +284,7 @@ const OF_ANY_CHAT = /^(?:apps\/(?!qt\/)|packages\/server\/src\/(?:process|chat-p
 
 /** Where "omp" is written out for good. */
 const OMPS_OWN: Readonly<Record<string, readonly RegExp[]>> = {
-  // The id of its part of Settings, what is kept under it, and a word it is found by.
-  "apps/native/src/settings/appParts.ts": [/^omp$/],
-  "apps/native/src/settings/app/OmpPart.tsx": [/^omp$/],
+  // A word Settings is found by.
   "apps/native/src/goTo.ts": [/^options preferences omp$/],
   // The group omp's extension puts its tabs in, and a command of omp's own.
   "apps/ui/src/panels/browser/BrowserPanel.tsx": [

@@ -9,12 +9,14 @@ import { LateAnswers } from "./slow-link";
  * What waits for you on the dashboard (D7) on real omp: a chat asks in a Workbench thread (`thread_ask`); the dashboard
  * counts the thread, and its Workbench lists every chat's threads under the chat's name, the thread picked shown beside
  * the list, its questions answered there; the answers reach the chat from the thread. omp's own question that stops a
- * chat waits in the dashboard's Questions, under the chat's name.
+ * chat waits first on the dashboard, under the chat's name.
  */
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
 const questions = (page: Page) =>
-  page.locator('[data-tour="dashboard"]').getByRole("region", { name: "Questions", exact: true });
+  page
+    .locator('[data-tour="dashboard"]')
+    .getByRole("region", { name: "Waiting for you", exact: true });
 const workbench = (page: Page) =>
   page.locator('[data-tour="dashboard"]').getByRole("region", { name: "Workbench", exact: true });
 
@@ -219,6 +221,32 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await expect(page.getByText(/^tool said: /).last()).toContainText("Postgres", {
         timeout: 60_000,
       });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a card of several questions stands on the dashboard as one row, which opens on the card and keeps what was filled in",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box(page).fill("ask_six");
+      await box(page).press("Enter");
+      await expect(page.getByRole("dialog", { name: "The chat's questions" })).toBeVisible({
+        timeout: 60_000,
+      });
+      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const row = questions(page).getByRole("button", { name: /6 questions$/ });
+      await expect(row).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
+      const card = questions(page).getByRole("region", { name: "The chat's questions" });
+      await expect(card).toHaveCount(0);
+      await row.click();
+      await card.getByRole("radio", { name: "That way" }).first().click();
+      await row.click();
+      await expect(card).toBeHidden();
+      await row.click();
+      await expect(card.getByRole("radio", { name: "That way" }).first()).toBeChecked();
       expect(realApp.problems).toEqual([]);
     },
   );

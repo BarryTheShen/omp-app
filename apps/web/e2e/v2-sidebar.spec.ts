@@ -389,7 +389,7 @@ realTest.describe("new UI chat list: steps aside for a side panel in a narrow wi
       const panel = page.getByRole("complementary", { name: "Side panel" });
       const questions = page
         .getByRole("navigation", { name: "Side panel" })
-        .getByRole("button", { name: "Questions", exact: true });
+        .getByRole("button", { name: "Side questions", exact: true });
       const box = shownChat(page).locator('[data-tour="message-box"]');
       const boxWidth = async (): Promise<number> =>
         Math.round((await box.boundingBox())?.width ?? 0);

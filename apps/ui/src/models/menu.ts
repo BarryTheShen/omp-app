@@ -69,3 +69,24 @@ export function menuSections(input: {
   }
   return { sections, hidden };
 }
+
+/** How many recent models a first menu shows under the favorites: with more, its roles and levels were off the screen. */
+const QUICK_RECENT = 3;
+
+/**
+ * The models of the phone's first menu, where one is a press away: every favorite, then the last used ones without the
+ * one in use, which a press would not change.
+ */
+export function quickModels(
+  input: Omit<Parameters<typeof menuSections>[0], "query">,
+  inUse: string | null,
+): readonly MenuSection[] {
+  return menuSections({ ...input, query: "" }).sections.flatMap((section) => {
+    if (section.key === "favorites") return [section];
+    if (section.key !== "recent") return [];
+    const models = section.models
+      .filter((model) => modelKey(model) !== inUse)
+      .slice(0, QUICK_RECENT);
+    return models.length === 0 ? [] : [{ ...section, models }];
+  });
+}

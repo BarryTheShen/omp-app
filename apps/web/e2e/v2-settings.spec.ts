@@ -135,7 +135,7 @@ realTest.describe("new UI settings", () => {
           return scroller?.scrollTop ?? -1;
         });
       // A line on the App page to scroll from (its description; #40 rewrote the one this test used before).
-      const text = sheet(page).getByText("Version, appearance, server connection", {
+      const text = sheet(page).getByText("Updates, debug log, appearance", {
         exact: false,
       });
       const at = await text.boundingBox();

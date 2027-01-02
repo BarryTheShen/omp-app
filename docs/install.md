@@ -143,12 +143,12 @@ To set environment variables for the service, see [Configuration](configuration.
 
 ## How do I update the app and its server?
 
-Update the server to a newer version in Settings → App. Select **Update server**.
+In Settings → App → **About and updates**, select **Update** in the Server row.
 
-**In the app.** When a newer version is available, the app shows a card with **Later**, and with **Update** if the app can update itself. Settings → App → omp app shows the same. Select **Check for updates** to check now.
+**In the app.** When a newer version is available, the app shows a card with **Later**, and with **Update** if the app can update itself. Settings → App → About and updates shows the same. Select **Check for updates** to check now.
 
-- **Update server** downloads the new version of the `omp-app` package, checks it against the signed sums, installs it, and restarts the server. Open pages load again automatically. The app must run as the user service, and `sudo` must not require a password. Many rented servers meet this condition. Elsewhere, Settings says why the app cannot update the server and shows the command to enter. After an update, **Go back** installs the previous version.
-- **Update this app**, in the window on Linux, installs the newer window and asks for your password.
+- **The server:** **Update** downloads the new version of the `omp-app` package, checks it against the signed sums, installs it, and restarts the server. Open pages load again automatically. The app must run as the user service, and `sudo` must not require a password. Many rented servers meet this condition. Elsewhere, Settings says why the app cannot update the server and shows the command to enter. After an update, **Restore** with the number of the previous version installs that version again.
+- **The window on Linux:** **Update** in the Desktop app row installs the newer window and asks for your password.
 
 **By hand.** Repeat [step 1](#the-shortest-way). The same block downloads the newest version and installs it over the old one. For the window, use [its block](#how-do-i-install-the-window-on-linux). Then restart the server. The old version continues to run until you restart it. The first command reads the service's own file again:
 
@@ -188,7 +188,7 @@ sudo apt remove omp-app-desktop
 
 If you ran `sudo loginctl enable-linger "$USER"` only for the app, run `sudo loginctl disable-linger "$USER"` to undo it.
 
-Your chats and settings stay in your home folder. If you Install the app again to update, everything is as before. To delete what the app kept, remove its folders. This permanently deletes your Workbench threads, to-do list, wake-ups, paired devices, and unsent texts. It also deletes the settings of the window and the service. Your chats stay, because they belong to omp:
+Your chats and settings stay in your home folder. If you install the app again, everything is as before. To delete what the app kept, remove its folders. This permanently deletes your Workbench threads, to-do list, wake-ups, paired devices, and unsent texts. It also deletes the settings of the window and the service. Your chats stay, because they belong to omp:
 
 <!-- guide-check: folders -->
 ```bash

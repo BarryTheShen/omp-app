@@ -47,7 +47,7 @@ realTest.describe("new UI: the dashboard's overview and graphs", () => {
   realTest.setTimeout(240_000);
 
   realTest(
-    "the overview, its gauges and figures; Chats pauses and continues a chat; the graphs of use and spend",
+    "first what runs and the limits; a chat is paused and resumed, and its row opens it; the graphs of use and spend",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
@@ -58,22 +58,26 @@ realTest.describe("new UI: the dashboard's overview and graphs", () => {
       await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 90_000 });
 
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-      const overview = dashboard(page).getByRole("region", { name: "Overview" });
-      await expect(overview).toContainText("Spent in 24 hours");
-      await expect(overview).toContainText("Running chats");
-      await expect(overview.getByRole("img", { name: /^fake, 5 Hour: 60% used/ })).toBeVisible({
-        timeout: 60_000,
-      });
+      // First the chats that run and the limits; nothing waits, so nothing says so.
+      await expect(
+        dashboard(page)
+          .getByRole("region", { name: "Limits" })
+          .getByRole("progressbar", { name: "fake, 5 hour limit" }),
+      ).toHaveAttribute("aria-valuenow", "60", { timeout: 60_000 });
+      await expect(dashboard(page).getByRole("region", { name: "Waiting for you" })).toHaveCount(0);
+      await expect(dashboard(page).getByRole("region", { name: "Spending" })).toContainText(
+        "Spent in 24 hours",
+      );
 
-      // Chats: the chat with its model; paused from here, and continued.
-      const chats = dashboard(page).getByRole("region", { name: "Chats" });
+      // The chat with its model; paused from here, and resumed.
+      const chats = dashboard(page).getByRole("region", { name: "Running" });
       const row = chats.getByRole("listitem").first();
       await expect(row).toContainText("Fake Model", { timeout: 30_000 });
       await row.getByRole("button", { name: /^Pause / }).click();
       await expect(row).toContainText("Paused", { timeout: 30_000 });
       // As a person: sooner, it is the other half of a double click on Pause.
       await page.waitForTimeout(400);
-      await row.getByRole("button", { name: /^Continue / }).click();
+      await row.getByRole("button", { name: /^Resume / }).click();
       await expect(row).not.toContainText("Paused", { timeout: 30_000 });
 
       // Usage: the windows over the day, and each window by chat.
@@ -83,17 +87,17 @@ realTest.describe("new UI: the dashboard's overview and graphs", () => {
         { timeout: 30_000 },
       );
 
-      // Statistics: the cost of each day, drawn. The section reads omp's statistics once it shows; the parts bar
-      // brings it into view.
-      await dashboard(page)
-        .getByRole("navigation", { name: "Dashboard parts" })
-        .getByRole("button", { name: "Statistics" })
-        .click();
+      // Statistics: the cost of each day, drawn. The section reads omp's statistics once it shows.
+      await dashboard(page).getByRole("region", { name: "Statistics" }).scrollIntoViewIfNeeded();
       await expect(
         dashboard(page)
           .getByRole("region", { name: "Statistics" })
           .getByRole("img", { name: /^Cost per day/ }),
       ).toBeVisible({ timeout: 120_000 });
+
+      // The whole row opens the chat.
+      await row.getByRole("button", { name: /^Open / }).click();
+      await expect(box).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

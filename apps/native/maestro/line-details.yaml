@@ -43,7 +43,7 @@ appId: app.ompapp.native
     visible: "No background jobs"
     timeout: 60000
 - tapOn: "More panels"
-- tapOn: "Questions"
+- tapOn: "Side questions"
 - extendedWaitUntil:
     visible: "No side questions yet"
     timeout: 60000

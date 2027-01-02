@@ -26,9 +26,9 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 - **Agents.** A chat whose work goes on for good can be a persistent agent: it stands on top of the list, keeps its one conversation, and is summarised when it has gone quiet. One message reaches all agents and chats.
 - **Wake-ups and watches.** A wake-up tells a chat something at a set time. A watch keeps a program going for hours or days, and its thread hears how it ended.
 - **Questions.** omp's questions come in one card above the message box, sent with **Submit** or left with **Skip**. A question that a thread asks waits there while the chat keeps working. The answers you pick wait too, until you send them; they then reach the chat as one notice, also while it works.
-- **Side questions.** The Questions panel holds your `/btw` side questions, which are answered beside the chat without joining it.
+- **Side questions.** The Side questions panel holds your questions beside a chat (`/btw`), which are answered without joining it.
 - **Notifications.** A device that turns them on gets one when a chat starts waiting for you or a reply ends ([docs/devices.md](docs/devices.md#how-do-i-get-notifications-on-a-device)).
-- **A side panel** beside your chats: Usage, Subagents (open one for its live log), Progress (goal, to-do list, plan mode), Jobs, Workbench, Questions, Files, Ports, Browser and Agent access.
+- **A side panel** beside your chats: Usage, Subagents (open one for its live log), Progress (goal, to-do list, plan mode), Jobs, Workbench, Side questions, Files, Ports, Browser and Agent access.
 
 ### The same chats on every device
 
@@ -44,7 +44,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 
 ### Looks, updates and tours
 
-- **Looks and updates.** Themes and styles in Settings → App → Appearance. Settings → App → omp app shows the newer releases: **Update server** installs one, checked against the release's signed `SHA256SUMS`, and restarts the server; **Update this app** does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
+- **Looks and updates.** Themes and styles in Settings → App → Appearance. Settings → App → About and updates shows the newer releases: **Update** in the Server row installs one, checked against the release's signed `SHA256SUMS`, and restarts the server; **Update** in the Desktop app row does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
 - **Guided tours and What's new.** Click-through tours of the basics, and a list of every update with the tours it brought.
 
 <table>

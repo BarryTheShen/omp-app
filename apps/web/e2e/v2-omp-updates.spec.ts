@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { APP_ROOT, expect, realTest } from "./real-omp";
 
 /**
- * Settings → App → omp, on real omp: the omp release the chats run on; and, where a job beside the app updates omp at
+ * About and updates, omp, on real omp: the omp release the chats run on; and, where a job beside the app updates omp at
  * night (it writes `<app data>/omp-update.json`), what its last run came to and what it does now, a new omp ready to
  * move to, why updates stopped, and the settings it reads before anything else, which the section writes to
  * `<app data>/omp-update-settings.json` (`{ "version": 1, "enabled", "everyNights", "installHour" }`): the switch, how
@@ -38,7 +38,10 @@ realTest.describe("new UI omp updates", () => {
   async function openOmp(page: Page): Promise<void> {
     await expect(settingsButton(page)).toBeVisible({ timeout: 120_000 });
     await settingsButton(page).click();
-    await expect(section(page)).toBeVisible();
+    // The row opens on the settings where a job updates omp; without one there is nothing to open.
+    const row = section(page).getByRole("button", { name: /^omp/ });
+    await expect(section(page)).toContainText(`omp ${await pinnedOmp()}`);
+    if ((await row.count()) > 0) await row.click();
   }
 
   realTest(
@@ -46,7 +49,7 @@ realTest.describe("new UI omp updates", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await openOmp(page);
-      await expect(section(page)).toContainText(`Your chats run on omp ${await pinnedOmp()}.`);
+      await expect(section(page)).toContainText(`omp ${await pinnedOmp()}`);
       await expect(toggle(page)).toHaveCount(0);
     },
   );
@@ -171,7 +174,7 @@ realTest.describe("new UI omp updates", () => {
         .poll(async () => JSON.parse(await readFile(settings, "utf8").catch(() => "null")))
         .toEqual({ version: 1, enabled: true, everyNights: 5, installHour: 1 });
       await expect(section(page)).toContainText(
-        "Every 5 nights, the latest omp version is tested separately. If it passes, it is installed between 1:00 AM and 3:00 AM",
+        "Every 5 nights, the latest omp version is tested separately. If it passes, it is installed between 1:00 AM and 3:00 AM.",
       );
 
       const updateNow = section(page).getByRole("button", { name: "Update now" });
@@ -231,7 +234,7 @@ realTest.describe("new UI omp updates", () => {
         const page = await realApp.open({ path: "/", context });
         await openOmp(page);
         await expect(section(page)).toContainText(
-          "A tested omp version is installed between 3:00 AM and 5:00 AM. All chats and running replies are paused",
+          "A tested omp version is installed between 3:00 AM and 5:00 AM. All chats",
         );
         await section(page).getByRole("button", { name: "Install time: 3:00 AM" }).click();
         const dial = page.getByRole("group", { name: "Install time" });

@@ -511,6 +511,46 @@ describe("the task queue (#14)", () => {
     expect(queue.list()).toHaveLength(1);
   });
 
+  test("a removed task is put back at its place, with its images; one that went out meanwhile comes back as sent", async () => {
+    const delivery = Promise.withResolvers<TaskDelivery>();
+    const told: string[] = [];
+    const { queue } = setup({
+      deliver: async (_target, text, _steer, images) => {
+        told.push(`${text}, ${images.length}`);
+        return text === "going" ? delivery.promise : { outcome: "busy" };
+      },
+    });
+    const at = { kind: "at" as const, at: 1_800_000_000_000 };
+    for (const text of ["one", "two", "three"])
+      await queue.add(
+        { text, target: toChat(A), when: at },
+        { images: [{ type: "image", data: "", mimeType: "image/png" }] },
+      );
+    queue.remove({ id: "task-2" });
+    queue.remove({ id: "task-3" });
+    queue.putBack({ id: "task-3" });
+    queue.putBack({ id: "task-2" });
+    // Told twice, as after a lost link: it stands there once.
+    queue.putBack({ id: "task-2" });
+    expect(queue.list().map(({ text }) => text)).toEqual(["one", "two", "three"]);
+    queue.move({ id: "task-2", before: "task-1" });
+    queue.sendNow({ id: "task-2" });
+    await settle();
+    expect(new Set(told)).toEqual(new Set(["two, 1"]));
+
+    const { id } = await queue.add({ text: "going", target: toChat(B), when: free });
+    await settle();
+    queue.remove({ id });
+    delivery.resolve({ outcome: "sent", threadId: B });
+    await settle();
+    queue.putBack({ id });
+    queue.onTurnEnd(B);
+    await settle();
+    expect(queue.list().at(-1)).toMatchObject({ text: "going", state: "sent" });
+    expect(told.filter((each) => each.startsWith("going"))).toHaveLength(1);
+    expect(() => queue.putBack({ id: "task-9" })).toThrow("This task can no longer be restored.");
+  });
+
   test("a moved task goes before the one it was put before, and the waiting tasks outlive a restart", async () => {
     const dir = await mkdtemp(join(tmpdir(), "omp-app-tasks-"));
     try {

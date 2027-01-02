@@ -92,6 +92,9 @@ export interface NoticeExtras {
   readonly onFailed?: (problem: string) => void;
 }
 
+/** How many of the tasks removed last can be put back. */
+const REMOVED_KEPT = 20;
+
 /** A task as the queue keeps it: a thread's notice may be longer than what a page may queue. */
 const KeptTask = QueuedTask.extend({ text: z.string().min(1) });
 
@@ -120,6 +123,12 @@ export class TaskQueue {
   /** Tasks whose chat could not be opened, and since when. */
   readonly #shutSince = new Map<TaskId, number>();
   readonly #extras = new Map<TaskId, NoticeExtras>();
+  /** The tasks removed last, the newest first, each with the waiting one it stood before. */
+  #removed: readonly {
+    readonly task: QueuedTask;
+    readonly extras: NoticeExtras | undefined;
+    readonly before: TaskId | undefined;
+  }[] = [];
   /** The tasks on their way into a chat: opening one takes seconds. */
   readonly #going = new Map<TaskId, Promise<unknown>>();
   readonly #clock: ProcessTimer;
@@ -219,12 +228,32 @@ export class TaskQueue {
     this.#pump();
   }
 
-  remove(args: TaskRef): void {
-    const before = this.#tasks.length;
-    this.#tasks = this.#tasks.filter((task) => task.id !== args.id);
-    this.#shutSince.delete(args.id);
-    this.#extras.delete(args.id);
-    if (this.#tasks.length !== before) this.#changed();
+  remove({ id }: TaskRef): void {
+    const at = this.#tasks.findIndex((each) => each.id === id);
+    const task = this.#tasks[at];
+    if (task === undefined) return;
+    const before = this.#tasks.slice(at + 1).find((each) => each.state === "waiting")?.id;
+    this.#removed = [{ task, extras: this.#extras.get(id), before }, ...this.#removed].slice(
+      0,
+      REMOVED_KEPT,
+    );
+    this.#tasks = this.#tasks.filter((each) => each !== task);
+    this.#shutSince.delete(id);
+    this.#extras.delete(id);
+    this.#changed();
+  }
+
+  /** Puts back a task that `remove` took off the list. One that went out meanwhile comes back as sent. */
+  putBack({ id }: TaskRef): void {
+    if (this.#tasks.some((task) => task.id === id)) return;
+    const removed = this.#removed.find(({ task }) => task.id === id);
+    if (removed === undefined) throw refused("This task can no longer be restored.");
+    this.#removed = this.#removed.filter((each) => each !== removed);
+    const at = this.#tasks.findIndex((task) => task.id === removed.before);
+    this.#tasks = this.#tasks.toSpliced(at === -1 ? this.#tasks.length : at, 0, removed.task);
+    if (removed.extras !== undefined) this.#extras.set(id, removed.extras);
+    this.#changed();
+    this.#pump();
   }
 
   /** Moves a waiting task before another waiting one, or to the end of the waiting ones. */
@@ -322,8 +351,12 @@ export class TaskQueue {
     return task;
   }
 
+  /** Also of one removed while it was on its way: put back as it was, it would go twice. */
   #replace(next: QueuedTask): void {
     this.#tasks = this.#tasks.map((task) => (task.id === next.id ? next : task));
+    this.#removed = this.#removed.map((each) =>
+      each.task.id === next.id ? { ...each, task: next } : each,
+    );
   }
 
   /** Whether the task's time has come: free now, past its time, or past its reset. */
@@ -446,8 +479,10 @@ export class TaskQueue {
     this.#extras.delete(task.id);
     this.#shutSince.delete(task.id);
     if (delivery.outcome === "sent") {
-      if (notice) this.#tasks = this.#tasks.filter((each) => each.id !== task.id);
-      else {
+      if (notice) {
+        this.#tasks = this.#tasks.filter((each) => each.id !== task.id);
+        this.#removed = this.#removed.filter((each) => each.task.id !== task.id);
+      } else {
         this.#inFlight.set(`chat:${delivery.threadId}`, now);
         this.#replace({ ...task, state: "sent", sentAt: now, sentTo: delivery.threadId });
       }
@@ -547,6 +582,10 @@ export function createTasksRuntime(context: {
     },
     remove: (args: unknown) => {
       queue.remove(args as TaskRef);
+      return null;
+    },
+    putBack: (args: unknown) => {
+      queue.putBack(args as TaskRef);
       return null;
     },
     move: (args: unknown) => {

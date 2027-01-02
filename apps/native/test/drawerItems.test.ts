@@ -1,8 +1,10 @@
 /** The drawer's sections: Agents (the persistent ones, then those with jobs), Pinned, Chats; the order in each; a search. */
 import { describe, expect, test } from "bun:test";
 import type { AgentJob, AgentRow } from "@omp-app/contracts";
+import { keptOrder } from "../../ui/src/sidebar/heldOrder";
+import type { ChatElsewhere } from "../../ui/src/sidebar/otherFolders";
 import type { ChatRow } from "../src/chatRows";
-import { drawerItems } from "../src/drawerItems";
+import { drawerItems, noChats } from "../src/drawerItems";
 
 /** What the list says when it holds no agent. */
 const NO_AGENTS =
@@ -81,8 +83,10 @@ const shape = (
   folded?: Of[3],
   open?: Of[4],
   unfolded?: Of[5],
+  others?: Of[6],
+  order?: Of[7],
 ) =>
-  drawerItems(of, agents, words, folded, open, unfolded).map((item) => {
+  drawerItems(of, agents, words, folded, open, unfolded, others, order).map((item) => {
     switch (item.kind) {
       case "header":
         return `# ${item.title}${item.folded ? `, ${item.count} folded` : ""}`;
@@ -94,18 +98,20 @@ const shape = (
         return `  ${item.job.label}`;
       case "helpers":
         return `  ${item.room} rows of ${item.of.title} in ${item.of.folder}`;
+      case "found":
+        return `~ ${item.chat.name}`;
       default:
         return String(item.row.id);
     }
   });
 
 describe("the drawer's sections", () => {
-  test("in each, those that wait for you come first, then those at work, then the rest as the server lists them", () => {
+  test("the pinned keep their places; of the others those that wait for you come first, then those at work", () => {
     expect(shape("")).toEqual([
       "# Pinned",
-      "pw",
-      "pr",
       "p",
+      "pr",
+      "pw",
       "# Chats",
       "w",
       "ew",
@@ -179,34 +185,46 @@ describe("the drawer's sections", () => {
     const one = { ...list, rows: [row("c", "Common chat")], elsewhere: [], canMove: true };
     expect(shape("", one)).toEqual(["# Agents", NO_AGENTS, "# Chats", "c"]);
     expect(shape("", { ...one, persistentRead: false })).toEqual(["# Agents", "# Chats", "c"]);
-    expect(shape("common", one)).toEqual(["# Chats", "c"]);
+    expect(shape("common", one)).toEqual(["# This folder", "c"]);
     expect(shape("", { ...one, canMove: false })).toEqual(["# Chats", "c"]);
   });
 
   test("a search keeps the chats and the agents that hold its words, and drops empty sections", () => {
     expect(shape("pinned plan", list, [scout])).toEqual(["# Pinned", "p"]);
-    expect(shape("NIGHT", list, [scout, quiet])).toEqual([
-      "# Agents",
-      "@ Night watch",
-      "! No matching chats.",
-    ]);
+    expect(shape("NIGHT", list, [scout, quiet])).toEqual(["# Agents", "@ Night watch"]);
     // An agent by a job's title.
     expect(shape("count the", list, [scout, quiet]).slice(0, 2)).toEqual(["# Agents", "@ Scout"]);
   });
 
-  test("a search finds the chats older than the list's too, and says so while they are still read", () => {
-    expect(shape("old")).toEqual(["# Chats", "o", "q"]);
-    expect(shape("plan")).toEqual(["# Pinned", "p", "# Chats", "e", "o"]);
-    const reading = { ...list, older: [], elsewhere: [], readingOlder: true };
-    expect(shape("nothing of the kind", reading)).toEqual([]);
-    const found = [elsewhere("e", "Old elsewhere", "running")];
-    expect(shape("old", { ...reading, elsewhere: found })).toEqual([
-      "! Searching older chats…",
-      "# Chats",
+  test("a search finds this folder's chats first, the older ones too, then those of other folders", () => {
+    expect(shape("old")).toEqual(["# This folder", "o", "q"]);
+    const found = {
+      asking: false,
+      chats: ["e", "x"].map(
+        (id) => ({ id, name: `Plan ${id}`, at: {} }) as unknown as ChatElsewhere,
+      ),
+    };
+    // One that runs is listed once, with what it does.
+    expect(shape("plan", list, [], undefined, undefined, undefined, found)).toEqual([
+      "# Pinned",
+      "p",
+      "# This folder",
+      "o",
+      "# Other folders",
       "e",
+      "~ Plan x",
     ]);
-    // Read, with nothing of this folder's: the one found elsewhere is the answer.
-    expect(shape("elsewhere plan")).toEqual(["# Chats", "e"]);
+    expect(shape("nothing of the kind")).toEqual([]);
+    expect(noChats("nothing of the kind", true)).toBe("Searching all folders…");
+    expect(noChats("nothing of the kind", false)).toBe(
+      'No chat title contains "nothing of the kind".',
+    );
+  });
+
+  test("an order that is held keeps the chats where they are; the pinned have their own", () => {
+    const held = (ids: readonly string[]) => keptOrder(["l", "c", "u"], ids);
+    const shown = shape("", list, [], undefined, undefined, undefined, undefined, held);
+    expect(shown.slice(4)).toEqual(["# Chats", "l", "c", "u", "w", "ew", "e"]);
   });
 
   test("a folder with no chats of its own says so where they would stand", () => {
@@ -263,6 +281,13 @@ describe("the drawer's sections", () => {
       "# Pinned, 3 folded",
       "# Chats, 6 folded",
     ]);
-    expect(shape("plan", list, [quiet], folded)).toEqual(["# Pinned", "p", "# Chats", "e", "o"]);
+    expect(shape("plan", list, [quiet], folded)).toEqual([
+      "# Pinned",
+      "p",
+      "# This folder",
+      "o",
+      "# Other folders",
+      "e",
+    ]);
   });
 });

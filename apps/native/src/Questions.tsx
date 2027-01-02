@@ -18,8 +18,18 @@ import {
   signInWord,
 } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { createContext, useContext, useRef, useState } from "react";
+import {
+  type HostInstance,
+  Image,
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import {
   type AskQuestion,
@@ -30,17 +40,23 @@ import {
   type Chosen,
   canSubmitAsk,
   clock,
+  goesOnByItself,
   goOnStep,
   isAnswered,
   type KeptChosen,
   NOTHING_CHOSEN,
+  nextOpen,
   questionName,
   reviewLine,
+  SECOND_TAP_MS,
+  stepFrom,
   useSecondsLeft,
   withOther,
+  YOUR_ANSWERS,
 } from "../../ui/src/chat/asks";
 import { useBoxSized } from "./boxSized";
 import { CardContext, cardName, forgetCard, useCardField } from "./cardState";
+import { Icon } from "./chrome";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
 import { SignInPage } from "./SignInPage";
@@ -48,6 +64,22 @@ import { colors } from "./theme";
 import { useThreadsNamed } from "./threadIds";
 
 const spansText = (spans: readonly FormSpan[]): string => spans.map((span) => span.text).join("");
+
+/** A form's table as Markdown, which the phone draws as a table; Markdown has one row of heads, and needs it. */
+function tableText(rows: readonly (readonly string[])[], headerRows: number): string {
+  const line = (cells: readonly string[]): string =>
+    `| ${cells.map((cell) => cell.replace(/[\\`*_|<[\]]/g, "\\$&").replace(/\s+/g, " ")).join(" | ")} |`;
+  const width = Math.max(0, ...rows.map((row) => row.length));
+  const head = headerRows > 0 ? (rows[0] ?? []) : [];
+  const full = (row: readonly string[]) => Array.from({ length: width }, (_, at) => row[at] ?? "");
+  return [
+    full(head),
+    Array<string>(width).fill("---"),
+    ...rows.slice(headerRows > 0 ? 1 : 0).map(full),
+  ]
+    .map((row, at) => (at === 1 ? `| ${row.join(" | ")} |` : line(row)))
+    .join("\n");
+}
 
 export function QuestionCard({
   client,
@@ -77,6 +109,9 @@ export function QuestionCard({
   );
 }
 
+/** Scrolls the card so that a part of it shows whole; without one, to its end, where Submit is. */
+const ShowsContext = createContext<(view: HostInstance | null) => void>(() => undefined);
+
 function Card({
   client,
   request,
@@ -91,6 +126,22 @@ function Card({
   const cap = useCardCap();
   const [sending, setSending] = useState(false);
   useBoxSized();
+  const scroll = useRef<ScrollViewInstance>(null);
+  const inside = useRef<HostInstance>(null);
+  const seen = useRef({ from: 0, height: 0 });
+  const [shows] = useState(() => (view: HostInstance | null): void => {
+    if (view === null) {
+      scroll.current?.scrollToEnd({ animated: true });
+      return;
+    }
+    if (inside.current === null) return;
+    view.measureLayout(inside.current, (_, top, __, height) => {
+      const { from, height: room } = seen.current;
+      const bottom = top + height + 24;
+      if (bottom > from + room)
+        scroll.current?.scrollTo({ y: Math.min(bottom - room, top), animated: true });
+    });
+  });
   const answer = async (value: HostDialogAnswer) => {
     setSending(true);
     setProblem(null);
@@ -174,14 +225,23 @@ function Card({
     <Animated.View style={[styles.card, cap]}>
       {/* A tap on a button while a field has the keyboard up acts at once, not only closing the keyboard. */}
       <ScrollView
+        ref={scroll}
         automaticallyAdjustsScrollIndicatorInsets={false}
         style={styles.scroll}
-        contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent }) => {
+          seen.current.from = nativeEvent.contentOffset.y;
+        }}
+        onLayout={({ nativeEvent }) => {
+          seen.current.height = nativeEvent.layout.height;
+        }}
       >
-        {body}
-        {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+        <View ref={inside} collapsable={false} style={styles.content}>
+          <ShowsContext.Provider value={shows}>{body}</ShowsContext.Provider>
+          {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+        </View>
       </ScrollView>
     </Animated.View>
   );
@@ -281,7 +341,27 @@ function FormCard({
       setChecked((current) => current.map((picked, at) => (at === index ? [] : picked)));
   };
 
+  const shows = useContext(ShowsContext);
+  const fieldViews = useRef(new Map<number, HostInstance>());
+  /** After a pick in a one-answer question: the next one without an answer, or Submit, comes into view. */
+  const showNext = (from: number) => {
+    const next = nextOpen(
+      form.fields.map(
+        (_, index) =>
+          index === from || (checked[index] ?? []).length > 0 || (texts[index] ?? "").trim() !== "",
+      ),
+      from,
+    );
+    if (next !== undefined) shows(fieldViews.current.get(next) ?? null);
+    else if (cards.length === 0) shows(null);
+  };
+  const fieldRef = (index: number) => (view: HostInstance | null) => {
+    if (view === null) fieldViews.current.delete(index);
+    else fieldViews.current.set(index, view);
+  };
+
   const pick = (fieldIndex: number, field: FormChoiceField, option: number) => {
+    if (!field.multi) showNext(fieldIndex);
     setChecked((current) =>
       current.map((picked, at) => {
         if (at !== fieldIndex) return picked;
@@ -320,19 +400,20 @@ function FormCard({
     if (field === undefined) return null;
     if (field.kind === "text")
       return (
-        <TextInput
-          key={`field-${index}`}
-          style={[styles.input, field.multiline && styles.inputTall]}
-          value={texts[index]}
-          onChangeText={(value) => setText(index, value)}
-          placeholder={field.placeholder || field.question}
-          placeholderTextColor={colors.muted}
-          multiline={field.multiline}
-          accessibilityLabel={field.question}
-        />
+        <View key={`field-${index}`} ref={fieldRef(index)} collapsable={false}>
+          <TextInput
+            style={[styles.input, field.multiline && styles.inputTall]}
+            value={texts[index]}
+            onChangeText={(value) => setText(index, value)}
+            placeholder={field.placeholder || field.question}
+            placeholderTextColor={colors.muted}
+            multiline={field.multiline}
+            accessibilityLabel={field.question}
+          />
+        </View>
       );
     return (
-      <View key={`field-${index}`} style={styles.field}>
+      <View key={`field-${index}`} ref={fieldRef(index)} collapsable={false} style={styles.field}>
         {field.label.length > 0 ? <Text style={styles.text}>{spansText(field.label)}</Text> : null}
         {field.options.map((option, at) => {
           const label = spansText(option.label);
@@ -387,23 +468,30 @@ function FormCard({
           </Text>
         );
       case "mermaid":
-        // The app draws no Mermaid: its source, as omp shows a diagram where it cannot draw one.
-        return (
-          <View key={key}>
-            <Text style={styles.text}>Diagram (Mermaid)</Text>
-            <Text style={styles.mono}>{block.source}</Text>
-          </View>
-        );
+        return <Md key={key} text={`\`\`\`mermaid\n${block.source}\n\`\`\``} />;
       case "table":
         return (
-          <Text key={key} style={styles.mono}>
-            {block.rows.map((row) => row.map(spansText).join(" | ")).join("\n")}
-          </Text>
+          <Md
+            key={key}
+            text={tableText(
+              block.rows.map((row) => row.map(spansText)),
+              block.headerRows,
+            )}
+          />
         );
       case "image":
-        return (
-          <Text key={key} style={styles.text}>
-            Image: {block.alt}
+        // The chat's program loads a form's pictures: an address in its place would be asked for by this phone.
+        return block.src?.startsWith("data:image/") ? (
+          <Image
+            key={key}
+            source={{ uri: block.src }}
+            accessibilityLabel={block.alt || "Image"}
+            resizeMode="contain"
+            style={styles.picture}
+          />
+        ) : (
+          <Text key={key} style={styles.muted}>
+            Image not shown{block.alt ? `: ${block.alt}` : ""}
           </Text>
         );
       case "field":
@@ -530,10 +618,11 @@ function Approval({
 }
 
 /**
- * omp's questions as its own question dialog asks them: one at a time, a tab for each and Review with two or more; the
- * answers with their descriptions and the recommended one marked, Other… for your own, a preview of the answer in
- * focus, a note; Hide folds the card to one line; the button to go on says Skip, Next or Submit (`goOnStep`), and a tap
- * on an answer only marks it. With omp's Ask Timeout the time left shows: at zero omp takes the recommended answer.
+ * omp's questions as its own question dialog asks them: one at a time, a tab for each and "Your answers" with two or
+ * more; the answers with their descriptions and the recommended one marked, Other… for your own, a preview of the answer
+ * in focus, a note; Hide folds the card to one line; the button to go on says Skip, Next or Submit (`goOnStep`). Where
+ * only one answer fits, a tap on it goes on by itself; nothing is sent before Submit. With omp's Ask Timeout the time
+ * left shows: at zero omp takes the recommended answer.
  */
 function AskCard({
   dialog,
@@ -564,9 +653,9 @@ function AskCard({
   const update = (index: number, next: (current: KeptChosen) => KeptChosen) =>
     setChosen((all) => all.map((current, at) => (at === index ? next(current) : current)));
   const step = goOnStep(questions, chosen, tab);
+  const openedAt = useRef(Number.NEGATIVE_INFINITY);
   const goOn = () => {
-    if (step.label === "Skip" && step.last) onSkip();
-    else if (!step.last) setTab(tab + 1);
+    if (!step.last) setTab(stepFrom(questions, chosen, tab));
     else if (canSubmitAsk(questions, chosen)) onSubmit(askAnswer(questions, chosen));
   };
   const timer =
@@ -604,7 +693,7 @@ function AskCard({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.tabs}
         >
-          {[...questions.map((question, index) => questionName(question, index)), "Review"].map(
+          {[...questions.map((question, index) => questionName(question, index)), YOUR_ANSWERS].map(
             (name, index) => {
               const selected = index === tab;
               const done = index < count && isAnswered(chosen[index]);
@@ -629,7 +718,7 @@ function AskCard({
         </ScrollView>
       )}
       {current === undefined ? (
-        <Review questions={questions} chosen={chosen} onOpen={setTab} />
+        <YourAnswers questions={questions} chosen={chosen} onOpen={setTab} />
       ) : (
         <AskQuestionView
           key={tab}
@@ -638,6 +727,8 @@ function AskCard({
           focus={focus[tab] ?? 0}
           lone={reviewTab === null}
           onPick={(label, at) => {
+            // The second tap of a quick two was meant for the question before.
+            if (performance.now() - openedAt.current < SECOND_TAP_MS) return;
             setFocus((all) => all.map((value, i) => (i === tab ? at : value)));
             if (current.multi === true)
               update(tab, (now) => ({
@@ -648,7 +739,17 @@ function AskCard({
               }));
             else {
               void Haptics.selectionAsync();
-              update(tab, (now) => withOther(now, false, [label]));
+              const picked = withOther(chosen[tab] ?? NOTHING_CHOSEN, false, [label]);
+              update(tab, () => picked);
+              if (reviewTab === null || !goesOnByItself(current)) return;
+              openedAt.current = performance.now();
+              setTab(
+                stepFrom(
+                  questions,
+                  chosen.map((each, index) => (index === tab ? picked : each)),
+                  tab,
+                ),
+              );
             }
           }}
           onOther={(on) =>
@@ -661,6 +762,9 @@ function AskCard({
       <View style={styles.askBar}>
         {timer}
         <SmallButton label="Hide" onPress={() => setHidden(true)} />
+        {reviewTab === null ? (
+          <SmallButton label="Skip" disabled={sending} onPress={onSkip} />
+        ) : null}
         <View style={styles.spacer} />
         {current === undefined || chosen[tab]?.note !== undefined ? null : (
           <SmallButton
@@ -739,6 +843,9 @@ function AskQuestionView({
           accessibilityLabel={`Your own answer: ${question.question}`}
         />
       ) : null}
+      {lone || !goesOnByItself(question) ? null : (
+        <Text style={styles.muted}>Tapping an answer opens the next question.</Text>
+      )}
       {preview ? (
         <View style={styles.preview} accessibilityLabel="Preview">
           <Md text={preview} />
@@ -770,8 +877,8 @@ function AskQuestionView({
   );
 }
 
-/** Review: what is still unanswered, then each question with its answer; a question opens its tab. */
-function Review({
+/** What is still unanswered, then each question with its answer; a row opens its question. */
+function YourAnswers({
   questions,
   chosen,
   onOpen,
@@ -780,13 +887,15 @@ function Review({
   chosen: readonly Chosen[];
   onOpen: (index: number) => void;
 }) {
-  const { unanswered, words } = reviewLine(questions, chosen);
+  const missing = reviewLine(questions, chosen);
   return (
-    <View style={styles.field}>
-      <Text style={styles.text}>
-        {unanswered === 0 ? null : <Text style={styles.warning}>{unanswered} unanswered · </Text>}
-        {words}
-      </Text>
+    <View>
+      {missing === null ? null : (
+        <Text style={styles.text}>
+          <Text style={styles.warning}>{missing.unanswered} unanswered · </Text>
+          {missing.words}
+        </Text>
+      )}
       {questions.map((question, index) => {
         const current = chosen[index] ?? NOTHING_CHOSEN;
         const note = current.note?.trim();
@@ -794,16 +903,16 @@ function Review({
           <Pressable
             key={question.id}
             accessibilityRole="button"
+            accessibilityHint="Opens the question"
             onPress={() => onOpen(index)}
-            style={({ pressed }) => [styles.reviewRow, pressed && styles.dim]}
+            style={({ pressed }) => [styles.answerRow, pressed && styles.dim]}
           >
-            <Text style={styles.muted}>
-              {questionName(question, index)}: {question.question}
-            </Text>
-            <Text style={isAnswered(current) ? styles.text : styles.muted}>
+            <Text style={[styles.muted, styles.answerName]}>{questionName(question, index)}</Text>
+            <Text style={[isAnswered(current) ? styles.text : styles.muted, styles.answerSaid]}>
               {answerSummary(current)}
               {note ? <Text style={styles.muted}> · note: {note}</Text> : null}
             </Text>
+            <Icon name="chevron.right" size={12} color={colors.muted} />
           </Pressable>
         );
       })}
@@ -1070,7 +1179,18 @@ const styles = StyleSheet.create({
   hiddenText: { flex: 1, color: colors.text, fontSize: 14 },
   muted: { color: colors.muted, fontSize: 14 },
   warning: { color: colors.warning },
-  reviewRow: { gap: 2, paddingVertical: 4 },
+  picture: { alignSelf: "stretch", height: 220 },
+  answerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 44,
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  answerName: { flex: 1 },
+  answerSaid: { maxWidth: "65%", textAlign: "right" },
   small: {
     minHeight: 36,
     paddingVertical: 6,

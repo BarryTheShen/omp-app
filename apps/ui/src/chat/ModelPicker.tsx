@@ -2,7 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import { asSentence } from "@omp-app/contracts";
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import { cn } from "cn";
-import { ChevronDown, ChevronRight, Eye, EyeOff, Star } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Clock, Eye, EyeOff, Star } from "lucide-react";
 import {
   type KeyboardEvent,
   memo,
@@ -28,7 +28,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { KEYS, keycap } from "../keys/table";
 import { type LastSeen, lastSeen } from "../lastSeen";
 import { whenLinkQuiet } from "../linkQuiet";
-import { menuSections, modelKey } from "../models/menu";
+import { menuSections, modelKey, quickModels } from "../models/menu";
 import { useWaitProbe } from "../perf/waits";
 import type { ChatController } from "./controller";
 import type { ChatModel } from "./store";
@@ -604,7 +604,7 @@ const MenuRow = memo(function MenuRow({
           <RowButton
             label={starred ? `Unstar ${item.name}` : `Star ${item.name}`}
             pressed={starred}
-            shown={starred || selected || tourStar}
+            shown
             tour={tourStar ? "model-star" : undefined}
             onClick={() => actions.current.toggleStar(itemKey)}
           >
@@ -661,5 +661,64 @@ function RowButton({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * The favorite and the last used models in the phone's ＋ sheet, each one tap: a pick switches the chat and closes the
+ * sheet. As they were when the sheet opened, so that no row moves under a finger.
+ */
+export function QuickModels({
+  controller,
+  model,
+  onPicked,
+  onError,
+}: {
+  readonly controller: ChatController;
+  readonly model: ChatModel | null;
+  readonly onPicked: () => void;
+  readonly onError: (failure: unknown) => void;
+}): ReactNode {
+  const inUse = model === null ? null : modelKey(model);
+  const [sections] = useState(() => {
+    const menu = lastMenu(controller.harness).get();
+    const marks = controller.modelPreferences.getSnapshot();
+    const saved = marks.kind === "ready" ? marks.preferences : null;
+    return menu === undefined
+      ? []
+      : quickModels(
+          { ...menu, favorites: saved?.favorites ?? [], hidden: saved?.hidden ?? [] },
+          inUse,
+        );
+  });
+  if (sections.length === 0) return null;
+  return (
+    <div className="max-h-56 w-full shrink-0 overflow-y-auto overscroll-contain">
+      {sections.map((section) => (
+        <section key={section.key} aria-label={section.heading}>
+          <h4 className="px-2 pt-1 text-xs font-medium text-t3">{section.heading}</h4>
+          {section.models.map((item) => {
+            const on = modelKey(item) === inUse;
+            return (
+              <Button
+                key={modelKey(item)}
+                type="button"
+                variant="ghost"
+                className="h-11 w-full justify-start gap-3 px-2 text-base text-t1"
+                aria-pressed={on}
+                onClick={() => {
+                  onPicked();
+                  void controller.setModel(item).catch(onError);
+                }}
+              >
+                {section.key === "favorites" ? <Star className="text-warn" /> : <Clock />}
+                <span className="min-w-0 flex-1 truncate text-left">{item.name}</span>
+                {on && <Check />}
+              </Button>
+            );
+          })}
+        </section>
+      ))}
+    </div>
   );
 }

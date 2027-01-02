@@ -1,5 +1,5 @@
 # A failed request is one strip: "The request failed", a long error in four lines (all of it on a tap), Retry, Copy
-# error and Switch model, which opens the ＋ sheet with the model row. Ends on an ordinary chat (see break-hard).
+# error and Switch model, which opens All models. Ends on an ordinary chat (see break-hard).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -27,7 +27,7 @@ appId: app.ompapp.native
 - takeScreenshot: f5-strip
 - tapOn: "Switch model"
 - extendedWaitUntil:
-    visible: "Model, .*"
+    visible: "Search models"
     timeout: 10000
 - takeScreenshot: f5-switch-model
 - swipe:

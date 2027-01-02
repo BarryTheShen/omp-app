@@ -27,17 +27,17 @@ appId: app.ompapp.native
 - takeScreenshot: f9-progress
 - tapOn: "More panels"
 - tapOn: "Usage"
-# The tab opens on this chat's figures; the accounts' windows are further down.
+# The tab opens on the accounts' limits; this chat's figures are further down.
 - extendedWaitUntil:
-    visible: "Current context"
+    visible: "Limits"
     timeout: 30000
 # Each swipe and look takes some 5 s on a busy runner: 20 s, Maestro's own limit, was over with the words on the screen.
 - scrollUntilVisible:
-    element: "Your accounts"
+    element: "Tokens and messages"
     direction: DOWN
     timeout: 90000
 - scrollUntilVisible:
-    element: "This chat"
+    element: "Limits"
     direction: UP
     timeout: 90000
 - takeScreenshot: f9-usage
@@ -49,21 +49,20 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "No background jobs"
     timeout: 10000
-- assertVisible: "Pause all chats"
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "No open threads in this chat."
     timeout: 15000
 - takeScreenshot: f9-workbench
 - tapOn: "More panels"
-- tapOn: "Questions"
+- tapOn: "Side questions"
 - extendedWaitUntil:
     visible: "No side questions yet"
     timeout: 15000
 - takeScreenshot: f9-questions
 - tapOn: "Files"
 - extendedWaitUntil:
-    visible: "New file"
+    visible: "Folder actions"
     timeout: 15000
 - takeScreenshot: f9-files
 - tapOn: "More panels"

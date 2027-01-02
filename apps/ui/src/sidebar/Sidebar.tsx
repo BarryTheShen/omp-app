@@ -20,8 +20,8 @@ import {
   CircleStop,
   Clock,
   Ellipsis,
-  Gauge,
   Keyboard,
+  LayoutDashboard,
   Lightbulb,
   ListPlus,
   type LucideIcon,
@@ -76,6 +76,7 @@ import { folderName } from "../folders/folder";
 import { InboxButton } from "../inbox/InboxButton";
 import { isImeEnter } from "../keys/ime";
 import { KEYS, keycap } from "../keys/table";
+import { shortLength } from "../lengths";
 import { useLongPress } from "../longPress";
 import { useDrawn } from "../perf/drawn";
 import type { PlaceStore } from "../place/placeStore";
@@ -104,8 +105,10 @@ import { WakeUpsDialog } from "../wakeUps/WakeUps";
 import { WAKE_UPS } from "../wakeUps/words";
 import { useFolded, useUnfoldedHelpers } from "./folding";
 import { type HelperOfChat, HelperRows, HelpersArrow, type HelpersHost } from "./HelperRows";
+import { useHeldOrder, useOpenHold } from "./heldOrder";
 import { ListHold } from "./listHold";
 import { snippet, useMeaningSearch } from "./meaning";
+import { SEARCH_FAILED, useOtherFolders } from "./otherFolders";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
 import { useHelperCounts } from "./useHelpers";
@@ -172,6 +175,7 @@ export function Sidebar({
   onDelete,
   onStopRunning,
   onSettings,
+  onSearchSettings,
   onAgent,
   onHelper,
   onAllHelpers,
@@ -210,6 +214,8 @@ export function Sidebar({
   /** Ends a running chat's process (D1); refused with the reason when another tab has it open. */
   readonly onStopRunning: (id: ThreadId) => Promise<void>;
   readonly onSettings: () => void;
+  /** Opens the settings at the search by meaning. */
+  readonly onSearchSettings: () => void;
   /** Opens an agent's page. */
   readonly onAgent: (id: AgentId) => void;
   /** Opens one of a chat's helpers. */
@@ -283,6 +289,8 @@ export function Sidebar({
   const counts = useHelperCounts(client);
   const [unfolded, foldHelpers] = useUnfoldedHelpers();
   const [hold] = useState(() => new ListHold());
+  const opened = useOpenHold(phone && !hidden);
+  const heldOrder = useHeldOrder(phone ? opened : hold, `${folder}\0${needle}`);
   const waiting = new Set(
     running.filter((chat) => chat.state === "waiting").map((chat) => chat.threadId),
   );
@@ -301,7 +309,8 @@ export function Sidebar({
     ...matching.filter((session) => goesOn(session) && !waiting.has(session.id)),
     ...matching.filter((session) => !goesOn(session)),
   ];
-  const pinned = shown.filter((session) => list.pinned.has(session.id));
+  // In the order they were pinned: one that begins to work does not move them.
+  const pinned = [...list.pinned].flatMap((id) => shown.find((session) => session.id === id) ?? []);
   const rest = shown.filter((session) => !list.pinned.has(session.id));
   const listed = new Set(list.sessions.map((session) => session.id));
   const starting = list.starting.filter(
@@ -324,6 +333,7 @@ export function Sidebar({
       (needle === "" || runningTitleOf(chat).toLowerCase().includes(needle)),
   );
   const agentsShown = agents.filter((agent) => agentHolds(agent, needle));
+  const others = useOtherFolders(client, query, folder);
   const runningOf = new Map(running.map((chat) => [chat.threadId, chat]));
   /** A chat's name when no list has its row: from the server's running chats, else its first message. */
   const unsavedTitleOf = (id: ThreadId): string => {
@@ -587,6 +597,20 @@ export function Sidebar({
         does={does}
       />,
     );
+  const among = new Map<string, ReactNode>([
+    ...starting.map((chat) => [chat.id, startingRow(chat)] as const),
+    ...rest.filter(goesOn).map((session) => [session.id, row(session)] as const),
+    ...(needle === "" ? elsewhere.map((chat) => [chat.threadId, runningRow(chat)] as const) : []),
+    ...rest
+      .filter((session) => !goesOn(session))
+      .map((session) => [session.id, row(session)] as const),
+  ]);
+  const chatRows = heldOrder([...among.keys()]).map((id) => among.get(id));
+  const named = new Set<ThreadId>([
+    ...elsewhere.map((chat) => chat.threadId),
+    ...lasting.map(({ chat }) => chat),
+  ]);
+  const foundElsewhere = others.chats.filter((chat) => !named.has(chat.id));
   return (
     <nav
       aria-label="Chats"
@@ -603,6 +627,7 @@ export function Sidebar({
       onPointerLeave={() => hold.set(false)}
       // A finger landing anywhere but on the open row shuts it, as a phone's lists do.
       onPointerDownCapture={(event) => {
+        if (phone) opened.set(true);
         if (swiped === null) return;
         if (event.target instanceof Element && event.target.closest("[data-swiped='true']")) return;
         setSwiped(null);
@@ -679,24 +704,48 @@ export function Sidebar({
         )}
         {/* One array, keyed by chat: a chat whose file comes keeps its row's element as it moves to its saved row. */}
         <Section
-          label="Chats"
+          label={needle === "" ? "Chats" : "This folder"}
           {...section("Chats")}
           // A phone has New chat at the foot of the list, in the thumb's reach.
           action={phone ? undefined : <Add label="New chat" tour="new-chat" onClick={onNewChat} />}
         >
-          {[
-            ...starting.map(startingRow),
-            ...rest.filter(goesOn).map(row),
-            ...elsewhere.map(runningRow),
-            ...rest.filter((session) => !goesOn(session)).map(row),
-          ]}
+          {chatRows}
         </Section>
+        {needle !== "" && (elsewhere.length > 0 || foundElsewhere.length > 0) && (
+          <Section label="Other folders">
+            {[
+              ...elsewhere.map(runningRow),
+              ...foundElsewhere.map((chat) => (
+                <FoundRow
+                  key={chat.id}
+                  title={marked(chat.name, query)}
+                  folder={folderName(chat.at.folder, home)}
+                  time={shortLength(Math.max(0, Date.now() - Date.parse(chat.at.updatedAt)))}
+                  current={middle.chat === chat.id}
+                  onOpen={() =>
+                    onOpen({
+                      kind: "existing",
+                      threadId: chat.id,
+                      sessionFile: chat.at.sessionFile,
+                      folder: chat.at.folder,
+                    })
+                  }
+                />
+              )),
+            ]}
+          </Section>
+        )}
         {needle !== "" &&
-          [shown, starting, elsewhere, lasting, agentsShown].every((each) => each.length === 0) && (
+          (others.failed ||
+            [shown, starting, elsewhere, foundElsewhere, lasting, agentsShown].every(
+              (each) => each.length === 0,
+            )) && (
             <p className="px-2 py-1 text-xs text-t3">
-              {list.readingOlder
-                ? "Searching older chats…"
-                : `No chat title contains "${query.trim()}".`}
+              {others.failed
+                ? SEARCH_FAILED
+                : list.readingOlder || others.asking
+                  ? "Searching all folders…"
+                  : `No chat title contains "${query.trim()}".`}
             </p>
           )}
         <ByMeaning
@@ -706,13 +755,14 @@ export function Sidebar({
             new Set([
               ...shown.map((session) => session.id),
               ...elsewhere.map((chat) => chat.threadId),
+              ...foundElsewhere.map((chat) => chat.id),
               ...lasting.map(({ chat }) => chat),
             ])
           }
           home={home}
           current={middle.chat}
           onOpen={onOpen}
-          onSettings={onSettings}
+          onSettings={onSearchSettings}
         />
       </div>
       {problem !== null && (
@@ -748,7 +798,7 @@ export function Sidebar({
             className="relative text-t2"
             onClick={onDashboard}
           >
-            <Gauge />
+            <LayoutDashboard />
             {dashboardWaiting > 0 && (
               <span
                 aria-hidden="true"
@@ -950,41 +1000,74 @@ function ByMeaning({
   return (
     <Section label="By meaning">
       {matches.map((match) => (
-        <li key={match.threadId} className="rounded-md hover:bg-l1 has-[[aria-current=true]]:bg-l2">
-          <button
-            type="button"
-            className="flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1 text-left text-t2 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:text-t1 max-sm:min-h-11 tablet:min-h-11"
-            aria-current={current === match.threadId ? "true" : undefined}
-            onClick={() =>
-              onOpen({
-                kind: "existing",
-                threadId: match.threadId,
-                sessionFile: match.sessionFile,
-                folder: match.folder,
-              })
-            }
-          >
-            <span className="truncate text-[0.8125rem]">
-              {match.title === "" ? "Untitled chat" : match.title}
-            </span>
-            <span className="line-clamp-2 text-xs text-t3">
-              {snippet(match.passage, query).map((part, index) =>
-                part.marked ? (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
-                  <mark key={index} className="bg-transparent font-medium text-t1">
-                    {part.text}
-                  </mark>
-                ) : (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
-                  <span key={index}>{part.text}</span>
-                ),
-              )}
-            </span>
-            <span className="truncate text-[11px] text-t3">{folderName(match.folder, home)}</span>
-          </button>
-        </li>
+        <FoundRow
+          key={match.threadId}
+          title={match.title === "" ? "Untitled chat" : match.title}
+          folder={folderName(match.folder, home)}
+          current={current === match.threadId}
+          onOpen={() =>
+            onOpen({
+              kind: "existing",
+              threadId: match.threadId,
+              sessionFile: match.sessionFile,
+              folder: match.folder,
+            })
+          }
+        >
+          <span className="line-clamp-2 text-xs text-t3">{marked(match.passage, query)}</span>
+        </FoundRow>
       ))}
     </Section>
+  );
+}
+
+/** `text`, cut around the words of `query` and with them marked. */
+const marked = (text: string, query: string): ReactNode =>
+  snippet(text, query).map((part, index) =>
+    part.marked ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
+      <mark key={index} className="bg-transparent font-medium text-t1">
+        {part.text}
+      </mark>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
+      <span key={index}>{part.text}</span>
+    ),
+  );
+
+/** A chat a search found outside the list: its title, what `children` say of it, and its folder. */
+function FoundRow({
+  title,
+  folder,
+  time,
+  current,
+  onOpen,
+  children,
+}: {
+  readonly title: ReactNode;
+  readonly folder: string;
+  readonly time?: string;
+  /** It is the chat shown. */
+  readonly current: boolean;
+  readonly onOpen: () => void;
+  readonly children?: ReactNode;
+}): ReactNode {
+  return (
+    <li className="rounded-md hover:bg-l1 has-[[aria-current=true]]:bg-l2">
+      <button
+        type="button"
+        className="flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1 text-left text-t2 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:text-t1 max-sm:min-h-11 tablet:min-h-11"
+        aria-current={current ? "true" : undefined}
+        onClick={onOpen}
+      >
+        <span className="flex w-full min-w-0 items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{title}</span>
+          {time !== undefined && <span className="shrink-0 text-[11px] text-t3">{time}</span>}
+        </span>
+        {children}
+        <span className="max-w-full truncate text-[11px] text-t3">{folder}</span>
+      </button>
+    </li>
   );
 }
 

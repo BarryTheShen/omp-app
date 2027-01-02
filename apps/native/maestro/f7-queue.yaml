@@ -1,5 +1,5 @@
 # The queue and pause: while omp answers, a queued message shows as a row with Edit (which takes it back into the box);
-# ⏸ pauses the chat (the paused row with Resume), ▶ resumes it; a touch and hold on ↑ offers Queue for later.
+# ⏸ pauses the chat (the paused row with Resume), ▶ resumes it; a touch and hold on ↑ offers Send later.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -46,7 +46,7 @@ appId: app.ompapp.native
 - tapOn:
     id: "message-box"
 - inputText: "later please"
-# While omp works, the touch and hold on Send offers After this reply and the queue for later (Composer.tsx queueLater).
+# While omp works, the touch and hold on Send opens Send later (SendLaterSheet.tsx).
 - longPressOn: "Send"
 - extendedWaitUntil:
     visible: "Send later"

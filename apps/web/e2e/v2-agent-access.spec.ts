@@ -281,7 +281,8 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
       try {
         computer.sendState(true);
         await page.getByRole("button", { name: "Details" }).click();
-        await page.getByRole("tab", { name: "Agent access" }).click();
+        await page.getByRole("button", { name: "More" }).click();
+        await page.getByRole("menuitem", { name: "Agent access" }).click();
         const panel: Locator = page.getByRole("tabpanel", { name: "Agent access" });
         const turnOff = panel.getByRole("button", { name: "Turn off access to build-server" });
         await expect(turnOff).toBeVisible({ timeout: 30_000 });
@@ -461,7 +462,8 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
           });
           const phone = await realApp.open({ path: "/", context });
           await phone.getByRole("button", { name: "Details" }).click({ timeout: 120_000 });
-          await phone.getByRole("tab", { name: "Agent access" }).click();
+          await phone.getByRole("button", { name: "More" }).click();
+          await phone.getByRole("menuitem", { name: "Agent access" }).click();
           const laptop = phone
             .getByRole("tabpanel", { name: "Agent access" })
             .getByRole("list", { name: "Computers" })

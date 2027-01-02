@@ -211,7 +211,7 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
         await form.getByLabel("API token").fill("token-123");
         await form.getByLabel("Page ID").fill("20240101120000-abcdefg");
         await form.getByRole("button", { name: "Save and copy" }).click();
-        await expect(copy).toContainText("Last copied", { timeout: 30_000 });
+        await expect(copy).toContainText("Last copied at", { timeout: 30_000 });
         expect(tokens).toEqual(["Token token-123"]);
         expect(blocks.get("20261109000001-copyabc")).toContain("- [ ] Write the plan");
 

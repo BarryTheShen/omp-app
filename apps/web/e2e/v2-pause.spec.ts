@@ -247,11 +247,11 @@ realTest.describe("pausing a chat", () => {
     async ({ realApp }) => {
       const page = await newChat(realApp);
       await palette(page, "Pause all chats");
-      await expect(page.getByText("Paused 1 chat.")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("1 chat paused")).toBeVisible({ timeout: 30_000 });
       await expect(paused(page)).toBeVisible();
 
       await palette(page, "Resume all chats");
-      await expect(page.getByText("Resumed 1 chat.")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("1 chat resumed")).toBeVisible({ timeout: 30_000 });
       await expect(paused(page)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },

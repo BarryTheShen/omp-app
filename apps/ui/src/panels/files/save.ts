@@ -4,7 +4,7 @@ import { type FilesClient, failureCode, readFileBytes, uploadBytes } from "./tra
 
 /**
  * Saving an open text file (#2782): a save carries the hash the file had when it was opened, so a file changed on disk
- * since then is never overwritten silently; the conflict is the person's to settle.
+ * since then is never overwritten silently: both texts show, and the person settles which stays.
  */
 
 const encoder = new TextEncoder();
@@ -34,30 +34,19 @@ export async function saveText(
   }
 }
 
-/** The four ways out of "This file changed since you opened it". */
-export type ConflictChoice = "compare" | "overwrite" | "copy" | "discard";
-
-export type ConflictOutcome =
-  /** Overwrite: the person's text is on disk now. */
-  | { readonly kind: "overwritten"; readonly hash: FileHash }
-  /** Save as copy: the person's text went to a copy beside it; the open file is the disk's again. */
-  | {
-      readonly kind: "copied";
-      readonly copy: WorkspaceRelativePath;
-      readonly diskText: string;
-      readonly diskHash: FileHash | null;
-    }
-  /** Discard mine: the disk's text replaces the person's. */
-  | { readonly kind: "discarded"; readonly diskText: string; readonly diskHash: FileHash | null }
-  /** Compare: the disk's text and hash, for a merge saved against that hash. */
-  | { readonly kind: "compare"; readonly diskText: string; readonly diskHash: FileHash | null };
+/** A file that changed since it was opened: the disk's text, and the hash a save over it carries. */
+export interface OnDisk {
+  readonly diskText: string;
+  /** Null when the file is gone. */
+  readonly diskHash: FileHash | null;
+}
 
 /** The disk's text and hash now; empty and null when the file is gone. */
-async function disk(
+export async function onDisk(
   files: FilesClient,
   folder: FolderPath,
   path: WorkspaceRelativePath,
-): Promise<{ diskText: string; diskHash: FileHash | null }> {
+): Promise<OnDisk> {
   try {
     const { hash } = await files.stat({ folder, path });
     const { bytes } = await readFileBytes(files, folder, path);
@@ -68,30 +57,18 @@ async function disk(
   }
 }
 
-export async function resolveConflict(
-  choice: ConflictChoice,
+/** Saves `text` in a dated copy beside the file, and says where. */
+export async function saveCopy(
   files: FilesClient,
   folder: FolderPath,
   path: WorkspaceRelativePath,
-  mine: string,
+  text: string,
   now: Date = new Date(),
-): Promise<ConflictOutcome> {
-  switch (choice) {
-    case "overwrite": {
-      const hash = await uploadBytes(files, folder, path, encoder.encode(mine));
-      return { kind: "overwritten", hash };
-    }
-    case "copy": {
-      const copy = childPath(
-        parentOf(path),
-        conflictCopyName(baseName(path), now),
-      ) as WorkspaceRelativePath;
-      await uploadBytes(files, folder, copy, encoder.encode(mine), { expectedHash: null });
-      return { kind: "copied", copy, ...(await disk(files, folder, path)) };
-    }
-    case "discard":
-      return { kind: "discarded", ...(await disk(files, folder, path)) };
-    case "compare":
-      return { kind: "compare", ...(await disk(files, folder, path)) };
-  }
+): Promise<WorkspaceRelativePath> {
+  const copy = childPath(
+    parentOf(path),
+    conflictCopyName(baseName(path), now),
+  ) as WorkspaceRelativePath;
+  await uploadBytes(files, folder, copy, encoder.encode(text), { expectedHash: null });
+  return copy;
 }

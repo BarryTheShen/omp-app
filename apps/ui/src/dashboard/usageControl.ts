@@ -24,6 +24,7 @@ import { atMoment, moment } from "../clock";
 import { afterOutage, keepReading } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
+import { offerUndo } from "../undoOffer";
 import { problemWords } from "./problems";
 
 /** Each part as this device saw it last: shown at once, after a reload or a launch too, while it is read again. */
@@ -50,6 +51,43 @@ export function scopeWords(rule: UsageRule, scope: UsageRuleScope): string {
   const on = scope.provider === null ? "" : ` on ${scope.provider}`;
   if (scope.everyChat) return `All chats${on}`;
   return `${rule.chats.length === 1 ? "1 chat" : `${rule.chats.length} chats`}${on}`;
+}
+
+/**
+ * The rules removed on this page: out of the list from the press on, and each with Undo, which brings it back with its
+ * conditions, its chats and its scope.
+ */
+export function useRemovedRules(
+  client: AppClient,
+  reload: () => void,
+): {
+  readonly removed: ReadonlySet<string>;
+  /** Rejects as the server does, with the rule in the list again. */
+  readonly remove: (rule: UsageRule) => Promise<void>;
+} {
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const list = (id: string): void =>
+    setRemoved((now) => new Set([...now].filter((each) => each !== id)));
+  const remove = async (rule: UsageRule): Promise<void> => {
+    const session = client.port(ChatSessionPort);
+    setRemoved((now) => new Set([...now, rule.id]));
+    try {
+      // Read before: the server removes a rule's scope with it.
+      const { scopes } = await session.usageRuleScopes({});
+      await session.removeUsageRule({ id: rule.id });
+      const scope = scopes.find(({ id }) => id === rule.id);
+      offerUndo("Rule removed", async () => {
+        await session.setUsageRule(rule);
+        if (scope !== undefined) await session.setUsageRuleScope(scope);
+        list(rule.id);
+        reload();
+      });
+    } catch (failure) {
+      list(rule.id);
+      throw failure;
+    }
+  };
+  return { removed, remove };
 }
 
 /** How often the pace, the rules and the held chats are read again while the page is open. */

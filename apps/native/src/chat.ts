@@ -70,11 +70,10 @@ import {
   ThinkingLevelParams,
 } from "@omp-app/contracts/chat-host";
 import { readEnded, wakeFailure } from "../../ui/src/agents/endedRead";
-import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
+import { BtwStore, keptBtw, type SendSideQuestion, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { type ChatFeature, harnessOf } from "../../ui/src/chat/harness";
 import { chatIsGone, lostWithTheLink } from "../../ui/src/chat/openFailure";
-import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { RunsOn } from "../../ui/src/chat/runsOn";
 import {
   MessageSender,
@@ -966,24 +965,19 @@ export class NativeChat {
     return (await this.#request("cancel_job", { jobId })).cancelled;
   }
 
-  /** Pauses or resumes every chat the server runs (omp's `/pause` in each); says what came of it. */
-  pauseEveryChat(paused: boolean): Promise<string> {
-    return pauseAllChats(this.client, paused);
-  }
-
   /**
-   * Asks a side question about the chat (or a follow-up in topic `recordId`), as omp's `/btw` does: answered beside the
-   * chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams in.
+   * Sends omp a side question about the chat (or a follow-up in topic `recordId`), as its `/btw` does: answered beside
+   * the chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams into
+   * `btw`, which asks (`ask`, `askLater`).
    */
-  async askBtw(question: string, recordId?: string): Promise<BtwRecord> {
+  readonly sendBtw: SendSideQuestion = async (question, recordId) => {
     await this.#whenOpen();
     const { record } = await this.#request("btw", {
       question,
       ...(recordId === undefined ? {} : { recordId }),
     });
-    this.btw.asked(record);
     return record;
-  }
+  };
 
   /** Stops the side question of topic `recordId` while it answers; false when it was not answering. */
   async cancelBtw(recordId: string): Promise<boolean> {
@@ -1187,7 +1181,7 @@ export class NativeChat {
       .action({ threadId, operationId: `mcp-${callId()}`, operation: "reload" });
   }
 
-  /** Queue for later (#14): the message becomes a task for this chat, sent when `when` comes. */
+  /** Send later (#14): the message becomes a task for this chat, sent when `when` comes. */
   async queueTask(text: string, when: TaskWhen): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a message before you queue more for later.");

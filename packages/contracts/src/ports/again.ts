@@ -83,7 +83,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
   "A0.shares": ["list", "open", "settings", "setSettings"],
   "A0.stats": ["summary", "chat"],
   "A0.status": ["read"],
-  "A0.tasks": ["list", "update", "move", "remove"],
+  "A0.tasks": ["list", "update", "move", "remove", "putBack"],
   "A0.yourYes": ["read", "save"],
   "A0.threads": [
     "list",

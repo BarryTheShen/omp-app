@@ -61,10 +61,10 @@ realTest.describe("questions that wait for you", () => {
       });
       // The Questions button counts nothing: what stops the chat is counted on Workbench's.
       await expect(
-        rail(page).getByRole("button", { name: "Questions", exact: true }),
+        rail(page).getByRole("button", { name: "Side questions", exact: true }),
       ).toBeVisible();
-      await rail(page).getByRole("button", { name: "Questions", exact: true }).click();
-      const panel = side(page, "Questions");
+      await rail(page).getByRole("button", { name: "Side questions", exact: true }).click();
+      const panel = side(page, "Side questions");
       await expect(panel).toBeVisible();
       await expect(panel.getByRole("tab")).toHaveCount(0);
       await expect(panel.getByRole("region", { name: "The chat's questions" })).toHaveCount(0);
