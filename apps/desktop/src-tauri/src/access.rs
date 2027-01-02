@@ -970,11 +970,20 @@ fn chat_requests(chats: &Value) -> Vec<RequestNotice> {
             let thread = request["threadId"].as_str()?;
             let chat = notification_text(&named(request["chat"].as_str().unwrap_or("A chat")), 70);
             let server = request["server"].as_str().unwrap_or("");
-            let host = notification_text(server.split("://").nth(1).unwrap_or(server).trim_end_matches('/'), 80);
+            let host = notification_text(
+                server
+                    .split("://")
+                    .nth(1)
+                    .unwrap_or(server)
+                    .trim_end_matches('/'),
+                80,
+            );
             Some((
                 format!("chat:{thread}"),
                 "A chat requests access to this computer".to_owned(),
-                format!("{chat} on {host}. Select to open Agent access. Allow asks for your password."),
+                format!(
+                    "{chat} on {host}. Select to open Agent access. Allow asks for your password."
+                ),
             ))
         })
         .collect()
