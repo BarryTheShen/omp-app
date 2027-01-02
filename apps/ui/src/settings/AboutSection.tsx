@@ -272,7 +272,8 @@ export function AboutSection({ client }: { readonly client: AppClient }): ReactN
         <Button
           size="sm"
           variant="outline"
-          className="max-sm:h-11 max-sm:w-full"
+          // As wide while it checks: the line beside it stays where it is.
+          className="max-sm:h-11 max-sm:w-full sm:min-w-36"
           disabled={looking}
           onClick={look}
         >
