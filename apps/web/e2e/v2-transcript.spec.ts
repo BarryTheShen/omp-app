@@ -931,7 +931,7 @@ realTest.describe("new UI transcript: a very long chat on an iPhone", () => {
         300,
       );
       const transcript = page.getByRole("region", { name: "Transcript" });
-      await page.waitForTimeout(1_000);
+      await stands(transcript);
 
       for (let swipe = 0; swipe < 3; swipe += 1) {
         await swipeUpToTheTop(page, transcript, 700);
@@ -969,7 +969,7 @@ realTest.describe("new UI transcript: a chat of long tool output on an iPhone", 
         TOOL_WINDOW_BYTES,
       );
       const transcript = page.getByRole("region", { name: "Transcript" });
-      await page.waitForTimeout(1_000);
+      await stands(transcript);
 
       const travel = 15 * (await transcript.evaluate((element) => element.clientHeight));
       let moved = 0;
