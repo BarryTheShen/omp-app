@@ -85,6 +85,7 @@ import { useWaitProbe } from "../../perf/waits";
 import { usePhone } from "../../phone";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
+import { useStillText } from "../../stillText";
 import {
   Markdown,
   ThreadLinkContext,
@@ -1186,6 +1187,7 @@ export function ThreadView({
   // its newest entry, as a chat opens at its end. A new entry while you read at the end keeps the end in view, and one
   // while you read above moves nothing.
   const timeline = useRef<HTMLDivElement>(null);
+  useStillText(timeline);
   const placed = useRef(false);
   const atEnd = useRef(true);
   const count = entries.length;
