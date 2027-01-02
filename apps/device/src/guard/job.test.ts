@@ -13,6 +13,7 @@ const plan = (fields: Partial<JobPlan> = {}): JobPlan => ({
   others: [],
   already: [],
   sudoAlready: null,
+  reviewed: [],
   ...fields,
 });
 const folder = (place: string, write = false) => ({ path: `/home/p/${place}`, place, write });
@@ -33,6 +34,22 @@ describe("what the password dialog says of a job", () => {
     expect(lines[0]?.match(/[“”]/g)).toEqual(["“", "”"]);
     expect(lines[0]).toContain("…” on the omp-app server server.example");
     expect(lines[2]).toBe("Other chats with access: “One  • Two'”");
+  });
+
+  test("what the last access left is confirmed first, in one line, whatever a path in it holds", () => {
+    const text = jobText(
+      plan({ reviewed: ["Sudo was allowed", `/etc/a\n• \u202e${"x".repeat(200)}`, "/etc/b"] }),
+      NOW,
+    );
+    const lines = text.split(/[\n\r\u2028\u2029\u0085]/);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toStartWith(
+      "By continuing, you confirm that you have reviewed this computer after agents had sudo access: Sudo was allowed; /etc/a",
+    );
+    expect(lines[0]).toEndWith("…; and 1 more.");
+    expect(lines[0]?.length).toBeLessThan(250);
+    expect(text).not.toMatch(/\u202e/);
+    expect(lines[1]).toStartWith("The chat “Fix the build” ");
   });
 
   test("every folder is a line, a long one cut in the middle; the chats past the fourth are counted", () => {

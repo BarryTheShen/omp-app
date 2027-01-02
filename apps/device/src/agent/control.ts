@@ -16,6 +16,8 @@ const Request = z.discriminatedUnion("op", [
     op: z.literal("on"),
     pid: z.number().int().positive(),
     minutes: z.number().int().min(1).max(LONGEST_ON_MINUTES),
+    /** The person reviewed what the last access left; their password confirms it with this. */
+    reviewed: z.boolean().optional(),
   }),
   z.strictObject({ op: z.literal("off") }),
   z.strictObject({ op: z.literal("acknowledge"), pid: z.number().int().positive() }),
@@ -73,6 +75,7 @@ const Request = z.discriminatedUnion("op", [
       .array(z.strictObject({ path: z.string().min(1).max(4_096), write: z.boolean() }))
       .max(50),
     sudoMinutes: z.number().int().min(1).max(30).nullable(),
+    reviewed: z.boolean().optional(),
   }),
   z.strictObject({ op: z.literal("end-job"), threadId: z.string().min(1).max(200) }),
   /** A code for one more phone that may allow jobs, answered with the code itself: only for a window of the app's own. */
@@ -155,7 +158,7 @@ export async function serveControl(path: string, agent: Agent): Promise<() => vo
             answer(null);
             return;
           case "on":
-            void agent.on(request.pid, request.minutes).then(answer);
+            void agent.on(request.pid, request.minutes, request.reviewed).then(answer);
             return;
           case "off":
             void agent.off().then(() => answer(null));

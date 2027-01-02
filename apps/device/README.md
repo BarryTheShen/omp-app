@@ -104,7 +104,7 @@ Include /run/user/<uid>/omp-app-access/ssh_config
 | Sudo for the agent account (asks your password) | Panel → Allow sudo for 5, 15 or 30 min; tray → 30 min | `omp-app-device sudo [--for <minutes>]` |
 | What runs now | The panel → Agent sessions on this computer | `omp-app-device watch` |
 | State, and what changed last time | The panel | `omp-app-device status` |
-| Reviewed what changed | The panel → Mark as reviewed | `omp-app-device acknowledge` |
+| Reviewed what changed | The panel → "I have reviewed this computer", then Allow access… or Turn on (one password for both) | `omp-app-device acknowledge` |
 | Let a chat in (asks your password) | The chat's request → Allow; or Give a chat access | `omp-app-device allow-chat <chat id>` (`status` lists requests) |
 | Share a folder (asks your password) | The folder's request → Allow; or Share a folder | `omp-app-device allow-folder <id> [--write]` |
 | Turn a request down | Deny | `omp-app-device deny-chat <chat id>`, `deny-folder <id>` |
@@ -121,7 +121,12 @@ Asking again while a job runs adds to it. A job's end closes the chat's sessions
 unmounts them and removes its sudo, but for what another job or a shared folder of yours still holds. Access that a job
 turned on goes off with the last job; access you turned on yourself keeps its own time. The guard holds the jobs in its
 memory only, so none outlives it. A sudo grant leaves its review behind also when the guard or the computer stops
-without an off.
+without an off. The next access can confirm that review with its own password: the dialog then says so first, and the
+review is settled only once the person has given the password.
+
+While no window of the desktop app is open, the agent shows the requests itself, in notifications that start the app: the
+server tells it which ones wait, with their time, folders and reason. They give nothing. It hears of them only while its
+link to the server is open, which is while access is on or an iPhone or iPad is added.
 
 **Phones.** An iPhone or iPad that the person added can allow a job in place of the password (the polkit action
 `dev.ompapp.device.phone` asks for it once). The guard makes a key for it and shows it as a code, in a window of the

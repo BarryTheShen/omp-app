@@ -339,8 +339,11 @@ test("a request that the computer refuses, and one stopped at Face ID, stay with
 
 /** A question of a thread, as its two pages draw it: the request in its place, or what it says. */
 function Asked({ client, ask, id }: { client: AppClient; ask: string; id: string }) {
-  return useAccessQuestion(client, { thread: "mx1", ask, question: { id } }) ?? "As written";
+  const says = (words: string | null) => void did.push(words);
+  return useAccessQuestion(client, { thread: "mx1", ask, question: { id } }, says) ?? "As written";
 }
+/** What the question was told was done with it, one after the other. */
+const did: (string | null)[] = [];
 const asked =
   (ask: string, id = "access") =>
   (client: AppClient): ReactElement =>
@@ -354,13 +357,18 @@ test("a request that the app asks for in a thread is allowed there, on a phone t
     asks: work.asks.map((each) => ({ ...each, question: { thread: "mx1", ask: "e4" } })),
     phones,
   };
+  let problem: string | null = "its screen is locked. Unlock it and try again";
   const says = {
     phoneNumber: () => ({ problem: null, number: NUMBER }),
-    phoneAllow: () => ({ problem: null }),
+    phoneAllow: () => ({ problem }),
   };
   const here = await tab(true, now, says, asked("e4"));
   expect(here.place.textContent).toContain("Read and change");
   await here.press("Allow “Other work”");
+  expect(did).toEqual(["Allowed", null]);
+  problem = null;
+  await here.press("Allow “Other work”");
+  expect(did).toEqual(["Allowed", null, "Allowed"]);
   expect(here.calls.find(([method]) => method === "phoneAllow")?.[1]).toMatchObject({
     id: "ask-1",
     minutes: 60,
@@ -369,6 +377,10 @@ test("a request that the app asks for in a thread is allowed there, on a phone t
   expect(here.place.textContent).toBe("As written");
   await here.end();
   const notAdded = { ...now, phones: [{ machineId: LAPTOP, phones: [] }] };
+  const denied = await tab(true, now, { ...says, deny: () => now }, asked("e4"));
+  await denied.press("Deny “Other work”");
+  expect(did.at(-1)).toBe("Denied");
+  await denied.end();
   for (const [then, draws] of [
     [now, asked("e5")],
     [now, asked("e4", "place")],

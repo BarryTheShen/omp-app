@@ -197,25 +197,39 @@ it("a point that is not selected is not asked for; Deny goes to the server alone
   expect(page.textContent).not.toContain("Find out why");
 });
 
-it("nothing is allowed while the changes of the last access are to be reviewed", async () => {
+it("nothing is allowed until the changes of the last access are ticked as reviewed, and one password confirms it", async () => {
   const { client } = server([machine(LAPTOP, "laptop")], { asks: [ask(LAPTOP)], jobs: [] });
-  desktopWindow({ review: { pending: true, changed: ["/etc/hosts"] } });
-  const { page } = await shown(client);
+  const desktop = desktopWindow({ review: { pending: true, changed: ["/etc/hosts"] } });
+  const { page, now } = await shown(client);
   const card = labelled(page, "Request from Scrolling in the old app");
   expect(button(card, "Allow…").disabled).toBe(true);
   expect(button(card, "Deny").disabled).toBe(false);
-  button(page, "Mark as reviewed");
+  expect(() => button(page, "Mark as reviewed")).toThrow();
+  const tick = [...page.querySelectorAll("label")].find(
+    ({ textContent }) => textContent === "I have reviewed this computer",
+  );
+  await now(() => tick?.click());
+  await now(() => button(card, "Allow…").click());
+  expect(desktop.asked()).toEqual([
+    ["access_job", expect.objectContaining({ threadId: "t-1", reviewed: true })],
+  ]);
 });
 
 it("a computer whose version knows no jobs shows the request to read, and its steps one by one", async () => {
   const { client } = server([machine(LAPTOP, "laptop")], { asks: [ask(LAPTOP)], jobs: [] });
-  desktopWindow({ jobs: null });
-  const { page } = await shown(client);
+  const desktop = desktopWindow({
+    jobs: null,
+    review: { pending: true, changed: ["/etc/hosts"] },
+  });
+  const { page, now } = await shown(client);
+  await now(() => button(page, "Mark as reviewed").click());
+  expect(desktop.asked()).toEqual([["access_acknowledge", undefined]]);
   const card = labelled(page, "Request from Scrolling in the old app");
   expect([...card.querySelectorAll("button")].map((each) => each.textContent)).toEqual(["Deny"]);
   expect(card.textContent).toContain("allow each part separately below");
   labelled(page, "Turn on for");
   expect(() => button(page, "Allow access…")).toThrow();
+  expect(page.textContent).not.toContain("I have reviewed this computer");
 });
 
 it("a running job shows what it may do and what runs, is extended from what is left, and ends", async () => {

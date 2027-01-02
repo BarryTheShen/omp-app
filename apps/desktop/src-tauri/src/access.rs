@@ -189,13 +189,15 @@ pub async fn access_on(
     app: AppHandle,
     window: tauri::WebviewWindow,
     minutes: u32,
+    reviewed: Option<bool>,
 ) -> Result<Value, String> {
-    let pid = std::process::id();
-    let minutes = minutes.clamp(1, LONGEST_ON);
-    for_linked_window(&app, &window, false, move |_| {
-        one_dialog(json!({ "op": "on", "pid": pid, "minutes": minutes }))
-    })
-    .await
+    let request = json!({
+        "op": "on",
+        "pid": std::process::id(),
+        "minutes": minutes.clamp(1, LONGEST_ON),
+        "reviewed": reviewed == Some(true),
+    });
+    for_linked_window(&app, &window, false, move |_| one_dialog(request)).await
 }
 
 #[tauri::command]
@@ -364,8 +366,10 @@ pub async fn access_share_folder(
 
 /// Gives a chat its whole job with one password: access for `minutes` (1 to 480), each of `folders` (`{ path, write }`)
 /// and sudo for `sudo_minutes` (1 to 30). The guard checks every part first and writes the dialog's words from them;
-/// any part that fails leaves nothing. For a chat with a job it only adds: longer, or more.
+/// any part that fails leaves nothing. For a chat with a job it only adds: longer, or more. `reviewed`: the person looked
+/// at what the last access left, which the same password then confirms.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Each is a value of the page's call.
 pub async fn access_job(
     app: AppHandle,
     window: tauri::WebviewWindow,
@@ -374,8 +378,9 @@ pub async fn access_job(
     minutes: u32,
     folders: Vec<Value>,
     sudo_minutes: Option<u32>,
+    reviewed: Option<bool>,
 ) -> Result<Value, String> {
-    let request = job_request(
+    let mut request = job_request(
         std::process::id(),
         &thread_id,
         &chat,
@@ -383,6 +388,7 @@ pub async fn access_job(
         &folders,
         sudo_minutes,
     );
+    request["reviewed"] = json!(reviewed == Some(true));
     for_linked_window(&app, &window, false, move |_| one_dialog(request)).await
 }
 
@@ -499,10 +505,12 @@ pub async fn access_requests(
     requests: Vec<Value>,
 ) -> Result<Value, String> {
     let origin = crate::server::window_origin(&app, window.label());
+    let own = app.clone();
     for_linked_window(&app, &window, false, move |linked| {
         if linked["server"].as_str() != origin.as_deref() {
             return Err("This computer is not linked to the server this window shows.".to_owned());
         }
+        open_if_just_started(&own, !requests.is_empty());
         keep_request_notifications("job:", job_requests(&requests));
         Ok(Value::Null)
     })
@@ -903,9 +911,10 @@ fn take(app: &AppHandle, event: Value) {
             let _ = app.clone().run_on_main_thread(move || {
                 if on {
                     show_tray(&app);
-                } else {
-                    let _ = app.remove_tray_by_id(TRAY);
-                    *left_item().lock().expect("the tray line lock") = None;
+                } else if let Some(tray) = app.tray_by_id(TRAY) {
+                    // Hidden, never removed: an indicator of this name can be made once in the app's life. Made anew
+                    // for the next access, it was refused, and only the first access had its icon.
+                    let _ = tray.set_visible(false);
                 }
             });
         }
@@ -914,8 +923,9 @@ fn take(app: &AppHandle, event: Value) {
         // Sudo allowed, and the summary when access turns off.
         Some("notice") => {
             let text = notification_text(event["text"].as_str().unwrap_or(""), 600);
-            commands::notify(app.clone(), "Agent access".to_string(), text);
+            commands::notify_access(text);
         }
+        Some("jobs") => answered(&mut rung().lock().expect("the rung lock"), &event["jobs"]),
         Some("chats") => {
             let waiting = chat_requests(&event["chats"]);
             open_if_just_started(app, !waiting.is_empty());
@@ -1043,8 +1053,8 @@ fn length(minutes: u64) -> String {
         .join(" ")
 }
 
-/// How long after a chat's request was shown another of the same chat shows no notification: a chat that asks again
-/// and again changes its card, and cannot ring each time.
+/// How long after a chat's request was shown another of the same chat shows no notification, unless it was allowed
+/// (`answered`): a chat that asks again and again changes its card, and cannot ring each time.
 const QUIET_AFTER_A_REQUEST: Duration = Duration::from_secs(600);
 
 /// Whether a chat's request may ring now; noted as shown when it may. Only requests for jobs are held back: the
@@ -1061,10 +1071,24 @@ fn may_ring(rung: &mut HashMap<String, Instant>, key: &str, now: Instant) -> boo
     true
 }
 
+/// When each chat's request rang last, by the notification's name.
+fn rung() -> &'static Mutex<HashMap<String, Instant>> {
+    static RUNG: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    RUNG.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The chats with a job were allowed what they asked for: the next request of each rings again at once.
+fn answered(rung: &mut HashMap<String, Instant>, jobs: &Value) {
+    for job in jobs.as_array().into_iter().flatten() {
+        if let Some(thread) = job["threadId"].as_str() {
+            rung.remove(&format!("job:{thread}"));
+        }
+    }
+}
+
 /// Shows a notification for each request of this kind (`prefix`) that has none yet, and takes away the notifications
 /// of requests no longer waiting (answered in the panel, given up, or the agent stopped).
 fn keep_request_notifications(prefix: &str, waiting: Vec<RequestNotice>) {
-    static RUNG: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
     // One at a time: two windows that hand over the same requests show one notification for each.
     static KEEPING: Mutex<()> = Mutex::new(());
     let _keeping = KEEPING.lock().expect("the notifications lock");
@@ -1090,9 +1114,8 @@ fn keep_request_notifications(prefix: &str, waiting: Vec<RequestNotice>) {
         {
             continue;
         }
-        let rung = RUNG.get_or_init(|| Mutex::new(HashMap::new()));
         if !may_ring(
-            &mut rung.lock().expect("the rung lock"),
+            &mut rung().lock().expect("the rung lock"),
             &key,
             Instant::now(),
         ) {
@@ -1225,7 +1248,8 @@ fn left_item() -> &'static Mutex<Option<MenuItem<tauri::Wry>>> {
 /// The red icon, with no text beside it: GNOME's tray draws an indicator's label as a small dot next to the icon. The
 /// time left is the menu's first line and the tooltip.
 fn show_tray(app: &AppHandle) {
-    if app.tray_by_id(TRAY).is_some() {
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let _ = tray.set_visible(true);
         refresh_tray(app);
         return;
     }
@@ -1300,7 +1324,7 @@ fn refresh_tray(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{
-        chat_requests, denial, folder_requests, job_request, job_requests, may_ring,
+        answered, chat_requests, denial, folder_requests, job_request, job_requests, may_ring,
         notification_text, refused_for, QUIET_AFTER_A_REQUEST,
     };
     use serde_json::{json, Value};
@@ -1375,7 +1399,16 @@ mod tests {
         assert!(may_ring(&mut rung, "job:t2", start));
         assert!(may_ring(&mut rung, "chat:t1", start));
         assert!(may_ring(&mut rung, "chat:t1", start));
-        assert!(may_ring(&mut rung, "job:t1", start + QUIET_AFTER_A_REQUEST));
+        let later = start + QUIET_AFTER_A_REQUEST;
+        assert!(may_ring(&mut rung, "job:t1", later));
+        assert!(may_ring(&mut rung, "job:t2", later));
+        // Once it was allowed, its next request rings: nobody knows of that one yet.
+        answered(
+            &mut rung,
+            &json!([{ "threadId": "t2" }, { "chat": "no id" }]),
+        );
+        assert!(may_ring(&mut rung, "job:t2", later));
+        assert!(!may_ring(&mut rung, "job:t1", later));
     }
 
     #[test]
