@@ -16,6 +16,7 @@ import {
   accessChallengeSigningText,
   accessRecordSigningText,
   MachineAccessFrame,
+  type PhoneFolder,
   type ServerAccessFrame,
 } from "@omp-app/contracts";
 import { ed25519Verifies, newNonce } from "./keys";
@@ -126,6 +127,7 @@ export class AccessLink {
   #jobs: readonly AccessJob[] | null = null;
   /** The phones its guard takes allowances from; null for a machine whose version takes none. */
   #phones: readonly AccessPhone[] | null = null;
+  #shared: readonly PhoneFolder[] = [];
   /** The requests it was told of last: none yet, as it begins. */
   #asksTold = "[]";
   /** What phones asked and the machine has not answered, by the number of the frame. */
@@ -184,6 +186,11 @@ export class AccessLink {
   /** The phones the machine takes allowances from; null when its version takes none. */
   get phones(): readonly AccessPhone[] | null {
     return this.#phones;
+  }
+
+  /** The folders shared with agents there until they are removed. */
+  get shared(): readonly PhoneFolder[] {
+    return this.#shared;
   }
 
   /** Whether the machine lets this chat in: until it is removed there, or for its job. */
@@ -287,6 +294,7 @@ export class AccessLink {
         if (frame.state.on && frame.reach !== undefined) this.#reach = frame.reach;
         this.#jobs = frame.jobs ?? null;
         this.#phones = frame.phones ?? null;
+        this.#shared = frame.shared ?? [];
         if (frame.grants !== undefined) {
           const before = this.#grants;
           this.#grants = new Set(frame.grants);
@@ -554,6 +562,7 @@ export class AccessLink {
     this.#reach = [];
     this.#jobs = null;
     this.#phones = null;
+    this.#shared = [];
     for (const answer of [...this.#phoneAsks.values()])
       answer({ problem: "its connection was lost. Try again", number: null });
     this.#closeStreams("the machine's link ended");

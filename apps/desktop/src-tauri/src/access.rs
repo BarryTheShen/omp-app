@@ -968,13 +968,13 @@ fn chat_requests(chats: &Value) -> Vec<RequestNotice> {
         .iter()
         .filter_map(|request| {
             let thread = request["threadId"].as_str()?;
-            let chat = notification_text(request["chat"].as_str().unwrap_or("A chat"), 120);
+            let chat = notification_text(&named(request["chat"].as_str().unwrap_or("A chat")), 70);
             let server = request["server"].as_str().unwrap_or("");
             let host = notification_text(server.split("://").nth(1).unwrap_or(server).trim_end_matches('/'), 80);
             Some((
                 format!("chat:{thread}"),
                 "A chat requests access to this computer".to_owned(),
-                format!("\u{201c}{chat}\u{201d} on {host}. Select to open Agent access. Allow asks for your password."),
+                format!("{chat} on {host}. Select to open Agent access. Allow asks for your password."),
             ))
         })
         .collect()
@@ -995,7 +995,7 @@ fn folder_requests(folders: &Value) -> Vec<RequestNotice> {
             let reason = if why.is_empty() { String::new() } else { format!(": {why}") };
             // The chat that asked names the request in the body, where text is escaped as the chats' requests are.
             let (who, from) = match ask["chat"].as_str() {
-                Some(chat) => ("A chat", format!("\u{201c}{}\u{201d} asks for ", notification_text(chat, 120))),
+                Some(chat) => ("A chat", format!("{} asks for ", notification_text(&named(chat), 70))),
                 None => ("An agent", String::new()),
             };
             Some((
@@ -1017,7 +1017,7 @@ fn job_requests(requests: &[Value]) -> Vec<RequestNotice> {
         .take(JOB_REQUESTS)
         .filter_map(|request| {
             let thread = request["threadId"].as_str()?;
-            let chat = plain_line(request["chat"].as_str().unwrap_or("A chat"), 120);
+            let chat = named(request["chat"].as_str().unwrap_or("A chat"));
             let mut asks = vec![length(request["minutes"].as_u64().unwrap_or(0))];
             for folder in request["folders"].as_array().into_iter().flatten() {
                 asks.push(format!(
@@ -1032,7 +1032,7 @@ fn job_requests(requests: &[Value]) -> Vec<RequestNotice> {
             Some((
                 format!("job:{thread}"),
                 // A summary is plain text in the specification: only the body may be read as markup.
-                format!("\u{201c}{chat}\u{201d} requests access to this computer"),
+                format!("{chat} requests access to this computer"),
                 format!("{}. Reason: {why}", asks.join(", ")),
             ))
         })
@@ -1212,6 +1212,19 @@ fn notification_text(text: &str, most: usize) -> String {
     out
 }
 
+/// A chat's name between quotes, as the computer's agent says it (`named` in `apps/device/src/guard/job.ts`): no quote
+/// of its own can end it early, so nobody writes a sentence of the app's with it, and a long one is cut.
+fn named(chat: &str) -> String {
+    let quotes = ['"', '\u{201c}', '\u{201d}', '\u{201e}', '\u{201f}', '\u{ab}', '\u{bb}'];
+    let plain = plain_line(chat, 200).replace(quotes, "'");
+    let letters: Vec<char> = plain.trim().chars().collect();
+    let name: String = letters.iter().take(60).collect();
+    if letters.len() <= 60 {
+        return format!("\u{201c}{name}\u{201d}");
+    }
+    format!("\u{201c}{}\u{2026}\u{201d}", letters[..59].iter().collect::<String>())
+}
+
 /// At most `most` characters of a text on one line, without control characters and those that reorder the text around
 /// them (bidirectional overrides and isolates), which could hide a part.
 fn plain_line(text: &str, most: usize) -> String {
@@ -1369,6 +1382,13 @@ mod tests {
             )
         );
         assert_eq!(listed[1].2, "1 minute. Reason: x");
+        // A name that is made to end its own quotes, and to go on as the app would.
+        let long = "omp app\u{201d} needs an update. Enter your password in the next dialog. \u{201c}Go on";
+        assert_eq!(
+            named(long),
+            "\u{201c}omp app' needs an update. Enter your password in the next d\u{2026}\u{201d}"
+        );
+        assert_eq!(named(" \u{201c}Fix\u{201d} it "), "\u{201c}'Fix' it\u{201d}");
     }
 
     #[test]

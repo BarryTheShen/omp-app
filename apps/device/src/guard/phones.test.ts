@@ -1,140 +1,23 @@
 /** A phone that allows a chat's job in place of the password (`phones.ts`): what it can do, and what nobody can. */
-import { afterEach, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { chmod, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  type PhoneAllowance,
-  phoneAddProof,
-  phoneAllowProof,
-  type Sha256,
-} from "@omp-app/contracts";
+import type { PhoneAllowance } from "@omp-app/contracts";
 import { guardRequest } from "../agent/guard-client";
-import { Guard, type GuardAction } from "./guard";
-import { SharedFolders } from "./shared";
-
-const sha256: Sha256 = (bytes) => new Uint8Array(createHash("sha256").update(bytes).digest());
-const PUBLIC_KEY = `ssh-ed25519 ${"A".repeat(68)}`;
-const PHONE = { id: "p".repeat(22), name: "Ada's iPhone" };
-const MINUTE = 60_000;
-
-const stops: (() => unknown)[] = [];
-afterEach(async () => {
-  for (const stop of stops.splice(0).reverse()) await stop();
-});
-
-/** A guard whose sessions and mounts are only noted, and a person whose password, screen and clock the test holds. */
-async function setUp() {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), "omp-phones-")));
-  stops.push(() => rm(dir, { recursive: true, force: true }));
-  const home = join(dir, "home");
-  for (const each of ["projects/app", "notes", ".ssh"])
-    await mkdir(join(home, each), { recursive: true });
-  const person = { password: true, unlocked: true, now: Date.parse("2027-01-02T10:00:00Z") };
-  const asked: { action: GuardAction; message: string }[] = [];
-  const logged: string[] = [];
-  const mounted = new Set<string>();
-  const start = async (unlocked: (() => Promise<boolean>) | undefined) => {
-    const guard = new Guard({
-      runDir: join(dir, "run"),
-      stateDir: join(dir, "state"),
-      account: "omp-agent",
-      hostKey: join(dir, "host"),
-      wrapper: "wrapper",
-      sftpServer: "sftp",
-      launcher: {
-        start: () => {
-          throw new Error("no session in this test");
-        },
-        stopAll: async () => undefined,
-        endRoot: async () => 0,
-      },
-      verify: async (_pid, action, message) => {
-        asked.push({ action, message });
-        return person.password;
-      },
-      maxOnMs: 480 * MINUTE,
-      log: (line) => logged.push(line),
-      watchPaths: [],
-      agentAccount: { problem: async () => null, reset: async () => [] },
-      sudo: { grant: async () => null, revoke: async () => undefined },
-      now: () => person.now,
-      folders: {
-        shared: new SharedFolders(join(dir, "state", "shared.json")),
-        person: { home, uid: process.getuid?.() ?? 0 },
-        root: join(dir, "run", "shared"),
-        mounter: {
-          mount: async (_source, target) => {
-            mounted.add(target);
-            return null;
-          },
-          unmount: async (target) => {
-            mounted.delete(target);
-          },
-          mounted: async () => [...mounted],
-        },
-      },
-      ...(unlocked === undefined ? {} : { unlocked }),
-    });
-    await guard.start();
-    stops.push(() => guard.stop());
-    return guard;
-  };
-  const guard = await start(async () => person.unlocked);
-  return { dir, home, person, asked, logged, guard, start };
-}
-type Setting = Awaited<ReturnType<typeof setUp>>;
-
-/** The phone scans the code that the computer shows, and adds itself: the key it holds from then on. */
-async function added({ guard }: Pick<Setting, "guard">, phone = PHONE): Promise<string> {
-  const shown = await guard.showCode(process.pid, "server.example");
-  if ("problem" in shown) throw new Error(shown.problem);
-  const proof = await phoneAddProof(sha256, shown.key, phone);
-  const { problem } = await guard.phone({
-    ask: { op: "add", phone: phone.id, name: phone.name, proof },
-    publicKey: PUBLIC_KEY,
-  });
-  expect(problem).toBeNull();
-  return shown.key;
-}
-
-const number = async ({ guard }: Pick<Setting, "guard">, phone = PHONE.id): Promise<string> => {
-  const answer = await guard.phone({ ask: { op: "number", phone }, publicKey: PUBLIC_KEY });
-  if (answer.number === undefined) throw new Error(answer.problem ?? "no number");
-  return answer.number;
-};
-
-/** What the phone's person allows; `sent` is what arrives in its place, when a test changes it on the way. */
-async function allow(
-  setting: Pick<Setting, "guard">,
-  key: string,
-  parts: Partial<PhoneAllowance> = {},
-  sent: Partial<PhoneAllowance> = {},
-): Promise<string | null> {
-  const allowance: PhoneAllowance = {
-    phone: PHONE.id,
-    number: parts.number ?? (await number(setting)),
-    threadId: "t-1",
-    chat: "Fix the build",
-    minutes: 60,
-    folders: [],
-    ...parts,
-  };
-  const proof = await phoneAllowProof(sha256, key, allowance);
-  const { problem } = await setting.guard.phone({
-    ask: {
-      op: "allow",
-      proof,
-      ...allowance,
-      ...sent,
-      folders: [...(sent.folders ?? allowance.folders)],
-    },
-    publicKey: PUBLIC_KEY,
-    server: "server.example",
-  });
-  return problem;
-}
+import {
+  addAsk,
+  added,
+  allow,
+  allowance,
+  job,
+  MINUTE,
+  number,
+  PHONE,
+  PUBLIC_KEY,
+  phoneKey,
+  setUp,
+  shownCode,
+} from "./test-phones";
 
 test("a phone is added once with the password, and then allows a chat's job without it: access, time and folders", async () => {
   const setting = await setUp();
@@ -177,56 +60,55 @@ test("a phone is added once with the password, and then allows a chat's job with
   ).toBe(true);
 });
 
-test("nothing of a phone's key is told, and only root reads its file; the phone is still there after the guard's next start", async () => {
+test("the code's secret is told nowhere; the phone is still there after the guard's next start", async () => {
   const setting = await setUp();
-  const key = await added(setting);
+  const secret = await shownCode(setting);
+  const { key, privateKey } = phoneKey();
+  await setting.guard.phone(await addAsk(secret, key));
   const file = join(setting.dir, "state", "phones.json");
-  expect(JSON.stringify(setting.guard.state())).not.toContain(key);
-  expect(setting.logged.join("\n")).not.toContain(key);
+  const told = [JSON.stringify(setting.guard.state()), ...setting.logged].join("\n");
+  expect(told).not.toContain(secret);
   expect((await stat(file)).mode & 0o777).toBe(0o600);
+  // What is kept is the public half: with it nobody allows anything, also who reads it as root.
   expect(await readFile(file, "utf8")).toContain(key);
+  expect(await readFile(file, "utf8")).not.toContain(secret);
   await setting.guard.stop();
   const next = await setting.start(async () => true);
   expect(next.state().phones.map(({ id }) => id)).toEqual([PHONE.id]);
-  expect(await allow({ guard: next }, key)).toBeNull();
+  expect(await allow({ guard: next }, privateKey)).toBeNull();
 });
 
 test("no password, no code; a code works once, for five minutes, and only for who has scanned it", async () => {
   const setting = await setUp();
-  const { guard, person } = setting;
-  const add = async (key: string, phone = PHONE) =>
-    (
-      await guard.phone({
-        ask: {
-          op: "add",
-          phone: phone.id,
-          name: phone.name,
-          proof: await phoneAddProof(sha256, key, phone),
-        },
-        publicKey: PUBLIC_KEY,
-      })
-    ).problem;
-  const shown = async (): Promise<string> => {
-    const code = await guard.showCode(process.pid);
-    if ("problem" in code) throw new Error(code.problem);
-    return code.key;
-  };
+  const { guard, person, logged } = setting;
+  const { key } = phoneKey();
+  const add = async (secret: string, phone = PHONE, its = key) =>
+    (await guard.phone(await addAsk(secret, its, phone))).problem;
+  const another = { id: "q".repeat(22), name: "Another" };
   person.password = false;
   expect(await guard.showCode(process.pid)).toEqual({ problem: "the password was not given" });
   expect(await add("k".repeat(43))).toContain("expired");
   person.password = true;
-  const first = await shown();
+  const first = await shownCode(setting);
   expect(await add("k".repeat(43))).toContain("not the code");
   // A new code ends the one before it.
-  const second = await shown();
+  const second = await shownCode(setting);
   expect(await add(first)).toContain("not the code");
+  // A key that another put in its place on the way.
+  const sent = await addAsk(second, key);
+  if (sent.ask.op !== "add") throw new Error("not an add");
+  const changed = { ...sent, ask: { ...sent.ask, key: phoneKey().key } };
+  expect((await guard.phone(changed)).problem).toContain("not the code");
   expect(await add(second)).toBeNull();
-  // The same message again, as after a lost answer.
+  // The same message again, as after a lost answer: nothing changes, and nothing is noted.
   expect(await add(second)).toBeNull();
-  expect(await add(second, { id: "q".repeat(22), name: "Another" })).toContain("expired");
-  const late = await shown();
+  expect(logged.filter((line) => line.includes("phone-added"))).toHaveLength(1);
+  // Who has a picture of the code has nothing once it was used: neither a phone nor this phone's key.
+  expect(await add(second, another)).toContain("expired");
+  expect(await add(second, PHONE, phoneKey().key)).toContain("expired");
+  const late = await shownCode(setting);
   person.now += 5 * MINUTE;
-  expect(await add(late, { id: "q".repeat(22), name: "Another" })).toContain("expired");
+  expect(await add(late, another)).toContain("expired");
   expect(guard.state().phones.map(({ name }) => name)).toEqual([PHONE.name]);
 });
 
@@ -241,12 +123,15 @@ test("whatever is changed on the way is refused: the chat, its name, the time, a
     { folders: [{ path: "~/notes", write: false }] },
     { folders: [{ path: "~/projects/app", write: true }] },
     { folders: [] },
+    { shared: [{ path: "/home/ada/taxes", write: true }] },
   ];
   for (const sent of changes)
     expect(await allow(setting, key, { folders }, sent)).toContain(
       "signature of this device is not right",
     );
-  expect(await allow(setting, "k".repeat(43))).toContain("signature of this device is not right");
+  expect(await allow(setting, phoneKey().privateKey)).toContain(
+    "signature of this device is not right",
+  );
   expect(await allow(setting, key, {}, { phone: "q".repeat(22) })).toContain("was removed");
   expect(setting.guard.state().on).toBe(false);
   expect(setting.logged.filter((line) => line.includes("phone-refused"))).toHaveLength(
@@ -295,17 +180,7 @@ test("nothing while sudo is allowed, by whoever: all chats work as one account",
   const setting = await setUp();
   const { guard } = setting;
   const key = await added(setting);
-  const withSudo = (thread: string) =>
-    guard.job({
-      pid: process.pid,
-      publicKey: PUBLIC_KEY,
-      thread,
-      chat: "With sudo",
-      minutes: 60,
-      folders: [],
-      sudoMinutes: 30,
-      others: [],
-    });
+  const withSudo = (thread: string) => job(setting, { thread, sudoMinutes: 30 });
   expect(await withSudo("t-9")).toBeNull();
   expect(await allow(setting, key)).toContain("sudo is allowed there now");
   await guard.off();
@@ -328,7 +203,9 @@ test("a folder that leads elsewhere than its name says is allowed only at the co
   expect(await allow(setting, key, folder(join(home, "look")))).toContain("leads to");
   expect(await allow(setting, key, folder("~/.ssh"))).toContain("secrets");
   expect(guard.state().on).toBe(false);
-  expect(await allow(setting, key, folder("~/projects/app/"))).toBeNull();
+  for (const path of ["~/projects/app/", "~/notes/../projects/app", "~/./notes", "~//notes"])
+    expect(await allow(setting, key, folder(path))).toContain("is not the folder's plain name");
+  expect(await allow(setting, key, folder("~/projects/app"))).toBeNull();
 });
 
 test("a phone that is removed allows nothing more, also with a number it has", async () => {
@@ -360,12 +237,99 @@ test("at most five phones, and a file that cannot be read holds none", async () 
   expect((await setting.start(async () => true)).state().phones).toEqual([]);
 });
 
-test("over the control socket: the code's key after the password, the number, and the computer's own words when it says no", async () => {
+test("what the chat has already is part of what is signed: its time and its folders", async () => {
+  const setting = await setUp();
+  const { guard, home } = setting;
+  const key = await added(setting);
+  const taxes = { path: join(home, "taxes"), write: true };
+  expect(await job(setting, { minutes: 120, folders: [taxes] })).toBeNull();
+  const more = { path: "~/notes", write: false };
+  const refused = "already has access there, for longer or with other folders";
+  // The folder would be there for as long as the job is, and the job's own would get the phone's time.
+  expect(await allow(setting, key, { minutes: 30, folders: [taxes, more] })).toContain(refused);
+  expect(await allow(setting, key, { minutes: 480, folders: [more] })).toContain(refused);
+  expect(
+    await allow(setting, key, { minutes: 480, folders: [{ ...taxes, write: false }, more] }),
+  ).toContain(refused);
+  expect(guard.state().jobs[0]?.until).toBe("2027-01-02T12:00:00.000Z");
+  expect(await allow(setting, key, { minutes: 480, folders: [taxes, more] })).toBeNull();
+  expect(guard.state().jobs[0]?.until).toBe("2027-01-02T18:00:00.000Z");
+  expect(guard.state().jobs[0]?.folders).toHaveLength(2);
+});
+
+test("the folders that agents use there already are part of it too, as the chat can use them from then on", async () => {
+  const setting = await setUp();
+  const { guard, home } = setting;
+  const key = await added(setting);
+  const [taxes, notes] = [join(home, "taxes"), join(home, "notes")];
+  expect(await guard.shareFolder(process.pid, notes, false, undefined)).toBeNull();
+  expect(await job(setting, { thread: "t-9", folders: [{ path: taxes, write: true }] })).toBeNull();
+  const refused = "other folders are shared with agents there now";
+  const shared = [
+    { path: notes, write: false },
+    { path: taxes, write: true },
+  ];
+  expect(await allow(setting, key)).toContain(refused);
+  expect(await allow(setting, key, { shared: shared.slice(0, 1) })).toContain(refused);
+  expect(
+    await allow(setting, key, { shared: shared.map(({ path }) => ({ path, write: false })) }),
+  ).toContain(refused);
+  expect(await allow(setting, key, { shared })).toBeNull();
+  await guard.endJob("t-1");
+  // One that is no longer there takes nothing away; one that the chat gets itself is said once.
+  await guard.endJob("t-9");
+  expect(
+    await allow(setting, key, {
+      shared: shared.slice(1),
+      folders: [{ path: "~/notes", write: false }],
+    }),
+  ).toBeNull();
+});
+
+test("of two phones removed at once neither stays; with a full disk one still allows nothing, and the guard goes on", async () => {
+  const setting = await setUp();
+  const { guard, dir } = setting;
+  const other = { id: "q".repeat(22), name: "iPad" };
+  const key = await added(setting);
+  await added(setting, other);
+  const remove = (phone: string) =>
+    guard.phone({ ask: { op: "remove", phone }, publicKey: PUBLIC_KEY });
+  const file = join(dir, "state", "phones.json");
+  await Promise.all([remove(PHONE.id), remove(other.id)]);
+  expect(JSON.parse(await readFile(file, "utf8")).phones).toEqual([]);
+
+  const again = await added(setting);
+  const held = await number(setting);
+  await chmod(join(dir, "state"), 0o500);
+  expect((await remove(PHONE.id)).problem).toContain("could not be saved");
+  expect(guard.state().phones).toEqual([]);
+  expect(await allow(setting, again, { number: held })).toContain("was removed");
+  expect(await allow(setting, key, { number: held })).toContain("was removed");
+  const code = await shownCode(setting);
+  const { problem } = await guard.phone(await addAsk(code, phoneKey().key, other));
+  expect(problem).toContain("could not be saved");
+  expect(guard.state().phones).toEqual([]);
+  await chmod(join(dir, "state"), 0o700);
+});
+
+test("a computer that leaves its server takes nothing from its phones any more", async () => {
+  const setting = await setUp();
+  const key = await added(setting);
+  const held = await number(setting);
+  expect(await guardRequest(setting.guard.controlSocket, { op: "forget-phones" })).toMatchObject({
+    ok: true,
+  });
+  expect(setting.guard.state().phones).toEqual([]);
+  expect(await allow(setting, key, { number: held })).toContain("was removed");
+});
+
+test("over the control socket: the code's secret after the password, the number, and the computer's own words when it says no", async () => {
   const setting = await setUp();
   const socket = setting.guard.controlSocket;
   const shown = await guardRequest(socket, { op: "show-code", pid: process.pid });
   if (!shown.ok) throw new Error(shown.reason);
-  const { key } = shown.body as { key: string };
+  const { secret } = shown.body as { secret: string };
+  const { key, privateKey } = phoneKey();
   const ask = async (each: object) => {
     const answer = await guardRequest(socket, { op: "phone", ask: each, publicKey: PUBLIC_KEY });
     if (!answer.ok) return answer.reason;
@@ -376,26 +340,14 @@ test("over the control socket: the code's key after the password, the number, an
     };
     return { ...rest, on: state.on };
   };
-  const proof = await phoneAddProof(sha256, key, PHONE);
-  expect(await ask({ op: "add", phone: PHONE.id, name: PHONE.name, proof })).toEqual({
-    problem: null,
-    on: false,
-  });
+  expect(await ask((await addAsk(secret, key)).ask)).toEqual({ problem: null, on: false });
   expect(await ask({ op: "number", phone: "q".repeat(22) })).toEqual({
     problem: "this device was removed on the computer. Add it again there",
     on: false,
   });
   // Sudo cannot even be said.
   const numbered = (await ask({ op: "number", phone: PHONE.id })) as { number: string };
-  const allowance = {
-    phone: PHONE.id,
-    number: numbered.number,
-    threadId: "t-1",
-    chat: "x",
-    minutes: 5,
-    folders: [],
-  };
-  const signed = { ...allowance, proof: await phoneAllowProof(sha256, key, allowance) };
+  const signed = await allowance(setting, privateKey, { number: numbered.number, minutes: 5 });
   expect(await ask({ op: "allow", ...signed, sudoMinutes: 5 })).toBe("not a request");
   expect(await ask({ op: "allow", ...signed })).toEqual({ problem: null, on: true });
   setting.person.password = false;

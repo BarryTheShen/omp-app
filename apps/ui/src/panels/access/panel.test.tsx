@@ -397,7 +397,7 @@ it("where another computer has an iPhone added, its requests say that they can b
   const { client } = server([machine(SERVER, "server")], {
     asks: [ask(SERVER)],
     jobs: [],
-    phones: [{ machineId: SERVER, phones: [{ id: "phone-1", name: "iPhone" }] }],
+    phones: [{ machineId: SERVER, phones: [{ id: "phone-1", name: "iPhone" }], shared: [] }],
   });
   const { page } = await shown(client);
   expect(labelled(page, "Requests for server").textContent).toContain(

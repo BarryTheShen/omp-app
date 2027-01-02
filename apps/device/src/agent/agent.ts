@@ -26,6 +26,7 @@ import {
 } from "@omp-app/contracts";
 import { encode } from "uqr";
 import { z } from "zod";
+import { named } from "../guard/job";
 import { lengthText, oneLine } from "../guard/words";
 import { type ChatGrant, ChatGrants, type ChatRequest, chatName } from "./chat-grants";
 import {
@@ -167,6 +168,11 @@ const clock = (iso: string): string =>
 
 /** How long a chat's next request shows no notification. */
 const QUIET_MS = 600_000;
+/** The most notifications of this agent's own that are open at a time, and that it shows within `QUIET_MS`. */
+const POPUPS_OPEN = 5;
+const POPUPS_IN_QUIET_MS = 10;
+/** Characters of a chat's name in them. */
+const NAME_SHOWN = 60;
 
 /** What a request asks for and why, in the words of the window's notification. */
 const wishText = ({
@@ -501,8 +507,8 @@ export class Agent {
   }
 
   /**
-   * A code for one more phone (`callerPid` asks the person's password), for a window of this computer's own to show: who
-   * reads it has the phone's key, so it goes to no page of a server. Returns why not as a text.
+   * A code for one more phone (`callerPid` asks the person's password), for a window of this computer's own to show:
+   * whoever reads it first can add their phone, so it goes to no page of a server. Returns why not as a text.
    */
   async showPhoneCode(callerPid: number): Promise<PhoneCode | string> {
     const machine = this.#machine;
@@ -515,7 +521,9 @@ export class Agent {
       PASSWORD_WAIT_MS,
     );
     if (!answer.ok) return answer.reason;
-    const { key, until } = z.object({ key: z.string(), until: z.string() }).parse(answer.body);
+    const { secret, until } = z
+      .object({ secret: z.string(), until: z.string() })
+      .parse(answer.body);
     if (this.#codeShown !== null) clearTimeout(this.#codeShown);
     this.#codeShown = setTimeout(
       () => {
@@ -525,7 +533,8 @@ export class Agent {
       Math.max(0, Date.parse(until) - Date.now()),
     );
     this.#connect();
-    const { data } = encode(phoneCode(machine.machineId, key), { ecc: "M", border: 2 });
+    const { machineId, alias } = machine;
+    const { data } = encode(phoneCode({ machineId, name: alias, secret }), { ecc: "M", border: 2 });
     return { rows: data.map((row) => row.map((dark) => (dark ? "1" : "0")).join("")), until };
   }
 
@@ -593,6 +602,11 @@ export class Agent {
   }
 
   #publicOfSession: string | null = null;
+  /** Whether the guard was asked for access and has not answered: an off ends that too. */
+  get turningOn(): boolean {
+    return this.#turningOn > 0;
+  }
+
   /** Turn-ons waiting for the guard (the person's password): the guard says on before they finish. */
   #turningOn = 0;
   /** An off was asked of the guard and it has not said off yet. */
@@ -606,7 +620,9 @@ export class Agent {
     this.#stopping = true;
     this.#wentOff();
     const answer = await guardRequest(this.#options.guardSocket, { op: "off" }, GUARD_WAIT_MS);
-    if (!answer.ok)
+    // (A guard with nothing to end says nothing of it.)
+    if (answer.ok) this.#stopping = false;
+    else
       this.#notice(
         `Agent access may still be on at this computer (${answer.reason}). No new session can start, and access ends at its deadline.`,
       );
@@ -635,16 +651,27 @@ export class Agent {
     if (JSON.stringify(jobs) === JSON.stringify(before)) return;
     this.#jobs = jobs;
     for (const { threadId } of jobs ?? []) this.#rung.delete(threadId);
+    const given = new Set((jobs ?? []).map(({ threadId }) => `allowed:${threadId}`));
+    this.#closePopups("allowed:", given);
     for (const { threadId } of before ?? [])
       if (!this.#mayReach(threadId)) this.#link?.endChat(threadId);
     this.#tell({ type: "jobs", jobs: jobs ?? [] });
     // Whoever sits at this computer hears what was allowed on a phone: no dialog said it here.
-    for (const { threadId, chat, until, phone } of jobs ?? []) {
+    for (const { threadId, chat, until, phone, folders } of jobs ?? []) {
       const was = before?.find((each) => each.threadId === threadId);
-      if (phone !== null && (was === undefined || was.until !== until))
-        this.#notice(
-          `${phone} allowed the chat \u201c${chat}\u201d${this.#onServer()} to use this computer until ${clock(until)}.`,
-        );
+      if (phone === null) continue;
+      if (was?.until === until && JSON.stringify(was.folders) === JSON.stringify(folders)) continue;
+      const key = `allowed:${threadId}`;
+      this.#popups.get(key)?.close();
+      this.#popups.delete(key);
+      this.#notice(
+        `${phone} allowed the chat ${named(chat, NAME_SHOWN)}${this.#onServer()} to use this computer until ${clock(until)}.`,
+      );
+      this.#popup(
+        key,
+        `${oneLine(phone)} allowed access to this computer`,
+        `${named(chat, NAME_SHOWN)} can use it until ${clock(until)}. Select to open Agent access.`,
+      );
     }
   }
 
@@ -750,14 +777,15 @@ export class Agent {
     if (answer === "denied") this.#link?.sendAnswer({ type: "chat-denied", threadId });
     if (answer !== "new") return;
     const asked = this.#chats.requests.find((each) => each.threadId === threadId);
+    const name = named(asked?.chat ?? chat, NAME_SHOWN);
     this.#notice(
-      `The chat "${asked?.chat ?? chat}" on ${new URL(server).host} requests access to this computer. Allow or deny it in Agent access.`,
+      `The chat ${name} on ${new URL(server).host} requests access to this computer. Allow or deny it in Agent access.`,
       "request",
     );
     this.#popup(
       `chat:${threadId}`,
       "A chat requests access to this computer",
-      `\u201c${asked?.chat ?? chat}\u201d on ${new URL(server).host}. Select to open Agent access. Allow asks for your password.`,
+      `${name} on ${new URL(server).host}. Select to open Agent access. Allow asks for your password.`,
     );
     this.#chatsChanged();
   }
@@ -771,14 +799,23 @@ export class Agent {
 
   /**
    * A request's notification shown by this agent itself, while no window watches (the desktop app is closed): a window
-   * shows its own for every request it hears of, so the agent shows one only when none would.
+   * shows its own for every request it hears of, so the agent shows one only when none would. A server may ask for as
+   * many as it likes: only so many are shown. Returns whether this one is.
    */
-  #popup(key: string, summary: string, body: string): void {
-    if (this.#watchers.size > 0 || this.#popups.has(key)) return;
+  #popup(key: string, summary: string, body: string): boolean {
+    if (this.#watchers.size > 0 || this.#popups.has(key)) return false;
+    const now = Date.now();
+    this.#popupsShown = this.#popupsShown.filter((at) => now - at < QUIET_MS);
+    if (this.#popups.size >= POPUPS_OPEN || this.#popupsShown.length >= POPUPS_IN_QUIET_MS)
+      return false;
+    this.#popupsShown.push(now);
     const show = this.#options.showPopup ?? showPopup;
     const openApp = this.#options.openApp ?? openDesktopApp;
     this.#popups.set(key, show(summary, body, openApp));
+    return true;
   }
+  /** When the last of them were shown. */
+  #popupsShown: number[] = [];
 
   /**
    * The chats' requests that wait on the server. A chat that asks again is quiet for ten minutes, as in the window
@@ -788,15 +825,12 @@ export class Agent {
     this.#closePopups("job:", new Set(asks.map(({ id }) => `job:${id}`)));
     if (this.#watchers.size > 0) return;
     const now = Date.now();
+    for (const [threadId, at] of this.#rung) if (now - at >= QUIET_MS) this.#rung.delete(threadId);
     for (const { id, threadId, chat, ...wish } of asks) {
-      if (this.#popups.has(`job:${id}`) || now - (this.#rung.get(threadId) ?? 0) < QUIET_MS)
-        continue;
-      this.#rung.set(threadId, now);
-      this.#popup(
-        `job:${id}`,
-        `\u201c${chatName(chat)}\u201d requests access to this computer`,
-        wishText(wish),
-      );
+      if (this.#rung.has(threadId)) continue;
+      const name = named(chatName(chat), NAME_SHOWN);
+      if (this.#popup(`job:${id}`, `${name} requests access to this computer`, wishText(wish)))
+        this.#rung.set(threadId, now);
     }
   }
 
@@ -877,6 +911,7 @@ export class Agent {
     });
     // Off first: a link kept while on would go on talking to a server that no longer knows this machine.
     if (this.#state.on) await this.off();
+    await guardRequest(this.#options.guardSocket, { op: "forget-phones" });
     this.#closeLink();
     await rm(join(this.#options.dataDir, "machine.json"), { force: true });
     await rm(join(this.#options.dataDir, "identity.pem"), { force: true });
@@ -975,14 +1010,18 @@ export class Agent {
   /** The guard's requests and shared folders: watchers hear of a change, and the person of each new request. */
   #takeFolders(folders: Folders): void {
     if (JSON.stringify(folders) === JSON.stringify(this.#folders)) return;
+    const shared = JSON.stringify(this.#folders.shared);
     this.#folders = folders;
     this.#tell({ type: "folders", folders });
+    if (JSON.stringify(folders.shared) !== shared) this.#link?.sendState();
     for (const ask of folders.asks) {
       if (this.#asksTold.has(ask.id)) continue;
       this.#asksTold.add(ask.id);
       const how = ask.write ? "read and change" : "read";
       const who =
-        ask.chat === undefined ? "An agent" : `The chat \u201c${ask.chat}\u201d${this.#onServer()}`;
+        ask.chat === undefined
+          ? "An agent"
+          : `The chat ${named(ask.chat, NAME_SHOWN)}${this.#onServer()}`;
       const why = ask.why === "" ? "" : `: ${ask.why}`;
       this.#notice(
         `${who} asks to ${how} ${ask.path}${why}. Allow or deny it in Agent access.`,
@@ -1067,6 +1106,7 @@ export class Agent {
           folders: folders.map(({ path, at, write }) => ({ path, at, write })),
         })) ?? null,
       phones: () => this.#phones,
+      shared: () => this.#folders.shared,
       onPhone: (ask) => this.#phoneAsks(ask),
       onEndJob: (threadId) => void this.endJob(threadId),
       allowed: (threadId) => this.#mayReach(threadId),
