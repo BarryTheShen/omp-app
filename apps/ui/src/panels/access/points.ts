@@ -1,5 +1,6 @@
 /** The points of a job: its time, its folders and sudo, as a request asks for them and as the person allows them. */
 import type { AccessAsk, AccessJob } from "@omp-app/contracts";
+import { longLength } from "../../lengths";
 
 /** A chat's running job on a computer. */
 export type Job = Pick<AccessJob, "threadId" | "until" | "sudoUntil" | "folders">;
@@ -81,3 +82,12 @@ export function folderName({ path, at }: AccessJob["folders"][number]): string {
 
 export const JOB_LENGTHS = [30, 60, 120, 240, 480] as const;
 export const SUDO_LENGTHS = [5, 15, 30] as const;
+
+/** The lengths offered, in minutes, with the one that was asked for among them. */
+export const lengthChoices = (
+  lengths: readonly number[],
+  asked: number,
+): readonly { readonly value: number; readonly label: string }[] =>
+  [...new Set([...lengths, asked])]
+    .sort((a, b) => a - b)
+    .map((minutes) => ({ value: minutes, label: longLength(minutes * 60_000) }));

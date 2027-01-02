@@ -1,16 +1,16 @@
 # Other devices
 
-This page says how to open the app on your phone, your tablet or another computer. The first part is the shortest way. The rest says how else to do it, how devices pair and how you remove one, how the app gets onto the Home Screen of an iPhone or iPad, how the desktop window opens another computer's server, and how to share a port.
+This page explains how to open the app on your phone, your tablet, or another computer. The first section gives the shortest method. The sections after it explain the other methods, how to pair and remove devices, and how to get notifications. They also explain how to put the app on the Home Screen of an iPhone or iPad. The last two explain how the desktop window opens the server on another computer, and how to share a port.
 
-In this page "the app's computer" is the one that `omp-app` runs on: the computer you installed it on, be it on your desk or a rented server.
+In this page, "the server" is the computer where you installed `omp-app`, whether it is on your desk or rented.
 
 ## The shortest way: your phone, with Tailscale
 
-To connect your phone to the app, follow these five steps. A tablet or another computer goes the same way.
+Follow these five steps to connect your phone to the app. Use the same steps for a tablet or another computer.
 
-[Tailscale](https://tailscale.com) joins your own devices to a private network, your tailnet. It is free for one person, and nobody but you reaches the app through it. You need the app running as in [Install](install.md#the-shortest-way), and a Tailscale account (signing in the first time makes one).
+[Tailscale](https://tailscale.com) connects your devices to a private network called your tailnet. It is free for one person. Only you can reach the app through it. You need the app to be running, as described in [Install](install.md#the-shortest-way), and you need a Tailscale account. Signing in for the first time creates an account.
 
-**Step 1. Put the app's computer into your tailnet.** In a terminal there (on a server: in your `ssh` session). The first line is for Ubuntu and Debian, which may lack `curl`:
+**Step 1. Put the server into your tailnet.** Open a terminal on the server, or use your `ssh` session if it is rented. The first command is for Ubuntu and Debian systems that may not have `curl`:
 
 ```bash
 sudo apt update && sudo apt install curl
@@ -18,17 +18,17 @@ curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up
 ```
 
-It prints a link that begins with `https://login.tailscale.com/`. Open it in any browser, sign in and confirm. The terminal then goes on by itself. (When Tailscale runs there already, skip this step.)
+The terminal prints a link that begins with `https://login.tailscale.com/`. Open the link in any browser, sign in, and confirm. The terminal then continues automatically. Skip this step if Tailscale already runs on the server.
 
-**Step 2. Give the app an address in your tailnet.** In the same terminal:
+**Step 2. Give the app an address in your tailnet.** In the same terminal, run:
 
 ```bash
 sudo tailscale serve --bg 4317
 ```
 
-The first time it may print a link and wait: open the link, turn on HTTPS, and it goes on (if it does not, type the command again). You should see "Available within your tailnet:" and an address like `https://my-computer.tail1234.ts.net/`. That is the app's address on all your devices. It stays the same, also after a restart.
+The first time, the command may print a link and pause. Open the link and turn on HTTPS. The command then continues. If it does not continue, run the command again. You should see "Available within your tailnet:" followed by an address such as `https://my-computer.tail1234.ts.net/`. This is the app's address on all your devices. The address stays the same after a restart.
 
-**Step 3. Tell the app this address.** Put your own address from step 2 into the first line, without the `/` at its end, and copy the block into the same terminal:
+**Step 3. Tell the app this address.** Replace the address in the first line with your address from step 2. Leave off the final `/`. Copy the block into the same terminal:
 
 ```bash
 address=https://my-computer.tail1234.ts.net
@@ -38,27 +38,27 @@ systemctl --user daemon-reload
 systemctl --user restart omp-app
 ```
 
-It prints nothing when all is well. Chats that work at this moment are stopped by the restart.
+The command prints nothing if everything works. The restart stops chats that are active at that time.
 
-**Step 4. Open it on the phone.** Install the Tailscale app from the App Store or Google Play, open it and sign in with the same account. Then open the address from step 2 in the phone's browser. You should see "Pair this device".
+**Step 4. Open it on the phone.** Install the Tailscale app from the App Store or Google Play. Open it and sign in with the same account. Then open the address from step 2 in the phone's browser. You should see "Pair this device".
 
-**Step 5. Pair the phone.** On the app's computer type:
+**Step 5. Pair the phone.** On the server, run:
 
 ```bash
 omp-app pair
 ```
 
-It prints a pairing code of 8 letters and digits, like `ABCD-2345`. On the phone press **Enter a code instead**, type the code and press **Pair**. The app opens on a new chat. Press **Chats** at the top: the same chats stand there as on your computer, under the names the app gave them. The phone stays paired until you remove it.
+The command prints an 8-character pairing code with letters and digits, such as `ABCD-2345`. On the phone, select **Enter a code instead**. Type the code and select **Pair**. The app opens in a new chat. Select **Chats** at the top to see the same chats as on your computer, under the names the app assigned to them. The phone remains paired until you remove it.
 
-**Next:** on an iPhone or iPad, [put it on the Home Screen](#how-do-i-put-the-app-on-an-iphone-or-ipad-home-screen), or install [the iPhone app](ios.md).
+**Next:** On an iPhone or iPad, [add the app to the Home Screen](#how-do-i-put-the-app-on-an-iphone-or-ipad-home-screen), or install [the iPhone app](ios.md).
 
 ## How do I open the app from another computer or device?
 
 To open the app from another computer, give it an HTTPS address.
 
-Something on the app's computer serves that address and passes it on to the app's port, 4317 unless `omp-app` prints another. It takes three things: an address, telling the app about it, and pairing each device once. With Tailscale all three are in [the shortest way](#the-shortest-way-your-phone-with-tailscale) above. The other ways differ only in the first.
+A program on the server answers at that address and passes each request on to the app's port. The port is 4317 unless `omp-app` prints another. You do three things: set up the address, tell the app about it, and pair each device once. With Tailscale, all three are in [the shortest way](#the-shortest-way-your-phone-with-tailscale) above. The other methods differ only in the address.
 
-**With a name of your own and Caddy.** For a name that leads to this computer (here `omp.example.com`), when the internet reaches the computer at ports 80 and 443. [Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy) gets the certificate for the name by itself. Put your own name into the first line:
+**With a name of your own and Caddy.** You need a domain name that leads to the server (here `omp.example.com`), and the internet must reach the server at ports 80 and 443. [Caddy](https://caddyserver.com/docs/quick-starts/reverse-proxy) gets the certificate for the name automatically. Put your own name into the first line:
 
 ```bash
 name=omp.example.com
@@ -67,9 +67,9 @@ printf '%s {\n\treverse_proxy 127.0.0.1:4317\n}\n' "$name" | sudo tee /etc/caddy
 sudo systemctl restart caddy
 ```
 
-This puts a new `/etc/caddy/Caddyfile` in the place of the one Caddy came with. If you use Caddy for something else already, add the three lines it prints to your own file instead, and restart Caddy. The address is then `https://` and the name. Go on with [telling the app](#how-do-i-tell-the-app-its-address).
+This replaces the `/etc/caddy/Caddyfile` that Caddy came with. If you already use Caddy for something else, add the three lines to your own file instead and restart Caddy. The address is then `https://` followed by the name. Continue with [telling the app](#how-do-i-tell-the-app-its-address).
 
-**With nginx,** and a certificate that you set up for the name. In the `server` block for the name:
+**With nginx.** You need a certificate for the name. Add this to the `server` block for the name:
 
 ```nginx
 location / {
@@ -82,17 +82,17 @@ location / {
 }
 ```
 
-**With something else,** a tunnel for example. Whatever serves the address must:
+**With something else,** such as a tunnel. The program that serves the address must do three things:
 
-- use HTTPS, as the pairing key and your chats cross the network: the app takes no plain `http://` address but its own computer's;
-- pass WebSocket connections on, as the app's pages keep one open;
-- pass the browser's `Host` on, or add `X-Forwarded-For`. By these the app knows a request from another computer, where only a paired device gets in.
+- Use HTTPS, because the pairing key and your chats cross the network. The app accepts a plain `http://` address only on the server itself.
+- Pass on WebSocket connections, because the app's pages keep one open.
+- Pass on the browser's `Host`, or add `X-Forwarded-For`. They tell the app that a request comes from another computer, where only a paired device may use the app.
 
-Anyone who reaches an address on the open internet can ask to pair. They get in only with a one-time code from you, or when you allow them on a paired device. Where you can, keep the address behind something that lets only you in, such as your tailnet.
+Anyone who can reach an address on the open internet can ask to pair. They can use the app only with a one-time code from you, or after you allow them on a paired device. If possible, use an address that only you can reach, such as one in your tailnet.
 
 ### How do I tell the app its address?
 
-Put your address into the first line, `https://` included and with nothing after the name (a port is allowed), and copy the block into a terminal on the app's computer:
+Enter your address on the first line. Include `https://` and nothing after the name. You can include a port. Copy the block into a terminal on the server:
 
 ```bash
 address=https://omp.example.com
@@ -102,18 +102,18 @@ systemctl --user daemon-reload
 systemctl --user restart omp-app
 ```
 
-Then open the address on the other device: it shows "Pair this device", and [pairs](#how-do-i-pair-a-device), best with a code that `omp-app pair` prints.
+Then open the address on the other device. The app shows "Pair this device" and [pairs](#how-do-i-pair-a-device). For best results, use a code printed by `omp-app pair`.
 
-This is for the app running as the user service, as in [Install](install.md#the-shortest-way). When you start the server in a terminal instead, set the variable there first: `OMP_APP_REMOTE_ORIGIN=https://omp.example.com omp-app`. It counts only for a server that this command starts, not for one that runs already. With only the window's package, install the `omp-app` package too. An address the app cannot take stops it from starting: `systemctl --user status omp-app` then says what is wrong.
+These steps are for an app that runs as a user service, as described in [Install](install.md#the-shortest-way). If you start the server in a terminal, set the variable in that command: `OMP_APP_REMOTE_ORIGIN=https://omp.example.com omp-app`. This has no effect on a server that is already running. If you have only the window's package, install the `omp-app` package too. If the app cannot use the address, it does not start. Run `systemctl --user status omp-app` to see the reason.
 
 ### How do I take the address away?
 
-**1. Stop serving it.** What to type depends on what serves it:
+**1. Stop serving it.** The command depends on the program that serves the address:
 
 - Tailscale: `sudo tailscale serve --https=443 off`
-- Caddy, installed for the app alone (`cat /etc/caddy/Caddyfile` shows no other name): `sudo apt remove caddy`
-- Caddy that serves other sites too: delete the lines for the app's name from `/etc/caddy/Caddyfile`, then `sudo systemctl restart caddy`
-- nginx: delete the `location` block you added, then `sudo systemctl reload nginx`
+- Caddy, installed only for the app (`cat /etc/caddy/Caddyfile` shows no other name): `sudo apt remove caddy`
+- Caddy, if it also serves other sites: Delete the lines for the app's name from `/etc/caddy/Caddyfile`, then run `sudo systemctl restart caddy`.
+- nginx: Delete the `location` block you added, then run `sudo systemctl reload nginx`.
 
 **2. Let the app forget it:**
 
@@ -123,129 +123,144 @@ systemctl --user daemon-reload
 systemctl --user restart omp-app
 ```
 
-Devices you paired stay in the list until you [remove them](#how-do-i-manage-the-paired-devices), but nothing outside this computer reaches the app any more.
+Paired devices stay in the list until you [remove them](#how-do-i-manage-the-paired-devices). Nothing outside this computer can reach the app after that.
 
 ## Why does the server listen on this computer only?
 
-omp runs commands and changes files as your account. Whoever can use the app can do what your account can do on the computer it runs on, so the app is built to be reachable by you alone. The server listens on 127.0.0.1 (port 4317 by default) and on nothing else. Another computer cannot connect to it directly; it reaches the app only through what you set up to serve it (above).
+omp runs commands and changes files as your account. Anyone who can use the app can do anything your account can do on the computer where the app runs. For this reason, the app is designed to be reachable only by you. The server listens on 127.0.0.1 (port 4317 by default) and no other address. Another computer cannot connect to it directly. It can reach the app only through the address you set up above.
 
-Two things let you in:
+Two methods let you access the app:
 
-- **On this computer,** the link `omp-app` prints, with its secret after `#token=`. It counts only for a page of this computer: a request that came through a proxy, or for the address other devices use, cannot use it.
-- **From another device,** pairing. The device opens the app's HTTPS address, served by something on this computer (Tailscale Serve, a reverse proxy, a tunnel), and pairs once.
+- **On this computer,** use the link `omp-app` prints, with its secret after `#token=`. The link works only for a page on this computer. It does not work through a proxy or at the address your other devices use.
+- **From another device,** open the app's HTTPS address and pair the device once. Tailscale Serve, a reverse proxy, or a tunnel on this computer serves that address.
 
 [SECURITY.md](../SECURITY.md) lists what the app guards and what it assumes.
 
 ## How do I pair a device?
 
-Each phone, computer or browser that opens the app's address is paired once, and stays paired until you remove it. The browser you open with the launch link on this computer needs no pairing; it is how you allow the first other device.
+Each phone, computer, or browser that opens the app's address pairs once. It stays paired until you remove it. The browser that you open with the launch link on this computer needs no pairing. You use it to allow the first other device.
 
-Open the address on the new device. It shows **Pair this device** and a field, "This device's name", which you can change. The field starts with a suggestion that says what the device is and which computer it is on: "Zen sidebar on my-laptop", "VS Code on my-laptop", "Firefox on my-laptop", "Desktop app on my-laptop" or "Home Screen app on my-phone". The computer's name is the one Tailscale knows it by, found by asking the `tailscale` command on the app's computer, or this computer's own name when the page is open on this computer. When the app cannot tell, for example when `tailscale` is not installed there or the page came to the app another way, the suggestion carries the system's name instead ("Firefox on Linux", "Safari on iPhone"). Pair it one of two ways.
+Open the address on the new device. The page shows **Pair this device** and a field, "This device's name", which you can change. The field starts with a suggested name that identifies the device and the computer it is on: "Zen sidebar on my-laptop", "VS Code on my-laptop", "Firefox on my-laptop", "Desktop app on my-laptop", or "Home Screen app on my-phone". The computer's name comes from the `tailscale` command on the server, or from this computer itself when the page is open here. Without a name, the suggestion uses the system instead, as in "Firefox on Linux" or "Safari on iPhone". This happens when `tailscale` is not installed on the server, or when the page reached the app another way. Pair the device in one of these ways.
 
-**Ask to pair.** On the new device, press **Request pairing**. It shows 6 digits and "Waiting…". Every paired device shows a prompt, "A device wants to pair", sized to its words: the new device's name and kind, where the app's computer sees it come from (a device in your tailnet by its name, its own computer, or outside your tailnet), that once paired it can use the app as you (your chats, files and settings), the same 6 digits under "It should show the same digits", and what each button does. Several devices that ask at once stand in it side by side, each with its own digits: allow only the one you are pairing. Check that the digits match and that you just asked on that device, then press **Allow**. **Deny** turns the request down, and the new device says so and offers **Request again**. The prompt can be put away with Esc, and the request then waits in Settings → App → Devices, where it has **Allow** and **Deny** too. In the desktop window, a notification also says a device asks. A request ends after 5 minutes, and up to three can wait from one address at once. An address turned down twice asks again after 5 minutes.
+**Ask to pair.** On the new device, select **Request pairing**. The page shows 6 digits and "Waiting…". Each paired device then shows the prompt "A device wants to pair", with the new device's name and kind. It also says where the request comes from. This is a device in your tailnet with its name, the server itself, or a place outside your tailnet. A paired device can use the app as you, including your chats, files, and settings. The prompt shows the 6 digits under "It should show the same digits". Check that they match and that you just asked on that device, then select **Allow**. If you select **Deny**, the new device says so and offers **Request again**. If several devices ask at once, the prompt shows them side by side, each with its own digits. Allow only the one you are pairing. Esc closes the prompt. The request then waits in Settings → App → Devices, where it also has **Allow** and **Deny**. In the desktop window, a notification also says that a device is asking. A request ends after 5 minutes. Up to three requests can wait from one address at once. An address denied twice asks again after 5 minutes.
 
-**Scan a code.** On a paired device, open **Settings → App → Devices** and press **Pair a new device**. It shows a QR code. In the iPhone app on the new device, press **Scan a code** and point it at the QR code; for a browser, point the device's camera at it, and the app's address opens there. The new device names the server it is about to pair with: press **Pair**. Both screens then show the same 6 digits, the paired one in place of the QR code, with the new device's name and kind. Press **Allow** there, and the new device opens the app.
+**Scan a code.** On a paired device, open **Settings → App → Devices** and select **Pair a new device**. The page shows a QR code. In the iPhone app on the new device, select **Scan a code** and point the camera at the QR code. In a browser, point the device's camera at the code, and the app's address opens there. The new device names the server it is about to pair with. Select **Pair**. Both screens then show the same 6 digits. The paired device shows them in place of the QR code, along with the new device's name and kind. Select **Allow** on that device, and the new device opens the app.
 
-- A scan only asks. Nobody gets in without **Allow** on the very screen that shows the code, so a photo of it is of no use later.
-- A code works for one device, for two minutes. The next one takes its place by itself, for ten minutes; after that, **New code** makes one. Closing it, or settings, ends it at once.
-- When two devices scan the same code, neither is let in, and all three screens say so: if only one of them was yours, somebody else saw the code.
-- The new device takes the code out of its address at once and never sends it. It proves to the server that it holds it, and goes on only with a server that proves the same.
+- A scan only requests pairing. Nobody gets in without **Allow** on the same screen that shows the code, so a photo of the code is of no use later.
+- A code works for one device, for two minutes. The next code takes its place automatically and works for ten minutes. After that, **New code** creates one. Closing the code or settings ends it at once.
+- When two devices scan the same code, neither is paired, and all three screens say so. If only one of them was yours, someone else saw the code.
+- The new device removes the code from its address at once and never sends it. It proves to the server that it has the code, and continues only with a server that proves it has the same code.
 
-**Type a one-time code.** For a device without a camera, press **Enter a code instead** under the QR code, which it replaces, or run `omp-app pair` on this computer. Either shows a code of 8 letters and digits (the command also prints a QR code, which pairs the device whose camera scans it at once). On the new device, open the address, press **Enter a code instead**, type the code in "One-time code", and press **Pair**. Whoever enters it is paired, without another question.
+**Type a one-time code.** For a device without a camera, select **Enter a code instead** under the QR code. This replaces the QR code. You can also run `omp-app pair` on this computer. Either method shows a code of 8 letters and digits. The command also prints a QR code. A device whose camera scans it is paired at once. On the new device, open the address, select **Enter a code instead**, type the code in "One-time code", and select **Pair**. A device that enters the code is paired without another question.
 
-- A code works once, for 10 minutes.
-- Five wrong entries end it for the device they come from. That one says "That code is not right" with the tries left, and then "That code no longer works".
-- **New code** (or running `omp-app pair` again) makes a new code, and the old one stops working.
-- The address shown with the code is the one `OMP_APP_REMOTE_ORIGIN` names. Without that variable it is this computer's own address, `http://127.0.0.1:<port>`, which no other device can open.
-- A code in an address (`#pair=` or `#scan=`, what a QR code opens) is used only by a page of its own: a page inside another app's frame ignores it, so no frame can use up a code with wrong tries.
+- A code works once for 10 minutes.
+- Five wrong entries disable the code for the device that submits them. That device sees "That code is not right" with the number of tries left, followed by "That code no longer works".
+- **New code** or running `omp-app pair` again creates a new code and makes the old code stop working.
+- The address shown with the code is the address named by `OMP_APP_REMOTE_ORIGIN`. If that variable is not set, the address is this computer's own address, `http://127.0.0.1:<port>`, which no other device can open.
+- A code in an address (`#pair=` or `#scan=`, which a QR code opens) works only on a page of its own. A page inside another app's frame ignores the code, so no frame can use up a code with wrong tries.
 
-A paired device keeps its key in a cookie that only the app's own pages send. The app keeps only a hash of each key. A panel inside another app (an extension's, an editor's) gets no cookie of the app, so its host keeps the key instead and hands it back at each start; see [Integrations](integrations.md#how-does-a-panel-sign-in). Browser extensions and VS Code may always show the app in a panel, with nothing to turn on: each pairs once like any other device, and pairing is what keeps an unpaired panel out.
+A paired device keeps its key in a cookie that only the app's own pages send. The app keeps only a hash of each key. A panel inside another app, such as an extension or an editor, does not get the app's cookie. That app keeps the key and sends it back at each start. See [Integrations](integrations.md#how-does-a-panel-sign-in). Browser extensions and VS Code can show the app in a panel without a setting. Each of them pairs once, like any other device, and a panel that is not paired shows nothing of yours.
 
-**Undo:** remove the device (see below). It then pairs again to come back.
+**Undo:** Remove the device as described below. The device must pair again to return.
 
 ## How do I manage the paired devices?
 
-**Settings → App → Devices** lists the paired devices with their kind (Home Screen app, desktop window or browser), when each was paired, and when it last connected ("Last seen" and the time, or "Not connected yet"). The device you are using is marked "This device". Under each stands which omp app it runs, and, when a newer one is out, what brings it there: reload the page, Close and open the app to update, press Update in it, or install it again.
+**Settings → App → Devices** lists paired devices, their type (Home Screen app, desktop window, or browser), when each device was paired, and when it last connected. The list shows "Last seen" and the time, or "Not connected yet". The device you are using is marked "This device". Under each device, the list shows which version of omp app it runs. If a newer version is available, the list also says how to update that device.
 
-- **Rename** names a device (up to 60 characters); **Save** keeps the name.
-- **Remove** asks "Remove <name>?" and, once you confirm with **Remove**, closes the device's open windows and ends its sessions, including on every shared port. It pairs again to come back. Removing the device you are using closes this page the same way. The next time a removed device's page reaches the app, it forgets the chats it kept for opening them quickly (the newest part of up to 40 chats, kept in that browser).
-- **Pair a new device** shows a code to scan, or makes one to type, as above.
+- **Rename** changes a device's name, up to 60 characters. **Save** keeps the name.
+- **Remove** asks "Remove <name>?" After you confirm with **Remove**, the app closes the device's open windows and ends its sessions, including sessions on every shared port. The device must pair again to return. Removing the device you are using closes this page in the same way. A browser keeps the newest parts of up to 40 chats to open them faster. The next time a removed device's page reaches the app, the page deletes them.
+- **Pair a new device** shows a code to scan or creates a code to type, as described above.
 
-Removing a device also ends what it could have come back with: a one-time code it made, a code to scan on any screen, a request it allowed that was not finished, its download links, and the Bark address it set. If you remove a device because someone else has it, look at two things more: the devices still in the list, as it could have let others in while it was paired, and the computer itself, as a paired device can run commands there.
+Removing a device also ends everything that could let it return. This covers the one-time codes it created, the codes to scan, and the requests it allowed that are not finished. Its download links and the Bark address it set end too. If you remove a device because someone else has it, check two more things. Check the devices still in the list, because the removed device could have allowed others while it was paired. Also check the server itself, because a paired device can run commands there.
 
-Give the app a host name of its own. A browser sends a paired device's key to every service on the same host name, whatever its port, so a service of someone else's does not belong there.
+Give the app its own host name. A browser sends a paired device's key to every service on the same host name, regardless of port. A service belonging to someone else should not use that host name.
 
-On this computer, `omp-app devices` lists the same devices, with the start of each id, and `omp-app devices remove <device>` removes one, named by its id, the start of it, or its name. Both need the app to be running.
+On this computer, `omp-app devices` lists the same devices and the start of each ID. `omp-app devices remove <device>` removes one device, identified by its ID, the start of its ID, or its name. Both commands require the app to be running.
 
-**Undo:** a removed device is paired again the way it was the first time.
+**Undo:** Pair a removed device again the same way you paired it the first time.
 
 ### Whose words count as yours
 
-Chats can pass on what you said, and the app vouches for it ([Your own words, quoted](using.md#workbench)). It does so for what comes from your devices: every device paired before this version, the first one paired on a new server, and each one that such a device let in. A device let in by `omp-app pair`, or on a page opened with the app's own link on its computer, does not count by itself, as any program there could do the same. **Settings → App → Devices** says so under it, and **Confirm as mine**, pressed on a device that counts, makes it count.
+Chats can pass on your words, and the app confirms that they are yours ([Your own words, quoted](using.md#workbench)). It does so for words from your own devices. These are every device paired before this version, the first device paired with a new server, and each device that one of those devices allowed. A device allowed by `omp-app pair`, or on a page opened with the app's own link on the server, does not count as yours at first. Any program on the server could do the same. **Settings → App → Devices** says so under that device. To make it count, select **Confirm as mine** beside it, on a device that already counts.
 
-While devices are paired, what is written on a page opened with the app's own link reaches the chats with a line that says it did not come from one of your devices. Such a page can change neither what an [agent](using.md#agents) may do nor the [list of the actions that need approval](#actions-that-need-approval).
+Once devices are paired, words written on a page opened with the app's own link reach a chat with a note. The note says that the words did not come from one of your devices. Such a page cannot change what an [agent](using.md#agents) may do or the [list of the actions that need approval](#actions-that-need-approval).
 
-"What tells your own words from others' was replaced on the app's computer" means that the key the app checks your words with is another than this device saw before. That is so after the app was set up anew there, or after every device was removed; press **Confirm new setup** then. If neither happened, a program on that computer replaced it: do not trust what is quoted as yours, and look at the computer.
+"What tells your own words from others' was replaced on the app's computer" means that the key the app checks your words with is not the one this device saw before. This happens after you set up the app again on the server or remove every device. In that case, select **Confirm new setup**. If you did neither, a program on the server replaced the key. Do not trust words quoted as yours, and inspect the server.
 
 ### Actions that need approval
 
-**Settings → App → Actions that need approval** lists what chats and agents ask you about before they do it, one a line, in your words. It starts with money, accounts and passwords; anything sent or published outside; deleting your data; an agent's rights, budget and rules; changing or shutting down a computer; and a project's direction. Take lines off, add your own (up to 20, of 200 characters), or go back to the app's with **Use default list**.
+**Settings → App → Actions that need approval** lists the actions that chats and agents must ask you about first, one on each line. The default list has:
 
-Every chat and every agent's job is told the list as it starts, and whose word counts: yours does, and what another chat, an agent, a web page or a program says you want is only its own word. For anything on the list it asks you with a question in Workbench that says exactly what it is about to do. Your yes covers that one matter, and what you told it to do yourself needs no second one. A chat whose omp is running goes by the list it was told; it takes up a change when its omp starts again, after a while without work.
+- money, accounts, and passwords
+- anything sent or published outside
+- deleting your data
+- an agent's rights, budget, and rules
+- changing or shutting down a computer
+- a project's direction
 
-The list tells chats what to do; it does not lock anything. If a program on the app's computer changes it, Settings says so, and the app's own list holds until you save yours again.
+You can remove lines and add your own, up to 20 lines of 200 characters each. **Use default list** restores the app's list.
+
+Each chat and each agent's job receives the list when it starts. Before an action on the list, the chat or agent asks you a question in Workbench that says exactly what it is about to do. Your approval covers only that action. An action that you told it to take yourself needs no other approval. What another chat, an agent, a web page, or a program says that you want does not count as your instruction. A chat that is already running keeps the list it received until its omp starts again, after a period without work.
+
+The list is an instruction to chats, not a lock. If a program on the server changes the list, Settings says so, and the default list applies until you save your own again.
 
 ## How do I put the app on an iPhone or iPad Home Screen?
 
-On the device, open the app's address in Safari and tap **Share** (it can stand behind the ⋯ button). Scroll down, tap **Add to Home Screen**, leave "Open as Web App" on, and tap Add. The icon is named "omp". It opens as an app of its own, full screen, clear of the notch and the home bar, with the message box above the keyboard. The first time it opens, pair it: allow it on a device that is already paired, or enter a one-time code. The Devices list shows it as a Home Screen app. With an iPad's keyboard, every Ctrl key works with ⌘ too.
+On the device, open the app's address in Safari. Tap **Share**, which may be behind the ⋯ button. Scroll down and tap **Add to Home Screen**. Leave "Open as Web App" on, then tap Add. The icon is named "omp" and opens the app full screen, separate from Safari. The first time it opens, pair it. Allow it on a device that is already paired, or enter a one-time code. The Devices list shows the device as a Home Screen app. With an iPad's keyboard, you can use ⌘ with every Ctrl key.
 
-Below 640 pixels wide the app uses the phone layout, and a touch screen wider than that gets full-size controls; see [Using the app](using.md#the-phone-and-tablet-layout).
+On a screen narrower than 640 pixels, the app uses the phone layout. A wider touch screen gets larger controls. See [Using the app](using.md#the-phone-and-tablet-layout).
 
-**Undo:** remove the icon from the Home Screen, and remove the device in Settings → App → Devices.
+**Undo:** Remove the icon from the Home Screen, then remove the device in Settings → App → Devices.
 
-**An app instead:** each release also has an iPhone app, `omp-app_<version>.ipa`, installed with a free Apple ID from a computer. It keeps the server's address and key in the iPhone's Keychain and takes the app's updates from the server; see [The iPhone app](ios.md).
+**An app instead:** Each release also has an iPhone app, `omp-app_<version>.ipa`, which you can install with a free Apple ID from a computer. The app keeps the server's address and key in the iPhone's Keychain and gets its updates from the server. See [The iPhone app](ios.md).
 
 ## How do I get notifications on a device?
 
-Open Settings → App → Notifications on that device and turn on **Notifications on this device**; the system asks you to allow them. The device then gets a notification when a chat starts waiting for you (a question, an approval) or a reply ends, while no page of the app shows that chat. The chat of an [agent made with a form](using.md#agents-made-with-a-form) takes many turns by itself, so it is told of when its job asks you something, has failed, or is done and was yours. Tapping one opens the app at that chat. The same section sends a test and lists the other devices that get them, each with Remove.
+Open Settings → App → Notifications on the device and turn on **Notifications on this device**. The system asks you to allow notifications. The device gets a notification when a chat waits for your answer or approval, asks for access to one of your computers, or ends its reply. It gets none while a page of the app shows that chat. An [agent made with a form](using.md#agents-made-with-a-form) works through many turns on its own. Its job notifies you only when it asks you something, when it fails, or when a job you gave it is done. Select a notification to open the app at that chat. The same section sends a test notification and lists the other devices that get notifications, each with Remove.
 
-- **iPhone and iPad:** only the Home Screen app can get them (see above); in Safari the section says how.
-- **The desktop window** shows its own notifications and needs nothing here.
-- Notifications travel through the browser's push service, encrypted for the device; the server keeps its keys and the devices' subscriptions in `push.json` in the app data folder ([Configuration](configuration.md#the-app-data-folder)).
+- **iPhone and iPad:** only the Home Screen app can get notifications. See above. In Safari, the section explains how.
+- **The desktop window** shows its own notifications and does not need this setting.
+- Notifications travel through the browser's push service, encrypted for the device. The server keeps its keys and the devices' subscriptions in `push.json` in the app data folder ([Configuration](configuration.md#the-app-data-folder)).
 
-**Undo:** turn it off on the device, or Remove it in the list.
+**Undo:** Turn off notifications on the device, or select Remove in the list.
 
 ### Notifications through Bark
 
-An iPhone app that cannot get notifications of its own (the omp app, when a free Apple ID signs it, which gives no push) can get them through [Bark](https://github.com/Finb/Bark), an iPhone app that takes pushes from a server. In Settings → App → Notifications → **Bark**, give the Bark server (`https://api.day.app`, or your own bark-server) and the device key the Bark app shows; if you turned on encryption in the Bark app, give its key too (AES-CBC, 16, 24 or 32 characters), and the notifications' words then travel encrypted end to end. Every notification the app sends then also goes to Bark: the same ones, at the same moments, a newer one about a chat replacing the older. Tapping one opens that chat in [the iPhone app](ios.md). **Send test** sends one to every device and to Bark. The keys stay on the server, in `push.json`; the page never shows them again.
+The iPhone app cannot receive push notifications when it is signed with a free Apple ID. [Bark](https://github.com/Finb/Bark), another iPhone app, can receive them instead.
 
-**Undo:** **Remove** in the same place.
+In Settings → App → Notifications → **Bark**, enter the Bark server (`https://api.day.app` or your own bark-server) and the device key shown in the Bark app. If you turn on encryption in the Bark app, enter its key too. Bark uses AES-CBC, with a key of 16, 24, or 32 characters. The notifications' text is then encrypted end to end.
+
+Every notification that the app sends also goes to Bark. A newer notification about a chat replaces the older one. Tapping a notification opens that chat in [the iPhone app](ios.md). **Send test** sends a notification to every device and to Bark. The keys stay on the server in `push.json`. The page does not show them again.
+
+**Undo:** Select **Remove** in the same place.
 
 ## How do I open another computer's server in the desktop window?
 
-The window normally opens the app on this computer's own server. It can open the server on another computer instead, at the address that computer serves the app at (as above):
+The window normally opens the app on this computer's server. To open the server on another computer, use the address where that computer serves the app, as described above:
 
 ```bash
 omp-app-desktop --remote 'https://omp.example.com'   # keeps the address and opens that server
 omp-app-desktop --local                              # back to this computer's own server
 ```
 
-You can do the same inside the window. In **Settings → App → Server**, type the address in "Connect to another server" and press **Connect**; the list above it shows "This computer" and each server the window opened before, with an **Open** button. The palette (Ctrl+K) has "Add server…", "Use this computer's server" and "Open the server on <computer>".
+You can also connect from the window. In **Settings → App → Server**, enter the address in "Connect to another server" and select **Connect**. The list above shows "This computer" and each server that the window opened before, each with an **Open** button. The palette (Ctrl+K) has "Add server…", "Use this computer's server", and "Open the server on <computer>".
 
-The window keeps the address in `~/.config/omp-app/desktop-server` (under `$XDG_CONFIG_HOME` when that is an absolute path), a file only your account can read, and opens that server at every launch, starting nothing on this computer. The first time, it pairs with that server like any other device. Only an `https://` address is accepted.
+The window stores the address in `~/.config/omp-app/desktop-server`, or under `$XDG_CONFIG_HOME` when that variable holds an absolute path. Only your account can read the file. The window then opens that server at every launch and starts no server on this computer. The first time, the window pairs with that server like any other device. The address must use `https://`.
 
-If the other computer does not answer, the window shows "omp app could not reach" with its name: it may be off, out of this computer's reach, or not serving the app at that address. If it answers but the app does not open there, the window says "Could not open omp app on" that computer, with the reason.
+If the other computer does not respond, the window shows "omp app could not reach" with the computer's name. The computer may be off or out of reach, or it may not serve the app at that address. If the computer responds but the app does not open, the window says "Could not open omp app on" that computer, followed by the reason.
 
-**Undo:** run `omp-app-desktop --local`, or choose "Use this computer's server". Remove the window from the other computer's Devices list if you no longer want it paired.
+**Undo:** Run `omp-app-desktop --local`, or choose "Use this computer's server". Remove the window from the other computer's Devices list if you no longer want it paired.
 
 ## How do I share a port with my devices?
 
-The side panel's **Ports** panel lists the services running on this computer, so that you can open one on a paired device: a web page a chat started, for example. **Share** a service, then press **Open**: it opens in the browser on the device you are using, at this computer's address for shares on a port of its own. That address is its Tailscale address when it has one, or the one `OMP_APP_SHARE_ADDRESS` names (see [Configuration](configuration.md#environment-variables)); a share is plain HTTP there, so give it an address on a network you trust. **Copy link** copies a link that works once, within a minute.
+The side panel's **Ports** panel lists the services that run on the server, such as a web page that a chat started. To open one on a paired device, select **Share**, then **Open**. The service opens in the browser on the device you are using, on a port of its own. Its address is the server's Tailscale address, if it has one, or the address in `OMP_APP_SHARE_ADDRESS` (see [Configuration](configuration.md#environment-variables)). A share uses plain HTTP at that address, so use an address on a network you trust. **Copy link** copies a link that works once, within a minute.
 
-- Only devices paired with the app get in. A one-time ticket from the app signs a device in to that one share.
-- A service that a chat starts on a port someone picked (a dev server's 3000, 5173 or 8080) is shared by itself once it has listened for 5 seconds, and the chat shows a line with **Open**. Several share that one line, with a link to each, and it goes when the last of them stops. At most three of a chat's services are shared this way at once, and in a chat whose services keep stopping within 10 minutes (one that runs tests) a new one is only once it has listened that long; the others are listed, with **Share**. A service on a port the system handed out at random (Linux hands those out from its `net.ipv4.ip_local_port_range`, 32768–60999 unless changed), such as a test server or an editor's own port, and a debugger's port (2345, 5005, 5678, 9222, 9229) are only listed: **Share** opens them. The panel lists a chat's services first, under "Started by your chats, or shared"; every other port is folded under "Other services on this machine". **Share services that chats start**, at the foot of the panel, turns this off.
-- An HTML file written in a chat's folder can be shared as a page, from the write's card in the chat or from the Files panel: **Share as page**, then **Open in browser**. Shared pages are listed under "Pages". The iPhone app has the same on the file it shows, with **Copy link** and **Stop sharing** beside it.
-- A share ends when its service stops (the panel then says "This share ended because the service stopped."), when you press **Stop sharing**, or after 12 hours unused. The app, remote login, sync and network tools, databases, browsers and omp's browser relay are never shared: the panel says "Never shared, because it is on the never-share list."
-- With no address for shares, the panel says "The server has no address for shares, so nothing can be shared." Set `OMP_APP_SHARE_ADDRESS` to an address of this computer that your devices reach (see [Configuration](configuration.md#environment-variables)).
+- Only devices paired with the app can open a share. A one-time ticket from the app signs the device in to that share.
+- A chat can start a service on a port that someone chose, such as a dev server's 3000, 5173, or 8080. The app shares it automatically after 5 seconds. The chat then shows a line with **Open**, or with a link to each service if there are several. The line disappears when the last service stops. At most three services of a chat are shared this way at once. If a chat's services keep stopping within 10 minutes, as in tests, a new one is shared only after it has run that long. To turn automatic sharing off, use **Share services that chats start** at the bottom of the panel.
+- A service on a port that the system assigned at random is listed but not shared automatically. This is usual for a test server or an editor's own port. On Linux, these ports come from `net.ipv4.ip_local_port_range`, which is 32768–60999 unless changed. The debugger ports 2345, 5005, 5678, 9222, and 9229 are not shared automatically either. Select **Share** to share such a service.
+- The panel lists the chats' services first, under "Started by your chats, or shared". All other ports are folded under "Other services on this machine".
+- You can share an HTML file written in a chat's folder as a page. Select **Share as page**, then **Open in browser**, from the write's card in the chat or from the Files panel. Shared pages appear under "Pages". The iPhone app has the same option for the file it shows, with **Copy link** and **Stop sharing** beside it.
+- A share ends when its service stops, when you select **Stop sharing**, or after 12 hours without use. When the service stops, the panel says "This share ended because the service stopped." The app, remote login, sync and network tools, databases, browsers and omp's browser relay are never shared. The panel says "Never shared, because it is on the never-share list."
+- If no address for shares is available, the panel says "The server has no address for shares, so nothing can be shared." Set `OMP_APP_SHARE_ADDRESS` to an address of the server that your devices can reach (see [Configuration](configuration.md#environment-variables)).
 
-**Undo:** press **Stop sharing**, or stop the service itself.
+**Undo:** Select **Stop sharing**, or stop the service itself.

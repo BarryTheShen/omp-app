@@ -190,7 +190,8 @@ export function JobCard({
   onExtend,
   menu,
 }: {
-  readonly job: Job;
+  /** `phone`: the iPhone or iPad it was allowed on. */
+  readonly job: Job & { readonly phone?: string | null };
   readonly chat: string;
   /** The runs on its computer, newest first. */
   readonly runs: readonly AccessActivity[];
@@ -225,6 +226,7 @@ export function JobCard({
           </span>
         ))}
         {job.sudoUntil !== null && ` · sudo, ${timeLeft(job.sudoUntil)}`}
+        {job.phone != null && ` · allowed on ${plain(job.phone)}`}
       </p>
       {shown.length > 0 && (
         <ul aria-label={`Commands of ${plain(chat)}`}>

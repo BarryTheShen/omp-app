@@ -37,6 +37,7 @@ import {
   scopeWords,
   useHeldPresses,
   usePace,
+  useRemovedRules,
   useUsageControl,
 } from "../../../ui/src/dashboard/usageControl";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
@@ -333,7 +334,9 @@ function Rules({
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };
+  const { removed, remove } = useRemovedRules(client, reload);
   if (rules === null) return <Text style={kit.muted}>{problem ?? "Loading…"}</Text>;
+  const listed = rules.rules.filter(({ rule }) => !removed.has(rule.id));
   const editor = (rule: UsageRule) => (
     <RuleEditor
       key={rule.id}
@@ -347,13 +350,13 @@ function Rules({
   );
   return (
     <>
-      {rules.rules.length === 0 && editing === null ? (
+      {listed.length === 0 && editing === null ? (
         <Text style={kit.muted}>
           No rules yet. A rule pauses selected chats, or all chats of a provider, while a condition
           applies. Conditions are the use of a window, the pace and the time of day.
         </Text>
       ) : null}
-      {rules.rules.map(({ rule, held }) =>
+      {listed.map(({ rule, held }) =>
         editing?.id === rule.id ? (
           editor(editing)
         ) : (
@@ -380,13 +383,13 @@ function Rules({
               <Button
                 label="Remove"
                 accessibilityLabel={`Remove ${rule.name}`}
-                onPress={() => act(session.removeUsageRule({ id: rule.id }))}
+                onPress={() => act(remove(rule))}
               />
             </View>
           </View>
         ),
       )}
-      {editing !== null && !rules.rules.some(({ rule }) => rule.id === editing.id) ? (
+      {editing !== null && !listed.some(({ rule }) => rule.id === editing.id) ? (
         editor(editing)
       ) : editing === null ? (
         <View style={kit.row}>

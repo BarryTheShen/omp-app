@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@omp-app/contracts": "workspace:*",
+    "uqr": "0.1.3",
     "zod": "^4.6.6"
   },
   "devDependencies": {

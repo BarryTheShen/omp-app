@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { appSectionsMatching } from "./appSections";
+import { appSectionsMatching, findsSharing } from "./appSections";
 
 describe("Settings search finds the App page's own sections", () => {
   test("by title and by the words someone would search them with", () => {
@@ -28,5 +28,14 @@ describe("Settings search finds the App page's own sections", () => {
     ]);
     expect(appSectionsMatching("", false)).toEqual([]);
     expect(appSectionsMatching("zzqx", false)).toEqual([]);
+  });
+
+  test("the Ports panel's switch is found by what it does, and not by an empty search", () => {
+    expect(["sharing", "share", "ports", "services", "", "theme"].filter(findsSharing)).toEqual([
+      "sharing",
+      "share",
+      "ports",
+      "services",
+    ]);
   });
 });

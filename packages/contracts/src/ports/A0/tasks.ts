@@ -90,6 +90,8 @@ export const TasksPort = definePort({
     update: { args: UpdateTaskArgs, result: z.null() },
     /** Removes a task: a waiting one is not sent; a done one leaves the list. */
     remove: { args: TaskRef, result: z.null() },
+    /** Puts back a task that `remove` took off the list a moment ago, as it was and at its place. */
+    putBack: { args: TaskRef, result: z.null() },
     move: { args: MoveTaskArgs, result: z.null() },
     /** Lets a waiting task go as soon as its chat is free, whatever its `when` said. */
     sendNow: { args: TaskRef, result: z.null() },

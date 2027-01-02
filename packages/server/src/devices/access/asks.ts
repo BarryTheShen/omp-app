@@ -14,6 +14,7 @@ import {
   type AccessCommandAnswer,
   AccessJob,
   AccessMachineId,
+  type AccessPhone,
   type AccessWork,
 } from "@omp-app/contracts";
 import { z } from "zod";
@@ -48,11 +49,7 @@ export interface AccessQuestions {
   ): Promise<void>;
 }
 
-const KeptAsk = z.object({
-  ...AccessAsk.shape,
-  /** Its question in a Workbench thread. */
-  question: z.object({ thread: z.string(), ask: z.string() }).nullable(),
-});
+const KeptAsk = z.object(AccessAsk.omit({ alias: true }).shape);
 type KeptAsk = z.infer<typeof KeptAsk>;
 
 const KeptJob = z.object({
@@ -73,6 +70,8 @@ export interface HeardAccess {
   readonly grants: readonly string[] | null;
   /** The jobs that run; null from a computer whose version knows none. */
   readonly jobs: readonly AccessJob[] | null;
+  /** The phones it takes allowances from; null from a computer whose version takes none. */
+  readonly phones: readonly AccessPhone[] | null;
 }
 
 export interface AccessAsksDeps {
@@ -88,6 +87,14 @@ export interface AccessAsksDeps {
   /** Tells a chat what is over: a chat that rests hears it with its next turn, as it is no reason to begin one. */
   readonly news: (threadId: string, text: string) => void;
   readonly changed: (work: AccessWork) => void;
+  /** A chat asked for a computer: its person may be anywhere. */
+  readonly asked?: (ask: {
+    readonly threadId: string;
+    readonly chat: string;
+    readonly alias: string;
+    /** Whether the request still waits for the person. */
+    readonly waits: () => boolean;
+  }) => void;
   readonly questions?: AccessQuestions;
   readonly now?: () => number;
   readonly logger?: Logger;
@@ -251,11 +258,22 @@ export class AccessAsks {
   /** The open requests, and the jobs on the computers that are linked now. */
   work(): AccessWork {
     return {
-      asks: [...this.#asks.values()].map(({ question: _, ...ask }) => ask),
+      asks: [...this.#asks.values()].flatMap((ask) => {
+        const machine = this.#deps.machines().find(({ id }) => id === ask.machineId);
+        return machine === undefined ? [] : [{ ...ask, alias: machine.alias }];
+      }),
       jobs: [...this.#jobs.values()].flatMap(({ machineId, chat, job }) =>
         this.#heard.has(machineId) ? [{ ...job, machineId, chat }] : [],
       ),
+      phones: [...this.#heard].flatMap(([machineId, { phones }]) =>
+        phones === null ? [] : [{ machineId: machineId as AccessMachineId, phones: [...phones] }],
+      ),
     };
+  }
+
+  /** An open request; undefined once it was answered or withdrawn. */
+  open(id: string): KeptAsk | undefined {
+    return [...this.#asks.values()].find((each) => each.id === id);
   }
 
   /** Whether this chat's request for the computer waits for the person. */
@@ -340,8 +358,18 @@ export class AccessAsks {
       const question = await this.#deps.questions.ask({
         thread: asked.thread,
         chat: threadId,
-        text: `Allow this chat to use ${machine.alias}: open the app on that computer, and select "Review" in its notification or open the Agent access panel.`,
-        context: [`Why: ${wish.why}`, "", ...wishes(wish).map((each) => `- ${each}`)].join("\n"),
+        text: `Allow this chat to use ${machine.alias}?`,
+        context: [
+          `Why: ${wish.why}`,
+          "",
+          ...wishes(wish).map((each) => `- ${each}`),
+          "",
+          `Open the app on ${machine.alias} and select "Review" in its notification, or open its Agent access panel.${
+            (this.#heard.get(machine.id)?.phones ?? []).length === 0
+              ? ""
+              : " You can also allow it on an iPhone or iPad that was added there."
+          }`,
+        ].join("\n"),
       });
       ask.question = { thread: asked.thread, ask: question };
     }
@@ -351,6 +379,8 @@ export class AccessAsks {
       await this.#close(before, { withdrawn: "a newer request takes its place." });
     this.#asks.set(keyOf(machine.id, threadId), ask);
     this.#save();
+    const waits = (): boolean => this.open(ask.id) !== undefined;
+    this.#deps.asked?.({ threadId, chat, alias: machine.alias, waits });
     this.#deps.logger?.info("device_access.asked", { machine: machine.alias });
     return {
       said: [

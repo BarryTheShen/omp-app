@@ -77,6 +77,7 @@ import {
   scopeWords,
   useHeldPresses,
   usePace,
+  useRemovedRules,
   useUsageControl,
 } from "./usageControl";
 import { useStages } from "./useStages";
@@ -496,17 +497,19 @@ export function RulesSection({
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };
+  const { removed, remove } = useRemovedRules(client, reload);
   if (rules === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
+  const listed = rules.rules.filter(({ rule }) => !removed.has(rule.id));
   return (
     <div className="flex flex-col gap-2">
-      {rules.rules.length === 0 && editing === null && (
+      {listed.length === 0 && editing === null && (
         <p className="text-[0.8125rem] text-t3">
           No rules yet. A rule pauses selected chats, or all chats of a provider, while a condition
           applies. Conditions are the use of a window, the pace and the time of day.
         </p>
       )}
       <ul className="flex flex-col gap-2">
-        {rules.rules.map(({ rule, held }) =>
+        {listed.map(({ rule, held }) =>
           editing?.id === rule.id ? (
             <li key={rule.id}>
               <RuleEditor
@@ -548,7 +551,7 @@ export function RulesSection({
                 variant="ghost"
                 size="icon"
                 aria-label={`Remove ${rule.name}`}
-                onClick={() => act(session.removeUsageRule({ id: rule.id }))}
+                onClick={() => act(remove(rule))}
               >
                 <Trash2 />
               </Button>
@@ -556,7 +559,7 @@ export function RulesSection({
           ),
         )}
       </ul>
-      {editing !== null && !rules.rules.some(({ rule }) => rule.id === editing.id) ? (
+      {editing !== null && !listed.some(({ rule }) => rule.id === editing.id) ? (
         <RuleEditor
           rule={editing}
           scope={scopes.get(editing.id) ?? LISTED_CHATS}

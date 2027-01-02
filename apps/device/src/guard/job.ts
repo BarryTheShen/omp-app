@@ -28,10 +28,12 @@ export interface Job {
   readonly folders: readonly HeldFolder[];
   /** Set to null once sudo ended. */
   sudoUntil: number | null;
+  /** The phone that allowed it last; null when it was allowed here, with the password. */
+  readonly phone: string | null;
 }
 
 /** What a job's dialog is built from, all of it checked: compared again after the password. */
-export interface JobPlan extends Omit<Job, "startedAt"> {
+export interface JobPlan extends Omit<Job, "startedAt" | "phone"> {
   /** Access is off and goes on with this job. */
   readonly turnsOn: boolean;
   /** The other chats with access at that time. */

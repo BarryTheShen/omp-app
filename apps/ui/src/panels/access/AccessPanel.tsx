@@ -41,9 +41,9 @@ const FEED_KEPT = 200;
 
 /**
  * Agent access (#20): the computers agents may reach through the app, as each computer says it: what chats ask for
- * there, the jobs that run, and what ran. Any page may deny, end and turn off; access is allowed only on the computer
- * itself, with its owner's password. Command lines, results and times only: what a session's terminal shows stays on the
- * computer.
+ * there, the jobs that run, and what ran. Any page may deny, end and turn off; access is allowed on the computer itself
+ * with its owner's password, or on a phone that was added there. Command lines, results and times only: what a session's
+ * terminal shows stays on the computer.
  */
 export function AccessPanel({
   client,
@@ -251,6 +251,9 @@ export function AccessPanel({
               machine={machine}
               asks={work.asks.filter(({ machineId }) => machineId === machine.id)}
               jobs={work.jobs.filter(({ machineId }) => machineId === machine.id)}
+              onPhones={work.phones.some(
+                ({ machineId, phones }) => machineId === machine.id && phones.length > 0,
+              )}
               runs={runs.filter(({ record }) => record.machineId === machine.id)}
               history={historyOf(machine)}
               removing={removing === machine.id}
@@ -266,8 +269,8 @@ export function AccessPanel({
       )}
       {others.length > 0 && (
         <p className="px-4 py-3 text-xs text-t3">
-          Access is allowed only at the computer itself, in its desktop app. It can be ended from
-          any device.
+          Access is allowed at the computer itself, or on an iPhone or iPad that was added there. It
+          can be ended from any device.
         </p>
       )}
     </div>
@@ -279,6 +282,7 @@ function Computer({
   machine,
   asks,
   jobs,
+  onPhones,
   runs,
   history,
   removing,
@@ -292,6 +296,8 @@ function Computer({
   readonly machine: AccessMachine;
   readonly asks: readonly AccessAsk[];
   readonly jobs: AccessWork["jobs"];
+  /** A request can be allowed on an iPhone or iPad that was added there. */
+  readonly onPhones: boolean;
   readonly runs: readonly AccessActivity[];
   readonly history: WhatRan;
   readonly removing: boolean;
@@ -346,7 +352,9 @@ function Computer({
             <RequestSummary
               key={ask.id}
               ask={ask}
-              hint={`To allow this request, open the app on ${machine.alias}.`}
+              hint={`To allow this request, open the app on ${machine.alias}${
+                onPhones ? ", or on an iPhone or iPad that was added there" : ""
+              }.`}
               onDeny={() => onDeny(ask.id)}
             />
           ))}

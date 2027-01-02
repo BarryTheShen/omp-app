@@ -3,6 +3,7 @@
  * Remove, and It is mine for one whose words do not count as the person's yet), the requests waiting (Allow, Deny, with
  * which app a panel request is inside), and a code for a new device to scan or type.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
@@ -22,6 +23,7 @@ import { useDeviceEdits } from "../../../../ui/src/pairing/useDeviceEdits";
 import { NOT_COUNTED, useVouched } from "../../../../ui/src/pairing/vouched";
 import { relTime } from "../../../../ui/src/vendor/collab-web/lib/format";
 import { Button, kit } from "../../dashboard/kit";
+import { DEVICE_NAME } from "../../deviceName";
 import { Section } from "../../UsageTab";
 import { failureWords } from "./kit";
 import { PairNew } from "./PairNew";
@@ -157,7 +159,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
               <View key={device.id} style={kit.card} accessibilityLabel={device.name}>
                 <Text style={kit.text}>
                   {device.name}
-                  {current ? " (this iPhone)" : ""}
+                  {current ? ` (this ${DEVICE_NAME})` : ""}
                 </Text>
                 <Text style={kit.note}>
                   {DEVICE_KIND_WORDS[device.kind]} · Paired {day(device.pairedAt)} · {seen}

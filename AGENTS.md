@@ -50,7 +50,7 @@ and "Update this app" are Linux-only there ([apps/desktop/README.md](apps/deskto
   ([docs/integrations.md](docs/integrations.md)).
 - **Agent access** (agents running commands on another of the person's computers): [docs/agent-access.md](docs/agent-access.md).
   It asks for the person's password on that computer; set it up only when they ask for it.
-- **Updating later:** Settings → App → omp-app → Update server (or Update this app in the window), or install the
+- **Updating later:** Settings → App → About and updates, Update in the Server row (in the Desktop app row for the window), or install the
   newest package the same way and restart the service ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
 
 Things that need the person, not you: their password for `sudo` and polkit dialogs, signing in to a model provider,

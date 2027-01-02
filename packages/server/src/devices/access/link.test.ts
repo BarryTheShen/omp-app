@@ -8,7 +8,7 @@ import {
   accessRecordSigningText,
   type ServerAccessFrame,
 } from "@omp-app/contracts";
-import { AccessLink, LINK_CLOSE, type StreamSink } from "./link";
+import { AccessLink, LINK_CLOSE, type PhoneSaid, type StreamSink } from "./link";
 import type { SavedMachine } from "./store";
 
 const ORIGIN = "https://app.example";
@@ -302,6 +302,43 @@ describe("a machine's access link (#20)", () => {
       ],
       ["thread-old", "On laptop, the owner did not share /home/person/x."],
     ]);
+  });
+
+  test("what a phone asks goes to the machine's guard as it is, and each answer reaches the phone that waits for it", async () => {
+    const h = harness();
+    const ask = { op: "number", phone: "phone-aaaaaaaaaaaaaaaa" } as const;
+    const no = (problem: string): PhoneSaid => ({ problem, number: null });
+    expect(await h.link.phone(ask)).toEqual(no("it is not connected"));
+    h.auth();
+    // A machine whose version takes no phones is never sent a frame it does not know.
+    h.on();
+    expect(await h.link.phone(ask)).toEqual(
+      no("its agent access is an earlier version. Install the update there"),
+    );
+    const off = { type: "state", state: { on: false }, reviewPending: false };
+    h.frame({ ...off, phones: [{ id: ask.phone, name: "iPhone" }] });
+    expect(h.link.phones).toEqual([{ id: ask.phone, name: "iPhone" }]);
+    const number = "n".repeat(43);
+    const [first, second] = [h.link.phone(ask), h.link.phone({ ...ask, op: "remove" })];
+    expect(h.sent.slice(-2)).toEqual([
+      { type: "phone", n: 1, ask },
+      { type: "phone", n: 2, ask: { ...ask, op: "remove" } },
+    ]);
+    h.frame({ type: "phone-answer", n: 2, problem: "this phone is not known there" });
+    h.frame({ type: "phone-answer", n: 1, problem: null, number });
+    expect(await first).toEqual({ problem: null, number });
+    expect(await second).toEqual(no("this phone is not known there"));
+    // One that gets no answer waits no longer than its time; an answer after it changes nothing.
+    const silent = h.link.phone(ask);
+    h.fireTimer();
+    expect(await silent).toEqual(no("it did not answer. Try again"));
+    h.frame({ type: "phone-answer", n: 3, problem: null, number });
+    // The link ends: whoever waits is told.
+    const cut = h.link.phone(ask);
+    h.link.ended();
+    expect(await cut).toEqual(no("its connection was lost. Try again"));
+    expect(h.link.phones).toBeNull();
+    expect(h.closed).toEqual([]);
   });
 
   test("bytes wait for the machine to open the session, then go within its window until it acknowledges", async () => {

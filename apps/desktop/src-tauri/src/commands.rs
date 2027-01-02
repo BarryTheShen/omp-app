@@ -58,7 +58,10 @@ pub fn rename_server(host: String, name: String) -> Result<(), String> {
 #[tauri::command]
 pub fn forget_server(app: AppHandle, window: WebviewWindow, host: String) -> Result<(), String> {
     if server::current_server(&app, window.label()).as_deref() == Some(host.as_str()) {
-        return Err("This window shows the server that you want to remove. Open another server first.".to_owned());
+        return Err(
+            "This window shows the server that you want to remove. Open another server first."
+                .to_owned(),
+        );
     }
     known(&host)?;
     server::forget_remembered(&host).map(|_| ())

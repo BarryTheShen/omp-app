@@ -18,7 +18,7 @@ import type { Logger } from "../../logging";
 import { callerOf } from "../machine";
 import type { PairingDesk } from "../pairing";
 import { ActivityLog } from "./activity";
-import { AccessAsks, type AccessQuestions } from "./asks";
+import { AccessAsks, type AccessAsksDeps, type AccessQuestions } from "./asks";
 import { AccessHub } from "./hub";
 import { accessDataFolder, accessProxySocket, accessRuntimeFolder } from "./paths";
 import { listenAccessProxy, socketAnswers } from "./proxy";
@@ -58,6 +58,7 @@ export async function openDeviceAccess(options: {
   readonly onActivity: (activity: AccessActivity) => void;
   /** What chats ask for, or a job, changed. */
   readonly onWorkChanged?: (work: AccessWork) => void;
+  readonly onAsked?: AccessAsksDeps["asked"];
   /** The questions a request puts into a Workbench thread; without it, a request for one is refused. */
   readonly questions?: AccessQuestions;
   /** Puts a notice into a chat (agent access given, taken away or denied; a folder request answered). */
@@ -94,6 +95,7 @@ export async function openDeviceAccess(options: {
     notify: (threadId, text) => options.notify?.(threadId, text),
     news: (threadId, text) => options.news?.(threadId, text),
     changed: (work) => options.onWorkChanged?.(work),
+    asked: (ask) => options.onAsked?.(ask),
     ...(options.questions === undefined ? {} : { questions: options.questions }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   });

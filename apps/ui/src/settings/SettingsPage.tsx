@@ -13,10 +13,16 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ChatController } from "../chat/controller";
 import { useLate } from "../late";
+import { ShareSwitch } from "../panels/ports/ShareSwitch";
 import { SavedSecrets } from "../secrets/SavedSecrets";
 import { shortVersion, useAppVersions } from "./AboutSection";
 import { AppPage } from "./AppPage";
-import { type AppSection, appSectionAnchor, appSectionsMatching } from "./appSections";
+import {
+  type AppSection,
+  appSectionAnchor,
+  appSectionsMatching,
+  findsSharing,
+} from "./appSections";
 import {
   loadSettingsData,
   type SettingDef,
@@ -303,6 +309,7 @@ function SettingsSheet({
   );
   const results = data !== null && needle !== "" && (
     <SearchResults
+      client={client}
       data={data}
       defs={visible}
       sections={appSectionsMatching(needle, phone)}
@@ -493,6 +500,7 @@ function Sections({
 }
 
 function SearchResults({
+  client,
   data,
   defs,
   sections,
@@ -501,6 +509,7 @@ function SearchResults({
   config,
   layer,
 }: {
+  readonly client: AppClient;
   readonly data: SettingsData;
   readonly defs: readonly SettingDef[];
   /** The App page's own sections the search found (`appSections.ts`): each opens the page there. */
@@ -514,7 +523,8 @@ function SearchResults({
   const [whole, setWhole] = useState<string | null>(null);
   const found = defs.filter((def) => matches(def, needle));
   const first = whole === needle ? found : firstFound(found, needle);
-  if (found.length === 0 && sections.length === 0)
+  const sharing = findsSharing(needle);
+  if (found.length === 0 && sections.length === 0 && !sharing)
     return <p className="pt-5 text-sm text-t3">No settings match “{needle}”.</p>;
   return (
     <section aria-label="Search results">
@@ -535,6 +545,12 @@ function SearchResults({
               <ChevronRight aria-hidden="true" className="size-4 text-t3" />
             </button>
           ))}
+        </>
+      )}
+      {sharing && (
+        <>
+          <h2 className="mt-6 text-xs font-medium text-t3">Ports panel</h2>
+          <ShareSwitch client={client} />
         </>
       )}
       {data.tabs.map((tab) => {

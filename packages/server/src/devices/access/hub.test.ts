@@ -11,12 +11,14 @@ import {
   type ServerAccessFrame,
 } from "@omp-app/contracts";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
+import { createDeviceAccessPortRegistration } from "../../ports/A0/device-access";
 import { ActivityLog } from "./activity";
 import { AccessAsks } from "./asks";
 import { runDeviceSsh } from "./device-ssh";
 import { AccessHub } from "./hub";
 import type { AccessLink } from "./link";
 import { listenAccessProxy } from "./proxy";
+import type { DeviceAccess } from "./routes";
 import { SshFiles } from "./ssh-files";
 import { AccessStore } from "./store";
 
@@ -45,6 +47,7 @@ async function setUp(knowsJobs = true) {
   });
   if (made.status !== "enrolled") throw new Error(made.status);
   const files = new SshFiles(join(folder, "run"), ["/usr/bin/omp-app", "device-ssh"]);
+  const activity = await ActivityLog.open(join(folder, "data", "activity"), [made.machine.id]);
   const heard: AccessActivity[] = [];
   const notices: [string, string][] = [];
   const news: [string, string][] = [];
@@ -63,7 +66,7 @@ async function setUp(knowsJobs = true) {
     notify: (threadId, text) => notices.push([threadId, text]),
     news: (threadId, text) => news.push([threadId, text]),
     store,
-    activity: await ActivityLog.open(join(folder, "data", "activity"), [made.machine.id]),
+    activity,
     files,
     serverOrigin: ORIGIN,
     threadOfScope: (scope) => (scope === SCOPE ? "thread-1" : null),
@@ -72,6 +75,10 @@ async function setUp(knowsJobs = true) {
   });
   const socketPath = join(folder, "run", "proxy.sock");
   const stopProxy = await listenAccessProxy(socketPath, hub);
+  const port = createDeviceAccessPortRegistration({
+    access: { store, hub, asks, activity } as DeviceAccess,
+    publish: () => undefined,
+  });
 
   // The machine: answers the challenge, says it is on, and echoes every stream's bytes back.
   const toMachine: ServerAccessFrame[] = [];
@@ -134,6 +141,9 @@ async function setUp(knowsJobs = true) {
     stopProxy,
     heard,
     reply,
+    /** A page's call of the port. */
+    call: async (method: string, args: object) =>
+      (await port.handlers[method]?.(args as never, undefined as never)) as Record<string, unknown>,
   };
 }
 
@@ -250,6 +260,61 @@ describe("an agent's ssh through the app to a machine (#20)", () => {
     expect(h.notices).toHaveLength(1);
     h.asks.stop();
     h.stopProxy();
+  });
+
+  test("a phone's allowance goes to the computer with the chat and name of the request itself; an answered request goes nowhere", async () => {
+    const h = await setUp();
+    const phone = "phone-aaaaaaaaaaaaaaaa";
+    const [number, proof] = ["n".repeat(43), "p".repeat(43)];
+    const signed = { phone, number, minutes: 30, folders: [], proof };
+    try {
+      h.reply(state({ state: { on: false }, sessionKey: undefined, jobs: [], phones: [] }));
+      expect(h.asks.work().phones).toEqual([{ machineId: h.machineId, phones: [] }]);
+      // The guard answers each at once, as the computer would.
+      const answers = (problem: string | null, fields: object = {}) =>
+        queueMicrotask(() => {
+          const last = h.toMachine.at(-1);
+          if (last?.type !== "phone") throw new Error(String(last?.type));
+          h.reply({ type: "phone-answer", n: last.n, problem, ...fields });
+        });
+      const added = h.call("phoneAdd", {
+        machineId: h.machineId,
+        phone,
+        name: "iPhone",
+        proof,
+      });
+      answers("the code is no longer valid");
+      expect(await added).toEqual({ problem: "the code is no longer valid" });
+      const numbered = h.call("phoneNumber", { machineId: h.machineId, phone });
+      answers(null, { number });
+      expect(await numbered).toEqual({ problem: null, number });
+
+      await h.asks.command(ask());
+      const id = h.asks.work().asks[0]?.id ?? "";
+      const allowed = h.call("phoneAllow", { id, ...signed });
+      answers(null);
+      expect(await allowed).toEqual({ problem: null });
+      expect(h.toMachine.at(-1)).toEqual({
+        type: "phone",
+        n: 3,
+        ask: { op: "allow", ...signed, threadId: "thread-1", chat: "Fix the build" },
+      });
+      // The computer says that the job runs, which answers the request: the same again reaches nobody.
+      const until = new Date(Date.now() + 1_800_000).toISOString();
+      const job = { threadId: "thread-1", until, sudoUntil: null, folders: [] };
+      h.reply(state({ jobs: [job], phones: [{ id: phone, name: "iPhone" }] }));
+      expect(h.asks.work().asks).toEqual([]);
+      const sent = h.toMachine.length;
+      expect(await h.call("phoneAllow", { id, ...signed })).toEqual({
+        problem: "this request was answered already, or taken back",
+      });
+      expect(h.toMachine).toHaveLength(sent);
+      expect(
+        h.call("phoneNumber", { machineId: "am_BBBBBBBBBBBBBBBBBBBBBB", phone }),
+      ).rejects.toThrow("not set up for agent access");
+    } finally {
+      h.stopProxy();
+    }
   });
 
   test("a chat allowed until it is removed is told so once, also while its request for more waits; that it was removed begins no turn", async () => {

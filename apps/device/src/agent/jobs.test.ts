@@ -62,7 +62,15 @@ async function setUp(old = false) {
   const { privateKey } = generateKeyPairSync("ed25519");
   await writeFile(join(data, "identity.pem"), privateKey.export({ format: "pem", type: "pkcs8" }));
   const asked: Record<string, unknown>[] = [];
-  const guard = { on: false, jobs: [] as object[], watcher: null as Bun.Socket<unknown> | null };
+  const guard = {
+    on: false,
+    jobs: [] as object[],
+    /** Null: a guard of before phones. */
+    phones: null as object[] | null,
+    /** What it answers a phone: null for yes. */
+    problem: null as string | null,
+    watcher: null as Bun.Socket<unknown> | null,
+  };
   const state = () => ({
     on: guard.on,
     until: guard.on ? RUNNING.until : null,
@@ -72,6 +80,7 @@ async function setUp(old = false) {
     changed: [],
     sudoUntil: null,
     ...(old ? {} : { jobs: guard.jobs }),
+    ...(guard.phones === null ? {} : { phones: guard.phones }),
   });
   const tell = async () => {
     guard.watcher?.write(`${JSON.stringify({ type: "state", state: state() })}\n`);
@@ -94,6 +103,25 @@ async function setUp(old = false) {
           return void tell();
         }
         if (request.op === "open") return void socket.write("ok\n");
+        if (request.op === "show-code")
+          return void socket.end(
+            `ok ${JSON.stringify({ key: "k".repeat(43), until: RUNNING.until })}\n`,
+          );
+        if (request.op === "phone") {
+          const { op } = request.ask as { op: string };
+          if (op === "allow" && guard.problem === null) {
+            guard.on = true;
+            guard.jobs = [{ ...RUNNING, phone: PHONE.name }];
+            // As the real guard does: what started is told before the answer.
+            void tell();
+          }
+          if (op === "remove") guard.phones = [];
+          const number = op === "number" ? { number: "n".repeat(43) } : {};
+          socket.end(
+            `ok ${JSON.stringify({ problem: guard.problem, ...number, state: state() })}\n`,
+          );
+          return void tell();
+        }
         if (request.op === "on" || request.op === "job") guard.on = true;
         if (request.op === "job") guard.jobs = [RUNNING];
         if (request.op === "end-job") guard.jobs = [];
@@ -143,8 +171,20 @@ async function setUp(old = false) {
     if (last === undefined) throw new Error("no link opened");
     return last;
   };
-  return { agent, asked, guard, tell, ask, link };
+  return { agent, asked, guard, tell, ask, link, links };
 }
+
+const PHONE = { id: "p".repeat(22), name: "Ada's iPhone", addedAt: new Date().toISOString() };
+const ALLOWED = {
+  op: "allow",
+  phone: PHONE.id,
+  number: "n".repeat(43),
+  threadId: "t-1",
+  chat: "Fix the build",
+  minutes: 60,
+  folders: [],
+  proof: "s".repeat(43),
+};
 
 const WANTED = {
   op: "job",
@@ -240,5 +280,126 @@ describe("a chat's whole job through the person's agent", () => {
     // The server hears that too, so its chats are allowed step by step.
     expect(await h.ask({ op: "on", pid: 1, minutes: 30 })).toStartWith("ok");
     expect(h.link().url).not.toContain("knows");
+  });
+});
+
+describe("a phone that may allow jobs", () => {
+  const challenge = { type: "challenge", nonce: "a".repeat(43), knows: ["jobs"] };
+
+  test("keeps a link open while access is off: it names the phone, carries no session, and goes with the last phone", async () => {
+    const { guard, tell, link, links, ask } = await setUp();
+    expect(links).toHaveLength(0);
+    guard.phones = [PHONE];
+    await tell();
+    await link().frame(challenge);
+    expect(link().last("state")).toMatchObject({
+      state: { on: false },
+      phones: [{ id: PHONE.id, name: PHONE.name }],
+      jobs: [],
+    });
+    expect(link().last("state")).not.toHaveProperty("sessionKey");
+    await link().frame({ type: "open", stream: 1, threadId: "t-1", chat: "Fix the build" });
+    expect(link().last("refused")).toMatchObject({ reason: "agent access is off" });
+    // What the window asks: the phone goes, and the link with it.
+    expect(await ask({ op: "remove-phone", phone: PHONE.id })).toStartWith("ok ");
+    await Bun.sleep(100);
+    expect(link().readyState).toBe(3);
+    expect(links).toHaveLength(1);
+  });
+
+  test("what it asks goes to the guard as it is, and the guard's answer back to it; an allowance turns access on here", async () => {
+    const { agent, asked, guard, tell, link } = await setUp();
+    const notices: string[] = [];
+    agent.watch((event: AgentEvent) => {
+      if (event.type === "notice") notices.push(event.text);
+    });
+    guard.phones = [PHONE];
+    await tell();
+    await link().frame(challenge);
+    await link().frame({ type: "phone", n: 1, ask: { op: "number", phone: PHONE.id } });
+    expect(link().last("phone-answer")).toEqual({
+      type: "phone-answer",
+      n: 1,
+      problem: null,
+      number: "n".repeat(43),
+    });
+    expect(agent.state.on).toBe(false);
+
+    guard.problem = "its screen is locked";
+    await link().frame({ type: "phone", n: 2, ask: ALLOWED });
+    await Bun.sleep(100);
+    expect(link().last("phone-answer")).toMatchObject({ n: 2, problem: "its screen is locked" });
+    expect(agent.state.on).toBe(false);
+
+    guard.problem = null;
+    await link().frame({ type: "phone", n: 3, ask: ALLOWED });
+    await Bun.sleep(150);
+    expect(link().last("phone-answer")).toMatchObject({ n: 3, problem: null });
+    const sent = asked.filter((each) => each.op === "phone").at(-1);
+    expect(sent).toMatchObject({ ask: ALLOWED, server: "server.example" });
+    expect(sent?.publicKey).toStartWith("ssh-ed25519 ");
+    // It was turned on here, by the same link: the server has the key for the sessions, and the chat its job.
+    expect(agent.state.on).toBe(true);
+    expect(asked.some((each) => each.op === "off")).toBe(false);
+    expect(link().last("state")).toMatchObject({
+      state: { on: true },
+      jobs: [{ threadId: "t-1" }],
+    });
+    expect(link().last("state")).toHaveProperty("sessionKey");
+    expect(notices.filter((text) => text.includes("allowed on Ada's iPhone"))).toHaveLength(1);
+  });
+
+  test("off ends the link, and a new one without the key of the sessions takes its place", async () => {
+    const { agent, guard, tell, link, links } = await setUp();
+    guard.phones = [PHONE];
+    await tell();
+    await link().frame(challenge);
+    await link().frame({ type: "phone", n: 1, ask: ALLOWED });
+    await Bun.sleep(150);
+    const before = link();
+    guard.on = false;
+    guard.jobs = [];
+    await agent.off();
+    await tell();
+    expect(before.readyState).toBe(3);
+    expect(links).toHaveLength(2);
+    await link().frame(challenge);
+    expect(link().last("state")).toMatchObject({ state: { on: false }, phones: [{}] });
+    expect(link().last("state")).not.toHaveProperty("sessionKey");
+  });
+
+  test("its code is drawn for the window that asked, and told to nobody else", async () => {
+    const { agent, guard, tell, ask, asked, link, links } = await setUp();
+    const heard: string[] = [];
+    agent.watch((event) => heard.push(JSON.stringify(event)));
+    expect(await ask({ op: "phone-code", pid: process.pid })).toContain("an earlier version");
+    guard.phones = [];
+    await tell();
+    const [, text = ""] = (await ask({ op: "phone-code", pid: process.pid })).split(/^ok /);
+    const { rows, until } = JSON.parse(text) as { rows: string[]; until: string };
+    expect(until).toBe(RUNNING.until);
+    // A square of squares, with the quiet border around it.
+    expect(rows.length).toBeGreaterThan(24);
+    for (const row of rows) expect(row).toMatch(new RegExp(`^[01]{${rows.length}}$`));
+    expect(rows[0]).not.toContain("1");
+    // The phone that scans it adds itself over the link, which is open for that.
+    expect(links).toHaveLength(1);
+    await link().frame(challenge);
+    expect(link().last("state")).toMatchObject({ state: { on: false }, phones: [] });
+    expect(asked.at(-1)).toEqual({
+      op: "show-code",
+      pid: process.pid,
+      server: "server.example",
+    });
+    expect(`${heard.join("")}${await ask({ op: "status" })}`).not.toContain("k".repeat(43));
+  });
+
+  test("a guard of before phones is not asked", async () => {
+    const { asked, link, ask } = await setUp();
+    expect(await ask(WANTED)).toStartWith("ok ");
+    await link().frame(challenge);
+    await link().frame({ type: "phone", n: 1, ask: { op: "number", phone: PHONE.id } });
+    expect(link().last("phone-answer")).toMatchObject({ n: 1, problem: expect.any(String) });
+    expect(asked.some((each) => each.op === "phone")).toBe(false);
   });
 });

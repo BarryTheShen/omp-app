@@ -21,7 +21,7 @@ appId: app.ompapp.native
     timeout: 5000
 - tapOn: "Wake-ups…"
 - extendedWaitUntil:
-    visible: "None yet."
+    visible: "No wake-ups yet."
     timeout: 10000
 - tapOn: "Add wake-up"
 - extendedWaitUntil:
@@ -81,6 +81,6 @@ appId: app.ompapp.native
     direction: DOWN
 - tapOn: "Remove"
 - extendedWaitUntil:
-    visible: "None yet."
+    visible: "No wake-ups yet."
     timeout: 20000
 - takeScreenshot: f22-wake-up-gone

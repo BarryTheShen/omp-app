@@ -11,6 +11,7 @@ import { resumed, stepDone, timeWith } from "./src/appTimes";
 import { lookForBundleUpdate } from "./src/bundleUpdates";
 import { NativeChat } from "./src/chat";
 import { connect } from "./src/connection";
+import { DEVICE_NAME } from "./src/deviceName";
 import { crumb, reportWith } from "./src/diagnostics";
 import { enterServer, leaveServer } from "./src/leaving";
 import { watchLink } from "./src/linkWatch";
@@ -152,7 +153,7 @@ function Connected({ server, onLeave }: { server: SavedServer; onLeave: (left: L
           onLeave({
             origin: server.origin,
             forgotten: false,
-            notice: "This iPhone is no longer paired with the server. Pair it again.",
+            notice: `This ${DEVICE_NAME} is no longer paired with the server. Pair it again.`,
           });
         return;
       }
@@ -196,17 +197,17 @@ function Connected({ server, onLeave }: { server: SavedServer; onLeave: (left: L
       forgotten: true,
       notice: ended
         ? null
-        : "Could not reach the server, so it still lists this iPhone. Remove the iPhone there, in Settings → App → Devices.",
+        : `Could not reach the server, so it still lists this ${DEVICE_NAME}. Remove the ${DEVICE_NAME} there, in Settings → App → Devices.`,
     });
   }, [client, server, onLeave]);
 
   const askToForget = useCallback(() => {
     Alert.alert(
       new URL(server.origin).host,
-      "Remove this server? Its chats and your unsent text are deleted from this iPhone. To use the server again, you must pair the app again.",
+      `Remove this server? Its chats and your unsent text are deleted from this ${DEVICE_NAME}. To use the server again, you must pair the app again.`,
       [
         { text: "Cancel", style: "cancel" },
-        { text: "Forget", style: "destructive", onPress: () => void forget() },
+        { text: "Remove", style: "destructive", onPress: () => void forget() },
       ],
     );
   }, [server, forget]);

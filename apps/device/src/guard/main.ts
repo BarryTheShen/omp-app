@@ -10,7 +10,7 @@
  *     "wrapper": "/usr/lib/omp-app-device/omp-app-device wrapper" }
  *
  * Turning on asks polkit (action `dev.ompapp.device.turn-on`, `auth_self`, never kept) for the process that asked, which
- * must be the person's.
+ * must be the person's. A phone they added may allow a job instead, while their screen is unlocked (`phones.ts`).
  */
 import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -28,6 +28,7 @@ import { SystemAgentAccount, systemSshdProblem } from "./account";
 import { Guard, type GuardAction, LONGEST_ON_MINUTES } from "./guard";
 import { SliceLauncher } from "./launcher";
 import { HOME_STARTUP_PATHS, persistencePaths } from "./persistence";
+import { isUnlocked } from "./session";
 import { IdmapMounter, SharedFolders } from "./shared";
 import { SudoersFile } from "./sudo";
 
@@ -206,6 +207,7 @@ const guard = new Guard({
   ...(settings.sshdAuth === undefined ? {} : { sshdAuth: settings.sshdAuth }),
   launcher: new SliceLauncher([settings.sshd], settings.account),
   verify,
+  unlocked: () => isUnlocked(person.uid),
   maxOnMs: LONGEST_ON_MINUTES * 60_000,
   log,
   stateDir: settings.stateDir,
