@@ -52,6 +52,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Allow this chat to use laptop\\?"
     timeout: 20000
+- tapOn: "Allow this chat to use laptop\\?"
 - extendedWaitUntil:
     visible: "Read and change ~/projects/app"
     timeout: 20000
