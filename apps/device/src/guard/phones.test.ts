@@ -243,8 +243,10 @@ test("whatever is changed on the way is refused: the chat, its name, the time, a
     { folders: [] },
   ];
   for (const sent of changes)
-    expect(await allow(setting, key, { folders }, sent)).toContain("signature is not right");
-  expect(await allow(setting, "k".repeat(43))).toContain("signature is not right");
+    expect(await allow(setting, key, { folders }, sent)).toContain(
+      "signature of this device is not right",
+    );
+  expect(await allow(setting, "k".repeat(43))).toContain("signature of this device is not right");
   expect(await allow(setting, key, {}, { phone: "q".repeat(22) })).toContain("was removed");
   expect(setting.guard.state().on).toBe(false);
   expect(setting.logged.filter((line) => line.includes("phone-refused"))).toHaveLength(
@@ -379,7 +381,7 @@ test("over the control socket: the code's key after the password, the number, an
     on: false,
   });
   expect(await ask({ op: "number", phone: "q".repeat(22) })).toEqual({
-    problem: "this phone was removed on the computer: add it again there",
+    problem: "this device was removed on the computer. Add it again there",
     on: false,
   });
   // Sudo cannot even be said.

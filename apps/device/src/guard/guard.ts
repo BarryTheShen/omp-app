@@ -714,7 +714,7 @@ export class Guard {
       case "number": {
         const number = this.#phones.number(ask.phone);
         return number === null
-          ? { problem: "this phone was removed on the computer: add it again there" }
+          ? { problem: "this device was removed on the computer. Add it again there" }
           : { problem: null, number };
       }
       case "remove": {

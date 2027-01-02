@@ -77,14 +77,14 @@ export class Phones {
       return null;
     const code = this.#code;
     if (code === null || this.#now() >= code.until)
-      return "the code on the computer has expired: show a new one there and scan it";
+      return "the code on the computer has expired. Show a new one there and scan it";
     if (!same(proof, await phoneAddProof(sha256, code.key, phone)))
-      return "this is not the code that the computer shows now: scan it again";
+      return "this is not the code that the computer shows now. Scan it again";
     const others = this.#phones.filter((each) => each.id !== phone.id);
     if (others.length >= PHONES_MAX)
-      return `this computer has ${PHONES_MAX} phones already: remove one in its Agent access panel`;
+      return `${PHONES_MAX} devices have been added to it, which is the limit. Remove one in Agent access on the computer`;
     // Two phones that scanned the same code: the first one has it.
-    if (this.#code !== code) return "another phone used this code: show a new one and scan it";
+    if (this.#code !== code) return "another device used this code. Show a new one and scan it";
     this.#code = null;
     await this.#save([
       ...others,
@@ -125,12 +125,15 @@ export class Phones {
     this.#numbers.delete(allowance.number);
     const phone = this.#phones.find((each) => each.id === allowance.phone);
     if (phone === undefined)
-      return { problem: "this phone was removed on the computer: add it again there" };
+      return { problem: "this device was removed on the computer. Add it again there" };
     if (given === undefined || given.phone !== phone.id || this.#now() >= given.until)
       return { problem: "it took too long, or it was sent twice. Try again" };
     return same(proof, await phoneAllowProof(sha256, phone.key, allowance))
       ? { name: phone.name }
-      : { problem: "the phone's signature is not right: add the phone again on the computer" };
+      : {
+          problem:
+            "the signature of this device is not right. Add the device again on the computer",
+        };
   }
 
   async #save(phones: readonly KeptPhone[]): Promise<void> {
