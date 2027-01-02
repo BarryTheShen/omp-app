@@ -2718,10 +2718,15 @@ await step(
       await restartServer();
       const begun = flow("f14-server-update-1");
       await stopServer();
-      const gone = flow("f14-server-update-2");
-      const last = { from: "0.4.0", to: "0.4.1", at: new Date().toISOString() };
-      await writeFile(releaseFile, JSON.stringify({ installed: "0.4.1", latest: "0.4.1", last }));
-      await startAgain();
+      let gone = "";
+      try {
+        gone = flow("f14-server-update-2");
+      } finally {
+        // Back also when that flow failed: every step after this one needs the server.
+        const last = { from: "0.4.0", to: "0.4.1", at: new Date().toISOString() };
+        await writeFile(releaseFile, JSON.stringify({ installed: "0.4.1", latest: "0.4.1", last }));
+        await startAgain();
+      }
       return `${begun}${gone}${flow("f14-server-update-3")}`;
     }),
 );
@@ -2885,7 +2890,12 @@ await step(
       stdio: ["pipe", "pipe", "inherit"],
     });
     const lines = createInterface({ input: screen.stdout })[Symbol.asyncIterator]();
-    const said = async () => String((await lines.next()).value);
+    const said = async () => {
+      const silent = sleep(60_000).then(() => {
+        throw new Error("the screen that shows the code said nothing for a minute");
+      });
+      return String((await Promise.race([lines.next(), silent])).value);
+    };
     try {
       const link = await said();
       const host = new URL(link).host.replaceAll(".", "\\.");
