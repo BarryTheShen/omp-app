@@ -48,10 +48,10 @@ appId: app.ompapp.native
 - tapOn: "Tool, row 1"
 - inputText: "bash"
 - pressKey: Enter
-- tapOn: "bash: What it may do: Allow"
+- tapOn: "bash: Permission: Allow"
 - tapOn: "Ask"
 - extendedWaitUntil:
-    visible: "bash: What it may do: Ask"
+    visible: "bash: Permission: Ask"
     timeout: 10000
 - takeScreenshot: f14-table
 - tapOn: "Save"
