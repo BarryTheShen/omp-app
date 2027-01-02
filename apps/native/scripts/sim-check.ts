@@ -334,11 +334,13 @@ process.once("SIGTERM", () => void server.stop().finally(() => process.exit(0)))
 `,
 );
 
+/** What the server is started with besides, for a step that needs it. */
+let serverEnv: Record<string, string> = {};
 /** Starts the server (on `port`, or a free one); its output goes into the run's output (`server.log`). */
 async function startServer(port = 0): Promise<{ child: ChildProcess; url: string; token: string }> {
   const started = spawn("bun", [serverFile], {
     cwd: ROOT,
-    env: { ...env, SIM_PORT: String(port) },
+    env: { ...env, ...serverEnv, SIM_PORT: String(port) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   for (const stream of [started.stdout, started.stderr])
@@ -651,7 +653,13 @@ async function madeThread(): Promise<{ owner: string; entries: SentEntry[] }> {
   return { owner: made.owner, entries: read.entries };
 }
 
-type Waiting = { title: string; ask: string; question: { id: string }; until?: number };
+type Waiting = {
+  title: string;
+  chat: string;
+  ask: string;
+  question: { id: string };
+  until?: number;
+};
 /** The questions that wait in the threads named `title`, and those put away. */
 async function waitingIn(title: string): Promise<Waiting[]> {
   const read = (await port("WorkThreadsPort").waiting?.({})) as { questions: Waiting[] };
@@ -2317,6 +2325,95 @@ await step(
     } finally {
       // Its question waits for nobody: the flows after this count theirs.
       await port("WorkThreadsPort").setState?.({ id: backups, state: "closed" });
+    }
+  },
+);
+
+await step(
+  "F25: this iPhone is added to a computer with the code on its screen, and allows a chat's request with Face ID where its question is",
+  async () => {
+    const title = "The build on the laptop";
+    const thread = await threadThatAsks(title, [
+      {
+        id: "access",
+        type: "do",
+        question: "Allow this chat to use laptop?",
+        context: "To find out why the build stops",
+      },
+    ]);
+    const [asked] = await waitingIn(title);
+    if (asked === undefined) throw new Error("the thread asks nothing");
+    const inSimulator = (...words: string[]) =>
+      spawnSync("xcrun", ["simctl", "spawn", udid as string, "notifyutil", ...words]);
+    // Face ID is set up here, and says yes to whatever asks for it.
+    inSimulator("-s", "com.apple.BiometricKit.enrollmentChanged", "1");
+    inSimulator("-p", "com.apple.BiometricKit.enrollmentChanged");
+    const yes = `xcrun simctl spawn ${udid} notifyutil -p com.apple.BiometricKit_Sim.pearl.match`;
+    const face = spawn("bash", ["-c", `while sleep 1; do ${yes}; done`], { stdio: "ignore" });
+    // Computers link only to a server with an https address, which they put into what they sign. Nothing connects to it.
+    const named = "https://omp.example.test";
+    serverEnv = {
+      OMP_APP_DEVICE_ACCESS: "1",
+      OMP_APP_REMOTE_ORIGIN: named,
+      // A Mac's own temporary folder is too long a path for the socket in it.
+      XDG_RUNTIME_DIR: await mkdtemp("/tmp/access-"),
+    };
+    await restartServer();
+    const { code } = (await own("/pair/new-code", {})) as { code: string };
+    const kept = await mkdtemp(join(root, "computer-"));
+    const computer = spawn(
+      "bun",
+      [join(import.meta.dir, "stand-in-computer.ts"), ready.url, named, code, kept],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    const lines = createInterface({ input: computer.stdout })[Symbol.asyncIterator]();
+    /** What the computer says next of this kind. */
+    const said = async (kind: string): Promise<string> => {
+      for (;;) {
+        const { value, done } = await lines.next();
+        if (done === true) throw new Error(`the computer ended before it said "${kind}"`);
+        if (`${value} `.startsWith(`${kind} `)) return String(value).slice(kind.length + 1);
+        if (String(value).startsWith("refused ")) throw new Error(`the computer ${value}`);
+      }
+    };
+    try {
+      const machineId = await said("machine");
+      const shown = await said("code");
+      await said("linked");
+      // The request as `omp-app access ask --thread` leaves it: that command needs a chat's own process on Linux.
+      await stopServer();
+      const ask = {
+        id: "ask-1",
+        machineId,
+        threadId: asked.chat,
+        chat: "The build",
+        minutes: 60,
+        folders: [{ path: "~/projects/app", write: true }],
+        sudoMinutes: null,
+        why: "To find out why the build stops",
+        askedAt: new Date().toISOString(),
+        question: { thread, ask: asked.ask },
+      };
+      await writeFile(
+        join(dirs.data, "device-access", "asks.json"),
+        JSON.stringify({ version: 1, asks: [ask], jobs: [] }),
+      );
+      await startAgain();
+      await said("linked");
+      // Once: a second try would find the iPhone added.
+      const hung = flow("f25-access", { CODE: shown }, 1);
+      await said("added");
+      const allowed = await said("allowed");
+      const less = JSON.stringify({ chat: "The build", minutes: 30, folders: [] });
+      if (allowed !== less) throw new Error(`${hung}the computer was told ${allowed}, not ${less}`);
+      return hung;
+    } finally {
+      computer.kill();
+      face.kill();
+      serverEnv = {};
+      await restartServer();
+      // Its question waits for nobody: the flows after this count theirs.
+      await port("WorkThreadsPort").setState?.({ id: thread, state: "closed" });
     }
   },
 );
