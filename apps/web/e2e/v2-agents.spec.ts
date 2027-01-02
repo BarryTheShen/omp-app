@@ -202,7 +202,7 @@ realTest.describe("new UI subagents of a chat", () => {
       await expect(agent.getByText("please carry on", { exact: true })).toBeVisible({
         timeout: 20_000,
       });
-      await expect(agent.getByText(/It reads this at its next step/)).toHaveCount(0);
+      await expect(agent.getByText(/Queued for the next step/)).toHaveCount(0);
       await message.fill("steer_probe: wrap up");
       await agent.getByRole("button", { name: "Send" }).click();
       // The worker yields once the message reaches it.

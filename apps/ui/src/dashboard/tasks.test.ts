@@ -25,9 +25,9 @@ test("a form whose task waits no more says what became of it, not that a failed 
     { ...task("failed"), state: "failed" },
   ];
   expect(["sent", "failed", "gone"].map((id) => leftWords(id, done))).toEqual([
-    "This task was sent meanwhile, as it was before.",
-    "This task could not be sent.",
-    "This task was removed meanwhile.",
+    "This task was already sent without your changes.",
+    "Could not send this task.",
+    "This task was already removed.",
   ]);
 });
 

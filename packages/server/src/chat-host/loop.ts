@@ -546,13 +546,13 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     }),
     set_fast_mode: async ({ enabled }) => {
       if (!session.setFastMode(enabled) && enabled) {
-        throw new Error("Fast mode is unavailable for the current model.");
+        throw new Error("Fast mode is not available for the current model.");
       }
       return { enabled: session.isFastModeEnabled(), active: session.isFastModeActive() };
     },
     set_slow_mode: async ({ enabled }) => {
       if (!session.setSlowMode(enabled) && enabled) {
-        throw new Error("Slow mode is unavailable for the current model.");
+        throw new Error("Slow mode is not available for the current model.");
       }
       return { enabled: session.isSlowModeEnabled() };
     },
@@ -564,7 +564,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     set_session_name: async ({ name }) => {
       const trimmed = name.trim();
       if (!trimmed || !(await session.setSessionName(trimmed, "user"))) {
-        throw new Error("Session name cannot be empty");
+        throw new Error("Enter a name for the chat.");
       }
       return {};
     },
@@ -595,7 +595,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       if (session.isStreaming || session.isCompacting) {
         throw new HostMethodError(
           "session_busy",
-          "Cannot page messages while the session is changing",
+          "Could not load the messages because the chat is changing. Try again.",
         );
       }
       const messages = session.messages;
@@ -711,12 +711,12 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
             onPrompt: async (prompt) => {
               if (prompt.secret) {
                 throw new Error(
-                  `Provider '${providerId}' asks for secret input, which the app cannot hide. Sign in from omp's terminal.`,
+                  `${providerId} requires a secret value that the app cannot hide. Sign in from omp's terminal.`,
                 );
               }
               if (!signIn.pageOpened) {
                 throw new Error(
-                  `Provider '${providerId}' asks questions before its sign-in page, which the app does not support. Sign in from omp's terminal.`,
+                  `${providerId} asks questions before its sign-in page, which the app does not support. Sign in from omp's terminal.`,
                 );
               }
               return await signIn.ask(prompt.message, prompt.placeholder);

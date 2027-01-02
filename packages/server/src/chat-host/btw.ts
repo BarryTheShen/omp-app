@@ -5,6 +5,7 @@
  * terminal uses too: one side question runs at a time against the session, its answer streams as events, and every turn
  * is checkpointed into the session's BTW history, so omp's terminal and the app read and continue the same topics.
  */
+
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import {
   BtwHistoryConflictError,
@@ -19,6 +20,7 @@ import {
   runBtwTurn,
 } from "@oh-my-pi/pi-coding-agent/session/btw-turn";
 import { toError } from "@oh-my-pi/pi-utils";
+import { asSentence } from "@omp-app/contracts";
 import type { BtwDeltaEvent, BtwRecordEvent } from "@omp-app/contracts/chat-host";
 
 /** What the controller writes: the side question's events, and omp's notice when its history cannot be saved. */
@@ -33,7 +35,7 @@ interface RunningBtw {
   abort: AbortController;
 }
 
-const CANCELLED_WHILE_STARTING = "The /btw question was cancelled before it started";
+const CANCELLED_WHILE_STARTING = "The side question was canceled before it started";
 
 export class BtwController {
   readonly #session: Pick<AgentSession, "model" | "runEphemeralTurn" | "sessionManager">;
@@ -70,7 +72,7 @@ export class BtwController {
     const trimmed = question.trim();
     if (!trimmed) throw new Error("btw requires a non-empty question");
     if (this.#startingTopic !== undefined || this.#running) {
-      throw new Error("A /btw question is still running; cancel it first");
+      throw new Error("Another side question is still running. Cancel it first.");
     }
     this.#startingTopic = recordId ?? null;
     const epoch = this.#epoch;
@@ -83,7 +85,7 @@ export class BtwController {
           ? undefined
           : store.getRecords().find((record) => record.id === recordId);
       if (recordId !== undefined && !previous) throw new Error(`Unknown /btw topic: ${recordId}`);
-      if (!this.#session.model) throw new Error("No active model available for /btw.");
+      if (!this.#session.model) throw new Error("No model is available for side questions.");
       const manager = this.#session.sessionManager;
       await manager.ensureOnDisk();
       if (epoch !== this.#epoch) throw new Error(CANCELLED_WHILE_STARTING);
@@ -95,7 +97,10 @@ export class BtwController {
       try {
         await store.upsert(record);
       } catch (error) {
-        throw new Error(`Could not save /btw history: ${toError(error).message}`, { cause: error });
+        throw new Error(
+          `Could not save the history of side questions. ${asSentence(toError(error).message)}`,
+          { cause: error },
+        );
       }
       const running: RunningBtw = { record, store, abort: new AbortController() };
       this.#running = running;
@@ -170,13 +175,13 @@ export class BtwController {
       } catch (error) {
         if (error instanceof BtwHistoryConflictError) {
           this.#unsaved.delete(id);
-          const message = `/btw answer ${id} was not saved: ${error.message}; it changed or was removed on disk`;
+          const message = `Could not save the answer ${id} because it changed or was removed on disk. ${asSentence(error.message)}`;
           this.#log(message);
           this.#output({ type: "notice", level: "error", message, source: "btw-history" });
           continue;
         }
         throw new Error(
-          `/btw history could not be saved: ${toError(error).message}. Fix the storage and retry; unsaved answers remain in this session.`,
+          `Could not save the history of side questions. ${asSentence(toError(error).message)} Unsaved answers remain in this chat.`,
           { cause: error },
         );
       }
@@ -262,7 +267,7 @@ export class BtwController {
       },
       (error: unknown) => {
         this.#unsaved.set(running.record.id, running);
-        const message = `Could not save /btw history: ${toError(error).message}`;
+        const message = `Could not save the history of side questions. ${asSentence(toError(error).message)}`;
         this.#log(message);
         this.#output({ type: "notice", level: "error", message, source: "btw-history" });
       },

@@ -223,7 +223,7 @@ describe("the chat host's model hub methods", () => {
         await chat.client.hello;
         const cleared = await chat.client.request("clear_model_role", { role: "smol" });
         expect(cleared).toEqual({
-          status: "SMOL role cleared — auto-selection applies",
+          status: "SMOL role cleared. omp selects the model automatically",
           switchedTo: null,
         });
         await savedRole(settingsFiles(chat).global, "smol", null);
@@ -235,7 +235,7 @@ describe("the chat host's model hub methods", () => {
         // With no other layer to fall back to, clearing default leaves the live chat as it is.
         const clearedDefault = await chat.client.request("clear_model_role", { role: "default" });
         expect(clearedDefault).toEqual({
-          status: "DEFAULT role cleared — auto-selection applies",
+          status: "DEFAULT role cleared. omp selects the model automatically",
           switchedTo: null,
         });
         await savedRole(settingsFiles(chat).global, "default", null);
@@ -318,7 +318,7 @@ describe("the chat host's model hub methods", () => {
         });
         expect(assigned).toEqual({
           applied: true,
-          status: "SMOL model: fake/claude-fable-5 (this session)",
+          status: "SMOL model fake/claude-fable-5 (this chat)",
         });
         expect(await smolValue()).toBe("fake/claude-fable-5");
         expect(await presets()).toEqual({
@@ -349,7 +349,7 @@ describe("the chat host's model hub methods", () => {
         expect((await hub()).storage).toBe("global");
 
         await expect(chat.client.request("save_model_preset", { name: "1st" })).rejects.toThrow(
-          'Invalid preset name "1st": use a letter, then letters, digits, - or _',
+          'The preset name "1st" is invalid. Start with a letter, then use letters, digits, - or _',
         );
         expect(await chat.client.request("delete_model_preset", { name: "work" })).toEqual({
           status: 'Deleted model preset "work"',
@@ -357,7 +357,7 @@ describe("the chat host's model hub methods", () => {
         });
         expect(await presets()).toEqual({ names: [], active: null, current: null, edited: false });
         expect(await chat.client.request("delete_model_preset", { name: "work" })).toEqual({
-          status: "Preset not found: work",
+          status: "There is no preset work.",
           deleted: false,
         });
       },
@@ -499,7 +499,7 @@ describe("the chat host's model hub methods", () => {
           scope: "project",
         });
         expect(cleared).toEqual({
-          status: "Project DEFAULT role cleared — auto-selection applies",
+          status: "Project DEFAULT role cleared. omp selects the model automatically",
           switchedTo: "fake/claude-3-5-sonnet-20240620",
         });
         expect((await chat.client.request("get_state", {})).model?.id).toBe(

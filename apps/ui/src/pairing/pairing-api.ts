@@ -47,20 +47,20 @@ async function post<T>(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    return { ok: false, message: "The app could not be reached." };
+    return { ok: false, message: "Could not reach the server." };
   }
   const value: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
     const error = (value as { error?: unknown } | undefined)?.error;
     return {
       ok: false,
-      message: typeof error === "string" ? error : `The app answered ${response.status}.`,
+      message: typeof error === "string" ? error : `The server returned ${response.status}.`,
     };
   }
   const parsed = schema.safeParse(value);
   return parsed.success
     ? { ok: true, value: parsed.data }
-    : { ok: false, message: "The app answered in a way this page does not know." };
+    : { ok: false, message: "The server sent an unexpected answer." };
 }
 
 /** Asks the paired devices to allow this one: the request's secret and the 6 digits to show. */

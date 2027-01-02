@@ -182,14 +182,14 @@ realTest.describe("new UI lite view in another site's panel, its key kept by its
         const panel = host.frameLocator('iframe[title="omp"]');
         const asking = panel.getByRole("button", { name: /^Ask (to pair|again)$/ });
         const prompt = owner.getByRole("alertdialog", { name: "A device wants to pair" });
-        const inside = `In a panel inside localhost:${port}. It will hold this device's key.`;
+        const inside = `In a panel inside localhost:${port}. That app receives this device's key.`;
 
         // The page in the frame says which app it is inside before anything is asked; the first request from this app:
         // the prompt names the app, and says it has not paired before.
         await expect(asking).toBeVisible({ timeout: 60_000 });
         await expect(
           panel.getByText(
-            `This page is a panel inside localhost:${port}: pairing gives that app this device's key.`,
+            `This page is a panel inside localhost:${port}. Pairing gives that app this device's key.`,
           ),
         ).toBeVisible();
         await asking.click();

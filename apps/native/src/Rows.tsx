@@ -537,7 +537,9 @@ function wholeWords({
 }): string {
   if (state === "whole") return value;
   const wait =
-    state === "failed" ? "Could not load the rest. Close and open it to try again." : "Reading…";
+    state === "failed"
+      ? "Could not load the rest. Close and open this step to try again."
+      : "Loading…";
   return value === "" ? wait : `${value}…\n\n${wait}`;
 }
 
@@ -1277,7 +1279,7 @@ function ShellRow({ run }: { run: ShellRunView }) {
       <View style={styles.shellFoot}>
         <Text style={[styles.shellEnd, failed && styles.failed]}>
           {ending}
-          {run.truncated ? " · output cut short" : ""}
+          {run.truncated ? " · output truncated" : ""}
         </Text>
         {run.running && run.method === "bash" && stop !== null ? (
           <Pressable

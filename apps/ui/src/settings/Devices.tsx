@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
+  asSentence,
   DeviceOverview,
   type DeviceRuns,
   DevicesPort,
@@ -61,7 +62,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
           // A server before pairing has no devices port, and says so as not found.
           if (failure instanceof AppFailure && failure.appError.code === "not_found")
             setOlder(true);
-          else setProblem(`Could not read the devices: ${failureText(failure)}`);
+          else setProblem(`Could not load the devices. ${asSentence(failureText(failure))}`);
         },
       );
     read();
@@ -98,18 +99,18 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
     <section aria-label="Devices" data-tour="devices">
       <h3 className="mt-6 text-xs font-medium text-t3">Devices</h3>
       <p className="mt-2 text-sm text-t2">
-        Each device that opens the app is paired once, and stays paired until you remove it here.
+        Each device is paired once and stays paired until you remove it here.
       </p>
       {older ? (
         <p className="py-3 text-sm text-t3">
-          This app server cannot pair devices yet; it needs an update.
+          This server cannot pair devices yet. Update the server.
         </p>
       ) : overview === null ? (
-        <p className="py-3 text-sm text-t3">{problem ?? "Reading the devices…"}</p>
+        <p className="py-3 text-sm text-t3">{problem ?? "Loading the devices…"}</p>
       ) : (
         <>
           {overview.requests.length > 0 && (
-            <ul aria-label="Asking to pair" className="mt-3 flex flex-col">
+            <ul aria-label="Pairing requests" className="mt-3 flex flex-col">
               {overview.requests.map((request) => (
                 <li
                   key={request.id}
@@ -117,7 +118,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
                 >
                   <div className="min-w-0 flex-1">
                     <span className="text-t1">
-                      {request.name} asks to pair, showing{" "}
+                      {request.name} asks to pair and shows{" "}
                       <span className="font-medium tabular-nums">
                         {request.code.slice(0, 3)} {request.code.slice(3)}
                       </span>
@@ -150,7 +151,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
           )}
           {overview.devices.length === 0 ? (
             <p className="py-3 text-sm text-t3">
-              No device is paired yet. This page was opened with the app's link.
+              No devices are paired yet. This page was opened with the app's link.
             </p>
           ) : (
             <ul aria-label="Paired devices" className="mt-1 flex flex-col">
@@ -257,7 +258,7 @@ function DeviceRow({
               <span>{onMine === undefined ? NOT_COUNTED.elsewhere : NOT_COUNTED.here}</span>
               {onMine !== undefined && (
                 <Button size="xs" variant="outline" className="max-sm:h-11" onClick={onMine}>
-                  It is mine
+                  Confirm as mine
                 </Button>
               )}
             </div>
@@ -295,8 +296,8 @@ function DeviceRow({
             <AlertDialogTitle>Remove {device.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               {current
-                ? "This is the device you are using: its windows close, and it pairs again to come back."
-                : "Its windows close, and it pairs again to come back."}
+                ? "This is the device you are using. Its windows close, and you must pair it again to use the app."
+                : "Its windows close, and it must be paired again to use the app."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

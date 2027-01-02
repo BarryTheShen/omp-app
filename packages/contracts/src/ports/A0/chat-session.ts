@@ -371,7 +371,7 @@ export const UsageRule = z
     accounts: UsageRuleAccounts.optional(),
     hours: z
       .strictObject({ from: ClockTime, to: ClockTime })
-      .refine((hours) => hours.from !== hours.to, "The hours start and end at the same time.")
+      .refine((hours) => hours.from !== hours.to, "The start and end time must be different.")
       .nullable(),
     enabled: z.boolean(),
   })
@@ -381,7 +381,7 @@ export const UsageRule = z
       rule.weeklyAt !== null ||
       rule.paceAt !== null ||
       rule.hours !== null,
-    "A rule needs a condition.",
+    "Turn on at least one condition.",
   );
 export type UsageRule = z.infer<typeof UsageRule>;
 

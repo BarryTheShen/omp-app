@@ -61,10 +61,10 @@ test("one on its way stands in the list once, whether the list or the answer has
 test("it goes once it has words and somebody to go to", () => {
   const typed = { ...newToAll(), text: "The office is closed." };
   expect(toAllLacks(typed)).toBeNull();
-  expect(toAllLacks({ ...typed, text: " \n" })).toBe("Write what they should know.");
-  expect(toAllLacks({ ...typed, text: "x".repeat(4_001) })).toBe("At most 4,000 letters.");
+  expect(toAllLacks({ ...typed, text: " \n" })).toBe("Enter a message.");
+  expect(toAllLacks({ ...typed, text: "x".repeat(4_001) })).toBe("At most 4,000 characters.");
   expect(toAllLacks({ ...typed, to: { agents: false, chats: false } })).toBe(
-    "Say whom it goes to.",
+    "Select the recipients.",
   );
 });
 
@@ -81,17 +81,17 @@ describe("one that was sent", () => {
         NOW,
       ),
     ).toBe("Scout to all chats · 11:00 AM");
-    expect(countsLine(sent, NOW)).toBe("Counts until Thu 11:00 AM");
-    expect(countsLine({ ...sent, until: null }, NOW)).toBe("Counts until you take it back");
-    expect(countsLine({ ...sent, until: NOW }, NOW)).toBe("Over since 12:00 PM");
+    expect(countsLine(sent, NOW)).toBe("Valid until Thu 11:00 AM");
+    expect(countsLine({ ...sent, until: null }, NOW)).toBe("Valid until you withdraw it");
+    expect(countsLine({ ...sent, until: NOW }, NOW)).toBe("Expired 12:00 PM");
     // Taken back before its time was over.
-    expect(countsLine({ ...sent, takenBackAt: NOW - 60_000 }, NOW)).toBe("Taken back 11:59 AM");
+    expect(countsLine({ ...sent, takenBackAt: NOW - 60_000 }, NOW)).toBe("Withdrawn 11:59 AM");
   });
 
   test("names who read it: three agents, and the others by their number", () => {
     const has = (agents: readonly string[], chats: number) =>
       readBy({ agents: [...agents], chats }, (id) => id.toUpperCase());
-    expect(has([], 0)).toBe("Nobody has read it yet");
+    expect(has([], 0)).toBe("Not read yet");
     expect(has([], 1)).toBe("Read by 1 chat");
     expect(has(["a"], 0)).toBe("Read by A");
     expect(has(["a", "b"], 12)).toBe("Read by A, B and 12 chats");

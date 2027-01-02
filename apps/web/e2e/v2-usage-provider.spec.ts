@@ -84,9 +84,9 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
       await editor.getByLabel("Name").fill("Every fake chat");
       // A new rule comes with its 5-hour condition on (85%) and day hours on: the hours go, so only the window holds.
       await editor.getByRole("textbox", { name: "5-hour window percent" }).fill("50");
-      await editor.getByRole("switch", { name: "the clock is between" }).click();
+      await editor.getByRole("switch", { name: "the time is between" }).click();
       await expect(editor.getByLabel("From")).toHaveCount(0);
-      await editor.getByRole("radio", { name: "Every chat, also those started later" }).click();
+      await editor.getByRole("radio", { name: "All chats, including new ones" }).click();
       // Every chat: no chat is picked one by one.
       await expect(editor.getByRole("checkbox")).toHaveCount(0);
       await editor.getByRole("combobox", { name: "Provider" }).click();

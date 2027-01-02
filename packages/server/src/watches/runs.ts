@@ -3,9 +3,11 @@
  * the server restarts, and writes down how it ended for the server that comes. Elsewhere it is a child of the server, which
  * ends with it.
  */
+
 import { closeSync, openSync } from "node:fs";
 import { mkdir, open, readFile, rm, stat, truncate } from "node:fs/promises";
 import { join } from "node:path";
+import { asSentence } from "@omp-app/contracts";
 import { stopProcessTree } from "../process/process-tree";
 
 /** What starting a watch's program takes. */
@@ -106,12 +108,12 @@ class RunFiles {
       well: result === "success" && how === "exited" && status === "0",
       how:
         result === "oom-kill"
-          ? "it took too much memory"
+          ? "it used too much memory"
           : how === "exited"
             ? `exit code ${status}${NOT_RUN[status] ?? ""}`
             : status === "XFSZ"
-              ? `it wrote more than ${FILE_MAX} into one file`
-              : `ended by the signal ${status}`,
+              ? `it wrote more than ${FILE_MAX} to one file`
+              : `the signal ${status} stopped it`,
       itself: how === "exited" && NOT_RUN[status] === undefined,
       asked,
     };
@@ -262,7 +264,8 @@ export class SystemdRuns extends FiledRuns implements Runs {
     const units = ["systemctl", "--user", "list-units", "--plain", "--no-legend"];
     const { code, said, complaint } = await ask([...units, `${this.#prefix}*`]);
     // Not known is not "none": all of them would be started a second time.
-    if (code !== 0) throw new Error(`systemd did not say what runs: ${complaint}`);
+    if (code !== 0)
+      throw new Error(`systemd did not list the running watches. ${asSentence(complaint)}`);
     return new Set(
       said
         .split("\n")
@@ -277,7 +280,9 @@ export class SystemdRuns extends FiledRuns implements Runs {
     const { code, complaint } = await ask(["systemctl", "--user", "stop", unit]);
     // Taken off the list while it runs on, nobody would see it again.
     if (code !== 0 && code !== NOT_THERE)
-      throw new Error(`systemd did not stop it: ${complaint || `systemctl ended with ${code}`}`);
+      throw new Error(
+        `systemd did not stop the watch. ${asSentence(complaint || `systemctl ended with ${code}`)}`,
+      );
   }
 
   async close(): Promise<void> {}

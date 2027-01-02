@@ -17,15 +17,15 @@ import { useStatusSection } from "../../status/useStatus";
 export function planWords({ stands, at }: WorkThreadPlan, now: number): string {
   switch (stands) {
     case "waits":
-      return "The plan waits for your yes";
+      return "The plan is waiting for your approval";
     case "yes":
-      return `You said yes, ${moment(at, now)}`;
+      return `You approved, ${moment(at, now)}`;
     case "answered":
       return `You answered the plan, ${moment(at, now)}`;
     case "changes":
       return "You asked for changes";
     case "no":
-      return "You said no";
+      return "You declined";
   }
 }
 

@@ -78,7 +78,7 @@ function setup(more: Partial<TaskQueueDeps> = {}) {
     deliver: async (target, text, steer) => {
       const key = target.kind === "chat" ? target.threadId : `new:${target.folder}`;
       const outcome = answers.get(key)?.shift() ?? "sent";
-      if (outcome === "gone") return { outcome, problem: "The chat is no longer on the server." };
+      if (outcome === "gone") return { outcome, problem: "This chat is no longer on the server." };
       if (outcome === "shut") return { outcome, problem: "Its omp did not start." };
       if (outcome === "newer") return { outcome, problem: "This chat needs a newer version." };
       if (outcome !== "sent") return { outcome };
@@ -133,7 +133,7 @@ describe("the task queue (#14)", () => {
     await settle();
     const changed = queue.update({ id, text: "better", when: { kind: "reset" } });
     deliveries[0]?.resolve({ outcome: "sent", threadId: A });
-    await expect(changed).rejects.toThrow("That task was already sent.");
+    await expect(changed).rejects.toThrow("This task was already sent.");
     expect(queue.list()).toMatchObject([{ text: "as it was", state: "sent" }]);
     queue.onTurnEnd(A);
     await timer.advance(2 * 60 * MIN);
@@ -332,7 +332,7 @@ describe("the task queue (#14)", () => {
       onFailed: (why) => void failed.push(why),
     });
     await settle();
-    expect(failed).toEqual(["The chat is no longer on the server."]);
+    expect(failed).toEqual(["This chat is no longer on the server."]);
   });
 
   test("a task waits for its time, one for the reset waits for it and a minute, and Send now lets one go at once", async () => {
@@ -372,7 +372,7 @@ describe("the task queue (#14)", () => {
     const { queue } = setup({ resetOf: async () => null });
     await expect(
       queue.add({ text: "later", target: toChat(A), when: { kind: "reset" } }),
-    ).rejects.toThrow("No reading of this chat's provider's 5-hour window yet");
+    ).rejects.toThrow("There is no usage data for this chat's provider yet");
     await expect(
       queue.add({
         text: "later",
@@ -441,7 +441,7 @@ describe("the task queue (#14)", () => {
     expect(byText("start")).toMatchObject({ state: "sent", sentTo: "new-chat" });
     expect(byText("lost")).toMatchObject({
       state: "failed",
-      problem: "The chat is no longer on the server.",
+      problem: "This chat is no longer on the server.",
     });
   });
 
@@ -499,7 +499,7 @@ describe("the task queue (#14)", () => {
     const { queue } = setup({
       deliver: async (_target, _text, _steer, _images, sendId) => {
         ids.push(sendId);
-        return { outcome: "gone", problem: "The chat is no longer on the server." };
+        return { outcome: "gone", problem: "This chat is no longer on the server." };
       },
     });
     const notice = withAppNotice("wake-up", "Look.");

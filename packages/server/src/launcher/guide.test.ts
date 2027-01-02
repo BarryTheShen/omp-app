@@ -68,14 +68,14 @@ describe("omp-app guide", () => {
 
   test("words it does not have say what it covers instead, and so do none", () => {
     expect(guideText(["microwave"], [page])).toBe(
-      "Nothing in the guide has “microwave”. Other words may find it; this is what it covers:\n\nUsing the app: Chats · Files",
+      "The guide contains no “microwave”. Try other words. The guide covers\n\nUsing the app: Chats · Files",
     );
     expect(guideText([], [page])).toEndWith("Using the app: Chats · Files");
   });
 
   test("places that have only some of the words are said to be the nearest, not the answer", () => {
     const nearest = guideText(["rename", "microwave"], [page]);
-    expect(nearest).toStartWith("No place in the guide has all of “rename microwave”.");
+    expect(nearest).toStartWith("No part of the guide contains all of “rename microwave”.");
     expect(nearest).toContain("Rename gives a chat another name");
     expect(guideText(["rename", "chat"], [page])).toStartWith("Using the app › Chats\n");
   });
@@ -98,7 +98,7 @@ describe("omp-app guide", () => {
   test("the app's own pages answer", () => {
     expect(guideText(["pause", "a", "chat"])).toContain("Pause a chat");
     expect(guideText(["pair", "device"])).toContain("Other devices");
-    expect(guideText(["feature", "requests"])).toContain("Takes feature requests");
+    expect(guideText(["feature", "requests"])).toContain("Receives feature requests");
     expect(guideText(["plan", "yes", "before", "build"])).toContain("Your yes before a build");
   });
 });

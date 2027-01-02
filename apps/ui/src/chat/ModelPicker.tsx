@@ -1,4 +1,5 @@
 import type { AppClient } from "@omp-app/client";
+import { asSentence } from "@omp-app/contracts";
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import { cn } from "cn";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Star } from "lucide-react";
@@ -375,7 +376,7 @@ export function ModelPicker({
     list.kind === "loading"
       ? "Loading models…"
       : list.kind === "failed"
-        ? `Could not list the models: ${list.message}`
+        ? `Could not load the models. ${asSentence(list.message)}`
         : checking
           ? CHECKING
           : null;
@@ -425,7 +426,7 @@ export function ModelPicker({
       >
         <span className="truncate">
           {named === null ? "" : `${named} · `}
-          {model?.name ?? (known ? "Choose a model" : "…")}
+          {model?.name ?? (known ? "Select a model" : "…")}
         </span>
         <ChevronDown />
       </PopoverTrigger>
@@ -444,9 +445,9 @@ export function ModelPicker({
             onKeyDown(event);
           }}
         >
-          <CommandInput placeholder="Find a model" value={query} onValueChange={setQuery} />
+          <CommandInput placeholder="Search models" value={query} onValueChange={setQuery} />
           <CommandList ref={setListElement}>
-            <CommandEmpty>{answered ? "No model matches." : CHECKING}</CommandEmpty>
+            <CommandEmpty>{answered ? "No matching models." : CHECKING}</CommandEmpty>
             {status !== null && (
               <p role="status" className="px-3 pt-2 text-xs text-t3">
                 {status}
@@ -495,7 +496,7 @@ export function ModelPicker({
                     {hiddenShown ? <ChevronDown /> : <ChevronRight />}
                     <span className="flex-1">
                       {hiddenShown
-                        ? "Fold them away"
+                        ? "Collapse"
                         : `Show ${hidden.length} hidden ${hidden.length === 1 ? "model" : "models"}`}
                     </span>
                   </CommandItem>
@@ -508,14 +509,14 @@ export function ModelPicker({
           <div className="flex items-center gap-2 border-t border-l2 px-3 py-1 text-xs text-t3">
             <p className="min-w-0 flex-1">
               {preferences.kind === "unavailable" ? (
-                "This app server cannot keep stars or hidden models yet; it needs an update."
+                "This server cannot save stars or hidden models yet. Update the server."
               ) : (
                 <>
                   <span className="[@media(hover:none)]:hidden">
-                    {`${keycap(KEYS.starModel)} star · ${keycap(KEYS.hideModel)} hide · kept on every device`}
+                    {`${keycap(KEYS.starModel)} star · ${keycap(KEYS.hideModel)} hide · applies to all devices`}
                   </span>
                   <span className="hidden [@media(hover:none)]:inline">
-                    Stars and hidden models are kept on every device
+                    Stars and hidden models apply to all devices
                   </span>
                 </>
               )}

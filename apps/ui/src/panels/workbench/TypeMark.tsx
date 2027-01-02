@@ -26,8 +26,8 @@ export function TypeMark({
         render={
           <button
             type="button"
-            aria-label={`Needs of you: ${typeName(type)}`}
-            title="What this needs of you"
+            aria-label={`Required from you: ${typeName(type)}`}
+            title="Required from you"
             className="inline-flex shrink-0 items-center gap-1 rounded-full border border-l2 px-2 py-0.5 text-xs whitespace-nowrap text-t2 outline-none hover:bg-l2 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-8 max-sm:px-2.5"
           />
         }
@@ -37,7 +37,7 @@ export function TypeMark({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>What this needs of you</DropdownMenuLabel>
+          <DropdownMenuLabel>Required from you</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={type}
             onValueChange={(next: unknown) => {

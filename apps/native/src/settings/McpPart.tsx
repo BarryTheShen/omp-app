@@ -8,6 +8,7 @@
 
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type FolderPath,
   type McpCommandServerSummary,
   McpConfigPort,
@@ -88,8 +89,8 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
     const reload = chat === null ? null : await chat.mcpReload().catch(() => null);
     setDone(
       reload?.message === "MCP servers reloaded."
-        ? `${what} This chat has read its MCP servers again.`
-        : `${what} Chats started from now on use it.`,
+        ? `${what} This chat has reloaded its MCP servers.`
+        : `${what} New chats use the change.`,
     );
     await read();
   };
@@ -128,7 +129,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
       .mcpTest(name, scope)
       .then(
         (result) => result.message ?? "Connected.",
-        (failure: unknown) => `Not connected: ${failureWords(failure)}`,
+        (failure: unknown) => `Not connected. ${asSentence(failureWords(failure))}`,
       )
       .then((answer) => setTested((shown) => ({ ...shown, [key]: answer })))
       .finally(() => {
@@ -144,14 +145,14 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
     chat
       .mcpReauth(name)
       .then((result) => {
-        if (result.cancelled) setDone(`Sign-in to ${name} cancelled.`);
+        if (result.cancelled) setDone(`Sign-in to ${name} canceled.`);
         else if (result.status === "disconnected")
-          setProblem(`Signed in to ${name} again, but it did not connect.`);
+          setProblem(`Signed in to ${name} again, but could not connect.`);
         else setDone(signedInWords(name, result.status));
         void read();
       })
       .catch((failure: unknown) =>
-        setProblem(`Could not sign in to ${name}: ${failureWords(failure)}`),
+        setProblem(`Could not sign in to ${name}. ${asSentence(failureWords(failure))}`),
       )
       .finally(() => setSigning(null));
   };
@@ -187,10 +188,10 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
       <Text style={kit.muted}>
         Programs that give chats more tools. Yours reach every folder; a folder's own reach the
         chats in it.
-        {chat === null ? " Open a chat to see which connect." : ""}
+        {chat === null ? " Open a chat to see which servers connect." : ""}
       </Text>
       <View style={kit.row}>
-        <Button label="Add a server" onPress={() => openEditor(null)} />
+        <Button label="Add server" onPress={() => openEditor(null)} />
       </View>
       {servers === null ? (
         problem === null ? (
@@ -198,7 +199,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
         ) : null
       ) : servers.length === 0 && elsewhere.length === 0 ? (
         <Text style={kit.muted}>
-          None added yet. Add one, or paste its JSON from the server's page.
+          No servers yet. Add one, or paste its JSON from the server's page.
         </Text>
       ) : (
         <View style={{ gap: 8 }}>
@@ -218,7 +219,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                     <Text style={kit.text}>{server.name}</Text>
                     <Text style={kit.note}>
                       {MCP_KIND_WORDS[server.config.type]} ·{" "}
-                      {server.scope === "user" ? "every folder" : "this folder"}
+                      {server.scope === "user" ? "all folders" : "this folder"}
                       {status === null
                         ? live === null || chat === null
                           ? ""

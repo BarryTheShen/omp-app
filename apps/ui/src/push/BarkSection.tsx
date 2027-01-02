@@ -55,7 +55,7 @@ export function BarkSection({ client }: { readonly client: AppClient }): ReactNo
       ...(encryptionKey === "" ? {} : { encryptionKey }),
     });
     if (!args.success) {
-      setProblem(args.error.issues[0]?.message ?? "This is not a Bark server the app can use.");
+      setProblem(args.error.issues[0]?.message ?? "The app cannot use this Bark server.");
       return;
     }
     act(async () => {
@@ -78,7 +78,7 @@ export function BarkSection({ client }: { readonly client: AppClient }): ReactNo
             disabled={busy}
             onClick={() => act(async () => barkTestWords(await client.port(PushPort).test({})))}
           >
-            Send a test
+            Send test
           </Button>
           <Button
             size="sm"
@@ -87,7 +87,7 @@ export function BarkSection({ client }: { readonly client: AppClient }): ReactNo
             onClick={() =>
               act(async () => {
                 setSettings(await client.port(PushPort).removeBark({}));
-                return "Notifications no longer go to Bark.";
+                return "Notifications are no longer sent to Bark.";
               })
             }
           >
@@ -126,7 +126,7 @@ export function BarkSection({ client }: { readonly client: AppClient }): ReactNo
             onChange={(event) => setDeviceKey(event.target.value)}
           />
           <label htmlFor={ids.key} className="text-xs text-t2">
-            Encryption key (if set in the Bark app: AES-CBC, 16, 24 or 32 characters)
+            Encryption key (if set in the Bark app, AES-CBC with 16, 24 or 32 characters)
           </label>
           <Input
             id={ids.key}

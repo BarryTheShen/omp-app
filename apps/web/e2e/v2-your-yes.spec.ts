@@ -18,9 +18,9 @@ realTest(
     const link = new LateAnswers();
     const page = await realApp.open({ path: "/", beforeLoad: link.attach });
     const box = page.getByRole("textbox", { name: "Message", exact: true });
-    const section = page.getByRole("region", { name: "What needs your yes" });
-    const list = section.getByRole("textbox", { name: "What needs your yes, one a line" });
-    const save = section.getByRole("button", { name: "Save what needs your yes" });
+    const section = page.getByRole("region", { name: "Actions that need approval" });
+    const list = section.getByRole("textbox", { name: "Actions that need approval, one per line" });
+    const save = section.getByRole("button", { name: "Save list" });
     /** What the chat was told as it started. */
     const isTold = async (line: string, answer: "has" | "lacks"): Promise<void> => {
       await box.fill(`system_has ${line}`);
@@ -37,11 +37,13 @@ realTest(
     const settings = page.getByRole("button", { name: "Settings", exact: true });
 
     await newChat(page);
-    await isTold("- A project's direction", "has");
+    await isTold("- Changing the direction of a project", "has");
 
     await settings.click();
     await list.scrollIntoViewIfNeeded();
-    await expect(list).toHaveValue(/^Money, accounts and passwords\n(.+\n)+A project's direction$/);
+    await expect(list).toHaveValue(
+      /^Money, accounts and passwords\n(.+\n)+Changing the direction of a project$/,
+    );
     await expect(save).toBeDisabled();
     await list.fill("Money, accounts and passwords\n\nMails to my professors\n");
     await save.click();
@@ -53,13 +55,13 @@ realTest(
     await expect(section).toHaveCount(0);
     await newChat(page);
     await isTold("- Mails to my professors", "has");
-    await isTold("- A project's direction", "lacks");
+    await isTold("- Changing the direction of a project", "lacks");
 
     await settings.click();
-    await section.getByRole("button", { name: "Use the app's list" }).click();
+    await section.getByRole("button", { name: "Use default list" }).click();
     await save.click();
     await expect(save).toBeDisabled();
-    await expect(list).toHaveValue(/A project's direction$/);
+    await expect(list).toHaveValue(/Changing the direction of a project$/);
 
     // What is typed while a save is on its way is neither lost nor taken for saved.
     link.hold(({ port, method }) => port === "A0.yourYes" && method === "save");

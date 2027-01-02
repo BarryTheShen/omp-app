@@ -10,13 +10,14 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import type {
-  AgentId,
-  AgentRow,
-  ChatHelpers,
-  ChatSearchMatch,
-  FolderPath,
-  ThreadId,
+import {
+  type AgentId,
+  type AgentRow,
+  asSentence,
+  type ChatHelpers,
+  type ChatSearchMatch,
+  type FolderPath,
+  type ThreadId,
 } from "@omp-app/contracts";
 import { useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
@@ -89,10 +90,10 @@ import { type WakeUpsFor, WakeUpsSheet } from "./wakeUps/WakeUpsSheet";
 const OWN_TOUCH_MS = 500;
 
 const MARK_WORDS: Record<NonNullable<ChatMark>, string> = {
-  waiting: "waits for you",
+  waiting: "waiting for you",
   paused: "paused",
   running: "working",
-  continuing: "continues after its usage limit",
+  continuing: "continues when the usage limit resets",
 };
 
 /** What the list's own buttons and rows do: the same functions for as long as the list is there. */
@@ -345,7 +346,7 @@ const ChatDrawer = memo(function ChatDrawer({
 
   /** Pin or unpin: the menu's first item, and a row's swipe action. */
   const togglePin = useLatest((row: ChatRow) =>
-    run("Could not pin it", () => list.setPinned(row.id, !row.pinned)),
+    run("Could not pin the chat", () => list.setPinned(row.id, !row.pinned)),
   );
   /** Delete, after asking: the menu's last item, and a row's swipe action. */
   const askDelete = useLatest((row: ChatRow) => confirmDelete(row, list, run));
@@ -540,7 +541,7 @@ const ChatDrawer = memo(function ChatDrawer({
                       accessibilityRole="button"
                       accessibilityState={{ expanded: !item.folded }}
                       accessibilityLabel={
-                        item.folded ? `${item.title}, ${item.count} folded` : item.title
+                        item.folded ? `${item.title}, ${item.count} collapsed` : item.title
                       }
                       onPress={() => fold(item.title)}
                       style={styles.sectionHead}
@@ -680,7 +681,7 @@ const ChatDrawer = memo(function ChatDrawer({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Forget server"
+          accessibilityLabel="Remove server"
           onPress={onServer}
           style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
         >
@@ -796,7 +797,7 @@ const ChatLine = memo(function ChatLine({
           accessibilityLabel={[row.title, row.mark === null ? when : MARK_WORDS[row.mark], helpers]
             .filter((part) => part !== null)
             .join(", ")}
-          accessibilityHint={`Swipe right for ${row.persistent ? "Delete" : "Pin and Delete"}; touch and hold for the chat's menu`}
+          accessibilityHint={`Swipe right for ${row.persistent ? "Delete" : "Pin and Delete"}. Touch and hold for the chat's menu`}
           onPress={() => onOpen(row)}
           onLongPress={({ nativeEvent }) =>
             onMenu(row, { x: nativeEvent.pageX, y: nativeEvent.pageY })
@@ -856,7 +857,9 @@ function ByMeaning({
       </Pressable>
     );
   if (search.kind === "failed")
-    return <Text style={styles.empty}>Search by meaning failed: {search.message}</Text>;
+    return (
+      <Text style={styles.empty}>Could not search by meaning. {asSentence(search.message)}</Text>
+    );
   const matches: readonly ChatSearchMatch[] = search.matches.filter(
     (match) => !shownByTitle.has(match.threadId),
   );

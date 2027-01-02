@@ -172,13 +172,13 @@ export function describeHostContext(context: HostContext): string {
     const name = nameOf(place.path);
     if (place.cell !== undefined) {
       return place.lines === undefined
-        ? `Cell ${place.cell} of ${name}`
-        : `${linesSaid(place.lines)} of cell ${place.cell}, ${name}`;
+        ? `Cell ${place.cell} in ${name}`
+        : `${linesSaid(place.lines)} in cell ${place.cell}, ${name}`;
     }
-    if (place.lines !== undefined) return `${linesSaid(place.lines)} of ${name}`;
-    return context.selection === undefined ? `Looking at ${name}` : `A selection in ${name}`;
+    if (place.lines !== undefined) return `${linesSaid(place.lines)} in ${name}`;
+    return context.selection === undefined ? `Viewing ${name}` : `Selection in ${name}`;
   }
   return context.selection === undefined
-    ? `Looking at ${context.title}`
-    : `A selection on ${context.title}`;
+    ? `Viewing ${context.title}`
+    : `Selection in ${context.title}`;
 }

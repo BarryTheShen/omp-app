@@ -72,7 +72,7 @@ describe("the moments a person could notice", () => {
         chat: "01a1",
         noticed: true,
         blame: "network",
-        why: "a ping beside it took 1.9 s; waited on A1.sessionFileStore.readEntryWindow (relay tok)",
+        why: "a ping beside it took 1.9 s; waited for A1.sessionFileStore.readEntryWindow (relay tok)",
         parts: { server: 20, network: 2_980 },
         path: "relay tok",
         steps: [
@@ -109,7 +109,7 @@ describe("the moments a person could notice", () => {
     const words = momentsReport(moments.take());
     expect(words?.split("\n").slice(1)).toEqual([
       "- iphone (7d32953 1797931105234): 20 min of use, 4 moments, 0.2 a minute. network 2, our design 1, app 1.",
-      "  - chat: older messages ×3 (network 2, our design 1, all in chat 01a1); worst 6.4 s: waited on A1.sessionFileStore.readEntryWindow (96 KB) while a ping beside it took 250 ms",
+      "  - chat: older messages ×3 (network 2, our design 1, all in chat 01a1); worst 6.4 s: waited for A1.sessionFileStore.readEntryWindow (96 KB) while a ping beside it took 250 ms",
       "  - held ×1 (app 1); worst 0.6 s: drew rows 500 ms",
     ]);
     expect(momentsReport(moments.take())).toBeNull();

@@ -76,11 +76,11 @@ export function AddSecretSheet({
   return (
     <Sheet visible={visible} onClose={close}>
       <SheetHead
-        title={replacing === undefined ? "Add a secret" : `Replace ${replacing}`}
+        title={replacing === undefined ? "Add secret" : `Replace ${replacing}`}
         left={{ label: "Cancel", onPress: close }}
         right={{
           label: saving ? "Saving…" : saved === undefined ? "Save" : "Replace",
-          says: saved === undefined ? "Save the secret" : "Replace the secret",
+          says: saved === undefined ? "Save secret" : "Replace secret",
           disabled: saving || name.trim() === "" || value === "",
           onPress: () => void save(),
         }}
@@ -101,15 +101,14 @@ export function AddSecretSheet({
         />
         {saved === undefined ? null : (
           <Text style={{ color: colors.warning, fontSize: 13 }}>
-            {saved.name} is already saved: Replace saves this value in its place, and its
-            placeholder changes with it.
+            {saved.name} is already saved. Replace overwrites its value and changes its placeholder.
           </Text>
         )}
         <Field
           label="Value"
           testID="secret-value"
           value={value}
-          placeholder="Paste it here"
+          placeholder="Paste the value here"
           secureTextEntry
           onChangeText={setValue}
         />

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, rename, rm } from "node:fs/promises";
 import { devNull, homedir } from "node:os";
 import { basename, join } from "node:path";
-import { type Agent, type AgentId, type AgentJob, agentIdOf } from "@omp-app/contracts";
+import { type Agent, type AgentId, type AgentJob, agentIdOf, asSentence } from "@omp-app/contracts";
 import { z } from "zod";
 import { readKept, writeKept } from "../modules/A1/fs";
 import { removeTree } from "../modules/A1/fs/remove-tree";
@@ -94,7 +94,10 @@ async function ended(
     .split("\n")
     .map((line) => line.replace(/^(?:fatal|error|warning): /, "").trim())
     .findLast((line) => line !== "");
-  const late = running.signalCode === null ? "git ended without a word" : "git took too long";
+  const late =
+    running.signalCode === null
+      ? "Git stopped without an error message."
+      : "Git did not finish in time.";
   return { code, out: said.trim(), reason: (last ?? late).slice(0, REASON_MAX) };
 }
 
@@ -127,12 +130,14 @@ async function git(args: readonly string[], given?: Blob): Promise<string> {
 
 /** The root of the repository in this folder, which each job gets a copy of; refuses, with why, what cannot be copied. */
 export async function repositoryAt(folder: string): Promise<string> {
-  if (Bun.which("git") === null) throw new AgentRefused("git is not on the server's computer.");
+  if (Bun.which("git") === null) throw new AgentRefused("Git is not installed on the server.");
   const here = ["-C", folder, "rev-parse"];
   if ((await tryGit([...here, "--git-dir"])).code !== 0)
     throw new AgentRefused(`There is no git repository in ${folder}.`);
   if ((await tryGit([...here, "--verify", "--quiet", "HEAD^{commit}"])).code !== 0)
-    throw new AgentRefused(`The repository in ${folder} has no commit yet, so there is no copy.`);
+    throw new AgentRefused(
+      `The repository in ${folder} has no commits yet, so it cannot be copied.`,
+    );
   // One without files of its own (a bare one) has no such root.
   const root = await tryGit([...here, "--show-toplevel"]);
   return root.code === 0 ? root.out : folder;
@@ -197,16 +202,16 @@ export class WorkCopies {
         if (brought !== null) said.push(brought);
         const loose = await this.#loose(job, before.base);
         if (loose.length > 0)
-          problem = `${someOf(loose)} could not be committed. It stays in the job's copy: \`${copy}\`.`;
+          problem = `Could not commit ${someOf(loose)}. The files remain in the job's copy, \`${copy}\`.`;
         const apart = await this.#apart(job, before.base);
         if (apart.length > 0)
-          problem = `${problem === null ? "" : `${problem} `}Only what is checked out comes over: the commits on the branch ${someOf(apart)} of the job's copy did not, and stay there: \`${copy}\`.`;
+          problem = `${problem === null ? "" : `${problem} `}Only the current branch is copied. The commits on the branch ${someOf(apart)} remain in the job's copy, \`${copy}\`.`;
       } catch (error) {
-        problem = `What this job committed could not be brought into ${basename(before.repo)}: ${reasonOf(error)} It stays in the job's copy: \`${copy}\`.`;
+        problem = `Could not copy the job's commits to ${basename(before.repo)}. ${asSentence(reasonOf(error))} They remain in the job's copy, \`${copy}\`.`;
       }
       if (problem === null && over)
         await this.#remove(job, copy).catch((error: unknown) => {
-          problem = `The job's copy could not be taken away: ${reasonOf(error)} It is \`${copy}\`.`;
+          problem = `Could not delete the job's copy, \`${copy}\`. ${asSentence(reasonOf(error))}`;
         });
       if (problem !== before.problem) {
         if (problem !== null) said.push(problem);
@@ -324,7 +329,7 @@ export class WorkCopies {
       await this.#must(job, ["commit", "--quiet", "--no-verify", "-m", LEFT_BY_THE_JOB]);
     const tip = await this.#must(job, ["rev-parse", "--verify", "HEAD^{commit}"]);
     if (tip === base || tip === kept.brought) return null;
-    if (!/^[0-9a-f]{40,64}$/.test(tip)) throw new Error("Its commits could not be read.");
+    if (!/^[0-9a-f]{40,64}$/.test(tip)) throw new Error("Could not read the commits.");
     if ((await this.#must(job, ["rev-list", "--count", `${base}..${tip}`])) === "0") return null;
 
     const pack = join(aside, `${nameOf(job)}.pack`);
@@ -346,7 +351,9 @@ export class WorkCopies {
     const count = Number(await git([...inRepo, "rev-list", "--count", `${base}..${tip}`]));
     const last = await git([...inRepo, "log", "-1", "--format=%s", tip]);
     return `${commits(count)} on the branch \`${branch}\` of ${basename(repo)}.${
-      last === LEFT_BY_THE_JOB ? " The last one holds what the job had not committed." : ""
+      last === LEFT_BY_THE_JOB
+        ? " The last commit contains the uncommitted changes of the job."
+        : ""
     }`;
   }
 
@@ -450,7 +457,7 @@ export class WorkCopies {
     };
     const { code, reason } = await ended(running, write());
     if (bytes > most)
-      throw new Error(`Its commits are more than ${Math.round(most / 1024 ** 2)} MB together.`);
+      throw new Error(`The commits are larger than ${Math.round(most / 1024 ** 2)} MB in total.`);
     if (code !== 0) throw new Error(reason);
   }
 }
@@ -518,7 +525,7 @@ async function freeBranch(
     if (tip === null || tip === next || (at === 1 && moves && tip === brought))
       return { branch: name, at: tip };
   }
-  throw new Error(`There are ${NAMES_MAX} branches like ${branch} already.`);
+  throw new Error(`${NAMES_MAX} branches with a name like ${branch} already exist.`);
 }
 
 /** The name the person commits with in a repository, as its settings and theirs say; where nothing does, the agent's. */

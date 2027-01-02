@@ -1,6 +1,6 @@
 /** The server's watches, kept current, with what was stopped at once: for the web and the iPhone app, no DOM. */
 import type { AppClient } from "@omp-app/client";
-import { type Watch, WatchesPort, WatchesResult } from "@omp-app/contracts";
+import { asSentence, type Watch, WatchesPort, WatchesResult } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { keepReading } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
@@ -42,7 +42,8 @@ export function useWatches(client: AppClient): {
             setSaid(read);
             setUnread(null);
           },
-          (failure: unknown) => alive && setUnread(`They could not be read: ${words(failure)}`),
+          (failure: unknown) =>
+            alive && setUnread(`Could not load the watches. ${asSentence(words(failure))}`),
         );
     });
     return () => {
@@ -59,7 +60,7 @@ export function useWatches(client: AppClient): {
     ({ name, about }: Watch): void => {
       setProblem(null);
       away(name, () => client.port(WatchesPort).stop({ name })).catch((failure: unknown) =>
-        setProblem(`“${about}” was not stopped: ${words(failure)}`),
+        setProblem(`Could not stop “${about}”. ${asSentence(words(failure))}`),
       );
     },
     [client, away],

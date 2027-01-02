@@ -90,7 +90,7 @@ export function QuestionFields({
   const otherRow = (
     <span className="flex min-w-0 flex-col">
       <span className="text-t1">Other…</span>
-      <span className="text-xs text-t3">Write your own answer</span>
+      <span className="text-xs text-t3">Enter your own answer</span>
     </span>
   );
   return (
@@ -147,7 +147,7 @@ export function QuestionFields({
                 rows={2}
                 className="max-h-[40dvh] resize-none"
                 value={typed ?? ""}
-                placeholder="Write your answer"
+                placeholder="Enter your answer"
                 onChange={(event) => onChange({ ...draft, typed: event.target.value })}
                 onKeyDown={onEnter}
               />
@@ -232,7 +232,7 @@ export function QuestionFields({
               rows={2}
               // Scrolled to, it shows with what stands under it: a note and the button that sends.
               className="scroll-mb-20 max-h-[40dvh] resize-none"
-              placeholder="Write your own answer"
+              placeholder="Enter your own answer"
               value={typed ?? ""}
               onChange={(event) => onChange({ ...draft, typed: event.target.value })}
               onKeyDown={onEnter}
@@ -246,7 +246,7 @@ export function QuestionFields({
               className="self-start"
               onClick={() => open("note", { ...draft, note: "" })}
             >
-              Add a note
+              Add note
             </Button>
           ) : (
             <Textarea

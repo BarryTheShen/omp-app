@@ -8,6 +8,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppPort,
+  asSentence,
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
   type SetOmpUpdatesArgs,
@@ -55,7 +56,9 @@ export function OmpPart({ client }: { client: AppClient }) {
       (next) => alive && setUpdates(next),
       (failure: unknown) =>
         alive &&
-        setProblem(`What the ${OMP} updates last did could not be read: ${failureWords(failure)}`),
+        setProblem(
+          `Could not load the result of the last ${OMP} update. ${asSentence(failureWords(failure))}`,
+        ),
     );
     return () => {
       alive = false;
@@ -97,14 +100,14 @@ export function OmpPart({ client }: { client: AppClient }) {
       .port(AppPort)
       .requestOmpUpdate({})
       .then(setUpdates, (failure: unknown) =>
-        setProblem(`Update now was not asked: ${failureWords(failure)}`),
+        setProblem(`Could not request the update. ${asSentence(failureWords(failure))}`),
       )
       .finally(() => setSaving(false));
   };
   const askNights = (now: number): void =>
     Alert.prompt(
-      "Every how many nights?",
-      `From ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most} nights.`,
+      "Interval in nights",
+      `Enter a number from ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most}.`,
       (typed) => {
         const nights = Number(typed);
         if (
@@ -112,10 +115,10 @@ export function OmpPart({ client }: { client: AppClient }) {
           nights >= OMP_UPDATE_NIGHTS.least &&
           nights <= OMP_UPDATE_NIGHTS.most
         )
-          save({ everyNights: nights }, "How often was not saved");
+          save({ everyNights: nights }, "Could not save the interval");
         else
           setProblem(
-            `How often takes a whole number of nights from ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most}.`,
+            `Enter a whole number of nights from ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most}.`,
           );
       },
       "plain-text",
@@ -130,62 +133,62 @@ export function OmpPart({ client }: { client: AppClient }) {
     <Section title={OMP}>
       <Text style={kit.text}>
         {runs === null
-          ? "Reading…"
+          ? "Loading…"
           : runs.version === null
-            ? `This server found no ${OMP} to run.`
+            ? `This server has no ${OMP} installed.`
             : `Your chats run on ${OMP} ${runs.version}.`}
       </Text>
       {updates !== null && schedule !== undefined && job !== null ? (
         <>
           <Line
             title="Automatic updates"
-            detail={`${everyWords(schedule.everyNights)} a newer ${OMP} is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move.`}
+            detail={`${everyWords(schedule.everyNights)}, the latest ${OMP} version is tested separately. If it passes, it is installed ${window}. All chats are paused during the update.`}
           >
             <AppSwitch
               accessibilityLabel={`Automatic ${OMP} updates`}
               value={updates.enabled}
               disabled={saving}
-              onValueChange={(enabled) => save({ enabled }, "The switch was not saved")}
+              onValueChange={(enabled) => save({ enabled }, "Could not save the setting")}
             />
           </Line>
           <Line
-            title={`Look for a new ${OMP}`}
-            detail={`How often the job looks for a newer ${OMP} to test.`}
+            title={`Check for ${OMP} updates`}
+            detail={`How often to check for a new ${OMP} version.`}
           >
             <Picker
-              label={`Look for a new ${OMP}`}
+              label={`Check for ${OMP} updates`}
               choices={menuChoices(NIGHT_PRESETS, schedule.everyNights, nightsLabel)}
               chosen={String(schedule.everyNights)}
               disabled={saving}
               onPick={(nights) =>
                 nights === CUSTOM
                   ? askNights(schedule.everyNights)
-                  : save({ everyNights: Number(nights) }, "How often was not saved")
+                  : save({ everyNights: Number(nights) }, "Could not save the interval")
               }
             />
           </Line>
           <Line
-            title="Install from"
-            detail={`A new ${OMP} that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it.`}
+            title="Install time"
+            detail={`A tested ${OMP} version is installed ${window}. All chats and running replies are paused during the update and continue afterwards.`}
           >
             <Picker
-              label="Install from"
+              label="Install time"
               choices={installHours(ahead)}
               chosen={schedule.installHour}
               face={hourWords(hourHere(schedule.installHour, ahead))}
               disabled={saving}
-              onPick={(installHour) => save({ installHour }, "The install hour was not saved")}
+              onPick={(installHour) => save({ installHour }, "Could not save the install time")}
             />
           </Line>
           <Line
             title="Update now"
-            detail={`Looks for a newer ${OMP} now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off.`}
+            detail={`Checks for a new ${OMP} version now and tests it, which takes about 45 minutes. If it passes, it is installed ${window}, even when automatic updates are off.`}
           >
             <Button label="Update now" disabled={saving || following} onPress={updateNow} />
           </Line>
           {updates.request !== null && job.running === undefined ? (
             <Text style={kit.muted}>
-              Update now, asked {atMoment(updates.request.at)}: it starts in a moment.
+              Update requested {atMoment(updates.request.at)}. The update starts in a moment.
             </Text>
           ) : null}
           {job.running === undefined ? null : <Text style={kit.muted}>{job.running}</Text>}
@@ -195,12 +198,12 @@ export function OmpPart({ client }: { client: AppClient }) {
           {job.pending === undefined ? null : (
             <Text style={kit.muted}>
               {updates.enabled || job.byRequest === true
-                ? `${OMP} ${job.pending} is ready: the app moves to it ${window}.`
-                : `${OMP} ${job.pending} is ready, and waits until automatic updates are on.`}
+                ? `${OMP} ${job.pending} is ready and will be installed ${window}.`
+                : `${OMP} ${job.pending} is ready. It is installed when automatic updates are on.`}
             </Text>
           )}
           {job.blocked === undefined ? null : (
-            <Text style={kit.problem}>Updates stopped until someone looks: {job.blocked}</Text>
+            <Text style={kit.problem}>Updates are stopped because of a problem: {job.blocked}</Text>
           )}
         </>
       ) : null}

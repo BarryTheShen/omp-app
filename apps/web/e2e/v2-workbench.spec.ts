@@ -87,7 +87,7 @@ realTest.describe("Workbench", () => {
       await expect(sendAnswers).toBeEnabled();
       const ownAnswer = card.getByRole("textbox", { name: "Your answer", exact: true });
       await ownAnswer.fill("Keep it small");
-      await card.getByRole("button", { name: "Add a note" }).first().click();
+      await card.getByRole("button", { name: "Add note" }).first().click();
       await card
         .getByRole("textbox", { name: "Note on your answer" })
         .fill("Only if it stays quick");
@@ -211,7 +211,7 @@ realTest.describe("Workbench", () => {
       const form = panel.getByRole("region", { name: "New thread" });
       await form.getByRole("textbox", { name: "Title" }).fill("Late one");
       link.hold((call) => call.port === "A0.threads" && call.method === "open");
-      await form.getByRole("button", { name: "Open the thread" }).click();
+      await form.getByRole("button", { name: "Open thread" }).click();
       const row = panel.getByRole("button", { name: /^Late one, Open/ });
       await expect(row).toBeVisible();
       await expect.poll(() => link.waiting).toBeGreaterThan(0);
@@ -292,7 +292,7 @@ realTest.describe("Workbench", () => {
         .getByRole("textbox", { name: "Details (optional)" })
         .fill("Drive the laptop's browser");
       await expect(form.getByRole("radiogroup", { name: "It goes to" })).toHaveCount(0);
-      await form.getByRole("button", { name: "Open the thread" }).click();
+      await form.getByRole("button", { name: "Open thread" }).click();
       const thread = panel.getByRole("region", { name: "Thread: Relay test" });
       await expect(thread).toBeVisible();
       await expect(transcript(page).getByText("From Workbench")).toBeVisible({ timeout: 60_000 });
@@ -393,7 +393,7 @@ realTest.describe("Workbench", () => {
         .getByRole("button", { name: /^Release day, Open/ })
         .click();
       const thread = workbench(first).getByRole("region", { name: "Thread: Release day" });
-      await thread.getByRole("button", { name: "Share with a chat" }).click();
+      await thread.getByRole("button", { name: "Share with another chat" }).click();
       await first.getByRole("option", { name: "Measure the speed" }).click();
       const timeline = thread.getByRole("list", { name: "Timeline" });
       await expect(timeline).toContainText("Shared with the chat “Measure the speed”.");
@@ -643,7 +643,7 @@ realTest.describe("Workbench", () => {
       const thread = panel.getByRole("region", { name: "Thread: New config" });
       const timeline = thread.getByRole("list", { name: "Timeline" });
       const question = thread.getByRole("region", { name: "Question: Does it open now?" });
-      const waits = thread.getByRole("button", { name: "1 question waits for you" });
+      const waits = thread.getByRole("button", { name: "1 question is waiting for you" });
       // The thread's own opening is the first the person has not read: it opens at its top, the question far below, and
       // the line over the box leads there.
       await expect(timeline.getByText("First words.")).toBeInViewport();
@@ -722,7 +722,7 @@ realTest.describe("Workbench", () => {
       await realApp.restartServer();
       const page = await realApp.open({ path: "/" });
       await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
-      const list = page.getByRole("region", { name: "Every chat's threads" });
+      const list = page.getByRole("region", { name: "Threads of all chats" });
 
       for (const [title, at] of [
         ["Long work", COUNT],
@@ -807,7 +807,7 @@ realTest.describe("Workbench", () => {
       ).toBeVisible();
       await panel.getByRole("button", { name: "Recall limit, Open" }).click();
       const answered = workbench(page).getByRole("region", { name: "Answered questions" });
-      await expect(answered).toContainText("Answered (in the chat)");
+      await expect(answered).toContainText("Answered in the chat");
       await expect(answered).toContainText("Limit: 30 s");
       expect(realApp.problems).toEqual([]);
     },
@@ -841,7 +841,7 @@ realTest.describe("Workbench", () => {
         timeout: 90_000,
       });
       const row = panel.getByRole("button", {
-        name: "Release status?, Open, new since you read it",
+        name: "Release status?, Open, updated since you read it",
         exact: true,
       });
       await expect(row).toBeVisible({ timeout: 10_000 });
@@ -902,7 +902,7 @@ realTest.describe("Workbench", () => {
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // A model that reads images (omp drops them for one that does not): the fake provider's Fake Vision.
       await page.getByRole("button", { name: /^Model: / }).click();
-      await page.getByPlaceholder("Find a model").fill("fake vision");
+      await page.getByPlaceholder("Search models").fill("fake vision");
       await page
         .getByRole("group", { name: "fake", exact: true })
         .getByRole("option", { name: /^Fake Vision/ })
@@ -927,7 +927,7 @@ realTest.describe("Workbench", () => {
       await listBox.focus();
       await listBox.press("End");
       await listBox.pressSequentially("count_images here");
-      await panel.getByRole("button", { name: "Open a thread for it" }).click();
+      await panel.getByRole("button", { name: "Create thread" }).click();
       // The title leaves the marker out; the chat gets it in the text.
       const thread = panel.getByRole("region", { name: "Thread: count_images here" });
       // On a busy machine the server may take longer than a thread waits to open by itself.

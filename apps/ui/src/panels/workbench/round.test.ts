@@ -228,7 +228,7 @@ describe("what changes meanwhile", () => {
     expect(lineOf(follow(round, items("a", "c"), NOBODY, NOW))).toBeNull();
     const next = follow(round, items("b", "c"), NOBODY, NOW);
     expect(names(next)).toEqual(["b", "c"]);
-    expect(lineOf(next)).toBe("Answered in another place");
+    expect(lineOf(next)).toBe("Answered elsewhere");
     expect(follow(round, round.left, NOBODY, NOW)).toBe(round);
   });
 
@@ -243,7 +243,7 @@ describe("what changes meanwhile", () => {
     const others = items("b");
     const over = follow(begun, others, NOBODY, NOW);
     expect([names(over), over.over]).toEqual([["a", "b"], ["t-a:e2:a"]]);
-    expect(lineOf(over)).toBe("No longer asked: your words go to its thread");
+    expect(lineOf(over)).toBe("No longer asked. Your text is being sent to its thread");
     expect(follow(over, others, NOBODY, NOW)).toBe(over);
     // It waits again: the list had been read anew.
     expect(follow(over, items("a", "b"), NOBODY, NOW).over).toEqual([]);
@@ -294,7 +294,7 @@ describe("what the end says", () => {
     expect(endWords(round)).toEqual({
       cheer: false,
       paper: false,
-      title: "Nothing left for now",
+      title: "No more questions for now",
       line: null,
       away: "2 come back, the first at 8:00 PM",
     });
@@ -356,8 +356,8 @@ describe("the times to put a question away until", () => {
       const { held } = give(beginRound(items("a"), NOW), { kind: "away", until }, NOW);
       return held === null ? "" : heldWords(held, NOW);
     };
-    expect(away(new Date(2026, 11, 27, 9).getTime())).toBe("Back Sun 9:00 AM");
-    expect(away(new Date(2027, 0, 3, 9).getTime())).toBe("Back Jan 3, 9:00 AM");
+    expect(away(new Date(2026, 11, 27, 9).getTime())).toBe("Asked again Sun 9:00 AM");
+    expect(away(new Date(2027, 0, 3, 9).getTime())).toBe("Asked again Jan 3, 9:00 AM");
   });
 });
 

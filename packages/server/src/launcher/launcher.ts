@@ -211,7 +211,7 @@ export function parseWatch(
   if (action !== "add") return WATCH_USE;
   const end = rest.indexOf("--");
   const command = end === -1 ? [] : rest.slice(end + 1);
-  if (command.length === 0) return `Say what to run, after --. ${WATCH_USE}`;
+  if (command.length === 0) return `Enter the command after --. ${WATCH_USE}`;
   const said = new Map<string, string>();
   let keep = false;
   let replace = false;
@@ -222,12 +222,12 @@ export function parseWatch(
     else if (["--for", "--thread", "--until", "--every"].includes(flag)) {
       at += 1;
       const value = at < end ? (rest[at] ?? "") : "";
-      if (value === "") return `${flag} needs a value.`;
+      if (value === "") return `${flag} requires a value.`;
       said.set(flag.slice(2), value);
-    } else return `${flag} is no option of omp-app watch add. ${WATCH_USE}`;
+    } else return `omp-app watch add has no option ${flag}. ${WATCH_USE}`;
   }
   const about = said.get("for");
-  if (about === undefined) return `Say what it is for: --for "<what for>".`;
+  if (about === undefined) return `Enter a purpose with --for "<what for>".`;
   const given = (["thread", "until", "every"] as const).flatMap((key) => {
     const value = said.get(key);
     return value === undefined ? [] : [[key, value] as const];
@@ -252,7 +252,7 @@ export interface AgentWakeCommand {
 }
 
 const AGENT_WAKE_USE =
-  "Use omp-app agent wake <agent> --from <name> <text>, or - for the text to pipe it in.";
+  "Use omp-app agent wake <agent> --from <name> <text>. Use - as the text to read it from a pipe.";
 
 /** `agent`'s words after the command; a message when they do not say who wakes which agent with what. */
 export function parseAgentWake(argv: readonly string[]): AgentWakeCommand | string {
@@ -286,7 +286,7 @@ export interface ThreadHookCommand {
 export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | string {
   const id = argv[0] ?? "";
   if (id === "" || id.startsWith("-"))
-    return "Name the thread: omp-app thread <thread id> --step <step> | --text <words> | --kind <kind> | --title <name> | --eta <time> | --close.";
+    return "Enter the thread, as in omp-app thread <thread id> with --step <step>, --text <words>, --kind <kind>, --title <name>, --eta <time> or --close.";
   let step: string | number | undefined;
   let text: string | undefined;
   let kind: string | undefined;
@@ -298,7 +298,7 @@ export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | st
     if (flag === "--close") close = true;
     else if (["--step", "--text", "--kind", "--title", "--eta"].includes(flag)) {
       const value = argv[at + 1];
-      if (value === undefined || value === "") return `${flag} needs a value.`;
+      if (value === undefined || value === "") return `${flag} requires a value.`;
       at += 1;
       if (flag === "--text") text = value;
       else if (flag === "--kind") kind = value;
@@ -306,7 +306,7 @@ export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | st
       else if (flag === "--eta") eta = value;
       else step = /^[0-9]+$/.test(value) ? Number(value) : value;
     } else
-      return `omp-app thread takes --step, --text, --kind, --title, --eta and --close, not ${flag}.`;
+      return `omp-app thread accepts --step, --text, --kind, --title, --eta and --close, not ${flag}.`;
   }
   if (
     step === undefined &&
@@ -316,7 +316,7 @@ export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | st
     eta === undefined &&
     !close
   )
-    return "Say what happened: --step <step>, --text <words>, --kind <kind>, --title <name>, --eta <time> or --close.";
+    return "Enter at least one of --step <step>, --text <words>, --kind <kind>, --title <name>, --eta <time> or --close.";
   return {
     id,
     close,
@@ -378,7 +378,7 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
   if (argv[0] === "pair") {
     return argv.length === 1
       ? { ok: true, args: { ...NO_ARGS, command: "pair" } }
-      : { ok: false, message: "The pair command takes no folder or options." };
+      : { ok: false, message: "The pair command accepts no folder and no options." };
   }
   if (argv[0] === "devices") {
     if (argv.length === 1) return { ok: true, args: { ...NO_ARGS, command: "devices" } };
@@ -410,7 +410,7 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
       if (!SecretName.safeParse(name).success) {
         return {
           ok: false,
-          message: `"${name}" cannot name a secret: use letters, digits, '_', '.' and '-', starting with a letter or digit.`,
+          message: `"${name}" is not a valid name. Use letters, digits, '_', '.' and '-', and start with a letter or digit.`,
         };
       }
       const secret: SecretCommand =
@@ -435,7 +435,7 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
     const arg = argv[index] ?? "";
     if (arg === "--") {
       if (command !== "tui") {
-        return { ok: false, message: "Only the tui command takes omp's options after --." };
+        return { ok: false, message: "Only the tui command accepts omp's options after --." };
       }
       ompArgs = argv.slice(index + 1);
       break;
@@ -451,7 +451,7 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
       }
       lines = /^[0-9]{1,6}$/.test(text) && Number(text) > 0 ? Number(text) : undefined;
       if (lines === undefined) {
-        return { ok: false, message: `--lines needs a number above 0, not "${text}".` };
+        return { ok: false, message: `--lines requires a number above 0, not "${text}".` };
       }
     } else if (arg === "--port" || arg.startsWith("--port=")) {
       let text = arg.slice("--port=".length);
@@ -461,19 +461,19 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
       }
       port = parsePort(text);
       if (port === undefined) {
-        return { ok: false, message: `--port needs a number from 0 to 65535, not "${text}".` };
+        return { ok: false, message: `--port requires a number from 0 to 65535, not "${text}".` };
       }
     } else if (arg.startsWith("-")) {
       return { ok: false, message: `Unknown option ${arg}.` };
     } else if (index === 0 && (arg === "tui" || arg === "logs" || arg === "debug-report")) {
       command = arg;
     } else if (folder === undefined) folder = arg;
-    else return { ok: false, message: "Only one folder can be given." };
+    else return { ok: false, message: "Enter only one folder." };
   }
   if (command === "tui" && (port !== undefined || !open || lines !== undefined)) {
     return {
       ok: false,
-      message: "The tui command takes a folder, then omp's own options after --.",
+      message: "The tui command accepts a folder, then omp's own options after --.",
     };
   }
   return {
@@ -507,12 +507,15 @@ function parseRelay(argv: readonly string[]): ParsedArgs {
       index += 1;
       if (arg === "--code") {
         if (!/^[A-Za-z0-9-]{1,20}$/.test(value))
-          return { ok: false, message: `--code needs the one-time code, not "${value}".` };
+          return { ok: false, message: `--code requires the one-time code, not "${value}".` };
         code = value;
       } else {
         const parsed = parsePort(value);
         if (parsed === undefined || parsed === 0)
-          return { ok: false, message: `--port needs a number from 1 to 65535, not "${value}".` };
+          return {
+            ok: false,
+            message: `--port requires a number from 1 to 65535, not "${value}".`,
+          };
         port = parsed;
       }
     } else if (server === undefined && !arg.startsWith("-")) server = arg;
@@ -702,7 +705,9 @@ export function isPortTaken(error: unknown): boolean {
 /** The server's start failed on a taken port and no instance of the app appeared in time: nothing to attach to. */
 export class PortTakenError extends Error {
   constructor(readonly port: number) {
-    super(`port ${port} was taken while ${brand.name} was starting. Start it again.`);
+    super(
+      `another program took port ${port} while ${brand.name} was starting. Start ${brand.name} again.`,
+    );
     this.name = "PortTakenError";
   }
 }
@@ -765,7 +770,7 @@ export async function startOrAttach<S>(options: {
 export function installUnhandledRejectionLogger(log: (message: string) => void): () => void {
   const handler = (reason: unknown) => {
     const detail = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
-    log(`omp-app: an unexpected error was caught and the app keeps running.\n${detail}`);
+    log(`omp-app: an unexpected error occurred, but the app continues to run.\n${detail}`);
   };
   process.on("unhandledRejection", handler);
   return () => {

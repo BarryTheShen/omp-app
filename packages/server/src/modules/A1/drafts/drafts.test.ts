@@ -313,10 +313,10 @@ describe("DraftStoreService", () => {
     const messages = errors.map((error) => error.appError.message);
     expect(messages).toHaveLength(2);
     expect(messages).toContain(
-      `Cannot read draft file ${notJson}: Draft file contains malformed JSON.`,
+      `Could not read the draft file ${notJson}. The draft file contains invalid JSON.`,
     );
     expect(messages).toContain(
-      `Cannot read draft file ${newerVersion}: Draft file has an unsupported format.`,
+      `Could not read the draft file ${newerVersion}. The format of the draft file is not supported.`,
     );
     // The unreadable files are left as they are, and the readable draft still loads.
     expect(await readFile(notJson, "utf8")).toBe("{not-json");

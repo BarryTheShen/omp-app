@@ -22,7 +22,7 @@ export function GoesAhead({
         <Clock aria-hidden="true" className="mt-px size-3.5 shrink-0 text-t3" />
         <span className="min-w-0 break-words">
           {named(clockWords(clock, now))}{" "}
-          <span className="text-t3">To take it back: {named(clock.undo)}</span>
+          <span className="text-t3">To undo: {named(clock.undo)}</span>
         </span>
       </span>
       <Button
@@ -32,7 +32,7 @@ export function GoesAhead({
         className="shrink-0 max-sm:h-11"
         onClick={onWait}
       >
-        Wait for me
+        Wait for my answer
       </Button>
     </div>
   );

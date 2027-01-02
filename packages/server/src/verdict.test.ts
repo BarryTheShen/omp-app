@@ -29,7 +29,7 @@ describe("whose a wait was", () => {
     );
     expect(verdict.blame).toBe("network");
     expect(verdict.why).toBe(
-      "a ping beside it took 2.1 s; waited on A1.sessionFileStore.readEntryWindow (128 KB)",
+      "a ping beside it took 2.1 s; waited for A1.sessionFileStore.readEntryWindow (128 KB)",
     );
     expect(verdict.parts).toEqual({ app: 9, server: 40, network: 4_551 });
   });
@@ -73,7 +73,7 @@ describe("whose a wait was", () => {
     );
     expect(verdict.blame).toBe("app");
     expect(verdict.why).toBe(
-      "the app was held: drew chat 900 ms, worked out rows 300 ms, reading A1.sessionFileStore.readEntryWindow 200 ms",
+      "the app was busy with drew chat 900 ms, worked out rows 300 ms, reading A1.sessionFileStore.readEntryWindow 200 ms",
     );
   });
 
@@ -100,7 +100,7 @@ describe("whose a wait was", () => {
     ];
     expect(verdictOf(wait(2_500, steps(1_800)), server({ 7: 20 }))).toMatchObject({
       blame: "network",
-      why: "a ping beside it took 1.8 s; waited on A1.sessionFileStore.readEntryWindow (128 KB)",
+      why: "a ping beside it took 1.8 s; waited for A1.sessionFileStore.readEntryWindow (128 KB)",
     });
     // Sent a moment ago: it says nothing yet, and the one before the wait does.
     expect(verdictOf(wait(2_500, steps(300)), server({ 7: 20 })).blame).toBe("design");
@@ -124,13 +124,13 @@ describe("whose a wait was", () => {
       server({}),
     );
     expect(verdict).toMatchObject({ blame: "design" });
-    expect(verdict.why).toBe("waited on A0.app.serverInfo while a ping beside it took 240 ms");
+    expect(verdict.why).toBe("waited for A0.app.serverInfo while a ping beside it took 240 ms");
   });
 
   test("with no ping beside it nobody is blamed for what is left", () => {
     expect(verdictOf(wait(1_100, [answer(1_000)]), server({ 7: 20 }))).toMatchObject({
       blame: "unexplained",
-      why: "no ping beside it; waited on A1.sessionFileStore.readEntryWindow (128 KB)",
+      why: "no ping beside it, waited for A1.sessionFileStore.readEntryWindow (128 KB)",
     });
   });
 });
@@ -150,7 +150,7 @@ describe("whose a hold or a move was", () => {
     ).toEqual({ blame: "app", why: "drew rows 420 ms, worked out rows 90 ms" });
     expect(verdictOf(hold([{ at: 40, what: "drew chat", ms: 30 }]), server({}))).toEqual({
       blame: "unexplained",
-      why: "only drew chat 30 ms recorded",
+      why: "the recording shows only drew chat 30 ms",
     });
     expect(
       verdictOf({ type: "freeze", ms: 2_500, where: "onScroll · index.js" }, server({})),

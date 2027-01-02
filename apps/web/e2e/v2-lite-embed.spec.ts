@@ -106,7 +106,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         const sentWith = panel.getByRole("region", {
           name: "Sent with your messages, from testhost",
         });
-        await expect(sentWith).toContainText("A selection on Host page title");
+        await expect(sentWith).toContainText("Selection in Host page title");
         // The chat took the host's tool, and said so.
         await expect
           .poll(() =>
@@ -132,7 +132,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         const typed = transcript.getByText("call_tool page_title {}");
         await expect(typed).toBeVisible();
         const tag = transcript.getByRole("list", { name: "Sent with what was open in testhost" });
-        await expect(tag).toContainText("A selection on Host page title");
+        await expect(tag).toContainText("Selection in Host page title");
         await expect(transcript.getByText("<host-context", { exact: false })).toHaveCount(0);
         const bubble = typed.locator("xpath=ancestor::div[contains(@class,'tr-body')][1]");
         await expect(
@@ -153,7 +153,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
         ).toBeLessThan(12);
 
         // Left out, it goes with no message until the host says something else is open.
-        await sentWith.getByRole("button", { name: "Don't send this" }).click();
+        await sentWith.getByRole("button", { name: "Do not send this" }).click();
         await expect(sentWith).toBeHidden();
         await box.fill("count_reply leftout");
         await panel.getByRole("button", { name: "Send", exact: true }).click();
@@ -286,7 +286,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
           (pages) => (window as unknown as { sendEdits: Send }).sendEdits("another-chat", pages),
           [{ title: "Elsewhere", uri: "siyuan://blocks/20261105162647-aaaaaaa", blocks: [] }],
         );
-        const card = panel.getByRole("region", { name: "What the last reply changed" });
+        const card = panel.getByRole("region", { name: "Changes in the last reply" });
         await host.evaluate(
           ({ chat, pages }) => (window as unknown as { sendEdits: Send }).sendEdits(chat, pages),
           {

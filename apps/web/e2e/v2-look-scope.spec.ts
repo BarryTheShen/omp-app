@@ -13,7 +13,9 @@ const openLook = async (page: Page): Promise<void> => {
 };
 const style = (page: Page) => page.locator("html");
 const choose = (page: Page, name: string) =>
-  page.getByRole("group", { name: "Whose look" }).getByRole("button", { name, exact: true });
+  page
+    .getByRole("group", { name: "Appearance applies to" })
+    .getByRole("button", { name, exact: true });
 /** A style's button in Settings → App → Look → Style. */
 const pickStyle = (page: Page, name: string) =>
   page
@@ -40,7 +42,7 @@ realTest.describe("the look for every device or this one", () => {
 
       // Both on Every device (a new device's start): the desktop's style shows on the other device too.
       await openLook(desktop);
-      await expect(choose(desktop, "Every device")).toHaveAttribute("aria-pressed", "true");
+      await expect(choose(desktop, "All devices")).toHaveAttribute("aria-pressed", "true");
       await pickStyle(desktop, "Paper");
       await expect(style(desktop)).toHaveAttribute("data-style", "paper");
       await expect(style(other)).toHaveAttribute("data-style", "paper", { timeout: 15_000 });
@@ -59,7 +61,7 @@ realTest.describe("the look for every device or this one", () => {
       await expect(style(other)).toHaveAttribute("data-style", "console");
 
       // Back on Every device it shows the shared look; on This device again, its own comes back.
-      await choose(other, "Every device").click();
+      await choose(other, "All devices").click();
       await expect(style(other)).toHaveAttribute("data-style", "blocks");
       await choose(other, "This device").click();
       await expect(style(other)).toHaveAttribute("data-style", "console");

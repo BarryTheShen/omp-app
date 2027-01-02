@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type FolderPath,
   type McpCommandServerSummary,
   McpConfigPort,
@@ -117,8 +118,8 @@ export function McpServers({
     const reload = controller === null ? null : await controller.mcpReload().catch(() => null);
     setDone(
       reload?.message === "MCP servers reloaded."
-        ? `${what} This chat has read its MCP servers again.`
-        : `${what} Chats started from now on use it.`,
+        ? `${what} This chat has reloaded its MCP servers.`
+        : `${what} New chats use the change.`,
     );
     await read();
   };
@@ -153,7 +154,7 @@ export function McpServers({
       .mcpTest(name, scope)
       .then(
         (result) => result.message ?? "Connected.",
-        (failure: unknown) => `Not connected: ${words(failure)}`,
+        (failure: unknown) => `Not connected. ${asSentence(words(failure))}`,
       )
       .then((answer) => setTested((shown) => ({ ...shown, [key]: answer })))
       .finally(() => {
@@ -170,13 +171,15 @@ export function McpServers({
     controller
       .mcpReauth(name)
       .then((result) => {
-        if (result.cancelled) setDone(`Sign-in to ${name} cancelled.`);
+        if (result.cancelled) setDone(`Sign-in to ${name} canceled.`);
         else if (result.status === "disconnected")
-          setProblem(`Signed in to ${name} again, but it did not connect.`);
+          setProblem(`Signed in to ${name} again, but could not connect.`);
         else setDone(signedInWords(name, result.status));
         void read();
       })
-      .catch((failure: unknown) => setProblem(`Could not sign in to ${name}: ${words(failure)}`))
+      .catch((failure: unknown) =>
+        setProblem(`Could not sign in to ${name}. ${asSentence(words(failure))}`),
+      )
       .finally(() => setSigning(null));
   };
 
@@ -199,19 +202,19 @@ export function McpServers({
           onClick={() => openEditor(null)}
         >
           <Plus />
-          Add a server
+          Add server
         </Button>
       </div>
       <p className="mt-1 text-xs text-pretty text-t3">
         Programs that give chats more tools. Yours reach every folder; a folder's own reach the
         chats in it.
-        {controller === null ? " Open a chat to see which connect." : ""}
+        {controller === null ? " Open a chat to see which servers connect." : ""}
       </p>
       {servers === null ? (
         problem === null && <p className="mt-2 text-sm text-t3">Reading the MCP servers…</p>
       ) : servers.length === 0 && elsewhere.length === 0 ? (
         <p className="mt-2 text-sm text-pretty text-t3">
-          None added yet. Add one, or paste its JSON from the server's page.
+          No servers yet. Add one, or paste its JSON from the server's page.
         </p>
       ) : (
         <ul aria-label="Servers" className="mt-1">
@@ -243,7 +246,7 @@ export function McpServers({
                       <span className="truncate font-medium text-t1">{server.name}</span>
                       <span className="text-xs text-t3">
                         {KIND_WORDS[server.config.type]} ·{" "}
-                        {server.scope === "user" ? "every folder" : "this folder"}
+                        {server.scope === "user" ? "all folders" : "this folder"}
                         {status === null
                           ? live === null || controller === null
                             ? ""
@@ -408,8 +411,8 @@ export function McpServers({
             <AlertDialogTitle>Remove {removing?.name ?? ""}?</AlertDialogTitle>
             <AlertDialogDescription className="text-pretty">
               It is taken out of{" "}
-              {removing?.scope === "project" ? "this folder's MCP file" : "your MCP file"}, with its
-              settings and keys. To have it back, add it again.
+              {removing?.scope === "project" ? "this folder's MCP file" : "your MCP file"},
+              including its settings and keys. You can add it again.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

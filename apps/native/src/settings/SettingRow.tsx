@@ -4,7 +4,7 @@
  * only." first for one only omp's terminal reads), omp's risk note, the variable that sets it while that variable is set (then it cannot be
  * changed here), its control, and Reset.
  */
-import type { ConfigWriteValue } from "@omp-app/contracts";
+import { asSentence, type ConfigWriteValue } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useLate } from "../../../ui/src/late";
@@ -52,7 +52,7 @@ export function SettingRow({
       return true;
     } catch (failure) {
       setProblem(
-        `Could not save it: ${failure instanceof Error ? failure.message : String(failure)}`,
+        `Could not save the setting. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
       );
       return false;
     } finally {
@@ -106,7 +106,9 @@ export function SettingRow({
       </Text>
       {def.warning === undefined ? null : <Text style={styles.warning}>⚠ {def.warning}</Text>}
       {variable === null ? null : (
-        <Text style={styles.note}>${variable} sets it while that variable is set.</Text>
+        <Text style={styles.note}>
+          ${variable} controls this setting while the variable is set.
+        </Text>
       )}
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       {below ? <View style={styles.below}>{control}</View> : null}

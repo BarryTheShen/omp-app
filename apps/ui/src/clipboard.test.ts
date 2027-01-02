@@ -58,7 +58,7 @@ describe("writeClipboard", () => {
     const { asked, host } = frameHost(true);
     await writeClipboard(Promise.resolve("secret-value-0123"), host);
     expect(asked).toEqual(["secret-value-0123"]);
-    const gone = new Error("No secret is named API_KEY.");
+    const gone = new Error("There is no secret named API_KEY.");
     await expect(writeClipboard(Promise.reject(gone), host)).rejects.toBe(gone);
     expect(asked).toEqual(["secret-value-0123"]);
   });

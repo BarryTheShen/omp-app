@@ -188,12 +188,12 @@ realTest.describe("new UI: signing in to an MCP server again", () => {
         ended.searchParams.set("code", "fake-code");
         ended.searchParams.set("state", authorize.searchParams.get("state") ?? "");
         await servers(page)
-          .getByRole("textbox", { name: "Paste its address here" })
+          .getByRole("textbox", { name: "Paste the address of that page here" })
           .fill(ended.toString());
         await servers(page).getByRole("button", { name: "Finish sign-in" }).click();
 
         await expect(
-          servers(page).getByText("Signed in to fixture-oauth again; it is connected."),
+          servers(page).getByText("Signed in to fixture-oauth again. The server is connected."),
         ).toBeVisible({ timeout: 60_000 });
         expect(fake.tokens).toEqual(["fake-token"]);
         expect(realApp.problems).toEqual([]);

@@ -81,7 +81,8 @@ export async function readFileBytes(
     }
     if (!changed)
       return { bytes: bytes.subarray(0, filled), size: first.size, modifiedMs: first.modifiedMs };
-    if (attempt >= READ_ATTEMPTS) throw new Error("The file kept changing while it was read.");
+    if (attempt >= READ_ATTEMPTS)
+      throw new Error("The file kept changing while it was being read.");
   }
 }
 
@@ -121,7 +122,7 @@ export function readFileRange(
   return readRange(begin, end, async (offset, length) => {
     const chunk = await files.read({ folder, path, offset, length });
     if (chunk.size !== version.size || chunk.modifiedMs !== version.modifiedMs)
-      throw new Error("The file changed while it was read.");
+      throw new Error("The file changed while it was being read.");
     return fromBase64(chunk.bytes);
   });
 }
@@ -209,14 +210,13 @@ async function uploadChunks(
     try {
       for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
         if (options.signal?.aborted)
-          throw new DOMException("The upload was cancelled.", "AbortError");
+          throw new DOMException("The upload was canceled.", "AbortError");
         const end = Math.min(size, offset + MAX_FILE_CHUNK_BYTES);
         const chunk = { uploadId, offset, bytes: toBase64(await read(offset, end)) };
         await again(() => files.writeChunk(chunk), options.signal);
         options.onProgress?.(end);
       }
-      if (options.signal?.aborted)
-        throw new DOMException("The upload was cancelled.", "AbortError");
+      if (options.signal?.aborted) throw new DOMException("The upload was canceled.", "AbortError");
       whole = true;
       return (await again(() => files.commit({ uploadId }), options.signal)).hash;
     } catch (failure) {

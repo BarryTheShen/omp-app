@@ -4,6 +4,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   PERSISTENT_CHATS_SECTION,
   type PersistentChat,
   PersistentChatsPort,
@@ -26,12 +27,12 @@ export const PERSISTENT = {
   toAgents: "Move to Agents",
   toChats: "Move to Chats",
   /** What a new chat's choice makes of it. */
-  means: "Its work goes on for good: it stands under Agents.",
-  none: "None yet. Start one with New chat, or move a chat here from its menu.",
+  means: "A permanent chat, listed under Agents.",
+  none: "No persistent agents yet. Start one with New chat, or move a chat here from its menu.",
   /** The right to send a message to all, in the menu of one. */
   mayToAll: "May message everyone",
   /** The other chats' requests for what the app lacks come to it: one of them takes them. */
-  takesRequests: "Takes feature requests",
+  takesRequests: "Receives feature requests",
 } as const;
 
 /** Whether the server has them: one from before has no mark for a chat. */
@@ -81,7 +82,7 @@ export function beginPersistent(
 ): void {
   setPersistent(client, chat, true).catch((failure: unknown) =>
     store.addNotice(
-      `This chat was not made a persistent agent: ${failure instanceof Error ? failure.message : String(failure)} Its menu in the chat list has “${PERSISTENT.toAgents}”.`,
+      `Could not make this chat a persistent agent. ${asSentence(failure instanceof Error ? failure.message : String(failure))} Select “${PERSISTENT.toAgents}” in its menu in the chat list.`,
       "error",
     ),
   );

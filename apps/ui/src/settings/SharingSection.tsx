@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { SharesPort, SharesSettings } from "@omp-app/contracts";
+import { asSentence, SharesPort, SharesSettings } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
@@ -44,7 +44,7 @@ export function SharingSection({ client }: { readonly client: AppClient }): Reac
       .port(SharesPort)
       .setSettings({ autoShare })
       .then(setSettings, (failure: unknown) =>
-        setProblem(`The switch was not saved: ${words(failure)}`),
+        setProblem(`Could not save the setting. ${asSentence(words(failure))}`),
       )
       .finally(() => setSaving(false));
   };
@@ -54,7 +54,7 @@ export function SharingSection({ client }: { readonly client: AppClient }): Reac
       <h3 className="mt-6 text-xs font-medium text-t3">Sharing</h3>
       <Line
         title="Share services that chats start"
-        words="A service a chat starts on a port it chose, such as a development server, is shared with your paired devices once it has run for 5 seconds. Turned off, it is only listed in the Ports panel, where it can still be shared by hand. Services shared already stay shared."
+        words="Services that chats start, such as development servers, are shared with your paired devices after 5 seconds. When this is off, you can still share services in the Ports panel. Services that are already shared stay shared."
       >
         <Switch
           aria-label="Share services that chats start"

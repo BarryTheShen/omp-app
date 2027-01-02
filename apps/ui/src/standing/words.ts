@@ -2,15 +2,16 @@
  * What an agent's row, its page and its forms say, on the web and in the iPhone app: no DOM. (`agents/` holds a chat's
  * own helpers; these are the agents that stand in the chat list.)
  */
-import type {
-  AgentJob,
-  AgentNext,
-  AgentNote,
-  AgentRow,
-  AgentWake,
-  AgentWakeKind,
-  FolderPath,
-  ThreadId,
+import {
+  type AgentJob,
+  type AgentNext,
+  type AgentNote,
+  type AgentRow,
+  type AgentWake,
+  type AgentWakeKind,
+  asSentence,
+  type FolderPath,
+  type ThreadId,
 } from "@omp-app/contracts";
 import { clockAt, moment } from "../clock";
 import { longLength } from "../lengths";
@@ -31,9 +32,9 @@ export function rowLine(agent: Pick<AgentRow, "on" | "jobs" | "next">, now: numb
     return count === 0 ? [] : [count === 1 ? one : `${count} ${many}`];
   };
   const doing = [
-    ...said("asks", "Asks you", "ask you"),
-    ...said("working", "Working", "at work"),
-    ...said("waiting", "1 job waits", "jobs wait"),
+    ...said("asks", "Waiting for you", "waiting for you"),
+    ...said("working", "Working", "working"),
+    ...said("waiting", "1 job queued", "jobs queued"),
   ];
   if (doing.length > 0) return doing.join(" · ");
   return agent.on ? nextWords(agent.next, now) : "Off";
@@ -75,7 +76,7 @@ export const chatsUnder = ({
     .flatMap(({ chat, title, state }): readonly JobChat[] => {
       if (chat === null) return [];
       const asks = state === "asks";
-      const label = `${title}, ${asks ? "asks you" : "running"}`;
+      const label = `${title}, ${asks ? "waiting for you" : "running"}`;
       return [{ chat, folder, title, mark: asks ? "asks" : "working", label }];
     })
     .slice(0, JOBS_SHOWN);
@@ -94,11 +95,11 @@ export function nextWords(next: AgentNext | null, now: number): string {
     case "issue":
       return "At the next new issue";
     case "program":
-      return "When a program wakes it";
+      return "When a program starts it";
     case "chat":
-      return "When another chat wakes it";
+      return "When another chat starts it";
     default:
-      return "When you give it a job";
+      return "When you assign a job";
   }
 }
 
@@ -149,7 +150,7 @@ export function wakeWords(wake: AgentWake, here = zoneHere()): string {
 export const WAKE_KINDS: readonly { readonly kind: AgentWakeKind; readonly label: string }[] = [
   { kind: "time", label: "At a set time" },
   { kind: "issue", label: "A new GitHub issue" },
-  { kind: "program", label: "A program on this computer" },
+  { kind: "program", label: "A program on the server" },
   { kind: "chat", label: "Another chat" },
 ];
 
@@ -168,17 +169,17 @@ export function stateWords(job: AgentJob, now: number): string {
   const ended = job.endedAt === null ? "" : ` ${moment(job.endedAt, now)}`;
   switch (job.state) {
     case "waiting":
-      return job.problem ?? "Waits for its turn";
+      return job.problem ?? "Queued";
     case "working":
       return `Working for ${longLength(now - (job.startedAt ?? now))}`;
     case "asks":
-      return "Asks you";
+      return "Waiting for you";
     case "done":
       return `Done${ended}`;
     case "stopped":
       return `Stopped${ended}`;
     case "failed":
-      return job.problem === null ? `Failed${ended}` : `Failed: ${job.problem}`;
+      return job.problem === null ? `Failed${ended}` : `Failed. ${asSentence(job.problem)}`;
   }
 }
 
@@ -188,7 +189,7 @@ export function whyWords({ why }: Pick<AgentJob, "why">): string {
     case "person":
       return "from you";
     case "time":
-      return "at its set time";
+      return "at the set time";
     case "issue":
       return why.from === null ? "from an issue" : `from issue ${why.from}`;
     case "program":
@@ -210,7 +211,7 @@ export const noteWords = (
   { at }: Pick<AgentNote, "at">,
   job: AgentJob | undefined,
   now: number,
-): string => `Noted ${moment(at, now)}${job === undefined ? "" : ` · ${job.title}`}`;
+): string => `Written ${moment(at, now)}${job === undefined ? "" : ` · ${job.title}`}`;
 
 /**
  * omp's tools as an agent's page offers them, by what they let it do. A tool of an agent's that is in none of them keeps
@@ -223,7 +224,7 @@ export const TOOL_GROUPS: readonly {
 }[] = [
   {
     label: "Read and search files",
-    hint: "In its own folder and the folders below",
+    hint: "In its own folder and the folders listed below",
     tools: ["read", "grep", "glob"],
   },
   {
@@ -233,25 +234,29 @@ export const TOOL_GROUPS: readonly {
   },
   {
     label: "Run commands",
-    hint: "With what it may read, change and reach here",
+    hint: "Commands have the same permissions as the agent",
     tools: ["bash", "wait"],
   },
-  { label: "Search the web", hint: "A page it opens needs its site below", tools: ["web_search"] },
-  { label: "Start subagents of its own", hint: "They may use what it may", tools: ["task"] },
+  {
+    label: "Search the web",
+    hint: "Opening a page requires its site in the list below",
+    tools: ["web_search"],
+  },
+  { label: "Start subagents", hint: "Subagents have the same permissions", tools: ["task"] },
   {
     label: "Your to-do list",
-    hint: "Reads it, adds to it and ticks things off",
+    hint: "Read, add and complete items",
     tools: ["shared_todos"],
   },
 ];
 
 /** The repository whose copy each job works in (`can.repo`), as the page and the choice of one say it. */
 export const REPO = {
-  title: "A repository it works on",
+  title: "Repository",
   about:
-    "Each job works in a copy of its own, made from the last commit there. What it commits comes back as a branch, and your files stay as they are.",
-  add: "Choose a repository",
-  other: "Choose another",
+    "Each job works in its own copy of the last commit. Its commits are returned as a branch, and your files stay unchanged.",
+  add: "Select repository",
+  other: "Select another",
 } as const;
 
 /** The tools an agent has beside those of the groups. */

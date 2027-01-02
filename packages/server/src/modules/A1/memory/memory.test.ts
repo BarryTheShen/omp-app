@@ -54,7 +54,7 @@ describe("MemoryStoreService", () => {
       run: async () => {
         throw new AppFailure({
           code: "not_found",
-          message: "No open thread thread-closed",
+          message: "The chat thread-closed is not open",
           retryable: false,
         });
       },

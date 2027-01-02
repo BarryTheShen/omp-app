@@ -59,7 +59,7 @@ test("how many are said in words", () => {
   expect(workedFor(works("A", 9), NOW)).toBe(9 * MINUTE);
   expect(workedFor({ ...over("A", 5), startedAt: NOW - 20 * MINUTE }, NOW)).toBe(15 * MINUTE);
   expect(workedFor(over("A", 5), NOW)).toBeNull();
-  expect(wakeWords("completed")).toBe("It has finished. A message wakes it up.");
+  expect(wakeWords("completed")).toBe("Subagent finished. Message it to resume.");
   for (const status of ["failed", "aborted"] as const)
-    expect(wakeWords(status)).toBe("It has ended. A message wakes it up.");
+    expect(wakeWords(status)).toBe("Subagent ended. Message it to resume.");
 });

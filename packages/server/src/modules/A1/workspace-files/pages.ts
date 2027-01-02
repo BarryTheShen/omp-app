@@ -118,7 +118,7 @@ export class WorkspacePages {
     readonly path: WorkspaceRelativePath;
   }): Promise<WorkspacePagesResult> {
     const ending = extname(args.path).slice(1).toLowerCase();
-    if (!ALL.includes(ending)) throw invalidFailure(`${args.path} is not shown as pages.`);
+    if (!ALL.includes(ending)) throw invalidFailure(`${args.path} cannot be displayed as pages.`);
     const at = await followInside(await folderRoot(args.folder), args.path);
     if (!at.info.isFile()) throw invalidFailure(`${args.path} is not a file.`);
     if (process.platform !== "linux") return { state: "missing", program: "wall" };
@@ -140,7 +140,7 @@ export class WorkspacePages {
 
   async read(args: WorkspacePagesReadArgs): Promise<{ bytes: string }> {
     const file = Bun.file(this.#fileOf(args.pages));
-    if (!(await file.exists())) throw notFoundFailure("These pages are not kept any more.");
+    if (!(await file.exists())) throw notFoundFailure("These pages are no longer available.");
     const part = await file.slice(args.offset, args.offset + args.length).arrayBuffer();
     return { bytes: Buffer.from(part).toString("base64") };
   }

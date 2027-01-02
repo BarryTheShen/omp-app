@@ -14,11 +14,11 @@ it("words go by themselves, and stand as long once more when the same are said a
     return words;
   };
   const { page, now } = await testPage(<Line />);
-  await now(() => say("Could not pin it"));
+  await now(() => say("Could not pin the chat"));
   await now(() => vi.advanceTimersByTime(8_000));
-  await now(() => say("Could not pin it"));
+  await now(() => say("Could not pin the chat"));
   await now(() => vi.advanceTimersByTime(8_000));
-  expect(page.textContent).toBe("Could not pin it");
+  expect(page.textContent).toBe("Could not pin the chat");
   await now(() => vi.advanceTimersByTime(2_000));
   expect(page.textContent).toBe("");
 });

@@ -72,7 +72,8 @@ export function createPlanDocumentStore(
 
     async save(args) {
       const parsed = PlanSaveArgs.safeParse(args);
-      if (!parsed.success) throw invalidArgs("The plan document arguments are invalid.");
+      if (!parsed.success)
+        throw invalidArgs("The plan could not be read because the request is invalid.");
       validateDocumentInput(parsed.data.document);
       const { document, expectedRevision } = parsed.data;
       const path = planPath(appDataDir, document.threadId);
@@ -261,12 +262,12 @@ function toFailure(error: unknown): AppFailure {
   if (code === "EACCES" || code === "EPERM") {
     return new AppFailure({
       code: "permission",
-      message: "The plan document cannot be read.",
+      message: "Could not read the plan.",
       retryable: false,
     });
   }
   return new AppFailure(
-    { code: "internal", message: "Unable to read the plan document.", retryable: false },
+    { code: "internal", message: "Could not read the plan.", retryable: false },
     { cause: error },
   );
 }
@@ -294,7 +295,7 @@ function invalidArgs(message: string): AppFailure {
 function conflictFailure(): AppFailure {
   return new AppFailure({
     code: "conflict",
-    message: "The plan changed; reload before saving.",
+    message: "The plan was changed. Reload it before you save.",
     retryable: true,
   });
 }
@@ -302,7 +303,7 @@ function conflictFailure(): AppFailure {
 function notFoundFailure(): AppFailure {
   return new AppFailure({
     code: "not_found",
-    message: "The plan document was not found.",
+    message: "The plan does not exist.",
     retryable: false,
   });
 }
@@ -310,7 +311,7 @@ function notFoundFailure(): AppFailure {
 function timeoutFailure(): AppFailure {
   return new AppFailure({
     code: "timeout",
-    message: "The plan document search timed out.",
+    message: "The search for the plan took too long.",
     retryable: true,
   });
 }

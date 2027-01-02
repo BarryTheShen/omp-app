@@ -18,7 +18,7 @@ const defaults = { completion: true, error: false };
 describe("settledNotices: omp's notifications for turns that end while the window is in the background", () => {
   test("a turn done is 'Complete' while completion.notify is on, and nothing once it is off", () => {
     expect(settledNotices(new Set(), [entry("a", "done", 1)], defaults, false)).toEqual([
-      { summary: "a", body: "Complete" },
+      { summary: "a", body: "Completed" },
     ]);
     expect(
       settledNotices(new Set(), [entry("a", "done", 1)], { ...defaults, completion: false }, false),
@@ -29,7 +29,7 @@ describe("settledNotices: omp's notifications for turns that end while the windo
     expect(settledNotices(new Set(), [entry("a", "error", 1)], defaults, false)).toEqual([]);
     expect(
       settledNotices(new Set(), [entry("a", "error", 1)], { ...defaults, error: true }, false),
-    ).toEqual([{ summary: "a", body: "Stopped with error" }]);
+    ).toEqual([{ summary: "a", body: "Stopped with an error" }]);
   });
 
   test("nothing while the window has focus, and what was seen then is not raised later", () => {
@@ -43,7 +43,7 @@ describe("settledNotices: omp's notifications for turns that end while the windo
     expect(settledNotices(seen, [entry("a", "done", 1)], defaults, false)).toHaveLength(1);
     expect(settledNotices(seen, [entry("a", "done", 1)], defaults, false)).toEqual([]);
     expect(settledNotices(seen, [entry("a", "done", 2)], defaults, false)).toEqual([
-      { summary: "a", body: "Complete" },
+      { summary: "a", body: "Completed" },
     ]);
   });
 
@@ -59,7 +59,7 @@ describe("settledNotices: omp's notifications for turns that end while the windo
 
   test("a chat without a title goes by the app's short name", () => {
     expect(settledNotices(new Set(), [entry("a", "done", 1, "")], defaults, false)).toEqual([
-      { summary: brand.short, body: "Complete" },
+      { summary: brand.short, body: "Completed" },
     ]);
   });
 });

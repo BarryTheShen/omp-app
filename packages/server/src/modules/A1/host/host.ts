@@ -47,7 +47,7 @@ async function validateFolder(folder: string): Promise<string> {
     throw new AppFailure({
       code: "invalid_args",
       message: windows
-        ? "Enter a full folder path, such as C:\\Users\\you\\project."
+        ? "Enter a full folder path, for example C:\\Users\\you\\project."
         : "Enter a folder path that starts with /.",
       retryable: false,
     });
@@ -57,7 +57,7 @@ async function validateFolder(folder: string): Promise<string> {
   if (!info.isDirectory()) {
     throw new AppFailure({
       code: "invalid_args",
-      message: "That path isn't a folder. Check the path.",
+      message: "This path is not a folder. Check the path.",
       retryable: false,
     });
   }
@@ -96,19 +96,19 @@ function toFailure(error: unknown): AppFailure {
   if (code === "ENOENT") {
     return new AppFailure({
       code: "not_found",
-      message: "That folder doesn't exist. Check the path.",
+      message: "This folder does not exist. Check the path.",
       retryable: false,
     });
   }
   if (code === "EACCES" || code === "EPERM") {
     return new AppFailure({
       code: "permission",
-      message: "You don't have permission to open that folder.",
+      message: "You do not have permission to open this folder.",
       retryable: false,
     });
   }
   return new AppFailure(
-    { code: "internal", message: "That folder couldn't be opened.", retryable: false },
+    { code: "internal", message: "Could not open this folder.", retryable: false },
     { cause: error },
   );
 }

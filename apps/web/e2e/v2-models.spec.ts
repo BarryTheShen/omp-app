@@ -200,7 +200,7 @@ realTest.describe("new UI role models", () => {
       );
       const slow = roles.getByRole("option", { name: /^slow/ });
       // Below, a role's model carries the role's name; the search finds a model further down the list.
-      const search = page.getByPlaceholder("Find a model");
+      const search = page.getByPlaceholder("Search models");
       const fake = page.getByRole("group", { name: "fake", exact: true });
       await search.fill("fable 5");
       await expect(fake.getByRole("option", { name: /^Claude Fable 5\b/ })).toHaveText(
@@ -223,7 +223,7 @@ realTest.describe("new UI role models", () => {
       await page.getByRole("button", { name: "Roles and models…" }).click();
       const panel = page.getByRole("dialog", { name: "Models" });
       await expect(panel).toBeVisible();
-      await expect(page.getByPlaceholder("Find a model")).toBeHidden();
+      await expect(page.getByPlaceholder("Search models")).toBeHidden();
       await expect(panel.locator('[data-role="slow"]')).toHaveAttribute("aria-selected", "true");
 
       // Settings → Model has it too: Settings closes, and the panel opens at the chat's role.

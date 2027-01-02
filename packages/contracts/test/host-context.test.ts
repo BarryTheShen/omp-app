@@ -132,28 +132,28 @@ describe("where a file's or notebook's context points, and how its chip says it"
 
   test("names a file or a notebook by its file's name, with the lines and the cell", () => {
     const file = { kind: "file", title: "src/app.ts" };
-    expect(describeHostContext({ ...file, uri: "src/app.ts" })).toBe("Looking at app.ts");
+    expect(describeHostContext({ ...file, uri: "src/app.ts" })).toBe("Viewing app.ts");
     expect(describeHostContext({ ...file, uri: "src/app.ts#L3-7", selection: "a" })).toBe(
-      "Lines 3–7 of app.ts",
+      "Lines 3–7 in app.ts",
     );
     expect(describeHostContext({ ...file, uri: "src/app.ts#L3-3", selection: "a" })).toBe(
-      "Line 3 of app.ts",
+      "Line 3 in app.ts",
     );
     const notebook = { kind: "notebook", title: "nb/x.ipynb, cell 4" };
     expect(describeHostContext({ ...notebook, uri: "nb/x.ipynb#cell4", text: "print(1)" })).toBe(
-      "Cell 4 of x.ipynb",
+      "Cell 4 in x.ipynb",
     );
     expect(describeHostContext({ ...notebook, uri: "nb/x.ipynb#cell4-L1-2", selection: "a" })).toBe(
-      "Lines 1–2 of cell 4, x.ipynb",
+      "Lines 1–2 in cell 4, x.ipynb",
     );
   });
 
   test("names a page or any other thing by its title, whatever its address ends with", () => {
     const page = { kind: "page", title: "Docs", uri: "https://example.com/a#L1-2" };
-    expect(describeHostContext(page)).toBe("Looking at Docs");
-    expect(describeHostContext({ ...page, selection: "hi" })).toBe("A selection on Docs");
+    expect(describeHostContext(page)).toBe("Viewing Docs");
+    expect(describeHostContext({ ...page, selection: "hi" })).toBe("Selection in Docs");
     expect(describeHostContext({ kind: "view", title: "Preview README.md" })).toBe(
-      "Looking at Preview README.md",
+      "Viewing Preview README.md",
     );
   });
 });

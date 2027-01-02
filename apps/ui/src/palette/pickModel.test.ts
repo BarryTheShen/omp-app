@@ -11,7 +11,7 @@ test("a model the chat refuses is said in the chat", async () => {
     MODEL,
   );
   expect(store.getSnapshot().toast).toMatchObject({
-    text: "Could not change the model: No API key for openai.",
+    text: "Could not switch the model. No API key for openai.",
     tone: "error",
   });
 });

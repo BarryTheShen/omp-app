@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { type SpeechRecording, SpeechToTextPort } from "@omp-app/contracts";
+import { asSentence, type SpeechRecording, SpeechToTextPort } from "@omp-app/contracts";
 import { follow } from "../follow";
 import { type Capture, startCapture } from "./capture";
 import {
@@ -78,7 +78,7 @@ function micError(failure: unknown): string {
     return "The microphone is blocked for this app. Allow it in the browser's settings for this site.";
   if (name === "NotFoundError") return "No microphone was found.";
   if (name === "NotReadableError") return "Another app is using the microphone.";
-  return `The microphone could not start: ${failure instanceof Error ? failure.message : String(failure)}`;
+  return `Could not start the microphone. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`;
 }
 
 /**

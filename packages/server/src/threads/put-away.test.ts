@@ -152,11 +152,11 @@ describe("a question put away", () => {
       until: NOW,
     });
     expect(backMessage(store, [back(plan, "two")])).toEqual({
-      title: "Back: Plan",
+      title: "Waiting again: Plan",
       body: "Plan, two?",
     });
     expect(backMessage(store, [back(plan, "one"), back(plan, "two"), back(look, "one")])).toEqual({
-      title: "3 questions are back",
+      title: "3 questions are waiting again",
       body: "Plan, Look",
     });
   });

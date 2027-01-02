@@ -52,7 +52,7 @@ export function WakeRow({
           variant="ghost"
           size="icon-sm"
           className="text-t3 hover:text-t1 max-sm:size-11 tablet:size-11"
-          aria-label={`Change: ${words}`}
+          aria-label={`Edit ${words}`}
           onClick={onChange}
         >
           <Pencil />
@@ -61,7 +61,7 @@ export function WakeRow({
           variant="ghost"
           size="icon-sm"
           className="text-t3 hover:text-t1 max-sm:size-11 tablet:size-11"
-          aria-label={`Remove: ${words}`}
+          aria-label={`Remove ${words}`}
           onClick={onRemove}
         >
           <Trash2 />

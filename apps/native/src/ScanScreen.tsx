@@ -62,10 +62,10 @@ export function ScanScreen({
     return (
       <View style={styles.refused}>
         <Text style={styles.words}>
-          The camera is turned off for this app. Turn it on in iOS's Settings, or go back and type
-          your server's address.
+          This app cannot use the camera. Turn it on in the iOS settings, or go back and enter your
+          server's address.
         </Text>
-        <PairButton label="Open iOS's Settings" onPress={() => void Linking.openSettings()} />
+        <PairButton label="Open iOS settings" onPress={() => void Linking.openSettings()} />
         <PairButton label="Back" quiet onPress={onCancel} />
       </View>
     );
@@ -83,8 +83,8 @@ export function ScanScreen({
       <View style={styles.over} pointerEvents="none">
         <Text style={styles.hint}>
           {other
-            ? "That is another kind of code. Scan the one under Pair a new device."
-            : "On a device that is paired already, open Settings → App → Devices and press Pair a new device."}
+            ? "This is a different type of code. Scan the code under Pair a new device."
+            : "On a paired device, open Settings → App → Devices and select Pair a new device."}
         </Text>
         <View style={styles.frame} />
       </View>

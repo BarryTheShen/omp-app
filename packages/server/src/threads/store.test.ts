@@ -318,7 +318,7 @@ describe("Workbench threads", () => {
     };
 
     await refused(answer("order", ["Sideways"]), 'no choice "Sideways"');
-    await refused(answer("order", ["Before", "After"]), "takes one choice");
+    await refused(answer("order", ["Before", "After"]), "allows only one choice");
     await refused(answer("nope", ["Before"]), 'no question "nope"');
     await refused(answer("why", []), "is empty");
     await refused(
@@ -336,10 +336,10 @@ describe("Workbench threads", () => {
     );
     expect(store.read(thread.id)?.summary.unanswered).toBe(0);
     await store.post(thread.id, { type: "sent", ask: ask.id, questionIds: ["order", "why"] }, YOU);
-    await refused(answer("order", ["Before"]), "answered and sent already");
+    await refused(answer("order", ["Before"]), "was already answered and sent");
     await refused(
       store.post(thread.id, { type: "sent", ask: ask.id, questionIds: ["order"] }, YOU),
-      "sent already",
+      "was already sent",
     );
 
     const reopened = await open(root);

@@ -138,9 +138,7 @@ realTest.describe("new UI chat rename and delete", () => {
       // Cancel keeps it.
       await choose(page, "Seeded chat 1", "Delete…");
       const dialog = page.getByRole("alertdialog", { name: "Delete this chat?" });
-      await expect(dialog).toContainText(
-        "“Seeded chat 1” and its files are deleted. This can't be undone.",
-      );
+      await expect(dialog).toContainText("“Seeded chat 1” and its files are deleted permanently.");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toHaveCount(0);
       await expect(transcript(page).getByText("Seeded chat 1")).toBeVisible();
@@ -237,7 +235,7 @@ realTest.describe("new UI chat rename and delete", () => {
         .getByRole("button", { name: "Delete" })
         .click();
       await expect(chats(page).getByRole("alert")).toHaveText(
-        "Could not delete it: Wait for this chat's turn to finish, then delete it.",
+        "Could not delete the chat. Wait until this chat's turn has ended, then delete the chat.",
         { timeout: 60_000 },
       );
       await expect(chats(page).getByRole("button", { name: /^Seeded chat 1/ })).toBeVisible();

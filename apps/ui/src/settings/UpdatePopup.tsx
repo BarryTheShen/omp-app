@@ -3,6 +3,7 @@ import {
   AppPort,
   type AppUpdateProgress,
   type AppUpdates,
+  asSentence,
   isNewerRelease,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
@@ -81,7 +82,7 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
           setProgress(null);
         },
         (failure: unknown) =>
-          setProblem(`${brand.name} ${version} was not installed: ${words(failure)}`),
+          setProblem(`Could not install ${brand.name} ${version}. ${asSentence(words(failure))}`),
       )
       .finally(() => setBusy(false));
   };
@@ -105,7 +106,7 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
       (failure: unknown) => {
         setDesktopStep("offer");
         setProblem(
-          `The desktop app was not updated: ${words(failure)}. Settings → App says how by hand.`,
+          `Could not update the desktop app. ${asSentence(words(failure))} Settings → App explains how to update manually.`,
         );
       },
     );
@@ -121,16 +122,16 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
       {state.kind === "offer" && (
         <>
           <p className="font-medium">
-            {brand.name} {state.version} is out.
+            {brand.name} {state.version} is available.
           </p>
           {state.reason === null ? (
             <p className="mt-1 text-xs text-t3">
-              Update installs it on the server, which restarts with it: every chat reconnects, and
-              this page offers to reload.
+              Update installs this version on the server and restarts the server. Every chat
+              reconnects, and this page offers to reload.
             </p>
           ) : (
             <p className="mt-1 text-xs text-t3">
-              {state.reason} Settings → App → {brand.name} says what to run.
+              {state.reason} Settings → App → {brand.name} shows the command to run.
             </p>
           )}
           <div className="mt-2 flex justify-end gap-2">
@@ -170,14 +171,14 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
       )}
       {state.kind === "installing" && (
         <p role="status">
-          Installing {brand.name} {state.version}: the server restarts, and this page offers to
-          reload when it is back.
+          Installing {brand.name} {state.version}. The server restarts, and this page offers to
+          reload afterwards.
         </p>
       )}
       {state.kind === "failed" && (
         <>
           <p role="alert" className="text-bad-ink">
-            {brand.name} {state.version} did not install
+            {brand.name} {state.version} could not be installed
             {state.detail === null ? "." : `: ${state.detail}`}
           </p>
           <div className="mt-2 flex justify-end">
@@ -194,7 +195,8 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
           </p>
           {desktopStep === "installing" ? (
             <p role="status" className="mt-1 text-xs text-t3">
-              Downloading it; Ubuntu asks your password to install it, then the app restarts.
+              Downloading the update. Ubuntu asks for your password to install it, then the app
+              restarts.
             </p>
           ) : (
             <div className="mt-2 flex justify-end gap-2">

@@ -65,7 +65,7 @@ export function assertNotAborted(context: PortHandlerContext): void {
   if (!context.signal.aborted) return;
   throw new AppFailure({
     code: "cancelled",
-    message: "The call was cancelled.",
+    message: "The request was canceled.",
     retryable: false,
   });
 }

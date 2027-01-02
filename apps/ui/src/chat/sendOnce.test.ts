@@ -3,7 +3,7 @@ import { AppFailure } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
 import { postOnce, runOnce, SEND_TRIES, SEND_WITHIN_MS, sendOnce } from "./sendOnce";
 
-const lost = () => new LinkLost("Connection to the app server closed");
+const lost = () => new LinkLost("The connection to the server was closed");
 const refused = () =>
   new AppFailure({ code: "invalid_args", message: "No such model", retryable: false });
 const server = (sendOnceToo: boolean) => ({
@@ -169,7 +169,7 @@ describe("a command that outlives the link it was sent over", () => {
         runs += 1;
         throw drop();
       }),
-    ).rejects.toThrow("replaced");
+    ).rejects.toThrow("The server restarted before it answered");
     expect(runs).toBe(1);
   });
 });

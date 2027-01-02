@@ -25,12 +25,12 @@ export const BASICS_TOUR: PhoneTour = {
     {
       target: null,
       title: `${brand.name} on your iPhone`,
-      text: "Your chats run on your own server and keep working while the app is closed. This app shows the same chats as your other devices, live.",
+      text: "Your chats run on your own server and continue while the app is closed. This app shows the same chats as your other devices, in real time.",
     },
     {
       target: "chats",
       title: "Your chats",
-      text: "Tap here, or swipe right anywhere on the chat, for the list of your chats: pinned and recent, in each part the ones that wait for you first.",
+      text: "Tap this button, or swipe right anywhere on the chat, to show your chats. They are grouped as pinned and recent, and chats that are waiting for you come first in each group.",
     },
     {
       target: "new-chat",
@@ -55,7 +55,7 @@ export const BASICS_TOUR: PhoneTour = {
     {
       target: "details",
       title: "The details panel",
-      text: "Tap here, or swipe left anywhere on the chat: Progress, Workbench, Subagents, Files, Jobs, Usage and more, at the panel's foot.",
+      text: "Tap this button, or swipe left anywhere on the chat. The bar at the bottom opens Progress, Workbench, Subagents, Files, Jobs, Usage and more.",
     },
   ],
 };
@@ -68,17 +68,17 @@ export const WORKBENCH_TOUR: PhoneTour = {
       target: null,
       before: "open-workbench",
       title: "Workbench",
-      text: "Each chat keeps its work here, one thread per bug, feature, task or question, with its steps, links and questions. Work goes on while you are away; what needs you waits here.",
+      text: "Each chat keeps its work here, with one thread for each bug, feature, task or question. A thread has steps, links and questions. Work continues while you are away, and everything that needs your attention is collected here.",
     },
     {
       target: "workbench-list",
       title: "The threads",
-      text: "Tap a thread to read it. Swipe one left to pin or close it; touch and hold it for the rest of its menu.",
+      text: "Tap a thread to read it. Swipe it left to pin or close it, or touch and hold it for more actions.",
     },
     {
       target: null,
-      title: "Questions wait for you",
-      text: "A thread with a question for you is marked Waiting on you. Your answers wait in the thread until you send them, so you can answer one at a time.",
+      title: "Questions for you",
+      text: "A thread with a question for you is marked Waiting for you. Your answers stay in the thread until you send them, so you can answer one at a time.",
     },
   ],
 };
@@ -91,17 +91,17 @@ export const AGENTS_TOUR: PhoneTour = {
       target: "agents",
       before: "open-chats",
       title: "Persistent agents",
-      text: "A chat whose work goes on for weeks (a project, your applications, the machines at home) is a persistent agent. It stands here, whatever its folder, always in the same place.",
+      text: "A persistent agent is a chat for long-term work, such as a project, your applications or the machines at home. It is always listed here, regardless of its folder.",
     },
     {
       target: null,
-      title: "Make one",
-      text: "In a new chat, choose Persistent agent above the message box. For a chat you have, touch and hold it in the list and choose Move to Agents; Move to Chats takes it back.",
+      title: "Create one",
+      text: "In a new chat, select Persistent agent above the message box. For an existing chat, touch and hold it in the list and select Move to Agents. Move to Chats reverses this.",
     },
     {
       target: null,
-      title: "What is different",
-      text: "Left alone for most of an hour, one with a long conversation is summarised, its last messages kept word for word: your next message is then not paid for with all of it read again. News from other chats waits for that message.",
+      title: "Differences from a chat",
+      text: "After almost an hour without activity, a long conversation is summarized, and its last messages are kept unchanged. This lowers the cost of your next message. Updates from other chats are delivered with that message.",
     },
   ],
 };
@@ -113,8 +113,8 @@ export const TO_ALL_TOUR: PhoneTour = {
     {
       target: "to-all",
       before: "open-chats",
-      title: "Tell everyone at once",
-      text: "The megaphone sends one message to all your agents, all your chats or both. It wakes nobody: a chat at work reads it at its next step, the others with their next turn. You see who has read it, and can take it back.",
+      title: "Send one message to everyone",
+      text: "The megaphone sends one message to all agents, all chats or both. The message starts no agents. Running chats read it at their next step, and the others at their next turn. You can see who has read the message, and you can withdraw it.",
     },
   ],
 };
@@ -125,13 +125,13 @@ export const WAKE_UPS_TOUR: PhoneTour = {
   steps: [
     {
       target: null,
-      title: "Say when",
-      text: "Tell a chat when it is to get to work by itself: “every day at 9:00, look for new papers”. It sets that time, and from then on starts by itself, also while no app is open.",
+      title: "Set a time",
+      text: "Tell a chat when to start working, for example “every day at 9:00, look for new papers”. The chat sets that time and then starts automatically, even when no app is open.",
     },
     {
       target: null,
-      title: "See and change them",
-      text: "Touch and hold a chat in the list and choose Wake-ups…: its times, each with a switch, and a button that adds one. Settings → App → Wake-ups lists those of all your chats.",
+      title: "View and edit wake-ups",
+      text: "Touch and hold a chat in the list and select Wake-ups… to see its times. Each has a switch, and a button adds a new one. Settings → App → Wake-ups lists the wake-ups of all chats.",
     },
   ],
 };
@@ -143,36 +143,36 @@ export const HELPERS_TOUR: PhoneTour = {
     {
       target: null,
       before: "open-chats",
-      title: "Subagents stand under their chat",
-      text: "A chat that had subagents at work in the last day says how many: “3 subagents, 2 working”. The arrow at the end of its row shows them, each with what it does and for how long.",
+      title: "Subagents are listed below their chat",
+      text: "A chat shows how many subagents worked for it in the last day, for example “3 subagents, 2 working”. Use the arrow at the end of the row to show each subagent with its action and running time.",
     },
     {
       target: null,
-      title: "Open one like a chat",
-      text: "Tap one for what it was told and what it does as it does it, with Stop while it works. The box at the bottom goes to that subagent alone, and wakes one that has finished. Its chat's name at the top leads to the chat.",
+      title: "Open a subagent like a chat",
+      text: "Tap a subagent to see its instructions and its current work, with Stop while it is working. The message box at the bottom sends only to this subagent and resumes a finished one. The chat's name at the top opens the chat.",
     },
   ],
 };
 
 export const REQUESTS_TOUR: PhoneTour = {
   id: "phone-feature-requests",
-  title: "Ask for a missing feature",
+  title: "Request a missing feature",
   steps: [
     {
       target: null,
-      title: "Ask any chat for it",
-      text: "A chat looks in the app's guide. What the app cannot do yet it asks of the agent that builds the app, in a thread, with what you want in your own words.",
+      title: "Ask any chat",
+      text: "The chat checks the app's guide. If the feature is missing, the chat sends your request in a thread to the agent that builds the app.",
     },
     {
       target: null,
-      title: "Nothing is built before your yes",
-      text: "The plan comes in that thread as a question: Build it, Change it or Don't build it. Until you said yes the thread takes no steps and no commits, and the bar at its top says how the plan stands. Once it is built, the chat you asked goes on with what you wanted.",
+      title: "Nothing is built without your approval",
+      text: "The plan appears in the thread as a question with Build it, Change it and Do not build it. No work starts until you approve, and the bar at the top shows the status of the plan. When the feature is available, the chat you asked continues with your request.",
     },
     {
       target: "agents",
       before: "open-chats",
-      title: "Which agent takes them",
-      text: "Touch and hold a persistent agent here and choose Takes feature requests. One agent takes them; without it, a chat only tells you that the app cannot do it.",
+      title: "The agent that receives the requests",
+      text: "Touch and hold a persistent agent here and select Receives feature requests. Only one agent can receive them. Without one, a chat only tells you that the app does not have the feature.",
     },
   ],
 };

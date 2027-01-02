@@ -18,7 +18,7 @@ type Can = Agent["can"];
 /** What a delete asks first, and what it does. */
 export const deleteWords = (name: string): { readonly title: string; readonly text: string } => ({
   title: `Delete ${name}?`,
-  text: "Nothing wakes it any more, and its open jobs stop. Its threads and chats stay, and its folder is put aside on the server's computer.",
+  text: "Its triggers and open jobs stop. Its threads and chats stay, and its folder is archived on the server.",
 });
 
 /** The kinds of wake that can be added: another chat needs to be let in once only. */
@@ -31,16 +31,16 @@ export const WAKE_TITLES = Object.fromEntries(
 
 /** What a job is told, by what gives it. */
 export const WAKE_TEXT_LABELS: Readonly<Record<AgentWakeKind, string>> = {
-  time: "What it does then",
-  issue: "What it does with it (may stay empty)",
-  program: "What it does with it (may stay empty)",
-  chat: "What it is told first (may stay empty)",
+  time: "Instructions",
+  issue: "Instructions (optional)",
+  program: "Instructions (optional)",
+  chat: "Instructions (optional)",
 };
 
 export const WAKE_HINTS = {
-  by: "GitHub names. Anybody can open an issue in a public repository, so only these count.",
-  program: "A script on the server's computer wakes it with this command:",
-  chat: "A chat hands it a job by its name; the answers go back to that chat's thread.",
+  by: "GitHub usernames. Anyone can open an issue in a public repository, so only issues from these users count.",
+  program: "A script on the server starts the agent with this command:",
+  chat: "Another chat starts the agent by its name. The answers go to the thread of that chat.",
 } as const;
 
 /** The form of one wake as it is typed: the fields of every kind, of which its own are read. */
@@ -85,8 +85,8 @@ export function wakeOf(
   };
   switch (kind) {
     case "time": {
-      if (typed.days.length === 0) return "Pick at least one day.";
-      if (own.text === "") return "Write what it does then.";
+      if (typed.days.length === 0) return "Select at least one day.";
+      if (own.text === "") return "Enter the instructions.";
       const zone = wake?.kind === "time" ? wake.zone : zoneHere();
       return { ...own, kind, days: [...typed.days], at: typed.at, zone };
     }
@@ -95,7 +95,7 @@ export function wakeOf(
         const plain = each.replace(/^@/, "");
         return plain === "" ? [] : [plain];
       });
-      if (people.length === 0) return "Say whose issues count: anybody can open one.";
+      if (people.length === 0) return "Enter whose issues count. Anyone can open an issue.";
       const label = typed.label.trim();
       const read = AgentWake.safeParse({
         ...own,
@@ -104,15 +104,15 @@ export function wakeOf(
         by: people,
         label: label === "" ? null : label,
       });
-      return read.success ? read.data : "Write the repository as owner/name.";
+      return read.success ? read.data : "Enter the repository as owner/name.";
     }
     case "program": {
-      if (typed.name.trim() === "") return "Give the program a name.";
+      if (typed.name.trim() === "") return "Enter a name for the program.";
       const name = agentIdOf(typed.name, []);
       const taken = wakes.some(
         (each) => each.kind === "program" && each.name === name && each.id !== own.id,
       );
-      return taken ? `${name} wakes it already.` : { ...own, kind, name };
+      return taken ? `${name} already starts this agent.` : { ...own, kind, name };
     }
     case "chat":
       return { ...own, kind };
@@ -156,7 +156,7 @@ export function withFolder(can: Can, folder: string, as: "reads" | "writes" | nu
 
 /** A site's name, `*.name` for all under it, or `*` for every one. */
 const SITE = /^(?:\*|(?:\*\.)?(?:[a-z0-9-]+\.)*[a-z0-9-]+(?::\d+)?)$/;
-export const SITE_REFUSED = "Write a site as example.com.";
+export const SITE_REFUSED = "Enter a site as example.com.";
 
 /** The site that was typed, a pasted address as its site; null: it is none. */
 export function siteOf(typed: string): string | null {
@@ -171,14 +171,14 @@ export function siteOf(typed: string): string | null {
 /** The agent's numbers, each with its field's words and what it may be. */
 export const LIMITS = {
   jobsADay: {
-    label: "Jobs a day, at most",
-    hint: "Further ones wait until the next day.",
+    label: "Maximum jobs per day",
+    hint: "Additional jobs wait until the next day.",
     min: 1,
     max: 200,
   },
   dollarsAWeek: {
-    label: "Dollars in seven days, at most",
-    hint: "By the models' prices. Past it no job begins, and one at work gets no answer. Empty: no end.",
+    label: "Maximum dollars in seven days",
+    hint: "Based on the models' prices. At the limit, no new job starts and a running job stops. Leave empty for no limit.",
     min: 0.01,
     max: 100_000,
   },
@@ -190,7 +190,7 @@ export function limitOf(limit: Limit, typed: string): ((agent: Agent) => Agent) 
   const { min, max } = LIMITS[limit];
   const said = typed.trim();
   const next = said === "" ? null : Number(said);
-  const refused = `Write a number from ${min} to ${max}.`;
+  const refused = `Enter a number from ${min} to ${max}.`;
   if (next !== null && !(next >= min && next <= max)) return refused;
   if (limit === "dollarsAWeek") return (agent) => ({ ...agent, dollarsAWeek: next });
   return next === null ? refused : (agent) => ({ ...agent, jobsADay: Math.round(next) });
@@ -206,7 +206,7 @@ export function modelsToChoose(
     label: `${model.name === "" ? model.modelId : model.name} · ${model.provider}`,
   }));
   return [
-    { value: null, label: "As a new chat takes it" },
+    { value: null, label: "Same as a new chat" },
     ...(chosen === null || listed.some(({ value }) => value === chosen)
       ? []
       : [{ value: chosen, label: chosen }]),

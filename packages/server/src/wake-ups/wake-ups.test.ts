@@ -319,7 +319,7 @@ test("a chat that goes on under another id keeps its own; one that is gone switc
   await after(DAY);
   expect(told).toHaveLength(1);
   expect(await list()).toMatchObject([
-    { chat: other, on: false, next: null, problem: "Its chat is gone." },
+    { chat: other, on: false, next: null, problem: "The chat no longer exists." },
   ]);
   close();
 });
@@ -336,7 +336,7 @@ test("one that cannot be handed over is tried again, and one that never reached 
   failing[0]?.("omp did not start.");
   await Bun.sleep(5);
   expect((await list())[0]?.problem).toBe(
-    "The one for Thu, Dec 31, 09:00 has not reached the chat: omp did not start.",
+    "Could not send the wake-up for Thu, Dec 31, 09:00 to the chat. omp did not start.",
   );
   // The next one does: that is over.
   await after(DAY);
@@ -344,7 +344,7 @@ test("one that cannot be handed over is tried again, and one that never reached 
   // Known at once, before the notice is kept.
   cannot.open = true;
   await after(DAY);
-  expect((await list())[0]?.problem).toContain("has not reached the chat");
+  expect((await list())[0]?.problem).toContain("Could not send the wake-up");
   close();
 });
 
@@ -397,18 +397,18 @@ test("the tool says what is missing or cannot be, and the same call again makes 
   const whole = { op: "set", at: "09:00", zone: "Asia/Shanghai", text: "Look." };
   const { zone: _zone, ...noZone } = whole;
   expect(await tool(noZone)).toContain("The app does not know where the user is");
-  expect(await tool({ ...whole, zone: "China" })).toContain("There is no time zone “China”");
-  expect(await tool({ ...whole, at: "9:00" })).toContain("at: write the time with 24 hours");
+  expect(await tool({ ...whole, zone: "China" })).toContain("The time zone “China” does not exist");
+  expect(await tool({ ...whole, at: "9:00" })).toContain("at: Enter the time in 24-hour format");
   expect(await tool({ ...whole, text: undefined })).toContain("text: say what this chat does then");
   expect(await tool({ op: "remove" })).toContain("id: name the one to remove");
-  expect(await tool(whole, anAgentsJob)).toContain("stands on its page");
+  expect(await tool(whole, anAgentsJob)).toContain("on its page");
   expect(await list()).toEqual([]);
 
   await tool(whole, jobs, "asked twice");
   await tool(whole, jobs, "asked twice");
   expect(await list()).toHaveLength(1);
   for (let more = 1; more < WAKE_UPS_MAX; more += 1) await tool(whole);
-  expect(await tool(whole)).toContain(`This chat has ${WAKE_UPS_MAX} wake-ups`);
+  expect(await tool(whole)).toContain(`This chat already has ${WAKE_UPS_MAX} wake-ups`);
   expect(await tool(whole, other)).toStartWith("Set: ");
   close();
 });
@@ -416,10 +416,10 @@ test("the tool says what is missing or cannot be, and the same call again makes 
 test("from the app only the person's own devices set one, for a chat there is", async () => {
   const { ask, list, close } = await rig();
   expect(ask("set", PULL, "a program")).rejects.toThrow();
-  expect(ask("set", { ...PULL, zone: "Mars/Base" })).rejects.toThrow("no time zone");
+  expect(ask("set", { ...PULL, zone: "Mars/Base" })).rejects.toThrow("does not exist");
   expect(ask("set", { ...PULL, chat: anAgentsJob })).rejects.toThrow("job of an agent");
   const gone = ThreadId.parse("01b0c3a0-0000-7000-8000-000000000009");
-  await expect(ask("set", { ...PULL, chat: gone })).rejects.toThrow("Its chat is gone.");
+  await expect(ask("set", { ...PULL, chat: gone })).rejects.toThrow("The chat no longer exists.");
   expect(await list()).toEqual([]);
   close();
 });

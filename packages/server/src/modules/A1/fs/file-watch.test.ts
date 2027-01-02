@@ -162,23 +162,23 @@ describe("the watch registry", () => {
     expect(message).toContain(`${brand.name} can't watch some of its files for changes`);
     expect(message).toContain("this computer has no file watchers left");
     expect(message).toContain(
-      "Closing programs that watch many files, such as editors, may free some.",
+      "To free some, close programs that watch many files, such as editors.",
     );
     expect(message).toContain(
-      "It checks them every second instead, so changes still show, a little later.",
+      "It checks these files every second instead, so changes appear slightly later.",
     );
     expect(message).not.toMatch(/ENOSPC|EMFILE|inotify|FileWatch|registry|polling/i);
   });
 
   test("a watch that fails for another reason says what it did, with no cause clause", () => {
     expect(fileWatchMessage({ state: "limited", reason: "watch-failed", failing: 1 })).toBe(
-      `${brand.name} can't watch some of its files for changes. It checks them every second instead, so changes still show, a little later.`,
+      `${brand.name} can't watch some of its files for changes. It checks these files every second instead, so changes appear slightly later.`,
     );
   });
 
   test("a full computer names its cause in the same message", () => {
     expect(fileWatchMessage({ state: "limited", reason: "watcher-limit", failing: 1 })).toBe(
-      `${brand.name} can't watch some of its files for changes, because this computer has no file watchers left. Closing programs that watch many files, such as editors, may free some. It checks them every second instead, so changes still show, a little later.`,
+      `omp app cannot watch some of its files for changes because this computer has no file watchers left. To free some, close programs that watch many files, such as editors. It checks these files every second instead, so changes appear slightly later.`,
     );
   });
 });

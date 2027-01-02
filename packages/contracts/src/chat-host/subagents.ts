@@ -39,7 +39,7 @@ export const SteerSubagentParams = z.object({
   subagentId: z.string().min(1),
   message: z
     .string()
-    .refine((message) => message.trim().length > 0, "A message to a subagent needs words."),
+    .refine((message) => message.trim().length > 0, "Enter a message for the subagent."),
 });
 export type SteerSubagentParams = z.infer<typeof SteerSubagentParams>;
 

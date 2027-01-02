@@ -13,6 +13,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
+  asSentence,
   type FolderPath,
   WorkspaceFilesPort,
   WorkspaceRelativePath,
@@ -121,7 +122,7 @@ export interface Unsaved {
 export function askToClose(name: string, close: () => void): void {
   Alert.alert("Close without saving?", `Your changes to ${name} are not saved.`, [
     { text: "Keep editing", style: "cancel" },
-    { text: "Close it", style: "destructive", onPress: close },
+    { text: "Close without saving", style: "destructive", onPress: close },
   ]);
 }
 
@@ -217,7 +218,7 @@ export function FileContent({
     setDraft(kept.text);
     setBase(kept.base);
     setChangedOnDisk(kept.base !== onDisk);
-    setStatus(`Your changes of ${moment(kept.at)} are here again, not saved yet.`);
+    setStatus(`Your unsaved changes from ${moment(kept.at)} were restored.`);
   }, []);
   const load = useCallback(
     async (all = false, first = false): Promise<void> => {
@@ -306,7 +307,7 @@ export function FileContent({
         // What is shown stays: the line went before its folder could say whether it changed, or it is gone from there.
         if (before !== null) {
           if (missing) setDeleted(true);
-          else setStatus("Shown as it was: could not check whether it changed.");
+          else setStatus("Showing the last loaded version. Could not check for changes.");
           return;
         }
         const kept = missing ? await keptEdit(folder, path) : null;
@@ -329,7 +330,7 @@ export function FileContent({
           kind: "failed",
           message: missing
             ? `${path} is not in ${folder}.`
-            : `Could not open it: ${failureText(failure)}`,
+            : `Could not open the file. ${asSentence(failureText(failure))}`,
         });
       }
     },
@@ -428,7 +429,7 @@ export function FileContent({
       setShown((was) => (was.kind === "open" ? { ...was, text: mine } : was));
       setStatus(done);
     } catch (failure) {
-      setStatus(`Could not save it: ${failureText(failure)}`);
+      setStatus(`Could not save the file. ${asSentence(failureText(failure))}`);
     } finally {
       setBusy(false);
     }
@@ -439,11 +440,11 @@ export function FileContent({
     if (mine === null) return;
     if (deleted) {
       Alert.alert(
-        "Put the file back?",
-        `${name} was deleted on disk. Saving makes it again with your text.`,
+        "Restore the file?",
+        `${name} was deleted on disk. Saving creates the file again with your text.`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Save it again", onPress: () => void write(mine, null, "Saved") },
+          { text: "Restore file", onPress: () => void write(mine, null, "Saved") },
         ],
       );
       return;
@@ -466,7 +467,7 @@ export function FileContent({
       }
       setMerging({ disk, hash, mine, merged: mine });
     } catch (failure) {
-      setStatus(`Could not read the file on disk: ${failureText(failure)}`);
+      setStatus(`Could not load the file from disk. ${asSentence(failureText(failure))}`);
     } finally {
       setBusy(false);
     }
@@ -474,11 +475,11 @@ export function FileContent({
 
   /** The file changed since it was read: nothing is overwritten unless chosen. */
   function conflict(mine: string): void {
-    const options = ["Compare", "Discard mine", "Save as copy", "Overwrite", "Cancel"];
+    const options = ["Compare", "Discard my edits", "Save as copy", "Overwrite", "Cancel"];
     showSheet(
       {
         title: "This file changed since you opened it",
-        message: `${name} was changed on disk, by an agent or someone else. Nothing is overwritten unless you choose it.`,
+        message: `${name} was changed on disk by an agent or another program. Nothing is overwritten unless you choose Overwrite.`,
         options,
         cancelButtonIndex: 4,
         destructiveButtonIndex: 3,
@@ -487,19 +488,21 @@ export function FileContent({
         if (index === 0) void compare(mine);
         else if (index === 1) {
           void discard();
-          setStatus("Your edits were dropped");
+          setStatus("Your edits were discarded");
         } else if (index === 2) {
           const copy = conflictCopyName(name, new Date());
           const copyPath = WorkspaceRelativePath.parse(childPath(parentOf(path), copy));
           void writeBytes(client, folder, copyPath, encodeUtf8(mine), null)
             .then((written) => {
-              if (written.kind === "conflict") setStatus(`${copy} is already there.`);
+              if (written.kind === "conflict") setStatus(`${copy} already exists.`);
               else {
                 void discard();
-                setStatus(`Saved yours as ${copy}`);
+                setStatus(`Your version was saved as ${copy}`);
               }
             })
-            .catch((failure: unknown) => setStatus(`Could not save it: ${failureText(failure)}`));
+            .catch((failure: unknown) =>
+              setStatus(`Could not save the file. ${asSentence(failureText(failure))}`),
+            );
         } else if (index === 3) void write(mine, undefined, "Saved over the version on disk");
       },
     );
@@ -583,7 +586,7 @@ export function FileContent({
         <View style={styles.grow} />
         {page === "share" ? (
           <Button
-            label="Share as a page"
+            label="Share as page"
             disabled={busy}
             onPress={() => changeShare(sharePage(client, folder, path), "Could not share the page")}
           />
@@ -602,7 +605,9 @@ export function FileContent({
           />
         </View>
       )}
-      {deleted ? <Text style={styles.banner}>Deleted on disk. Saving puts it back.</Text> : null}
+      {deleted ? (
+        <Text style={styles.banner}>Deleted on disk. Saving restores the file.</Text>
+      ) : null}
       {changedOnDisk ? (
         <View style={styles.bannerRow}>
           <Text style={[styles.banner, styles.grow]}>
@@ -680,7 +685,8 @@ export function FileContent({
           <Fact label="Changed" value={begun(moment(stat.modifiedMs))} />
           {shown.preview === null ? (
             <Text style={styles.muted}>
-              This file is not shown in the app. Share opens it in another app or saves it to Files.
+              The app cannot display this file. Use Share to open it in another app or save it to
+              Files.
             </Text>
           ) : preview.waiting ? null : (
             <View style={styles.offer}>
@@ -708,7 +714,7 @@ export function FileContent({
                   const { merged, hash } = merging;
                   setMerging(null);
                   setDraft(merged);
-                  void write(merged, hash, "Saved the merge");
+                  void write(merged, hash, "Saved the merged file");
                 },
               }}
             />

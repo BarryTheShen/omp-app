@@ -43,12 +43,7 @@ export const Jobs = memo(function Jobs({
     <>
       <View style={styles.list}>
         {onItsWay.map(({ call, title }) => (
-          <View
-            key={call}
-            accessible
-            accessibilityLabel={`${title}, on its way`}
-            style={styles.line}
-          >
+          <View key={call} accessible accessibilityLabel={`${title}, sending`} style={styles.line}>
             <View style={styles.job}>
               <Sign>
                 <AgentSign mark="waiting" />
@@ -57,7 +52,7 @@ export const Jobs = memo(function Jobs({
                 <Text style={[styles.title, styles.muted]} numberOfLines={1}>
                   {title}
                 </Text>
-                <Text style={styles.state}>On its way</Text>
+                <Text style={styles.state}>Sending</Text>
               </View>
             </View>
           </View>

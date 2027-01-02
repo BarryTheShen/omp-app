@@ -1,5 +1,10 @@
 import type { AppClient } from "@omp-app/client";
-import { type SpeechSettings, type SpeechTestResult, SpeechToTextPort } from "@omp-app/contracts";
+import {
+  asSentence,
+  type SpeechSettings,
+  type SpeechTestResult,
+  SpeechToTextPort,
+} from "@omp-app/contracts";
 import { Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -122,10 +127,11 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
         title="Voice input"
         words={
           <>
-            A microphone in the message box: what you say goes to your own transcription server, and
-            the text comes back into the box. Each part is kept until its text is in, so a failure
-            loses nothing. Alt+V starts it.
-            {!canCapture() && " This browser can't record (it needs the app's https address)."}
+            Adds a microphone to the message box. Your speech is sent to your own transcription
+            server, and the text is inserted in the message box. Each part is saved until it is
+            transcribed, so nothing is lost if a transcription fails. Alt+V starts recording.
+            {!canCapture() &&
+              " This browser cannot record. Recording requires the app's https address."}
           </>
         }
       >
@@ -139,7 +145,7 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
       <div className="py-2">
         <p className="text-sm text-t1">Transcription servers</p>
         <p className="mt-0.5 text-xs text-t3">
-          Tried in order: the next one when the one before fails. The address ends in /v1.
+          Tried in order. If one server fails, the next one is used. The address ends in /v1.
         </p>
         <ul className="mt-2 flex flex-col gap-2">
           {servers.map((server, place) => {
@@ -167,7 +173,7 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
                   />
                   <Input
                     aria-label="Model"
-                    placeholder="Model (may be empty)"
+                    placeholder="Model (optional)"
                     value={server.model}
                     onChange={(event) => edit(server.id, { model: event.target.value })}
                   />
@@ -177,8 +183,8 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
                     autoComplete="off"
                     placeholder={
                       server.hasKey && !server.removeKey
-                        ? "Key kept (type to change)"
-                        : "Key (if it needs one)"
+                        ? "Key saved (type to change)"
+                        : "Key (if required)"
                     }
                     value={server.key}
                     onChange={(event) => edit(server.id, { key: event.target.value })}
@@ -189,7 +195,7 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
                       size="sm"
                       variant="outline"
                       disabled={editing || result === "testing"}
-                      title={editing ? "Save first" : "Sends a second of silence"}
+                      title={editing ? "Save first" : "Sends one second of silence"}
                       onClick={() => test(server.id)}
                     >
                       {result === "testing" ? "Testing…" : "Test"}
@@ -219,8 +225,8 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
                 {result !== undefined && result !== "testing" && (
                   <p className={`mt-1.5 text-xs ${result.ok ? "text-ok-ink" : "text-bad-ink"}`}>
                     {result.ok
-                      ? `Works: answered in ${result.ms} ms.`
-                      : `Failed: ${result.error ?? "no answer"}`}
+                      ? `Works. Answered in ${result.ms} ms.`
+                      : `Failed. ${asSentence(result.error ?? "No answer")}`}
                   </p>
                 )}
               </li>
@@ -235,7 +241,7 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
             disabled={servers.length >= SERVERS_MAX}
             onClick={() => setDrafts([...servers, newDraft(crypto.randomUUID().slice(0, 8))])}
           >
-            <Plus /> Add a server
+            <Plus /> Add server
           </Button>
           {editing && (
             <>
@@ -251,7 +257,7 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
       </div>
       <Line
         title="Language"
-        words="The languages you speak. Text the model hears in another language is taken for sounds (a cough, a sigh) and left out; Any language keeps all of it."
+        words="The languages you speak. Text in other languages is treated as noise and removed. Any language keeps all text."
       >
         <Choice
           label="Language"
@@ -261,13 +267,13 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
         />
       </Line>
       <div className="py-2">
-        <p className="text-sm text-t1">Words to recognise</p>
+        <p className="text-sm text-t1">Words to recognize</p>
         <p className="mt-0.5 text-xs text-t3">
           Names and jargon the server should expect (Kubernetes, Tailscale, Claude). Sent with each
           part.
         </p>
         <textarea
-          aria-label="Words to recognise"
+          aria-label="Words to recognize"
           className="mt-2 w-full rounded-md border border-l2 bg-transparent px-2.5 py-1.5 text-sm text-t1 outline-none focus:border-l4"
           rows={2}
           maxLength={2000}
@@ -278,7 +284,7 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
           }}
         />
       </div>
-      <Line title="Keep recordings for" words="Each recording's audio and text, on the server.">
+      <Line title="Keep recordings for" words="Audio and text of each recording on the server.">
         <Choice
           label="Keep recordings for"
           value={String(settings.keepDays)}

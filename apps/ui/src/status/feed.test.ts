@@ -21,7 +21,7 @@ function fakeClient(hub = true, firstSubscribeLost = false, state = "open") {
     subscribe: (_port: unknown, _event: unknown, options: { onEvent: typeof onEvent }) => {
       subscribes += 1;
       if (firstSubscribeLost && subscribes === 1)
-        return Promise.reject(new Error("Connection to the app server closed"));
+        return Promise.reject(new Error("The connection to the server was closed"));
       onEvent = options.onEvent;
       return Promise.resolve({
         unsubscribe: async () => {

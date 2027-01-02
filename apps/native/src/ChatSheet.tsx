@@ -273,7 +273,7 @@ function ModelPicker({
     store
       .change(model, update)
       .catch((error: unknown) =>
-        Alert.alert("Not saved", error instanceof Error ? error.message : String(error)),
+        Alert.alert("Could not save", error instanceof Error ? error.message : String(error)),
       );
   };
   const holdModel = (model: ChatModel, isHidden: boolean) =>
@@ -289,7 +289,7 @@ function ModelPicker({
     );
   return (
     <>
-      <SearchField words="Find a model" style={styles.search} onQuery={setWords} />
+      <SearchField words="Search models" style={styles.search} onQuery={setWords} />
       {menu === null ? (
         problem === null ? (
           <ActivityIndicator style={styles.loading} color={colors.muted} />
@@ -310,7 +310,7 @@ function ModelPicker({
           renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
           ListEmptyComponent={
             <Text style={styles.hint}>
-              {answered || problem !== null ? "No model matches." : "Checking for new models…"}
+              {answered || problem !== null ? "No matching models." : "Checking for new models…"}
             </Text>
           }
           ListFooterComponent={
@@ -324,7 +324,7 @@ function ModelPicker({
                   style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                 >
                   <Text style={styles.valueText}>
-                    {showHidden ? "Fold the hidden models" : `Hidden models (${hidden.length})`}
+                    {showHidden ? "Collapse the hidden models" : `Hidden models (${hidden.length})`}
                   </Text>
                 </Pressable>
               ) : null}
@@ -370,7 +370,7 @@ function ModelPicker({
                 accessibilityRole="button"
                 accessibilityLabel={model.name}
                 accessibilityState={{ selected: chosen }}
-                accessibilityHint="Touch and hold to hide or show it in the menu"
+                accessibilityHint="Touch and hold to hide the model or show it in the menu"
                 onPress={() => onPick(model)}
                 onLongPress={saved === null ? undefined : () => holdModel(model, item.hidden)}
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}

@@ -9,7 +9,13 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import { AppFailure, expandMentions, type TaskWhen, withChatsNamed } from "@omp-app/contracts";
+import {
+  AppFailure,
+  asSentence,
+  expandMentions,
+  type TaskWhen,
+  withChatsNamed,
+} from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
@@ -148,7 +154,9 @@ export const Composer = memo(function Composer({
   function sendQuick(prompt: string) {
     onSending();
     recordedSend(chat, "steer", () => chat.send(prompt, "steer")).catch((error: unknown) =>
-      setProblem(`Not sent: ${error instanceof Error ? error.message : String(error)}`),
+      setProblem(
+        `Could not send the message. ${asSentence(error instanceof Error ? error.message : String(error))}`,
+      ),
     );
   }
   // What comes back to the box (an Edit, a queued message, one that did not go) goes in front of what it holds.
@@ -181,10 +189,10 @@ export const Composer = memo(function Composer({
       value === "" || boxAttachments.of(chat.box).length > 0
         ? []
         : [
-            { label: "When this chat is free", when: { kind: "free" } },
+            { label: "When this chat is idle", when: { kind: "free" } },
             // The app knows when the window of omp's accounts resets.
             ...(chat.can("limits")
-              ? [{ label: "After its usage window resets", when: { kind: "reset" } as const }]
+              ? [{ label: "After the usage window resets", when: { kind: "reset" } as const }]
               : []),
             ...quickTimes(Date.now()).map((quick) => ({
               label: quick.label,
@@ -192,13 +200,13 @@ export const Composer = memo(function Composer({
             })),
           ];
     if (afterReply.length === 0 && tasks.length === 0) {
-      setProblem("Queue for later takes typed words alone.");
+      setProblem("Queue for later supports only text without attachments.");
       return;
     }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     showSheet(
       {
-        title: working ? "Send it later" : "Queue this message for later",
+        title: working ? "Send later" : "Queue this message for later",
         options: [...afterReply, ...tasks.map((choice) => choice.label), "Cancel"],
         cancelButtonIndex: afterReply.length + tasks.length,
       },
@@ -217,7 +225,9 @@ export const Composer = memo(function Composer({
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           },
           (error: unknown) =>
-            setProblem(`Not queued: ${error instanceof Error ? error.message : String(error)}`),
+            setProblem(
+              `Could not queue the message. ${asSentence(error instanceof Error ? error.message : String(error))}`,
+            ),
         );
       },
     );
@@ -230,7 +240,7 @@ export const Composer = memo(function Composer({
       (back) => (back === null ? undefined : backToBox(client, chat, [back])),
       (error: unknown) =>
         setProblem(
-          `Could not take it back: ${error instanceof Error ? error.message : String(error)}`,
+          `Could not edit the queued message. ${asSentence(error instanceof Error ? error.message : String(error))}`,
         ),
     );
   });
@@ -240,7 +250,7 @@ export const Composer = memo(function Composer({
     setProblem(null);
     (paused ? chat.pause() : chat.resume()).catch((error: unknown) =>
       setProblem(
-        `${paused ? "Not paused" : "Not resumed"}: ${error instanceof Error ? error.message : String(error)}`,
+        `${paused ? "Could not pause" : "Could not resume"}: ${error instanceof Error ? error.message : String(error)}`,
       ),
     );
   }
@@ -331,8 +341,8 @@ export const Composer = memo(function Composer({
     void saidTo(client, chat, words, andSend).then((shown) => {
       if (!shown && andSend)
         Alert.alert(
-          "Not sent",
-          `You left ${titleNow.current} before the recording was written out. Its words are in the message box there.`,
+          "Could not send",
+          `You left ${titleNow.current} before the recording was transcribed. The text is in the message box there.`,
         );
     });
 
@@ -378,8 +388,8 @@ export const Composer = memo(function Composer({
       stop={stoppable ? { stopping, run: () => void stop() } : null}
       hold={{
         hint: working
-          ? "Touch and hold to send it after this reply, or later"
-          : "Touch and hold to queue it for later",
+          ? "Touch and hold to send after this reply, or later"
+          : "Touch and hold to queue for later",
         run: queueLater,
       }}
       chips={

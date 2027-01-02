@@ -152,8 +152,8 @@ export class SignInReminders {
       const warning = signInWarning(endsAt, now, this.#told[provider]);
       if (warning === null) continue;
       await this.#options.send({
-        title: `${name}'s sign-in ends ${signInEndsIn(endsAt, now)}`,
-        body: `Its chats stop then. Open one of them, or Settings → Providers, to sign in again.`,
+        title: `${name}'s sign-in expires ${signInEndsIn(endsAt, now)}`,
+        body: `Its chats stop then. To sign in again, open one of them or Settings → Providers.`,
         path: "/",
         tag: `sign-in-ends-${provider}`,
       });

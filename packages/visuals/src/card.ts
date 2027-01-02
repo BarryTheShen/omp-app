@@ -20,7 +20,7 @@ export const CARD_COMPILE = {
 /** The card's body as one function to compile: `function Card$() { statements; return (<>markup</>); }`. */
 export function cardProgram(source: string): string {
   const { statements, markup } = splitUi(source);
-  if (markup.trim() === "") throw new Error("The card has no markup");
+  if (markup.trim() === "") throw new Error("This card has no content");
   return `function Card$() {\n${statements}\nreturn (<>\n${markup}\n</>);\n}`;
 }
 

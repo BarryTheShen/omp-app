@@ -32,11 +32,11 @@ export function overWords(
       : ` after ${everyWords(Math.max(1_000, at - watch.startedAt))}`;
   switch (over) {
     case "well":
-      return `${named(watch)} ${watch.every === null ? `has ended by itself${ran}` : "found what it looked for"}.`;
+      return `${named(watch)} ${watch.every === null ? `has ended${ran}` : "found a result"}.`;
     case "badly":
-      return `${named(watch)} has ended with an error${ran}: ${how ?? "nobody knows which"}.`;
+      return `${named(watch)} ended with an error${ran} (${how ?? "unknown cause"}).`;
     case "time":
-      return `${named(watch)} is over: its time is up.`;
+      return `${named(watch)} has ended because its time expired.`;
     case "stopped":
       return `${named(watch)} was stopped in Settings.`;
   }
@@ -44,8 +44,8 @@ export function overWords(
 
 /** What its thread is told once as a watch that is kept ends with an error again and again, or one cannot look at all. */
 export function troubledWords(watch: Watch, how: string, again: string): string {
-  if (!watch.keep) return `${named(watch)} could not look: ${how}. It tries again every ${again}.`;
-  return `${named(watch)} has ended with an error ${watch.bad + 1} times in a row, the last time so: ${how}. It is started again, at the latest every ${again}.`;
+  if (!watch.keep) return `${named(watch)} could not run (${how}). It tries again every ${again}.`;
+  return `${named(watch)} ended with an error ${watch.bad + 1} times in a row (${how}). It restarts after at most ${again}.`;
 }
 
 const moment = (at: number): string => `${new Date(at).toISOString().slice(0, 16)}Z`;
@@ -55,15 +55,15 @@ export function watchLine(watch: Watch): string {
   const { every, keep, running, startedAt, next, bad, over, until, thread } = watch;
   const does =
     over !== null
-      ? `over since ${moment(over.at)} (${{ well: every === null ? "it ended by itself" : "it found it", badly: "it ended with an error", time: "its time was up" }[over.how]})`
+      ? `ended ${moment(over.at)} (${{ well: every === null ? "completed" : "found a result", badly: "error", time: "time expired" }[over.how]})`
       : every !== null
-        ? `every ${everyWords(every)}${keep ? ", on and on" : ""}, last ${moment(startedAt ?? 0)}`
+        ? `every ${everyWords(every)}${keep ? ", continuously" : ""}, last ${moment(startedAt ?? 0)}`
         : running
-          ? `runs since ${moment(startedAt ?? 0)}`
-          : `starts again ${moment(next ?? 0)}`;
+          ? `running since ${moment(startedAt ?? 0)}`
+          : `restarts ${moment(next ?? 0)}`;
   return [
     `${watch.name}: ${does}`,
-    ...(bad > 0 ? [`ended with an error ${bad} times in a row`] : []),
+    ...(bad > 0 ? [`${bad} errors in a row`] : []),
     ...(until === null || over !== null ? [] : [`until ${moment(until)}`]),
     ...(thread === null ? [] : [`thread ${thread}`]),
     watch.about,

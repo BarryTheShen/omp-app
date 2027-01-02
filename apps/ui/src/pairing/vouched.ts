@@ -7,14 +7,14 @@ import { useGone } from "../useAtPress";
 
 /** What stands on a device whose words do not count: on one that counts, which can say it is theirs, and elsewhere. */
 export const NOT_COUNTED = {
-  here: "What is written on it does not count as your word yet: it was let in by a command on the app's computer.",
+  here: "Messages from this device are not verified as yours yet, because a command on the server paired the device.",
   elsewhere:
-    "What is written on it does not count as your word yet. Say that it is yours on a device that counts.",
+    "Messages from this device are not verified as yours yet. Confirm the device on one that is verified.",
 } as const;
 
 /** Said while what the server checks the person's words with is another than this device knows (`useOtherMark`). */
 export const WORDS_MARK_CHANGED =
-  "What tells your own words from others' was replaced on the app's computer. If you did not set the app up anew there, a program did: quotes of you may be false.";
+  "The key that verifies your messages was replaced on the server. If you did not set up the app again, a program did. Messages quoted as yours may be false.";
 
 /** The mark of what this server checks the person's words with, as this device first saw it or took it since. */
 const kept = lastSeen<string>("words-mark", (stored) =>

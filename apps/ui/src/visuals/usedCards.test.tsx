@@ -50,7 +50,7 @@ it("ends the program of the card left longest ago, and of one that fails out of 
   });
   expect(programs.map((run) => run.ended)).toEqual([true, ...Array(6).fill(false)]);
   programs[1]?.say({ kind: "tree", tree: field("late") });
-  programs[2]?.say({ kind: "error", message: "The card stopped answering" });
+  programs[2]?.say({ kind: "error", message: "The card stopped responding" });
   expect(cards.take("1")?.tree).toEqual(field("late"));
   expect(cards.take("2")).toBeUndefined();
   expect(programs[2]?.ended).toBe(true);

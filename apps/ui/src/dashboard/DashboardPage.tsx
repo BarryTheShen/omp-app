@@ -104,12 +104,12 @@ function LastRead({
 /** Each window's pace from the server's readings of the last hour, read again with every usage read. */
 export function PaceSection({ client }: { readonly client: AppClient }): ReactNode {
   const { pace, problem } = usePace(client);
-  if (pace === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
+  if (pace === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
   if (pace.windows.length === 0)
     return (
       <LastRead problem={problem}>
         <p className="text-[0.8125rem] text-t3">
-          No readings yet: the server keeps them from its next usage read.
+          No usage data yet. The server stores it from the next usage check.
         </p>
       </LastRead>
     );
@@ -209,11 +209,11 @@ function RuleEditor({
       (weeklyOn && weeklyAt === null) ||
       (paceOn && paceAt === null)
     ) {
-      setProblem("A percent is a whole number from 1 to 100.");
+      setProblem("Enter a whole number from 1 to 100.");
       return;
     }
     if (hoursOn && from === to) {
-      setProblem("The hours start and end at the same time.");
+      setProblem("The start and end time must be different.");
       return;
     }
     if (!fiveHourOn && !weeklyOn && !paceOn && !hoursOn) {
@@ -221,7 +221,7 @@ function RuleEditor({
       return;
     }
     if (name.trim() === "") {
-      setProblem("Give the rule a name.");
+      setProblem("Enter a name for the rule.");
       return;
     }
     setSaving(true);
@@ -267,7 +267,7 @@ function RuleEditor({
         />
       </div>
       <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 text-xs text-t3">Pause when any of these holds</legend>
+        <legend className="mb-1 text-xs text-t3">Pause when any condition applies</legend>
         <Condition label="the 5-hour window is at" on={fiveHourOn} onOn={setFiveHourOn}>
           <Input
             aria-label="5-hour window percent"
@@ -288,7 +288,7 @@ function RuleEditor({
           />
           <span className="text-[0.8125rem] text-t3">%</span>
         </Condition>
-        <Condition label="the pace would pass" on={paceOn} onOn={setPaceOn}>
+        <Condition label="the pace would exceed" on={paceOn} onOn={setPaceOn}>
           <Input
             aria-label="Pace percent"
             inputMode="numeric"
@@ -298,7 +298,7 @@ function RuleEditor({
           />
           <span className="text-[0.8125rem] text-t3">% at the 5-hour window's reset</span>
         </Condition>
-        <Condition label="the clock is between" on={hoursOn} onOn={setHoursOn}>
+        <Condition label="the time is between" on={hoursOn} onOn={setHoursOn}>
           <Input
             aria-label="From"
             type="time"
@@ -316,57 +316,57 @@ function RuleEditor({
           />
         </Condition>
         <p className="text-xs text-t3">
-          A chat pauses at its next step and continues once none of these holds any more. A chat you
-          resume by hand runs on until the condition next starts.
+          Chats pause at their next step and continue when no condition applies. A chat that you
+          resume manually runs until a condition applies again.
         </p>
       </fieldset>
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 text-xs text-t3">
-          A provider with two or more accounts counts
+          For a provider with two or more accounts, use
         </legend>
         <RadioGroup
-          aria-label="A provider with two or more accounts counts"
+          aria-label="For a provider with two or more accounts, use"
           className="gap-0"
           value={together ? "together" : "fullest"}
           onValueChange={(picked) => setTogether(picked === "together")}
         >
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
-            <RadioGroupItem value="fullest" aria-label="Its fullest account" />
-            Its fullest account
+            <RadioGroupItem value="fullest" aria-label="The most used account" />
+            The most used account
           </label>
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
-            <RadioGroupItem value="together" aria-label="All its accounts together" />
-            All its accounts together
+            <RadioGroupItem value="together" aria-label="All accounts together" />
+            All accounts together
           </label>
         </RadioGroup>
         <p className="text-xs text-t3">
-          Together, a window is as full as its accounts added up: 1.02 of 2 used is 51%. The pace
-          follows the fullest account either way.
+          Together, the use of all accounts is added up. For example, 1.02 of 2 used is 51%. The
+          pace always follows the most used account.
         </p>
       </fieldset>
       <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 text-xs text-t3">The chats it pauses</legend>
+        <legend className="mb-1 text-xs text-t3">Chats to pause</legend>
         <RadioGroup
-          aria-label="The chats it pauses"
+          aria-label="Chats to pause"
           className="gap-0"
           value={everyChat ? "every" : "picked"}
           onValueChange={(picked) => setEveryChat(picked === "every")}
         >
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
-            <RadioGroupItem value="picked" aria-label="The chats I pick" />
-            The chats I pick
+            <RadioGroupItem value="picked" aria-label="Selected chats" />
+            Selected chats
           </label>
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-t1">
-            <RadioGroupItem value="every" aria-label="Every chat, also those started later" />
-            Every chat, also those started later
+            <RadioGroupItem value="every" aria-label="All chats, including new ones" />
+            All chats, including new ones
           </label>
         </RadioGroup>
         <div className="flex min-h-11 flex-wrap items-center gap-2 text-[0.8125rem] text-t1">
-          Running a model of
+          With a model of
           <Select
             items={providerChoices}
             value={provider ?? ANY_PROVIDER}
@@ -391,7 +391,7 @@ function RuleEditor({
           </Select>
         </div>
         {!everyChat && listed.length === 0 && (
-          <p className="text-[0.8125rem] text-t3">No chat is running now.</p>
+          <p className="text-[0.8125rem] text-t3">No chats are running.</p>
         )}
         {!everyChat &&
           listed.map((id) => (
@@ -496,13 +496,13 @@ export function RulesSection({
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };
-  if (rules === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
+  if (rules === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
   return (
     <div className="flex flex-col gap-2">
       {rules.rules.length === 0 && editing === null && (
         <p className="text-[0.8125rem] text-t3">
-          No rules yet. A rule pauses the chats you pick, or every chat on a provider, while a
-          condition holds: a window's use, the pace, or the hours of the day.
+          No rules yet. A rule pauses selected chats, or all chats of a provider, while a condition
+          applies. Conditions are the use of a window, the pace and the time of day.
         </p>
       )}
       <ul className="flex flex-col gap-2">
@@ -528,7 +528,7 @@ export function RulesSection({
                 <span className="text-xs text-t3">{conditionWords(rule)}</span>
                 <span className="text-xs text-t3">
                   {scopeWords(rule, scopes.get(rule.id) ?? LISTED_CHATS)}
-                  {held.length > 0 ? ` · holding ${held.length} now` : ""}
+                  {held.length > 0 ? ` · ${held.length} paused now` : ""}
                 </span>
               </div>
               <Switch
@@ -577,7 +577,7 @@ export function RulesSection({
           </Button>
         )
       )}
-      <p className="text-xs text-t3">Hours are the server's time ({rules.timeZone}).</p>
+      <p className="text-xs text-t3">Times are in the server's time zone ({rules.timeZone}).</p>
       {problem !== null && <p className="text-xs text-t3">{problem}</p>}
       {failure !== null && (
         <p role="alert" className="text-xs text-bad-ink">
@@ -605,13 +605,11 @@ export function HeldSection({
   readonly reload: () => void;
 }): ReactNode {
   const { pressed, press, failure } = useHeldPresses(client, held, reload);
-  if (held === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
+  if (held === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
   if (held.chats.length === 0)
     return (
       <LastRead problem={problem}>
-        <p className="text-[0.8125rem] text-t3">
-          No chat is held: every chat a rule lists runs as you left it.
-        </p>
+        <p className="text-[0.8125rem] text-t3">No chats are paused by rules.</p>
       </LastRead>
     );
   const now = Date.now();
@@ -653,7 +651,7 @@ export function HeldSection({
           );
         })}
       </ul>
-      <p className="text-xs text-t3">Skip leaves a chat paused for you to resume.</p>
+      <p className="text-xs text-t3">Skip keeps a chat paused until you resume it.</p>
       {failure !== null && (
         <p role="alert" className="text-xs text-bad-ink">
           {failure}
@@ -676,11 +674,11 @@ export function ActivitySection({
   readonly problem: string | null;
 }): ReactNode {
   const [all, setAll] = useState(false);
-  if (activity === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
+  if (activity === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
   if (activity.entries.length === 0)
     return (
       <LastRead problem={problem}>
-        <p className="text-[0.8125rem] text-t3">Nothing yet: no rule has paused a chat.</p>
+        <p className="text-[0.8125rem] text-t3">No activity yet. No rule has paused a chat.</p>
       </LastRead>
     );
   const now = Date.now();
@@ -691,10 +689,10 @@ export function ActivitySection({
         {shown.map((entry, index) => {
           const by =
             entry.rule === null
-              ? "Its own limit"
+              ? "Chat limit"
               : entry.rule === USAGE_BUDGET_HOLD_RULE
-                ? "Its own budget"
-                : (rules.find((each) => each.id === entry.rule)?.name ?? "A removed rule");
+                ? "Chat budget"
+                : (rules.find((each) => each.id === entry.rule)?.name ?? "Removed rule");
           const reason = entry.reason === null ? "" : `: ${REASON_WORDS[entry.reason]}`;
           return (
             <li
@@ -930,7 +928,7 @@ export function DashboardBody({
             <Part id="workbench">
               <Section
                 title="Briefing"
-                hint="Each morning at 9:00: what needs you, what is in progress, what was done and what went quiet, in every chat; each title opens its thread."
+                hint="A summary of all chats, written every morning at 9:00. It shows what needs your attention, what is in progress, what was done and what is inactive. Select a title to open its thread."
               >
                 <ThreadLinkContext value={openThread}>
                   <DashboardBriefing client={client} />
@@ -938,7 +936,7 @@ export function DashboardBody({
               </Section>
               <Section
                 title="Workbench"
-                hint="Every chat's threads, one per plan, feature, bug or question: pick one to read it, answer its questions and write in it."
+                hint="The threads of all chats, one for each plan, feature, bug or question. Select one to read it, answer its questions and reply."
               >
                 <div ref={workbench} className="scroll-mt-2">
                   {drawn >= 2 ? (
@@ -964,7 +962,7 @@ export function DashboardBody({
               {sortsQuestions(client) && (
                 <Section
                   title="Questions in threads"
-                  hint="What the chats ask you in Workbench, by what it needs of you. A click opens it."
+                  hint="Questions from your chats in Workbench, grouped by what is required from you. Select one to open it."
                 >
                   <QuestionsInThreads client={client} onOpen={showThread} />
                 </Section>
@@ -975,7 +973,7 @@ export function DashboardBody({
             <Part id="chats" drawn={drawn >= 3}>
               <Section
                 title="Chats"
-                hint="Every chat running now: what it does, the model it answers with, and its part of its window."
+                hint="All running chats with their current action, model and share of the usage window."
               >
                 <ChatsSection
                   client={client}
@@ -987,7 +985,7 @@ export function DashboardBody({
             <Part id="tasks" drawn={drawn >= 3}>
               <Section
                 title="Tasks"
-                hint="Messages for your chats, sent in this order as each chat is free, after its window resets, or at a time."
+                hint="Messages for your chats, sent in this order. Each one is sent when its chat is idle, after the usage window resets, or at a set time."
               >
                 <TasksSection
                   client={client}
@@ -999,7 +997,7 @@ export function DashboardBody({
             <Part id="todo" drawn={drawn >= 4}>
               <Section
                 title="To-do list"
-                hint="For you and your chats' agents, kept across chats; each chat keeps its own todos too."
+                hint="For you and your chats' agents, shared by all chats. Each chat also has its own to-do list."
               >
                 <TodoSection
                   client={client}
@@ -1017,23 +1015,23 @@ export function DashboardBody({
                 <AccountsSection client={client} />
               </Section>
               <Section
-                title="Over the day"
-                hint="Each window's use over the last day, from the server's readings."
+                title="Last 24 hours"
+                hint="The use of each window over the last 24 hours, as checked by the server."
               >
                 <WindowsOverTheDay client={client} />
               </Section>
               <Section
-                title="Each chat's part"
-                hint="Each provider's 5-hour window, split among the chats that used it."
+                title="Share per chat"
+                hint="Each provider's 5-hour window, divided among the chats that used it."
               >
                 <ChatParts client={client} running={running} />
               </Section>
-              <Section title="Pace" hint="From the server's readings of the last hour.">
+              <Section title="Pace" hint="Based on the server's usage checks of the last hour.">
                 <PaceSection client={client} />
               </Section>
               <Section
                 title="Rules"
-                hint="Pause chats while a condition holds, and continue them once none does."
+                hint="Pause chats while a condition applies, and continue them when no condition applies."
               >
                 <RulesSection
                   client={client}
@@ -1044,8 +1042,8 @@ export function DashboardBody({
                 />
               </Section>
               <Section
-                title="Held chats"
-                hint="The chats the rules hold. They go on together, once nothing holds them."
+                title="Paused by rules"
+                hint="Chats that the rules paused. They continue together when no condition applies."
               >
                 <HeldSection
                   client={client}
@@ -1056,7 +1054,7 @@ export function DashboardBody({
                   reload={reload}
                 />
               </Section>
-              <Section title="Activity" hint="What the rules did, newest first.">
+              <Section title="Activity" hint="Actions of the rules, newest first.">
                 <ActivitySection
                   activity={activity}
                   running={running}
@@ -1076,7 +1074,7 @@ export function DashboardBody({
             <Part id="speed" drawn={drawn >= 6}>
               <Section
                 title="Speed"
-                hint="The slow moments you could notice in the app, for each minute you used it: long waits, stutters, things that moved by themselves. Zero is the goal."
+                hint="Noticeable delays in the app per minute of use, such as long waits, stutters and unexpected movement. The goal is zero."
               >
                 <SpeedSection client={client} />
               </Section>

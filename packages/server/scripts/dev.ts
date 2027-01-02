@@ -1121,7 +1121,7 @@ export async function createCompositionServer(
     if (session === undefined) {
       throw new AppFailure({
         code: "not_found",
-        message: `No open thread ${threadId}`,
+        message: `The chat ${threadId} is not open`,
         retryable: false,
       });
     }

@@ -207,7 +207,7 @@ const dashboardPart = (title: string, words: RegExp): Feature =>
   );
 
 const DASHBOARD: readonly Feature[] = [
-  dashboardPart("Overview", /Spent in 24 hours[\s\S]*Chats running/),
+  dashboardPart("Overview", /Spent in 24 hours[\s\S]*Running chats/),
   dashboardPart("Briefing", /./),
   dashboardPart("Workbench", new RegExp(THREAD)),
   dashboardPart("Questions", /./),
@@ -235,7 +235,8 @@ const CHATS: readonly Feature[] = [
     act: ({ page }) => page.keyboard.press("Control+o"),
     reacts: async ({ page }) => (await messageBox(page).count()) > 0,
     done: async ({ page }) =>
-      (await there(page.getByText("What are we working on?"))) && (await boxOf(page).isEnabled()),
+      (await there(page.getByText("What do you want to work on?"))) &&
+      (await boxOf(page).isEnabled()),
     back: ({ page }) => chatRow(page, "hello").click(),
   },
 ];
@@ -491,7 +492,7 @@ export const SENT: readonly Sent[] = [
     name: "First message of a new chat",
     before: async ({ page }) => {
       await page.keyboard.press("Control+o");
-      await page.getByText("What are we working on?").waitFor({ timeout: 60_000 });
+      await page.getByText("What do you want to work on?").waitFor({ timeout: 60_000 });
     },
     act: ({ page }, text) => write(page, text),
     reacts: saidAtOnce,

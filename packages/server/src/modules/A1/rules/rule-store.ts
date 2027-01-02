@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import {
   AppFailure,
+  asSentence,
   FolderPath,
   type Rule,
   type RuleChanged,
@@ -103,12 +104,12 @@ function toFailure(error: unknown, operation: string): AppFailure {
   if (isAppFailure(error)) return error;
   const code = errorCode(error);
   if (code === "EACCES" || code === "EPERM") {
-    return failure("permission", `Cannot ${operation}: permission denied.`, false);
+    return failure("permission", `Could not ${operation}. Permission was denied.`, false);
   }
   if (code === "ENOENT" || code === "ENOTDIR") {
-    return failure("not_found", `Cannot ${operation}: rule file not found.`, false);
+    return failure("not_found", `Could not ${operation}. The rule file does not exist.`, false);
   }
-  return failure("internal", `Cannot ${operation}.`, false);
+  return failure("internal", `Could not ${operation}.`, false);
 }
 
 function reportError(callback: RuleStoreOptions["onError"], error: unknown): void {
@@ -126,7 +127,7 @@ function leftOut(entry: string, error: unknown): AppFailure {
   const cause = toFailure(error, "read rule files").appError;
   return new AppFailure({
     ...cause,
-    message: `Rule file "${entry}" is left out: ${cause.message}`,
+    message: `The rule file "${entry}" was skipped. ${asSentence(cause.message)}`,
   });
 }
 
@@ -165,7 +166,10 @@ function normalizeFolder(folder: string | null, scope: RuleScope): string | null
 function normalizeName(name: string): RuleName {
   const parsed = RuleName.safeParse(name);
   if (!parsed.success || basename(name) !== name || name.includes("\\") || name.includes("..")) {
-    throw failure("invalid_args", "Rule name must be a simple .md or .mdc filename.");
+    throw failure(
+      "invalid_args",
+      "A rule name must be a plain file name that ends in .md or .mdc.",
+    );
   }
   return parsed.data;
 }
@@ -298,7 +302,7 @@ export class RuleStoreService {
     const snapshot = await this.readScope(args.scope, args.folder);
     const id = normalizeName(args.id);
     const file = snapshot.files.find((candidate) => candidate.id === id);
-    if (!file) throw failure("not_found", "Rule file was not found.");
+    if (!file) throw failure("not_found", "The rule file does not exist.");
     return this.ruleFromFile(snapshot.location, file);
   }
 
@@ -337,9 +341,9 @@ export class RuleStoreService {
     const path = pathForRule(location, id);
     const before = await this.readScope(args.scope, args.folder);
     const target = before.files.find((file) => file.id === id);
-    if (!target) throw failure("not_found", "Rule file was not found.");
+    if (!target) throw failure("not_found", "The rule file does not exist.");
     if (args.expectedRevision !== before.revision) {
-      throw failure("conflict", "Rule files changed; reload before deleting.", true);
+      throw failure("conflict", "The rule files were changed. Reload before you delete.", true);
     }
     try {
       await fs.unlink(path);
@@ -488,11 +492,15 @@ export class RuleStoreService {
   ): void {
     if (expected === null) {
       if (targetExists)
-        throw failure("conflict", "Rule file already exists; reload before creating.", true);
+        throw failure(
+          "conflict",
+          "This rule file already exists. Reload before you create it.",
+          true,
+        );
       return;
     }
     if (expected !== current && expected !== targetHash) {
-      throw failure("conflict", "Rule files changed; reload before writing.", true);
+      throw failure("conflict", "The rule files were changed. Reload before you save.", true);
     }
   }
 

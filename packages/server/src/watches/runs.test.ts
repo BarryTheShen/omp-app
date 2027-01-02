@@ -57,7 +57,7 @@ for (const [way, here, make] of ways)
       await start("killed", "sh", "-c", "kill -9 $$");
       expect(await gone("killed")).toMatchObject({
         well: false,
-        how: "ended by the signal KILL",
+        how: "the signal KILL stopped it",
         itself: false,
       });
       await start("mistyped", "sh", "-c", "no-such-command");

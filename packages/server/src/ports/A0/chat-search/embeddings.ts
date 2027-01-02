@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 /**
  * An OpenAI-style embedding service: `POST <address>/embeddings` with `{ model, input: [...] }`, answered with
  * `{ data: [{ index, embedding }] }` (Hugging Face Text Embeddings Inference, OpenAI, and most others answer so).
@@ -34,7 +35,7 @@ function said(status: number, body: string): string {
   } catch {
     // Not JSON: its text as it is.
   }
-  return `the embedding service answered ${status}${message === "" ? "" : `: ${message.slice(0, 300)}`}`;
+  return `The embedding service returned ${status}${message === "" ? "" : `: ${message.slice(0, 300)}`}`;
 }
 
 /** The vectors for `texts`, in their order; a refusal or a malformed answer throws, in words. */
@@ -60,7 +61,7 @@ export async function embed(
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : String(failure);
       throw new Error(
-        `the embedding service at ${service.address} could not be reached: ${reason}`,
+        `Could not reach the embedding service at ${service.address}. ${asSentence(reason)}`,
       );
     }
     const body = await response.text();
@@ -69,11 +70,11 @@ export async function embed(
     try {
       data = (JSON.parse(body) as { data?: unknown }).data;
     } catch {
-      throw new Error("the embedding service's answer is not JSON");
+      throw new Error("The embedding service did not return JSON");
     }
     if (!Array.isArray(data) || data.length !== input.length) {
       throw new Error(
-        `the embedding service gave ${Array.isArray(data) ? data.length : "no"} vectors for ${input.length} texts`,
+        `The embedding service returned ${Array.isArray(data) ? data.length : "no"} vectors for ${input.length} texts`,
       );
     }
     const ordered = [...data].sort(
@@ -88,7 +89,7 @@ export async function embed(
         embedding.length === 0 ||
         !embedding.every((x) => typeof x === "number")
       ) {
-        throw new Error("the embedding service gave a vector that is not a list of numbers");
+        throw new Error("The embedding service returned an invalid vector");
       }
       vectors.push(Float32Array.from(embedding as number[]));
     }

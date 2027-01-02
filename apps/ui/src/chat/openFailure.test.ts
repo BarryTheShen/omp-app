@@ -27,21 +27,21 @@ describe("why a chat could not open", () => {
     );
     expect(words.size).toBe(3);
     expect(openFailureText(failed())).toBe(
-      "Could not open this chat: omp stopped while it was starting. Try again.",
+      "Could not open this chat. omp stopped while it was starting. Try again.",
     );
-    expect(openFailureText(new Error("Session file is not listed"))).toBe(
-      "Could not open this chat: Session file is not listed",
+    expect(openFailureText(new Error("This chat is not in the list"))).toBe(
+      "Could not open this chat. This chat is not in the list.",
     );
   });
 
   test("a chat the server no longer has says so in plain words, with New chat; so does one whose omp stopped as it started", () => {
     const missing = new AppFailure({
       code: "not_found",
-      message: "Thread 01a1b3f2-0cfe-7293-8022-9e1d8b689bc7 was not found",
+      message: "Could not find the chat 01a1b3f2-0cfe-7293-8022-9e1d8b689bc7",
       retryable: false,
     });
     expect(openFailureText(missing)).toBe(
-      "Could not open this chat: the app's server no longer has it.",
+      "Could not open this chat. It is no longer available on the server.",
     );
     expect(openFailureAction(missing)).toBe("new-chat");
     expect(openFailureAction(failed("no_model"))).toBe("new-chat");
@@ -50,12 +50,12 @@ describe("why a chat could not open", () => {
   test("any other failure gets Try again; only a lost link opens the chat again by itself", () => {
     const timedOut = new AppFailure({
       code: "unavailable",
-      message: "Connection to the app server timed out",
+      message: "The connection to the server timed out",
       retryable: true,
     });
     expect(openFailureAction(timedOut)).toBe("reopen");
     expect(openFailureAction(failed())).toBe("reopen");
-    expect(openFailureAction(new Error("Session file is not listed"))).toBe("reopen");
+    expect(openFailureAction(new Error("This chat is not in the list"))).toBe("reopen");
     expect(lostWithTheLink(timedOut)).toBe(true);
     expect(lostWithTheLink(failed())).toBe(false);
     expect(
@@ -69,7 +69,7 @@ describe("why a chat could not open", () => {
   test("only the server's own word that the chat is not there at all is a chat gone", () => {
     const gone = new AppFailure({
       code: "not_found",
-      message: "Thread 01a1b3f2-0cfe-7293-8022-9e1d8b689bc7 was not found",
+      message: "Could not find the chat 01a1b3f2-0cfe-7293-8022-9e1d8b689bc7",
       retryable: false,
       notFoundReason: "chat_gone",
     });

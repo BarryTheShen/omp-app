@@ -112,7 +112,7 @@ describe("/memory typed parser", () => {
       AppFailure,
     );
     expect(() => parseMemoryReply(reply("/memory view", "x".repeat(200_001)))).toThrow(
-      "too large to display safely",
+      "too large to display",
     );
   });
 });

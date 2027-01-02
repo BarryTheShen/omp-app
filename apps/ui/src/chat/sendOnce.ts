@@ -132,7 +132,7 @@ export async function runOnce<T>(
       if (!(await opened(client))) throw failure;
       if (client.instanceId !== server)
         throw new Error(
-          "The app's server was replaced before it answered. Look in the chat whether this still runs.",
+          "The server restarted before it answered. Check in the chat whether this is still running.",
         );
     }
   }

@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   splitAttached,
   type ThreadId,
   WORK_THREAD_IMAGES_MAX,
@@ -118,7 +119,9 @@ export function WorkbenchBox({
     onSend(out, isFree)
       .catch((failure: unknown) => {
         out.back();
-        box.setProblem(`Not sent: ${failure instanceof Error ? failure.message : String(failure)}`);
+        box.setProblem(
+          `Could not send the message. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
+        );
       })
       .finally(() => countSends(-1));
     // On a computer the box keeps the keys for the next words; a phone's keyboard goes down after a send.

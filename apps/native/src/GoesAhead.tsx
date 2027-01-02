@@ -3,7 +3,7 @@
  * "Wait for me", which has it wait as any other. Nothing for a question that waits.
  */
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadId } from "@omp-app/contracts";
+import { asSentence, type WorkThreadId } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
@@ -36,9 +36,11 @@ export function GoesAhead({
     <View style={styles.box}>
       <Text style={styles.words}>
         {named(clockWords(clock, Date.now()))}{" "}
-        <Text style={styles.undo}>To take it back: {named(clock.undo)}</Text>
+        <Text style={styles.undo}>To undo: {named(clock.undo)}</Text>
       </Text>
-      {problem === null ? null : <Text style={styles.problem}>Not changed: {problem}</Text>}
+      {problem === null ? null : (
+        <Text style={styles.problem}>Could not update the question. {asSentence(problem)}</Text>
+      )}
       <Pressable
         accessibilityRole="button"
         hitSlop={8}
@@ -50,7 +52,7 @@ export function GoesAhead({
         }}
         style={({ pressed }) => [styles.wait, pressed && styles.pressed]}
       >
-        <Text style={styles.waitText}>Wait for me</Text>
+        <Text style={styles.waitText}>Wait for my answer</Text>
       </Pressable>
     </View>
   );

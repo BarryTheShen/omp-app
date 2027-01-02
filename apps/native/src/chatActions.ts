@@ -36,7 +36,7 @@ export function chatActions(
           {
             label: row.pinned ? "Unpin" : "Pin",
             icon: row.pinned ? ("pin.slash" as const) : ("pin" as const),
-            act: () => run("Could not pin it", () => list.setPinned(row.id, !row.pinned)),
+            act: () => run("Could not pin the chat", () => list.setPinned(row.id, !row.pinned)),
           },
         ]),
     ...(list.canMove
@@ -44,7 +44,7 @@ export function chatActions(
           {
             label: row.persistent ? PERSISTENT.toChats : PERSISTENT.toAgents,
             icon: row.persistent ? ("bubble.left" as const) : ("infinity" as const),
-            act: () => run("Could not move it", () => list.move(row.id, !row.persistent)),
+            act: () => run("Could not move the chat", () => list.move(row.id, !row.persistent)),
           },
         ]
       : []),
@@ -54,7 +54,8 @@ export function chatActions(
             // (A sheet of iOS's own shows no other mark.)
             label: row.toAll ? `✓ ${PERSISTENT.mayToAll}` : PERSISTENT.mayToAll,
             icon: "megaphone" as const,
-            act: () => run("Could not change it", () => list.allowToAll(row.id, !row.toAll)),
+            act: () =>
+              run("Could not change the setting", () => list.allowToAll(row.id, !row.toAll)),
           },
         ]
       : []),
@@ -64,7 +65,8 @@ export function chatActions(
           {
             label: `${row.requests ? "✓ " : ""}${PERSISTENT.takesRequests}`,
             icon: "lightbulb" as const,
-            act: () => run("Could not change it", () => list.takeRequests(row.id, !row.requests)),
+            act: () =>
+              run("Could not change the setting", () => list.takeRequests(row.id, !row.requests)),
           },
         ]),
     ...(wakeUps === null || row.file === null
@@ -84,7 +86,7 @@ export function chatActions(
               onPress: (typed: string | undefined) => {
                 const name = (typed ?? "").trim();
                 if (name !== "" && name !== row.title)
-                  run("Could not rename it", () => list.rename(row.id, name));
+                  run("Could not rename the chat", () => list.rename(row.id, name));
               },
             },
           ],
@@ -95,23 +97,23 @@ export function chatActions(
     ...(row.running
       ? [
           {
-            label: "Stop running",
+            label: "Stop chat",
             icon: "stop.circle" as const,
             act: () => {
               // A chat in the middle of a turn (or waiting, or paused) asks first: the stop ends that turn.
               if (row.mark === null) {
-                run("Could not stop it", () => list.stop(row.id));
+                run("Could not stop the chat", () => list.stop(row.id));
                 return;
               }
               Alert.alert(
-                "Stop running?",
-                `"${row.title}" ends its current turn. It stays in the list.`,
+                "Stop this chat?",
+                `"${row.title}" ends its current turn. The chat stays in the list.`,
                 [
                   { text: "Cancel", style: "cancel" },
                   {
                     text: "Stop",
                     style: "destructive",
-                    onPress: () => run("Could not stop it", () => list.stop(row.id)),
+                    onPress: () => run("Could not stop the chat", () => list.stop(row.id)),
                   },
                 ],
               );
@@ -122,7 +124,7 @@ export function chatActions(
     {
       label: "Add to the to-do list",
       icon: "text.badge.plus",
-      act: () => run("Could not add it", () => list.addTodo(row)),
+      act: () => run("Could not add the chat", () => list.addTodo(row)),
     },
     ...(row.file === null
       ? []
@@ -150,7 +152,7 @@ export function confirmDelete(
       text: "Delete",
       style: "destructive",
       onPress: () =>
-        run("Could not delete it", async () => {
+        run("Could not delete the chat", async () => {
           await list.remove(row);
           deleted?.();
         }),

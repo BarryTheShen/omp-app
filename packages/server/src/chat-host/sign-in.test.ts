@@ -69,11 +69,11 @@ describe("how long a sign-in may take", () => {
   test("one that ended on its time, or whose port another holds, says so in plain words", async () => {
     // The same words as omp's own time running out: its signal and this one are one to it.
     const late = new SignIn(waitingDialogs, "Test").run(new Flow(runsOut()).login());
-    await expect(late).rejects.toThrow("Nobody signed in for half an hour");
+    await expect(late).rejects.toThrow("The sign-in expired after 30 minutes");
     const taken = "OAuth callback port 54545 is in use, but anthropic needs it";
     await expect(
       new SignIn(waitingDialogs, "Test").run(Promise.reject(new Error(taken))),
-    ).rejects.toThrow("Another sign-in is still waiting");
+    ).rejects.toThrow("Another sign-in is still active");
     await expect(
       new SignIn(waitingDialogs, "Test").run(Promise.reject(new Error("Other"))),
     ).rejects.toThrow("Other");

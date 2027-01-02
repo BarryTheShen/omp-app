@@ -35,9 +35,9 @@ const LINK_PATHS: [&str; 2] = ["/", "/v2/"];
 /// How long the window waits for the other computer to accept a connection before it shows the error page.
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
 /// Why a `--remote` was refused.
-const MISSING_LINK: &str = "--remote needs the server's address";
+const MISSING_LINK: &str = "--remote requires the server's address";
 pub const LINK_SHAPE: &str =
-    "the address must be an https:// address, such as https://omp.example.com/";
+    "The address must start with https://, for example https://omp.example.com/";
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]

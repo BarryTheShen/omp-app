@@ -148,14 +148,14 @@ export class SecretStoreService {
         if (secret === undefined || index === replaced) continue;
         if (secret.name.toLowerCase() === args.name.toLowerCase())
           throw refused(
-            `A secret named ${secret.name} is already saved: replace its value (Replace in Settings → Providers → Secrets, or omp-app secret add ${secret.name} --replace), or pick another name.`,
+            `A secret named ${secret.name} already exists. Use another name, or replace its value in Settings → Providers → Secrets or with omp-app secret add ${secret.name} --replace.`,
           );
         if (sameToTheAi(secret.name, args.name))
           throw refused(
-            `${args.name} would read like ${secret.name} to the AI: pick another name.`,
+            `The agent could confuse ${args.name} with ${secret.name}. Use another name.`,
           );
         if (secret.content === value)
-          throw refused(`This value is already saved, as ${secret.name}.`);
+          throw refused(`This value is already saved as ${secret.name}.`);
       }
       const entry = { type: "plain", content: value, mode: "obfuscate", friendlyName: name };
       await this.#write(
@@ -167,7 +167,7 @@ export class SecretStoreService {
       const back = (await this.#read()).map(namedOf).find((secret) => secret?.name === name);
       if (back?.content !== value) {
         await this.#write(entries);
-        throw refused("This value could not be saved exactly as given, so it was not saved.");
+        throw refused("Could not save this value exactly as entered, so it was not saved.");
       }
     });
     await this.#options.hideSecrets.turnOn();
@@ -184,14 +184,14 @@ export class SecretStoreService {
     await this.#locked(async () => {
       const entries = await this.#read();
       const kept = entries.filter((entry) => namedOf(entry)?.name !== args.name);
-      if (kept.length === entries.length) throw refused(`No secret is named ${args.name}.`);
+      if (kept.length === entries.length) throw refused(`There is no secret named ${args.name}.`);
       await this.#write(kept);
     });
   }
 
   async reveal(args: SecretNameArgs): Promise<SecretRevealResult> {
     const found = (await this.#read()).map(namedOf).find((secret) => secret?.name === args.name);
-    if (found === undefined) throw refused(`No secret is named ${args.name}.`);
+    if (found === undefined) throw refused(`There is no secret named ${args.name}.`);
     return { value: found.content };
   }
 
@@ -274,11 +274,15 @@ export class SecretStoreService {
     try {
       parsed = YAML.parse(text);
     } catch {
-      throw refused(`${this.path} is not YAML omp can read: fix it by hand first.`);
+      throw refused(
+        `omp cannot read ${this.path} because it is not valid YAML. Correct the file first.`,
+      );
     }
     if (parsed === null || parsed === undefined) return [];
     if (!Array.isArray(parsed))
-      throw refused(`${this.path} is not a list, as omp needs: fix it by hand first.`);
+      throw refused(
+        `omp cannot use ${this.path} because it is not a list. Correct the file first.`,
+      );
     return parsed;
   }
 
@@ -344,7 +348,7 @@ export class SecretStoreService {
       if (Date.now() > deadline)
         throw new AppFailure({
           code: "conflict",
-          message: "The secrets file is busy with another change: try again.",
+          message: "The secrets file is in use. Try again.",
           retryable: true,
         });
       await Bun.sleep(25);

@@ -39,7 +39,7 @@ realTest.describe("new UI on an iPad in WebKit", () => {
       // The App page's opening line (AppPage.tsx), where the pointer starts.
       const text = page
         .getByRole("dialog", { name: "Settings" })
-        .getByText(/^Its version, how it looks/);
+        .getByText(/^Version, appearance, server connection/);
       await expect(text).toBeVisible();
       const at = await text.boundingBox();
       if (at === null) throw new Error("the App page is not drawn");

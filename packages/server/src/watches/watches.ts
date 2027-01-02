@@ -63,8 +63,9 @@ function readEvery(written: string): number {
   const [, count, unit] = /^(\d+)\s*([smhd])$/.exec(written.trim()) ?? [];
   const units = { s: SECOND, m: MINUTE, h: 60 * MINUTE, d: 24 * 60 * MINUTE };
   const every = Number(count) * (units[unit as keyof typeof units] ?? Number.NaN);
-  if (Number.isNaN(every)) throw new WatchRefused("--every: write 30s, 10m, 6h or 2d.");
-  if (every < WATCH_EVERY_MIN) throw new WatchRefused("--every: ten seconds at the least.");
+  if (Number.isNaN(every))
+    throw new WatchRefused("--every requires a value such as 30s, 10m, 6h or 2d.");
+  if (every < WATCH_EVERY_MIN) throw new WatchRefused("--every requires at least ten seconds.");
   return every;
 }
 
@@ -167,7 +168,7 @@ export class Watches {
           argv.join("\0") === before.argv.join("\0");
         if (!same)
           throw new WatchRefused(
-            `There is a watch "${name}" already (${before.about}): give this one another name, or add --replace.`,
+            `A watch "${name}" already exists (${before.about}). Use another name, or add --replace.`,
           );
         const changed = { ...before, until };
         await this.#put(changed);
@@ -176,7 +177,9 @@ export class Watches {
       if (programOf(argv, path, folder) === null)
         throw new WatchRefused(`There is no program "${argv[0]}" here.`);
       if (before === undefined && this.#watches.length >= WATCHES_MAX)
-        throw new WatchRefused(`There are ${WATCHES_MAX} watches already: stop one first.`);
+        throw new WatchRefused(
+          `There are already ${WATCHES_MAX} watches, which is the maximum. Stop one first.`,
+        );
       if (before?.running === true) await this.#halt(name);
       const line = argv.map(shellWord).join(" ");
       const watch: KeptWatch = {
@@ -250,7 +253,7 @@ export class Watches {
       // A busy systemd answers too late, and starts it all the same: taken for ended, nothing could stop it any more.
       const up = await this.#deps.runs.running().catch(() => null);
       if (up?.has(watch.name)) return;
-      const how = `it did not start: ${error instanceof Error ? error.message : String(error)}`;
+      const how = `it did not start, ${error instanceof Error ? error.message : String(error)}`;
       return this.#ended(started, { at, well: false, how, itself: false, asked: false });
     });
   }
@@ -283,7 +286,8 @@ export class Watches {
   async #tell(watch: KeptWatch, what: "troubled" | "over", words: string): Promise<void> {
     if (watch.thread === null) return;
     const lines = (await this.#deps.runs.says(watch.name)).trimEnd();
-    const said = lines === "" ? "" : `\n\nIts last lines:\n\n\`\`\`\`text\n${lines}\n\`\`\`\``;
+    const said =
+      lines === "" ? "" : `\n\nLast lines of output:\n\n\`\`\`\`text\n${lines}\n\`\`\`\``;
     const call = `watch:${watch.name}:${watch.addedAt}:${watch.startedAt ?? 0}:${what}`;
     await this.#deps.tell(watch.thread, `${words}${said}`, call).catch((error: unknown) => {
       this.#deps.logger?.warn("watches.not_told", { watch: watch.name, error: String(error) });

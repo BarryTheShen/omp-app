@@ -5,7 +5,7 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import { AppPort } from "@omp-app/contracts";
+import { AppPort, asSentence } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { useIsFocused } from "@react-navigation/native";
 import { useEffect, useState } from "react";
@@ -57,7 +57,7 @@ export function VersionPart({ client }: { client: AppClient }) {
     update
       .read(true)
       .catch((failure: unknown) =>
-        setProblem(`Could not look for a newer release: ${failureWords(failure)}`),
+        setProblem(`Could not check for updates. ${asSentence(failureWords(failure))}`),
       )
       .finally(() => setLooking(false));
   };
@@ -67,14 +67,16 @@ export function VersionPart({ client }: { client: AppClient }) {
     update
       .install(version)
       .catch((failure: unknown) =>
-        setProblem(`${brand.name} ${version} was not installed: ${failureWords(failure)}`),
+        setProblem(
+          `Could not install ${brand.name} ${version}. ${asSentence(failureWords(failure))}`,
+        ),
       )
       .finally(() => setBusy(false));
   };
   const confirm = (version: string): void =>
     Alert.alert(
       `Install ${brand.name} ${version}?`,
-      "The server restarts with it: every chat reconnects, and opening a chat is slow for about a minute.",
+      "The server restarts and every chat reconnects. Opening a chat is slow for about a minute.",
       [
         { text: "Cancel", style: "cancel" },
         { text: `Install ${brand.name} ${version}`, onPress: () => install(version) },
@@ -96,14 +98,14 @@ export function VersionPart({ client }: { client: AppClient }) {
   return (
     <Section title={brand.name}>
       <Text style={kit.text}>
-        {server === null ? "Reading…" : `This server runs ${versionWords(server)}.`}
+        {server === null ? "Loading…" : `This server runs ${versionWords(server)}.`}
       </Text>
       {updates === null ? null : (
         <View style={{ gap: 8 }}>
           {newer !== null && job === null ? (
             <View style={kit.row}>
               <Text style={[kit.text, kit.grow]}>
-                {brand.name} {newer} is out
+                {brand.name} {newer} is available
                 {updates.latest === null ? "" : ` (${day(updates.latest.at)})`}.
               </Text>
               {can ? (
@@ -115,7 +117,7 @@ export function VersionPart({ client }: { client: AppClient }) {
             <View style={{ gap: 6 }}>
               <Text style={kit.muted}>
                 {updates.install.reason}
-                {updates.install.command === undefined ? "" : " Run on the server's computer:"}
+                {updates.install.command === undefined ? "" : " Run this command on the server:"}
               </Text>
               {updates.install.command === undefined ? null : (
                 <Command text={updates.install.command} />
@@ -124,7 +126,7 @@ export function VersionPart({ client }: { client: AppClient }) {
           ) : null}
           {newer === null && latest !== null && updates.checkProblem === undefined ? (
             <Text style={kit.muted}>
-              This is the newest release
+              This is the latest version
               {updates.checkedAt === null ? "" : `, as of ${moment(updates.checkedAt)}`}.
             </Text>
           ) : null}
@@ -139,7 +141,7 @@ export function VersionPart({ client }: { client: AppClient }) {
               </Text>
               {can ? (
                 <Button
-                  label={`Go back to ${last.from}`}
+                  label={`Restore ${last.from}`}
                   disabled={busy}
                   onPress={() => confirm(last.from)}
                 />
@@ -148,7 +150,7 @@ export function VersionPart({ client }: { client: AppClient }) {
           ) : null}
           <View style={kit.row}>
             <Button
-              label={looking ? "Looking…" : "Look for a newer release"}
+              label={looking ? "Checking…" : "Check for updates"}
               disabled={looking}
               onPress={look}
             />

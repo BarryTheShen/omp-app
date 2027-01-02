@@ -236,7 +236,7 @@ test("written to as it was withdrawn, a question stays, and what is written goes
   expect(left(run)).toEqual(["a", "b"]);
   run.change({ ...EMPTY_DRAFT, typed: "Half an answer" });
   state.waits = ["b"];
-  state.refuses = 'question "a" was answered and sent already';
+  state.refuses = 'The question "a" was already answered and sent';
   // Its own card, open on another device, put them in the thread's box as it ended.
   drafts.set("reply:t-a", "> a?\n\nHalf an answer");
   run.answer({ picked: [], typed: "Half an answer", skipped: false });
@@ -255,7 +255,7 @@ test("a choice alone goes to the thread only when the chat went ahead with anoth
   const run = new RoundRun(client, () => undefined);
   run.heard(items("a", "b", "c"));
   state.waits = ["c"];
-  state.refuses = 'question "a" was answered and sent already';
+  state.refuses = 'The question "a" was already answered and sent';
   run.answer({ picked: ["Left"], skipped: false });
   await wait(TAKE_BACK_MS + 1_000);
   expect(told).toEqual([]);
@@ -333,9 +333,7 @@ test("refused after the round was left, it is told, and the words are kept with 
   run.answer({ picked: [], typed: "Up", skipped: false });
   run.close();
   await wait(1_000);
-  expect(lost).toEqual([
-    "An answer did not go through: No room. Its question still waits for you.",
-  ]);
+  expect(lost).toEqual(["Could not send an answer. No room. The question is still open."]);
   expect(JSON.parse(drafts.get("answers:t-a:e2") ?? "{}")).toMatchObject({ a: { typed: "Up" } });
 });
 

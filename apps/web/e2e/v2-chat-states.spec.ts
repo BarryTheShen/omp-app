@@ -12,7 +12,7 @@ realTest.describe("new UI chat states", () => {
       const box = page.getByRole("textbox", { name: "Message" });
       await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
-      const welcome = page.getByText("What are we working on?");
+      const welcome = page.getByText("What do you want to work on?");
       await expect(welcome).toBeVisible();
       // The welcome names the folder by the end of its path.
       const tail = `…/${realApp.folder.split("/").slice(-2).join("/")}`;
@@ -118,7 +118,7 @@ realTest.describe("new UI chat states", () => {
           exact: true,
         }),
       ).toBeVisible({ timeout: 30_000 });
-      await expect(wrong.getByText("Could not reach the app")).toHaveCount(0);
+      await expect(wrong.getByText("Could not reach the server")).toHaveCount(0);
       // All it logs is the refused connection.
       expect(wrongProblems.filter((text) => !/WebSocket|401|403/i.test(text))).toEqual([]);
       await wrong.context().close();

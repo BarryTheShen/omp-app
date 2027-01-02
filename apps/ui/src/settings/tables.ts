@@ -28,7 +28,7 @@ const APPROVALS: readonly Choice[] = [
 ];
 
 const TIERS: readonly Choice[] = [
-  { value: "inherit", label: "As the chat" },
+  { value: "inherit", label: "Same as the chat" },
   { value: "none", label: "None" },
   { value: "auto", label: "Auto" },
   { value: "default", label: "Default" },
@@ -42,21 +42,21 @@ const TABLES: Readonly<Record<string, Table>> = {
   "retry.fallbackChains": {
     name: "Role or model",
     nameLike: "default",
-    says: "Goes on with, in this order, one a line",
+    says: "Fallbacks in order, one per line",
     like: "openai/gpt-4o-mini",
     takes: "lines",
   },
   "tools.approval": {
     name: "Tool",
     nameLike: "bash",
-    says: "What it may do",
+    says: "Permission",
     takes: "choice",
     choices: APPROVALS,
   },
   "bash.patterns": {
     name: "Command",
     nameLike: "git status*",
-    says: "What it may do",
+    says: "Permission",
     takes: "choice",
     choices: APPROVALS,
     fields: ["match", "approval"],
@@ -64,7 +64,7 @@ const TABLES: Readonly<Record<string, Table>> = {
   "task.agentModelOverrides": {
     name: "Agent",
     nameLike: "task",
-    says: "Its model, or several to try in this order, one a line",
+    says: "Model, or several in order, one per line",
     like: "openai/gpt-4o-mini",
     takes: "lines",
     oneAsText: true,
@@ -72,7 +72,7 @@ const TABLES: Readonly<Record<string, Table>> = {
   "task.agentServiceTierOverrides": {
     name: "Agent",
     nameLike: "task",
-    says: "Its service tier",
+    says: "Service tier",
     takes: "choice",
     choices: TIERS,
   },
@@ -93,7 +93,7 @@ const TABLES: Readonly<Record<string, Table>> = {
   "task.agentAdvisor": {
     name: "Agent",
     nameLike: "task",
-    says: "Its advisor",
+    says: "Advisor",
     like: "on, off or a model",
     takes: "text",
   },
@@ -171,8 +171,8 @@ export function tableValue(
     const name = row.name.trim();
     const text = row.text.trim();
     if (name === "" && (text === "" || table.takes === "choice")) continue;
-    if (name === "") return { wrong: `Type the ${its} of “${linesIn(text)[0]}”.` };
-    if (names.has(name) && table.fields === undefined) return { wrong: `${name} is there twice.` };
+    if (name === "") return { wrong: `Enter the ${its} of “${linesIn(text)[0]}”.` };
+    if (names.has(name) && table.fields === undefined) return { wrong: `${name} is listed twice.` };
     names.add(name);
     if (table.takes === "lines") {
       const lines = linesIn(text);
@@ -182,7 +182,7 @@ export function tableValue(
     if (text === "") return { wrong: `${name} has no value.` };
     const whole = /^\d+$/.test(text) && Number(text) > 0;
     if (table.takes === "number" && !whole)
-      return { wrong: `${name} takes a whole number above 0.` };
+      return { wrong: `${name} requires a whole number above 0.` };
     pairs.push([name, whole ? Number(text) : text]);
   }
   const { fields } = table;

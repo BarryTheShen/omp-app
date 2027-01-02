@@ -38,7 +38,7 @@ const PORT_TAKEN = /^OAuth callback ports? [\d and]+ (?:is|are) in use/;
 /** Thrown into omp's sign-in when its question is cancelled; the command answers `cancelled` instead of failing. */
 export class SignInCancelled extends Error {
   constructor() {
-    super("Sign-in cancelled");
+    super("Sign-in canceled");
     this.name = "SignInCancelled";
   }
 }
@@ -112,10 +112,10 @@ export class SignIn {
       if (this.cancelled) return { cancelled: true };
       const said = error instanceof Error ? error.message : "";
       if (TIMED_OUT.test(said))
-        throw new Error("Nobody signed in for half an hour, so the sign-in ended. Start it again.");
+        throw new Error("The sign-in expired after 30 minutes. Start it again.");
       if (PORT_TAKEN.test(said))
         throw new Error(
-          "Another sign-in is still waiting, in another chat or in omp's terminal. Finish or cancel that one first.",
+          "Another sign-in is still active in another chat or in omp's terminal. Finish or cancel it first.",
         );
       throw error;
     }

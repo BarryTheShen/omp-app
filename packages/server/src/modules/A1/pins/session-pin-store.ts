@@ -62,12 +62,16 @@ function toFailure(error: unknown, operation: string): AppFailure {
   if (isAppFailure(error)) return error;
   const code = errorCode(error);
   if (code === "EACCES" || code === "EPERM") {
-    return failure("permission", `Cannot ${operation}: permission denied.`, false);
+    return failure("permission", `Could not ${operation}. Permission was denied.`, false);
   }
   if (code === "ENOENT" || code === "ENOTDIR") {
-    return failure("not_found", `Cannot ${operation}: session pins file not found.`, false);
+    return failure(
+      "not_found",
+      `Could not ${operation}. The file of pinned chats does not exist.`,
+      false,
+    );
   }
-  return failure("internal", `Cannot ${operation}.`, false);
+  return failure("internal", `Could not ${operation}.`, false);
 }
 
 function reportError(callback: ((error: AppFailure) => void) | undefined, error: unknown): void {
@@ -125,12 +129,16 @@ function computeRevision(hash: string | null): string {
 function checkExpectedRevision(expected: string | null, rawHash: string | null): void {
   if (expected === null) {
     if (rawHash !== null) {
-      throw failure("conflict", "Cannot write session pins: the file already exists.", true);
+      throw failure(
+        "conflict",
+        "Could not save the pinned chats because the file already exists.",
+        true,
+      );
     }
     return;
   }
   if (expected !== computeRevision(rawHash)) {
-    throw failure("conflict", "Cannot write session pins: the file changed.", true);
+    throw failure("conflict", "Could not save the pinned chats because the file changed.", true);
   }
 }
 
@@ -147,7 +155,7 @@ function parsePinnedIds(snapshot: FileSnapshot): ThreadId[] {
   try {
     raw = JSON.parse(snapshot.content ?? "");
   } catch {
-    throw failure("invalid_args", "Session pins file contains malformed JSON.");
+    throw failure("invalid_args", "The file of pinned chats contains invalid JSON.");
   }
   const parsed = PinsFileContents.safeParse(raw);
   if (!parsed.success) {

@@ -57,7 +57,7 @@ export function QuickPanel({
                 key={prompt}
                 accessibilityRole="button"
                 accessibilityLabel={prompt}
-                accessibilityHint="Sends it. Touch and hold to change it first."
+                accessibilityHint="Sends the prompt. Touch and hold to edit it first."
                 onPress={() => onSend(prompt)}
                 onLongPress={() => onPut(prompt)}
                 style={({ pressed }) => [styles.prompt, pressed && styles.pressed]}
@@ -89,7 +89,9 @@ export function QuickPanel({
         )}
       </ScrollView>
       <Text style={styles.foot}>
-        {tab === "prompts" ? "Tap to send · hold to change it first" : "Tap to put it in the box"}
+        {tab === "prompts"
+          ? "Tap to send · Hold to edit first"
+          : "Select to insert in the message box"}
       </Text>
     </View>
   );

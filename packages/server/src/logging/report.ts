@@ -49,7 +49,7 @@ export function buildDebugReport(options: DebugReportOptions): string {
       `omp: ${options.omp?.version ?? "unknown"} at ${options.omp?.path ?? "unknown"}`,
       `log files: ${options.directory}`,
       "",
-      "This report holds the app's own log (no prompts, file contents, tokens or keys are written to",
+      "This report contains the app's own log (no prompts, file contents, tokens or keys are written to",
       "it) and the list of the processes of the chats and the statistics. File paths and error messages can appear in it.",
     ].join("\n"),
     `--- last ${lines} log lines ---\n${readLogTail(options.directory, lines)}`,

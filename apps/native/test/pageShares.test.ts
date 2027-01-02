@@ -61,12 +61,12 @@ test("a page shared already shows its own share, not one of another file or fold
 
 test("a share whose answer the line lost is found in the list; one that was not made is told", async () => {
   const lost = async () => {
-    throw new LinkLost("Connection to the app server closed");
+    throw new LinkLost("The connection to the server was closed");
   };
   const made = clientOf({ sharePage: lost, list: async () => listOf([shareOf(PAGE)]) });
   expect(await sharePage(made, FOLDER, PAGE)).toEqual(shareOf(PAGE));
   const not = clientOf({ sharePage: lost, list: async () => listOf([]) });
-  expect(sharePage(not, FOLDER, PAGE)).rejects.toThrow("Connection to the app server closed");
+  expect(sharePage(not, FOLDER, PAGE)).rejects.toThrow("The connection to the server was closed");
   let listed = false;
   const refusing = clientOf({
     sharePage: async () => {
@@ -91,7 +91,7 @@ test("stopping one that ended meanwhile is no failure; any other refusal is", as
       }),
       shareOf(PAGE),
     );
-  await stopping(refused("not_found", "That share has ended."));
+  await stopping(refused("not_found", "This share has ended."));
   expect(stopping(refused("conflict", "Not now."))).rejects.toThrow("Not now.");
 });
 

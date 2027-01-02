@@ -14,17 +14,17 @@ import { moment } from "../clock";
 export const TO_ALL = {
   title: "Message to all",
   about:
-    "It wakes nobody: who is at work reads it at the next step, the others with their next turn.",
-  field: "What they should know",
-  to: "Goes to",
-  counts: "Counts for",
-  forGood: "Each new job of an agent reads it, until you take it back.",
+    "The message does not start any agent. Running agents read it at their next step, the others at their next turn.",
+  field: "Message",
+  to: "Recipients",
+  counts: "Valid for",
+  forGood: "Each new job of an agent reads the message until you withdraw it.",
   send: "Send",
   sent: "Sent",
-  takeBack: "Take back",
+  takeBack: "Withdraw",
   /** The right an agent's page gives it. */
   may: "Send a message to all agents and chats",
-  mayHint: `In its own name, at most ${AGENT_BROADCASTS_A_DAY} a day. You see each one and can take it back`,
+  mayHint: `In its own name, at most ${AGENT_BROADCASTS_A_DAY} a day. You see every message and can withdraw it`,
 } as const;
 
 /** How long one counts, as it is chosen. */
@@ -66,10 +66,10 @@ export const backInForm = (refused: ToAllTyped, typed: ToAllTyped): ToAllTyped =
 /** What it lacks to be sent; null: nothing. */
 export function toAllLacks({ text, to }: ToAllTyped): string | null {
   const length = text.trim().length;
-  if (length === 0) return "Write what they should know.";
+  if (length === 0) return "Enter a message.";
   if (length > BROADCAST_TEXT_MAX)
-    return `At most ${BROADCAST_TEXT_MAX.toLocaleString("en-US")} letters.`;
-  return to.agents || to.chats ? null : "Say whom it goes to.";
+    return `At most ${BROADCAST_TEXT_MAX.toLocaleString("en-US")} characters.`;
+  return to.agents || to.chats ? null : "Select the recipients.";
 }
 
 /** One as it stands in the list from the press on; the server's own answers for it later, under the same `call`. */
@@ -107,11 +107,11 @@ export const sentLine = ({ by, to, at }: Broadcast, now: number): string =>
 
 /** Until when it counts, or since when it does not. */
 export function countsLine(sent: Broadcast, now: number): string {
-  if (sent.takenBackAt !== null) return `Taken back ${moment(sent.takenBackAt, now)}`;
-  if (sent.until === null) return "Counts until you take it back";
+  if (sent.takenBackAt !== null) return `Withdrawn ${moment(sent.takenBackAt, now)}`;
+  if (sent.until === null) return "Valid until you withdraw it";
   return isBroadcastOver(sent, now)
-    ? `Over since ${moment(sent.until, now)}`
-    : `Counts until ${moment(sent.until, now)}`;
+    ? `Expired ${moment(sent.until, now)}`
+    : `Valid until ${moment(sent.until, now)}`;
 }
 
 /** The agents that are named before the others are counted. */
@@ -129,6 +129,6 @@ export function readBy(
     ...(chats === 0 ? [] : [chats === 1 ? "1 chat" : `${chats} chats`]),
   ];
   const last = parts.pop();
-  if (last === undefined) return "Nobody has read it yet";
+  if (last === undefined) return "Not read yet";
   return `Read by ${parts.length === 0 ? last : `${parts.join(", ")} and ${last}`}`;
 }

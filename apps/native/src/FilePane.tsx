@@ -159,7 +159,7 @@ export function FilePane({
         </Text>
         <HeadButton
           icon="arrow.up.left.and.arrow.down.right"
-          label={`Open ${name} over the whole window`}
+          label={`Open ${name} in full size`}
           onPress={onWide}
         />
         <HeadButton

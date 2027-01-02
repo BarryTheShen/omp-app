@@ -89,10 +89,10 @@ describe("watches on the whole server", () => {
         await Bun.write(flag, "");
         const second = await start();
         const after = on(second);
-        const said = await after.posted(thread, "has ended by itself");
+        const said = await after.posted(thread, "has ended");
         expect(said).toMatchObject({ by: { kind: "app" } });
         expect(said?.type === "update" ? said.text : "").toContain("it is there");
-        await until(async () => (await requests()).includes("has ended by itself"), 60_000);
+        await until(async () => (await requests()).includes("has ended"), 60_000);
         await until(async () => (await list(second))[0]?.over?.how === "well", 10_000);
         await second.client.port(WatchesPort).stop({ name: "cert" });
         await second.client.port(WatchesPort).stop({ name: "cert" });

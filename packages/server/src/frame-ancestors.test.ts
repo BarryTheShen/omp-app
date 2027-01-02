@@ -58,7 +58,7 @@ describe("parseFrameAncestors", () => {
       "file:",
       "https://notes.example.com:8443 http://evil.example.com",
     ]) {
-      expect(() => parseFrameAncestors(value)).toThrow("OMP_APP_FRAME_ANCESTORS takes");
+      expect(() => parseFrameAncestors(value)).toThrow("OMP_APP_FRAME_ANCESTORS requires");
     }
   });
 });

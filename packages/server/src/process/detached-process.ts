@@ -348,7 +348,7 @@ class DetachedOmpProcess implements OmpProcess {
     if (!hostsFolderIsPrivate(options.hostsDir))
       throw failure(
         "omp_exited",
-        `The chat hosts' folder ${options.hostsDir} is not this user's alone; another user may have made it.`,
+        `The folder for chats, ${options.hostsDir}, does not belong only to this user. Another user may have created it.`,
       );
     const { wall } = options;
     const files = hostFiles(options.hostsDir, processId, wall !== undefined);

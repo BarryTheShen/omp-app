@@ -169,7 +169,7 @@ describe("createPlanDocumentStore", () => {
     expect(error).toBeInstanceOf(AppFailure);
     expect((error as AppFailure).appError).toEqual({
       code: "conflict",
-      message: "The plan changed; reload before saving.",
+      message: "The plan was changed. Reload it before you save.",
       retryable: true,
     });
   });

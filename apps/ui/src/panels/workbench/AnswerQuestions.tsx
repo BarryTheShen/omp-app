@@ -28,7 +28,7 @@ export function AsksPill({
     <button
       type="button"
       aria-label={`${words} for you`}
-      title="Answer them one at a time"
+      title="Answer one at a time"
       onClick={onOpen}
       className={cn(
         "flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/15 px-2.5 text-xs font-medium text-warn-ink tabular-nums outline-none hover:bg-warn/25 focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 max-sm:px-4 max-sm:text-sm tablet:h-11 tablet:px-4",

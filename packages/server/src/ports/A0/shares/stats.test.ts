@@ -109,7 +109,7 @@ describe("omp's statistics page (#2836 D6)", () => {
 
   test("an omp that ends before naming a page is a failure to start", async () => {
     const stats = await standIn(BROKEN);
-    await expect(stats.start()).rejects.toThrow("omp's statistics page did not start.");
+    await expect(stats.start()).rejects.toThrow("Could not start omp's statistics page.");
   }, 20_000);
 
   test("once its page listens, it opens omp's live stream once, which keeps omp's numbers current", async () => {

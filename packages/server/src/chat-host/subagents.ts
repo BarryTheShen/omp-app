@@ -34,7 +34,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import type { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { isEnoent } from "@oh-my-pi/pi-utils";
-import { HELPERS_RECENT_MS } from "@omp-app/contracts";
+import { asSentence, HELPERS_RECENT_MS } from "@omp-app/contracts";
 import {
   HELPER_NAME_MAX,
   HELPERS_MAX,
@@ -344,7 +344,7 @@ export class SubagentRoster {
         this.#running.get(selector.subagentId)?.sessionFile ??
         this.#transcripts.get(selector.subagentId);
       if (!file)
-        throw new Error(`Unknown subagent or session file unavailable: ${selector.subagentId}`);
+        throw new Error(`Could not find the subagent or its session file. ${selector.subagentId}`);
       return file;
     }
     if (selector.sessionFile) {
@@ -540,7 +540,7 @@ export async function steerSubagent(
   message: string,
   log: (line: string) => void,
 ): Promise<void> {
-  const notRunning = new Error(`Subagent not running: ${id}`);
+  const notRunning = new Error(`The subagent ${id} is not running.`);
   const owned = ownedRunning(roster, id);
   if (!owned) throw notRunning;
   let session: AgentSessionHandle;
@@ -572,7 +572,7 @@ export async function wakeSubagent(
   const ref = registry.get(id);
   // The registry is the process's: it also has the main agent, and those of a session this chat has left.
   if (chatFile === undefined || ref?.kind !== "sub" || !isSessionTreeRef(ref, chatFile))
-    throw new Error(`Unknown subagent: ${id}`);
+    throw new Error(`There is no subagent ${id}.`);
   await give(await AgentLifecycleManager.global().ensureLive(id), id, message, log);
 }
 
@@ -600,7 +600,7 @@ async function give(
     await accepted.promise;
   } catch (error) {
     throw new Error(
-      `Subagent refused the message: ${error instanceof Error ? error.message : String(error)}`,
+      `The subagent did not accept the message. ${asSentence(error instanceof Error ? error.message : String(error))}`,
     );
   } finally {
     unsubscribe();

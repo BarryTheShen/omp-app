@@ -47,7 +47,7 @@ export function waysPast(changed: readonly string[]): (path: string) => string |
       if (folders.some((folder) => under(next, folder)))
         throw new AppFailure({
           code: "conflict",
-          message: `A link at ${next} stands on the way to ${path}, in a folder an agent may change. Look where it leads, and name that place on the agent's page.`,
+          message: `${next} is a link on the way to ${path}, in a folder that an agent can change. Check where it leads, and enter that location on the agent's page.`,
           retryable: false,
         });
       links += 1;

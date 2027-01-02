@@ -78,20 +78,20 @@ realTest.describe("new UI folder switch", () => {
       await mkdir(join(realApp.otherFolder, "docs"));
       const dialog = page.getByRole("dialog", { name: "Open a folder" });
       const field = dialog.getByRole("textbox", { name: "Folder path" });
-      const rows = dialog.getByRole("list", { name: "Folders in it" }).getByRole("button");
+      const rows = dialog.getByRole("list", { name: "Subfolders" }).getByRole("button");
       await folderButton(page).click();
       await page.getByRole("menuitem", { name: "Open a folder…" }).click();
 
       // By clicks: up from the folder shown, and into the one beside it.
-      await dialog.getByRole("button", { name: "The folder above" }).click();
+      await dialog.getByRole("button", { name: "Parent folder" }).click();
       await dialog.getByRole("button", { name: other, exact: true }).click();
-      await expect(rows).toHaveText(["The folder above", "deep", "docs"]);
+      await expect(rows).toHaveText(["Parent folder", "deep", "docs"]);
       await expect(dialog.getByRole("button", { name: `Open ${other}` })).toBeVisible();
 
       // By keys: part of a name fits one folder, and Enter opens it.
       await expect(field).toBeFocused();
       await field.pressSequentially("OC");
-      await expect(rows).toHaveText(["The folder above", "docs"]);
+      await expect(rows).toHaveText(["Parent folder", "docs"]);
       await field.press("Enter");
       await expect(dialog).toBeHidden();
       await expect(folderButton(page)).toHaveAccessibleName(`Folder: ${realApp.otherFolder}/docs`);
@@ -100,7 +100,7 @@ realTest.describe("new UI folder switch", () => {
       await folderButton(page).click();
       await page.getByRole("menuitem", { name: "Open a folder…" }).click();
       await field.fill(`${realApp.otherFolder}/deep/de`);
-      await expect(rows).toHaveText(["The folder above", "deeper"]);
+      await expect(rows).toHaveText(["Parent folder", "deeper"]);
       await rows.last().click();
       await dialog.getByRole("button", { name: "Open deeper" }).click();
       await expect(folderButton(page)).toHaveAccessibleName(
@@ -120,14 +120,14 @@ realTest.describe("new UI folder switch", () => {
 
       await openFolder(page, "code/app");
       await expect(dialog.getByRole("alert")).toHaveText(
-        "Type the full path to the folder, for example /home/you/project.",
+        "Enter the full path to the folder, for example /home/you/project.",
       );
       await dialog
         .getByRole("textbox", { name: "Folder path" })
         .fill(`${realApp.otherFolder}/missing`);
       await dialog.getByRole("button", { name: "Open" }).click();
       await expect(dialog.getByRole("alert")).toHaveText(
-        "That folder doesn't exist. Check the path.",
+        "This folder does not exist. Check the path.",
       );
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
@@ -173,7 +173,7 @@ realTest.describe("new UI folder switch", () => {
       await popover.getByRole("button", { name: "Next" }).click();
       await expect(title).toHaveText("Switch folders");
       await folderButton(page).click();
-      await expect(title).toHaveText("Pick one");
+      await expect(title).toHaveText("Select a folder");
       await page.keyboard.press("Escape");
       await expect(popover).toHaveCount(0);
 

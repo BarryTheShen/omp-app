@@ -531,7 +531,7 @@ async function withIndex<T>(file: string, read: (index: FileIndex) => Promise<T>
     if (!(error instanceof StaleIndex)) throw error;
     throw new AppFailure({
       code: "unavailable",
-      message: "The session file changed while it was read; try again.",
+      message: "The chat's file changed while it was being loaded. Try again.",
       retryable: true,
     });
   }
@@ -871,7 +871,7 @@ async function readEntryWindowFromEnd(
     }
     if (!leafFound) {
       if (request.leafId === undefined) return await readEntryWindowFromIndex(file, request);
-      throw notFound("That entry is not in this session file");
+      throw notFound("This entry is not in this chat");
     }
     return {
       leafId,
@@ -906,11 +906,11 @@ async function readEntryWindowFromIndex(
       };
     }
     const path = branchOf(index, leafId);
-    if (path === undefined) throw notFound("That entry is not in this session file");
+    if (path === undefined) throw notFound("This entry is not in this chat");
     let from = 0;
     if (request.before !== undefined) {
       const at = path.indexOf(request.before);
-      if (at === -1) throw notFound("That entry is not on this branch");
+      if (at === -1) throw notFound("This entry is not on this branch");
       from = at + 1;
     }
     const budget = request.byteBudget ?? DEFAULT_WINDOW_BYTES;
@@ -1026,7 +1026,7 @@ export async function readResultOutput(
   } finally {
     await handle.close();
   }
-  throw notFound("That call has no result in this session file");
+  throw notFound("This step has no result in this chat");
 }
 
 /** One entry as omp wrote it, with no output cut; with `blobsDir`, its saved pictures' bytes in it. */
@@ -1039,7 +1039,7 @@ export async function readEntryOutput(
   if (shown !== undefined) return withImageBlobs(shown.entry, blobsDir);
   return withIndex(file, async (index) => {
     const record = index.records.get(entryId);
-    if (record === undefined) throw notFound("That entry is not in this session file");
+    if (record === undefined) throw notFound("This entry is not in this chat");
     return withImageBlobs(await readEntry(file, entryId, record), blobsDir);
   });
 }

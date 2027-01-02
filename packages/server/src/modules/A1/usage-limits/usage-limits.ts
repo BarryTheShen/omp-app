@@ -270,10 +270,10 @@ function parseUsageOutput(text: string, fetchedAt: number): UsageLimitsResult {
   try {
     json = JSON.parse(text);
   } catch {
-    return unavailable("omp's usage output could not be read.");
+    return unavailable("Could not read omp's usage data.");
   }
   const usage = UsageInput.safeParse(json);
-  if (!usage.success) return unavailable("omp's usage output was not in a form this app reads.");
+  if (!usage.success) return unavailable("omp's usage data has an unknown format.");
   return {
     state: "ready",
     fetchedAt: new Date(fetchedAt).toISOString(),
@@ -302,7 +302,7 @@ async function runOmpUsage(
   } catch {
     return {
       kind: "failed",
-      reason: "omp could not be started, so provider limits were not read.",
+      reason: "Could not start omp to read the usage limits.",
     };
   }
 
@@ -324,14 +324,17 @@ async function runOmpUsage(
     if (outcome === "timeout") {
       return {
         kind: "failed",
-        reason: `omp did not report provider limits within ${Math.round(timeoutMs / 1000)} seconds.`,
+        reason: `omp did not report usage limits within ${Math.round(timeoutMs / 1000)} seconds.`,
       };
     }
     if (outcome === undefined) {
-      return { kind: "failed", reason: "omp's usage output could not be read." };
+      return { kind: "failed", reason: "Could not read omp's usage data." };
     }
     if (outcome.exitCode !== 0) {
-      return { kind: "failed", reason: `omp usage stopped with exit code ${outcome.exitCode}.` };
+      return {
+        kind: "failed",
+        reason: `Could not load the usage limits. omp stopped with exit code ${outcome.exitCode}.`,
+      };
     }
     return { kind: "output", text: outcome.stdout };
   } finally {

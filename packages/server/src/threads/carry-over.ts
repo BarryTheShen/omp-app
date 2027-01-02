@@ -43,7 +43,7 @@ export async function carryOverQuestions(
       {
         title: `Questions from ${title ?? "a chat"}`.slice(0, 200),
         kind: "question",
-        text: "Questions this chat asked before Workbench, carried over: answer them here, and the answers go to the chat.",
+        text: "These questions were asked before the Workbench existed. Answer them here, and the answers are sent to the chat.",
         owner: chat.threadId,
       },
       APP,
@@ -64,11 +64,7 @@ export async function carryOverQuestions(
         const words = records
           .map((record) => `- ${record.header ?? record.question} (${record.questionId})`)
           .join("\n");
-        await store.post(
-          thread.id,
-          { type: "message", text: `Carried over as text:\n${words}` },
-          APP,
-        );
+        await store.post(thread.id, { type: "message", text: `Copied as text:\n${words}` }, APP);
         continue;
       }
       for (const record of records) {

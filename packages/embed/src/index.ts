@@ -239,12 +239,12 @@ export function appAddressOf(
   typed: string,
 ): { readonly address: string } | { readonly problem: string } {
   const text = typed.trim();
-  if (text === "") return { problem: `Type ${brand.name}'s address.` };
+  if (text === "") return { problem: `Enter ${brand.name}'s address.` };
   let url: URL;
   try {
     url = new URL(text);
   } catch {
-    return { problem: `"${text}" is not an address. It starts with https://.` };
+    return { problem: `"${text}" is not a valid address. An address starts with https://.` };
   }
   const loopback =
     url.protocol === "http:" &&
@@ -252,7 +252,7 @@ export function appAddressOf(
     url.port !== "";
   if (url.protocol !== "https:" && !loopback)
     return {
-      problem: `${brand.name}'s address starts with https://, or is http://127.0.0.1 with its port when the app runs on this computer.`,
+      problem: `The address must start with https://, or be http://127.0.0.1 with a port if the app runs on this computer.`,
     };
   return { address: url.origin };
 }

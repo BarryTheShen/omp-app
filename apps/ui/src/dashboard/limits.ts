@@ -3,7 +3,7 @@
  * no DOM, React's hooks only.
  */
 import type { AppClient } from "@omp-app/client";
-import { UsageLimitStore, UsageLimitsResult } from "@omp-app/contracts";
+import { asSentence, UsageLimitStore, UsageLimitsResult } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { follow } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
@@ -65,7 +65,8 @@ export function useLimits(
         .then(read)
         .catch(
           (failure: unknown) =>
-            alive && setProblem(`Could not read your accounts' usage: ${failureText(failure)}`),
+            alive &&
+            setProblem(`Could not load your accounts' usage. ${asSentence(failureText(failure))}`),
         );
     };
     const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);

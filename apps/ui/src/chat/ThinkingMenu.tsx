@@ -83,7 +83,7 @@ export function ThinkingMenu({
         <DropdownMenuGroup>
           <DropdownMenuLabel>Thinking</DropdownMenuLabel>
           {levels === null ? (
-            <p className="px-1.5 py-1 text-sm text-t3">Reading the levels…</p>
+            <p className="px-1.5 py-1 text-sm text-t3">Loading the thinking levels…</p>
           ) : levels.length === 0 ? (
             <p className="px-1.5 py-1 text-sm text-t3">This model has no thinking levels.</p>
           ) : (

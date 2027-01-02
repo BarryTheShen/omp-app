@@ -249,7 +249,7 @@ export function AttachPanel({
           <Row
             icon="key"
             title="Secret"
-            detail="The message gets its placeholder"
+            detail="Your message receives its placeholder"
             onPress={onSecret}
           />
         )}
@@ -257,7 +257,7 @@ export function AttachPanel({
           <Row
             icon="clock.arrow.circlepath"
             title="Recent recordings"
-            detail="What you said, with its audio"
+            detail="Your recordings with their audio"
             onPress={onRecent}
           />
         )}

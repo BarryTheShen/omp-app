@@ -50,7 +50,7 @@ export function cutText(
   const tail = bytes.subarray(bytes.length - tailBytes).toString("utf8");
   const omitted = bytes.length - limit;
   return {
-    text: `${head}\n… ${omitted} bytes left out (load the full output to see them) …\n${tail}`,
+    text: `${head}\n… ${omitted} bytes omitted (load the full output to see them) …\n${tail}`,
     shownBytes: limit,
     totalBytes: bytes.length,
   };

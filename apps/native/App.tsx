@@ -196,14 +196,14 @@ function Connected({ server, onLeave }: { server: SavedServer; onLeave: (left: L
       forgotten: true,
       notice: ended
         ? null
-        : "The server could not be reached, so it still lists this iPhone. Remove it there, in Settings → App → Devices.",
+        : "Could not reach the server, so it still lists this iPhone. Remove the iPhone there, in Settings → App → Devices.",
     });
   }, [client, server, onLeave]);
 
   const askToForget = useCallback(() => {
     Alert.alert(
       new URL(server.origin).host,
-      "Forget this server? Its chats go from this iPhone, and what you typed and did not send. The app pairs again before it can reach it.",
+      "Remove this server? Its chats and your unsent text are deleted from this iPhone. To use the server again, you must pair the app again.",
       [
         { text: "Cancel", style: "cancel" },
         { text: "Forget", style: "destructive", onPress: () => void forget() },

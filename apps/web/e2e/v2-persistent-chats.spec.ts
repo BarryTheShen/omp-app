@@ -17,7 +17,7 @@ realTest.describe("persistent agents", () => {
     chatList(page).getByRole("region", { name, exact: true });
   const row = (page: Page, name: "Agents" | "Chats", title: string) =>
     part(page, name).getByRole("button", { name: new RegExp(`^${title}(,|$)`) });
-  const kind = (page: Page) => page.getByRole("group", { name: "What this new chat is" });
+  const kind = (page: Page) => page.getByRole("group", { name: "New chat type" });
 
   async function say(page: Page, word: string): Promise<void> {
     const box = messageBox(page);
@@ -43,7 +43,7 @@ realTest.describe("persistent agents", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await expect(welcome(page)).toBeVisible();
-      await expect(part(page, "Agents")).toContainText("None yet.");
+      await expect(part(page, "Agents")).toContainText("No wake-ups yet.");
       const agent = kind(page).getByRole("button", { name: "Persistent agent" });
       await expect(kind(page).getByRole("button", { name: "Chat" })).toHaveAttribute(
         "aria-pressed",
@@ -52,7 +52,7 @@ realTest.describe("persistent agents", () => {
       const before = await messageBox(page).boundingBox();
       await agent.click();
       await expect(agent).toHaveAttribute("aria-pressed", "true");
-      await expect(page.getByText("Its work goes on for good")).toBeVisible();
+      await expect(page.getByText("A permanent chat, listed under Agents.")).toBeVisible();
       // What it says of the choice moves nothing.
       expect(await messageBox(page).boundingBox()).toEqual(before);
       await page.screenshot({ path: join(screenshots, "persistent-new.png") });
@@ -63,7 +63,7 @@ realTest.describe("persistent agents", () => {
       await expect(agent).toHaveAttribute("aria-pressed", "true");
 
       // Nothing was said in it yet: it is no agent.
-      await expect(part(page, "Agents")).toContainText("None yet.");
+      await expect(part(page, "Agents")).toContainText("No wake-ups yet.");
       await say(page, "keeper");
       await expect(kind(page)).toHaveCount(0);
       const mine = row(page, "Agents", "count_reply keeper");
@@ -84,7 +84,7 @@ realTest.describe("persistent agents", () => {
       await choose(page, "count_reply keeper", "Move to Chats");
       await expect(row(page, "Chats", "count_reply keeper")).toBeVisible();
       await expect(mine).toHaveCount(0);
-      await expect(part(page, "Agents")).toContainText("None yet.");
+      await expect(part(page, "Agents")).toContainText("No wake-ups yet.");
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -170,7 +170,7 @@ realTest.describe("persistent agents", () => {
       await expect(row(page, "Agents", "Seeded chat 1")).toBeVisible({ timeout: 60_000 });
       const notice = transcript(page).locator('[data-custom-type="app-notice"]');
       await expect(notice).toContainText(
-        "This chat made itself a persistent agent. It stands under Agents in the chat list.",
+        "This chat is now a persistent agent, by its own choice. It is listed under Agents.",
         { timeout: 60_000 },
       );
 

@@ -192,7 +192,7 @@ realTest.describe("the browser extension in Chrome", () => {
         const awayTabs = () =>
           browser.pages().filter((page) => page.url() === `http://localhost:${port}/mail`).length;
         const question = panel.getByRole("alertdialog", {
-          name: `Let this chat go to localhost:${port}?`,
+          name: `Allow this chat to open localhost:${port}?`,
         });
         await send(panel, away);
         await expect(question).toBeVisible({ timeout: 60_000 });

@@ -43,7 +43,7 @@ export function BoxMenuPanel({
         <View style={styles.spacer} />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={commands ? "Close the commands" : "Close the list"}
+          accessibilityLabel={commands ? "Close the command list" : "Close the list"}
           onPress={onDismiss}
           hitSlop={10}
         >
@@ -53,10 +53,10 @@ export function BoxMenuPanel({
       {rows.length === 0 && !loading ? (
         <Text style={styles.empty}>
           {commands
-            ? "No command matches."
+            ? "No matching commands."
             : trigger.query === ""
-              ? "Type a part of a name."
-              : "Nothing matches."}
+              ? "Enter part of a name."
+              : "No results."}
         </Text>
       ) : (
         <ScrollView

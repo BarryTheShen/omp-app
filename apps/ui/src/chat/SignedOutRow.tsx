@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import type { SignedOut } from "@omp-app/contracts/chat-host";
 import { LogIn, Play, Replace, RotateCcw, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -48,7 +49,9 @@ export function SignedOutRow({
   // A notice says nothing until it is known to hold: one from before a sign-in comes again as the chat opens.
   if (onRetry === undefined && missing !== true) return null;
   const retry = (): Promise<void> | undefined =>
-    onRetry?.().catch((failure: unknown) => setProblem(`Could not retry: ${say(failure)}`));
+    onRetry?.().catch((failure: unknown) =>
+      setProblem(`Could not retry. ${asSentence(say(failure))}`),
+    );
   const back = missing === false && !signingIn;
   return (
     <div
@@ -69,7 +72,7 @@ export function SignedOutRow({
         {back ? (
           <Button size="sm" onClick={() => void retry()}>
             <Play />
-            Go on
+            Continue
           </Button>
         ) : (
           <>
@@ -81,7 +84,9 @@ export function SignedOutRow({
                 setProblem(null);
                 onSignIn(what.name)
                   .then((signedIn) => (signedIn ? retry() : undefined))
-                  .catch((failure: unknown) => setProblem(`Not signed in: ${say(failure)}`))
+                  .catch((failure: unknown) =>
+                    setProblem(`Could not sign in. ${asSentence(say(failure))}`),
+                  )
                   .finally(() => setSigningIn(false));
               }}
             >

@@ -19,7 +19,7 @@ export function TypeMark({
   const open = () =>
     showSheet(
       {
-        title: "What this needs of you",
+        title: "Required from you",
         message: QUESTION_TYPES.map(({ name, says }) => `${name}: ${says}`).join("\n"),
         options: [
           ...QUESTION_TYPES.map((each) => `${each.type === type ? "✓ " : ""}${each.name}`),
@@ -35,8 +35,8 @@ export function TypeMark({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Needs of you: ${typeName(type)}`}
-      accessibilityHint="Says that it needs something else"
+      accessibilityLabel={`Required from you: ${typeName(type)}`}
+      accessibilityHint="Changes the type of the question"
       hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
       onPress={open}
       style={({ pressed }) => [styles.mark, pressed && styles.pressed]}

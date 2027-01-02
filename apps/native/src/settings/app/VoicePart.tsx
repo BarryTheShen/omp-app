@@ -5,7 +5,12 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import { type SpeechSettings, type SpeechTestResult, SpeechToTextPort } from "@omp-app/contracts";
+import {
+  asSentence,
+  type SpeechSettings,
+  type SpeechTestResult,
+  SpeechToTextPort,
+} from "@omp-app/contracts";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -43,7 +48,7 @@ export function VoicePart({ client }: { client: AppClient }) {
   if (settings === null)
     return (
       <Section title="Voice input">
-        <Text style={kit.muted}>Reading…</Text>
+        <Text style={kit.muted}>Loading…</Text>
       </Section>
     );
   const servers = drafts ?? settings.servers.map(draftOf);
@@ -84,7 +89,7 @@ export function VoicePart({ client }: { client: AppClient }) {
       <RecentRecordings client={client} visible={recentOpen} onClose={() => setRecentOpen(false)} />
       <Line
         title="Voice input"
-        detail="A microphone in the message box: what you say goes to your own transcription server, and the text comes back into the box. Each part is kept until its text is in, so a failure loses nothing."
+        detail="Adds a microphone to the message box. Your speech is sent to your own transcription server, and the text is inserted in the message box. Each part is saved until it is transcribed, so nothing is lost if a transcription fails."
       >
         <AppSwitch
           accessibilityLabel="Voice input"
@@ -95,7 +100,7 @@ export function VoicePart({ client }: { client: AppClient }) {
       </Line>
       <Line
         title="Transcription servers"
-        detail="Tried in order: the next one when the one before fails. The address ends in /v1."
+        detail="Tried in order. If one server fails, the next one is used. The address ends in /v1."
       />
       {servers.map((server, place) => {
         const result = tests[server.id];
@@ -124,7 +129,7 @@ export function VoicePart({ client }: { client: AppClient }) {
             </Line>
             <Field
               label="Model"
-              placeholder="Model (may be empty)"
+              placeholder="Model (optional)"
               value={server.model}
               onChangeText={(model) => edit(server.id, { model })}
             />
@@ -133,8 +138,8 @@ export function VoicePart({ client }: { client: AppClient }) {
               secureTextEntry
               placeholder={
                 server.hasKey && !server.removeKey
-                  ? "Key kept (type to change)"
-                  : "Key (if it needs one)"
+                  ? "Key saved (type to change)"
+                  : "Key (if required)"
               }
               value={server.key}
               onChangeText={(key) => edit(server.id, { key })}
@@ -157,8 +162,8 @@ export function VoicePart({ client }: { client: AppClient }) {
             {result === undefined || result === "testing" ? null : (
               <Text style={result.ok ? styles.ok : styles.bad}>
                 {result.ok
-                  ? `Works: answered in ${result.ms} ms.`
-                  : `Failed: ${result.error ?? "no answer"}`}
+                  ? `Works. Answered in ${result.ms} ms.`
+                  : `Failed. ${asSentence(result.error ?? "No answer")}`}
               </Text>
             )}
           </View>
@@ -166,7 +171,7 @@ export function VoicePart({ client }: { client: AppClient }) {
       })}
       <View style={styles.buttons}>
         <Button
-          label="Add a server"
+          label="Add server"
           disabled={servers.length >= SERVERS_MAX}
           onPress={() => setDrafts([...servers, newDraft(newId())])}
         />
@@ -179,7 +184,7 @@ export function VoicePart({ client }: { client: AppClient }) {
       </View>
       <Line
         title="Language"
-        detail="The languages you speak. Text the model hears in another language is taken for sounds (a cough, a sigh) and left out; Any language keeps all of it."
+        detail="The languages you speak. Text in other languages is treated as noise and removed. Any language keeps all text."
       >
         <Picker
           label="Language"
@@ -198,7 +203,7 @@ export function VoicePart({ client }: { client: AppClient }) {
           if (words !== settings.context) void save({ context: words });
         }}
       />
-      <Line title="Keep recordings for" detail="Each recording's audio and text, on the server.">
+      <Line title="Keep recordings for" detail="Audio and text of each recording on the server.">
         <Picker
           label="Keep recordings for"
           chosen={String(settings.keepDays)}

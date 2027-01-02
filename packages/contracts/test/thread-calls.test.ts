@@ -34,7 +34,7 @@ test("a call to a thread's tool says the thread's name, then what it says there,
     "The disk is almost full | the old one",
   );
   expect(row("thread_resolve", { id: DISK, text: "it is gone", withdraw: true })).toBe(
-    "The disk is almost full | taken back: it is gone",
+    "The disk is almost full | withdrawn: it is gone",
   );
   expect(row("thread_open", { title: "A new disk", kind: "task", text: "For [BACKUP]" })).toBe(
     "A new disk | For [BACKUP]",
@@ -43,19 +43,19 @@ test("a call to a thread's tool says the thread's name, then what it says there,
 
 test("a call without words says what it changes", () => {
   const update = (args: object): string => row("thread_update", { id: BACKUP, ...args });
-  expect(update({ progress: { done: 2, total: 5 } })).toBe("The backup | 2 of 5 steps done");
+  expect(update({ progress: { done: 2, total: 5 } })).toBe("The backup | 2 of 5 steps completed");
   // Its numbers still arriving.
   expect(update({ progress: { done: 2 } })).toBe("The backup | ");
   expect(update({ kind: "bug", title: "The backup stops" })).toBe(
-    "The backup | new name: The backup stops",
+    "The backup | renamed to The backup stops",
   );
-  expect(update({ kind: "bug", title: "The backup" })).toBe("The backup | new name");
+  expect(update({ kind: "bug", title: "The backup" })).toBe("The backup | renamed");
   expect(update({ eta: "+2h" })).toBe("The backup | ready: +2h");
-  expect(update({ eta: "none" })).toBe("The backup | no time any more");
+  expect(update({ eta: "none" })).toBe("The backup | expected time removed");
   expect(update({ tags: ["ios", "disk"] })).toBe("The backup | tags: ios, disk");
   expect(update({ kind: "bug" })).toBe("The backup | kind: bug");
   expect(row("thread_state", { id: BACKUP, state: "closed" })).toBe("The backup | closed");
-  expect(row("thread_state", { id: BACKUP, state: "open" })).toBe("The backup | open again");
+  expect(row("thread_state", { id: BACKUP, state: "open" })).toBe("The backup | reopened");
   expect(row("thread_link", { id: BACKUP, kind: "thread", thread: DISK })).toBe(
     "The backup | The disk is almost full",
   );

@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import {
   AppFailure,
+  asSentence,
   type SetWakeUpArgs,
   type StreamKey,
   streamKey,
@@ -33,7 +34,7 @@ const AGAIN_MS = 60_000;
 /** One looked at this far ahead of the clock was looked at by a clock that was wrong: it would not ring for days. */
 const WRONG_CLOCK_MS = 24 * 60 * 60_000;
 /** What the app says of a wake-up whose chat is gone. */
-const NO_CHAT = "Its chat is gone.";
+const NO_CHAT = "The chat no longer exists.";
 
 const NO_ZONE =
   'zone: name the time zone as the time zone database does ("Asia/Shanghai"). The app does not know where the user is: ask them if you do not either.';
@@ -138,7 +139,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
         id: `wake-up-${id}-${at}`,
         // Also heard before it is noted below that it rang.
         onFailed: (why) => {
-          problem = `The one for ${timeIn(wakeUp.zone, at)} has not reached the chat: ${why}`;
+          problem = `Could not send the wake-up for ${timeIn(wakeUp.zone, at)} to the chat. ${asSentence(why)}`;
           void book.note(id, { problem }).then(changed);
         },
       });
@@ -218,10 +219,10 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
   /** Why this chat can have no such wake-up; null: it can. */
   const lacks = ({ chat, id, zone }: Pick<KeptWakeUp, "chat" | "id" | "zone">): string | null => {
     if (context.isJob(chat))
-      return "This chat is one job of an agent and ends with it: what wakes the agent stands on its page.";
-    if (!isZone(zone)) return `There is no time zone “${zone}”. ${NO_ZONE}`;
+      return "This chat belongs to one job of an agent. Set the agent's triggers on its page.";
+    if (!isZone(zone)) return `The time zone “${zone}” does not exist. ${NO_ZONE}`;
     if (book.get(id) === undefined && book.of(chat).length >= WAKE_UPS_MAX)
-      return `This chat has ${WAKE_UPS_MAX} wake-ups, as many as one may have: remove one first.`;
+      return `This chat already has ${WAKE_UPS_MAX} wake-ups, which is the maximum. Remove one first.`;
     return null;
   };
 
@@ -245,7 +246,7 @@ export function createWakeUps(context: WakeUpsContext): WakeUps {
         list,
         set: async (args: unknown, { connectionId }: PortHandlerContext): Promise<null> => {
           const asked = args as SetWakeUpArgs;
-          refuseOthers(context.counts(connectionId), "Set it");
+          refuseOthers(context.counts(connectionId), "Set the wake-up");
           const why = lacks(asked);
           if (why !== null) throw refusedArgs(why);
           if (!(await context.known(asked.chat))) throw refusedArgs(NO_CHAT);

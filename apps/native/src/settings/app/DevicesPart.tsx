@@ -6,6 +6,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
+  asSentence,
   type DeviceOverview,
   DevicesPort,
   type PairedDevice,
@@ -50,7 +51,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
             if (!alive) return;
             if (failure instanceof AppFailure && failure.appError.code === "not_found")
               setOlder(true);
-            else setProblem(`Could not read the devices: ${failureWords(failure)}`);
+            else setProblem(`Could not load the devices. ${asSentence(failureWords(failure))}`);
           },
         );
     read();
@@ -95,8 +96,8 @@ export function DevicesPart({ client }: { client: AppClient }) {
     Alert.alert(
       `Remove ${device.name}?`,
       current
-        ? "This is the device you are using: its windows close, and it pairs again to come back."
-        : "Its windows close, and it pairs again to come back.",
+        ? "This is the device you are using. Its windows close, and you must pair it again to use the app."
+        : "Its windows close, and it must be paired again to use the app.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -110,20 +111,20 @@ export function DevicesPart({ client }: { client: AppClient }) {
   return (
     <Section title="Devices">
       <Text style={kit.muted}>
-        Each device that opens the app is paired once, and stays paired until you remove it here.
+        Each device is paired once and stays paired until you remove it here.
       </Text>
       {older ? (
-        <Text style={kit.muted}>This app server cannot pair devices yet; it needs an update.</Text>
+        <Text style={kit.muted}>This server cannot pair devices yet. Update the server.</Text>
       ) : overview === null ? (
         reading ? (
-          <Text style={kit.muted}>Reading…</Text>
+          <Text style={kit.muted}>Loading…</Text>
         ) : null
       ) : (
         <View style={{ gap: 8 }}>
           {overview.requests.map((request) => (
             <View key={request.id} style={kit.card}>
               <Text style={kit.text}>
-                {request.name} asks to pair, showing {request.code.slice(0, 3)}{" "}
+                {request.name} asks to pair and shows {request.code.slice(0, 3)}{" "}
                 {request.code.slice(3)}
               </Text>
               {fromOf(request) === null ? null : <Text style={kit.muted}>{fromOf(request)}</Text>}
@@ -175,7 +176,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
                 <View style={kit.row}>
                   {counts(device) || mine === undefined ? null : (
                     <Button
-                      label="It is mine"
+                      label="Confirm as mine"
                       primary
                       onPress={() => {
                         setProblem(null);

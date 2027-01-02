@@ -261,7 +261,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     copy: WorkCopy | null,
   ): Promise<ThreadId> => {
     const before = threads.read(thread);
-    if (before === null) throw new Error("Its thread is gone.");
+    if (before === null) throw new Error("The job's thread no longer exists.");
     if (before.summary.owner !== null) return before.summary.owner;
     const [first, ...later] = before.entries;
     const quotes = await context.quotes.of(thread);
@@ -288,7 +288,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       throw new Error(delivery.problem);
     if (delivery.outcome !== "sent")
       throw new JobMustWait(
-        delivery.outcome === "held" ? CHATS_ARE_HELD : "Its chat could not take it yet.",
+        delivery.outcome === "held" ? CHATS_ARE_HELD : "The chat could not accept the job yet.",
       );
     const chat = delivery.threadId;
     // Given to another chat meanwhile: it stays that one's, and this chat is stopped as it comes.
@@ -535,7 +535,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
 
   const found = (id: unknown): Agent => {
     const agent = store.get(id as AgentId);
-    if (agent === undefined) throw notThere("That agent is not there any more.");
+    if (agent === undefined) throw notThere("This agent no longer exists.");
     return agent;
   };
   /** An agent another program or chat names, that takes jobs just now. */
@@ -544,10 +544,10 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     if (agent === undefined) {
       const names = store.list().map(({ id }) => id);
       throw new AgentRefused(
-        `There is no agent "${said}"${names.length === 0 ? "" : `; there is ${names.join(", ")}`}.`,
+        `There is no agent "${said}"${names.length === 0 ? "" : `. Available agents are ${names.join(", ")}`}.`,
       );
     }
-    if (!agent.on) throw new AgentRefused(`${agent.name} is turned off: it takes no jobs now.`);
+    if (!agent.on) throw new AgentRefused(`${agent.name} is turned off and accepts no jobs.`);
     return agent;
   };
   const page = async (agent: Agent): Promise<AgentPage> => ({
@@ -660,13 +660,15 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       refusedAsArgs(async () => {
         const call = WakeCall.safeParse(args);
         if (!call.success)
-          throw new AgentRefused("Name the agent, who wakes it (--from) and what happened.");
+          throw new AgentRefused(
+            "Enter the agent, the program that starts it (--from) and the event.",
+          );
         const { agent: said, from, text } = call.data;
         const agent = awake(said);
         const wake = agent.wakes.find((each) => each.kind === "program" && each.name === from);
         if (wake === undefined || !wake.on)
           throw new AgentRefused(
-            `"${from}" does not wake ${agent.name}: ${wake === undefined ? "add it" : "turn it on"} under "Wakes it" on its page.`,
+            `"${from}" is not a trigger of ${agent.name}. ${wake === undefined ? "Add it" : "Turn it on"} under Triggers on its page.`,
           );
         const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
         const job = await give(agent, {
@@ -682,7 +684,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         const agent = awake(said);
         const wake = takesFromChats(agent);
         if (wake === undefined)
-          throw new AgentRefused(`${agent.name} takes no jobs from other chats.`);
+          throw new AgentRefused(`${agent.name} does not accept jobs from other chats.`);
         const theirs = given.quotes ?? null;
         const opened = await threads.open(
           { title: given.title, kind: given.kind, text: given.text, owner: null },

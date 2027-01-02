@@ -113,17 +113,17 @@ test("each warning is pushed once, over a restart too, and again when it could n
   line = true;
   await reminders.look();
   await reminders.look();
-  expect(told.splice(0)).toEqual(["Claude's sign-in ends in 3 days"]);
+  expect(told.splice(0)).toEqual(["Claude's sign-in expires in 3 days"]);
   const after = await open();
   await after.look();
   at = now + 9 * DAY + 4 * HOUR;
   await after.look();
   await after.look();
-  expect(told.splice(0)).toEqual(["Claude's sign-in ends in 20 hours"]);
+  expect(told.splice(0)).toEqual(["Claude's sign-in expires in 20 hours"]);
   // Signed in again: the new one's own warnings come in their time.
   ends = [{ provider: "anthropic", name: "Claude", endsAt: at + 27 * DAY }];
   await after.look();
   at += 25 * DAY;
   await after.look();
-  expect(told).toEqual(["Claude's sign-in ends in 2 days"]);
+  expect(told).toEqual(["Claude's sign-in expires in 2 days"]);
 });

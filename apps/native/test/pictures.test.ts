@@ -111,7 +111,7 @@ test("one that is gone or too long says so, and one iOS took from the cache is n
   });
   await expect(now("b.png")).rejects.toThrow("b.png is gone");
   calls.length = 0;
-  await expect(now("scan.png")).rejects.toThrow("This picture is 40 MB. Tap to open it.");
+  await expect(now("scan.png")).rejects.toThrow("This image is 40 MB. Tap to open it.");
   expect(calls).toEqual(["open scan.png"]);
   const { uri } = await now("a.png");
   files.delete(uri.slice("file:///".length));

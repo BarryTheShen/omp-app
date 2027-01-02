@@ -74,7 +74,7 @@ realTest.describe("new UI omp updates", () => {
         "Last run, Nov 13: No new omp to try yet: omp 18.20.0 came out less than a day ago.",
       );
       await expect(section(page)).toContainText(
-        "omp 18.18.9 is ready: the app moves to it between 3:00 AM and 5:00 AM.",
+        "omp 18.18.9 is ready and will be installed between 3:00 AM and 5:00 AM.",
       );
 
       await toggle(page).click();
@@ -83,7 +83,7 @@ realTest.describe("new UI omp updates", () => {
         .poll(async () => JSON.parse(await readFile(settings, "utf8").catch(() => "null")))
         .toEqual({ version: 1, enabled: false, everyNights: 3, installHour: 3 });
       await expect(section(page)).toContainText(
-        "omp 18.18.9 is ready, and waits until automatic updates are on.",
+        "omp 18.18.9 is ready. It is installed when automatic updates are on.",
       );
 
       await page.reload();
@@ -111,7 +111,7 @@ realTest.describe("new UI omp updates", () => {
     const page = await realApp.open({ path: "/" });
     await openOmp(page);
     await expect(section(page).getByRole("alert")).toHaveText(
-      "Updates stopped until someone looks: back on 0.3.1632 after omp 18.18.9 failed its checks",
+      "Updates are stopped because of a problem: back on 0.3.1632 after omp 18.18.9 failed its checks",
     );
   });
 
@@ -126,11 +126,11 @@ realTest.describe("new UI omp updates", () => {
       const page = await realApp.open({ path: "/" });
       await openOmp(page);
       await expect(section(page)).toContainText(
-        "Every third night a newer omp is tested on its own. When it passes, the app moves to it between 3:00 AM and 5:00 AM, with every chat paused across the move.",
+        "Every third night, the latest omp version is tested separately. If it passes, it is installed between 3:00 AM and 5:00 AM. All chats are paused during the update.",
       );
 
       // A few usual choices and Custom… at the foot, nothing more.
-      await section(page).getByRole("combobox", { name: "Look for a new omp" }).click();
+      await section(page).getByRole("combobox", { name: "Check for omp updates" }).click();
       await expect(page.getByRole("option")).toHaveText([
         "Every night",
         "Every 2 nights",
@@ -143,9 +143,11 @@ realTest.describe("new UI omp updates", () => {
       await expect
         .poll(async () => JSON.parse(await readFile(settings, "utf8").catch(() => "null")))
         .toEqual({ version: 1, enabled: true, everyNights: 1, installHour: 3 });
-      await section(page).getByRole("combobox", { name: "Look for a new omp" }).click();
+      await section(page).getByRole("combobox", { name: "Check for omp updates" }).click();
       await page.getByRole("option", { name: "Custom…", exact: true }).click();
-      const custom = section(page).getByRole("spinbutton", { name: "Look for a new omp, custom" });
+      const custom = section(page).getByRole("spinbutton", {
+        name: "Check for omp updates, custom",
+      });
       await custom.fill("15");
       await expect(section(page).getByRole("button", { name: "Set" })).toBeDisabled();
       await custom.fill("5");
@@ -155,12 +157,12 @@ realTest.describe("new UI omp updates", () => {
         .toEqual({ version: 1, enabled: true, everyNights: 5, installHour: 3 });
       // The value it shows; the button also holds its arrow.
       await expect(
-        section(page).getByRole("combobox", { name: "Look for a new omp" }),
+        section(page).getByRole("combobox", { name: "Check for omp updates" }),
       ).toContainText("Every 5 nights");
 
       // The install hour on a clock: an hour's button sets it; one whose window would run past 11:00 PM is greyed.
       await section(page).getByRole("button", { name: "Install from: 3:00 AM" }).click();
-      const dial = page.getByRole("group", { name: "Install from" });
+      const dial = page.getByRole("group", { name: "Install time" });
       const hour = (name: string) => dial.getByRole("button", { name, exact: true });
       await expect(hour("3:00 AM")).toHaveAttribute("aria-pressed", "true");
       await expect(hour("10:00 PM")).toBeDisabled();
@@ -174,7 +176,7 @@ realTest.describe("new UI omp updates", () => {
 
       const updateNow = section(page).getByRole("button", { name: "Update now" });
       await updateNow.click();
-      await expect(section(page).getByRole("status")).toContainText("Update now, asked at");
+      await expect(section(page).getByRole("status")).toContainText("Update requested at");
       await expect(updateNow).toBeDisabled();
       const asked = JSON.parse(await readFile(request, "utf8")) as { version: number; at: string };
       expect(asked.version).toBe(1);
@@ -205,7 +207,7 @@ realTest.describe("new UI omp updates", () => {
       await toggle(page).click();
       await expect(toggle(page)).not.toBeChecked();
       await expect(section(page)).toContainText(
-        "omp 18.21.0 is ready: the app moves to it between 1:00 AM and 3:00 AM.",
+        "omp 18.21.0 is ready and will be installed between 1:00 AM and 3:00 AM.",
       );
     },
   );
@@ -232,7 +234,7 @@ realTest.describe("new UI omp updates", () => {
           "A new omp that passed installs between 3:00 AM and 5:00 AM. Every chat is paused",
         );
         await section(page).getByRole("button", { name: "Install from: 3:00 AM" }).click();
-        const dial = page.getByRole("group", { name: "Install from" });
+        const dial = page.getByRole("group", { name: "Install time" });
         await dial.getByRole("button", { name: "4:00 AM", exact: true }).click();
         await expect.poll(saved).toEqual({ ...schedule, installHour: three + 1 });
         await expect(section(page)).toContainText(

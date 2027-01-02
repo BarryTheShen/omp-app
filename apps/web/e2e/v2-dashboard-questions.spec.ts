@@ -130,7 +130,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       });
       await other.waitForTimeout(2_000);
       const row = (name: RegExp) => board.getByRole("button", { name });
-      await expect(row(/^Newer one, Open, new since you read it/)).toBeVisible();
+      await expect(row(/^Newer one, Open, updated since you read it/)).toBeVisible();
 
       // Written in, it is read, and the words stay where they are while another thread comes first.
       const reply = thread.getByRole("textbox", { name: "Write in the thread" });

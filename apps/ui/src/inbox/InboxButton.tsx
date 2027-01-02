@@ -86,10 +86,10 @@ export function InboxButton({
           </Button>
         </div>
         {entries.length === 0 ? (
-          <p className="px-1.5 pt-1 pb-2 text-sm text-t3">Nothing needs you.</p>
+          <p className="px-1.5 pt-1 pb-2 text-sm text-t3">Nothing needs your attention.</p>
         ) : (
           <ul
-            aria-label="Chats that need a look"
+            aria-label="Chats that need attention"
             className="flex max-h-96 flex-col overflow-y-auto"
           >
             {entries.map((entry) => (

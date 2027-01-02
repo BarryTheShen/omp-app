@@ -21,7 +21,7 @@ realTest.describe("new UI side questions tour", () => {
       await search.press("Enter");
 
       // The tour opens a new workspace with a new chat, so what it has you try touches none of your chats.
-      await expect(heading).toHaveText("Ask on the side");
+      await expect(heading).toHaveText("Ask a side question");
       const shown = box(page).filter({ visible: true });
       await expect(shown).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await shown.fill("/btw");
@@ -32,7 +32,7 @@ realTest.describe("new UI side questions tour", () => {
       await expect(heading).toHaveText("Your side questions");
 
       await popover.getByRole("button", { name: "Next" }).click();
-      await expect(heading).toHaveText("Find it again");
+      await expect(heading).toHaveText("Open it again");
       await popover.getByRole("button", { name: "Done" }).click();
       await expect(popover).toHaveCount(0);
 

@@ -23,11 +23,11 @@ test("an upload and its failure are there for a Files page opened after the one 
   const later = uploadsOf(client, folder);
   expect(later.now().files).toEqual([{ path, name: "plan.pdf", size: 10, sent: 4 }]);
   expect(uploadsOf(client, "/work/other" as FolderPath).now().files).toEqual([]);
-  reject(new Error("no room"));
+  reject(new Error("No room."));
   await sending.catch((failure: Error) =>
-    began.say(`Could not upload plan.pdf: ${failure.message}`),
+    began.say(`Could not upload plan.pdf. ${failure.message}`),
   );
-  expect(later.now()).toEqual({ files: [], failure: "Could not upload plan.pdf: no room" });
+  expect(later.now()).toEqual({ files: [], failure: "Could not upload plan.pdf. No room." });
   later.say(null);
   expect(later.now().failure).toBeNull();
 });

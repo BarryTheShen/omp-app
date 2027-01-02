@@ -67,7 +67,7 @@ export function TitleMenu({
       onCancel={() => setForm(null)}
       onDeed={() => {
         const next = { name: form.name.trim(), about: form.about.trim() };
-        if (next.name === "") return "Give it a name.";
+        if (next.name === "") return "Enter a name.";
         setForm(null);
         sendForm(
           onChange("name", (agent) => ({ ...agent, ...next })),
@@ -85,7 +85,7 @@ export function TitleMenu({
         onChangeText={(typed) => setForm({ ...form, name: typed })}
       />
       <Field
-        label="What it is for, in a line (may stay empty)"
+        label="Purpose in one line (optional)"
         autoCapitalize="sentences"
         maxLength={AGENT_ABOUT_MAX}
         value={form.about}
@@ -111,21 +111,21 @@ export const Brief = memo(function Brief({
     <>
       {text.trim() === "" ? (
         <Text style={[kit.muted, styles.warning]}>
-          Not said yet: what does it do, and what must it not do?
+          No instructions yet. Describe what the agent does and what it must not do.
         </Text>
       ) : (
         <Md text={text} />
       )}
       <View style={kit.row}>
         <Button
-          label="Change"
-          accessibilityLabel="Change what it does"
+          label="Edit"
+          accessibilityLabel="Edit the instructions"
           onPress={() => setOpen(true)}
         />
       </View>
       {open ? (
         <FormSheet
-          title="What it does"
+          title="Instructions"
           deed="Save"
           typed={typed}
           onCancel={() => {
@@ -148,8 +148,8 @@ export const Brief = memo(function Brief({
           }}
         >
           <Field
-            label="How it does it, and what it must not do. Every job starts with this."
-            accessibilityLabel="What it does"
+            label="What the agent does and what it must not do. Every job starts with these instructions."
+            accessibilityLabel="Instructions"
             testID="agent-brief"
             multiline
             autoCapitalize="sentences"

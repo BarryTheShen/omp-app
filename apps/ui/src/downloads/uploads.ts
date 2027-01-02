@@ -139,7 +139,7 @@ export class Uploads {
         size: file.size,
         sent: 0,
         state: tooLarge ? "failed" : "waiting",
-        detail: tooLarge ? "it is larger than 100 MB" : null,
+        detail: tooLarge ? "The file is larger than 100 MB." : null,
         again: null,
       },
     ];
@@ -174,7 +174,7 @@ export class Uploads {
       this.#update(id, {
         state: "failed",
         detail: there
-          ? "a file of that name is there"
+          ? "A file with this name already exists."
           : failure instanceof Error
             ? failure.message
             : String(failure),

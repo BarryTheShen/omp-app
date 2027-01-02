@@ -16,7 +16,7 @@ const PATIENT_DEFAULTS_TIMEOUT_MS = 20_000;
 /** Patient attempts stop this long after the first run ran out of time. */
 const PATIENT_DEFAULTS_DEADLINE_MS = 60_000;
 const LEFTOVER_FOLDER_WARNING =
-  "omp setting defaults loaded, but their temporary folder could not be removed.";
+  "omp's default settings were loaded, but their temporary folder could not be removed.";
 
 const JsonValueSchema: z.ZodType<unknown> = z.lazy(() =>
   z.union([
@@ -61,7 +61,7 @@ export interface OmpDefaultsProbeResult {
 }
 
 function defaultsWarning(cause: string): string {
-  return `omp setting defaults could not be loaded (${cause}); continuing without registered defaults.`;
+  return `Could not load omp's default settings (${cause}). The app continues without them.`;
 }
 /** Runs one isolated `omp config list --json` attempt without creating a ConfigStore. */
 export async function probeOmpDefaults(
@@ -87,7 +87,7 @@ export async function createConfigStoreWithOmpDefaults(
   if ("defaults" in first.loaded) {
     reportWarnings(probe, leftover);
   } else if (first.loaded.timedOut) {
-    const waiting = `omp setting defaults could not be loaded (${first.loaded.cause}); trying again in the background.`;
+    const waiting = `Could not load omp's default settings (${first.loaded.cause}). The app tries again in the background.`;
     reportWarnings(probe, [waiting, ...leftover]);
     retryPatiently(store, probe, first.loaded.cause).catch((error: unknown) =>
       reportWarnings(probe, [
@@ -156,7 +156,7 @@ async function loadOmpDefaults(
     ]);
     loaded = await runConfigList(options, temporaryRoot, home, agent, temp, signal);
   } catch {
-    loaded = { cause: "the temporary config folder could not be created" };
+    loaded = { cause: "could not create the temporary settings folder" };
   }
   let leftover = false;
   if (temporaryRoot !== undefined) {
@@ -197,7 +197,7 @@ async function runConfigList(
       detached: true,
     });
   } catch {
-    return { cause: "omp could not be started" };
+    return { cause: "could not start omp" };
   }
 
   // Disposing the store stops a retry still waiting for omp, and the process group with it.
@@ -225,7 +225,7 @@ async function runConfigList(
     if (outcome === "timeout") {
       return { cause: `omp timed out after ${timeoutMs} ms`, timedOut: true };
     }
-    if (outcome === undefined) return { cause: "omp's output could not be read" };
+    if (outcome === undefined) return { cause: "could not read omp's output" };
     if (outcome.exitCode !== 0) return { cause: `omp exited with code ${outcome.exitCode}` };
     return parseDefaults(outcome.stdout);
   } finally {
@@ -240,10 +240,10 @@ function parseDefaults(output: string): OmpDefaultsLoaded {
   try {
     input = JSON.parse(output);
   } catch {
-    return { cause: "omp's output was not valid JSON" };
+    return { cause: "omp returned invalid JSON" };
   }
   const parsed = ConfigListSchema.safeParse(input);
-  if (!parsed.success) return { cause: "omp's output had an unexpected shape" };
+  if (!parsed.success) return { cause: "omp returned unexpected output" };
 
   const registryKeys = Object.keys(parsed.data);
   if (registryKeys.length === 0) return { cause: "omp listed no settings" };

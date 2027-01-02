@@ -56,7 +56,7 @@ export function PanelRail({
           lit === "waits"
             ? `${item.title}, ${count} waiting for you`
             : lit === "news"
-              ? `${item.title}, ${workbenchNew} with news`
+              ? `${item.title}, ${workbenchNew} with updates`
               : item.title;
         return (
           <Tooltip key={item.id}>

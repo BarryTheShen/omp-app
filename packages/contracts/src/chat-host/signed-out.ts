@@ -14,8 +14,10 @@ const LISTED_AS: readonly (readonly [RegExp, string])[] = [
   [/^ChatGPT /, "ChatGPT"],
 ];
 
+/** Apps that are out know only these words, and would show no Sign in for others: they can change once every app knows both. */
 const SIGNED_OUT = " is signed out on the app's computer.";
-const WHAT_NOW = "Sign in to go on with this chat, or choose another model.";
+const SIGNED_OUT_NEXT = " is signed out on the server.";
+const WHAT_NOW = "Sign in to continue this chat, or select another model.";
 
 /** What omp's name for a provider's sign-in comes down to in a sentence: `Claude`, `GitHub Copilot`. */
 export const signInWord = (listed: string): string =>
@@ -44,7 +46,7 @@ export interface SignedOut {
  * message refused or a turn ended for want of a key, and its notice as one of the accounts is signed out.
  */
 export function signedOutOf(text: string): SignedOut | null {
-  const own = text.indexOf(SIGNED_OUT);
+  const own = Math.max(text.indexOf(SIGNED_OUT), text.indexOf(SIGNED_OUT_NEXT));
   const name =
     own > 0
       ? text.slice(0, own)
@@ -61,6 +63,6 @@ export function signedOutOf(text: string): SignedOut | null {
     name: word,
     ...(account === undefined ? {} : { account }),
     title: `Your ${word} account${account === undefined ? "" : ` ${account}`} was signed out`,
-    text: "Sign in to it again.",
+    text: "Sign in again to use it.",
   };
 }

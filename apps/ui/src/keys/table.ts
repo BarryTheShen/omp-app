@@ -43,14 +43,14 @@ const TABLE = {
     hotkey: "alt+left",
     scope: "workspace",
     group: "App",
-    label: "Back to what was shown before",
+    label: "Go back",
     desktopOnly: true,
   },
   forward: {
     hotkey: "alt+right",
     scope: "workspace",
     group: "App",
-    label: "Forward again",
+    label: "Go forward",
     desktopOnly: true,
   },
   palette: {
@@ -63,7 +63,7 @@ const TABLE = {
     hotkey: "ctrl+slash, meta+slash",
     scope: "workspace",
     group: "App",
-    label: "Show the keys",
+    label: "Show the keyboard shortcuts",
   },
   settings: {
     hotkey: "ctrl+comma, meta+comma",
@@ -129,7 +129,7 @@ const TABLE = {
     hotkey: "alt+o",
     scope: "pane",
     group: "Transcript",
-    label: "Open or fold every tool card",
+    label: "Expand or collapse all tool cards",
   },
   foldThinking: {
     hotkey: "alt+t",
@@ -141,7 +141,7 @@ const TABLE = {
     hotkey: "alt+a",
     scope: "pane",
     group: "Transcript",
-    label: "Show the chat's subagent, or go back to the chat",
+    label: "Show the subagent, or return to the chat",
   },
   planMode: {
     hotkey: "alt+shift+p",
@@ -166,20 +166,20 @@ const TABLE = {
     hotkey: "ctrl+enter",
     scope: "box",
     group: "Message box",
-    label: "Queue a follow-up; approve when an approval waits",
+    label: "Queue a follow-up, or approve a waiting request",
   },
   // Esc no longer stops omp (a stray Esc stopped chats): the Stop button does.
   deny: {
     hotkey: "escape",
     scope: "box",
     group: "Message box",
-    label: "Deny when an approval waits",
+    label: "Deny a waiting request",
   },
   history: {
     hotkey: "up, down",
     scope: "box",
     group: "Message box",
-    label: "Go through what was sent",
+    label: "Browse sent messages",
   },
   thinkingLevel: {
     hotkey: "shift+tab",
@@ -187,24 +187,24 @@ const TABLE = {
     group: "Message box",
     label: "Next thinking level",
   },
-  model: { hotkey: "alt+p", scope: "box", group: "Message box", label: "Choose the model" },
+  model: { hotkey: "alt+p", scope: "box", group: "Message box", label: "Select the model" },
   voice: {
     hotkey: "alt+v",
     scope: "box",
     group: "Message box",
-    label: "Voice input: start recording (Enter is Done, Esc cancels)",
+    label: "Voice input, start recording (Enter for Done, Esc cancels)",
   },
   starModel: {
     hotkey: "alt+s",
     scope: "menu",
     group: "Message box",
-    label: "In the model menu: star or unstar the highlighted model",
+    label: "In the model menu, star or unstar the highlighted model",
   },
   hideModel: {
     hotkey: "alt+h",
     scope: "menu",
     group: "Message box",
-    label: "In the model menu: hide or show the highlighted model",
+    label: "In the model menu, hide or show the highlighted model",
   },
   // omp's own key for its question dialog (`app.ask.hide`).
   askHide: {
@@ -229,14 +229,14 @@ const TABLE = {
     hotkey: "alt+m",
     scope: "pane",
     group: "Message box",
-    label: "Models: give each role its model",
+    label: "Open the model roles",
   },
   retry: { hotkey: "alt+r", scope: "box", group: "Message box", label: "Retry the failed turn" },
   takeBack: {
     hotkey: "alt+up",
     scope: "box",
     group: "Message box",
-    label: "Take the last queued message back",
+    label: "Edit the last queued message",
   },
   // Workbench's own keys act while the keys are in it (`panels/workbench/keys.ts`); the letters only outside a text field.
   workbench: { hotkey: "alt+w", scope: "workspace", group: "Workbench", label: "Open Workbench" },
@@ -251,13 +251,13 @@ const TABLE = {
     hotkey: "down, up, j, k",
     scope: "workbench",
     group: "Workbench",
-    label: "Move through the threads; Enter opens one",
+    label: "Move through the threads, Enter opens one",
   },
   workbenchBack: {
     hotkey: "escape",
     scope: "workbench",
     group: "Workbench",
-    label: "Back to the threads",
+    label: "Back to the thread list",
   },
   workbenchReply: {
     hotkey: "r",

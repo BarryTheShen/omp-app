@@ -98,7 +98,7 @@ function Pairs({
               aria-label={`${what} ${index + 1} value`}
               type="password"
               className={`min-w-0 flex-[2] font-mono text-xs ${FIELD}`}
-              placeholder={kept ? "Saved; type to replace" : "Value"}
+              placeholder={kept ? "Saved. Enter a new value to replace" : "Value"}
               autoComplete="off"
               value={pair.value}
               onChange={(event) => set(index, { value: event.target.value })}
@@ -124,7 +124,7 @@ function Pairs({
         onClick={() => onChange([...pairs, { key: "", value: "", savedKey: null }])}
       >
         <Plus />
-        {what === "Variable" ? "Add a variable" : "Add a header"}
+        {what === "Variable" ? "Add variable" : "Add header"}
       </Button>
     </div>
   );
@@ -215,17 +215,15 @@ export function McpServerEditor({
     >
       <DialogContent className="max-h-[min(90dvh,52rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {editing === null ? "Add an MCP server" : `Edit ${editing.name}`}
-          </DialogTitle>
+          <DialogTitle>{editing === null ? "Add MCP server" : `Edit ${editing.name}`}</DialogTitle>
           <DialogDescription className="text-pretty">
             {kept === "user"
-              ? "Kept in your MCP file: every chat in every folder can use it."
-              : "Kept in this folder's MCP file: only chats in this folder use it."}
+              ? "Saved in your MCP file. Chats in all folders can use the server."
+              : "Saved in this folder's MCP file. Only chats in this folder can use the server."}
           </DialogDescription>
         </DialogHeader>
         <ToggleGroup
-          aria-label="Fill it in"
+          aria-label="Input method"
           size="sm"
           spacing={0.5}
           className="self-start rounded-lg border border-l2 p-0.5"
@@ -251,9 +249,9 @@ export function McpServerEditor({
         {view === "json" ? (
           <div className="flex flex-col gap-2">
             <Field
-              label="The server's JSON"
+              label="Server JSON"
               hint={
-                'As MCP pages publish it: {"mcpServers": {"name": {…}}}, VS Code\'s {"servers": …}, or one server\'s own object.'
+                'The JSON from the server\'s page. {"mcpServers": {"name": {…}}}, VS Code\'s {"servers": …} and a single server\'s object are accepted.'
               }
             >
               {(id) => (
@@ -297,18 +295,18 @@ export function McpServerEditor({
             </Field>
             {editing === null && hasFolder && (
               <RadioGroup
-                aria-label="Kept for"
+                aria-label="Available in"
                 className="gap-0"
                 value={form.scope}
                 onValueChange={(next) => {
                   if (next === "user" || next === "project") change({ scope: next });
                 }}
               >
-                <p className="text-xs text-t3">Kept for</p>
+                <p className="text-xs text-t3">Available in</p>
                 {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
                 <label className={ROW}>
-                  <RadioGroupItem value="user" aria-label="Every folder" />
-                  Every folder
+                  <RadioGroupItem value="user" aria-label="All folders" />
+                  All folders
                 </label>
                 {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
                 <label className={ROW}>
@@ -329,18 +327,18 @@ export function McpServerEditor({
               <p className="text-xs text-t3">How it is reached</p>
               {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
               <label className={ROW}>
-                <RadioGroupItem value="stdio" aria-label="By starting a command" />
-                By starting a command
+                <RadioGroupItem value="stdio" aria-label="Local command" />
+                Local command
               </label>
               {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
               <label className={ROW}>
-                <RadioGroupItem value="http" aria-label="At an address, over HTTP" />
-                At an address, over HTTP
+                <RadioGroupItem value="http" aria-label="HTTP address" />
+                HTTP address
               </label>
               {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
               <label className={ROW}>
-                <RadioGroupItem value="sse" aria-label="At an address, over SSE" />
-                At an address, over SSE (older servers)
+                <RadioGroupItem value="sse" aria-label="SSE address" />
+                SSE address (older servers)
               </label>
             </RadioGroup>
             {form.kind === "stdio" ? (
@@ -358,7 +356,7 @@ export function McpServerEditor({
                     />
                   )}
                 </Field>
-                <Field label="Arguments" hint="One a line, as the server's page lists them.">
+                <Field label="Arguments" hint="One per line, as listed on the server's page.">
                   {(id) => (
                     <Textarea
                       id={id}
@@ -375,7 +373,7 @@ export function McpServerEditor({
                   <p className="text-xs text-t3">Environment variables</p>
                   <Pairs what="Variable" pairs={form.env} onChange={(env) => change({ env })} />
                 </div>
-                <Field label="Folder it runs in" hint="Empty: the chat's folder.">
+                <Field label="Working folder" hint="If empty, the chat's folder is used.">
                   {(id) => (
                     <Input
                       id={id}

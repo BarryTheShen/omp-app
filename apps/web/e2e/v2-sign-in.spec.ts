@@ -84,7 +84,7 @@ realTest.describe("new UI: signing in to a provider", () => {
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(PAGE);
 
       await section
-        .getByRole("textbox", { name: "Paste its address here" })
+        .getByRole("textbox", { name: "Paste the address of that page here" })
         .fill("http://localhost:1455/callback?code=good-code&state=s");
       await section.getByRole("button", { name: "Finish sign-in" }).click();
       await expect(section.getByRole("group", { name: "Signing in to Test Callback" })).toBeHidden({
@@ -108,7 +108,7 @@ realTest.describe("new UI: signing in to a provider", () => {
         timeout: 60_000,
       });
       await section.getByRole("button", { name: "Cancel sign-in" }).click();
-      await expect(section.getByText("Sign-in to Test Hang cancelled.")).toBeVisible({
+      await expect(section.getByText("Sign-in to Test Hang canceled.")).toBeVisible({
         timeout: 30_000,
       });
       await expect(section.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
@@ -117,13 +117,15 @@ realTest.describe("new UI: signing in to a provider", () => {
       await section.getByRole("combobox", { name: "Provider to sign in to" }).click();
       await page.getByRole("option", { name: "Test Callback" }).click();
       await section.getByRole("button", { name: "Sign in", exact: true }).click();
-      await expect(section.getByRole("textbox", { name: "Paste its address here" })).toBeVisible({
+      await expect(
+        section.getByRole("textbox", { name: "Paste the address of that page here" }),
+      ).toBeVisible({
         timeout: 60_000,
       });
       await page.keyboard.press("Escape");
       await expect(sheet(page)).toBeHidden();
       const question = page.getByRole("dialog", { name: "Sign in to Test Callback" });
-      await expect(question.getByText(/Paste its address here/)).toBeVisible();
+      await expect(question.getByText(/Paste the address of that page here/)).toBeVisible();
       await expect(question.getByRole("link", { name: "Open the sign-in page" })).toHaveAttribute(
         "href",
         PAGE,

@@ -159,7 +159,7 @@ describe("stopping a chat's reply", () => {
     vi.useFakeTimers();
     try {
       const { stopped, asked, late, reads, streaming } = setUp();
-      const given = expect(stopped).rejects.toThrow("The app's server did not answer.");
+      const given = expect(stopped).rejects.toThrow("The server did not answer.");
       await vi.advanceTimersByTimeAsync(60_000);
       await given;
       expect(reads).toHaveLength(1);
@@ -186,7 +186,7 @@ describe("stopping a chat's reply", () => {
     vi.useFakeTimers();
     try {
       const { label, stopped } = setUp();
-      const given = expect(stopped).rejects.toThrow("The app's server did not answer.");
+      const given = expect(stopped).rejects.toThrow("The server did not answer.");
       await vi.advanceTimersByTimeAsync(60_000);
       await given;
       expect(label()).toBe("Working");

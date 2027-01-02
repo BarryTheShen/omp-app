@@ -877,7 +877,10 @@ export class NativeChat {
       const own = this.#sender.afterStop(messages);
       if (own.length === 0) return;
       void backToBox(this.client, this, own);
-      this.store.toast("What Stop had taken out of the queue is in the message box again.", "info");
+      this.store.toast(
+        "The messages that Stop removed from the queue are in the message box again.",
+        "info",
+      );
     });
     const over = asked
       .catch(() => undefined)
@@ -1186,7 +1189,7 @@ export class NativeChat {
   /** Queue for later (#14): the message becomes a task for this chat, sent when `when` comes. */
   async queueTask(text: string, when: TaskWhen): Promise<void> {
     const threadId = this.#threadId;
-    if (threadId === null) throw new Error("Send a first message, then queue more for later.");
+    if (threadId === null) throw new Error("Send a message before you queue more for later.");
     // The labels the box shows go as their links, as in a message sent now.
     const words = expandMentions(text, this.draft.links);
     await addTask(this.client, { text: words, target: { kind: "chat", threadId }, when });
@@ -1204,7 +1207,7 @@ export class NativeChat {
       await this.#chat().answer({ threadId, id, answer });
     } catch (failure) {
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
-      this.store.toast("That question no longer waits for an answer.", "info");
+      this.store.toast("This question no longer needs an answer.", "info");
     }
     this.store.removeRequest(id);
   }
@@ -1742,8 +1745,7 @@ export class NativeChat {
   /** Marks this chat to pause when its provider's 5-hour usage reaches `percent`, or unmarks it (`null`). */
   async setUsagePause(percent: number | null): Promise<void> {
     const threadId = this.#threadId;
-    if (threadId === null)
-      throw new Error("Send a first message, then set the chat's usage pause.");
+    if (threadId === null) throw new Error("Send a message before you set the chat's usage pause.");
     await this.client.port(ChatSessionPort).setUsagePause({ threadId, percent });
   }
 
@@ -1760,7 +1762,7 @@ export class NativeChat {
   /** Gives this chat its own budget: it pauses once its part of its provider's 5-hour window reaches `percent`. */
   async setUsageBudget(percent: number | null): Promise<void> {
     const threadId = this.#threadId;
-    if (threadId === null) throw new Error("Send a first message, then give the chat a budget.");
+    if (threadId === null) throw new Error("Send a message before you set a budget for the chat.");
     await this.client.port(ChatSessionPort).setUsageBudget({ threadId, percent });
   }
 

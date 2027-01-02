@@ -23,7 +23,7 @@ export function OpenFolder({
   start,
   home,
   title = "Open a folder",
-  about = "Its chats show in the sidebar, and New chat starts one there.",
+  about = "Chats in this folder appear in the sidebar, and new chats start in it.",
   action = "Open",
   onOpen,
   onClose,
@@ -89,7 +89,7 @@ export function OpenFolder({
           spellCheck={false}
           autoCapitalize="none"
           autoCorrect="off"
-          placeholder="Part of a name, or a path"
+          placeholder="Folder name or path"
           className="h-8 rounded-md border border-l2 bg-transparent px-2.5 font-mono text-[0.8125rem] text-t1 outline-none placeholder:font-sans focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11"
           value={typed}
           aria-invalid={problem !== null}
@@ -103,7 +103,7 @@ export function OpenFolder({
             // A long way shows its end.
             if (line !== null) line.scrollLeft = line.scrollWidth;
           }}
-          aria-label="The folders above"
+          aria-label="Parent folders"
           className="-my-1 flex min-w-0 items-center overflow-x-auto text-xs [scrollbar-width:none]"
         >
           {way.map(({ name, folder }, at) => (
@@ -123,15 +123,15 @@ export function OpenFolder({
           ))}
         </nav>
         <ul
-          aria-label="Folders in it"
+          aria-label="Subfolders"
           // Lower in a low window, so that what opens the folder shows under it.
           className="flex h-[min(16rem,38dvh)] min-w-0 flex-col overflow-y-auto rounded-md border border-l1 p-1"
         >
           {up !== null && (
             <li>
-              <FolderRow label="The folder above" onClick={() => go(up)}>
+              <FolderRow label="Parent folder" onClick={() => go(up)}>
                 <CornerLeftUp />
-                <span className="text-t3">The folder above</span>
+                <span className="text-t3">Parent folder</span>
               </FolderRow>
             </li>
           )}
@@ -149,11 +149,11 @@ export function OpenFolder({
             ) : browser.problem !== null ? (
               browser.problem
             ) : more > 0 ? (
-              `And ${more} more: type part of the name.`
+              `${more} more. Enter part of the name to filter.`
             ) : folders.length > 0 ? null : typed.trim() === "" ? (
-              "No folders in it."
+              "No subfolders."
             ) : (
-              "No folder here has that in its name."
+              "No matching folders."
             )}
           </li>
         </ul>
@@ -208,5 +208,5 @@ function FolderRow({
 
 /** Said once a list takes long: most are there at once. */
 function Reading(): ReactNode {
-  return useLate() ? "Reading the folder…" : null;
+  return useLate() ? "Loading the folder…" : null;
 }

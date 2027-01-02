@@ -27,9 +27,9 @@ export function DebugLog({ client }: { readonly client: AppClient }): ReactNode 
     <section aria-label="Debug log" data-tour="debug-log">
       <h3 className="mt-6 text-xs font-medium text-t3">Debug log</h3>
       <p className="mt-2 text-sm text-t2">
-        What the app did, as one file to attach to an issue when something goes wrong: its versions,
-        the last lines of its log and the page's errors. It never holds your prompts, file contents
-        or keys; file paths and error messages can be in it, so look it over before you share it.
+        A file about the app's activity that you can attach to an issue. It contains versions, the
+        last log lines and page errors, but never your prompts, file contents or keys. File paths
+        and error messages can be included, so check the file before you share it.
       </p>
       <div className="mt-3 flex flex-col items-start gap-2">
         <Button size="sm" variant="outline" disabled={saving.kind === "saving"} onClick={save}>

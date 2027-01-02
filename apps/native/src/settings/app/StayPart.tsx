@@ -13,13 +13,13 @@ export function StayPart() {
   return (
     <Section title="Stay connected">
       <Text style={kit.muted}>
-        After you leave the app it stays connected this long, so it is ready at once when you come
-        back and your running chats are up to date. Longer uses more battery and data.
+        The app stays connected for this time after you leave it. It is then ready immediately when
+        you return, and running chats are up to date. Longer times use more battery and data.
       </Text>
       <Segments label="Stay connected" choices={CHOICES} chosen={minutes} onPick={setStayMinutes} />
       <Text style={kit.muted}>
-        iOS allows this only to an app that plays sound, so it plays silence beside whatever else
-        plays. If your headphones switch to this iPhone by themselves, turn it off.
+        iOS allows this only for apps that play sound, so the app plays silence in the background.
+        If your headphones switch to this iPhone automatically, turn this off.
       </Text>
     </Section>
   );

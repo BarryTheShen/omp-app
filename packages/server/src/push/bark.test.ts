@@ -51,7 +51,7 @@ test("with an encryption key the words travel as one AES-CBC ciphertext the Bark
     expect(iv).toMatch(/^[A-Za-z0-9]{16}$/);
     const request = barkRequest(
       { server: "https://bark.example.com", deviceKey: "AbCdEfGh12", encryptionKey: key },
-      { title: "Fix the build", body: "Complete", chat: "t-1", tag: "chat-t-1" },
+      { title: "Fix the build", body: "Completed", chat: "t-1", tag: "chat-t-1" },
       iv,
     );
     const form = new URLSearchParams(request.body);
@@ -62,7 +62,7 @@ test("with an encryption key the words travel as one AES-CBC ciphertext the Bark
     expect(form.get("iv")).toBe(iv);
     expect(decrypt(form.get("ciphertext") ?? "", key, iv)).toEqual({
       title: "Fix the build",
-      body: "Complete",
+      body: "Completed",
       group: brand.short,
       url: "ompapp-native://chat/t-1",
     });
@@ -126,7 +126,7 @@ test("the server keeps Bark's keys to itself, sends every notification there too
   });
   // Bark saying no (a device key it does not know) counts as not delivered.
   answer = { code: 400 };
-  expect(await service.send({ title: "Fix the build", body: "Complete" })).toEqual({
+  expect(await service.send({ title: "Fix the build", body: "Completed" })).toEqual({
     sent: 0,
     failed: 1,
     again: [],
@@ -134,7 +134,7 @@ test("the server keeps Bark's keys to itself, sends every notification there too
 
   expect(await service.removeBark()).toBeNull();
   expect(await readFile(file, "utf8")).not.toContain("AbCdEfGh12");
-  expect(await service.send({ title: "Fix the build", body: "Complete" })).toEqual({
+  expect(await service.send({ title: "Fix the build", body: "Completed" })).toEqual({
     sent: 0,
     failed: 0,
     again: [],

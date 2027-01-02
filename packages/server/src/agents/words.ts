@@ -1,11 +1,12 @@
 import { basename } from "node:path";
-import type {
-  Agent,
-  AgentJob,
-  AgentNote,
-  WorkThreadEntry,
-  WorkThreadId,
-  WorkThreadQuote,
+import {
+  type Agent,
+  type AgentJob,
+  type AgentNote,
+  asSentence,
+  type WorkThreadEntry,
+  type WorkThreadId,
+  type WorkThreadQuote,
 } from "@omp-app/contracts";
 import { quoteLines } from "../authority/quotes";
 import { goingOn, linesOf, setIn, titled, unvouched } from "../threads/words";
@@ -81,9 +82,9 @@ export function jobNews(job: AgentJob, questions: readonly string[]): string | n
   switch (job.state) {
     case "asks":
       if (first === undefined) return null;
-      return `Asks you${questions.length === 1 ? "" : ` ${questions.length} questions`}: ${cut(first)}`;
+      return `Waiting for you${questions.length === 1 ? "" : ` with ${questions.length} questions`}. ${cut(first)}`;
     case "failed":
-      return `Failed: ${cut(job.problem ?? "nobody knows why.")}`;
+      return `Failed. ${asSentence(cut(job.problem ?? "The cause is unknown."))}`;
     case "done":
       return job.why.kind === "person" ? "Done" : null;
     default:
@@ -101,7 +102,7 @@ export function refusedWords(name: string, hosts: readonly string[]): string {
   const all = [...named, ...(more === 0 ? [] : [`${more} more`])];
   const last = all.pop();
   const said = all.length === 0 ? last : `${all.join(", ")} and ${last}`;
-  return `${name} tried to reach ${said}, which it is not allowed. If its work needs ${hosts.length === 1 ? "it, add it" : "them, add them"} to the web hosts on its page.`;
+  return `${name} tried to open ${said}, which is not allowed. If the work requires it, ${hosts.length === 1 ? "add it" : "add them"} to the sites on the agent's page.`;
 }
 
 /** A path as a line may show it: an agent can give a folder any words for a name. */
@@ -114,16 +115,16 @@ const pathShown = (path: string): string => {
 export function asideWords(name: string, aside: readonly Aside[]): string {
   const [first] = aside;
   if (first !== undefined && aside.length === 1)
-    return `While ${name} worked, ${pathShown(first.path)} came or changed. A chat opened there would run what it names, so it is called ${pathShown(basename(first.to))} now. Look into it before you give it its old name back.`;
+    return `While ${name} worked, ${pathShown(first.path)} was added or changed. A chat opened there would run its programs, so it was renamed to ${pathShown(basename(first.to))}. Check it before you restore the old name.`;
   const named = aside.slice(0, HOSTS_NAMED).map(({ to }) => `- ${pathShown(to)}`);
   const more = aside.length - named.length;
   return [
-    `While ${name} worked, ${aside.length} things came or changed from which a chat opened there would run programs. Each has another name now:`,
+    `While ${name} worked, ${aside.length} items were added or changed. A chat opened there would run their programs, so they were renamed:`,
     "",
     ...named,
     ...(more === 0 ? [] : [`- and ${more} more`]),
     "",
-    "Look into one before you give it its old name back.",
+    "Check each item before you restore its old name.",
   ].join("\n");
 }
 

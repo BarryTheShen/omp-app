@@ -95,7 +95,7 @@ export class WorkspaceDownloads {
       return plain(405, "Method not allowed", { Allow: "GET, HEAD" });
     const link = this.#links.get(url.pathname.slice(DOWNLOAD_PATH_PREFIX.length));
     if (link === undefined || link.expiresMs <= this.#deps.now())
-      return plain(404, "This download link is unknown or has expired: download the file again.");
+      return plain(404, "This download link is invalid or expired. Download the file again.");
     let real: string;
     let size: number;
     try {

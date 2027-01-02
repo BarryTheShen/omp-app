@@ -203,7 +203,7 @@ function Asked({
         <Top round={null} onClose={onClose} />
         {/* Said only when the line is slow: it would flash before the first question. */}
         <p className="fill-mode-backwards px-5 text-sm text-t3 delay-500 animate-in fade-in-0">
-          Reading…
+          Loading…
         </p>
       </>
     );
@@ -315,7 +315,7 @@ function Held({ round, run }: { readonly round: Round; readonly run: RoundRun })
             className="shrink-0 px-1 max-sm:h-11 tablet:h-11"
             onClick={() => run.takeBack()}
           >
-            Take back
+            Undo
           </Button>
         </>
       ) : (
@@ -343,7 +343,7 @@ function OmpQuestion({
         data-round-focus=""
         className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pb-4 outline-none max-sm:px-4"
       >
-        <p className="text-[0.8125rem] text-t3">{item.title ?? "A new chat"} waits for this</p>
+        <p className="text-[0.8125rem] text-t3">{item.title ?? "A new chat"} is waiting for this</p>
         <OmpQuestionCard
           client={client}
           chat={item.chat}
@@ -358,7 +358,7 @@ function OmpQuestion({
             className="text-t2 max-sm:h-11 tablet:h-11"
             onClick={() => run.toTheEnd()}
           >
-            At the end
+            Ask at the end
           </Button>
         </div>
       )}

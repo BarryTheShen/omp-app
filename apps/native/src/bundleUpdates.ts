@@ -11,6 +11,7 @@
  * be found"; back from the background while the tunnel wakes: "The request timed out", 2026-12-09) is no failure: it is
  * tried again quietly every 20 s, and reported only when it still cannot reach it after two minutes.
  */
+import { asSentence } from "@omp-app/contracts";
 import * as Updates from "expo-updates";
 import { reportProblem } from "./diagnostics";
 import { againWhileBrokenOff } from "./downloadRetry";
@@ -61,7 +62,7 @@ export function lookForBundleUpdate(now: number = Date.now()): void {
       }
       unreachedTries = 0;
       nextLook = Date.now() + RETRY_MS;
-      reportProblem(`An update would not download: ${say(failure)}`);
+      reportProblem(`Could not download an update. ${asSentence(say(failure))}`);
     });
 }
 
@@ -73,7 +74,7 @@ export function lookForBundleUpdate(now: number = Date.now()): void {
  */
 export function restartIntoUpdate(): void {
   reloadApp("update", () => Updates.reloadAsync()).catch((failure: unknown) =>
-    reportProblem(`The app would not restart into the update: ${say(failure)}`),
+    reportProblem(`Could not restart to install the update. ${asSentence(say(failure))}`),
   );
 }
 
@@ -81,7 +82,7 @@ export function restartIntoUpdate(): void {
 export function downloadBundleUpdate(): void {
   fetchBundleUpdate().catch((failure: unknown) => {
     nextLook = Date.now() + RETRY_MS;
-    reportProblem(`An update would not download: ${say(failure)}`);
+    reportProblem(`Could not download an update. ${asSentence(say(failure))}`);
   });
 }
 
@@ -118,6 +119,6 @@ export async function fetchBundleInBackground(): Promise<void> {
   } catch (failure) {
     // Woken with no way to the server (no network, Tailscale not up): the next look in the app tries again.
     if (UNREACHED.test(say(failure))) return;
-    reportProblem(`An update would not download in the background: ${say(failure)}`);
+    reportProblem(`Could not download an update in the background. ${asSentence(say(failure))}`);
   }
 }

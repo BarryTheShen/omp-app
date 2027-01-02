@@ -295,7 +295,7 @@ export async function codeToType(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const devices = page.getByRole("region", { name: "Devices" });
   await devices.getByRole("button", { name: "Pair a new device" }).click();
-  await devices.getByRole("button", { name: "Type a code instead" }).click();
+  await devices.getByRole("button", { name: "Enter a code instead" }).click();
   const shown = devices
     .getByRole("region", { name: "One-time code" })
     .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);

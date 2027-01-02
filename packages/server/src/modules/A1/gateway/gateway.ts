@@ -68,7 +68,7 @@ function isAppFailure(error: unknown): error is AppFailure {
 
 function toFailure(error: unknown, operation: string): AppFailure {
   if (isAppFailure(error)) return error;
-  return failure("internal", `Cannot ${operation}.`, false);
+  return failure("internal", `Could not ${operation}.`, false);
 }
 
 function reportError(callback: OmpCommandGatewayOptions["onError"], error: AppFailure): void {
@@ -151,13 +151,13 @@ function raceAbort<T>(
 ): Promise<T> {
   if (signal === undefined) return operation();
   if (signal.aborted)
-    return Promise.reject(failure("cancelled", "The command was cancelled.", false));
+    return Promise.reject(failure("cancelled", "The command was canceled.", false));
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const onAbort = (): void => {
       if (settled) return;
       settled = true;
-      reject(failure("cancelled", "The command was cancelled.", false));
+      reject(failure("cancelled", "The command was canceled.", false));
     };
     signal.addEventListener("abort", onAbort, { once: true });
     operation().then(
@@ -212,7 +212,7 @@ class ThreadCommandQueue {
     }
     if (signal?.aborted === true) {
       releaseTail();
-      throw failure("cancelled", "The command was cancelled.", false);
+      throw failure("cancelled", "The command was canceled.", false);
     }
     try {
       return await task();
@@ -334,7 +334,7 @@ export class OmpCommandGatewayService {
       throw parseFailure;
     }
     if (signal?.aborted === true) {
-      const cancelled = failure("cancelled", "The command was cancelled.", false);
+      const cancelled = failure("cancelled", "The command was canceled.", false);
       admittedDeferred.reject(cancelled);
       throw cancelled;
     }
@@ -345,7 +345,7 @@ export class OmpCommandGatewayService {
     } catch (cause) {
       const resolveFailure = isAppFailure(cause)
         ? cause
-        : failure("not_found", "No running omp session for this thread.", false);
+        : failure("not_found", "This chat has no running omp.", false);
       admittedDeferred.reject(resolveFailure);
       throw resolveFailure;
     }
@@ -360,7 +360,7 @@ export class OmpCommandGatewayService {
           if (!commandCatalogHas(catalog, word) && !commandCatalogHas(catalog, name)) {
             throw failure(
               "unavailable",
-              `Slash command /${word} is not available in this omp session.`,
+              `The command /${word} is not available in this chat.`,
               true,
             );
           }

@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { expandMentions, withAttached } from "@omp-app/contracts";
+import { asSentence, expandMentions, withAttached } from "@omp-app/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AttachedFile } from "./attachedFiles";
 import type { Attachment } from "./attachments";
@@ -163,7 +163,7 @@ export function useMessageBox({
     }
     const missing = held.files.find((file) => file.failed !== undefined);
     if (missing !== undefined) {
-      setProblem(`${missing.name} is not uploaded: ${missing.failed}`);
+      setProblem(`${missing.name} is not uploaded. ${asSentence(missing.failed ?? "")}`);
       return;
     }
     if (closed) return;
@@ -225,9 +225,9 @@ export function useMessageBox({
       waiting === null
         ? null
         : starting
-          ? "Sends once the chat is open"
+          ? "Sends when the chat is open"
           : files.busy
-            ? "Sends once the files are uploaded"
+            ? "Sends when the files are uploaded"
             : null,
     plusOpen,
     setPlusOpen,

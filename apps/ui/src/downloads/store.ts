@@ -204,7 +204,7 @@ export function desktopPlatform(bridge: Bridge): DownloadPlatform {
           if (status.state === "saved")
             return { state: "saved" as const, detail: status.path ?? null };
           if (status.state === "failed") throw new Error(status.error ?? "The download failed.");
-          if (status.state === "cancelled" || stopped) throw new Error("Cancelled.");
+          if (status.state === "cancelled" || stopped) throw new Error("Canceled.");
           await new Promise((resolve) => setTimeout(resolve, POLL_MS));
         }
       })();

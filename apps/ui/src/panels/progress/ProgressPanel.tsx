@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../../chat/controller";
@@ -120,7 +121,7 @@ function ChatProgress({
                   .setPlanMode(!plan.enabled)
                   .catch((failure: unknown) =>
                     chat.store.toast(
-                      `Plan mode: ${failure instanceof Error ? failure.message : String(failure)}`,
+                      `Could not change plan mode. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
                       "error",
                     ),
                   );

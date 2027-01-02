@@ -114,10 +114,12 @@ function unavailableFromStderr(stderr: string, missing = false): AppFailure {
   ) {
     return failure(
       "unavailable",
-      missing ? "GitHub CLI (gh) is not available." : "GitHub CLI is not authenticated.",
+      missing
+        ? "The GitHub CLI (gh) is not installed on the server."
+        : "The GitHub CLI is not signed in.",
     );
   }
-  return failure("unavailable", "GitHub CLI could not complete the request.", true);
+  return failure("unavailable", "The GitHub CLI could not complete the request.", true);
 }
 
 /** Runs GitHub's own command; it rejects only when it could not run, or took too long. */
@@ -127,9 +129,9 @@ export async function runGh(
   options: GithubRefsOptions,
   signal?: AbortSignalLike,
 ): Promise<CommandResult> {
-  if (signal?.aborted) throw failure("cancelled", "The GitHub request was cancelled.");
+  if (signal?.aborted) throw failure("cancelled", "The GitHub request was canceled.");
   if (!mayRunGitIn(folder))
-    throw failure("unavailable", "GitHub is not asked from an agent's own folder.");
+    throw failure("unavailable", "GitHub is not available in an agent's own folder.");
   const timeoutMs = normalizeTimeout(options.timeoutMs);
   const maxOutputBytes = Math.max(1, Math.floor(options.maxOutputBytes ?? MAX_OUTPUT_BYTES));
   let child: Bun.Subprocess;
@@ -180,9 +182,9 @@ export async function runGh(
     removeAbort?.();
   }
   const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
-  if (cancelled || signal?.aborted) throw failure("cancelled", "The GitHub request was cancelled.");
-  if (timedOut) throw failure("timeout", "The GitHub request timed out.", true);
-  if (killError) throw failure("internal", "The GitHub process could not be stopped.");
+  if (cancelled || signal?.aborted) throw failure("cancelled", "The GitHub request was canceled.");
+  if (timedOut) throw failure("timeout", "The GitHub request took too long.", true);
+  if (killError) throw failure("internal", "Could not stop the GitHub request.");
   return {
     stdout: stdout.text,
     stderr: stderr.text,

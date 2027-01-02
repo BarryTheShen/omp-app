@@ -77,7 +77,7 @@ export const MayUsePart = memo(function MayUsePart({
         title: folder,
         options: [
           ...ways.map((as) => `${changes === (as === "writes") ? "✓ " : ""}${FOLDER_WORDS[as]}`),
-          "Take away",
+          "Remove",
           "Cancel",
         ],
         destructiveButtonIndex: ways.length,
@@ -94,7 +94,7 @@ export const MayUsePart = memo(function MayUsePart({
     <>
       {open === null ? null : (
         <Text style={styles.open}>
-          On this computer its jobs reach all that your own chats do. {open}
+          On this computer, its jobs can access everything that your own chats can. {open}
         </Text>
       )}
       <Under title="Tools">
@@ -151,7 +151,7 @@ export const MayUsePart = memo(function MayUsePart({
           </View>
         </Under>
       )}
-      <Under title="Folders beside its own">
+      <Under title="Additional folders">
         {folders.length === 0 ? <Text style={kit.muted}>None.</Text> : null}
         {folders.map(({ folder, changes }) => {
           const may = FOLDER_WORDS[changes ? "writes" : "reads"];
@@ -173,19 +173,20 @@ export const MayUsePart = memo(function MayUsePart({
         })}
         {folders.some(({ changes }) => changes) ? (
           <Text style={styles.note}>
-            Whatever runs in a folder it may change later runs what it left there.
+            Programs that run later in a folder the agent may change can run files that the agent
+            left there.
           </Text>
         ) : null}
         <View style={kit.row}>
-          <Button label="Add a folder" onPress={() => setChoosing("folder")} />
+          <Button label="Add folder" onPress={() => setChoosing("folder")} />
         </View>
       </Under>
-      <Under title="Sites its programs and pages may reach">
+      <Under title="Sites its programs and pages can access">
         {can.hosts.length === 0 ? <Text style={kit.muted}>None.</Text> : null}
         {can.hosts.map((host) => (
           <Taken
             key={host}
-            label={host === "*" ? "Every site" : host}
+            label={host === "*" ? "All sites" : host}
             onRemove={() =>
               void act(
                 setCan(`site:${host}`, (now) => ({
@@ -197,7 +198,7 @@ export const MayUsePart = memo(function MayUsePart({
           />
         ))}
         <View style={kit.row}>
-          <Button label="Add a site" onPress={() => setSite("")} />
+          <Button label="Add site" onPress={() => setSite("")} />
         </View>
       </Under>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
@@ -209,10 +210,10 @@ export const MayUsePart = memo(function MayUsePart({
             keptFolder() ?? chatCache(serverOrigin()).launch()?.folder ?? FolderPath.parse("/")
           }
           {...(choosing === "repository"
-            ? { title: REPO.title, about: REPO.about, action: "Choose", onOpen: setRepo }
+            ? { title: REPO.title, about: REPO.about, action: "Select", onOpen: setRepo }
             : {
-                title: "A folder it may use",
-                about: `${name} may read what is in it. Say afterwards whether it may change it too.`,
+                title: "Allow a folder",
+                about: `${name} can read the files in this folder. You can allow changes afterwards.`,
                 action: "Allow",
                 onOpen: async (folder: FolderPath) => {
                   await client.port(HostMetadataPort).read({ folder });
@@ -225,7 +226,7 @@ export const MayUsePart = memo(function MayUsePart({
       )}
       {site === null ? null : (
         <FormSheet
-          title="A site it may reach"
+          title="Allow a site"
           deed="Add"
           typed={site}
           onCancel={() => setSite(null)}
@@ -247,7 +248,7 @@ export const MayUsePart = memo(function MayUsePart({
           <Field
             label="Site"
             testID="agent-site"
-            hint="example.com, *.example.com for all under it, or * for every site"
+            hint="example.com, *.example.com for all its subdomains, or * for all sites"
             autoFocus
             keyboardType="url"
             value={site}
@@ -306,7 +307,7 @@ export const LimitsPart = memo(function LimitsPart({
       {(["jobsADay", "dollarsAWeek"] as const).map((limit) => {
         const value = numbers[limit];
         const shown =
-          value === null ? "No end" : limit === "dollarsAWeek" ? `$${value}` : String(value);
+          value === null ? "No limit" : limit === "dollarsAWeek" ? `$${value}` : String(value);
         const { label, hint } = LIMITS[limit];
         return (
           <Line key={limit} title={label} detail={hint}>
@@ -321,7 +322,7 @@ export const LimitsPart = memo(function LimitsPart({
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       {typing === null ? null : (
         <FormSheet
-          title="How much"
+          title="Limits"
           deed="Save"
           typed={typing}
           onCancel={() => setTyping(null)}
@@ -380,7 +381,7 @@ function Taken({
       </Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Take away ${label}`}
+        accessibilityLabel={`Remove ${label}`}
         onPress={onRemove}
         style={({ pressed }) => [styles.away, pressed && styles.pressed]}
       >

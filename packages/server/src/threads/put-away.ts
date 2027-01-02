@@ -34,10 +34,10 @@ export function backMessage(
     const asked = store
       .askOf(first.thread, first.ask)
       ?.questions.find((question) => question.id === first.question);
-    return { title: `Back: ${titleOf(first.thread)}`, body: asked?.question ?? "" };
+    return { title: `Waiting again: ${titleOf(first.thread)}`, body: asked?.question ?? "" };
   }
   return {
-    title: `${back.length} questions are back`,
+    title: `${back.length} questions are waiting again`,
     body: [...new Set(back.map((each) => titleOf(each.thread)))].join(", "),
   };
 }

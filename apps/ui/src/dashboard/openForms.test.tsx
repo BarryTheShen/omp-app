@@ -106,7 +106,7 @@ async function goOnWhileSaved(drawn: ReactNode, answered: () => void): Promise<s
   await now(() => undefined);
   const left = words();
   // What is half written is kept, for the next test too.
-  await press(/^Cancel/);
+  await press(/^Cancel$/);
   return left;
 }
 
@@ -150,10 +150,10 @@ it("a task half changed keeps its words while another one's form is open, and le
   expect(words()).toBe("two");
   await press(/^Edit task/);
   expect(words()).toBe("One, half written");
-  await press(/^Cancel/);
+  await press(/^Cancel$/);
   await press(/^Edit task/);
   expect(words()).toBe("one");
-  await press(/^Cancel/);
+  await press(/^Cancel$/);
 });
 
 it("a to-do half changed keeps its words while another one's editor is open", async () => {
@@ -165,10 +165,10 @@ it("a to-do half changed keeps its words while another one's editor is open", as
   expect(words()).toBe("two");
   await press(/^Edit one/);
   expect(words()).toBe("One, half written");
-  await press(/^Cancel/);
+  await press(/^Cancel$/);
   await press(/^Edit one/);
   expect(words()).toBe("one");
-  await press(/^Cancel/);
+  await press(/^Cancel$/);
 });
 
 it("a new task half written is open again when the page is closed and shown again", async () => {
@@ -180,5 +180,5 @@ it("a new task half written is open again when the page is closed and shown agai
   await draw(null);
   await draw(section);
   expect(words()).toBe("Read the logs and");
-  await press(/^Cancel/);
+  await press(/^Cancel$/);
 });

@@ -154,8 +154,8 @@ export function TableView({
       {table.total > rows.length && (
         <p className="shrink-0 border-t border-l2 px-3 py-1.5 text-xs text-t3">
           {complete
-            ? `The first ${rows.length.toLocaleString()} of ${table.total.toLocaleString()} rows.`
-            : `The first ${rows.length.toLocaleString()} rows.`}
+            ? `Showing the first ${rows.length.toLocaleString()} of ${table.total.toLocaleString()} rows.`
+            : `Showing the first ${rows.length.toLocaleString()} rows.`}
         </p>
       )}
     </div>

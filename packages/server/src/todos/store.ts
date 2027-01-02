@@ -160,7 +160,7 @@ export class TodoStore {
       if (there !== undefined) return { unchanged: there };
       if (items.length >= TODO_ITEMS_MAX) {
         throw new TodoRefused(
-          `The list holds ${TODO_ITEMS_MAX.toLocaleString("en-US")} items at most: remove done ones first.`,
+          `The list can have at most ${TODO_ITEMS_MAX.toLocaleString("en-US")} items. Remove completed ones first.`,
         );
       }
       const list = args.list ?? TODO_DEFAULT_LIST;
@@ -228,7 +228,7 @@ export class TodoStore {
       let at = rest.length;
       if (args.before !== null) {
         at = rest.findIndex((item) => item.id === args.before);
-        if (at < 0) throw new TodoRefused("The item to put it before is not in the list.");
+        if (at < 0) throw new TodoRefused("The list changed. Move the item again.");
       }
       const next = [...rest.slice(0, at), after, ...rest.slice(at)];
       if (next.every((item, place) => item === items[place])) return { unchanged: undefined };
@@ -267,11 +267,13 @@ export class TodoStore {
       const index = items.findIndex((item) => item.id === change.itemId);
       const now = index < 0 ? null : (items[index] as TodoItem);
       if (!same(now, change.after)) {
-        throw new TodoRefused(`"${change.title}" changed since; it cannot be taken back.`);
+        throw new TodoRefused(
+          `"${change.title}" was changed again, so this change cannot be undone.`,
+        );
       }
       const restored = change.before;
       if (restored !== null && now === null && items.length >= TODO_ITEMS_MAX) {
-        throw new TodoRefused(`The list holds ${TODO_ITEMS_MAX} items at most.`);
+        throw new TodoRefused(`The list can have at most ${TODO_ITEMS_MAX} items.`);
       }
       let next: TodoItem[];
       if (restored === null) next = items.filter((item) => item.id !== change.itemId);
@@ -335,12 +337,12 @@ function listsOf(items: readonly TodoItem[]): string[] {
 function checkListRoom(items: readonly TodoItem[], list: string): void {
   const names = new Set(items.map((item) => item.list));
   if (!names.has(list) && names.size >= TODO_LISTS_MAX) {
-    throw new TodoRefused(`There are ${TODO_LISTS_MAX} lists at most: use one of them.`);
+    throw new TodoRefused(`There can be at most ${TODO_LISTS_MAX} lists. Use an existing one.`);
   }
 }
 
 function indexOf(items: readonly TodoItem[], id: string): number {
   const index = items.findIndex((item) => item.id === id);
-  if (index < 0) throw new TodoRefused("That item is not in the list (it was removed).");
+  if (index < 0) throw new TodoRefused("This item was removed from the list.");
   return index;
 }

@@ -38,7 +38,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
     return (
       <View style={styles.screen}>
         <Text style={[kit.muted, styles.pad]}>
-          {chat === null ? "Open a chat to set the roles." : (problem ?? "Reading the models…")}
+          {chat === null ? "Open a chat to set the roles." : (problem ?? "Loading the models…")}
         </Text>
       </View>
     );
@@ -128,7 +128,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
               </Text>
               <Button
                 label="↑"
-                accessibilityLabel={`Earlier: ${selector}`}
+                accessibilityLabel={`Move ${selector} up`}
                 disabled={busy || at === 0}
                 onPress={() => {
                   const next = [...role.fallbacks];
@@ -146,7 +146,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
           ))}
           <View style={kit.row}>
             <Button
-              label={addingFallback ? "Pick it below…" : "Add a fallback"}
+              label={addingFallback ? "Select a model below…" : "Add fallback"}
               primary={addingFallback}
               disabled={busy}
               onPress={() => setAddingFallback((now) => !now)}
@@ -154,8 +154,8 @@ export function RoleScreen({ roleId }: { roleId: string }) {
           </View>
         </Section>
       )}
-      <Section title={addingFallback ? "Add a fallback" : "Models"}>
-        <SearchField words="Find a model" onQuery={setQuery} />
+      <Section title={addingFallback ? "Add fallback" : "Models"}>
+        <SearchField words="Search models" onQuery={setQuery} />
         {listed.slice(0, SHOWN).map((model) => {
           const chosen = selectorOf(model) === (given ?? (role.model && selectorOf(role.model)));
           return (
@@ -189,7 +189,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
           );
         })}
         {listed.length > SHOWN ? (
-          <Text style={kit.note}>{listed.length - SHOWN} more: type to narrow the list.</Text>
+          <Text style={kit.note}>{listed.length - SHOWN} more. Type to filter the list.</Text>
         ) : null}
       </Section>
     </ScrollView>

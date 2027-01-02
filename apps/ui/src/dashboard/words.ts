@@ -26,7 +26,7 @@ export const requestWords = (count: number): string =>
 /** What a running chat does, as the dashboard's chat list says it. */
 export const STATE_WORDS: Record<RunningChat["state"], string> = {
   working: "Working",
-  waiting: "Waits for you",
+  waiting: "Waiting for you",
   paused: "Paused",
   idle: "Idle",
 };

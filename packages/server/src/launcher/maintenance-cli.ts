@@ -65,8 +65,8 @@ export function parseMaintenance(
         ok: false,
         message:
           action === "resume"
-            ? "Use omp-app maintenance resume <chat id> [<chat id> ...]: it resumes only the chats named (maintenance status lists them)."
-            : "Use omp-app maintenance open <chat id> [<chat id> ...]: it opens the chats named from their files.",
+            ? "Use omp-app maintenance resume <chat id> [<chat id> ...]. It resumes only these chats (maintenance status lists them)."
+            : "Use omp-app maintenance open <chat id> [<chat id> ...]. It opens these chats from their files.",
       };
     }
     return {

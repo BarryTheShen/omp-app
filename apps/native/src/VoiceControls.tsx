@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { type SpeechRecording, SpeechToTextPort } from "@omp-app/contracts";
+import { asSentence, type SpeechRecording, SpeechToTextPort } from "@omp-app/contracts";
 import { useAudioStream } from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -130,7 +130,7 @@ export function RecentRecordings({
             setRecordings(rows);
             setError(null);
           },
-          () => setError("Could not load recent recordings."),
+          () => setError("Could not load the recent recordings."),
         );
     };
     read();
@@ -167,14 +167,14 @@ export function RecentRecordings({
         right={{ label: "Done", says: "Close recent recordings", onPress: onClose }}
       />
       <Text style={styles.description}>
-        What you said, kept on the server with its audio. A part that couldn't be transcribed keeps
-        its audio for Retry.
+        Recordings and their audio are saved on the server. You can retry parts that could not be
+        transcribed.
       </Text>
       {error ? <Text style={styles.problem}>{error}</Text> : null}
       <ScrollView contentContainerStyle={styles.list}>
         {recordings.length === 0 && !error ? (
           <Text style={styles.empty}>
-            {kept === null ? "Reading the recordings…" : "No recordings yet."}
+            {kept === null ? "Loading the recordings…" : "No recordings yet."}
           </Text>
         ) : (
           recordings.map((recording) => {
@@ -187,7 +187,7 @@ export function RecentRecordings({
               <View key={recording.id} style={styles.card}>
                 <Text style={styles.meta}>
                   {begun(moment(recording.startedAt))} · {recordedLength(recording)}
-                  {writing > 0 ? ` · writing out ${writing}…` : ""}
+                  {writing > 0 ? ` · transcribing ${writing}…` : ""}
                   {failed.length > 0 ? (
                     <Text
                       style={styles.metaBad}
@@ -199,7 +199,7 @@ export function RecentRecordings({
                 </Text>
                 {playing.problem?.id === recording.id ? (
                   <Text accessibilityLiveRegion="polite" style={styles.problem}>
-                    The audio could not be played: {playing.problem.words}
+                    Could not play the audio. {asSentence(playing.problem.words)}
                   </Text>
                 ) : null}
                 <View style={styles.actions}>
@@ -247,13 +247,13 @@ export function RecentRecordings({
                           void client
                             .port(SpeechToTextPort)
                             .retry({ recordingId: recording.id, index: piece.index })
-                            .catch(() => setError("The part could not be tried again."));
+                            .catch(() => setError("Could not retry this part."));
                       }}
                     />
                   ) : null}
                   <View style={styles.grow} />
                   <SmallButton
-                    label={deleting === recording.id ? "Delete it?" : "Delete"}
+                    label={deleting === recording.id ? "Confirm delete" : "Delete"}
                     icon="trash"
                     kind="ghost"
                     onPress={() => {
@@ -340,20 +340,20 @@ function statusOf(snapshot: Snapshot): string | null {
     case "starting":
       return "Starting the microphone…";
     case "paused":
-      return "Paused: the microphone is off. Resume to go on in the same recording.";
+      return "Paused. The microphone is off. Resume to continue the same recording.";
     case "stopped":
-      return "The microphone stopped (the phone locked, or another app took it). Resume to go on.";
+      return "The microphone stopped because the phone locked or another app used it. Resume to continue.";
     case "error":
-      return snapshot.error ?? "The microphone could not start.";
+      return snapshot.error ?? "Could not start the microphone.";
     case "finishing":
       return snapshot.unsent > 0
-        ? `Sending the last ${snapshot.unsent === 1 ? "part" : `${snapshot.unsent} parts`}… they are saved on this device`
-        : "Writing out the last part…";
+        ? `Sending the last ${snapshot.unsent === 1 ? "part" : `${snapshot.unsent} parts`}… Saved on this device`
+        : "Transcribing the last part…";
     case "review":
-      return "A part couldn't be transcribed. Retry it, or press Done to use the rest: the part stays in Recent recordings with its audio.";
+      return "A part could not be transcribed. Retry, or select Done to use the rest. The part stays in Recent recordings with its audio.";
     default:
       return snapshot.unsent > 1
-        ? `${snapshot.unsent} parts saved on this device; they go when the connection is back`
+        ? `${snapshot.unsent} parts saved on this device. They are sent when the connection returns.`
         : null;
   }
 }
@@ -391,7 +391,10 @@ export function RecordingLine({
   if (!recordsFor(snapshot, owner)) return null;
   const words = wordsOf(snapshot);
   return (
-    <View style={styles.line} accessibilityLabel={words === "" ? "Voice input" : `Heard: ${words}`}>
+    <View
+      style={styles.line}
+      accessibilityLabel={words === "" ? "Voice input" : `Transcript: ${words}`}
+    >
       <Text style={[textStyle, words === "" && styles.lineQuiet]}>
         {words !== ""
           ? words
@@ -400,10 +403,10 @@ export function RecordingLine({
             : snapshot.phase === "paused"
               ? "Paused"
               : snapshot.phase === "stopped"
-                ? "Stopped: Resume to go on"
+                ? "Stopped. Resume to continue"
                 : snapshot.phase === "error"
-                  ? "The microphone could not start"
-                  : "Writing it out…"}
+                  ? "Could not start the microphone"
+                  : "Transcribing…"}
       </Text>
     </View>
   );
@@ -445,7 +448,7 @@ export function RecordingKeys({
   return (
     <>
       <Key
-        label="Cancel: keep the recording in Recent recordings"
+        label="Cancel. The recording stays in Recent recordings."
         icon="xmark"
         style={[keyStyle, styles.keyOutline]}
         onPress={() => {
@@ -478,7 +481,7 @@ export function RecordingKeys({
         <Text style={styles.timeText}>{clock(snapshot.ms)}</Text>
       </View>
       <Key
-        label="Done: put the text in the box"
+        label="Done. Insert the text in the message box."
         icon="checkmark"
         style={[keyStyle, styles.keyQuiet]}
         busy={finishing && !sendAfter}
@@ -549,17 +552,17 @@ export function RecordingElsewhere({ client, owner }: { client: AppClient; owner
     <View style={styles.elsewhere}>
       {snapshot.phase === "recording" ? <View style={styles.dot} /> : null}
       <Text style={styles.elsewhereWords} numberOfLines={1}>
-        {finishing ? "Writing it out for" : "Recording in"} {snapshot.owner.title}
+        {finishing ? "Transcribing for" : "Recording in"} {snapshot.owner.title}
       </Text>
       <Text style={styles.timeText}>{clock(snapshot.ms)}</Text>
       <Key
-        label="Cancel: keep the recording in Recent recordings"
+        label="Cancel. The recording stays in Recent recordings."
         icon="xmark"
         style={styles.elsewhereKey}
         onPress={() => void voice.cancel()}
       />
       <Key
-        label={`Done: put the text in the box of ${snapshot.owner.title}`}
+        label={`Done. Insert the text in the message box of ${snapshot.owner.title}`}
         icon="checkmark"
         style={styles.elsewhereKey}
         busy={finishing}
@@ -599,17 +602,17 @@ export function RecoveredRecording({
   return (
     <View style={styles.elsewhere}>
       <Text style={styles.elsewhereWords} numberOfLines={2}>
-        {problem ?? "The app was closed while you recorded. What you said is saved."}
+        {problem ?? "The app was closed during a recording. The recording is saved."}
       </Text>
       <Key
-        label="Close: it stays in Recent recordings"
+        label="Close. The recording stays in Recent recordings"
         icon="xmark"
         style={styles.elsewhereKey}
         disabled={writing}
         onPress={() => voice.dismissRecovered()}
       />
       <Key
-        label="Put its text in the message box"
+        label="Insert text in message box"
         icon="checkmark"
         style={styles.elsewhereKey}
         busy={writing}
@@ -641,7 +644,7 @@ export function VoicePanel({ client, owner }: { client: AppClient; owner: VoiceO
         <LevelLine voice={voice} running={running} height={96} />
       </View>
       <Text style={[styles.panelStatus, snapshot.phase === "error" && styles.statusBad]}>
-        {status ?? (running ? "Listening… the text comes in as you pause." : " ")}
+        {status ?? (running ? "Listening… Text appears when you pause." : " ")}
       </Text>
       {parts.length === 0 ? null : (
         <Text style={styles.spoken}>
@@ -650,7 +653,7 @@ export function VoicePanel({ client, owner }: { client: AppClient; owner: VoiceO
               <Text key={piece.index}>{piece.text} </Text>
             ) : piece.state === "failed" ? (
               <Text key={piece.index} style={styles.failedPart}>
-                {` Couldn't transcribe ${Math.round(piece.ms / 1000)} s · `}
+                {` Could not transcribe ${Math.round(piece.ms / 1000)} s · `}
                 <Text
                   style={styles.retry}
                   onPress={() => void voice.retry(piece.index)}

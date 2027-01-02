@@ -5,7 +5,7 @@ test("a missing sign-in is known by each way it is said, and named as its person
   const claude = {
     name: "Claude",
     title: "Claude is signed out",
-    text: "Sign in to go on with this chat, or choose another model.",
+    text: "Sign in to continue this chat, or select another model.",
   };
   for (const text of [
     signedOutWords("Claude"),

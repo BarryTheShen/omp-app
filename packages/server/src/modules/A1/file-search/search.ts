@@ -278,7 +278,7 @@ function validateRequest(request: FileSearchRequest): { folder: string; query: s
     throw invalidArgsFailure("The workspace folder must be an absolute path.");
   }
   if (typeof query !== "string" || query.length > 512 || query.includes("\0")) {
-    throw invalidArgsFailure("The file search query is invalid.");
+    throw invalidArgsFailure("This search is invalid.");
   }
   return { folder, query };
 }
@@ -327,18 +327,18 @@ async function collectFromGit(
   const probe = await runGitText(folder, ["rev-parse", "--show-toplevel"], budget, options);
   if (shouldUseWalk(probe)) return null;
   if (probe.kind === "spawn-error") {
-    throw internalFailure("Unable to inspect Git workspace state.", probe.cause);
+    throw internalFailure("Could not read the state of the Git repository.", probe.cause);
   }
   if (probe.exitCode !== 0) {
     throw internalFailure(
-      "Unable to inspect Git workspace state.",
+      "Could not read the state of the Git repository.",
       gitCause("probe", probe.stderr),
     );
   }
 
   const rootText = probe.stdout.trim();
   if (rootText.length === 0 || rootText.includes("\0")) {
-    throw internalFailure("Unable to inspect Git workspace state.");
+    throw internalFailure("Could not read the state of the Git repository.");
   }
   const repositoryRoot = await budget.wait(realpath(resolve(rootText)));
   if (!isInside(repositoryRoot, folder)) return null;
@@ -348,10 +348,13 @@ async function collectFromGit(
   const listed = await runGitList(folder, budget, scan, scanBytes, options);
   if (shouldUseWalk(listed)) return null;
   if (listed.kind === "spawn-error") {
-    throw internalFailure("Unable to list Git workspace paths.", listed.cause);
+    throw internalFailure("Could not list the files of the Git repository.", listed.cause);
   }
   if (listed.exitCode !== 0 && !listed.truncated) {
-    throw internalFailure("Unable to list Git workspace paths.", gitCause("list", listed.stderr));
+    throw internalFailure(
+      "Could not list the files of the Git repository.",
+      gitCause("list", listed.stderr),
+    );
   }
 
   const candidates = new Map<string, SearchKind>();
@@ -593,7 +596,7 @@ async function runGitText(
     stop();
     await Promise.allSettled([stdout, stderr, child.exited]);
     if (error instanceof AppFailure) throw error;
-    throw internalFailure("Unable to run Git workspace search.", killFailure ?? error);
+    throw internalFailure("Could not run the Git search.", killFailure ?? error);
   }
 }
 
@@ -659,7 +662,7 @@ async function runGitList(
     stop();
     await Promise.allSettled([paths, stderr, child.exited]);
     if (error instanceof AppFailure) throw error;
-    throw internalFailure("Unable to run Git workspace search.", killFailure ?? error);
+    throw internalFailure("Could not run the Git search.", killFailure ?? error);
   }
 }
 
@@ -864,17 +867,17 @@ function toFailure(error: unknown): AppFailure {
   if (code === "ENOENT")
     return new AppFailure({
       code: "not_found",
-      message: "The workspace folder was not found.",
+      message: "The folder does not exist.",
       retryable: false,
     });
   if (code === "EACCES" || code === "EPERM") {
     return new AppFailure({
       code: "permission",
-      message: "The workspace cannot be read.",
+      message: "Could not read the folder.",
       retryable: false,
     });
   }
-  return internalFailure("Unable to search workspace files.", error);
+  return internalFailure("Could not search the files.", error);
 }
 
 function gitCause(operation: string, stderr: string): Error {
@@ -889,7 +892,7 @@ function invalidArgsFailure(message: string): AppFailure {
 function timeoutFailure(): AppFailure {
   return new AppFailure({
     code: "timeout",
-    message: "The workspace file search timed out.",
+    message: "The file search took too long.",
     retryable: true,
   });
 }
@@ -897,7 +900,7 @@ function timeoutFailure(): AppFailure {
 function cancelledFailure(): AppFailure {
   return new AppFailure({
     code: "cancelled",
-    message: "The workspace file search was cancelled.",
+    message: "The file search was canceled.",
     retryable: false,
   });
 }

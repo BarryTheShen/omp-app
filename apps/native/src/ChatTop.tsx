@@ -72,7 +72,7 @@ export const ChatTop = memo(function ChatTop({
             accessibilityRole="button"
             accessibilityLabel={
               reconnecting
-                ? `${status ?? title}, tap to reconnect now`
+                ? `${status ?? title}, tap to reconnect`
                 : `${status ?? title}, chat menu`
             }
             onPress={onName}

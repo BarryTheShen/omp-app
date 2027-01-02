@@ -243,7 +243,9 @@ export function saysOf(page: Page): Json {
   return {
     phase: now.phase,
     // What did not go is told where it was sent alone.
-    says: now.notices.map(({ text }) => text).filter((text) => !text.startsWith("Not sent:")),
+    says: now.notices
+      .map(({ text }) => text)
+      .filter((text) => !text.startsWith("Could not send the answer.")),
     entries: linesOf(now.entries),
     stream: now.stream === null ? null : entryOf({ type: "message", message: now.stream }, true),
     streamDone: now.stream !== null && now.streamDone,

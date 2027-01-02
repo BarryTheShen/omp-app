@@ -51,7 +51,7 @@ export function Shortcuts({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-tour="keys" className="max-h-[80vh] overflow-y-auto sm:max-w-3xl">
-        <DialogTitle>Keys</DialogTitle>
+        <DialogTitle>Keyboard shortcuts</DialogTitle>
         <KeyList />
       </DialogContent>
     </Dialog>

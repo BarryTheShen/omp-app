@@ -32,7 +32,7 @@ const STORAGE_VARIABLES = [
  * omp's self-update (`update.auto`, omp 18.17) stays off and never replaces it.
  */
 export const TUI_SETTINGS = [
-  `# Written by ${brand.name} for \`omp-app tui\`: the app's omp is updated with the app, not by itself.`,
+  `# Written by ${brand.name} for \`${brand.name} tui\`. The app's omp is updated only together with the app.`,
   "update:",
   "  auto: false",
   "",

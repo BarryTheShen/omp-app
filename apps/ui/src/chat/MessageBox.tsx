@@ -266,7 +266,7 @@ export function MessageBox({
           </Button>
         }
       />
-      <TooltipContent>{attach}, or drop them on the box</TooltipContent>
+      <TooltipContent>{attach}, or drag them here</TooltipContent>
     </Tooltip>
   );
   /**
@@ -287,7 +287,7 @@ export function MessageBox({
             variant="ghost"
             size="icon-sm"
             className="text-t3 hover:text-t1 tablet:size-11"
-            aria-label="Add a secret"
+            aria-label="Add secret"
             data-tour={named("add-secret")}
             onClick={() => secret.show()}
           >
@@ -295,7 +295,7 @@ export function MessageBox({
           </Button>
         }
       />
-      <TooltipContent>Add a secret: the AI sees only its placeholder</TooltipContent>
+      <TooltipContent>Add a secret. The agent sees only its placeholder.</TooltipContent>
     </Tooltip>
   );
   const micKey = voiceAvailable ? (
@@ -320,7 +320,7 @@ export function MessageBox({
       >
         <Mic />
       </TooltipTrigger>
-      <TooltipContent>Voice input (Alt+V) · right-click: recent recordings</TooltipContent>
+      <TooltipContent>Voice input (Alt+V) · Right-click for recent recordings</TooltipContent>
     </Tooltip>
   ) : null;
   const lastKey = sendKey ?? <SendKey disabled={closed || !box.typed} />;
@@ -339,7 +339,7 @@ export function MessageBox({
       {voiceAvailable && voice.snapshot.recovered.length > 0 && (
         <p role="status" className="flex items-center gap-2 px-1 pb-1.5 text-xs text-t2">
           <span className="min-w-0 flex-1">
-            A recording cut off by a reload was kept: its text is in Recent recordings.
+            A recording interrupted by a reload was saved to Recent recordings.
           </span>
           <button
             type="button"
@@ -434,7 +434,7 @@ export function MessageBox({
               client={client}
               open={addingSecret}
               onOpenChange={(open) => (open ? secret.show() : secret.hide())}
-              intro="Its placeholder goes into your message where the cursor is."
+              intro="The placeholder is inserted in your message at the cursor."
               onSaved={(saved) => {
                 if (saved.placeholder !== null) words.insert(saved.placeholder);
               }}

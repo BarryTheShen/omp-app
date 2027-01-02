@@ -48,10 +48,10 @@ export function ConnectionDot({
   const worded = line || kind !== "connected";
   const tip =
     kind === "connected"
-      ? "Connected to the app. Click to reconnect now."
+      ? "Connected to the server. Select to reconnect."
       : kind === "disconnected"
-        ? `${event.refusal === undefined ? "Disconnected from the app." : REFUSED_WORDS[event.refusal]} Click to reload.`
-        : `${look.words} Click to reconnect now.`;
+        ? `${event.refusal === undefined ? "Disconnected from the server." : REFUSED_WORDS[event.refusal]} Select to reload.`
+        : `${look.words} Select to reconnect.`;
   return (
     <Tooltip>
       <TooltipTrigger

@@ -86,7 +86,9 @@ export function AgentScreen({
     return undefined;
   });
   if (page === null || gone)
-    return <Nothing words={gone ? "This agent is not there any more." : problem} reading={!gone} />;
+    return (
+      <Nothing words={gone ? "This agent is no longer available." : problem} reading={!gone} />
+    );
   const { agent } = page;
   return (
     <LinkPlace client={client} folder={folder} onOpenFile={onOpenFile}>
@@ -118,7 +120,7 @@ export function AgentScreen({
               onStop={stopJob}
             />
           </Part>
-          <Part title="What wakes it" hint="Each gives it a job of its own.">
+          <Part title="Triggers" hint="Each trigger starts a separate job.">
             <WakesPart
               agent={id}
               wakes={agent.wakes}
@@ -126,18 +128,18 @@ export function AgentScreen({
               onChange={setWakes}
             />
           </Part>
-          <Part title="What it does" hint="Every job starts with this.">
+          <Part title="Instructions" hint="Every job starts with this.">
             <Brief id={id} text={agent.brief} onChange={change} />
           </Part>
           <Part
             title="Notes"
-            hint="What its jobs leave for the next one. It writes them itself, a page at most."
+            hint="Notes that the agent's jobs leave for later jobs, up to one page."
           >
             <Notes notes={page.notes} jobs={page.jobs} onOpen={openNote} />
           </Part>
           <Part
-            title="What it may use"
-            hint="Beside a folder of its own. Nothing else on the computer is there for it."
+            title="Permissions"
+            hint="The agent has its own folder. It cannot use anything else on the computer unless you allow it here."
           >
             <MayUsePart
               client={client}
@@ -148,7 +150,7 @@ export function AgentScreen({
               onChange={change}
             />
           </Part>
-          <Part title="How much" hint={`Last seven days: ${fmtCost(page.week)}`}>
+          <Part title="Limits" hint={`Last seven days: ${fmtCost(page.week)}`}>
             <LimitsPart
               client={client}
               model={agent.model}
@@ -165,7 +167,7 @@ export function AgentScreen({
           onDelete={() => {
             onGone();
             remove().catch((failure: unknown) =>
-              Alert.alert(`${agent.name} was not deleted`, sayFailure(failure)),
+              Alert.alert(`Could not delete ${agent.name}`, sayFailure(failure)),
             );
           }}
         />
@@ -173,9 +175,9 @@ export function AgentScreen({
           client={client}
           box="agent"
           title={agent.name}
-          label={`Give ${agent.name} a job`}
-          placeholder="Give it a job…"
-          sendLabel="Give it the job"
+          label={`Assign a job to ${agent.name}`}
+          placeholder="Assign a job…"
+          sendLabel="Assign job"
           kept={`new:agent:${id}`}
           sent={null}
           localFolder={undefined}
@@ -194,7 +196,7 @@ function Nothing({ words, reading }: { words: string | null; reading: boolean })
   return (
     <View style={styles.nothing}>
       <Text style={[kit.muted, styles.centered]}>
-        {words ?? (reading && late ? "Reading the agent's page…" : "")}
+        {words ?? (reading && late ? "Loading the agent…" : "")}
       </Text>
     </View>
   );
@@ -228,7 +230,7 @@ const Head = memo(function Head({
         </View>
         <Text style={kit.muted}>{on ? "On" : "Off"}</Text>
         <AppSwitch
-          accessibilityLabel="Something may wake it"
+          accessibilityLabel="Allow triggers"
           value={on}
           onValueChange={(to) => act(onSwitch(to))}
         />

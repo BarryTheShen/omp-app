@@ -463,7 +463,7 @@ export const ChatScreen = memo(function ChatScreen({
           (back) => (back === null ? undefined : backToBox(client, chat, [back])),
           (error: unknown) =>
             Alert.alert(
-              "Could not edit it",
+              "Could not edit the message",
               error instanceof Error ? error.message : String(error),
             ),
         )
@@ -1688,7 +1688,7 @@ export const ChatScreen = memo(function ChatScreen({
                 onPress={() => void chat.loadOlder()}
                 style={styles.older}
               >
-                <Text style={styles.problem}>Older messages did not load. Tap to try again.</Text>
+                <Text style={styles.problem}>Could not load older messages. Tap to try again.</Text>
               </Pressable>
             ) : beginning === null ? null : (
               <Text style={styles.beginning}>{beginning}</Text>

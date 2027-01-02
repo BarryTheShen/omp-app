@@ -17,7 +17,7 @@ realTest(
     await expect(box).toHaveAttribute("data-live", "true", { timeout: 90_000 });
     await box.fill("hello");
     await box.press("Enter");
-    const hint = page.getByText(/No model is set up yet\. Sign in to a provider under Settings/);
+    const hint = page.getByText(/No model is set up yet\. Sign in to a provider or add an API key/);
     await expect(hint).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/omp-app tui/)).toHaveCount(0);
     // The message is not lost: it is back in the box, to send once a model is set up.

@@ -46,8 +46,8 @@ it("a list that could not be read is not said to be empty", async () => {
     async () => [],
     "/b",
   );
-  expect(page.textContent).toContain("could not be read: The file is not JSON.");
-  expect(page.textContent).not.toContain("None added yet");
+  expect(page.textContent).toContain("Could not load omp's MCP files. The file is not JSON.");
+  expect(page.textContent).not.toContain("No servers yet");
 });
 
 it("says that none was added also while the chat says nothing", async () => {
@@ -56,6 +56,6 @@ it("says that none was added also while the chat says nothing", async () => {
     () => new Promise(() => undefined),
     "/c",
   );
-  expect(page.textContent).toContain("None added yet");
-  expect(page.textContent).not.toContain("Reading");
+  expect(page.textContent).toContain("No servers yet");
+  expect(page.textContent).not.toContain("Loading");
 });

@@ -65,7 +65,7 @@ realTest.describe("new UI lite view in its host's look", () => {
       expect(await title.evaluate((element) => getComputedStyle(element).color)).toBe(SHOWN.muted);
       expect(
         await page
-          .getByText("What are we working on?")
+          .getByText("What do you want to work on?")
           .evaluate((element) => getComputedStyle(element).color),
       ).toBe(SHOWN.fg);
       expect(await title.evaluate((element) => getComputedStyle(element).fontFamily)).toBe(
@@ -96,7 +96,7 @@ realTest.describe("new UI lite view in its host's look", () => {
       expect(await style(page, ".tr-root", "font-size")).toBe("14px");
       expect(
         await page
-          .getByText("What are we working on?")
+          .getByText("What do you want to work on?")
           .evaluate((element) => getComputedStyle(element).color),
       ).toBe(SHOWN.fg);
       expect(realApp.problems).toEqual([]);

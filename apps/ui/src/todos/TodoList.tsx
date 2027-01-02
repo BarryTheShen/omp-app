@@ -8,7 +8,7 @@ const STATUS = {
   in_progress: { said: "Now", Icon: CircleDot, icon: "text-accent-ink", text: "text-t1" },
   pending: { said: "To do", Icon: Circle, icon: "text-t3", text: "text-t2" },
   completed: { said: "Done", Icon: CircleCheck, icon: "text-ok-ink", text: "text-t3 line-through" },
-  abandoned: { said: "Dropped", Icon: CircleMinus, icon: "text-t3", text: "text-t3 line-through" },
+  abandoned: { said: "Canceled", Icon: CircleMinus, icon: "text-t3", text: "text-t3 line-through" },
 } as const satisfies Record<TodoTask["status"], unknown>;
 
 /** omp's todo list, phase by phase, each task with its state: the todo pill's popover and the side panel show it. */

@@ -1,11 +1,11 @@
 import { type Goal, type KnownWord, lookUp } from "@omp-app/contracts/chat";
 
 const SAID: Record<KnownWord<Goal["status"]>, string> = {
-  active: "Working on it",
+  active: "Active",
   paused: "Paused",
   "budget-limited": "Out of budget",
   complete: "Done",
-  dropped: "Dropped",
+  dropped: "Canceled",
 };
 
 /** How a goal stands, as the app says it. */

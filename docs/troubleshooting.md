@@ -10,9 +10,9 @@ Each section below starts from something the app shows or prints, in its own wor
 Warning: omp could not start. The app opens, but chats cannot start. Run `omp-app debug-report` and attach the file to an issue.
 ```
 
-The first sentence is the app's reason. It is one of "omp was not found.", "omp could not start.", "omp did not answer in time.", "omp started but did not answer the app's checks.", "omp started but did not answer the app's checks in time." and "omp has no model to chat with, so no chat can start."
+The first sentence is the app's reason. It is one of "omp was not found.", "omp could not start.", "omp did not answer in time.", "omp started but did not answer the app's checks.", "omp started but did not answer the app's checks in time." and "No chat can start because omp has no model."
 
-In a new chat with no model at all, the chat opens; a message you send is answered with "No model is set up yet. Sign in to a provider under Settings → Providers → Sign-in (or set an API key there), choose a model in the message box, then send the message again."
+In a new chat with no model at all, the chat opens; a message you send is answered with "No model is set up yet. Sign in to a provider or add an API key under Settings → Providers → Sign-in. Then select a model and send the message again."
 
 A chat whose provider is signed out opens too, on its own model, and says "Claude is signed out" with **Sign in** and **Switch model**. A message you send meanwhile is answered with the same. Sign in from any one of them, and every chat that stopped for it goes on by itself some seconds later; one you stopped yourself does not. A sign-in to Claude ends about a month after it was made, however much you use it: the app says so three days before, in its chats and in a notification, and **Sign in again** there keeps them from stopping.
 
@@ -28,7 +28,7 @@ In a chat that cannot open, the page says "Could not open this chat:" and one of
 
 1. Open Settings → Providers → Sign-in and sign in to a provider (or set an API key there), choose a model in the message box, then start a new chat. `omp-app tui` in a terminal works too: `/login` and `/model`.
 2. If the reason is anything else, run `omp-app debug-report`; it records omp's start and checks.
-3. If `omp-app` says "the app's chat host is missing", with a path, the package's own file is gone: reinstall the package ([Installing](install.md#the-shortest-way)). The same goes for "the app's web files were not found. Reinstall the package, or run `bun run build` in a source checkout."
+3. If `omp-app` says "the app's chat host is missing", with a path, the package's own file is gone: reinstall the package ([Installing](install.md#the-shortest-way)). The same goes for "could not find the app's web files. Reinstall the package, or run `bun run build` in a source checkout."
 
 ## The app does not start and names a variable
 
@@ -47,14 +47,14 @@ In a chat that cannot open, the page says "Could not open this chat:" and one of
 | "This link has expired. Open the app with the link omp-app printed when it last started." | The link's secret is an earlier one: the app's launch token was replaced since the link was made, for example because its file was deleted. | Open the app with the current link. `omp-app --no-open` prints it. |
 | "This link opens the app once, within a minute: it was used, or it is older." | The command opened the browser with a ticket in place of the link's secret, and that ticket was used before or is more than a minute old: the page was opened again from the browser's history, or somebody else with an account on this computer was faster. | Run `omp-app` again. If nobody here opened it, delete `~/.local/state/omp-app/launch-token` and start the app again: the old link no longer works then. |
 | "This link is not valid. Open the app with the link omp-app printed." | The link's secret is not one this app ever had, for example a link that was cut short or copied from another computer. | Use the link `omp-app` prints. |
-| "This device is not paired with the app. Reload the page to pair it." | The page came without a paired device's key: it is not paired yet, it was removed from the list, or it used the launch link at the address other devices open, where only a paired device is let in. | Reload the page. It shows **Pair this device**; pair it as described in [Other devices](devices.md#how-do-i-pair-a-device). |
+| "This device is not paired with the server. Reload the page to pair it." | The page came without a paired device's key: it is not paired yet, it was removed from the list, or it used the launch link at the address other devices open, where only a paired device is let in. | Reload the page. It shows **Pair this device**; pair it as described in [Other devices](devices.md#how-do-i-pair-a-device). |
 | "The app does not accept connections from this page's address." | The page was opened at an address the app does not take. It accepts `http://127.0.0.1:<port>`, `http://localhost:<port>` and the exact address in `OMP_APP_REMOTE_ORIGIN`. | Open the app at one of those. Check that `OMP_APP_REMOTE_ORIGIN` matches the address in your browser letter for letter, and that the port in the address is the port the app is on. |
 
-The pairing page may add "The link this page was opened with no longer works." above its own explanation. Refused pages do not retry, because nothing would change: fix the cause, then reload.
+The pairing page may add "The link that opened this page is no longer valid." above its own explanation. Refused pages do not retry, because nothing would change: fix the cause, then reload.
 
 ## "Reconnecting to the app…"
 
-**What you see.** A banner, "Reconnecting to the app…", with **Reconnect now**. The connection line at the foot of the chat list says "Reconnecting…". The banner appears when the link to the server has been down for 2 seconds, and 6 seconds after a page comes back to the front (a phone back from another app, a laptop awake again), so a short blip shows only the dot. If the link closes without a reason, the banner says "The connection to the app has closed." with **Reload**.
+**What you see.** A banner, "Reconnecting to the app…", with **Reconnect now**. The connection line at the foot of the chat list says "Reconnecting…". The banner appears when the link to the server has been down for 2 seconds, and 6 seconds after a page comes back to the front (a phone back from another app, a laptop awake again), so a short blip shows only the dot. If the link closes without a reason, the banner says "The connection to the server has closed." with **Reload**.
 
 **Why.** The page lost its link to the app's server. The server may be stopped or restarting (an update, a reboot), the computer that runs it may be asleep or off, or the network between you and it, or what serves the app's address (Tailscale Serve, a proxy, a tunnel), is down.
 
@@ -75,7 +75,7 @@ The pairing page may add "The link this page was opened with no longer works." a
 
 ## "The app did not reload"
 
-**What you see.** After **Reload** or **Reconnect now**, the page stays as it was for a while, then this message: "The app did not reload. Close it (on an iPhone, swipe it away) and open it again."
+**What you see.** After **Reload** or **Reconnect now**, the page stays as it was for a while, then this message: "Could not reload the app. Close it (on an iPhone, swipe it away) and open it again."
 
 **Why.** The browser began loading the page again and the load never finished. On an iPhone's Home Screen app this left the old page in place, no longer answering. The page waits 8 seconds, then starts the load afresh; 20 seconds after you pressed the button it says so instead of doing nothing. Each step is written to the server's debug log (`supported=reload`), with how long a reload that landed took.
 
@@ -85,10 +85,10 @@ The pairing page may add "The link this page was opened with no longer works." a
 
 **What you see.** One of these, in the part named:
 
-- Settings → App → Devices: "This app server cannot pair devices yet; it needs an update."
+- Settings → App → Devices: "This server cannot pair devices yet. Update the server."
 - The Browser panel: "This server has no browser yet: it needs the app's next update."
-- The Ports panel: "This server can't share pages yet: it needs the app's next update."
-- The dashboard: "Rules come with the next server update.", and the same for the pace, the queue and the activity.
+- The Ports panel: "This server cannot share pages yet. Update the server."
+- The dashboard: "This server does not support rules yet. Update the server.", and the same for the pace, the queue and the activity.
 
 **Why.** The page is newer than the server it is talking to. Installing a new package replaces the app's files, but a server that was already running keeps running the old release until it restarts, and it serves the new web app.
 
@@ -102,13 +102,13 @@ The pairing page may add "The link this page was opened with no longer works." a
 
 **What to do.** Quit omp where the chat is open (`/exit`), or end its tmux session (`omp-app tui` names it for the folder), then open the chat again. The other way round, omp in the terminal opens a chat the app has open on a copy, which both then list as a chat of its own.
 
-A related message, "This chat is finishing a reply it started before the app was updated. It opens here once that reply is done.", appears only when chats run in hosts that outlive the server (see [Configuration](configuration.md#environment-variables)). Wait for the reply to end; the chat then opens.
+A related message, "This chat is still finishing a reply from before the app update. It opens here when the reply ends.", appears only when chats run in hosts that outlive the server (see [Configuration](configuration.md#environment-variables)). Wait for the reply to end; the chat then opens.
 
 ## `omp-app tui` does not start
 
-- "the tui command opens omp in this terminal, and this is not one. Run it in a terminal (over SSH: ssh -t)." You ran it where no terminal is attached. Run it in a terminal, or add `-t` to your `ssh` command.
-- "the tui command runs omp in tmux, which is not installed. Install it (on Ubuntu: sudo apt install tmux), then run this again."
-- "The tui command takes a folder, then omp's own options after --." You gave it `--port`, `--no-open` or `--lines`, which it does not take. Put omp's own options after `--`.
+- "the tui command requires a terminal. Run it in a terminal (over SSH, use ssh -t)." You ran it where no terminal is attached. Run it in a terminal, or add `-t` to your `ssh` command.
+- "the tui command requires tmux, which is not installed. Install it (on Ubuntu, use sudo apt install tmux), then try again."
+- "The tui command accepts a folder, then omp's own options after --." You gave it `--port`, `--no-open` or `--lines`, which it does not take. Put omp's own options after `--`.
 
 ## The Browser panel finds no Chrome
 
@@ -131,7 +131,7 @@ Two more messages come from the same part:
 - "port N is in use. Pick another with --port." You gave `--port`, and that port is held. The app does not start.
 - "port N is in use, and the app's address outside this computer leads there." `OMP_APP_REMOTE_ORIGIN` is set, so the app does not go to another port, where your other devices would not find it. It does not start until the port is free.
 - "port N was taken while omp app was starting. Start it again." Another start took the port in the moment between the check and the start.
-- "omp app runs already, but it does not answer. Restart it with: systemctl --user restart omp-app.service" A server of yours has the app's data folder and has not answered for 30 seconds. Restart it as the message says, or end the `omp-app` you started by hand, then start it again.
+- "omp app is running but does not respond. Restart it with systemctl --user restart omp-app.service" A server of yours has the app's data folder and has not answered for 30 seconds. Restart it as the message says, or end the `omp-app` you started by hand, then start it again.
 
 **Why.** Something else listens on the port. Usually it is the app itself, already running, in which case `omp-app` does not start a second one: it prints "omp app <version> is already running." and its link.
 
@@ -139,28 +139,28 @@ Two more messages come from the same part:
 
 ## The window says "omp app could not start"
 
-**What you see.** The desktop window shows "omp app could not start": "The app's server did not start, or it stopped on its own. Close this window and open omp app again."
+**What you see.** The desktop window shows "omp app could not start": "The app's server did not start, or it stopped unexpectedly. Close this window and open omp app again."
 
 **Why.** The window starts the server for you when none runs, and the server did not start or it ended while the window was open. While it starts, the window says "Starting omp app", which can take a few seconds, and up to a minute the first time.
 
 **What to do.** Close the window and open "omp app" again. If it keeps happening, the log says what went wrong: `omp-app logs` prints it, and it is in `~/.local/state/omp-app/omp-app.log`.
 
-The window can also say "omp app could not reach" a computer, or "omp app did not open on" one. That means it is set to open a server on another computer; see [Other devices](devices.md#how-do-i-open-another-computers-server-in-the-desktop-window) to check that computer or to go back with `omp-app-desktop --local`.
+The window can also say "omp app could not reach" a computer, or "Could not open omp app on" one. That means it is set to open a server on another computer; see [Other devices](devices.md#how-do-i-open-another-computers-server-in-the-desktop-window) to check that computer or to go back with `omp-app-desktop --local`.
 
 ## Pairing does not work
 
-- "The request was turned down." Someone pressed **Deny** on a paired device. Press **Ask again**.
-- "The request ended after 5 minutes." No paired device allowed it in time. Press **Ask again**.
+- "The request was denied." Someone pressed **Deny** on a paired device. Press **Request again**.
+- "The request expired after 5 minutes." No paired device allowed it in time. Press **Request again**.
 - "That code is not right: N tries left." Check the code against the one shown. Five wrong entries end the code.
-- "That code no longer works. Make a new one in Settings → App → Devices on a paired device, or with `omp-app pair` on the app's computer." A code works once, for 10 minutes, and a newer code replaces it.
-- `omp-app pair` or `omp-app devices` says "the app is not running, and only the running app can pair or list devices. Start it first (systemctl --user start omp-app when it runs as the service, or omp-app)." Start the app first.
+- "This code is no longer valid. Create a new one in Settings → App → Devices on a paired device, or with `omp-app pair` on the server." A code works once, for 10 minutes, and a newer code replaces it.
+- `omp-app pair` or `omp-app devices` says "the app is not running, but it is required to pair or list devices. Start it first (systemctl --user start omp-app for the service, or omp-app)." Start the app first.
 - `omp-app devices remove <device>` says `no paired device is named "<device>". omp-app devices lists them.`, or `several paired devices match "<device>": give more of the id.` Use the id or name that `omp-app devices` lists.
 
 ## The app is slow, or a message does not go out
 
 1. **Look at the dashboard's Speed** (Ctrl+Shift+D, then **Speed**). It lists the slow moments you could notice, each with its reason in words and whose it was: the network's, the server's or the app's ([Using the app](using.md#the-dashboard)).
 2. **The network's:** the page keeps working from this device's copies, and a message says "Sending" until the server has it; nothing you sent is lost. Over Tailscale, `tailscale status` on the server's computer says whether the device is reached directly or through a relay, which is slower. The day's file in [`netlog/`](configuration.md#the-state-folder) has each round trip.
-3. **A message that says "Not sent"** gives the reason: no connection, no answer, or what the server refused. The debug log has the same as a `send-failed` line.
+3. **A message that says "Could not send"** gives the reason: no connection, no answer, or what the server refused. The debug log has the same as a `send-failed` line.
 4. **The server's or the app's:** save the debug log (below) and attach it to an issue with the time it happened.
 
 ## How do I save the debug log?

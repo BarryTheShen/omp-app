@@ -4,7 +4,7 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import { AppPort, SharesPort, type SharesSettings } from "@omp-app/contracts";
+import { AppPort, asSentence, SharesPort, type SharesSettings } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Keyboard, Text, View } from "react-native";
 import { promptsFrom, STARTING_PROMPTS } from "../../../../ui/src/chat/quickPrompts";
@@ -29,7 +29,7 @@ export function QuickPromptsPart() {
   return (
     <Section title="Quick prompts">
       <Text style={kit.muted}>
-        One prompt a line, kept on this phone. A tap on ⚡ sends one as it is.
+        One prompt per line, saved on this phone. Selecting a prompt in ⚡ sends it unchanged.
       </Text>
       <LinesField
         label="Quick prompts"
@@ -40,7 +40,7 @@ export function QuickPromptsPart() {
       <View style={kit.row}>
         <Button
           label="Save"
-          accessibilityLabel="Save quick prompts"
+          accessibilityLabel="Save prompts"
           primary
           disabled={saved || typed.length === 0}
           onPress={() => {
@@ -50,7 +50,7 @@ export function QuickPromptsPart() {
           }}
         />
         <Button
-          label="Use the starting set"
+          label="Restore default prompts"
           disabled={starting}
           onPress={() => {
             setQuickPrompts(null);
@@ -66,8 +66,8 @@ export function QuickPromptsPart() {
 export function ServerPart({ origin, onForget }: { origin: string; onForget: () => void }) {
   return (
     <Section title="Server">
-      <Line title={new URL(origin).host} detail="This iPhone is paired with it.">
-        <Button label="Forget server" onPress={onForget} />
+      <Line title={new URL(origin).host} detail="This iPhone is paired with this server.">
+        <Button label="Remove server" onPress={onForget} />
       </Line>
     </Section>
   );
@@ -87,7 +87,7 @@ export function SharingPart({ client }: { client: AppClient }) {
       .then(
         (read) => alive && setSettings(read),
         (failure: unknown) =>
-          alive && setProblem(`What is shared could not be read: ${failureWords(failure)}`),
+          alive && setProblem(`Could not load the shares. ${asSentence(failureWords(failure))}`),
       );
     return () => {
       alive = false;
@@ -96,7 +96,7 @@ export function SharingPart({ client }: { client: AppClient }) {
   if (settings === null)
     return (
       <Section title="Sharing">
-        <Text style={problem === null ? kit.muted : kit.problem}>{problem ?? "Reading…"}</Text>
+        <Text style={problem === null ? kit.muted : kit.problem}>{problem ?? "Loading…"}</Text>
       </Section>
     );
   const save = (autoShare: boolean): Promise<void> => {
@@ -106,7 +106,7 @@ export function SharingPart({ client }: { client: AppClient }) {
       .port(SharesPort)
       .setSettings({ autoShare })
       .then(setSettings, (failure: unknown) =>
-        setProblem(`The switch was not saved: ${failureWords(failure)}`),
+        setProblem(`Could not save the setting. ${asSentence(failureWords(failure))}`),
       )
       .finally(() => setSaving(false));
   };
@@ -114,7 +114,7 @@ export function SharingPart({ client }: { client: AppClient }) {
     <Section title="Sharing">
       <Line
         title="Share services that chats start"
-        detail="A service a chat starts on a port it chose, such as a development server, is shared with your paired devices once it has run for 5 seconds. Turned off, it is only listed in the Ports panel, where it can still be shared by hand. Services shared already stay shared."
+        detail="Services that chats start, such as development servers, are shared with your paired devices after 5 seconds. When this is off, you can still share services in the Ports panel. Services that are already shared stay shared."
       >
         <AppSwitch
           accessibilityLabel="Share services that chats start"
@@ -155,9 +155,9 @@ export function DebugPart({ client }: { client: AppClient }) {
   return (
     <Section title="Debug log">
       <Text style={kit.muted}>
-        What the app did, as one file to attach to an issue when something goes wrong: its versions,
-        the last lines of its log and the page's errors. It never holds your prompts, file contents
-        or keys; file paths and error messages can be in it, so look it over before you share it.
+        A file about the app's activity that you can attach to an issue. It contains versions, the
+        last log lines and page errors, but never your prompts, file contents or keys. File paths
+        and error messages can be included, so check the file before you share it.
       </Text>
       <View style={kit.row}>
         <Button
@@ -167,11 +167,11 @@ export function DebugPart({ client }: { client: AppClient }) {
         />
       </View>
       <Line
-        title="Watch the message box for jumps"
-        detail="Each time a message box moves by itself (not with the keyboard or a panel in its place), a line goes to the server's log, so a box that jumps is found and fixed. On unless you turn it off."
+        title="Record message box movement"
+        detail="When a message box moves unexpectedly, a line is written to the server's log. This helps to find and fix the problem. This is on by default."
       >
         <AppSwitch
-          accessibilityLabel="Watch the message box for jumps"
+          accessibilityLabel="Record message box movement"
           value={jumps}
           onValueChange={setBoxJumpsOn}
         />

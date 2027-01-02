@@ -68,7 +68,7 @@ export class ModelPreferencesStore {
   /** Stars or unstars, hides or shows a model (`provider/id`). Rejects when the server could not save it. */
   async change(model: string, change: Change): Promise<void> {
     if (this.#state.kind !== "ready")
-      throw new Error("This app server keeps no stars or hidden models yet.");
+      throw new Error("This server cannot save stars or hidden models yet.");
     const port = this.#client.port(ModelPreferenceStore);
     const save = async (): Promise<ModelPreferences> =>
       port.set({

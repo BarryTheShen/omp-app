@@ -84,7 +84,7 @@ export class OmpStats {
     const port = await this.#ready(child);
     if (port === null) {
       this.stop();
-      throw new Error("omp's statistics page did not start.");
+      throw new Error("Could not start omp's statistics page.");
     }
     this.#port = port;
     this.#options.logger?.info("stats.started", { port, pid: child.pid });

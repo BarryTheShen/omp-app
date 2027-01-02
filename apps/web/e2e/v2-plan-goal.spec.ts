@@ -50,7 +50,7 @@ realTest.describe("new UI plan mode and goal mode", () => {
       const review = page.getByRole("dialog", { name: "Plan ready for review" });
       await expect(review).toBeVisible({ timeout: 60_000 });
       await expect(review).toContainText("Fix the login");
-      await expect(review.getByRole("region", { name: "The plan" })).toContainText(
+      await expect(review.getByRole("region", { name: "Plan" })).toContainText(
         "Fix the password check.",
       );
 
@@ -86,7 +86,7 @@ realTest.describe("new UI plan mode and goal mode", () => {
       const listed = page
         .getByRole("complementary", { name: "Side panel" })
         .getByRole("article", { name: "Plan: Fix the login" });
-      await expect(listed.getByRole("region", { name: "The plan" })).toContainText(
+      await expect(listed.getByRole("region", { name: "Plan" })).toContainText(
         "Fix the password check.",
       );
       await expect(listed.getByRole("button", { name: "Keep planning" })).toBeVisible();
@@ -117,7 +117,7 @@ realTest.describe("new UI plan mode and goal mode", () => {
       const again = await realApp.open({ path: "/", context });
       const review = again.getByRole("dialog", { name: "Plan ready for review" });
       await expect(review).toBeVisible({ timeout: 90_000 });
-      await expect(review.getByRole("region", { name: "The plan" })).toContainText(
+      await expect(review.getByRole("region", { name: "Plan" })).toContainText(
         "Fix the password check.",
       );
       await again
@@ -165,7 +165,7 @@ realTest.describe("new UI plan mode and goal mode", () => {
       await box(page).fill("plan_propose");
       await box(page).press("Enter");
       const review = page.getByRole("dialog", { name: "Plan ready for review" });
-      await expect(review.getByRole("region", { name: "The plan" })).toContainText(
+      await expect(review.getByRole("region", { name: "Plan" })).toContainText(
         "Fix the password check.",
         { timeout: 60_000 },
       );
@@ -260,14 +260,14 @@ realTest.describe("new UI plan mode and goal mode", () => {
 
     const chip = (state: string) =>
       page.getByRole("button", { name: `Goal: Ship the release (${state})` });
-    await expect(chip("Working on it")).toBeVisible({ timeout: 30_000 });
-    await chip("Working on it").click();
+    await expect(chip("Active")).toBeVisible({ timeout: 30_000 });
+    await chip("Active").click();
     const goal = page.getByRole("region", { name: "Goal", exact: true });
     await goal.getByRole("button", { name: "Pause" }).click();
     await expect(chip("Paused")).toBeVisible();
     await goal.getByRole("button", { name: "Resume" }).click();
-    await expect(chip("Working on it")).toBeVisible();
-    await goal.getByRole("button", { name: "Drop" }).click();
+    await expect(chip("Active")).toBeVisible();
+    await goal.getByRole("button", { name: "Cancel goal" }).click();
     await expect(page.getByRole("button", { name: /^Goal: / })).toHaveCount(0);
     expect(realApp.problems).toEqual([]);
   });

@@ -118,7 +118,7 @@ describe("omp's MCP config files (#16)", () => {
         previousName: null,
         config: { type: "stdio", command: "npx", env: { RENAMED: MCP_SECRET_MASK } },
       }),
-    ).rejects.toThrow("Type the value of the variable RENAMED again");
+    ).rejects.toThrow("Enter the value of the variable RENAMED again");
     await expect(
       service.save({
         folder,

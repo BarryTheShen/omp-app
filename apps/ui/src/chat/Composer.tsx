@@ -1,4 +1,5 @@
 import {
+  asSentence,
   expandMentions,
   type SentFile,
   splitAttached,
@@ -379,13 +380,19 @@ export const Composer = memo(function Composer({
 
   const pause = (): void => {
     setProblem(null);
-    controller.pause().catch((failure: unknown) => setProblem(`Not paused: ${errorText(failure)}`));
+    controller
+      .pause()
+      .catch((failure: unknown) =>
+        setProblem(`Could not pause the chat. ${asSentence(errorText(failure))}`),
+      );
   };
   const resume = (): void => {
     setProblem(null);
     controller
       .resume()
-      .catch((failure: unknown) => setProblem(`Not resumed: ${errorText(failure)}`));
+      .catch((failure: unknown) =>
+        setProblem(`Could not resume the chat. ${asSentence(errorText(failure))}`),
+      );
   };
 
   /** What was asked or queued leaves the box; anything typed since stays. */
@@ -413,7 +420,9 @@ export const Composer = memo(function Composer({
           controller.btw.reveal(record.id);
           showPanel("btw");
         })
-        .catch((failure: unknown) => setProblem(`Not asked: ${errorText(failure)}`))
+        .catch((failure: unknown) =>
+          setProblem(`Could not ask the question. ${asSentence(errorText(failure))}`),
+        )
         .finally(() => setAsking(false));
       return;
     }
@@ -440,7 +449,7 @@ export const Composer = memo(function Composer({
       .catch((failure: unknown) => {
         out.back();
         if (failure instanceof TakenBack) return;
-        const why = `Not sent: ${errorText(failure)}`;
+        const why = `Could not send the message. ${asSentence(errorText(failure))}`;
         if (here()) setProblem(why);
         else controller.store.toast(why, "error");
       })
@@ -473,7 +482,9 @@ export const Composer = memo(function Composer({
       .then((restored) => {
         if (restored.length > 0) restoreMessages(restored);
       })
-      .catch((failure: unknown) => setProblem(`Could not stop: ${errorText(failure)}`));
+      .catch((failure: unknown) =>
+        setProblem(`Could not stop the chat. ${asSentence(errorText(failure))}`),
+      );
   };
 
   const takeBack = useTakeBack(queue, going, (message, queueName) => {
@@ -484,7 +495,9 @@ export const Composer = memo(function Composer({
         restoreMessages([taken]);
         takeKeys();
       })
-      .catch((failure: unknown) => setProblem(`Could not take it back: ${errorText(failure)}`));
+      .catch((failure: unknown) =>
+        setProblem(`Could not edit the queued message. ${asSentence(errorText(failure))}`),
+      );
   });
 
   // A message whose turn never started because Stop came first comes back to the box, as Stop's queue does.
@@ -518,7 +531,9 @@ export const Composer = memo(function Composer({
   const answerApproval = (id: string, answer: "once" | "deny"): void => {
     controller
       .answer(id, answer)
-      .catch((failure: unknown) => setProblem(`Not sent: ${errorText(failure)}`));
+      .catch((failure: unknown) =>
+        setProblem(`Could not send the message. ${asSentence(errorText(failure))}`),
+      );
   };
 
   /** The chat's own keys, after the menu's and before Enter: true for a press they took. */
@@ -548,7 +563,9 @@ export const Composer = memo(function Composer({
       return act(() =>
         controller
           .cycleThinking()
-          .catch((failure: unknown) => setProblem(`Could not change it: ${errorText(failure)}`)),
+          .catch((failure: unknown) =>
+            setProblem(`Could not change the thinking level. ${asSentence(errorText(failure))}`),
+          ),
       );
     if (event.altKey && !modified && !event.shiftKey) {
       if (event.code === "KeyP") return act(() => onModelPickerOpenChange(true));
@@ -557,7 +574,9 @@ export const Composer = memo(function Composer({
         return act(() =>
           controller
             .send("/retry")
-            .catch((failure: unknown) => setProblem(`Not sent: ${errorText(failure)}`)),
+            .catch((failure: unknown) =>
+              setProblem(`Could not send the message. ${asSentence(errorText(failure))}`),
+            ),
         );
       if (event.key === "ArrowUp")
         return act(() => {
@@ -588,21 +607,27 @@ export const Composer = memo(function Composer({
         disabled={starting}
         open={modelPickerOpen}
         onOpenChange={onModelPickerOpenChange}
-        onError={(failure) => setProblem(`Could not change it: ${errorText(failure)}`)}
+        onError={(failure) =>
+          setProblem(`Could not change the thinking level. ${asSentence(errorText(failure))}`)
+        }
       />
       {thinkingLevel !== null && !lacks.has("thinking") && (
         <ThinkingMenu
           controller={controller}
           level={thinkingLevel}
           disabled={starting}
-          onError={(failure) => setProblem(`Could not change it: ${errorText(failure)}`)}
+          onError={(failure) =>
+            setProblem(`Could not change the thinking level. ${asSentence(errorText(failure))}`)
+          }
         />
       )}
       <PlanChip
         controller={controller}
         status={planMode}
         disabled={starting}
-        onError={(failure) => setProblem(`Plan mode: ${errorText(failure)}`)}
+        onError={(failure) =>
+          setProblem(`Could not change plan mode. ${asSentence(errorText(failure))}`)
+        }
         onlyWhileOn={!phone}
       />
       <GoalChip controller={controller} goal={goal} />
@@ -693,7 +718,9 @@ export const Composer = memo(function Composer({
     setProblem(null);
     controller
       .send(prompt, "auto", [])
-      .catch((failure: unknown) => setProblem(`Not sent: ${errorText(failure)}`))
+      .catch((failure: unknown) =>
+        setProblem(`Could not send the message. ${asSentence(errorText(failure))}`),
+      )
       .finally(() => countSends(-1));
   };
 
@@ -756,7 +783,7 @@ export const Composer = memo(function Composer({
           to={controller.threadId}
           namesChats
           label="Message"
-          placeholder={closed ? "This chat could not be opened" : readyPlaceholder}
+          placeholder={closed ? "Could not open this chat" : readyPlaceholder}
           closed={closed}
           live={live}
           tour

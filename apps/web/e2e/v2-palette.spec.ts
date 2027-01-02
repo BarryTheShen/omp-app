@@ -78,7 +78,7 @@ realTest.describe("new UI palette", () => {
       // Every update brought a tour, so far more than 30 match.
       await search(page).fill("Tour:");
       await expect(palette(page).getByRole("option", { name: /^Tour: / })).toHaveCount(30);
-      await expect(palette(page).getByText(/^\d+ more matches: keep typing$/)).toBeVisible();
+      await expect(palette(page).getByText(/^\d+ more matches, keep typing$/)).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -126,7 +126,7 @@ realTest.describe("new UI palette", () => {
   realTest("Ctrl+/ shows every key", async ({ realApp }) => {
     const page = await realApp.open({ path: "/" });
     await page.keyboard.press("Control+Slash");
-    const sheet = page.getByRole("dialog", { name: "Keys" });
+    const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("region", { name: "App", exact: true })).toContainText("New chat");
     await expect(sheet.getByRole("region", { name: "App", exact: true })).toContainText("Ctrl+O");

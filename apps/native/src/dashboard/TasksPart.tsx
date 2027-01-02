@@ -7,6 +7,7 @@
 
 import type { AppClient } from "@omp-app/client";
 import {
+  asSentence,
   type FolderPath,
   type QueuedTask,
   type RunningChat,
@@ -62,7 +63,7 @@ export function TasksPart({
   if (tasks === null)
     return (
       <View style={kit.part}>
-        <Text style={kit.muted}>{problem ?? "Reading…"}</Text>
+        <Text style={kit.muted}>{problem ?? "Loading…"}</Text>
       </View>
     );
   const waiting = tasks.filter((task) => task.state === "waiting");
@@ -74,8 +75,8 @@ export function TasksPart({
     <View style={kit.part}>
       {rows.length === 0 && !adding ? (
         <Text style={kit.muted}>
-          No task waits. A task is a message for a chat, sent as soon as the chat is free, after its
-          window resets, or at a time.
+          No tasks yet. A task is a message for a chat. It is sent when the chat is idle, after the
+          usage window resets, or at a set time.
         </Text>
       ) : null}
       {rows.map((task, index) =>
@@ -177,7 +178,7 @@ export function TasksPart({
                     </Text>
                     <Text style={task.state === "failed" ? kit.problem : kit.note}>
                       {task.state === "failed"
-                        ? `Not sent: ${task.problem ?? "the chat could not take it"}`
+                        ? `Could not send. ${asSentence(task.problem ?? "The chat did not accept the task.")}`
                         : `Sent to ${targetWords(task, running)}${task.sentAt === null ? "" : ` · ${moment(task.sentAt)}`}`}
                     </Text>
                   </View>
@@ -288,7 +289,7 @@ function TaskForm({
     const quick = quickTimes(Date.now());
     showSheet(
       {
-        title: "At a time",
+        title: "At a set time",
         options: [...quick.map((each) => each.label), "Another time…", "Cancel"],
         cancelButtonIndex: quick.length + 1,
       },
@@ -297,11 +298,11 @@ function TaskForm({
         if (chosen !== undefined) setGoes({ kind: "at", at: chosen.at });
         else if (index === quick.length)
           Alert.prompt(
-            "At a time",
-            "The day and time it goes, as 2026-12-24 18:30.",
+            "At a set time",
+            "Enter the day and time, for example 2026-12-24 18:30.",
             (typed) => {
               const at = fromLocalInput((typed ?? "").trim().replace(" ", "T"));
-              if (at === null) setProblem("Pick the time it goes.");
+              if (at === null) setProblem("Select a time.");
               else {
                 setProblem(null);
                 setGoes({ kind: "at", at });
@@ -320,17 +321,19 @@ function TaskForm({
 
   const save = async (): Promise<void> => {
     if (text.trim() === "") {
-      setProblem("Write the message first.");
+      setProblem("Enter a message first.");
       return;
     }
     if (target === undefined) {
-      setProblem("Open a chat first: a task goes to a running chat, or a new chat in its folder.");
+      setProblem(
+        "Open a chat first. A task is sent to a running chat, or to a new chat in its folder.",
+      );
       return;
     }
     let when: TaskWhen;
     if (goes.kind === "at") {
       if (goes.at === null) {
-        setProblem("Pick the time it goes.");
+        setProblem("Select a time.");
         return;
       }
       when = { kind: "at", at: goes.at };
@@ -382,12 +385,12 @@ function TaskForm({
         maxLength={TASK_TEXT_MAX}
         accessibilityLabel="Message"
         testID="task-message"
-        placeholder="The message for the chat"
+        placeholder="Message for the chat"
         placeholderTextColor={colors.muted}
       />
       {task === undefined ? (
         choices.length === 0 ? (
-          <Text style={kit.muted}>For: no running chat: open one first</Text>
+          <Text style={kit.muted}>For: no running chat, open one first</Text>
         ) : (
           <Pressable
             accessibilityRole="button"
@@ -402,21 +405,23 @@ function TaskForm({
           </Pressable>
         )
       ) : null}
-      <Text style={kit.note}>It goes</Text>
-      {option("free", "As soon as the chat is free", () => setGoes({ kind: "free" }))}
+      <Text style={kit.note}>Send time</Text>
+      {option("free", "As soon as the chat is idle", () => setGoes({ kind: "free" }))}
       {newChat
         ? null
-        : option("reset", "After its provider's 5-hour window resets", () =>
+        : option("reset", "After the provider's 5-hour window resets", () =>
             setGoes({ kind: "reset" }),
           )}
       {option(
         "at",
-        goes.kind === "at" && goes.at !== null ? `At a time: ${moment(goes.at)}` : "At a time",
+        goes.kind === "at" && goes.at !== null
+          ? `At a set time: ${moment(goes.at)}`
+          : "At a set time",
         pickTime,
       )}
       <Text style={kit.note}>
-        A task goes only while its chat is free: no turn running, not paused, not held by a usage
-        rule. A chat's tasks go one at a time, in the order of this list.
+        A task is sent only when its chat is idle and not paused by you or by a usage rule. The
+        tasks of a chat are sent one at a time, in the order of this list.
       </Text>
       {left === undefined ? null : <Text style={kit.problem}>{left}</Text>}
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
@@ -424,10 +429,10 @@ function TaskForm({
         <Button
           label={
             task === undefined
-              ? "Queue it"
+              ? "Queue message"
               : left === undefined
                 ? "Save task"
-                : "Queue it as a new task"
+                : "Queue as new task"
           }
           primary
           disabled={saving}

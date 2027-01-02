@@ -256,15 +256,15 @@ export const refuse = (round: Round, done: DoneThread, reason: string): Round =>
 });
 
 /** Said of questions that no longer wait: one that left the screen, and where what was written to one is. */
-const ELSEWHERE = "Answered in another place";
-export const TO_ITS_THREAD = "No longer asked: your words went to its thread";
-export const IN_ITS_BOX = "No longer asked: your words wait in its thread";
+const ELSEWHERE = "Answered elsewhere";
+export const TO_ITS_THREAD = "No longer asked. Your text was sent to its thread";
+export const IN_ITS_BOX = "No longer asked. Your text is saved in its thread";
 
 /** The line under the bar while nothing can be taken back; null for none. */
 export function lineOf(round: Round): string | null {
   const item = round.left[0];
   return item !== undefined && round.over.includes(item.key)
-    ? "No longer asked: your words go to its thread"
+    ? "No longer asked. Your text is being sent to its thread"
     : round.told;
 }
 
@@ -374,7 +374,7 @@ export function startingAt(items: readonly ThreadItem[], key: string): readonly 
   );
   return [...items.slice(at), ...items.slice(0, at)];
 }
-export const thingsToDo = (many: number): string => `${count(many, "thing")} to do yourself`;
+export const thingsToDo = (many: number): string => `${count(many, "thing")} for you to do`;
 
 /** What the button that opens a round says. */
 export interface Offer {
@@ -437,7 +437,7 @@ export function endWords(
   return {
     cheer,
     paper: cheer && !refused,
-    title: cheer ? "All done" : "Nothing left for now",
+    title: cheer ? "All done" : "No more questions for now",
     line: cheer ? `${count(answered.length, "question")}${from}, ${took}` : null,
     away: awayWords(untils, ended),
   };
@@ -453,7 +453,7 @@ function awayWords(untils: readonly number[], now: number): string | null {
 
 /** The line that offers to take the held one back. */
 export function heldWords({ given }: DoneThread, now: number): string {
-  if (given.kind === "away") return `Back ${atMoment(given.until, now)}`;
+  if (given.kind === "away") return `Asked again ${atMoment(given.until, now)}`;
   if (given.kind === "moved") return `Moved to ${typeName(given.type)}`;
   const { picked, typed, skipped } = given.answer;
   return skipped ? "Skipped" : [...picked, ...(typed === undefined ? [] : [typed])].join(", ");

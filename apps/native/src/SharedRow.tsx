@@ -48,7 +48,9 @@ export function SharedRow({
   if (ended)
     return (
       <Text style={kit.note}>
-        {share.kind === "service" ? "This share ended: the service stopped." : "This share ended."}
+        {share.kind === "service"
+          ? "This share ended because the service stopped."
+          : "This share ended."}
       </Text>
     );
   return (
@@ -64,13 +66,13 @@ export function SharedRow({
           label="Copy link"
           disabled={making}
           onPress={() =>
-            link((url) => Clipboard.setStringAsync(url), "Copied: it works once, within a minute.")
+            link((url) => Clipboard.setStringAsync(url), "Copied. Use once, within a minute.")
           }
         />
         <Button label="Stop sharing" onPress={onStop} />
       </View>
       <Text style={kit.note}>
-        {share.automatic ? "Shared by itself. " : ""}
+        {share.automatic ? "Shared automatically. " : ""}
         {share.openedBy.length > 0 ? `Opened on ${share.openedBy.join(", ")}.` : "Not opened yet."}
       </Text>
       {said === null ? null : (

@@ -17,7 +17,11 @@ export interface DeviceAccessPortContext {
 }
 
 const notFound = (): AppFailure =>
-  new AppFailure({ code: "not_found", message: "That machine is not enrolled.", retryable: false });
+  new AppFailure({
+    code: "not_found",
+    message: "This computer is not set up for agent access.",
+    retryable: false,
+  });
 
 /** The keys pages hear the machines and their activity on. */
 export const DEVICE_ACCESS_CHANGED = streamKey(DeviceAccessPort.name, "changed");

@@ -133,7 +133,7 @@ realTest.describe("new UI side panel", () => {
       const page = await realApp.open({ path: "/" });
       await expect(page.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
       await page.keyboard.press("Control+Alt+KeyB");
-      await expect(thisChat(page)).toContainText("tokens in the model's window", {
+      await expect(thisChat(page)).toContainText("tokens in the model's context window", {
         timeout: 60_000,
       });
 
@@ -153,10 +153,10 @@ realTest.describe("new UI side panel", () => {
       // The fullest account resets 3 h after the spec started: "3 h" until a minute has gone, "2 h 59 min" after.
       await expect(
         accounts(page).getByText(
-          /^0\.85× quota left · resets in (?:3 h|2 h \d+ min) for the fullest$/,
+          /^0\.85× quota left · resets in (?:3 h|2 h \d+ min) for the most used account$/,
         ),
       ).toBeVisible();
-      await accounts(page).getByRole("button", { name: "Each account" }).click();
+      await accounts(page).getByRole("button", { name: "By account" }).click();
       const fullest = accounts(page).getByRole("progressbar", {
         name: "openai-codex Account 1, 5 hours limit",
       });
@@ -179,14 +179,14 @@ realTest.describe("new UI side panel", () => {
         timeout: 120_000,
       });
       await send(page, 0, "hello", 1);
-      const user = figure(page, "In its context now", "Your messages");
+      const user = figure(page, "Current context", "Your messages");
       await expect(user).toHaveText("1", { timeout: 30_000 });
-      await expect(numbers(page, "Tokens in its context now")).toBeVisible();
+      await expect(numbers(page, "Tokens in the current context")).toBeVisible();
       await expect(thisChat(page).getByRole("progressbar", { name: "Context used" })).toBeVisible();
       // omp's statistics page starts on the server and reads every chat the first time.
-      const replies = figure(page, "The whole chat", "Replies");
+      const replies = figure(page, "Entire chat", "Replies");
       await expect(replies).toHaveText("1", { timeout: 120_000 });
-      await expect(figure(page, "The whole chat", "Spent")).toHaveText(
+      await expect(figure(page, "Entire chat", "Spent")).toHaveText(
         /^(\$\d{1,3}(,\d{3})*\.\d\d|under \$0\.01)$/,
       );
       // A turn's end reads them again.
@@ -223,9 +223,9 @@ realTest.describe("new UI side panel", () => {
       // Usage opened during the turn, on a page that never read this chat: its numbers come within a read, the whole
       // chat's too (a chat in a long turn, as a long-running agent's is, would otherwise never show them).
       await page.keyboard.press("Control+Alt+KeyB");
-      const user = figure(page, "In its context now", "Your messages");
+      const user = figure(page, "Current context", "Your messages");
       await expect(user).toHaveText("2", { timeout: 20_000 });
-      await expect(figure(page, "The whole chat", "Replies")).toHaveText("1", {
+      await expect(figure(page, "Entire chat", "Replies")).toHaveText("1", {
         timeout: 30_000,
       });
       await expect(stop).toBeVisible();
@@ -268,10 +268,10 @@ realTest.describe("new UI side panel", () => {
       await expect(dialog).toHaveCount(0, { timeout: 30_000 });
       const goal = progress.getByRole("region", { name: "Goal", exact: true });
       await expect(goal).toContainText("Ship the release", { timeout: 30_000 });
-      await expect(goal).toContainText("Working on it");
+      await expect(goal).toContainText("Active");
       await goal.getByRole("button", { name: "Pause" }).click();
       await expect(goal).toContainText("Paused");
-      await goal.getByRole("button", { name: "Drop" }).click();
+      await goal.getByRole("button", { name: "Cancel goal" }).click();
       await expect(progress).toContainText("No goal in this chat.");
 
       // Plan mode (omp offers it here: the box shows its chip) turns on and off from the panel.

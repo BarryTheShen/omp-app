@@ -32,7 +32,7 @@ realTest(
       .getByRole("tree", { name: "Files" })
       .getByRole("treeitem", { name: "report.pdf", exact: true })
       .click();
-    const failed = page.getByRole("alert").filter({ hasText: "This part could not be shown." });
+    const failed = page.getByRole("alert").filter({ hasText: "Could not display this section." });
     await expect(failed).toBeVisible({ timeout: 30_000 });
     // Asked for, and once more as it did not come; Chrome 155 answers that one itself, a later one asks. Each draw that
     // was to say so once asked again, without an end.

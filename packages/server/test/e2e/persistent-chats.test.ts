@@ -129,7 +129,7 @@ describe("persistent agents, on real omp", () => {
       expect(types).toContain("tool_execution_start");
       await says(chat, "count_reply later");
       const read = await asked(requests, "later");
-      expect(read.join("\n")).toContain("This chat made itself a persistent agent.");
+      expect(read.join("\n")).toContain("This chat is now a persistent agent, by its own choice.");
       expect(read.join("\n")).toContain("it stands under Agents in the user's chat list.");
       await says(chat, tool("persistent_agent", { persistent: false }));
       expect(await rows()).toEqual([]);

@@ -56,7 +56,7 @@ export function useStripPhotos<Photo extends { readonly id: string }, File>({
       return;
     }
     if (live.length + mine.size >= MOST) {
-      setProblem(`At most ${MOST} photos go with one message.`);
+      setProblem(`A message can have at most ${MOST} photos.`);
       return;
     }
     mine.add(id);

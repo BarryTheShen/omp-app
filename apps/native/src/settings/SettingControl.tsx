@@ -209,7 +209,7 @@ function TextControl({ def, value, disabled, write, numeric }: Props & { numeric
     if (numeric) {
       const number = Number(draft.trim());
       if (!Number.isFinite(number)) {
-        setWrong("Type a number.");
+        setWrong("Enter a number.");
         return;
       }
       setWrong(null);
@@ -266,7 +266,7 @@ function LinesControl({ def, value, disabled, write }: Props) {
       editable={!disabled}
       multiline
       accessibilityLabel={def.label}
-      placeholder="One a line"
+      placeholder="One per line"
       placeholderTextColor={colors.muted}
       autoCapitalize="none"
       autoCorrect={false}
@@ -318,7 +318,7 @@ function MemberControl({ def, value, disabled, write }: Props) {
           ) : null}
           <Pill
             label="✕"
-            accessibilityLabel={`Take ${labelOf(member)} out`}
+            accessibilityLabel={`Remove ${labelOf(member)}`}
             disabled={disabled}
             onPress={() => save(picked.filter((each) => each !== member))}
           />
@@ -358,7 +358,7 @@ function JsonControl({ def, value, disabled, write }: Props) {
       return;
     }
     if (list !== Array.isArray(parsed) || parsed === null || typeof parsed !== "object") {
-      setWrong(list ? "This takes a JSON list: [ … ]." : "This takes a JSON object: { … }.");
+      setWrong(list ? "Enter a JSON list, like [ … ]." : "Enter a JSON object, like { … }.");
       return;
     }
     setWrong(null);

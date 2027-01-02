@@ -4,7 +4,7 @@
  * written in a field under them. The keys 1 to 9 mark as a click does; Enter is Next.
  */
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadQuestionType } from "@omp-app/contracts";
+import { asSentence, type WorkThreadQuestionType } from "@omp-app/contracts";
 import { cn } from "cn";
 import { ChevronRight, Circle, CircleCheck } from "lucide-react";
 import {
@@ -178,7 +178,9 @@ export function RoundQuestion({
     setProblem(null);
     run
       .move(type, toDo === (type === "do"))
-      .catch((failure: unknown) => setProblem(`Not changed: ${failureText(failure)}`));
+      .catch((failure: unknown) =>
+        setProblem(`Could not change the question. ${asSentence(failureText(failure))}`),
+      );
   };
 
   const reason = question.context?.trim() || words?.trim() || null;
@@ -216,7 +218,7 @@ export function RoundQuestion({
         </div>
         {(refused !== null || problem !== null) && (
           <p role="alert" className="shrink-0 text-sm text-bad-ink">
-            {problem ?? `Not sent: ${refused}`}
+            {problem ?? `Could not send the answer. ${asSentence(refused ?? "")}`}
           </p>
         )}
         <div className="shrink-0 text-lg leading-snug font-medium text-t1">
@@ -228,7 +230,7 @@ export function RoundQuestion({
             onWait={() => {
               setProblem(null);
               waitForMe(client, { thread, ask, question: question.id }).catch((failure: unknown) =>
-                setProblem(`Not changed: ${failureText(failure)}`),
+                setProblem(`Could not change the question. ${asSentence(failureText(failure))}`),
               );
             }}
           />
@@ -266,7 +268,7 @@ export function RoundQuestion({
             ref={field}
             {...(writesAtOnce ? { "data-round-focus": "" } : {})}
             aria-label={noting ? "Your note" : "Your answer"}
-            placeholder={noting ? "A note with your answer…" : "Write your answer…"}
+            placeholder={noting ? "Add a note to your answer…" : "Enter your answer…"}
             rows={3}
             className="max-h-[40dvh] shrink-0 resize-none"
             value={(noting ? draft.note : draft.typed) ?? ""}
@@ -283,12 +285,12 @@ export function RoundQuestion({
             className="self-start text-t2 max-sm:h-11 tablet:h-11"
             onClick={addNote}
           >
-            Add a note
+            Add note
           </Button>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t border-l2 px-3 py-2">
-        {!last && <FootKey label="At the end" onPress={settled(() => run.toTheEnd())} />}
+        {!last && <FootKey label="Ask at the end" onPress={settled(() => run.toTheEnd())} />}
         <RemindMe onPick={(until) => run.putAway(until)} />
         <FootKey label="Skip" onPress={settled(() => run.skip())} />
         <span className="flex-1" />
@@ -377,7 +379,7 @@ function Reason({ text }: { readonly text: string }): ReactNode {
   const shown = whole ? null : cut;
   return (
     <section
-      aria-label="Why it is asked"
+      aria-label="Reason for the question"
       className="flex shrink-0 flex-col rounded-lg border border-l2 bg-l1 px-3.5 py-2.5 text-sm text-t2"
     >
       <div

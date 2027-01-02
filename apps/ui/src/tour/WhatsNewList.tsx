@@ -39,9 +39,7 @@ export function WhatsNewList({
           <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
             What's new
           </DialogTitle>
-          <p className="mt-1 text-xs text-t3">
-            Every update, newest first, with the tours that show it.
-          </p>
+          <p className="mt-1 text-xs text-t3">All updates with their tours, newest first.</p>
         </div>
         <UpdateRows onOpenChange={onOpenChange} places={places} />
       </DialogContent>
@@ -88,7 +86,7 @@ function UpdateRows({
                     {taken && (
                       <span className="flex items-center gap-1 text-xs text-ok-ink">
                         <Check className="size-3.5" />
-                        Taken
+                        Completed
                       </span>
                     )}
                     <Button

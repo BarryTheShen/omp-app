@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadQuestionType } from "@omp-app/contracts";
+import { asSentence, type WorkThreadQuestionType } from "@omp-app/contracts";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { aheadAt } from "../panels/workbench/questionClocks";
@@ -36,7 +36,7 @@ export function QuestionsInThreads({
       {seen ? (
         <ByType client={client} onOpen={onOpen} />
       ) : (
-        <p className="text-sm text-t3">Reading…</p>
+        <p className="text-sm text-t3">Loading…</p>
       )}
     </div>
   );
@@ -52,18 +52,19 @@ function ByType({
   const waiting = useWaitingItems(client);
   useWaitProbe(client, "dashboard: questions in threads", waiting === null, "dashboard");
   const [problem, setProblem] = useState<string | null>(null);
-  if (waiting === null) return <p className="text-sm text-t3">Reading…</p>;
+  if (waiting === null) return <p className="text-sm text-t3">Loading…</p>;
   // omp's own questions that stop a chat are the part above.
   const items = [
     ...waiting.answer.filter((item): item is ThreadItem => item.kind === "thread"),
     ...waiting.toDo,
   ];
-  if (items.length === 0) return <p className="text-sm text-t3">No thread waits for you.</p>;
+  if (items.length === 0) return <p className="text-sm text-t3">No threads are waiting for you.</p>;
   const move = (item: ThreadItem, type: WorkThreadQuestionType): void => {
     const { thread, ask, question } = item.asked;
     setProblem(null);
     setQuestionType(client, { thread, ask, question: question.id }, type).catch(
-      (failure: unknown) => setProblem(`Not changed: ${failureText(failure)}`),
+      (failure: unknown) =>
+        setProblem(`Could not change the question. ${asSentence(failureText(failure))}`),
     );
   };
   return (
@@ -121,7 +122,7 @@ function Group({
                 </span>
                 <span className="line-clamp-1 text-xs text-t3">
                   {[
-                    ...(item.clock === null ? [] : [`goes ahead ${aheadAt(item.clock, now)}`]),
+                    ...(item.clock === null ? [] : [`continues ${aheadAt(item.clock, now)}`]),
                     sinceText(askedAt, now),
                     ...(chatTitle === null ? [] : [chatTitle]),
                     title,

@@ -78,7 +78,7 @@ realTest.describe("your own words, quoted", () => {
       await panel.getByRole("button", { name: /^Send the letter, Open/ }).click();
       const thread = panel.getByRole("region", { name: "Thread: Send the letter" });
       const quoted = (entry: string) =>
-        thread.locator(`[data-entry="${entry}"]`).getByRole("list", { name: "Your words" });
+        thread.locator(`[data-entry="${entry}"]`).getByRole("list", { name: "Your messages" });
       await expect(quoted("e1")).toContainText(`You in “The landlord”`);
       await expect(quoted("e1")).toContainText(words);
 
@@ -115,7 +115,7 @@ realTest.describe("your own words, quoted", () => {
       const own = await realApp.open({ path: "/", hash: `#pair=${code}` });
       const other = await realApp.open({ path: "/", hash: "", expectApp: false });
       await other.getByLabel("This device's name").fill("Second laptop");
-      await other.getByRole("button", { name: "Ask to pair" }).click();
+      await other.getByRole("button", { name: "Request pairing" }).click();
       await owner
         .getByRole("alertdialog", { name: "A device wants to pair" })
         .getByRole("button", { name: "Allow" })
@@ -123,18 +123,18 @@ realTest.describe("your own words, quoted", () => {
       await expect(other.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
 
       const row = (page: Page) => devices(page).getByRole("listitem", { name: "Second laptop" });
-      const notYet = "What is written on it does not count as your word yet";
+      const notYet = "Messages from this device are not verified as yours yet";
       await openDevices(other);
       await expect(row(other)).toContainText(
-        `${notYet}. Say that it is yours on a device that counts.`,
+        `${notYet}. Confirm the device on one that is verified.`,
       );
-      await expect(row(other).getByRole("button", { name: "It is mine" })).toHaveCount(0);
+      await expect(row(other).getByRole("button", { name: "Confirm as mine" })).toHaveCount(0);
       await openDevices(own);
       await expect(row(own)).toContainText(notYet);
       // The first device that was paired counts by itself.
       await expect(devices(own).getByText(notYet)).toHaveCount(1);
       await page(own, "quotes-devices.png");
-      await row(own).getByRole("button", { name: "It is mine" }).click();
+      await row(own).getByRole("button", { name: "Confirm as mine" }).click();
       await expect(devices(own).getByText(notYet)).toHaveCount(0);
       await own.reload();
       await openDevices(own);
@@ -148,10 +148,10 @@ realTest.describe("your own words, quoted", () => {
       const now = await mark();
       await own.evaluate((name) => localStorage.setItem(name, JSON.stringify("another")), key);
       await own.reload();
-      const notice = own.getByRole("alert", { name: "Your words" });
-      await expect(notice).toContainText("was replaced on the app's computer", { timeout: 60_000 });
+      const notice = own.getByRole("alert", { name: "Your messages" });
+      await expect(notice).toContainText("was replaced on the server", { timeout: 60_000 });
       await page(own, "quotes-replaced.png");
-      await notice.getByRole("button", { name: "I set it up anew" }).click();
+      await notice.getByRole("button", { name: "Confirm new setup" }).click();
       await expect(notice).toHaveCount(0);
       expect(await mark()).toBe(now);
     },

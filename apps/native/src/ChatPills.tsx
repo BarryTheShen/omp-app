@@ -94,7 +94,7 @@ export const ChatPills = memo(function ChatPills({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${questions} for you`}
-          accessibilityHint="Asks them one at a time"
+          accessibilityHint="Opens them one at a time"
           onPress={onAsks}
           style={({ pressed }) => pressed && styles.pressed}
         >
@@ -202,11 +202,11 @@ function PausedPill({
   waiting: string | null;
 }) {
   const messages =
-    waits === 0 ? null : waits === 1 ? "1 message waits." : `${waits} messages wait.`;
+    waits === 0 ? null : waits === 1 ? "1 message is queued." : `${waits} messages are queued.`;
   const open = () =>
     Alert.alert(
       "Paused",
-      [reason === null ? "Every agent holds at its next step." : `${reason}.`, messages]
+      [reason === null ? "Agents pause at their next step." : `${reason}.`, messages]
         .filter((line) => line !== null)
         .join("\n"),
       [
@@ -217,7 +217,7 @@ function PausedPill({
               .resume()
               .catch((failure: unknown) =>
                 Alert.alert(
-                  "Not resumed",
+                  "Could not resume",
                   failure instanceof Error ? failure.message : String(failure),
                 ),
               ),

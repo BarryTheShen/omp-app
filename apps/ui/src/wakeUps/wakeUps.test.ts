@@ -38,7 +38,7 @@ describe("a wake-up's words", () => {
       "Next: 9:00 AM · Last: yesterday 9:00 AM",
     );
     expect(wakeUpLine(wakeUp({ waits: true, by: "chat" }), NOW)).toBe(
-      "Waits until the chat is free · Set by the chat",
+      "Waiting until the chat is idle · Set by the chat",
     );
     expect(wakeUpLine(wakeUp({ on: false, next: null }), NOW)).toBe("Off");
     expect(wakeUpLine(wakeUp({ next: null }), NOW)).toBe("On");
@@ -48,8 +48,8 @@ describe("a wake-up's words", () => {
 describe("its form", () => {
   it("says what is missing, and keeps one id however often it is saved", () => {
     const typed = wakeUpTyped();
-    expect(wakeUpOf(typed, chat)).toBe("Write what it does then.");
-    expect(wakeUpOf({ ...typed, text: "Look.", days: [] }, chat)).toBe("Pick at least one day.");
+    expect(wakeUpOf(typed, chat)).toBe("Enter the instructions.");
+    expect(wakeUpOf({ ...typed, text: "Look.", days: [] }, chat)).toBe("Select at least one day.");
     const asked = wakeUpOf({ ...typed, text: " Look. " }, chat);
     expect(asked).toEqual({ ...typed, chat, text: "Look.", on: true });
     expect(wakeUpOf({ ...typed, text: "Look." }, chat)).toEqual(asked);

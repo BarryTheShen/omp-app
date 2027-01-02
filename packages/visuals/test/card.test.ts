@@ -59,6 +59,6 @@ test("a card's body becomes one function; one without markup is refused", () => 
   expect(cardProgram("const a = 1;\n<Card />")).toBe(
     "function Card$() {\nconst a = 1;\n\nreturn (<>\n<Card />\n</>);\n}",
   );
-  expect(() => cardProgram("const a = 1;")).toThrow("The card has no markup");
+  expect(() => cardProgram("const a = 1;")).toThrow("This card has no content");
   expect(cardNames("<Card><Mystery/></Card>")).toContain("Mystery");
 });

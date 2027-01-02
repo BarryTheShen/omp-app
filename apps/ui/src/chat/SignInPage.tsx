@@ -126,7 +126,7 @@ function OnThisDevice({
           </a>
         ) : (
           <span className="text-sm text-t2">
-            {link.name}'s sign-in address is not a web page the app opens: {link.url}
+            {link.name}'s sign-in address cannot be opened because it is not a web page: {link.url}
           </span>
         )}
         <Button

@@ -84,8 +84,8 @@ export function OpenFile({
           <DialogHeader>
             <DialogTitle>Close without saving?</DialogTitle>
             <DialogDescription>
-              Your edits to {baseName(path)} are not saved to the file. They are there again when
-              you open it here.
+              Your edits to {baseName(path)} are not saved to the file. They are restored when you
+              open the file here again.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -93,7 +93,7 @@ export function OpenFile({
               Keep editing
             </Button>
             <Button variant="destructive" onClick={() => leaving?.go()}>
-              Close it
+              Close without saving
             </Button>
           </DialogFooter>
         </DialogContent>

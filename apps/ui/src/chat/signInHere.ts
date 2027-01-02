@@ -97,8 +97,9 @@ export function siteOf(url: string): string | null {
 /** What the card says of signing in here, on the web and the phone. */
 export const SIGN_IN_HERE = {
   button: "Sign in here",
-  words: "The page opens in the app's own browser, on the app's computer. Nothing to copy back.",
-  other: "Use this device's browser instead",
+  words:
+    "The page opens in the app's browser on the server. You do not need to copy anything back.",
+  other: "Use this device's browser",
   /** Over the page itself. */
-  live: "This page runs on the app's computer. It closes by itself once you are signed in.",
+  live: "This page runs on the server. It closes automatically when you are signed in.",
 } as const;

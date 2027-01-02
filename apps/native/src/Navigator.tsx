@@ -844,7 +844,7 @@ export function Navigator({
       const x = columns.list + at.left + at.width;
       return {
         id: `${index}`,
-        label: "Line between the chats",
+        label: "Divider between the chats",
         x,
         least: x - at.width + CHAT_MIN,
         most: x + (widths[index + 1] ?? 0) - CHAT_MIN,

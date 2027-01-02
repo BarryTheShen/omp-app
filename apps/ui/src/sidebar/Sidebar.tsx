@@ -1,14 +1,15 @@
 import type { AppClient } from "@omp-app/client";
-import type {
-  AgentId,
-  FolderPath,
-  RunningChat,
-  RunningChatState,
-  RunningSession,
-  SessionFile,
-  SessionFilePath,
-  ThreadId,
-  TodoChat,
+import {
+  type AgentId,
+  asSentence,
+  type FolderPath,
+  type RunningChat,
+  type RunningChatState,
+  type RunningSession,
+  type SessionFile,
+  type SessionFilePath,
+  type ThreadId,
+  type TodoChat,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { cn } from "cn";
@@ -357,7 +358,9 @@ export function Sidebar({
     setProblem(null);
     list
       .rename(session.id, name)
-      .catch((failure: unknown) => setProblem(`Could not rename it: ${errorText(failure)}`));
+      .catch((failure: unknown) =>
+        setProblem(`Could not rename the chat. ${asSentence(errorText(failure))}`),
+      );
   };
   const remove = (session: SessionFile): void => {
     setConfirming(false);
@@ -365,14 +368,14 @@ export function Sidebar({
     const undo = onDelete(session.id);
     list.remove(session).catch((failure: unknown) => {
       undo();
-      setProblem(`Could not delete it: ${errorText(failure)}`);
+      setProblem(`Could not delete the chat. ${asSentence(errorText(failure))}`);
     });
   };
   const stopNow = (id: ThreadId): void => {
     setConfirmingStop(false);
     setProblem(null);
     onStopRunning(id).catch((failure: unknown) =>
-      setProblem(`Could not stop it: ${errorText(failure)}`),
+      setProblem(`Could not stop the chat. ${asSentence(errorText(failure))}`),
     );
   };
   /** A chat whose turn runs (or waits, or is paused) asks first: the stop ends that turn. An idle one stops at once. */
@@ -406,24 +409,26 @@ export function Sidebar({
       setProblem(null);
       list
         .setPinned(id, !list.pinned.has(id))
-        .catch((failure: unknown) => setProblem(`Could not change the pin: ${errorText(failure)}`));
+        .catch((failure: unknown) =>
+          setProblem(`Could not change the pin. ${asSentence(errorText(failure))}`),
+        );
     },
     move: (id, toAgents) => {
       setProblem(null);
       setPersistent(client, id, toAgents).catch((failure: unknown) =>
-        setProblem(`Could not move it: ${errorText(failure)}`),
+        setProblem(`Could not move the chat. ${asSentence(errorText(failure))}`),
       );
     },
     allowToAll: (id, may) => {
       setProblem(null);
       allowToAll(client, id, may).catch((failure: unknown) =>
-        setProblem(`Could not change it: ${errorText(failure)}`),
+        setProblem(`Could not change the setting. ${asSentence(errorText(failure))}`),
       );
     },
     takeRequests: (id, takes) => {
       setProblem(null);
       takeRequests(client, id, takes).catch((failure: unknown) =>
-        setProblem(`Could not change it: ${errorText(failure)}`),
+        setProblem(`Could not change the setting. ${asSentence(errorText(failure))}`),
       );
     },
     wakeUps: (id) => {
@@ -440,7 +445,7 @@ export function Sidebar({
       onAddTodo({ threadId: id, folder: sessionOf(id)?.cwd ?? folder, title }).then(
         () => setNotice(`Added “${title}” to the to-do list.`),
         (failure: unknown) =>
-          setProblem(`Could not add it to the to-do list: ${errorText(failure)}`),
+          setProblem(`Could not add the chat to the to-do list. ${asSentence(errorText(failure))}`),
       );
     },
     remove: (id) => {
@@ -690,8 +695,8 @@ export function Sidebar({
           [shown, starting, elsewhere, lasting, agentsShown].every((each) => each.length === 0) && (
             <p className="px-2 py-1 text-xs text-t3">
               {list.readingOlder
-                ? "Looking through older chats…"
-                : `No chat's title has "${query.trim()}".`}
+                ? "Searching older chats…"
+                : `No chat title contains "${query.trim()}".`}
             </p>
           )}
         <ByMeaning
@@ -758,7 +763,7 @@ export function Sidebar({
             variant="ghost"
             size="icon"
             aria-label="Settings"
-            aria-description={updateAvailable ? `A newer ${brand.name} is out` : undefined}
+            aria-description={updateAvailable ? `An ${brand.name} update is available` : undefined}
             className="relative text-t2"
             onClick={onSettings}
           >
@@ -808,7 +813,7 @@ export function Sidebar({
                 >
                   <Sparkles />
                 </TooltipTrigger>
-                <TooltipContent side="top">What's new: every update and its tours</TooltipContent>
+                <TooltipContent side="top">What's new · All updates and tours</TooltipContent>
               </Tooltip>
               <InboxButton onOpenChat={onOpen} />
               <Tooltip>
@@ -820,7 +825,7 @@ export function Sidebar({
                       size="icon-sm"
                       aria-label="Settings"
                       aria-description={
-                        updateAvailable ? `A newer ${brand.name} is out` : undefined
+                        updateAvailable ? `An ${brand.name} update is available` : undefined
                       }
                       aria-keyshortcuts="Control+,"
                       className="relative text-t3 hover:text-t1 tablet:size-11"
@@ -833,7 +838,7 @@ export function Sidebar({
                 </TooltipTrigger>
                 <TooltipContent side="top">
                   Settings · {keycap(KEYS.settings)}
-                  {updateAvailable ? ` · a newer ${brand.name} is out` : ""}
+                  {updateAvailable ? ` · An ${brand.name} update is available` : ""}
                 </TooltipContent>
               </Tooltip>
             </div>
@@ -854,8 +859,7 @@ export function Sidebar({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this chat?</AlertDialogTitle>
             <AlertDialogDescription>
-              “{deleting === null ? "" : titleOf(deleting)}” and its files are deleted. This can't
-              be undone.
+              “{deleting === null ? "" : titleOf(deleting)}” and its files are deleted permanently.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -876,8 +880,8 @@ export function Sidebar({
           <AlertDialogHeader>
             <AlertDialogTitle>Stop this chat?</AlertDialogTitle>
             <AlertDialogDescription>
-              “{stopping?.title ?? ""}” is in the middle of a turn: it ends now, as the Stop button
-              ends it. The chat stays in its folder's list, and opening it starts it again.
+              “{stopping?.title ?? ""}” is working on a turn. Stopping the chat ends the turn now.
+              The chat stays in the list and starts again when you open it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -887,7 +891,7 @@ export function Sidebar({
                 if (stopping !== null) stopNow(stopping.id);
               }}
             >
-              Stop running
+              Stop chat
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -935,7 +939,11 @@ function ByMeaning({
     );
   }
   if (search.kind === "failed") {
-    return <p className="px-2 pt-4 text-xs text-t3">Search by meaning failed: {search.message}</p>;
+    return (
+      <p className="px-2 pt-4 text-xs text-t3">
+        Could not search by meaning. {asSentence(search.message)}
+      </p>
+    );
   }
   const matches = search.matches.filter((match) => !shownByTitle.has(match.threadId));
   if (matches.length === 0) return null;
@@ -1214,7 +1222,7 @@ const ChatRow = memo(function ChatRow({
         : state === "running"
           ? "running"
           : state === "continuing"
-            ? "continues after its usage limit"
+            ? "continues when the usage limit resets"
             : null,
     helpers ?? null,
   ].filter((part) => part !== null);
@@ -1399,7 +1407,7 @@ const ChatRow = memo(function ChatRow({
                 {offers.canStop && (
                   <DropdownMenuItem onClick={() => does.stop(id)}>
                     <CircleStop />
-                    Stop running
+                    Stop chat
                   </DropdownMenuItem>
                 )}
                 {offers.saved && (

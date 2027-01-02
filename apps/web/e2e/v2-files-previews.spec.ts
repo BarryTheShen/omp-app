@@ -35,7 +35,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
       const page = await realApp.open({ path: "/" });
       await openFiles(page);
       await row(page, "letter.docx").click();
-      const making = page.getByText("Making pages of it…");
+      const making = page.getByText("Converting to pages…");
       await expect(making).toBeVisible();
       const first = page.getByRole("img", { name: "Page 1 of 2" });
       await expect(first.locator("canvas")).toBeVisible({ timeout: 30_000 });
@@ -58,7 +58,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
           new Promise<boolean>((done) => {
             let making = false;
             const seen = new MutationObserver(() => {
-              if (document.body.innerText.includes("Making pages of it…")) making = true;
+              if (document.body.innerText.includes("Converting to pages…")) making = true;
               if (document.querySelector("[data-page='1'] canvas") === null) return;
               seen.disconnect();
               done(making);
@@ -138,7 +138,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await row(page, "broken.pptx").click();
       const why = viewer(page, "broken.pptx").getByRole("alert");
       await expect(why).toContainText(
-        "LibreOffice could not read this file: it may be damaged, or have a password.",
+        "LibreOffice could not open this file. The file may be damaged or protected by a password.",
         { timeout: 30_000 },
       );
       await page.waitForTimeout(2_000);
@@ -160,7 +160,9 @@ realTest.describe("new UI: previews in the Files panel", () => {
       const table = page.getByRole("region", { name: "rows.csv as a table" });
       const line = (at: number) => table.locator(`tr[aria-rowindex="${at}"]`).getByRole("cell");
       await expect(line(2).nth(0)).toHaveText("Row 0, here", { timeout: 30_000 });
-      await expect(viewer(page, "rows.csv")).toContainText("The first 5,000 of 6,000 rows.");
+      await expect(viewer(page, "rows.csv")).toContainText(
+        "Showing the first 5,000 of 6,000 rows.",
+      );
       expect(await table.locator("tr").count()).toBeLessThan(80);
 
       const left = table.getByRole("columnheader", { name: "left" });
@@ -211,7 +213,9 @@ realTest.describe("new UI: previews in the Files panel", () => {
         await expect(shown.getByRole("cell", { name: first, exact: true })).toBeVisible({
           timeout: 30_000,
         });
-        await expect(shown.getByRole("status")).toContainText(`This file is in ${encoding}`);
+        await expect(shown.getByRole("status")).toContainText(
+          `This file is encoded in ${encoding}`,
+        );
         await shown.getByRole("button", { name: "Source" }).click();
         await expect(shown.locator(".cm-content")).toContainText(source);
         await expect(shown.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
@@ -289,7 +293,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await expect(page.locator(".cm-content")).toContainText('"nbformat":4');
       await row(page, "broken.ipynb").click();
       await expect(viewer(page, "broken.ipynb").getByRole("alert")).toContainText(
-        "This is not a notebook the app can read.",
+        "Could not read this notebook.",
       );
     },
   );
@@ -323,7 +327,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
 
       await row(page, "cut.tar.gz").click();
       await expect(viewer(page, "cut.tar.gz").getByRole("alert")).toContainText(
-        "What is inside cannot be listed: this archive is damaged, or a part of it is missing.",
+        "Could not list the contents. The archive is damaged or incomplete.",
       );
       expect(realApp.problems).toEqual([]);
     },
@@ -378,7 +382,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
 
       await row(page, "torn.heic").click();
       await expect(viewer(page, "torn.heic").getByRole("status")).toContainText(
-        "This picture can't be drawn here",
+        "Could not display this image.",
       );
       expect(realApp.problems).toEqual([]);
     },
@@ -413,7 +417,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await row(page, "letter.odt").click();
       const why = viewer(page, "letter.odt").getByRole("alert");
       await expect(why).toContainText(
-        "Files of this kind are shown with LibreOffice, which is not installed on the app's computer.",
+        "Files of this type are shown with LibreOffice, which is not installed on the server.",
       );
       await expect(why.getByRole("button", { name: "Download" })).toBeVisible();
     });

@@ -534,7 +534,7 @@ function defaultWebSocketFactory(url: string, protocols?: readonly string[]): We
   if (!WebSocketCtor) {
     throw appFailure(
       "unavailable",
-      "WebSocket is unavailable in this runtime",
+      "WebSocket is not available in this browser or app",
       false,
       "client.websocket",
     );
@@ -1027,7 +1027,7 @@ class AppClientImpl implements AppClient {
       else if (this.outage !== undefined) this.outage.failedTries += 1;
       // Dropped as if it had closed: once it is not the current socket, its own late close is ignored.
       this.dropSocket(socket, 4000, "reconnect");
-      this.rejectPending(new LinkLost("Connection to the app server closed"));
+      this.rejectPending(new LinkLost("The connection to the server was closed"));
       // A spare welcomed already takes its place at once: the link is not shown dropping.
       if (this.spare?.welcome === undefined)
         this.setConnectionState(this.everOpen ? "reconnecting" : "connecting");
@@ -1152,7 +1152,7 @@ class AppClientImpl implements AppClient {
     this.tryLimitMs = Math.min(LONGEST_TRY_MS, this.tryLimitMs * 2);
     if (this.outage !== undefined) this.outage.stalledTries += 1;
     this.dropSocket(socket, 4001, "slow to open");
-    this.rejectPending(new LinkLost("Connection to the app server timed out"));
+    this.rejectPending(new LinkLost("The connection to the server timed out"));
     this.scheduleReconnect(true);
   }
 
@@ -1246,7 +1246,7 @@ class AppClientImpl implements AppClient {
       socket = this.openSocket();
     } catch (error) {
       this.handleConnectionFailure(
-        asAppFailure(error, appFailure("unavailable", "Connection to the app server failed", true)),
+        asAppFailure(error, appFailure("unavailable", "Could not connect to the server", true)),
       );
       return;
     }
@@ -1323,7 +1323,7 @@ class AppClientImpl implements AppClient {
         this.terminal = true;
         this.outage = undefined;
         let refusal: ConnectionStateEvent["refusal"];
-        let message = `This page address is not allowed to reach ${brand.name}`;
+        let message = `This address cannot access ${brand.name}`;
         if (code === 4401) {
           const reason = closeReason(event);
           refusal =
@@ -1334,10 +1334,10 @@ class AppClientImpl implements AppClient {
                 : "invalid";
           message =
             refusal === "expired"
-              ? "Launch link has expired"
+              ? "The launch link has expired"
               : refusal === "unpaired"
-                ? "This device is not paired with the app"
-                : "Launch token is not valid";
+                ? "This device is not paired with the server"
+                : "The launch link is not valid";
         } else {
           refusal = "origin";
         }
@@ -1351,7 +1351,7 @@ class AppClientImpl implements AppClient {
       if (welcomed) this.startOutage("closed", code, closeReason(event), this.lostLink(socket));
       else if (this.outage !== undefined) this.outage.failedTries += 1;
       this.stopSilenceWatch();
-      this.rejectPending(new LinkLost("Connection to the app server closed"));
+      this.rejectPending(new LinkLost("The connection to the server was closed"));
       if (this.disposed) return;
       // A spare on its way takes the link's place at once; no wait for the next try.
       if (this.spare !== undefined) {
@@ -1550,7 +1550,7 @@ class AppClientImpl implements AppClient {
         this.startOutage("no-answer", undefined, undefined, this.lostLink(old));
       else if (this.outage !== undefined) this.outage.stalledTries += 1;
       this.dropSocket(old, 4001, "replaced");
-      this.rejectPending(new LinkLost("Connection to the app server closed"));
+      this.rejectPending(new LinkLost("The connection to the server was closed"));
     }
     if (this.outage !== undefined) this.outage.spare = true;
     this.useSocket(spare.socket, spare.startedAt, spare.openedAt);
@@ -1907,7 +1907,7 @@ class AppClientImpl implements AppClient {
       pending.deferred.reject(
         appFailure(
           "internal",
-          "Server returned an invalid result. If the app was updated, reload this page.",
+          "The server returned an invalid result. If the app was updated, reload this page.",
           false,
         ),
       );
@@ -2236,10 +2236,10 @@ class AppClientImpl implements AppClient {
     if (this.disposed) return Promise.reject(appFailure("cancelled", "Client disposed", false));
     const socket = this.socket;
     if (!socket || !this.welcomeReceived) {
-      return Promise.reject(new LinkLost("Not connected to the app server"));
+      return Promise.reject(new LinkLost("Not connected to the server"));
     }
     if (options.signal?.aborted)
-      return Promise.reject(appFailure("cancelled", "Call cancelled", false));
+      return Promise.reject(appFailure("cancelled", "The request was canceled", false));
     const id = frame.id;
     this.asked += 1;
     const pending: PendingRequest = {
@@ -2261,7 +2261,7 @@ class AppClientImpl implements AppClient {
       this.pending.delete(id);
       pending.settled = true;
       this.sendCancel(id, socket);
-      pending.deferred.reject(appFailure("cancelled", "Call cancelled", false));
+      pending.deferred.reject(appFailure("cancelled", "The request was canceled", false));
     };
     pending.abortListener = abortListener;
     options.signal?.addEventListener("abort", abortListener, { once: true });
@@ -2275,7 +2275,7 @@ class AppClientImpl implements AppClient {
       this.pending.delete(id);
       pending.settled = true;
       this.removeAbortListener(pending);
-      pending.deferred.reject(new LinkLost("Sending to the app server failed"));
+      pending.deferred.reject(new LinkLost("Could not send data to the server"));
     }
     return pending.deferred.promise as Promise<z.output<ResultSchema>>;
   }
@@ -2313,12 +2313,13 @@ class AppClientImpl implements AppClient {
     if (this.disposed) return Promise.reject(appFailure("cancelled", "Client disposed", false));
     if (this.isUsable) return Promise.resolve();
     if (this.closedFailure) return Promise.reject(this.closedFailure);
-    if (signal?.aborted) return Promise.reject(appFailure("cancelled", "Call cancelled", false));
+    if (signal?.aborted)
+      return Promise.reject(appFailure("cancelled", "The request was canceled", false));
     const waiter: OpenWaiter = { deferred: createDeferred(), signal, isFirst };
     this.openWaiters.add(waiter);
     const abortListener = () => {
       this.openWaiters.delete(waiter);
-      waiter.deferred.reject(appFailure("cancelled", "Call cancelled", false));
+      waiter.deferred.reject(appFailure("cancelled", "The request was canceled", false));
     };
     waiter.abortListener = abortListener;
     signal?.addEventListener("abort", abortListener, { once: true });
@@ -2390,7 +2391,7 @@ class AppClientImpl implements AppClient {
   }
 
   private protocolFailure(socket: WebSocketLike | undefined): void {
-    this.rejectPending(appFailure("internal", "Invalid server frame", false));
+    this.rejectPending(appFailure("internal", "The server sent invalid data", false));
     if (socket && this.socket === socket) {
       try {
         // 4002, not the protocol's 1002: a browser's close() takes only 1000 and 3000 to 4999 and throws for the rest,
@@ -2409,7 +2410,7 @@ class AppClientImpl implements AppClient {
     if (this.disposed || this.terminal || this.reconnectTimer !== undefined) return;
     const nextAttempt = this.reconnectAttempt + 1;
     if (this.reconnect.maxAttempts !== undefined && nextAttempt > this.reconnect.maxAttempts) {
-      const error = appFailure("unavailable", "Could not reconnect to the app server", false);
+      const error = appFailure("unavailable", "Could not reconnect to the server", false);
       this.closedFailure = error;
       this.outage = undefined;
       this.setConnectionState("closed");

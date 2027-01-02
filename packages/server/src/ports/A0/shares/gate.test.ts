@@ -88,7 +88,7 @@ describe("a share's gate (#2788)", () => {
     const gate = await gateFor({ kind: "service", port: upstream, address: "127.0.0.1" });
     const bare = await fetch(gate.url);
     expect(bare.status).toBe(403);
-    expect(await bare.text()).toContain("Open this from the app");
+    expect(await bare.text()).toContain("Open this share from the app");
     const ticket = gate.ticket("device-1", "Phone");
     expect((await fetch(ticket, { redirect: "manual" })).status).toBe(303);
     expect((await fetch(ticket, { redirect: "manual" })).status).toBe(403);

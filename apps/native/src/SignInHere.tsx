@@ -49,7 +49,7 @@ export function SignInHere({
         </View>
         {page === null ? (
           <Text style={[kit.muted, styles.about]}>
-            {problem === null ? "Opening the page…" : "The page did not open."}
+            {problem === null ? "Opening the page…" : "Could not open the page."}
           </Text>
         ) : (
           <LiveView

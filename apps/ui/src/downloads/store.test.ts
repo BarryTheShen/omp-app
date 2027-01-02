@@ -46,7 +46,7 @@ function driven() {
         }),
         cancel() {
           seen.cancelled = true;
-          fail(new Error("Cancelled."));
+          fail(new Error("Canceled."));
         },
       };
     },

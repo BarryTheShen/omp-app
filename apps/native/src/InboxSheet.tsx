@@ -37,12 +37,12 @@ export function InboxSheet({
         right={{ label: "Done", onPress: onClose }}
       />
       {entries.length === 0 ? (
-        <Text style={styles.empty}>Nothing needs you.</Text>
+        <Text style={styles.empty}>Nothing needs your attention.</Text>
       ) : (
         <ScrollView
           automaticallyAdjustsScrollIndicatorInsets={false}
           keyboardShouldPersistTaps="handled"
-          accessibilityLabel="Chats that need a look"
+          accessibilityLabel="Chats that need attention"
         >
           {entries.map((entry) => (
             <Pressable

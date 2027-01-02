@@ -237,11 +237,11 @@ export class GoalController {
         await this.#resume();
         return { message: "Goal mode resumed." };
       case "drop":
-        if (!current) throw new Error("No goal to drop.");
+        if (!current) throw new Error("No goal to cancel.");
         // The runtime's `goal_updated(dropped)` queues the exit.
         await this.#session.goalRuntime.dropGoal();
         await this.#exitTask;
-        return { message: "Goal dropped." };
+        return { message: "Goal canceled." };
       case "budget":
         return await this.#budget(current, rest);
     }
@@ -345,9 +345,9 @@ export class GoalController {
     const tokenBudget = params.token_budget;
     const current = this.#session.getGoalModeState();
     if (current?.enabled)
-      throw new Error("A goal is already active. Drop it before creating another.");
+      throw new Error("A goal is already active. Cancel it before you create another.");
     if (current?.goal.status === "paused")
-      throw new Error("Resume or drop the paused goal before creating another.");
+      throw new Error("Resume or cancel the paused goal before you create another.");
     await this.#enter(() => this.#session.goalRuntime.createGoal({ objective, tokenBudget }));
     return this.#answer;
   }
@@ -385,7 +385,7 @@ export class GoalController {
     if (!current?.enabled) {
       throw new Error(
         current?.goal.status === "paused"
-          ? "Resume the goal before adjusting the budget."
+          ? "Resume the goal before you change its budget."
           : "No active goal.",
       );
     }
@@ -404,15 +404,13 @@ export class GoalController {
   /** The previous goal's completion is journaled and its tools restored at the running turn's end: not yet. */
   #assertNotExiting(current: GoalModeState | undefined): void {
     if (current?.mode === "exiting")
-      throw new Error(
-        "The previous goal is still finishing. Try again when the current turn ends.",
-      );
+      throw new Error("The previous goal is still ending. Try again after this turn.");
   }
 
   /** A busy chat refuses a typed command's prompt that may not wait behind the running turn: before any change. */
   #assertCanSubmit(options: { readonly queued: boolean }): void {
     if (this.#session.isStreaming && !options.queued)
-      throw new Error("The agent is busy. Send the command again when the current turn ends.");
+      throw new Error("The agent is busy. Try again after this turn.");
   }
 
   async #enter(

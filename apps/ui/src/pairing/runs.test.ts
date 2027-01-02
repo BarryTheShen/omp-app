@@ -21,8 +21,10 @@ test("a device's line says what it runs, and what is out and brings it when that
   expect(runsWords(runs({ runs: null, newer: { edition: "0.3.2503", by: "reload" } }))).toBe(
     `An older ${brand.name}; 0.3.2503 is out: reload it`,
   );
-  expect(runsWords(runs({ runs: at(23, 17) }))).toBe("Update of Dec 23, 5:30 PM, the newest");
+  expect(runsWords(runs({ runs: at(23, 17) }))).toBe(
+    "Update of Dec 23, 5:30 PM, the latest version",
+  );
   expect(runsWords(runs({ runs: at(23, 17), newer: { edition: at(24, 12), by: "reopen" } }))).toBe(
-    "Update of Dec 23, 5:30 PM; the one of Dec 24, 12:30 PM is out: close and open the app",
+    "Update of Dec 23, 5:30 PM. The version of Dec 24, 12:30 PM is available. Close and open the app to update",
   );
 });

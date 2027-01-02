@@ -44,7 +44,7 @@ export function defineDialogChecks(engine: "chromium" | "webkit"): void {
         mkdirSync(screenshots, { recursive: true });
 
         await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
-        const keys = page.getByRole("dialog", { name: "Keys" });
+        const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
         await expect(keys).toBeVisible();
         const at = await settled(keys);
         expect(at.transform).toBe("none");

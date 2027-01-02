@@ -15,7 +15,7 @@ realTest.describe("new UI model hub, palette and tour", () => {
     const search = page
       .getByRole("dialog", { name: "Palette", exact: true })
       .getByRole("combobox", { name: "Search the palette" });
-    await search.fill("Models: give each role");
+    await search.fill("Open the model roles");
     await search.press("Enter");
     await expect(hub(page)).toBeVisible();
     await page.keyboard.press("Escape");

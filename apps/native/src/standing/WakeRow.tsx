@@ -54,7 +54,7 @@ export function WakeRow({
           )}
         </View>
       </Pressable>
-      <AppSwitch accessibilityLabel={`On: ${words}`} value={on} onValueChange={onTurn} />
+      <AppSwitch accessibilityLabel={`On, ${words}`} value={on} onValueChange={onTurn} />
     </View>
   );
 }
