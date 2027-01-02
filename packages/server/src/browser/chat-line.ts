@@ -73,6 +73,13 @@ const CONNECTING: ReadonlySet<string> = new Set([
   "Runtime.runIfWaitingForDebugger",
   "OMP.armDownloads",
 ]);
+/** The calls that name the tab they are for, also on a page's session: the relay then does as they say. */
+const NAMES_TAB: ReadonlySet<string> = new Set([
+  "Target.activateTarget",
+  "Target.attachToTarget",
+  "Target.closeTarget",
+  "Target.getTargetInfo",
+]);
 /** An answer of the relay, by its number, which comes first. */
 const ANSWER = /^\{"id":(\d+)/;
 const numberOf = (answer: Data): number =>
@@ -172,9 +179,11 @@ export class ChatLine {
 
   #asked(call: CdpCall, waited: boolean): Asked {
     const { method, params, sessionId } = call;
-    const target = sessionId === undefined ? params?.targetId : this.#pages?.tabOf(sessionId);
+    const named = sessionId === undefined || NAMES_TAB.has(method) ? tabOf(params?.targetId) : null;
+    const tab =
+      named ?? (sessionId === undefined ? null : tabOf(this.#pages?.tabOf(sessionId) ?? null));
     const framed = sessionId !== undefined && this.#pages?.inFrame(sessionId) === true;
-    return { call, tab: tabOf(target), framed, connects: CONNECTING.has(method), waited };
+    return { call, tab, framed, connects: CONNECTING.has(method), waited };
   }
 
   #pass(data: Data, asked: Asked): void {

@@ -60,6 +60,9 @@ const NO_CHAT =
 const takenBy = (title: string) =>
   `Another chat of the user, “${title}”, works in this tab. Leave the tab alone and open one of your own: browser.open with a url.`;
 
+const NOT_ITS_OWN =
+  "This tab is the user's: this chat did not open it, and only the user closes it. Leave it open and go on.";
+
 /** Whether a call enters something into the page; omp fills a field by its own script, which tells the page of it. */
 const enters = ({ method, params }: CdpCall): boolean =>
   method === "Input.insertText" ||
@@ -70,6 +73,8 @@ const enters = ({ method, params }: CdpCall): boolean =>
 const isStopped = ({ answer }: KeptUse): boolean => answer === "stopped" || answer === "halted";
 /** The person's answers from a page of the app, as the question in the chat has them. */
 const ANSWERS = { allow: "once", always: "session", deny: "deny" } as const;
+/** The calls that close a tab. */
+const CLOSES: ReadonlySet<string> = new Set(["Target.closeTarget", "Page.close"]);
 /** The calls by which a chat puts a tab before the person. */
 const FRONTS: ReadonlySet<string> = new Set(["Page.bringToFront", "Target.activateTarget"]);
 
@@ -210,7 +215,7 @@ export class ChatsInBrowser {
 
   /** Whether a call may go on, as far as the person and the other chats decide it. */
   judge(chat: string | null, { call, tab, connects }: Asked): Verdict {
-    if (chat === null) return this.#options.olderChats?.() ? "go" : { no: NO_CHAT };
+    if (chat === null) return this.#judgeOlder(tab);
     const id = ThreadId.safeParse(chat).data;
     if (id === undefined) return { no: NO_CHAT };
     const use = this.#options.book.get(id);
@@ -229,7 +234,18 @@ export class ChatsInBrowser {
     if (tab === null) return "go";
     const other = this.#holder(tab, id);
     if (other !== undefined) return { no: takenBy(this.#titleOf(other.chat)) };
+    if (CLOSES.has(call.method) && !use.tabs.some(({ id, opened }) => id === tab && opened))
+      return { no: NOT_ITS_OWN };
     return this.#options.bars.lets(tab, call) ? "go" : { wait: BUSY_PAGE, for: "tab" };
+  }
+
+  /** A chat of the version before, known by no address, asks nobody; the tabs of the others are theirs all the same. */
+  #judgeOlder(tab: string | null): Verdict {
+    if (!this.#options.olderChats?.()) return { no: NO_CHAT };
+    const holder = tab === null ? undefined : this.#holder(tab, null);
+    if (holder === undefined) return "go";
+    this.#options.logger?.info("browser_uses.older_refused", { chat: holder.chat });
+    return { no: takenBy(this.#titleOf(holder.chat)) };
   }
 
   /** A call goes on to the browser: its tab is the chat's now, shows its bar, and the task goes on. */
@@ -239,7 +255,7 @@ export class ChatsInBrowser {
     if (use === undefined) return undefined;
     this.#touch(use, asked);
     if (this.#restedAt.delete(use.chat)) this.listed();
-    const closes = call.method === "Target.closeTarget";
+    const closes = CLOSES.has(call.method);
     if (call.method === "Target.createTarget")
       return (read) => {
         const opened = tabOf(read().result?.targetId);
@@ -446,6 +462,8 @@ export class ChatsInBrowser {
       if (use.chat === chat || isStopped(use)) return false;
       const held = use.tabs.find(({ id }) => id === tab);
       if (held === undefined) return false;
+      // What the person took over is theirs, however long ago the chat was there.
+      if (use.paused) return true;
       return this.#now() - held.at < TAB_FREE_MS || this.#options.busy(use.chat);
     });
   }
@@ -453,7 +471,7 @@ export class ChatsInBrowser {
   /** Writes down that the chat used the browser, and the tab, unless that was written a moment ago. */
   #touch(use: KeptUse, { call, tab, framed, waited }: Asked): void {
     const now = this.#now();
-    const closes = call.method === "Target.closeTarget";
+    const closes = CLOSES.has(call.method);
     const held = tab === null ? undefined : use.tabs.find(({ id }) => id === tab);
     // One that waited may be omp's own after a call that gave up: the chat itself knows of nothing yet.
     const waits = waited ? use.waits : null;

@@ -205,8 +205,37 @@ test("a tab is one chat's at a time: another is told whose it is, and may take i
   expect(call("forms", "one.1")).toBe("go");
   expect(no(call("mail", "one.1"))).toContain("“The forms”");
   // One that its chat closes is nobody's.
-  expect(call("forms", "one.1", "Target.closeTarget")).toBe("go");
-  expect(call("mail", "one.1")).toBe("go");
+  uses.opened(FORMS, "one.3");
+  expect(call("forms", "one.3", "Target.closeTarget")).toBe("go");
+  expect(call("mail", "one.3")).toBe("go");
+});
+
+test("a tab the person took over is no other chat's, however long its own rests", async () => {
+  const { call, uses, says, at, busy } = await rules();
+  for (const chat of ["mail", "forms"]) {
+    call(chat);
+    await says("session");
+  }
+  call("mail", "one.1");
+  uses.take(MAIL);
+  busy.delete(MAIL);
+  uses.rested(MAIL);
+  at.now += 31 * MINUTE;
+  expect(no(call("forms", "one.1"))).toContain("works in this tab");
+  uses.give(MAIL);
+  expect(call("forms", "one.1")).toBe("go");
+});
+
+test("a chat closes only the tabs it opened", async () => {
+  const { call, uses, says } = await rules();
+  call("mail");
+  await says("session");
+  uses.opened(MAIL, "own");
+  expect(call("mail", "theirs")).toBe("go");
+  for (const method of ["Target.closeTarget", "Page.close"])
+    expect(no(call("mail", "theirs", method))).toContain("only the user closes it");
+  expect(call("mail", "own", "Page.close")).toBe("go");
+  expect(uses.list().uses[0]?.tabs).toEqual([]);
 });
 
 test("what omp calls by itself as it connects takes no tab", async () => {
@@ -332,6 +361,7 @@ test("a tab shows its chat's bar while the chat works in it, and no longer than 
   const { call, uses, says, bars, busy } = await rules();
   call("mail");
   await says("session");
+  uses.opened(MAIL, "one.1");
   call("mail", "one.1");
   call("mail", "one.1", "Target.closeTarget");
   uses.rested(MAIL);
@@ -474,10 +504,16 @@ test("a question goes with the turn that was stopped, with its chat, and follows
 });
 
 test("a program without a chat's address gets to the browser only while a chat of the version before runs", async () => {
-  const { call, at } = await rules();
+  const { call, at, says } = await rules();
   expect(no(call(null))).toContain("for the chats of the omp app only");
   at.older = true;
   expect(call(null)).toBe("go");
+  // Nobody asked for it: it leaves the tabs of the others alone.
+  call("mail");
+  await says("session");
+  call("mail", "one.1");
+  expect(no(call(null, "one.1"))).toContain("works in this tab");
+  expect(call(null, "one.2")).toBe("go");
 });
 
 test("while the browser is away the question says so", async () => {

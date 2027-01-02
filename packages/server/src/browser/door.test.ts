@@ -89,8 +89,8 @@ async function connect(at: string, path: string) {
     answers,
     closed,
     close: () => socket.close(),
-    call: (id: number, method: string, sessionId?: string) =>
-      socket.send(JSON.stringify({ id, method, ...(sessionId && { sessionId }) })),
+    call: (id: number, method: string, sessionId?: string, params?: object) =>
+      socket.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) })),
   };
 }
 
@@ -213,6 +213,11 @@ test("a call is known by the tab its page, or a frame in it, is in, and who stan
   for (const session of ["s1", "s2", "s3"]) chat.call(2, "Runtime.evaluate", session);
   await until("the calls", () => tabs.length === 4);
   expect(tabs).toEqual([null, "one.7", "one.7", "one.7"]);
+  // One that names a tab is for that tab, whichever page it is called on; Chrome's own names say nothing of a tab.
+  chat.call(3, "Target.closeTarget", "s2", { targetId: "PAGEother.4" });
+  chat.call(4, "Target.attachToTarget", "s2", { targetId: "a-frame" });
+  await until("the calls", () => tabs.length === 6);
+  expect(tabs.slice(4)).toEqual(["other.4", "one.7"]);
 
   chat.call(9, "Target.createTarget");
   await until("its answer", () => chat.answers.some(({ id }) => id === 9));
