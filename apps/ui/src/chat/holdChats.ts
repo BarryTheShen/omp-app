@@ -11,6 +11,16 @@ const toHold = (chats: readonly RunningChat[], paused: boolean): readonly Runnin
 export const nextHold = (chats: readonly RunningChat[]): "pause" | "resume" =>
   toHold(chats, true).length > 0 ? "pause" : "resume";
 
+/** That button's words, over all chats or over a provider's. */
+export const holdLabel = (next: "pause" | "resume", ofProvider: boolean): string =>
+  ofProvider
+    ? next === "pause"
+      ? "Pause chats"
+      : "Resume chats"
+    : next === "pause"
+      ? "Pause all"
+      : "Resume all";
+
 /**
  * Pauses or resumes several running chats at once (omp's `/pause` in each) and offers Undo. Only the chats that change
  * are named to the server, so that Undo never touches one the person paused before.

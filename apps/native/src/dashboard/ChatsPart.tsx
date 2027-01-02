@@ -6,7 +6,7 @@
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath, RunningChat, ThreadId } from "@omp-app/contracts";
 import { Text, View } from "react-native";
-import { useHoldChats } from "../../../ui/src/chat/holdChats";
+import { holdLabel, useHoldChats } from "../../../ui/src/chat/holdChats";
 import { useModels, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { useChatHold } from "../../../ui/src/dashboard/useChatHold";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
@@ -27,12 +27,12 @@ export function HoldChats({
   provider?: string;
 }) {
   const { next, busy, problem, press } = useHoldChats(client, chats);
-  const verb = next === "pause" ? "Pause" : "Resume";
+  const label = holdLabel(next, provider !== undefined);
   return (
     <>
       <Button
-        label={`${verb} ${provider === undefined ? "all" : "chats"}`}
-        {...(provider === undefined ? {} : { accessibilityLabel: `${verb} chats on ${provider}` })}
+        label={label}
+        {...(provider === undefined ? {} : { accessibilityLabel: `${label} on ${provider}` })}
         disabled={busy}
         onPress={press}
       />

@@ -66,7 +66,7 @@ const PANELS: readonly Feature[] = [
   sidePanel("Progress", /Goal[\s\S]*Todos/),
   sidePanel("Jobs", /No background jobs/),
   sidePanel("Workbench", new RegExp(THREAD)),
-  sidePanel("Questions", /./),
+  sidePanel("Side questions", /./),
   sidePanel("Files", new RegExp(Object.keys(FILES)[0] as string)),
   sidePanel("Ports", /./),
   sidePanel("Browser", /Chats use/),

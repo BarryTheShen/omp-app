@@ -4,7 +4,7 @@ import { Pause, Play } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../chat/controller";
-import { useHoldChats } from "../chat/holdChats";
+import { holdLabel, useHoldChats } from "../chat/holdChats";
 import { partWords, spendWords } from "../panels/usage/usage-words";
 import { useModels, useShares } from "./chatsUsage";
 import { STATE_DOT } from "./palette";
@@ -25,7 +25,7 @@ export function HoldChats({
   readonly provider?: string;
 }): ReactNode {
   const { next, busy, problem, press } = useHoldChats(client, chats);
-  const verb = next === "pause" ? "Pause" : "Resume";
+  const label = holdLabel(next, provider !== undefined);
   return (
     <>
       <Button
@@ -33,11 +33,11 @@ export function HoldChats({
         size="sm"
         className="max-sm:h-11 tablet:h-11"
         disabled={busy}
-        {...(provider === undefined ? {} : { "aria-label": `${verb} chats on ${provider}` })}
+        {...(provider === undefined ? {} : { "aria-label": `${label} on ${provider}` })}
         onClick={press}
       >
         {next === "pause" ? <Pause /> : <Play />}
-        {verb} {provider === undefined ? "all" : "chats"}
+        {label}
       </Button>
       {problem !== null && (
         <p role="alert" className="basis-full text-xs text-bad-ink">
