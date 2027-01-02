@@ -16,7 +16,7 @@ appId: app.ompapp.native
     timeout: 20000
 # Its numbers come a moment later and push what stands under them down.
 - extendedWaitUntil:
-    visible: "Read from the cache"
+    visible: "Cache read"
     timeout: 30000
 - scrollUntilVisible:
     element: "Show the statistics"
@@ -26,7 +26,7 @@ appId: app.ompapp.native
 - tapOn: "Show the statistics"
 # Its first start reads every chat.
 - extendedWaitUntil:
-    visible: "Open the statistics|Could not start the statistics: .*"
+    visible: "Open the statistics|Could not start the statistics\\. .*"
     timeout: 180000
 - waitForAnimationToEnd
 - takeScreenshot: f19-statistics

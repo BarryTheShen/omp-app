@@ -45,8 +45,8 @@ realTest.describe("new UI: the dashboard", () => {
       await expect(button(page)).toHaveAttribute("aria-pressed", "true");
       await expect(box).toHaveCount(0);
       for (const name of ["Usage windows", "Pace", "Rules", "Paused by rules", "Activity"])
-        await expect(dashboard(page).getByRole("region", { name })).toBeVisible();
-      const rules = dashboard(page).getByRole("region", { name: "Rules" });
+        await expect(dashboard(page).getByRole("region", { name, exact: true })).toBeVisible();
+      const rules = dashboard(page).getByRole("region", { name: "Rules", exact: true });
       const held = dashboard(page).getByRole("region", { name: "Paused by rules" });
       await expect(rules).toContainText("No rules yet", { timeout: 30_000 });
       await expect(held).toContainText("No chats are paused by rules");
@@ -64,11 +64,11 @@ realTest.describe("new UI: the dashboard", () => {
 
       await expect(rules.getByText("Day hours")).toBeVisible();
       await expect(rules).toContainText("accounts together");
-      await expect(rules).toContainText("holding 1 now", { timeout: 60_000 });
+      await expect(rules).toContainText("1 paused now", { timeout: 60_000 });
       // The button gives the chat back, which says why it waits; pressed again, the dashboard as it was.
       await button(page).click();
       await expect(button(page)).toHaveAttribute("aria-pressed", "false");
-      await expect(paused(page)).toContainText("By a usage rule's hours · resumes", {
+      await expect(paused(page)).toContainText("By the schedule of a usage rule · resumes", {
         timeout: 30_000,
       });
       await openDashboard(page);
@@ -76,7 +76,7 @@ realTest.describe("new UI: the dashboard", () => {
         timeout: 30_000,
       });
       // The hold began a moment ago.
-      await expect(held).toContainText("its prompt cache is likely still warm");
+      await expect(held).toContainText("The prompt cache is likely still available.");
 
       // Continue now: the chat goes on, and none is held.
       await held.getByRole("button", { name: "Continue now" }).click();
@@ -85,9 +85,9 @@ realTest.describe("new UI: the dashboard", () => {
       // The activity says what happened, newest first.
       const done = dashboard(page).getByRole("region", { name: "Activity" }).getByRole("listitem");
       await expect(done.nth(0)).toContainText("Continued by you", { timeout: 30_000 });
-      await expect(done.nth(0)).toContainText("Day hours: inside its hours");
+      await expect(done.nth(0)).toContainText("Day hours: within the set hours");
       await expect(done.nth(1)).toContainText("Paused");
-      await expect(done.nth(1)).toContainText("Day hours: inside its hours");
+      await expect(done.nth(1)).toContainText("Day hours: within the set hours");
       await expect(done).toHaveCount(2);
 
       await rules.getByRole("button", { name: "Remove Day hours" }).click();

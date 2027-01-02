@@ -28,6 +28,8 @@ export interface ChatRequest {
 
 const GrantsFile = z.strictObject({ version: z.literal(1), grants: z.array(ChatGrant) });
 
+/** The most chats that wait for an answer at a time: a server can make up as many as it likes. */
+const REQUESTS_MAX = 20;
 /** How long a chat that was denied is answered so without the person being asked again. */
 const DENIED_MS = 60 * 60_000;
 
@@ -81,6 +83,7 @@ export class ChatGrants {
   ask(server: string, threadId: string, chat: string, now: Date): "new" | "known" | "denied" {
     if (this.allowed(server, threadId) || this.#requests.has(threadId)) return "known";
     if ((this.#denied.get(threadId) ?? 0) > now.getTime()) return "denied";
+    if (this.#requests.size >= REQUESTS_MAX) return "known";
     this.#requests.set(threadId, {
       threadId,
       chat: chatName(chat),

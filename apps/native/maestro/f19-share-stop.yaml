@@ -9,7 +9,7 @@ appId: app.ompapp.native
 - takeScreenshot: f19-page-opened
 - tapOn: "Stop sharing"
 - extendedWaitUntil:
-    visible: "Share as a page"
+    visible: "Share as page"
     timeout: 20000
 - assertNotVisible: "Open in browser"
 - takeScreenshot: f19-page-stopped

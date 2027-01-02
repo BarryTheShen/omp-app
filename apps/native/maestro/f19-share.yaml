@@ -26,17 +26,17 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "page.html"
 - extendedWaitUntil:
-    visible: "Share as a page"
+    visible: "Share as page"
     timeout: 20000
 - takeScreenshot: f19-page
-- tapOn: "Share as a page"
+- tapOn: "Share as page"
 - extendedWaitUntil:
     visible: "Open in browser"
     timeout: 20000
 - assertVisible: "Not opened yet."
 - tapOn: "Copy link"
 - extendedWaitUntil:
-    visible: "Copied: it works once, within a minute."
+    visible: "Copied. Use once, within a minute."
     timeout: 20000
 - takeScreenshot: f19-page-shared
 - tapOn: "Open in browser"

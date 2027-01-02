@@ -37,7 +37,22 @@ describe("agent access to a machine (#20)", () => {
   test("the server can send no frame that turns access on, extends it or grants sudo", () => {
     const types = ServerAccessFrame.options.map((option) => option.shape.type.value).sort();
     // `ask` (#41) only tells the machine that a chat asks for access: the person allows it there, with their password.
-    expect(types).toEqual(["ack", "ask", "challenge", "close", "data", "off", "open", "ping"]);
+    // `asks` is what the machine shows while no window is open there: the chats' requests, which give nothing.
+    // `end-job` only takes a chat's access away.
+    // `phone` carries what a phone of the person signed; the machine's guard checks it, and sudo is not among it.
+    expect(types).toEqual([
+      "ack",
+      "ask",
+      "asks",
+      "challenge",
+      "close",
+      "data",
+      "end-job",
+      "off",
+      "open",
+      "phone",
+      "ping",
+    ]);
     expect(ServerAccessFrame.safeParse({ type: "state", state: { on: true } }).success).toBe(false);
     expect(
       ServerAccessFrame.safeParse({ type: "off", until: "2030-01-01T00:00:00Z" }).success,
@@ -45,6 +60,24 @@ describe("agent access to a machine (#20)", () => {
     expect(
       ServerAccessFrame.safeParse({ type: "ask", threadId: "t", chat: "c", granted: true }).success,
     ).toBe(false);
+    const allow = {
+      op: "allow",
+      phone: "p".repeat(22),
+      number: "n".repeat(43),
+      threadId: "t",
+      chat: "c",
+      minutes: 60,
+      folders: [],
+      shared: [],
+      signature: "s".repeat(86),
+    };
+    const sends = (ask: object) =>
+      ServerAccessFrame.safeParse({ type: "phone", n: 1, ask }).success;
+    expect(sends(allow)).toBe(true);
+    expect(sends({ ...allow, signature: undefined })).toBe(false);
+    expect(sends({ ...allow, shared: undefined })).toBe(false);
+    expect(sends({ ...allow, minutes: 481 })).toBe(false);
+    expect(sends({ ...allow, sudoMinutes: 5 })).toBe(false);
   });
 
   test("a data frame holds at most the frame's bytes, as base64", () => {

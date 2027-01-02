@@ -339,11 +339,13 @@ process.once("SIGTERM", () => void server.stop().finally(() => process.exit(0)))
 `,
 );
 
+/** What the server is started with besides, for a step that needs it. */
+let serverEnv: Record<string, string> = {};
 /** Starts the server (on `port`, or a free one); its output goes into the run's output (`server.log`). */
 async function startServer(port = 0): Promise<{ child: ChildProcess; url: string; token: string }> {
   const started = spawn("bun", [serverFile], {
     cwd: ROOT,
-    env: { ...env, SIM_PORT: String(port) },
+    env: { ...env, ...serverEnv, SIM_PORT: String(port) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   for (const stream of [started.stdout, started.stderr])
@@ -656,7 +658,13 @@ async function madeThread(): Promise<{ owner: string; entries: SentEntry[] }> {
   return { owner: made.owner, entries: read.entries };
 }
 
-type Waiting = { title: string; ask: string; question: { id: string }; until?: number };
+type Waiting = {
+  title: string;
+  chat: string;
+  ask: string;
+  question: { id: string };
+  until?: number;
+};
 /** The questions that wait in the threads named `title`, and those put away. */
 async function waitingIn(title: string): Promise<Waiting[]> {
   const read = (await port("WorkThreadsPort").waiting?.({})) as { questions: Waiting[] };
@@ -882,6 +890,9 @@ function calmDown(): void {
 
 /** What Maestro keeps of each run: a folder by its time, with the simulator's log of each flow. */
 const MAESTRO_RUNS = join(homedir(), ".maestro/tests");
+/** A file of flow `name` in the last run: Maestro keeps each run's in a folder of its own. */
+const keptOf = (name: string, file: string): string =>
+  join(MAESTRO_RUNS, readdirSync(MAESTRO_RUNS).sort().at(-1) ?? "", name, file);
 /**
  * Whether the simulator itself lost the lift of a finger as the flow ran last: it calls that touch off, and the app hears
  * of no press. Three times in two whole checks (2026-12-29), each the first touch of a flow that does not start the app;
@@ -889,8 +900,7 @@ const MAESTRO_RUNS = join(homedir(), ".maestro/tests");
  */
 const LOST_PRESSES = 3;
 function pressLost(name: string): boolean {
-  const last = readdirSync(MAESTRO_RUNS).sort().at(-1) ?? "";
-  const kept = join(MAESTRO_RUNS, last, name, "logs/device-simulator.log");
+  const kept = keptOf(name, "logs/device-simulator.log");
   return existsSync(kept) && readFileSync(kept).includes("canceling paths contacts: [pathIndex");
 }
 
@@ -1088,6 +1098,24 @@ async function recorded(name: string, run: () => Promise<string>): Promise<strin
 }
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** The share of a part of the screen (from `top` on, `high` of it) that is not the same in two pictures of it. */
+function changedIn(
+  first: (x: number, y: number) => Rgb,
+  page: (x: number, y: number) => Rgb,
+  top: number,
+  high: number,
+): number {
+  const [across, down] = [120, 240];
+  let changed = 0;
+  for (let i = 0; i < across * down; i++) {
+    const x = ((i % across) + 0.5) / across;
+    const y = top + (high * (Math.floor(i / across) + 0.5)) / down;
+    const [was, now] = [first(x, y), page(x, y)];
+    if (was.some((value, channel) => Math.abs(value - (now[channel] ?? 0)) > 24)) changed++;
+  }
+  return changed / (across * down);
+}
+
 /**
  * How much of a page nobody touches changes by itself: the largest share of it that is not as in the first of eight
  * pictures (`<name>-<n>.png`), taken one right after another; iOS's clock and the home bar aside.
@@ -1101,18 +1129,7 @@ async function movesAtRest(name: string): Promise<number> {
   }
   const [first, ...later] = pages;
   if (first === undefined) return 0;
-  const [across, down] = [120, 240];
-  const shares = later.map((page) => {
-    let changed = 0;
-    for (let i = 0; i < across * down; i++) {
-      const x = ((i % across) + 0.5) / across;
-      const y = 0.08 + (0.88 * (Math.floor(i / across) + 0.5)) / down;
-      const [was, now] = [first(x, y), page(x, y)];
-      if (was.some((value, channel) => Math.abs(value - (now[channel] ?? 0)) > 24)) changed++;
-    }
-    return changed / (across * down);
-  });
-  return Math.max(...shares);
+  return Math.max(...later.map((page) => changedIn(first, page, 0.08, 0.88)));
 }
 
 /** Pairs, each try with a code of its own: a code works once, and a swamped app can use it and not get to its chats. */
@@ -2318,6 +2335,95 @@ await step(
 );
 
 await step(
+  "F25: this iPhone is added to a computer with the code on its screen, and allows a chat's request with Face ID where its question is",
+  async () => {
+    const title = "The build on the laptop";
+    const thread = await threadThatAsks(title, [
+      {
+        id: "access",
+        type: "do",
+        question: "Allow this chat to use laptop?",
+        context: "To find out why the build stops",
+      },
+    ]);
+    const [asked] = await waitingIn(title);
+    if (asked === undefined) throw new Error("the thread asks nothing");
+    const inSimulator = (...words: string[]) =>
+      spawnSync("xcrun", ["simctl", "spawn", udid as string, "notifyutil", ...words]);
+    // Face ID is set up here, and says yes to whatever asks for it.
+    inSimulator("-s", "com.apple.BiometricKit.enrollmentChanged", "1");
+    inSimulator("-p", "com.apple.BiometricKit.enrollmentChanged");
+    const yes = `xcrun simctl spawn ${udid} notifyutil -p com.apple.BiometricKit_Sim.pearl.match`;
+    const face = spawn("bash", ["-c", `while sleep 1; do ${yes}; done`], { stdio: "ignore" });
+    // Computers link only to a server with an https address, which they put into what they sign. Nothing connects to it.
+    const named = "https://omp.example.test";
+    serverEnv = {
+      OMP_APP_DEVICE_ACCESS: "1",
+      OMP_APP_REMOTE_ORIGIN: named,
+      // A Mac's own temporary folder is too long a path for the socket in it.
+      XDG_RUNTIME_DIR: await mkdtemp("/tmp/access-"),
+    };
+    await restartServer();
+    const { code } = (await own("/pair/new-code", {})) as { code: string };
+    const kept = await mkdtemp(join(root, "computer-"));
+    const computer = spawn(
+      "bun",
+      [join(import.meta.dir, "stand-in-computer.ts"), ready.url, named, code, kept],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    const lines = createInterface({ input: computer.stdout })[Symbol.asyncIterator]();
+    /** What the computer says next of this kind. */
+    const said = async (kind: string): Promise<string> => {
+      for (;;) {
+        const { value, done } = await lines.next();
+        if (done === true) throw new Error(`the computer ended before it said "${kind}"`);
+        if (`${value} `.startsWith(`${kind} `)) return String(value).slice(kind.length + 1);
+        if (String(value).startsWith("refused ")) throw new Error(`the computer ${value}`);
+      }
+    };
+    try {
+      const machineId = await said("machine");
+      const shown = await said("code");
+      await said("linked");
+      // The request as `omp-app access ask --thread` leaves it: that command needs a chat's own process on Linux.
+      await stopServer();
+      const ask = {
+        id: "ask-1",
+        machineId,
+        threadId: asked.chat,
+        chat: "The build",
+        minutes: 60,
+        folders: [{ path: "~/projects/app", write: true }],
+        sudoMinutes: null,
+        why: "To find out why the build stops",
+        askedAt: new Date().toISOString(),
+        question: { thread, ask: asked.ask },
+      };
+      await writeFile(
+        join(dirs.data, "device-access", "asks.json"),
+        JSON.stringify({ version: 1, asks: [ask], jobs: [] }),
+      );
+      await startAgain();
+      await said("linked");
+      // Once: a second try would find the iPhone added.
+      const hung = flow("f25-access", { CODE: shown }, 1);
+      await said("added");
+      const allowed = await said("allowed");
+      const less = JSON.stringify({ chat: "The build", minutes: 30, folders: [] });
+      if (allowed !== less) throw new Error(`${hung}the computer was told ${allowed}, not ${less}`);
+      return hung;
+    } finally {
+      computer.kill();
+      face.kill();
+      serverEnv = {};
+      await restartServer();
+      // Its question waits for nobody: the flows after this count theirs.
+      await port("WorkThreadsPort").setState?.({ id: thread, state: "closed" });
+    }
+  },
+);
+
+await step(
   "a device that asks to pair is shown over what covers the app: a question, a thread's details (screenshots pair-over-*)",
   async () => {
     const asks = async (over: string, stays: string): Promise<string> => {
@@ -2743,10 +2849,15 @@ await step(
       await restartServer();
       const begun = flow("f14-server-update-1");
       await stopServer();
-      const gone = flow("f14-server-update-2");
-      const last = { from: "0.4.0", to: "0.4.1", at: new Date().toISOString() };
-      await writeFile(releaseFile, JSON.stringify({ installed: "0.4.1", latest: "0.4.1", last }));
-      await startAgain();
+      let gone = "";
+      try {
+        gone = flow("f14-server-update-2");
+      } finally {
+        // Back also when that flow failed: every step after this one needs the server.
+        const last = { from: "0.4.0", to: "0.4.1", at: new Date().toISOString() };
+        await writeFile(releaseFile, JSON.stringify({ installed: "0.4.1", latest: "0.4.1", last }));
+        await startAgain();
+      }
       return `${begun}${gone}${flow("f14-server-update-3")}`;
     }),
 );
@@ -2910,7 +3021,12 @@ await step(
       stdio: ["pipe", "pipe", "inherit"],
     });
     const lines = createInterface({ input: screen.stdout })[Symbol.asyncIterator]();
-    const said = async () => String((await lines.next()).value);
+    const said = async () => {
+      const silent = sleep(60_000).then(() => {
+        throw new Error("the screen that shows the code said nothing for a minute");
+      });
+      return String((await Promise.race([lines.next(), silent])).value);
+    };
     try {
       const link = await said();
       const host = new URL(link).host.replaceAll(".", "\\.");
@@ -3314,6 +3430,41 @@ await step("Line: a new chat that begins with three photos stays where it stands
       "the place held",
     );
     if (moved !== null) throw new Error(`${hung}the text moved by itself: ${moved}`);
+    return hung;
+  }),
+);
+
+await step("Line: the text under a thread's pictures stays where it is as they come", () =>
+  recorded("line-pictures", async () => {
+    const looks = [1, 2, 3, 4];
+    await mkdir(join(dirs.workspace, "looks"), { recursive: true });
+    for (const look of looks)
+      await writeFile(
+        join(dirs.workspace, `looks/look-${look}.png`),
+        plainPng(450, 900, [40, 90, 200], false),
+      );
+    const words = Array.from({ length: 9 }, (_, at) => `Line ${at + 1} of what follows.`);
+    await line?.become("good");
+    await threadThatAsks("Pictures on their way", [], {
+      text: [
+        ...looks.map((look) => `![Look ${look}](looks/look-${look}.png)`),
+        "Under the pictures.",
+        ...words,
+      ].join("\n\n"),
+    });
+    // Each takes some seconds, one after the other: the one right over the text comes last.
+    await line?.become("weak");
+    const hung = flow("line-pictures");
+    await line?.become(lineName);
+    const [coming, here] = await Promise.all(
+      ["coming", "here"].map((when) =>
+        pictureOf(keptOf("line-pictures", `takeScreenshot/line-pictures-${when}.png`)),
+      ),
+    );
+    if (coming === undefined || here === undefined) throw new Error("no pictures of the thread");
+    const changed = changedIn(coming, here, 0.55, 0.3);
+    if (changed > 0.01)
+      throw new Error(`${hung}${Math.round(changed * 100)} % of the text under them changed`);
     return hung;
   }),
 );

@@ -294,7 +294,7 @@ function SettingsSheet({
       <span className={`min-w-0 text-xs text-t3 ${phone ? "px-1" : "truncate"}`}>
         {thisFolder
           ? `Saved in ${folder.split("/").filter(Boolean).at(-1) ?? folder}/.omp for this folder only`
-          : "Saved for every folder"}
+          : "Saved for all folders"}
       </span>
     </>
   );

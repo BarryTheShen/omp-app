@@ -526,6 +526,10 @@ describe("Workbench threads", () => {
     const message = { type: "message", text: withAttached("Read **these**", files) } as const;
     const sent = await store.post(thread.id, message, { kind: "person" });
     expect(sent.summary.last?.text).toBe("Read these (+ notes.txt)");
+    // A row holds 160 letters: an emoji that stands across the cut is left out whole.
+    const long = { type: "update", text: `${"x".repeat(158)}🕵️ and more` } as const;
+    const cut = await store.post(thread.id, long, AGENT);
+    expect(cut.summary.last?.text).toBe(`${"x".repeat(158)}…`);
   });
 
   test("read complete once closed: steps a chat left unticked show done, also after a restart", async () => {

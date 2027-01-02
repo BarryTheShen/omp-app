@@ -853,15 +853,16 @@ export class NativeChat {
     const { turn } = this.store.activityMark;
     const result = await this.#request("navigate_tree", { entryId });
     if (result.cancelled) return null;
-    // omp's `leaf_changed` may have come first and read the window from there already.
     // A turn that began since goes on from there already.
     if (this.store.activityMark.turn !== turn) this.#refreshWindow("rewind");
     else if (this.#leaf !== result.leafId) {
       this.#leaf = result.leafId;
       this.store.leavesBranch();
       // The message is out of the chat already: its words come back whether or not this read gets through.
-      await this.#readWindow().catch(() => this.#refreshWindow("rewind-retry"));
+      await this.#readWindow().catch(() => void this.#refreshWindow("rewind-retry"));
     }
+    // omp's `leaf_changed` came first and reads the window from there: until it has, the message stands in the chat.
+    else await this.#leafRead?.catch(() => undefined);
     return { text: result.editorText ?? "", images: result.editorImages ?? [] };
   }
 
@@ -1171,7 +1172,7 @@ export class NativeChat {
   /** Tests an MCP server through this chat's omp (`/mcp test`): it connects and counts the server's tools. */
   async mcpTest(name: string, scope: McpCommandScope): Promise<McpCommandActionResult> {
     const threadId = this.#threadId;
-    if (threadId === null) throw new Error("Open a chat first: MCP servers run inside a chat.");
+    if (threadId === null) throw new Error("Open a chat first. MCP servers run inside a chat.");
     return await this.client
       .port(McpCommandsPort)
       .action({ threadId, operationId: `mcp-${callId()}`, operation: "test", name, scope });
@@ -2049,8 +2050,11 @@ export class NativeChat {
     if (next === this.#leaf) return;
     this.#leaf = next;
     if (next !== undefined) this.store.leavesBranch();
-    this.#refreshWindow("leaf");
+    this.#leafRead = this.#refreshWindow("leaf");
   }
+
+  /** The read of the chat from where an Edit moved it to, once omp told of the move (`#followLeaf`). */
+  #leafRead: Promise<void> | null = null;
 
   /** Keeps what is shown of the file, up to its end, for the chat's next open. */
   #keepShown(): void {
@@ -2195,8 +2199,10 @@ export class NativeChat {
     this.#refreshWindow("chosen");
   }
 
-  #refreshWindow(cause: string): void {
-    this.#readWindow(cause).catch(() => undefined);
+  #refreshWindow(cause: string): Promise<void> {
+    const read = this.#readWindow(cause);
+    read.catch(() => undefined);
+    return read;
   }
 
   /** One trace line in the server's log (`supported` names it, `marks` its numbers). */

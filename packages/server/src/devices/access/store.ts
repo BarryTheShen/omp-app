@@ -34,7 +34,7 @@ export class AccessStore {
   readonly filePath: string;
   readonly #machines = new Map<string, SavedMachine>();
   readonly #listeners = new Set<() => void>();
-  readonly #removedListeners = new Set<(machineId: string) => void>();
+  readonly #removedListeners = new Set<(machineId: string, alias: string) => void>();
   readonly #now: () => Date;
   readonly #logger: Logger | undefined;
   #writing: Promise<void> = Promise.resolve();
@@ -98,9 +98,11 @@ export class AccessStore {
 
   /** Forgets a machine: its keys stop working at once. */
   async remove(machineId: string): Promise<boolean> {
-    if (!this.#machines.delete(machineId)) return false;
+    const machine = this.#machines.get(machineId);
+    if (machine === undefined) return false;
+    this.#machines.delete(machineId);
     // Its link ends first: on a full disk the save fails, and the link stayed open.
-    for (const listener of this.#removedListeners) listener(machineId);
+    for (const listener of this.#removedListeners) listener(machineId, machine.alias);
     await this.#save();
     this.#changed();
     return true;
@@ -119,7 +121,7 @@ export class AccessStore {
     return () => this.#listeners.delete(listener);
   }
 
-  onRemoved(listener: (machineId: string) => void): () => void {
+  onRemoved(listener: (machineId: string, alias: string) => void): () => void {
     this.#removedListeners.add(listener);
     return () => this.#removedListeners.delete(listener);
   }

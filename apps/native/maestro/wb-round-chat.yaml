@@ -34,10 +34,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Answer 4 questions"
     timeout: 20000
-- assertVisible: "1 thing to do yourself.*"
+- assertVisible: "1 thing for you to do.*"
 - waitForAnimationToEnd
 - takeScreenshot: round-chat-workbench
-- tapOn: "1 thing to do yourself.*"
+- tapOn: "1 thing for you to do.*"
 - extendedWaitUntil:
     visible: "Does it ring on your own phone\\?"
     timeout: 10000

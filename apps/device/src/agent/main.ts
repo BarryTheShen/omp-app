@@ -16,9 +16,12 @@
  *   omp-app-device allow-chat <chat id>     allow a chat that asked to reach this computer (status lists them); asks your password
  *   omp-app-device deny-chat <chat id>      turn a chat's request down
  *   omp-app-device remove-chat <chat id>    take a chat's access away
+ *   omp-app-device job <chat id> [--for <minutes>] [--folder <path> [--write]]... [--sudo <minutes>] [--name <name>]
+ *                                           give a chat all it asked for, for a time (default 60); asks your password once
+ *   omp-app-device end-job <chat id>        end that: its folders and sudo go with it
  */
 import { existsSync, readlinkSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { LONGEST_ON_MINUTES } from "../guard/guard";
 import { Agent } from "./agent";
 import { serveControl } from "./control";
@@ -112,7 +115,7 @@ switch (command) {
     // The person is away: the screen locked or the computer is going to sleep.
     const stopLock = watchLock(
       (event) => {
-        if (!agent.state.on) return;
+        if (!agent.state.on && !agent.turningOn) return;
         console.log(
           `access turns off: ${event === "locked" ? "the screen locked" : "going to sleep"}`,
         );
@@ -254,6 +257,55 @@ switch (command) {
   case "remove-chat":
     process.exit(await ask({ op: "remove-chat", threadId: args[0] ?? "" }));
     break;
+  case "job": {
+    const [threadId = "", ...rest] = args;
+    const asked = {
+      threadId,
+      chat: threadId,
+      minutes: 60,
+      folders: [] as { path: string; write: boolean }[],
+      sudoMinutes: null as number | null,
+    };
+    let wrong = threadId === "" || threadId.startsWith("--");
+    for (let at = 0; at < rest.length; at += 1) {
+      const flag = rest[at];
+      if (flag === "--write") {
+        const folder = asked.folders.at(-1);
+        if (folder === undefined) wrong = true;
+        else folder.write = true;
+        continue;
+      }
+      at += 1;
+      const value = rest[at] ?? "";
+      if (flag === "--for") asked.minutes = Number(value);
+      else if (flag === "--sudo") asked.sudoMinutes = Number(value);
+      else if (flag === "--name") asked.chat = value;
+      else if (flag === "--folder" && value !== "")
+        // `~/…` is the person's home, as the guard reads it.
+        asked.folders.push({
+          path: value.startsWith("~/") ? value : resolve(value),
+          write: false,
+        });
+      else wrong = true;
+    }
+    const minutes = (value: number, most: number) =>
+      Number.isInteger(value) && value >= 1 && value <= most;
+    if (
+      wrong ||
+      !minutes(asked.minutes, LONGEST_ON_MINUTES) ||
+      (asked.sudoMinutes !== null && !minutes(asked.sudoMinutes, 30))
+    ) {
+      process.stderr.write(
+        `Use omp-app-device job <chat id> [--for <minutes, 1 to ${LONGEST_ON_MINUTES}>] [--folder <path> [--write]]... [--sudo <minutes, 1 to 30>] [--name <name>].\n`,
+      );
+      process.exit(2);
+    }
+    process.exit(await withTerminalPassword(() => ask({ op: "job", pid: process.pid, ...asked })));
+    break;
+  }
+  case "end-job":
+    process.exit(await ask({ op: "end-job", threadId: args[0] ?? "" }));
+    break;
   case "watch": {
     let buffer = "";
     // A session's output as text (a character split across events is kept whole), with only its colours as escapes.
@@ -326,7 +378,7 @@ switch (command) {
   }
   default:
     process.stderr.write(
-      "Use omp-app-device run | enroll <server> <alias> | on [--for <minutes>] | off | status | acknowledge | extend [--for <minutes>] | sudo [--for <minutes>] | watch | allow-folder <id> [--write] | deny-folder <id> | remove-folder <path> | allow-chat <chat id> | deny-chat <chat id> | remove-chat <chat id>\nIn an agent session: omp-app-device ask-folder <folder> [--write] [--why <text>] asks the person for one of their folders (--help for more).\n",
+      "Use omp-app-device run | enroll <server> <alias> | on [--for <minutes>] | off | status | acknowledge | extend [--for <minutes>] | sudo [--for <minutes>] | watch | allow-folder <id> [--write] | deny-folder <id> | remove-folder <path> | allow-chat <chat id> | deny-chat <chat id> | remove-chat <chat id> | job <chat id> [--for <minutes>] [--folder <path> [--write]]... [--sudo <minutes>] | end-job <chat id>\nIn an agent session: omp-app-device ask-folder <folder> [--write] [--why <text>] asks the person for one of their folders (--help for more).\n",
     );
     process.exit(2);
 }

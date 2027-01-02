@@ -17,6 +17,7 @@ export const PATHS = {
   stateDir: "/var/lib/omp-app-device",
   /** The person's shared folders (the guard's `shared.json`): removing agent access forgets them. */
   sharedFolders: "/var/lib/omp-app-device/shared.json",
+  phones: "/var/lib/omp-app-device/phones.json",
   logDir: "/var/log/omp-app-device",
   logrotate: "/etc/logrotate.d/omp-app-device",
   agentHome: "/var/lib/omp-agent",
@@ -84,7 +85,7 @@ export function personProblem(
   if (facts.homeOwner !== person.uid)
     return `${person.name}'s home folder ${person.home} is not theirs`;
   if (!person.groups.some((group) => ADMIN_GROUPS.includes(group)))
-    return `${person.name} is not an administrator of this computer: agent access lets its person allow sudo, so only an administrator may be it`;
+    return `${person.name} is not an administrator of this computer. Agent access can allow sudo, so only an administrator can set it up`;
   return null;
 }
 
@@ -105,12 +106,12 @@ export function agentAccountProblem(
   uidMin: number,
 ): string | null {
   const notOurs = `an account named ${AGENT_ACCOUNT} exists that agent access did not make`;
-  if (made?.uid !== agent.uid) return `${notOurs}: rename or remove it first`;
+  if (made?.uid !== agent.uid) return `${notOurs}. Rename or remove it first`;
   if (agent.uid >= uidMin || agent.home !== PATHS.agentHome)
-    return `${notOurs} as a system account with home ${PATHS.agentHome}: rename or remove it first`;
+    return `${notOurs} as a system account with home ${PATHS.agentHome}. Rename or remove it first`;
   const others = agent.groups.filter((group) => group !== AGENT_ACCOUNT);
   if (others.length > 0)
-    return `${AGENT_ACCOUNT} is in other groups (${others.join(", ")}), which would give agents their rights: remove it from them`;
+    return `${AGENT_ACCOUNT} is in other groups (${others.join(", ")}), which would give agents their rights. Remove it from these groups`;
   return null;
 }
 

@@ -51,7 +51,7 @@ describe("why omp app's page did not open in the sidebar", () => {
     expect(why?.kind).toBe("unreachable");
     expect(why?.text).toMatch(
       new RegExp(
-        `^${brand.name} can't be reached at ${address} \\(.+\\)\\. Check that ${brand.name} is running`,
+        `^Could not reach ${brand.name} at ${address} \\(.+\\)\\. Check that ${brand.name} is running`,
       ),
     );
   });

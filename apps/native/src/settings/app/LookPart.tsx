@@ -14,6 +14,7 @@ import { STYLES } from "../../../../ui/src/theme/style";
 import { THEMES, type ThemeInfo } from "../../../../ui/src/theme/themes";
 import { AppSwitch } from "../../AppSwitch";
 import { Icon } from "../../chrome";
+import { DEVICE_NAME } from "../../deviceName";
 import { Fold } from "../../Fold";
 import { styleLook } from "../../styleLook";
 import { colors } from "../../theme";
@@ -24,7 +25,7 @@ import { useReading } from "./useKept";
 import { useLook } from "./useLook";
 
 const MODES = [
-  { value: "system", label: "iPhone" },
+  { value: "system", label: DEVICE_NAME },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const;
@@ -158,7 +159,7 @@ export function LookPart({ client }: { client: AppClient }) {
 
       <Line
         title="Group tool calls"
-        detail="Two or more tool calls in a row show as one card, with the short lines written between them. Tap it to see each call."
+        detail="Two or more tool calls in a row are shown as one card, with the short lines written between them. Tap the card to see each call."
       >
         <AppSwitch
           accessibilityLabel="Group tool calls"
@@ -200,7 +201,7 @@ function Sample({ style, size }: { style: string; size: "small" | "large" }) {
         style={[styles.sampleText, { fontSize: font }, look.prose]}
         numberOfLines={small ? 2 : 3}
       >
-        Most of each window was data nothing draws; it is left out now.
+        Most of each window was data that nothing draws. It is left out now.
       </Text>
     </View>
   );

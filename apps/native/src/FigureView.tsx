@@ -32,7 +32,10 @@ export function useHoldBelow(place: RefObject<ViewInstance | null>): (grows: num
   const insets = useSafeAreaInsets();
   return (grows) => {
     const top = place.current?.getBoundingClientRect().top;
-    if (grows === 0 || top === undefined || top >= insets.top + TOP_BAR) return;
+    // A list under a page's own bar begins further down.
+    const view = list?.getRef()?.getNativeScrollRef() as unknown as ViewInstance | null | undefined;
+    const from = Math.max(insets.top + TOP_BAR, view?.getBoundingClientRect().top ?? 0);
+    if (grows === 0 || top === undefined || top >= from) return;
     list?.getRef()?.holdBelow(row, grows);
     grew(row, grows);
   };

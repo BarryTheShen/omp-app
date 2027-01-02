@@ -774,7 +774,7 @@ function StatsSection({ client }: { readonly client: AppClient }): ReactNode {
         setProblem(
           problemWords(
             failure,
-            "The statistics come with the next server update.",
+            "This server cannot show the statistics yet. Update the server.",
             "start the statistics",
           ),
         ),
@@ -952,7 +952,7 @@ export function DashboardBody({
               </Section>
               <Section
                 title="Questions"
-                hint="Chats that stopped to ask you something. Answered here, the chat goes on."
+                hint="Chats that stopped to ask you a question. They continue when you answer here."
               >
                 <QuestionsSection
                   client={client}
@@ -1066,7 +1066,7 @@ export function DashboardBody({
             <Part id="statistics" drawn={drawn >= 6}>
               <Section
                 title="Statistics"
-                hint="The statistics in brief; the full page adds tools, errors and traces."
+                hint="A summary of the statistics. The full page also shows tools, errors and traces."
               >
                 <StatsSection client={client} />
               </Section>

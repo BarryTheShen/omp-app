@@ -5,7 +5,7 @@
  *   instructions of its own reads them right;
  * - whose word counts, and what needs the user's yes (`authority/note.ts`);
  * - while agent access is on, the computers the chat can reach (#20, PLAN §7e): their names, how to reach them, and how
- *   to ask their owner for a folder. The server names its access `ssh_config` in the chats' environment only then
+ *   to ask their owner once for a whole job. The server names its access `ssh_config` in the chats' environment only then
  *   (`ACCESS_SSH_CONFIG_ENV`); its `Host` blocks are the linked computers.
  */
 
@@ -56,9 +56,13 @@ export function accessNote(configPath: string, hosts: readonly string[]): string
   return [
     `## Computers you can reach (${brand.name} agent access)`,
     "",
-    `Linked to this ${brand.name} server: ${hosts.join(", ")}. Run a command on one with \`${ssh} <name> '<command>'\` (without a command for a shell). A computer answers only while its owner has agent access turned on, and only chats the owner allowed (they may also give this chat access themselves): the first time this chat connects, it is refused and the owner is asked on the computer. Do not retry or wait: their answer (allowed or not) comes into this chat as an \`<app-notice source="agent-access">\`. When the connection is refused because access is off, ask the owner to turn it on.`,
+    `Linked to this ${brand.name} server: ${hosts.join(", ")}. Run a command on one with \`${ssh} <name> '<command>'\` (without a command for a shell). A computer answers only the chats its owner allowed, and only for a time. Think first about what the whole job needs there, then ask for all of it at once, on the app's computer:`,
     "",
-    "There you work as a separate account (omp-agent) that cannot read the owner's files. To use one of the owner's folders, run on that computer `omp-app-device ask-folder '~/<folder>' --why '<one line>'`, adding `--write` only when files must change. A folder shared already prints its path at once; otherwise it exits 3 at once (the owner was asked), and their answer, with the path to use once allowed, comes into this chat as an agent-access notice: go on with other work meanwhile. Secret folders and the whole home folder are always refused. Use `sudo -n`: it works only while the owner has allowed sudo there for a while, and otherwise fails at once; then ask the owner rather than retrying.",
+    "`omp-app access ask <name> --for 1h --folder '~/<folder>' --write --sudo 30m --why '<one line>'`",
+    "",
+    'Leave out what the job does not need: `--folder` (once for each folder, 6 at most) for the owner\'s own files, `--write` after a folder only when files in it must change, `--sudo` only for what needs root (30 minutes at most). The owner allows it with one password, or only a part of it. The command ends at once: with 0 when all of it is allowed already, with 3 when the owner was asked. Do not wait or ask again: their answer (with where each folder is and until when) comes into this chat as an `<app-notice source="agent-access">`, and so does the end of the access. `omp-app access status` says what this chat has, `omp-app access done <name>` ends it as soon as the work there is finished, and `omp-app access withdraw <name>` takes a request back. With `--thread <id>` the request also stands as a question in that Workbench thread, which the app settles itself: do not ask there as well.',
+    "",
+    "There you work as a separate account (omp-agent) that cannot read the owner's files: use an allowed folder at the path the notice gives. Secret folders and the whole home folder are always refused. Use `sudo -n`: it works only while the owner has allowed sudo, and otherwise fails at once. When the notice says that the computer has an earlier version, ask for each folder from a session there: `omp-app-device ask-folder '~/<folder>' --why '<one line>'`.",
   ].join("\n");
 }
 

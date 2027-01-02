@@ -16,7 +16,7 @@ appId: app.ompapp.native
 - takeScreenshot: ipad-helpers
 - tapOn: "SecondProbe, .*"
 - extendedWaitUntil:
-    visible: "Its brief"
+    visible: "Instructions"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-helper

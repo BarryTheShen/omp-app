@@ -122,7 +122,7 @@ export function ChatSheet({
             )}
             {lacks.has("plan") ? null : (
               <Text style={styles.hint}>
-                Plan mode: the chat plans first and changes nothing until you approve the plan.
+                Plan mode. The agent plans first and changes nothing until you approve the plan.
               </Text>
             )}
           </>

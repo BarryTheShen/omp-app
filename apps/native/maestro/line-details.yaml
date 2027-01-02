@@ -28,39 +28,39 @@ appId: app.ompapp.native
     timeout: 60000
 - tapOn: "Workbench"
 - extendedWaitUntil:
-    visible: "No open thread in this chat."
+    visible: "No open threads in this chat."
     timeout: 60000
 - takeScreenshot: line-workbench-${ROUND}
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Usage"
 - extendedWaitUntil:
-    visible: "In its context now"
+    visible: "Current context"
     timeout: 60000
 - takeScreenshot: line-usage-${ROUND}
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Jobs"
 - extendedWaitUntil:
     visible: "No background jobs"
     timeout: 60000
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Questions"
 - extendedWaitUntil:
     visible: "No side questions yet"
     timeout: 60000
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Ports"
 - extendedWaitUntil:
-    visible: "(Started by your chats, or shared|This server can't share pages yet.*)"
+    visible: "(Started by your chats, or shared|This server cannot share pages yet.*)"
     timeout: 60000
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Browser"
 - extendedWaitUntil:
     visible: "(Chats use|This server has no browser yet.*|Could not reach the app's browser.*)"
     timeout: 60000
-- tapOn: "More modules"
+- tapOn: "More panels"
 - tapOn: "Agent access"
 - extendedWaitUntil:
-    visible: "(Recent activity|Agent access is not enabled on this server.)"
+    visible: "(Access is allowed at the computer itself.*|Agent access is not enabled on this server.)"
     timeout: 60000
 - takeScreenshot: line-access-${ROUND}
 - tapOn: "Files"

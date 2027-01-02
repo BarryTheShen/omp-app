@@ -2,7 +2,14 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, rename, rm } from "node:fs/promises";
 import { devNull, homedir } from "node:os";
 import { basename, join } from "node:path";
-import { type Agent, type AgentId, type AgentJob, agentIdOf, asSentence } from "@omp-app/contracts";
+import {
+  type Agent,
+  type AgentId,
+  type AgentJob,
+  agentIdOf,
+  asSentence,
+  firstLetters,
+} from "@omp-app/contracts";
 import { z } from "zod";
 import { readKept, writeKept } from "../modules/A1/fs";
 import { removeTree } from "../modules/A1/fs/remove-tree";
@@ -98,7 +105,7 @@ async function ended(
     running.signalCode === null
       ? "Git stopped without an error message."
       : "Git did not finish in time.";
-  return { code, out: said.trim(), reason: (last ?? late).slice(0, REASON_MAX) };
+  return { code, out: said.trim(), reason: firstLetters(last ?? late, REASON_MAX) };
 }
 
 /** `given`: what it reads. */

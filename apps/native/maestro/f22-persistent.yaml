@@ -10,7 +10,7 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "Chats"
 - extendedWaitUntil:
-    visible: "None yet. Start one with New chat, or move a chat here from its menu."
+    visible: "No persistent agents yet. Start one with New chat, or move a chat here from its menu."
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: f22-none
@@ -24,7 +24,7 @@ appId: app.ompapp.native
 - takeScreenshot: f22-kind
 - tapOn: "Persistent agent"
 - extendedWaitUntil:
-    visible: "Its work goes on for good: it stands under Agents."
+    visible: "A permanent chat, listed under Agents."
     timeout: 5000
 # The keyboard stays, and the choice stays under the finger.
 - inputText: "look after the boards"
@@ -41,7 +41,7 @@ appId: app.ompapp.native
       below:
         text: "Agents"
     timeout: 20000
-- assertNotVisible: "None yet. Start one with New chat, or move a chat here from its menu."
+- assertNotVisible: "No persistent agents yet. Start one with New chat, or move a chat here from its menu."
 - waitForAnimationToEnd
 - takeScreenshot: f22-under-agents
 - longPressOn:
@@ -55,7 +55,7 @@ appId: app.ompapp.native
 - takeScreenshot: f22-menu
 - tapOn: "Move to Chats"
 - extendedWaitUntil:
-    visible: "None yet. Start one with New chat, or move a chat here from its menu."
+    visible: "No persistent agents yet. Start one with New chat, or move a chat here from its menu."
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: f22-moved
@@ -67,7 +67,7 @@ appId: app.ompapp.native
     timeout: 5000
 - tapOn: "Move to Agents"
 - extendedWaitUntil:
-    notVisible: "None yet. Start one with New chat, or move a chat here from its menu."
+    notVisible: "No persistent agents yet. Start one with New chat, or move a chat here from its menu."
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: f22-back

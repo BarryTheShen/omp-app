@@ -79,9 +79,9 @@ realTest.describe("a message to all", () => {
       await palette.getByRole("combobox", { name: "Search the palette" }).fill("message to all");
       await palette.getByRole("option", { name: /^Message to all/ }).click();
       await expect(sent(page)).toContainText("Read by 1 chat");
-      await sent(page).getByRole("button", { name: "Undo" }).click();
+      await sent(page).getByRole("button", { name: "Withdraw" }).click();
       await expect(sent(page)).toContainText("Withdrawn");
-      await expect(sent(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+      await expect(sent(page).getByRole("button", { name: "Withdraw" })).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -106,7 +106,7 @@ realTest.describe("a message to all", () => {
     await expect(may).toBeChecked({ timeout: 30_000 });
 
     const news = { text: "The north board is **closed**.", to: "chats", hours: 24 };
-    const job = page.getByRole("textbox", { name: "Give Board keeper a job" });
+    const job = page.getByRole("textbox", { name: "Assign a job to Board keeper" });
     await job.fill(`call_tool broadcast ${JSON.stringify(news)}`);
     await job.press("Enter");
     await open(page);
@@ -114,7 +114,7 @@ realTest.describe("a message to all", () => {
     await expect(sent(page).locator("strong")).toHaveText("closed");
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(sent(page).getByRole("button", { name: "Undo" })).toBeInViewport();
+    await expect(sent(page).getByRole("button", { name: "Withdraw" })).toBeInViewport();
     await page.screenshot({ path: join(screenshots, "to-all-phone.png") });
     expect(realApp.problems).toEqual([]);
   });

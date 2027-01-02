@@ -1,75 +1,137 @@
 # Agent access
 
-Agent access lets the app's chats run commands on another computer of yours (a laptop, a second machine) while you
-allow it, over the app's own connection. This page says how to set it up and use it. How it works inside, and the
-command line, are in [apps/device/README.md](../apps/device/README.md).
+Agent access lets the app's chats run commands on another computer of yours, such as a laptop, while you allow it. It
+uses the app's own connection. This page explains how to set it up and use it. How it works, and its command line, are
+described in [apps/device/README.md](../apps/device/README.md).
 
 ## What does it allow, and what keeps it safe?
 
-- **Off by default, turned on only at the computer itself,** with your password, for up to eight hours. Any page of the
-  app, the computer's tray icon or `omp-app-device off` turns it off; so does locking the screen or the computer going
-  to sleep. The app's server can never turn it on.
-- **Only the chats you allow.** A chat that has not been allowed is refused, and you are asked. Each allowed chat is
-  listed in the Agent access panel, where Remove takes its access away.
-- **A separate account.** Agents work as the `omp-agent` account, which cannot read your files. A folder of yours is
-  reachable only once you share it.
+- **Off until you allow it.** You allow access at the computer itself with your password, or on an iPhone or iPad that
+  you added there. It lasts for eight hours at most. You can turn it off from any page of the app, with the computer's
+  tray icon or with `omp-app-device off`. It also ends when the screen is locked or the computer goes to sleep. The app's
+  server cannot turn it on itself.
+- **Only the chats you allow.** A chat asks for what its work needs, and you allow it for a set time. When the time is
+  over, or when you or the chat end the access, everything is taken away.
+- **A separate account.** Agents work as the `omp-agent` account, which cannot read your files. They can use a folder of
+  yours only after you share it.
 - **Nothing listens on a port.** Each session is started for that session only, over the app's connection.
-- **You can see it.** While access is on, the computer shows a red tray icon and a notification; each command is
-  written to your open terminals and shown live in the panel. Every request, session, notification and password
-  dialog names the chat it comes from, and the server it is on.
-- **Sudo only when you allow it,** for at most 30 minutes, with your password again.
+- **You can see it.** While access is on, the computer shows a red tray icon. Each command is written to your open
+  terminals and shown live in the panel. Every request, session and password dialog names the chat it comes from and the
+  chat's server.
+- **Sudo only when you allow it,** at the computer, for 30 minutes at most. Before the next access, you confirm that you
+  have reviewed what changed on the computer.
 
 ## How do I set it up?
 
-It needs Linux on the computer the agents are to reach, with [the desktop window](install.md#how-do-i-install-the-window-on-linux) installed there. On macOS and Windows the panel says that agent access is Linux's for now.
+The computer that agents work on needs Linux and [the desktop window](install.md#how-do-i-install-the-window-on-linux). On
+macOS and Windows, the panel says that agent access is available only on Linux.
 
-1. **On the computer where the app's server runs,** [give the app its HTTPS address](devices.md#how-do-i-tell-the-app-its-address), if it has none yet. Then turn agent access on there, in a terminal:
+1. **On the computer where the app's server runs,** [give the app its HTTPS address](devices.md#how-do-i-tell-the-app-its-address),
+   if it has none yet. Then enable agent access there in a terminal. The second setting runs each chat separately from
+   the server. Access is given to one chat, and the server tells the chats apart by this setting.
 
    ```bash
    mkdir -p ~/.config/systemd/user/omp-app.service.d
-   printf '[Service]\nEnvironment=OMP_APP_DEVICE_ACCESS=1\n' > ~/.config/systemd/user/omp-app.service.d/agent-access.conf
+   printf '[Service]\nEnvironment=OMP_APP_DEVICE_ACCESS=1 OMP_APP_DETACHED_HOSTS=1\n' > ~/.config/systemd/user/omp-app.service.d/agent-access.conf
    systemctl --user daemon-reload
    systemctl --user restart omp-app
    ```
 
-   To undo it, delete `agent-access.conf` and type the last two lines again.
-2. **On the computer the agents are to reach,** open the window on that server, then the **Agent access** panel in the right side bar.
-3. Press **Set up agent access** and give an administrator's password. The computer is linked to the server the window shows.
+   To undo this, delete `agent-access.conf` and run the last two lines again.
+2. **On the computer that agents work on,** open the window for that server. Then open the **Agent access** panel in the
+   right side bar.
+3. Select **Set up agent access** and enter an administrator password. The computer is linked to the server that the
+   window shows.
 
-A computer without the desktop window, and the `ssh` setting on the app's server, are in
+For a computer without the desktop window, and for the `ssh` setting on the app's server, see
 [apps/device/README.md](../apps/device/README.md#install).
 
-## How do I use it?
+## How do I allow what a chat asks for?
 
-In the Agent access panel, under **This computer**:
+A chat asks once for everything its work needs: the time, your folders and sudo. The computer shows a notification. If
+the desktop window is closed, the notification appears only while access is on or an iPhone or iPad is added.
+
+1. **On the computer,** select "Review" in the notification, or open the **Agent access** panel. "Deny" in the
+   notification denies the request.
+2. The chat's card says why it asks. Clear what you do not want to allow, select a shorter time, or change a folder from
+   "Change" to "Read".
+3. Select **Allow…** and enter your password. The password dialog lists everything that is allowed, and until when.
+
+The chat receives your answer and continues. You can also select **Deny** on any other device. A chat never waits for
+you, and a request without an answer expires after a day.
+
+All chats use the same account on the computer. For this reason, the card and the password dialog also say what is already
+shared with agents there, as this chat can use it too.
+
+## How do I allow a request on my iPhone or iPad?
+
+Add the iPhone or iPad at the computer first. This is needed once:
+
+1. **On the computer,** select **Allow access…** in the Agent access panel, then **Add iPhone or iPad…**. Enter your
+   password. The computer shows a code, which works once and for five minutes.
+2. **On the iPhone or iPad,** open the details of any chat in the app and tap **Agent access**. Tap "Add iPhone…" or
+   "Add iPad…" below the computer's name and scan the code.
+
+A chat's request on that device then has a button that allows it with Face ID, or with Touch ID on an iPad that has it.
+You find the request in **Agent access**. If the chat asked in a Workbench thread, it is also there and among the
+questions that wait for you. Before you allow it, you can leave out a folder, change it to "Read" or select a shorter
+time. The request also shows the folders that this chat was given before and the ones that agents already use there,
+because the chat can use them too.
+
+The device can allow less than your password at the computer can:
+
+- It can never allow sudo. If a chat asks for it, you can allow the rest of the request.
+- The computer must be on, connected and unlocked, and sudo must not be allowed there at that time. Only the computer's
+  own screen counts, not a remote desktop.
+- A folder that is a link to another place can be allowed only at the computer.
+
+The app on the iPhone or iPad gets its updates from the app's server. Someone who has control of that server could
+therefore give you a changed app. If this is a concern for a computer, do not add an iPhone or iPad there: then only your
+password at the computer allows access.
+
+To take this away again, select **Remove** next to the device in the computer's panel, or "Remove iPhone" in the app on the
+iPhone itself.
+
+## How do I see or end a chat's access?
+
+Each chat with access has a card in the panel. It shows what the chat can do, how much time is left and which commands it
+runs.
 
 | To | Do |
 |---|---|
-| Turn it on | **Turn on for** 30 min, 1 h, 2 h, 4 h or 8 h (your password) |
-| Give a chat access before it asks | **Give a chat access**: pick the chat (the one open beside the panel comes first, as "This chat", then the recent chats), then **Give access** |
-| Share a folder before it is asked for | **Share a folder**: type its path (`~/projects/app` or a full path), then **Share, reading only** or **Share, reading and changes** |
-| Answer a chat's or a folder's request | The request in the panel (its notification opens the panel): **Allow** (or **Allow reading only**) asks your password; **Deny** |
-| See what runs | **Agent sessions on this computer**, each named by its chat |
-| Stop a chat or a folder | **Remove** beside it in the lists of chats and shared folders. A chat's program that is still in the folder is ended |
-| Turn it off | **Turn off**, or the tray icon |
+| End it | Select **End access** on any device. What was allowed for this chat is taken away immediately |
+| Give it more time | Select **Extend…** at the computer and enter your password |
+| Turn all access off | Select **Turn off** on any device, or use the tray icon at the computer |
+| See what ran | Select **History** |
 
-Shared folders and allowed chats stay until you remove them; they only work while access is on.
+## How do I allow a chat before it asks?
 
-## What does a chat see?
+At the computer, select **Allow access…** in the panel. Select the chat, the time, folders and sudo, then **Allow…**.
 
-A chat reaches the computer with `ssh <computer>` on the app's server. Its first try is refused ("its owner was
-asked"). A chat never waits for you: your answer comes into the chat as a notice, headed **Agent access**, when the chat
-is free, and the chat goes on from there. The same happens when you deny a request, take a chat's access away or give
-it access yourself.
+What you allow below that stays allowed until you remove it. It applies whenever agent access is on:
 
-For one of your folders, the agent runs `omp-app-device ask-folder '~/<folder>' [--write] --why '<one line>'` on the
-computer. A folder shared already is printed at once (where it is mounted, under `/run/omp-app-device/shared/`);
-otherwise the command ends at once (exit code 3), and your answer, with the folder's place once allowed, comes as a
-notice too.
+| To | Do |
+|---|---|
+| Allow a chat each time | Select **Always allow a chat**, or "Always allow this chat…" in the menu of its card |
+| Share a folder with all chats that have access | Enter the path under **Share a folder** (`~/projects/app` or a full path), then select **Share, reading only** or **Share, reading and changes** |
+| Turn access on for them | Select 30 min, 1 h, 2 h, 4 h or 8 h next to **Turn on for** |
+| Take it away | Select **Remove** next to the chat or the folder |
+
+A computer with an earlier version of the desktop app also shows a chat's request, but you allow each part separately.
+Turn access on there, then allow the chat, a folder and sudo. To allow everything at once, install the new version there.
+
+## What does a chat do?
+
+On the app's server, a chat runs `omp-app access ask <computer>` with the time, folders, sudo and one line that says why.
+The command ends immediately. Your answer comes into the chat as a notice with the heading **Agent access**. The chat then
+connects to the computer with `ssh <computer>`. When its work is finished, it ends its access with
+`omp-app access done <computer>`. When the time is over, no new turn starts: the chat reads this in its next turn.
 
 ## What is kept?
 
-Each command line, its times and exit code, signed by the computer, listed in the panel's activity and kept in the
-computer's own log (`/var/log/omp-app-device`, two years). What a session prints is shown live on the computer only.
-Recording is a view, not a cage; the protection is the separate account, the time limit and the off switch
-([apps/device/README.md](../apps/device/README.md)).
+Each command line is kept with its times and its exit code, signed by the computer. The panel's history lists them, and
+the computer's own log keeps them for two years (`/var/log/omp-app-device`). What a session prints is shown live on the
+computer only.
+
+Recording shows what was done, but it does not limit what a session can do. The separate account, the time limit and the
+off switch protect the computer ([apps/device/README.md](../apps/device/README.md)).

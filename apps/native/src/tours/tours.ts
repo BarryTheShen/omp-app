@@ -4,6 +4,7 @@
  * when that part is not on screen) its words show in the middle. `before` names an action to run first (`useTourAction`).
  */
 import { brand } from "@omp-app/contracts/brand";
+import { DEVICE_NAME } from "../deviceName";
 
 export interface PhoneTourStep {
   readonly target: string | null;
@@ -24,7 +25,7 @@ export const BASICS_TOUR: PhoneTour = {
   steps: [
     {
       target: null,
-      title: `${brand.name} on your iPhone`,
+      title: `${brand.name} on your ${DEVICE_NAME}`,
       text: "Your chats run on your own server and continue while the app is closed. This app shows the same chats as your other devices, in real time.",
     },
     {
@@ -45,12 +46,12 @@ export const BASICS_TOUR: PhoneTour = {
     {
       target: "message-box",
       title: "The message box",
-      text: "Write your message here. While the chat works, what you send steers the reply. ＋ opens a panel under the box: the camera and your newest photos (a tap attaches one), Files, a secret and this chat's settings. With voice input on, the mic at the end of an empty box records.",
+      text: "Write your messages here. While the chat works, your messages steer the reply. ＋ opens a panel with the camera, your newest photos, Files, secrets and this chat's settings. Tap a photo to attach it. With voice input turned on, the microphone at the end of an empty message box starts a recording.",
     },
     {
       target: "model",
       title: "Model and thinking",
-      text: "The chat's model and how hard it thinks. Tap to change either, or pick a role.",
+      text: "The chat's model and its thinking level. Tap them to change either, or to use a role.",
     },
     {
       target: "details",
@@ -166,7 +167,7 @@ export const REQUESTS_TOUR: PhoneTour = {
     {
       target: null,
       title: "Nothing is built without your approval",
-      text: "The plan appears in the thread as a question with Build it, Change it and Do not build it. No work starts until you approve, and the bar at the top shows the status of the plan. When the feature is available, the chat you asked continues with your request.",
+      text: "The plan appears in the thread as a question with Build it, Change it and Don't build it. No work starts until you approve, and the bar at the top shows the status of the plan. When the feature is available, the chat you asked continues with your request.",
     },
     {
       target: "agents",

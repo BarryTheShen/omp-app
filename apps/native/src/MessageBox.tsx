@@ -1011,7 +1011,7 @@ export function MessageBox({
                 ? {}
                 : {
                     files: {
-                      detail: `Put a file in ${kind === "thread" ? "its" : "this"} chat's folder`,
+                      detail: `Put a file in ${kind === "thread" ? "its" : "this"} chat's folder for the agent`,
                       onPick: () => void attachFrom(filesTo),
                     },
                   })}

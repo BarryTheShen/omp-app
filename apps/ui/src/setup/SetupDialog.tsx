@@ -42,10 +42,10 @@ const SETTING_NAMES: Readonly<Record<string, string>> = {
   style: "Style",
   groupTools: "Group tool calls",
   defaultThinkingLevel: "Thinking level",
-  "tools.approvalMode": "Ask before acting",
-  "todo.eager": "Create to-dos by itself",
-  "task.autoParallel": "Split work across agents",
-  "retry.waitForUsageReset": "Wait out usage limits",
+  "tools.approvalMode": "Approval before actions",
+  "todo.eager": "Automatic to-dos",
+  "task.autoParallel": "Splitting work across agents",
+  "retry.waitForUsageReset": "Waiting for usage limits",
 };
 
 const VALUE_WORDS: Readonly<Record<string, string>> = {
@@ -428,8 +428,8 @@ export function SetupDialog({
               {proposal === null && (
                 <li className="flex items-center gap-3">
                   <span className="flex-1">
-                    Fine-tune in a chat: a new chat asks a few more questions and proposes settings,
-                    which you review here before anything changes.
+                    Fine-tune in a chat opens a new chat. The agent asks a few more questions and
+                    proposes settings, which you review here before anything changes.
                   </span>
                   <Button
                     size="sm"

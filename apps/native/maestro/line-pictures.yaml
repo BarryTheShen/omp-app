@@ -1,0 +1,34 @@
+# Over a line that carries little: a thread read under pictures that are still on their way. Each has its room from the start,
+# so the text stays where it is as they come; sim-check.ts compares the two screenshots below their middle.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 60000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Workbench"
+    timeout: 60000
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Pictures on their way, .*"
+    timeout: 60000
+- tapOn: "Pictures on their way, .*"
+- extendedWaitUntil:
+    visible: "(?s).*Under the pictures.*"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Look 4, loading"
+    direction: UP
+    timeout: 15000
+- takeScreenshot: line-pictures-coming
+- extendedWaitUntil:
+    visible: "Look 4"
+    timeout: 90000
+- takeScreenshot: line-pictures-here

@@ -2,12 +2,12 @@
  * An agent's request shown by this computer's agent itself while no desktop window watches (the app is closed): the
  * same lasting notification the window shows (`apps/desktop/src-tauri/src/access.rs`), with the desktop's question
  * sound, whose click starts the desktop app, which opens on Agent access while a request waits. Nothing here asks a
- * password: Allow in the panel does. Uses `notify-send` (libnotify 0.8: `--print-id`, `--action`, which waits) and
- * `gdbus` to take a notification away, both in the person's desktop session.
+ * password: Allow in the panel does.
  */
 
 import { spawn } from "node:child_process";
 import { brand } from "@omp-app/contracts/brand";
+import { busSocket, Notifications } from "./session-bus";
 
 export interface Popup {
   /** Takes the notification away (answered elsewhere, or a window now shows the requests). */
@@ -16,67 +16,77 @@ export interface Popup {
 
 export type ShowPopup = (summary: string, body: string, clicked: () => void) => Popup;
 
+/** Control characters go; they say nothing, and some desktops draw them. */
+const plain = (text: string): string =>
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
+  text.replace(/[\u0000-\u001f\u007f]/g, "");
+
 /** Notification bodies may be read as markup (the freedesktop `body-markup`): shown as text, never as markup. */
 const asText = (text: string): string =>
-  text
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
-    .replace(/[\u0000-\u001f\u007f]/g, "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  plain(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-export const showPopup: ShowPopup = (summary, body, clicked) => {
-  const child = spawn(
-    "notify-send",
-    [
-      `--app-name=${brand.name}`,
-      "--urgency=critical",
-      "--hint=string:sound-name:dialog-question",
-      "--hint=string:desktop-entry:omp-app-desktop",
-      "--hint=boolean:resident:true",
-      "--print-id",
-      "--action=default=Open Agent access",
-      asText(summary),
-      asText(body),
-    ],
-    { stdio: ["ignore", "pipe", "ignore"] },
-  );
-  child.on("error", () => undefined);
-  let id: string | null = null;
-  let closed = false;
-  let rest = "";
-  child.stdout?.on("data", (chunk: Buffer) => {
-    rest += chunk.toString();
-    const lines = rest.split("\n");
-    rest = lines.pop() ?? "";
-    for (const line of lines.map((each) => each.trim())) {
-      if (id === null && /^\d+$/.test(line)) id = line;
-      else if (line === "default" && !closed) clicked();
-    }
-  });
-  return {
-    close() {
-      if (closed) return;
-      closed = true;
-      if (id !== null) {
-        const taken = spawn(
-          "gdbus",
-          [
-            "call",
-            "--session",
-            "--dest=org.freedesktop.Notifications",
-            "--object-path=/org/freedesktop/Notifications",
-            "--method=org.freedesktop.Notifications.CloseNotification",
-            id,
-          ],
-          { stdio: "ignore" },
-        );
-        taken.on("error", () => undefined);
-      }
-      child.kill();
-    },
+/** What shows notifications on this session bus: over one connection, kept while any of them is open. */
+export function popups(socket: string | null): ShowPopup {
+  let bus: Promise<Notifications> | null = null;
+  /** What a click on each does, by the desktop's number for it. */
+  const open = new Map<number, () => void>();
+  let coming = 0;
+  const rest = (): void => {
+    if (open.size > 0 || coming > 0) return;
+    void bus?.then((each) => each.close()).catch(() => undefined);
+    bus = null;
   };
-};
+  const connected = (path: string): Promise<Notifications> => {
+    const made = Notifications.open(
+      path,
+      (signal, id, action) => {
+        if (signal === "ActionInvoked" && action === "default") open.get(id)?.();
+        if (signal === "NotificationClosed" && open.delete(id)) rest();
+      },
+      () => {
+        // (One let go of ends later than the next begins.)
+        if (bus !== made) return;
+        open.clear();
+        bus = null;
+      },
+    );
+    return made;
+  };
+  return (summary, body, clicked) => {
+    if (socket === null) return { close: () => undefined };
+    let closed = false;
+    let id: number | null = null;
+    const takeAway = (): void => {
+      if (id === null || !open.delete(id)) return;
+      void bus
+        ?.then((each) => each.takeAway(id as number))
+        .catch(() => undefined)
+        .then(rest);
+    };
+    coming += 1;
+    bus ??= connected(socket);
+    bus
+      .then((each) => each.show(plain(summary), asText(body), "Open Agent access"))
+      .then((shown) => {
+        id = shown;
+        open.set(shown, clicked);
+        if (closed) takeAway();
+      })
+      .catch(() => undefined)
+      .then(() => {
+        coming -= 1;
+        rest();
+      });
+    return {
+      close() {
+        closed = true;
+        takeAway();
+      },
+    };
+  };
+}
+
+export const showPopup: ShowPopup = popups(busSocket(process.env));
 
 /** Starts the desktop app (its launcher, as the applications menu does). */
 export function openDesktopApp(): void {

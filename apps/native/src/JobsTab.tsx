@@ -253,7 +253,7 @@ function JobView({
         </Text>
       )}
       {detail === null ? (
-        <Text style={styles.muted}>This job is no longer kept.</Text>
+        <Text style={styles.muted}>This job is no longer available.</Text>
       ) : detail === undefined ? (
         <Text style={styles.muted}>{problem ?? "Loading…"}</Text>
       ) : (

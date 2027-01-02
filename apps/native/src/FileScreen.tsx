@@ -122,7 +122,7 @@ export interface Unsaved {
 export function askToClose(name: string, close: () => void): void {
   Alert.alert("Close without saving?", `Your changes to ${name} are not saved.`, [
     { text: "Keep editing", style: "cancel" },
-    { text: "Close without saving", style: "destructive", onPress: close },
+    { text: "Close", style: "destructive", onPress: close },
   ]);
 }
 

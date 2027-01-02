@@ -5,6 +5,7 @@
  * - **the sessions:** each stream gets its own `sshd -i` as the agent account, all in one systemd slice that `off`
  *   stops, so nothing a session started survives;
  * - **the key:** the turn-on's public key is the only one sshd accepts, removed at off;
+ * - **who allows:** the person's password, or a job without sudo signed by a phone they added with it (`phones.ts`);
  * - **the records:** the wrapper reports each command to the guard, which keeps the log and tells the agent.
  *
  * Two sockets in its run folder: `control.sock` (the person's agent only: owner-only) and `records.sock` (the wrapper,
@@ -12,17 +13,35 @@
  */
 
 import { chmod, chown, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix, relative } from "node:path";
+import { AccessPhoneAsk, type PhoneAllowance } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { SERVER_NAME } from "../agent/guard-client";
 import type { AgentAccount } from "./account";
+import { SteadyClock } from "./clock";
 import { checkFolder, sharedAt } from "./folders";
+import {
+  covers,
+  folderConflict,
+  type HeldFolder,
+  JOB_FOLDERS_MAX,
+  type Job,
+  type JobPlan,
+  jobText,
+  named,
+  outermost,
+  reviewedText,
+  SUDO_WAS_ALLOWED,
+  within,
+} from "./job";
 import { peerPid } from "./peer";
 import { changedSince, type Snapshot, snapshot } from "./persistence";
+import { type ListedPhone, Phones, phoneText, REMOVED } from "./phones";
 import type { FolderMounter, SharedFolder, SharedFolders } from "./shared";
 import { authorizedKeyLine, sessionConfig } from "./sshd-config";
 import type { SudoGrants } from "./sudo";
+import { lengthText, oneLine } from "./words";
 
 /** How a session's sshd is started, and how every session is ended. */
 export interface SessionLauncher {
@@ -48,22 +67,15 @@ export type GuardAction =
   | "sudo"
   | "acknowledge"
   | "share-folder"
-  | "grant-chat";
+  | "grant-chat"
+  | "job"
+  | "phone";
 
 /**
  * Asks the person, on the machine, for their password for `action`; true once given. `message` is what the dialog
  * says, written by the guard from what it will grant (the length after its limits), never from what was asked for.
  */
 export type Verify = (pid: number, action: GuardAction, message: string) => Promise<boolean>;
-
-/** "2 hours", "30 minutes", "1 hour 30 minutes". */
-export function lengthText(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  const h = hours === 0 ? "" : `${hours} hour${hours === 1 ? "" : "s"}`;
-  const m = rest === 0 ? "" : `${rest} minute${rest === 1 ? "" : "s"}`;
-  return [h, m].filter((part) => part !== "").join(" ") || "0 minutes";
-}
 
 export interface GuardOptions {
   readonly runDir: string;
@@ -99,6 +111,8 @@ export interface GuardOptions {
   readonly now?: () => number;
   /** Folders of the person's that agents may ask for (PLAN §7d); without it, every request is refused. */
   readonly folders?: FolderSharing;
+  /** Whether the person is signed in here with the screen unlocked; without it, no phone allows anything. */
+  readonly unlocked?: () => Promise<boolean>;
 }
 
 export interface FolderSharing {
@@ -118,6 +132,10 @@ export interface FolderSharing {
  * host's letters, so nothing else can be written into the dialog.
  */
 const ServerName = z.string().max(260).regex(SERVER_NAME);
+/** A chat's id, as its server gives it. */
+const ThreadId = z.string().min(1).max(200);
+/** The person says that they reviewed what the last access left: their password confirms it with what it allows. */
+const Reviewed = z.boolean().optional();
 /** An agent's folder request, as the asking session names it. */
 const AskId = z.string().regex(/^[0-9a-f]{16}$/);
 
@@ -135,10 +153,16 @@ const Control = z.discriminatedUnion("op", [
     minutes: z.number().int().min(1).max(LONGEST_ON_MINUTES),
     publicKey: z.string().max(200),
     server: ServerName.optional(),
+    reviewed: Reviewed,
   }),
   z.strictObject({ op: z.literal("off") }),
   z.strictObject({ op: z.literal("state") }),
-  z.strictObject({ op: z.literal("open"), stream: z.number().int().min(1) }),
+  z.strictObject({
+    op: z.literal("open"),
+    stream: z.number().int().min(1),
+    /** The chat, when only its job lets it in: the session ends with that job. */
+    job: ThreadId.optional(),
+  }),
   z.strictObject({ op: z.literal("watch") }),
   /** The person looked at what changed during the last access (on the machine, with their password). */
   z.strictObject({
@@ -188,7 +212,66 @@ const Control = z.discriminatedUnion("op", [
     chat: z.string().max(120),
     server: ServerName.optional(),
   }),
+  /**
+   * A whole job with one password: a chat, its time, its folders and maybe sudo, access turned on when it is off. For a
+   * chat whose job runs already, what is asked comes on top of it.
+   */
+  z.strictObject({
+    op: z.literal("job"),
+    pid: z.number().int().positive(),
+    publicKey: z.string().max(200),
+    server: ServerName.optional(),
+    thread: ThreadId,
+    chat: z.string().max(120),
+    minutes: z.number().int().min(1).max(LONGEST_ON_MINUTES),
+    // More than a job may have, so that too many are refused with the reason.
+    folders: z
+      .array(z.strictObject({ path: z.string().min(1).max(4_096), write: z.boolean() }))
+      .max(50),
+    sudoMinutes: z.number().int().min(1).max(30).nullable(),
+    reviewed: Reviewed,
+    /** The chats the person's agent lets in whenever access is on: named in the dialog. */
+    others: z.array(z.string().max(120)).max(500),
+  }),
+  /** Ends a chat's job: no password, it only takes away. */
+  z.strictObject({ op: z.literal("end-job"), thread: ThreadId }),
+  /** A code for one more phone that may allow jobs (the person's password): answered with its secret. */
+  z.strictObject({
+    op: z.literal("show-code"),
+    pid: z.number().int().positive(),
+    server: ServerName.optional(),
+  }),
+  /** The computer leaves its server (no password: it only takes away). */
+  z.strictObject({ op: z.literal("forget-phones") }),
+  /** What a phone asks, as the server passed it on. `publicKey` and `server`: for a job, which may turn access on. */
+  z.strictObject({
+    op: z.literal("phone"),
+    ask: AccessPhoneAsk,
+    publicKey: z.string().max(200).optional(),
+    server: ServerName.optional(),
+  }),
 ]);
+/** What a job is asked with. */
+export type JobRequest = Omit<Extract<z.infer<typeof Control>, { op: "job" }>, "op">;
+/** What a phone asks with. */
+export type PhoneRequest = Omit<Extract<z.infer<typeof Control>, { op: "phone" }>, "op">;
+/** A job's parts, whoever allows it. */
+type JobParts = Omit<JobRequest, "pid">;
+
+/** What a grant is answered with when access went off while it was asked or done. */
+const TURNED_OFF = "agent access was turned off meanwhile";
+
+/** How often an end that is near is looked for: a timer alone neither counts sleep nor hears of a clock set back. */
+const LOOK_EVERY_MS = 30_000;
+
+/** The turn-on's public key as sshd reads it, or null when it is none. */
+function keyLine(publicKey: string): string | null {
+  try {
+    return authorizedKeyLine(publicKey);
+  } catch {
+    return null;
+  }
+}
 
 /** Who gets the access, as a password dialog says it: the server's agents when the agent named it. */
 const whose = (server: string | undefined): string =>
@@ -198,22 +281,9 @@ const whose = (server: string | undefined): string =>
 const shareText = (server: string | undefined, path: string, write: boolean): string =>
   `${whose(server)} will be able to ${write ? "read and change" : "read"} the files in ${path} whenever agent access is on, until you remove it from Shared folders.`;
 
-/** Text an agent wrote, as one line for the person: control and direction characters become spaces. */
-const oneLine = (text: string): string =>
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
-  text.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ");
-
-/** At most `count` of the review's entries, each one line of at most 100 characters, for a password dialog. */
-export function reviewText(review: readonly string[], count = 5): string {
-  const shown = review
-    .slice(0, count)
-    .map((each) => {
-      const line = oneLine(each);
-      return line.length > 100 ? `${line.slice(0, 99)}…` : line;
-    })
-    .join("; ");
-  return review.length > count ? `${shown}; and ${review.length - count} more` : shown;
-}
+/** A folder's place below the person's home as its name says it, without looking where it leads. */
+const placeNamed = (path: string, home: string): string =>
+  posix.normalize(path.startsWith("~/") ? path.slice(2) : relative(home, path)).replace(/\/$/, "");
 
 /** What the wrapper says about a session. */
 const WrapperEvent = z.discriminatedUnion("type", [
@@ -268,6 +338,28 @@ export interface GuardState {
   readonly asks: readonly FolderAsk[];
   /** The folders shared with agents, mounted while on. */
   readonly shared: readonly SharedFolder[];
+  /** The jobs that run now. A guard without this field has no `job`. */
+  readonly jobs: readonly JobState[];
+  /** The phones that may allow jobs. A guard without this field takes none. */
+  readonly phones: readonly ListedPhone[];
+}
+
+/** A running job, as the person and its chat are told of it. */
+export interface JobState {
+  readonly thread: string;
+  readonly chat: string;
+  readonly server: string | null;
+  readonly startedAt: string;
+  readonly until: string;
+  /** Each folder's real path, and where the chat reaches it. */
+  readonly folders: readonly {
+    readonly path: string;
+    readonly at: string;
+    readonly write: boolean;
+  }[];
+  readonly sudoUntil: string | null;
+  /** The phone that allowed it last; null when it was the password. */
+  readonly phone: string | null;
 }
 
 /** An agent's request for a folder, as the person is shown it. */
@@ -287,13 +379,24 @@ export interface FolderAsk {
 
 export class Guard {
   readonly #options: GuardOptions;
+  /** When access ends: the later of `#byHand` and the last job's end; null while off. */
   #until: number | null = null;
+  /** Until when the person turned access on themselves; null when only jobs keep it on. */
+  #byHand: number | null = null;
+  /** The running jobs by chat, in memory only: they end with the guard. */
+  readonly #jobs = new Map<string, Job>();
+  /** Runs out at the next end: a job's, or the access's. */
   #deadline: ReturnType<typeof setTimeout> | null = null;
   readonly #sessions = new Set<{ kill(): void }>();
   /** Streams with a session now, and how many runs each has started (one connection to the records socket per run). */
   readonly #openStreams = new Map<
     number,
-    { runs: number; readonly session: ReturnType<SessionLauncher["start"]> }
+    {
+      runs: number;
+      readonly session: ReturnType<SessionLauncher["start"]>;
+      /** The chat whose job let it in, and ends it. */
+      readonly job: string | undefined;
+    }
   >();
   /** Runs started in the current minute, all streams together: below the server's record limit. */
   #runsThisMinute = { minute: 0, count: 0 };
@@ -307,10 +410,17 @@ export class Guard {
   #removed: string[] = [];
   /** Sudo was allowed during this access: what ran as root cannot be checked. */
   #sudoGranted = false;
+  /** When sudo ends: the later of `#sudoByHand` and the jobs' own. */
   #sudoUntil: number | null = null;
+  #sudoByHand: number | null = null;
   #sudoTimer: ReturnType<typeof setTimeout> | null = null;
   /** Counts offs: a grant asked during one access never outlives it, even when its password comes late. */
   #offs = 0;
+  /** The offs under way: what gives access waits for them, as they may leave a review. */
+  #ending: Promise<unknown> = Promise.resolve();
+  /** Grants under way, from their first look on. */
+  #giving = 0;
+  readonly #clock = new SteadyClock();
   /** Releases logind's delay lock on sleep, held while on (`holdSleep`). */
   #sleepRelease: (() => void) | null = null;
   /** The server named at the last turn-on: whose agents ask for folders. */
@@ -322,10 +432,19 @@ export class Guard {
   >();
   /** The shared folders, as `folders.shared` keeps them. */
   #shared: readonly SharedFolder[] = [];
+  /** What is mounted now, by where, and why a folder is not. */
+  readonly #mounts = new Map<string, HeldFolder>();
+  readonly #notMounted = new Map<string, string>();
+  /** Mounting and unmounting, one after another. */
+  #mounting: Promise<void> = Promise.resolve();
+  /** What follows a password for turning on and for jobs, one after another. */
+  #granting: Promise<unknown> = Promise.resolve();
   #access: { readonly agentGid: number } | undefined;
+  readonly #phones: Phones;
 
   constructor(options: GuardOptions) {
     this.#options = options;
+    this.#phones = new Phones(join(options.stateDir, "phones.json"), options.now);
   }
 
   get controlSocket(): string {
@@ -349,6 +468,7 @@ export class Guard {
     this.#access = access;
     if (this.#options.folders !== undefined)
       this.#shared = await this.#options.folders.shared.list();
+    await this.#phones.load();
     // Also unmounts what a crash left mounted.
     await this.off();
     // A review left pending by the last access (also across a reboot) still holds the next turn-on.
@@ -406,56 +526,509 @@ export class Guard {
         stream,
       })),
       shared: this.#shared,
+      jobs: [...this.#jobs.values()].map((job) => ({
+        thread: job.thread,
+        chat: job.chat,
+        server: job.server,
+        startedAt: new Date(job.startedAt).toISOString(),
+        until: new Date(job.until).toISOString(),
+        folders: job.folders.map(({ path, place, write }) => ({
+          path,
+          at: sharedAt(place, this.#options.folders?.root ?? ""),
+          write,
+        })),
+        sudoUntil: job.sudoUntil === null ? null : new Date(job.sudoUntil).toISOString(),
+        phone: job.phone,
+      })),
+      phones: this.#phones.list(),
     };
   }
 
+  #now(): number {
+    return this.#options.now?.() ?? this.#clock.now();
+  }
+
+  /** Whether an off has something to end: access that is on, or that is being given. */
+  get live(): boolean {
+    return this.#until !== null || this.#giving > 0;
+  }
+
+  /** Does what gives access: an off that comes meanwhile ends it. */
+  async #whileGiving<T>(body: () => Promise<T>): Promise<T> {
+    this.#giving += 1;
+    try {
+      await this.#ending;
+      // Nothing that was given still runs: the clock may have been set since.
+      if (this.#until === null && this.#giving === 1) this.#clock.follow();
+      return await body();
+    } finally {
+      this.#giving -= 1;
+    }
+  }
+
+  /** Runs `body` after the one before it: two grants never do their parts at the same time. */
+  #alone<T>(body: () => Promise<T>): Promise<T> {
+    const done = this.#granting.then(body);
+    this.#granting = done.catch(() => undefined);
+    return done;
+  }
+
+  /**
+   * Why nothing may be turned on before the person looked at the last access, or null. `reviewed`: they say they did, and
+   * the password they give for this confirms it (`#confirmReview`).
+   */
+  #reviewProblem(reviewed = false): string | null {
+    return this.#review.length === 0 || reviewed
+      ? null
+      : `the changes made during the last session must be reviewed first (${this.#review.join("; ")}): review the computer, then run omp-app-device acknowledge, or confirm the review in the desktop app's Agent access panel`;
+  }
+
+  /** The person gave their password to a dialog that said they reviewed the last access: nothing is held back any more. */
+  async #confirmReview(): Promise<void> {
+    if (this.#review.length === 0) return;
+    this.#options.log(JSON.stringify({ type: "reviewed", changed: this.#review }));
+    this.#review = [];
+    await rm(this.#reviewFile, { force: true });
+  }
+
   /** Turns access on for `minutes` with this key, once the person gave their password. */
-  async on(
+  on(
     pid: number,
     minutes: number,
     publicKey: string,
     server?: string,
+    reviewed?: boolean,
   ): Promise<string | null> {
-    const line = (() => {
-      try {
-        return authorizedKeyLine(publicKey);
-      } catch {
-        return null;
-      }
-    })();
+    return this.#whileGiving(() => this.#on(pid, minutes, publicKey, server, reviewed));
+  }
+
+  async #on(
+    pid: number,
+    minutes: number,
+    publicKey: string,
+    server: string | undefined,
+    reviewed: boolean | undefined,
+  ): Promise<string | null> {
+    const line = keyLine(publicKey);
     if (line === null) return "not an Ed25519 public key";
-    if (this.#review.length > 0) {
-      return `the changes made during the last session must be reviewed first (${this.#review.join("; ")}): review the computer, then run omp-app-device acknowledge, or select "Mark as reviewed" in the desktop app's Agent access panel`;
-    }
+    const held = this.#reviewProblem(reviewed);
+    if (held !== null) return held;
+    const review = this.#review;
     const granted = Math.min(minutes, Math.floor(this.#options.maxOnMs / 60_000));
     const asked = await this.#options.verify(
       pid,
       "turn-on",
-      `${whose(server)} will be able to run commands on this computer, as its agent account, for ${lengthText(granted)}. Every command is displayed and logged.`,
+      `${review.length === 0 ? "" : `By continuing, ${reviewedText(review)}\n`}${whose(server)} will be able to run commands on this computer, as its agent account, for ${lengthText(granted)}. Every command is displayed and logged.`,
     );
     if (!asked) return "the password was not given";
-    // An off with a review may have come while the password was asked.
-    if (this.#review.length > 0)
-      return "the changes made during the last session must be reviewed first";
-    const problem = await this.#options.agentAccount.problem();
-    if (problem !== null) return problem;
-    const turningOn = this.#until === null;
+    return this.#alone(async () => {
+      await this.#ending;
+      const access = this.#offs;
+      const problem = await this.#options.agentAccount.problem();
+      if (problem !== null) return problem;
+      if (this.#offs !== access) return TURNED_OFF;
+      // An off with a review may have come while the password was asked.
+      if (this.#review !== review)
+        return "the changes made during the last session must be reviewed first";
+      await this.#confirmReview();
+      const refused = await this.#begin(line, server, access);
+      if (refused !== null) return refused;
+      this.#byHand = this.#now() + Math.min(minutes * 60_000, this.#options.maxOnMs);
+      this.#settle();
+      this.#logOn();
+      this.#tell({ type: "state", state: this.state() });
+      return null;
+    });
+  }
+
+  /**
+   * Makes the computer ready for sessions with this key: the account reset and its startup files noted when access was
+   * off, the shared folders mounted. Nothing can open a session before `#settle` says until when. `access` is `#offs`
+   * as it was when this turn-on began: an off since then ends it. Returns why not, or null.
+   */
+  async #begin(line: string, server: string | undefined, access: number): Promise<string | null> {
     if (this.#until === null) {
       // Whatever the account kept since the last access goes before this one starts.
       await this.#options.agentAccount.reset();
       this.#snapshot = await snapshot(this.#options.watchPaths);
     }
-    const now = (this.#options.now ?? Date.now)();
-    const until = now + Math.min(minutes * 60_000, this.#options.maxOnMs);
+    if (this.#offs !== access) return TURNED_OFF;
     await writeFile(this.#path("authorized_keys"), line, { mode: 0o644 });
     this.#server = server;
     // Before access starts: no session of the agent account runs while the guard mounts.
-    if (turningOn) await this.#mountShared();
-    this.#until = until;
+    if (this.#until === null) await this.#remount(true);
+    if (this.#offs !== access) {
+      await rm(this.#path("authorized_keys"), { force: true });
+      return TURNED_OFF;
+    }
     this.#sleepRelease ??= this.#options.holdSleep?.() ?? null;
+    return null;
+  }
+
+  /** Until when access is on, from the person's own time and the jobs', and the timer for the next end. */
+  #settle(): void {
+    const ends = [...this.#jobs.values()].map((job) => job.until);
+    if (this.#byHand !== null) ends.push(this.#byHand);
+    this.#until = ends.length === 0 ? null : Math.max(...ends);
     if (this.#deadline !== null) clearTimeout(this.#deadline);
-    this.#deadline = setTimeout(() => void this.off(), until - now);
-    this.#options.log(JSON.stringify({ type: "on", until: new Date(until).toISOString() }));
+    this.#deadline = null;
+    if (this.#until === null) return;
+    const next = Math.min(this.#until, ...[...this.#jobs.values()].map((job) => job.until));
+    const wait = Math.min(LOOK_EVERY_MS, Math.max(0, next - this.#now()));
+    this.#deadline = setTimeout(() => void this.#atAnEnd(), wait);
+  }
+
+  async #atAnEnd(): Promise<void> {
+    const now = this.#now();
+    if (this.#until !== null && now >= this.#until) return this.off();
+    for (const job of [...this.#jobs.values()]) if (now >= job.until) await this.endJob(job.thread);
+    this.#settle();
+  }
+
+  #logOn(): void {
+    if (this.#until !== null)
+      this.#options.log(JSON.stringify({ type: "on", until: new Date(this.#until).toISOString() }));
+  }
+
+  /**
+   * Gives a chat a whole job with one password: every part is checked first, the dialog lists every part, and after the
+   * password everything is checked again and must be as the dialog said. Then all of it is done, or nothing. Returns why
+   * not, or null.
+   */
+  async job(request: JobRequest): Promise<string | null> {
+    const agreed = async (plan: JobPlan, now: number) =>
+      (await this.#options.verify(request.pid, "job", jobText(plan, now)))
+        ? null
+        : "the password was not given";
+    return this.#whileGiving(() => this.#give(request, null, { agreed }));
+  }
+
+  /**
+   * A job the person allows on a phone they added, in place of the password: what the phone signed is checked first, then
+   * everything that a job with the password is checked for. A phone shows less than the dialog here, so it allows less:
+   * nothing while the screen is locked, nothing while sudo is allowed (all chats work as one account, so this one could
+   * use it too), no folder that leads elsewhere than its name says, and nothing beyond what was signed: what the chat has
+   * already and what it could use through others is part of it.
+   */
+  async phoneJob(
+    {
+      phone,
+      number,
+      threadId,
+      chat,
+      minutes,
+      folders,
+      shared,
+      signature,
+    }: PhoneAllowance & { readonly signature: string },
+    publicKey: string,
+    server?: string,
+  ): Promise<string | null> {
+    const allowed = this.#phones.allowed(
+      { phone, number, threadId, chat, minutes, folders, shared },
+      signature,
+    );
+    if ("problem" in allowed) return allowed.problem;
+    const locked = async () =>
+      (await this.#options.unlocked?.()) === true
+        ? null
+        : "its screen is locked, or nobody is signed in there. Unlock it and try again";
+    const asked: JobParts = {
+      publicKey,
+      ...(server === undefined ? {} : { server }),
+      thread: threadId,
+      chat,
+      minutes,
+      folders: [...folders],
+      sudoMinutes: null,
+      others: [],
+    };
+    return this.#whileGiving(
+      async () =>
+        (await locked()) ??
+        (await this.#give(asked, allowed.name, {
+          agreed: async ({ sudoUntil, sudoAlready, already }) =>
+            sudoUntil !== null || sudoAlready !== null
+              ? "sudo is allowed there now, and every chat with access can use it. Allow this request at the computer"
+              : already.every((each) => within(shared, each))
+                ? null
+                : "other folders are shared with agents there now. Check the request and try again",
+          still: async () => (this.#phones.has(phone) ? locked() : REMOVED),
+        })),
+    );
+  }
+
+  /** What a phone asked, as the server passed it on: why not, or null; and the number it asked for. */
+  async phone({
+    ask,
+    publicKey,
+    server,
+  }: PhoneRequest): Promise<{ readonly problem: string | null; readonly number?: string }> {
+    switch (ask.op) {
+      case "add": {
+        const { phone: id, name, key, proof } = ask;
+        const came = await this.#phones.add({ id, name, key }, proof);
+        if (came === "added") this.#phonesChanged("phone-added", name);
+        return { problem: typeof came === "string" ? null : came.problem };
+      }
+      case "number": {
+        const number = this.#phones.number(ask.phone);
+        return number === null ? { problem: REMOVED } : { problem: null, number };
+      }
+      case "remove":
+        return { problem: await this.#removePhone(ask.phone) };
+      case "allow": {
+        const problem = await this.phoneJob(ask, publicKey ?? "", server);
+        if (problem !== null)
+          this.#options.log(
+            JSON.stringify({ type: "phone-refused", thread: ask.threadId, reason: problem }),
+          );
+        return { problem };
+      }
+    }
+  }
+
+  async #removePhone(phone: string): Promise<string | null> {
+    const name = this.#phones.list().find(({ id }) => id === phone)?.name;
+    try {
+      if (await this.#phones.remove(phone)) this.#phonesChanged("phone-removed", name);
+      return null;
+    } catch {
+      this.#phonesChanged("phone-removed", name);
+      return "it can allow nothing now, but this could not be saved, so it is there again when the computer restarts. Check the free disk space there and remove it again";
+    }
+  }
+
+  /** The computer leaves its server: the phones were added for that one, and none may allow anything any more. */
+  async forgetPhones(): Promise<void> {
+    for (const { id } of this.#phones.list()) await this.#removePhone(id);
+  }
+
+  /** A code for one more phone, once the person gave their password: its secret, and until when it can be scanned. */
+  async showCode(
+    pid: number,
+    server?: string,
+  ): Promise<{ readonly secret: string; readonly until: string } | { readonly problem: string }> {
+    if (!(await this.#options.verify(pid, "phone", phoneText(whose(server)))))
+      return { problem: "the password was not given" };
+    const { secret, until } = this.#phones.show();
+    return { secret, until: new Date(until).toISOString() };
+  }
+
+  #phonesChanged(type: "phone-added" | "phone-removed", name: string | undefined): void {
+    this.#options.log(JSON.stringify({ type, name }));
+    this.#tell({ type: "state", state: this.state() });
+  }
+
+  /** Does a job that the person agreed to. `phone`: the phone it is allowed on, null for the password. */
+  async #give(
+    request: JobParts,
+    phone: string | null,
+    {
+      agreed,
+      still = async () => null,
+    }: {
+      /** Why all of this is not agreed to, or null. */
+      readonly agreed: (plan: JobPlan, now: number) => Promise<string | null>;
+      /** The same, asked once more when all is done, before access starts. */
+      readonly still?: () => Promise<string | null>;
+    },
+  ): Promise<string | null> {
+    const line = keyLine(request.publicKey);
+    if (line === null) return "not an Ed25519 public key";
+    const now = this.#now();
+    const until = now + Math.min(request.minutes * 60_000, this.#options.maxOnMs);
+    const ends = {
+      until,
+      sudoUntil:
+        request.sudoMinutes === null
+          ? null
+          : Math.min(now + Math.min(request.sudoMinutes * 60_000, this.#longestSudo), until),
+    };
+    await this.#ending;
+    const access = this.#offs;
+    const review = this.#review;
+    const plan = await this.#plan(request, ends, phone !== null);
+    if ("problem" in plan) return plan.problem;
+    const refused = await agreed(plan, now);
+    if (refused !== null) return refused;
+    return this.#alone(async () => {
+      if (this.#offs !== access) return TURNED_OFF;
+      const again = await this.#plan(request, ends, phone !== null);
+      if ("problem" in again) return again.problem;
+      if (this.#offs !== access) return TURNED_OFF;
+      if (JSON.stringify(again) !== JSON.stringify(plan) || this.#review !== review)
+        return "something changed on this computer while the password was asked. Try again";
+      await this.#confirmReview();
+      return this.#startJob(again, request.sudoMinutes !== null, line, access, phone, still);
+    });
+  }
+
+  /**
+   * A job's parts as the guard would do them, each checked; or the first thing that stands against it. `onPhone`: what
+   * is allowed there is seen by its name alone, so a folder whose name leads to another one is refused; and it is all
+   * that the person was shown, so what the chat has already must be among it.
+   */
+  async #plan(
+    request: JobParts,
+    ends: { readonly until: number; readonly sudoUntil: number | null },
+    onPhone: boolean,
+  ): Promise<JobPlan | { readonly problem: string }> {
+    const review = this.#reviewProblem(request.reviewed);
+    if (review !== null)
+      return {
+        problem: onPhone
+          ? "sudo was allowed there last time, and the computer must be reviewed first. Open Agent access on it"
+          : review,
+      };
+    const now = this.#now();
+    if (now >= Math.min(ends.until, ends.sudoUntil ?? ends.until))
+      return { problem: "the time asked for ran out while the password was asked. Try again" };
+    const account = await this.#options.agentAccount.problem();
+    if (account !== null) return { problem: account };
+    const running = this.#jobs.get(request.thread);
+    const sharing = this.#options.folders;
+    if (sharing === undefined && request.folders.length > 0)
+      return { problem: "this computer does not share folders" };
+    const checked: HeldFolder[] = [];
+    if (sharing !== undefined)
+      for (const { path, write } of [...(running?.folders ?? []), ...request.folders]) {
+        const check = await checkFolder(path, sharing.person, write);
+        if ("problem" in check) return check;
+        // What the dialog cannot show as it is, it does not ask for.
+        if (oneLine(check.place) !== check.place)
+          return {
+            problem: `${oneLine(path)} has characters in its name that cannot be displayed`,
+          };
+        if (onPhone && /\/\.{0,2}(?:\/|$)/.test(path))
+          return { problem: `${oneLine(path)} is not the folder's plain name` };
+        if (onPhone && check.path !== path && check.place !== placeNamed(path, sharing.person.home))
+          return {
+            problem: `${oneLine(path)} leads to ~/${check.place}. Allow this request at the computer`,
+          };
+        checked.push({ ...check, write });
+      }
+    const signed = checked.slice(running?.folders.length ?? 0);
+    if (
+      onPhone &&
+      running !== undefined &&
+      (running.until > ends.until || !running.folders.every((each) => within(signed, each)))
+    )
+      return {
+        problem:
+          "this chat already has access there, for longer or with other folders. Check the request and try again",
+      };
+    const others = [...this.#jobs.values()].filter((job) => job.thread !== request.thread);
+    const conflict = folderConflict(checked, [
+      ...this.#shared,
+      ...others.flatMap((job) => job.folders),
+    ]);
+    if (conflict !== null) return { problem: conflict };
+    const folders = outermost(checked);
+    if (folders.length > JOB_FOLDERS_MAX)
+      return {
+        problem: `at most ${JOB_FOLDERS_MAX} folders can be allowed for one chat at a time`,
+      };
+    const sudo = [ends.sudoUntil, running?.sudoUntil ?? null].filter((each) => each !== null);
+    return {
+      thread: request.thread,
+      chat: oneLine(request.chat).trim() || "A chat",
+      server: request.server ?? null,
+      until: Math.max(ends.until, running?.until ?? 0),
+      folders,
+      sudoUntil: sudo.length === 0 ? null : Math.max(...sudo),
+      turnsOn: this.#until === null,
+      others: [...new Set([...others.map((job) => job.chat), ...request.others])],
+      already: outermost([...this.#shared, ...others.flatMap((job) => job.folders)])
+        .filter(({ path }) => !folders.some((each) => covers(each.path, path)))
+        .map(({ path, write }) => ({ path, write })),
+      sudoAlready: this.#sudoEnd(others),
+      reviewed: this.#review,
+    };
+  }
+
+  /** Does everything `plan` says; when a part fails, nothing of it stays. Returns why not, or null. */
+  async #startJob(
+    plan: JobPlan,
+    sudo: boolean,
+    line: string,
+    access: number,
+    phone: string | null,
+    still: () => Promise<string | null>,
+  ): Promise<string | null> {
+    const before = this.#jobs.get(plan.thread);
+    const {
+      turnsOn,
+      others: _,
+      already: _already,
+      sudoAlready: _sudo,
+      reviewed: _reviewed,
+      ...parts
+    } = plan;
+    const job: Job = { ...parts, startedAt: before?.startedAt ?? this.#now(), phone };
+    this.#jobs.set(job.thread, job);
+    /** An off, or an end of this very job, came in between: it took everything away already. */
+    const ended = () => this.#offs !== access || this.#jobs.get(job.thread) !== job;
+    const problem = await (async () => {
+      const refused = await this.#begin(line, plan.server ?? undefined, access);
+      if (refused !== null) return refused;
+      if (!turnsOn) await this.#remount(true);
+      if (ended()) return TURNED_OFF;
+      for (const folder of job.folders) {
+        const why = this.#whyNotMounted(folder.path);
+        if (why !== null) return `~/${folder.place} could not be shared: ${why}`;
+      }
+      if (sudo) return this.#allowSudo(ended);
+      const late = await still();
+      return ended() ? TURNED_OFF : late;
+    })();
+    if (problem !== null) {
+      if (ended()) {
+        if (this.#jobs.get(job.thread) === job) this.#jobs.delete(job.thread);
+        return problem;
+      }
+      if (before === undefined) this.#jobs.delete(job.thread);
+      else this.#jobs.set(job.thread, before);
+      if (turnsOn) await this.off();
+      else {
+        // The ends are the old ones again: one that passed meanwhile ends what it holds now.
+        this.#settle();
+        await this.#settleSudo();
+        await this.#remount(true);
+      }
+      return problem;
+    }
+    this.#settle();
+    await this.#settleSudo();
+    if (turnsOn) this.#logOn();
+    this.#options.log(
+      JSON.stringify({
+        type: "job",
+        ...this.state().jobs.find((each) => each.thread === job.thread),
+      }),
+    );
+    this.#tell({ type: "state", state: this.state() });
+    return null;
+  }
+
+  /**
+   * Ends a chat's job: its sessions, its sudo and its folders go, but for what another job or a lasting grant still
+   * holds. Access goes off with the last job, unless the person turned it on themselves. Returns why not, or null.
+   */
+  async endJob(thread: string): Promise<string | null> {
+    const job = this.#jobs.get(thread);
+    if (job === undefined) return "that chat has no access to end";
+    this.#jobs.delete(thread);
+    this.#options.log(JSON.stringify({ type: "job-ended", thread, chat: job.chat }));
+    for (const open of this.#openStreams.values()) if (open.job === thread) open.session.kill();
+    if (this.#byHand !== null && this.#byHand <= this.#now()) this.#byHand = null;
+    if (this.#byHand === null && this.#jobs.size === 0) {
+      await this.off();
+      return null;
+    }
+    this.#settle();
+    await this.#settleSudo();
+    await this.#remount(true);
     this.#tell({ type: "state", state: this.state() });
     return null;
   }
@@ -466,6 +1039,7 @@ export class Guard {
    */
   async extend(pid: number, minutes: number, server?: string): Promise<string | null> {
     if (this.#until === null) return "agent access is off";
+    const access = this.#offs;
     const longest = Math.floor(this.#options.maxOnMs / 60_000);
     const asked = await this.#options.verify(
       pid,
@@ -473,13 +1047,12 @@ export class Guard {
       `${whose(server)} will keep their access to this computer for an additional ${lengthText(Math.min(minutes, longest))}, up to ${lengthText(longest)} from now.`,
     );
     if (!asked) return "the password was not given";
-    // It may have turned off while the password was asked.
-    if (this.#until === null) return "agent access is off";
-    const now = (this.#options.now ?? Date.now)();
+    // It may have turned off while the password was asked, and another access may be on.
+    if (this.#until === null || this.#offs !== access) return "agent access is off";
+    const now = this.#now();
     const until = Math.min(this.#until + minutes * 60_000, now + this.#options.maxOnMs);
-    this.#until = until;
-    if (this.#deadline !== null) clearTimeout(this.#deadline);
-    this.#deadline = setTimeout(() => void this.off(), until - now);
+    this.#byHand = until;
+    this.#settle();
     this.#options.log(JSON.stringify({ type: "extended", until: new Date(until).toISOString() }));
     this.#tell({ type: "state", state: this.state() });
     return null;
@@ -489,9 +1062,17 @@ export class Guard {
    * Off: the key and any sudo grant go first, then every session and every process of the agent account ends (also one
    * outside the slice), then what it left that could start something later is removed.
    */
-  async off(): Promise<void> {
+  off(): Promise<void> {
+    const done = this.#turnOff();
+    this.#ending = Promise.allSettled([this.#ending, done]);
+    return done;
+  }
+
+  async #turnOff(): Promise<void> {
     const wasOn = this.#until !== null;
     this.#until = null;
+    this.#byHand = null;
+    this.#jobs.clear();
     this.#offs += 1;
     if (this.#deadline !== null) clearTimeout(this.#deadline);
     this.#deadline = null;
@@ -502,7 +1083,7 @@ export class Guard {
     this.#sessions.clear();
     await this.#options.launcher.stopAll();
     this.#endAsks("agent access turned off");
-    await this.#unmountAll();
+    await this.#remount(false);
     const changed = wasOn && this.#snapshot !== null ? await changedSince(this.#snapshot) : [];
     this.#snapshot = null;
     // At the guard's start too: whatever a crash or a reboot left.
@@ -511,20 +1092,14 @@ export class Guard {
       this.#removed = removed;
       if (this.#sudoGranted) {
         // As root a session could change anything, beyond what the reset reaches: the person looks first.
-        this.#review = [
-          "Sudo was allowed during this session; commands run as root were not checked",
-          ...changed,
-        ];
-        await mkdir(this.#options.stateDir, { recursive: true, mode: 0o700 });
-        await writeFile(this.#reviewFile, `${JSON.stringify({ changed: this.#review })}\n`, {
-          mode: 0o600,
-        });
+        this.#review = [SUDO_WAS_ALLOWED, ...changed];
+        await this.#keepReview(this.#review);
       }
       this.#sudoGranted = false;
       this.#options.log(
         JSON.stringify({
           type: "off",
-          at: new Date((this.#options.now ?? Date.now)()).toISOString(),
+          at: new Date(this.#now()).toISOString(),
           changed,
           removed,
         }),
@@ -543,11 +1118,8 @@ export class Guard {
   async sudo(pid: number, minutes: number, server?: string): Promise<string | null> {
     if (this.#until === null) return "agent access is off";
     const access = this.#offs;
-    const longestSudo = Math.floor((this.#options.maxSudoMs ?? 30 * 60_000) / 60_000);
-    const leftOn = Math.max(
-      1,
-      Math.floor((this.#until - (this.#options.now ?? Date.now)()) / 60_000),
-    );
+    const longestSudo = Math.floor(this.#longestSudo / 60_000);
+    const leftOn = Math.max(1, Math.floor((this.#until - this.#now()) / 60_000));
     const asked = await this.#options.verify(
       pid,
       "sudo",
@@ -556,25 +1128,66 @@ export class Guard {
     if (!asked) return "the password was not given";
     // It may have turned off while the password was asked.
     if (this.#until === null || this.#offs !== access) return "agent access is off";
-    const now = (this.#options.now ?? Date.now)();
     const until = Math.min(
-      now + Math.min(minutes * 60_000, this.#options.maxSudoMs ?? 30 * 60_000),
+      this.#now() + Math.min(minutes * 60_000, this.#longestSudo),
       this.#until,
     );
-    const refused = await this.#options.sudo.grant(this.#options.account);
+    const refused = await this.#allowSudo(() => this.#offs !== access);
     if (refused !== null) return refused;
-    // An off while the drop-in was written already revoked: the grant must not outlive that access.
-    if (this.#until === null || this.#offs !== access) {
-      await this.#options.sudo.revoke();
-      return "agent access is off";
-    }
-    this.#sudoGranted = true;
-    this.#sudoUntil = until;
-    if (this.#sudoTimer !== null) clearTimeout(this.#sudoTimer);
-    this.#sudoTimer = setTimeout(() => void this.#endSudo(), until - now);
-    this.#options.log(JSON.stringify({ type: "sudo", until: new Date(until).toISOString() }));
+    this.#sudoByHand = until;
+    await this.#settleSudo();
     this.#tell({ type: "state", state: this.state() });
     return null;
+  }
+
+  get #longestSudo(): number {
+    return this.#options.maxSudoMs ?? 30 * 60_000;
+  }
+
+  /**
+   * Writes the sudo rule; `ended`: what it is for ended meanwhile, so the rule goes again unless someone else holds one.
+   * Returns why not, or null.
+   */
+  async #allowSudo(ended: () => boolean): Promise<string | null> {
+    // Before the rule: a crash or a power cut during the grant leaves the review that an off would have left.
+    await this.#keepReview([SUDO_WAS_ALLOWED]);
+    const refused = await this.#options.sudo.grant(this.#options.account);
+    if (refused !== null) {
+      await this.#dropReview();
+      return refused;
+    }
+    if (ended()) {
+      if (this.#sudoEnd() === null) await this.#options.sudo.revoke();
+      await this.#dropReview();
+      return TURNED_OFF;
+    }
+    this.#sudoGranted = true;
+    return null;
+  }
+
+  /** When the last sudo grant ends, the person's own or a job's; null without one. */
+  #sudoEnd(jobs: Iterable<Job> = this.#jobs.values()): number | null {
+    const ends = [this.#sudoByHand, ...[...jobs].map((job) => job.sudoUntil)];
+    const last = Math.max(...ends.map((each) => each ?? 0));
+    return last > this.#now() ? last : null;
+  }
+
+  /** Sudo until the last grant's end, and its timer; over when no grant is left. */
+  async #settleSudo(tell = false): Promise<void> {
+    const until = this.#sudoEnd();
+    for (const job of this.#jobs.values())
+      if (job.sudoUntil !== null && job.sudoUntil <= this.#now()) job.sudoUntil = null;
+    if (until === null) {
+      if (this.#sudoUntil !== null) await this.#endSudo(tell);
+      return;
+    }
+    if (until !== this.#sudoUntil)
+      this.#options.log(JSON.stringify({ type: "sudo", until: new Date(until).toISOString() }));
+    this.#sudoUntil = until;
+    if (this.#sudoTimer !== null) clearTimeout(this.#sudoTimer);
+    // Looked at again then: a longer grant may just be on its way, and its rule must not stay without an end.
+    const wait = Math.min(LOOK_EVERY_MS, until - this.#now());
+    this.#sudoTimer = setTimeout(() => void this.#settleSudo(true), wait);
   }
 
   async #endSudo(tell = true): Promise<void> {
@@ -582,6 +1195,8 @@ export class Guard {
     this.#sudoTimer = null;
     const had = this.#sudoUntil !== null;
     this.#sudoUntil = null;
+    this.#sudoByHand = null;
+    for (const job of this.#jobs.values()) job.sudoUntil = null;
     await this.#options.sudo.revoke();
     if (had) {
       // What ran as root under the grant ends with it, not at off.
@@ -593,16 +1208,16 @@ export class Guard {
 
   /** The person looked at what changed (with their password): the next turn-on may go ahead. */
   async acknowledge(pid: number, server?: string): Promise<string | null> {
-    if (this.#review.length === 0) return null;
+    const review = this.#review;
+    if (review.length === 0) return null;
     const asked = await this.#options.verify(
       pid,
       "acknowledge",
-      `By continuing, you confirm that you have reviewed this computer after agents had sudo access: ${reviewText(this.#review)}. ${whose(server)} may then be given access again.`,
+      `By continuing, ${reviewedText(review)} ${whose(server)} may then be given access again.`,
     );
     if (!asked) return "the password was not given";
-    this.#options.log(JSON.stringify({ type: "reviewed", changed: this.#review }));
-    this.#review = [];
-    await rm(this.#reviewFile, { force: true });
+    if (this.#review !== review) return "there are other changes to review now. Try again";
+    await this.#confirmReview();
     this.#tell({ type: "state", state: this.state() });
     return null;
   }
@@ -641,9 +1256,7 @@ export class Guard {
       const check = await checkFolder(event.path, folders.person, event.write);
       if (gone) return;
       if ("problem" in check) return answer({ answer: "refused", reason: check.problem });
-      const covering = this.#shared.find(
-        (each) => each.path === check.path || check.path.startsWith(`${each.path}/`),
-      );
+      const covering = this.#held().find((each) => covers(each.path, check.path));
       if (covering !== undefined) {
         const at = `${sharedAt(covering.place, folders.root)}${check.path.slice(covering.path.length)}`;
         if (covering.write || !event.write)
@@ -651,7 +1264,7 @@ export class Guard {
         if (covering.path !== check.path)
           return answer({
             answer: "refused",
-            reason: `${check.path} is inside ${covering.path}, which is shared read only (at ${at}): ask for ${covering.path} itself to change files`,
+            reason: `${check.path} is inside ${covering.path}, which is shared read only (at ${at}). To change files, ask for ${covering.path} itself`,
           });
       }
       if (this.#until === null) return answer({ answer: "refused", reason: "agent access is off" });
@@ -725,6 +1338,9 @@ export class Guard {
     const ask = this.#asks.get(id);
     if (folders === undefined || ask === undefined) return "that request is no longer waiting";
     const writes = write && ask.write;
+    const wanted = { path: ask.path, place: ask.place, write: writes };
+    const conflict = this.#jobConflict(wanted);
+    if (conflict !== null) return conflict;
     const asker = chat === undefined ? null : oneLine(chat).trim().slice(0, 120) || null;
     const given = await this.#options.verify(
       pid,
@@ -733,6 +1349,9 @@ export class Guard {
     );
     if (!given) return "the password was not given";
     if (!this.#asks.has(id)) return "that request is no longer waiting";
+    // A job may have come while the password was asked.
+    const late = this.#jobConflict(wanted);
+    if (late !== null) return late;
     const problem = await this.#share(
       { path: ask.path, place: ask.place },
       writes,
@@ -765,23 +1384,35 @@ export class Guard {
     if (folders === undefined) return "this computer does not share folders";
     const check = await checkFolder(asked, folders.person, write);
     if ("problem" in check) return check.problem;
-    const covering = this.#shared.find(
-      (each) => each.path === check.path || check.path.startsWith(`${each.path}/`),
-    );
+    const covering = this.#shared.find((each) => covers(each.path, check.path));
     if (covering !== undefined && (covering.write || !write))
       return covering.path === check.path
         ? `${check.path} is already shared`
         : `${check.path} is already shared as part of ${covering.path}`;
     if (covering !== undefined && covering.path !== check.path)
-      return `${check.path} is inside ${covering.path}, which is shared read only: share ${covering.path} itself with changes allowed`;
+      return `${check.path} is inside ${covering.path}, which is shared read only. Share ${covering.path} itself with changes allowed`;
+    const conflict = this.#jobConflict({ ...check, write });
+    if (conflict !== null) return conflict;
     const given = await this.#options.verify(
       pid,
       "share-folder",
       shareText(server, check.path, write),
     );
     if (!given) return "the password was not given";
+    const late = this.#jobConflict({ ...check, write });
+    if (late !== null) return late;
     const problem = await this.#share(check, write, this.#server ?? null, null);
     return problem === null ? null : `It is shared, but it could not be mounted now: ${problem}`;
+  }
+
+  /** Why a folder cannot be shared beside a running job's folders, with the chat's name; or null. */
+  #jobConflict(folder: HeldFolder): string | null {
+    for (const job of this.#jobs.values()) {
+      const conflict = folderConflict([folder], job.folders);
+      if (conflict !== null)
+        return `${conflict}. The chat ${named(job.chat, 60)} has access to it now`;
+    }
+    return null;
   }
 
   /**
@@ -798,19 +1429,20 @@ export class Guard {
     const folders = this.#options.folders;
     if (folders === undefined) return "this computer does not share folders";
     for (const inner of this.#shared.filter((each) => each.path.startsWith(`${checked.path}/`)))
-      await this.#unshare(inner, inner.write && !write);
+      await this.#unshare(inner);
     const folder: SharedFolder = {
       path: checked.path,
       place: checked.place,
       write,
       server,
-      grantedAt: new Date((this.#options.now ?? Date.now)()).toISOString(),
+      grantedAt: new Date(this.#now()).toISOString(),
       ...(chat === undefined ? {} : { chat }),
     };
     await folders.shared.add(folder);
     this.#shared = await folders.shared.list();
     this.#options.log(JSON.stringify({ type: "folder-shared", path: folder.path, write }));
-    const problem = this.#until === null ? null : await this.#mount(folder);
+    if (this.#until !== null) await this.#remount(true);
+    const problem = this.#until === null ? null : this.#whyNotMounted(folder.path);
     this.#tell({ type: "state", state: this.state() });
     return problem;
   }
@@ -846,25 +1478,72 @@ export class Guard {
   async removeFolder(path: string): Promise<string | null> {
     const folder = this.#shared.find((each) => each.path === path);
     if (folder === undefined) return "that folder is not shared";
-    await this.#unshare(folder, true);
+    await this.#unshare(folder);
+    if (this.#until !== null) await this.#remount(true);
     this.#tell({ type: "state", state: this.state() });
     return null;
   }
 
-  /** `evict`: whoever stands in it goes too; else they keep what they have open. */
-  async #unshare(folder: SharedFolder, evict: boolean): Promise<void> {
+  async #unshare(folder: SharedFolder): Promise<void> {
     const folders = this.#options.folders;
     if (folders === undefined) return;
     await folders.shared.remove(folder.path);
     this.#shared = await folders.shared.list();
-    const at = sharedAt(folder.place, folders.root);
-    if ((await folders.mounter.mounted(folders.root)).includes(at))
-      await folders.mounter.unmount(at, evict);
     this.#options.log(JSON.stringify({ type: "folder-removed", path: folder.path }));
   }
 
-  /** Mounts a shared folder, checked again first (it may lead elsewhere since): null, or why not. */
-  async #mount(folder: SharedFolder): Promise<string | null> {
+  /** The folders agents may use now: the shared ones and the jobs' own. */
+  #held(): HeldFolder[] {
+    return outermost([...this.#shared, ...[...this.#jobs.values()].flatMap((job) => job.folders)]);
+  }
+
+  /** Brings the mounts in line with the folders agents may use now (none while `on` is false, or after an off since). */
+  #remount(on: boolean): Promise<void> {
+    const access = this.#offs;
+    const done = this.#mounting.then(() => this.#bringMounts(on && this.#offs === access));
+    this.#mounting = done.catch(() => undefined);
+    return done;
+  }
+
+  async #bringMounts(on: boolean): Promise<void> {
+    const folders = this.#options.folders;
+    if (folders === undefined) return;
+    const wanted = new Map(
+      (on ? this.#held() : []).map((each) => [sharedAt(each.place, folders.root), each] as const),
+    );
+    this.#notMounted.clear();
+    // What a crash left is mounted too, and not known here: it goes.
+    for (const at of await folders.mounter.mounted(folders.root)) {
+      const is = this.#mounts.get(at);
+      const want = wanted.get(at);
+      if (is !== undefined && want?.path === is.path && want.write === is.write) {
+        wanted.delete(at);
+        continue;
+      }
+      // Whoever stands in it goes too, unless the same may be done there through another mount.
+      const kept =
+        is !== undefined &&
+        [...wanted.values()].some(
+          (each) => covers(each.path, is.path) && (each.write || !is.write),
+        );
+      await folders.mounter.unmount(at, on && !kept);
+      this.#mounts.delete(at);
+    }
+    for (const [at, folder] of wanted) {
+      const problem = await this.#mount(folder, at);
+      if (problem === null) this.#mounts.set(at, folder);
+      else this.#notMounted.set(folder.path, problem);
+    }
+  }
+
+  /** Why a folder is not reached, by its own mount or by that of the folder it lies in; null when it is. */
+  #whyNotMounted(path: string): string | null {
+    for (const [outer, problem] of this.#notMounted) if (covers(outer, path)) return problem;
+    return null;
+  }
+
+  /** Mounts a folder at `at`, checked again first (it may lead elsewhere since): null, or why not. */
+  async #mount(folder: HeldFolder, at: string): Promise<string | null> {
     const folders = this.#options.folders;
     if (folders === undefined) return "this computer does not share folders";
     const check = await checkFolder(folder.path, folders.person, folder.write);
@@ -878,9 +1557,6 @@ export class Guard {
               await mkdir(folders.root, { recursive: true, mode: 0o750 });
               await chmod(folders.root, 0o750);
               if (this.#access !== undefined) await chown(folders.root, 0, this.#access.agentGid);
-              const at = sharedAt(folder.place, folders.root);
-              if ((await folders.mounter.mounted(folders.root)).includes(at))
-                await folders.mounter.unmount(at);
               return folders.mounter.mount(folder.path, at, folder.write);
             })();
     this.#options.log(
@@ -893,15 +1569,15 @@ export class Guard {
     return problem;
   }
 
-  async #mountShared(): Promise<void> {
-    for (const folder of this.#shared) await this.#mount(folder);
+  async #keepReview(changed: readonly string[]): Promise<void> {
+    await mkdir(this.#options.stateDir, { recursive: true, mode: 0o700 });
+    await writeFile(this.#reviewFile, `${JSON.stringify({ changed })}\n`, { mode: 0o600 });
   }
 
-  async #unmountAll(): Promise<void> {
-    const folders = this.#options.folders;
-    if (folders === undefined) return;
-    for (const point of await folders.mounter.mounted(folders.root))
-      await folders.mounter.unmount(point);
+  /** Takes back the review a sudo grant wrote ahead, unless there is one: sudo was allowed, or an off left it. */
+  async #dropReview(): Promise<void> {
+    if (!this.#sudoGranted && this.#review.length === 0)
+      await rm(this.#reviewFile, { force: true });
   }
 
   get #reviewFile(): string {
@@ -933,6 +1609,7 @@ export class Guard {
           request.minutes,
           request.publicKey,
           request.server,
+          request.reviewed,
         );
         socket.end(
           refused === null ? `ok ${JSON.stringify(this.state())}\n` : `error ${refused}\n`,
@@ -940,7 +1617,7 @@ export class Guard {
         return;
       }
       case "off":
-        await this.off();
+        if (this.live) await this.off();
         socket.end("ok\n");
         return;
       case "state":
@@ -981,7 +1658,7 @@ export class Guard {
         return;
       }
       case "open":
-        await this.#open(request.stream, socket);
+        await this.#open(request.stream, request.job, socket);
         return;
       case "acknowledge": {
         const refused = await this.acknowledge(request.pid, request.server);
@@ -1048,18 +1725,61 @@ export class Guard {
         socket.end(refused === null ? "ok {}\n" : `error ${refused}\n`);
         return;
       }
+      case "job": {
+        const { op: _, ...asked } = request;
+        const refused = await this.job(asked);
+        socket.end(
+          refused === null ? `ok ${JSON.stringify(this.state())}\n` : `error ${refused}\n`,
+        );
+        return;
+      }
+      case "end-job": {
+        const refused = await this.endJob(request.thread);
+        socket.end(
+          refused === null ? `ok ${JSON.stringify(this.state())}\n` : `error ${refused}\n`,
+        );
+        return;
+      }
+      case "show-code": {
+        const shown = await this.showCode(request.pid, request.server);
+        socket.end(
+          "problem" in shown ? `error ${shown.problem}\n` : `ok ${JSON.stringify(shown)}\n`,
+        );
+        return;
+      }
+      case "forget-phones":
+        await this.forgetPhones();
+        socket.end("ok\n");
+        return;
+      case "phone": {
+        const { op: _, ...asked } = request;
+        const answer = await this.phone(asked);
+        socket.end(`ok ${JSON.stringify({ ...answer, state: this.state() })}\n`);
+        return;
+      }
     }
   }
 
-  async #open(stream: number, socket: Bun.Socket<ConnectionData>): Promise<void> {
+  async #open(
+    stream: number,
+    job: string | undefined,
+    socket: Bun.Socket<ConnectionData>,
+  ): Promise<void> {
     if (this.#until === null) {
       socket.end("error agent access is off\n");
       return;
     }
     // A timer does not count the time the computer slept: the deadline is checked against the clock too.
-    if ((this.#options.now ?? Date.now)() >= this.#until) {
+    if (this.#now() >= this.#until) {
       void this.off();
       socket.end("error agent access is off\n");
+      return;
+    }
+    /** Its job ended, by its time or otherwise: as the clock says too, after a sleep. */
+    const jobOver = () =>
+      job !== undefined && this.#now() >= (this.#jobs.get(job)?.until ?? Number.NEGATIVE_INFINITY);
+    if (jobOver()) {
+      socket.end("error this chat's access to this computer has ended\n");
       return;
     }
     const changed = this.#snapshot === null ? [] : await changedSince(this.#snapshot);
@@ -1087,14 +1807,19 @@ export class Guard {
       { mode: 0o644 },
     );
     // Off may have come during the awaits above: no session starts after it.
-    if (this.#until === null || (this.#options.now ?? Date.now)() >= this.#until) {
+    if (this.#until === null || this.#now() >= this.#until) {
       await rm(configPath, { force: true });
       socket.end("error agent access is off\n");
       return;
     }
+    if (jobOver()) {
+      await rm(configPath, { force: true });
+      socket.end("error this chat's access to this computer has ended\n");
+      return;
+    }
     const session = this.#options.launcher.start(configPath);
     this.#sessions.add(session);
-    this.#openStreams.set(stream, { runs: 0, session });
+    this.#openStreams.set(stream, { runs: 0, session, job });
     socket.write("ok\n");
     // The open sessions are part of the state the person and the app see.
     this.#tell({ type: "state", state: this.state() });
@@ -1162,7 +1887,7 @@ export class Guard {
     const bound = socket.data.run;
     if (event.type === "start") {
       const open = this.#openStreams.get(stream);
-      const minute = Math.floor((this.#options.now ?? Date.now)() / 60_000);
+      const minute = Math.floor(this.#now() / 60_000);
       if (this.#runsThisMinute.minute !== minute) this.#runsThisMinute = { minute, count: 0 };
       if (
         bound !== null ||
@@ -1215,7 +1940,7 @@ export class Guard {
    * back before it are to be noted (0: none).
    */
   #shownOutput(data: ConnectionData, size: number): number | null {
-    const now = (this.#options.now ?? Date.now)();
+    const now = this.#now();
     const bucket = data.output;
     if (bucket.at === 0) bucket.at = now;
     bucket.tokens = Math.min(

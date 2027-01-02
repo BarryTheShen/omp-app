@@ -20,10 +20,10 @@ appId: app.ompapp.native
 - tapOn: "Chats"
 - tapOn: "Start a new chat"
 - extendedWaitUntil:
-    visible: "stream_steady banner test: Done. Open the chat"
+    visible: "stream_steady banner test: Done. Open chat"
     timeout: 180000
 - takeScreenshot: f18-banner
-- tapOn: "stream_steady banner test: Done. Open the chat"
+- tapOn: "stream_steady banner test: Done. Open chat"
 - extendedWaitUntil:
     visible: "Copy reply"
     timeout: 30000
@@ -42,10 +42,10 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Dashboard.*"
 - extendedWaitUntil:
-    visible: "stream_steady banner test: Done. Open the chat"
+    visible: "stream_steady banner test: Done. Open chat"
     timeout: 180000
 - takeScreenshot: f18-over-dashboard
-- tapOn: "stream_steady banner test: Done. Open the chat"
+- tapOn: "stream_steady banner test: Done. Open chat"
 - extendedWaitUntil:
     visible: "Copy reply"
     timeout: 30000

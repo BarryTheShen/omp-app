@@ -340,7 +340,7 @@ Without such a job the section shows only the version.
 
 | Message box | Keys |
 |---|---|
-| Send (while the chat works: steer) | Enter |
+| Send (steers the agent while a turn runs) | Enter |
 | New line | Shift+Enter, Alt+Enter |
 | Queue a follow-up, or approve a waiting request | Ctrl+Enter |
 | Deny a waiting request | Esc |
@@ -352,7 +352,7 @@ Without such a job the section shows only the version.
 | Choose the model | Alt+P |
 | In the model menu, star or unstar the highlighted model | Alt+S |
 | In the model menu, hide or show the highlighted model | Alt+H |
-| Hide or show a chat's questions | Alt+H |
+| Hide or show the agent's questions | Alt+H |
 | Next role's model (smol, default, slow) | Ctrl+P |
 | Previous role's model | Ctrl+Shift+P |
 | Voice input, start recording (Enter for Done, Esc cancels) | Alt+V |

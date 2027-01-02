@@ -82,6 +82,7 @@ import { RequestPrompt } from "./pairing/RequestPrompt";
 import { WordsNotice } from "./pairing/WordsNotice";
 import { Palette } from "./palette/Palette";
 import { Shortcuts } from "./palette/Shortcuts";
+import { useRequestNotifications } from "./panels/access/requestNotifications";
 import { ChatDetails } from "./panels/ChatDetails";
 import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
@@ -474,6 +475,7 @@ function Shell({
   // A turn that ends while the window is in the background, as omp's terminal notifies it (V19b).
   useSettledNotifications(useInbox(), useNotifySettings(client, folder));
   // A link that stopped answering shows as such and is opened again (#2789).
+  useRequestNotifications(client);
   useEffect(() => watchLink(client), [client]);
   useEffect(() => watchStuckLink(client), [client]);
   useEffect(() => deliverUnsentChats(client, launchFolder), [client, launchFolder]);

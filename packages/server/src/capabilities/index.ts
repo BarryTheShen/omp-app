@@ -52,6 +52,10 @@ const MCP_RECONNECT_UNAVAILABLE: CapabilityStatus = {
  * capability reaches the browser as unavailable even though the server handles it.
  */
 export const DEFAULT_HOST_CAPABILITIES = [
+  /** `A0.deviceAccess.work`: what chats ask for on linked computers, and the jobs that run there. */
+  "host.access-jobs",
+  /** `A0.deviceAccess.phoneAllow`: a request is allowed from the person's phone. */
+  "host.access-phone",
   "host.attachments",
   "host.checkpoints",
   "host.command-gateway",
@@ -68,6 +72,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.file-pages",
   /** `A1.workspaceFiles.archive`: the names inside a ZIP, TAR or TAR.GZ. */
   "host.file-archives",
+  /** `A1.workspaceFiles.pictureSizes`: how large pictures are, before they are loaded. */
+  "host.picture-sizes",
   "host.file-search",
   "host.git-state",
   /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */

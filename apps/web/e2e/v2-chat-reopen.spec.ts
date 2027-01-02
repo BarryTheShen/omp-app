@@ -129,7 +129,7 @@ realTest.describe("new UI: a chat that could not open", () => {
       const origin = new URL(page.url()).origin;
       await page.goto(`${origin}/?linked=1#chat=01a1ffff-0000-7000-8000-000000000000`);
       const missing = page.getByRole("alert").filter({
-        hasText: "Could not open this chat. The app's server no longer has it.",
+        hasText: "Could not open this chat. It is no longer available on the server.",
       });
       await expect(missing).toBeVisible({ timeout: 90_000 });
       await expect(missing.getByRole("button", { name: "Try again" })).toHaveCount(0);

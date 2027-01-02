@@ -15,16 +15,16 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Night watch, .*"
 - extendedWaitUntil:
-    visible: "Something may wake it"
+    visible: "Allow triggers"
     timeout: 20000
 - scrollUntilVisible:
-    element: "Add what wakes it"
+    element: "Add trigger"
     direction: DOWN
     centerElement: true
-- tapOn: "Add what wakes it"
+- tapOn: "Add trigger"
 - tapOn: "At a set time"
 - extendedWaitUntil:
-    visible: "What it does then"
+    visible: "Instructions"
     timeout: 10000
 - tapOn: "Saturday"
 - tapOn: "Sunday"
@@ -32,7 +32,7 @@ appId: app.ompapp.native
 - tapOn: "30 minutes"
 - tapOn: "Add"
 - extendedWaitUntil:
-    visible: "Write what it does then."
+    visible: "Enter the instructions."
     timeout: 5000
 - takeScreenshot: f22-time
 - tapOn:
@@ -43,22 +43,22 @@ appId: app.ompapp.native
     visible: "Every day at 6:30.PM, Read the night's logs"
     timeout: 10000
 - scrollUntilVisible:
-    element: "Add what wakes it"
+    element: "Add trigger"
     direction: DOWN
     centerElement: true
-- tapOn: "Add what wakes it"
+- tapOn: "Add trigger"
 - tapOn: "A new GitHub issue"
 - extendedWaitUntil:
-    visible: "Whose issues"
+    visible: "Issues opened by"
     timeout: 10000
 - tapOn: "Add"
 - extendedWaitUntil:
-    visible: "Say whose issues count: anybody can open one."
+    visible: "Enter whose issues count. Anyone can open an issue."
     timeout: 5000
 - takeScreenshot: f22-issue
 - tapOn: "Cancel"
-- tapOn: "Add what wakes it"
-- tapOn: "A program on this computer"
+- tapOn: "Add trigger"
+- tapOn: "A program on the server"
 - extendedWaitUntil:
     visible: "omp-app agent wake night-watch --from .*"
     timeout: 10000
@@ -67,52 +67,53 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - takeScreenshot: f22-wakes
 - scrollUntilVisible:
-    element: "Choose a repository"
+    element: "Select repository"
     direction: DOWN
     centerElement: true
-- tapOn: "Choose a repository"
+- tapOn: "Select repository"
 - extendedWaitUntil:
-    visible: "Choose workspace"
+    visible: "Select workspace"
     timeout: 10000
 # The folder it opens in is no repository: it says so and stays.
-- tapOn: "Choose workspace"
+- tapOn: "Select workspace"
 - extendedWaitUntil:
     visible: "There is no git repository in .*"
     timeout: 20000
 - takeScreenshot: f22-no-repository
 - tapOn: "site"
 - extendedWaitUntil:
-    visible: "Choose site"
+    visible: "Select site"
     timeout: 10000
-- tapOn: "Choose site"
+- tapOn: "Select site"
 - extendedWaitUntil:
-    visible: "Choose another"
+    visible: "Select another"
     timeout: 20000
 - assertVisible: ".*/site"
 - waitForAnimationToEnd
 - takeScreenshot: f22-repository
 - scrollUntilVisible:
-    element: "Add a folder"
+    element: "Add folder"
     direction: DOWN
     centerElement: true
 - takeScreenshot: f22-tools
-- tapOn: "Add a folder"
+- tapOn: "Add folder"
 - extendedWaitUntil:
-    visible: "A folder it may use"
+    visible: "Allow a folder"
     timeout: 10000
+# (The folder that is open; the page's own title begins the same.)
 - extendedWaitUntil:
-    visible: "Allow .*"
+    visible: "Allow (?!a folder).*"
     timeout: 10000
 - takeScreenshot: f22-folder
-- tapOn: "Allow .*"
+- tapOn: "Allow (?!a folder).*"
 - extendedWaitUntil:
     visible: ".*, May read"
     timeout: 20000
 - scrollUntilVisible:
-    element: "Add a site"
+    element: "Add site"
     direction: DOWN
     centerElement: true
-- tapOn: "Add a site"
+- tapOn: "Add site"
 - extendedWaitUntil:
     visible:
       id: "agent-site"
@@ -120,7 +121,7 @@ appId: app.ompapp.native
 - inputText: "two words"
 - tapOn: "Add"
 - extendedWaitUntil:
-    visible: "Write a site as example.com."
+    visible: "Enter a site as example.com."
     timeout: 5000
 - tapOn:
     id: "agent-site"
@@ -129,14 +130,14 @@ appId: app.ompapp.native
 - takeScreenshot: f22-site
 - tapOn: "Add"
 - extendedWaitUntil:
-    visible: "Take away example.com"
+    visible: "Remove example.com"
     timeout: 10000
 - scrollUntilVisible:
-    element: "Jobs a day, at most: 8"
+    element: "Maximum jobs per day: 8"
     direction: DOWN
     centerElement: true
 - takeScreenshot: f22-limits
-- tapOn: "Jobs a day, at most: 8"
+- tapOn: "Maximum jobs per day: 8"
 - extendedWaitUntil:
     visible:
       id: "agent-limit"
@@ -145,7 +146,7 @@ appId: app.ompapp.native
 - inputText: "12"
 - tapOn: "Save"
 - extendedWaitUntil:
-    visible: "Jobs a day, at most: 12"
+    visible: "Maximum jobs per day: 12"
     timeout: 10000
 - tapOn: "More"
 - tapOn: "Name and purpose"
@@ -198,12 +199,12 @@ appId: app.ompapp.native
 - takeScreenshot: f22-tour-1
 - tapOn: "Next"
 - extendedWaitUntil:
-    visible: "Make one"
+    visible: "Create one"
     timeout: 10000
 - takeScreenshot: f22-tour-2
 - tapOn: "Next"
 - extendedWaitUntil:
-    visible: "What is different"
+    visible: "Differences from a chat"
     timeout: 10000
 - takeScreenshot: f22-tour-3
 - tapOn: "Done"

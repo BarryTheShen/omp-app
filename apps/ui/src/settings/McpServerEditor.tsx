@@ -316,7 +316,7 @@ export function McpServerEditor({
               </RadioGroup>
             )}
             <RadioGroup
-              aria-label="How it is reached"
+              aria-label="Connection"
               className="gap-0"
               value={form.kind}
               onValueChange={(next) => {
@@ -324,7 +324,7 @@ export function McpServerEditor({
                   change({ kind: next as McpKind });
               }}
             >
-              <p className="text-xs text-t3">How it is reached</p>
+              <p className="text-xs text-t3">Connection</p>
               {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
               <label className={ROW}>
                 <RadioGroupItem value="stdio" aria-label="Local command" />
@@ -412,7 +412,7 @@ export function McpServerEditor({
                 </div>
               </>
             )}
-            <Field label="Timeout in seconds" hint="Empty: the default.">
+            <Field label="Timeout in seconds" hint="If empty, the default is used.">
               {(id) => (
                 <Input
                   id={id}

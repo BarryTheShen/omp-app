@@ -118,6 +118,9 @@ const QUOTED_FROM_PARTS: ReadonlySet<string> = new Set([
   "Message to all…",
   "Reconnecting to the app…",
   "Moving a chat from the app to the terminal…",
+  // The iPhone app names the device it runs on.
+  "Add iPhone…",
+  "Add iPad…",
 ]);
 
 /** A point of a list that begins with what it is about, not with a name: "**The folder** is the button…". */

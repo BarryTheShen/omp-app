@@ -21,7 +21,7 @@ export const APP_SECTIONS: readonly AppSection[] = [
   {
     id: "version",
     title: "Version and updates",
-    words: `${brand.name} omp-app release update newer what's new`,
+    words: `${brand.name} omp-app release update newer newest look for check what's new`,
   },
   { id: "setup", title: `Set up ${brand.name}`, words: "questions settings that fit setup wizard" },
   {
@@ -70,8 +70,8 @@ export const APP_SECTIONS: readonly AppSection[] = [
 ];
 
 /**
- * The sections a search (already trimmed and lower-cased) finds: by title or by their words. `sections`: another app's
- * own (the iPhone app has some the web app has not).
+ * The sections a search (already trimmed and lower-cased) finds: those named so first, then those that have it among their
+ * words. `sections`: another app's own (the iPhone app has some the web app has not).
  */
 export function appSectionsMatching(
   needle: string,
@@ -79,11 +79,14 @@ export function appSectionsMatching(
   sections: readonly AppSection[] = APP_SECTIONS,
 ): readonly AppSection[] {
   if (needle === "") return [];
-  return sections.filter(
-    (section) =>
-      (phone ? section.notOnPhone !== true : section.phoneOnly !== true) &&
-      `${section.title}\n${section.words}`.toLowerCase().includes(needle),
+  const here = sections.filter((section) =>
+    phone ? section.notOnPhone !== true : section.phoneOnly !== true,
   );
+  const isNamed = ({ title }: AppSection): boolean => title.toLowerCase().includes(needle);
+  return [
+    ...here.filter(isNamed),
+    ...here.filter((section) => !isNamed(section) && section.words.toLowerCase().includes(needle)),
+  ];
 }
 
 /** The element id of a section's place on the App page. */

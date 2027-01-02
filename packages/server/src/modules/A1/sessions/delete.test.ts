@@ -261,7 +261,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "The chat is still being finished. Try again in a moment.",
+          message: "The chat is still being finished. Try again soon.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -574,7 +574,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(error).toMatchObject({
           appError: {
             code: "conflict",
-            message: "The chat is still being finished. Try again in a moment.",
+            message: "The chat is still being finished. Try again soon.",
           },
         });
         expect(chat.state.released).toEqual([]);
@@ -661,7 +661,7 @@ describe("SessionFileStore.deleteSession", () => {
           appError: {
             code: "conflict",
             message:
-              "This chat is open outside the app, for example in a terminal. Close it there, then delete it.",
+              "This chat is open outside the app, for example in a terminal. Close it there before you delete it.",
           },
         });
         expect(restored).toEqual([]);

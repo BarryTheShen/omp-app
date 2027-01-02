@@ -256,8 +256,8 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
         />
       )}
       <Text style={styles.note}>
-        In its context now, as /session says it. When a chat is compacted, a summary takes the place
-        of its older messages; the whole chat still counts them.
+        The current context shows the figures of the /session command. When a chat is compacted, a
+        summary replaces the older messages. The entire chat still counts them.
       </Text>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </>
@@ -328,7 +328,7 @@ function WholeChatNumbers({ whole }: { whole: WholeChat | undefined }) {
   if ("problem" in whole) return <Numbers title={title} rows={[]} note={whole.problem} />;
   const { chat } = whole;
   if (chat === null)
-    return <Numbers title={title} rows={[]} note="The statistics hold nothing of this chat yet." />;
+    return <Numbers title={title} rows={[]} note="No statistics for this chat yet." />;
   const unpriced =
     chat.unpriced === 0
       ? ""
@@ -343,7 +343,7 @@ function WholeChatNumbers({ whole }: { whole: WholeChat | undefined }) {
         chat.subagents > 0 && ["Subagents", count(chat.subagents)],
         ["Tokens", short.format(chat.tokens)],
       ]}
-      note={`With its subagents${unpriced}.`}
+      note={`Includes subagents${unpriced}.`}
     />
   );
 }

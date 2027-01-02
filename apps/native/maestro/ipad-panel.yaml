@@ -11,7 +11,7 @@ appId: app.ompapp.native
     timeout: 60000
 - tapOn: "Start a new chat"
 - extendedWaitUntil:
-    visible: "What do you want to do\\?"
+    visible: "What do you want to work on\\?"
     timeout: 20000
 - assertVisible: "Close New chat"
 - assertVisible: "Close Fix the build"
@@ -46,7 +46,7 @@ appId: app.ompapp.native
 - inputText: "Thread from the iPad"
 - waitForAnimationToEnd
 - takeScreenshot: ipad-typing-panel
-- tapOn: "Open a thread for it"
+- tapOn: "Create thread"
 # It opens by itself when the server answers within a moment; on a slow runner it is only in the list.
 - extendedWaitUntil:
     visible:

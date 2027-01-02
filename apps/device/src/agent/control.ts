@@ -5,6 +5,7 @@
  * dialog the guard asks for it.
  */
 import { chmod, rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { z } from "zod";
 import { LONGEST_ON_MINUTES } from "../guard/guard";
 import type { Agent } from "./agent";
@@ -15,6 +16,8 @@ const Request = z.discriminatedUnion("op", [
     op: z.literal("on"),
     pid: z.number().int().positive(),
     minutes: z.number().int().min(1).max(LONGEST_ON_MINUTES),
+    /** The person reviewed what the last access left; their password confirms it with this. */
+    reviewed: z.boolean().optional(),
   }),
   z.strictObject({ op: z.literal("off") }),
   z.strictObject({ op: z.literal("acknowledge"), pid: z.number().int().positive() }),
@@ -61,6 +64,23 @@ const Request = z.discriminatedUnion("op", [
     threadId: z.string().min(1).max(200),
     chat: z.string().max(500),
   }),
+  /** A chat's whole job with one password: its time, its folders and maybe sudo. */
+  z.strictObject({
+    op: z.literal("job"),
+    pid: z.number().int().positive(),
+    threadId: z.string().min(1).max(200),
+    chat: z.string().max(500),
+    minutes: z.number().int().min(1).max(LONGEST_ON_MINUTES),
+    folders: z
+      .array(z.strictObject({ path: z.string().min(1).max(4_096), write: z.boolean() }))
+      .max(50),
+    sudoMinutes: z.number().int().min(1).max(30).nullable(),
+    reviewed: z.boolean().optional(),
+  }),
+  z.strictObject({ op: z.literal("end-job"), threadId: z.string().min(1).max(200) }),
+  /** A code for one more phone that may allow jobs, answered with the code itself: only for a window of the app's own. */
+  z.strictObject({ op: z.literal("phone-code"), pid: z.number().int().positive() }),
+  z.strictObject({ op: z.literal("remove-phone"), phone: z.string().min(1).max(60) }),
   z.strictObject({ op: z.literal("watch") }),
   /** Enrolls the running agent itself, so it links at the next turn-on without a restart. */
   z.strictObject({
@@ -90,23 +110,34 @@ export function agentStatus(agent: Agent): object {
     review: agent.review,
     folders: agent.folders,
     chats: agent.chats,
+    /** Null: this computer's guard knows no jobs yet. */
+    jobs: agent.jobs,
+    /** Null: this computer's guard takes no allowance from a phone yet. */
+    phones: agent.phones,
+    /** What `~/` stands for in a folder a chat asks for. */
+    home: homedir(),
   };
 }
 
 /** Serves the control socket at `path`; returns what stops it. */
 export async function serveControl(path: string, agent: Agent): Promise<() => void> {
   await rm(path, { force: true });
-  const listener = Bun.listen<{ buffer: string; stop: (() => void) | null }>({
+  const listener = Bun.listen<{
+    buffer: string;
+    decoder: TextDecoder;
+    stop: (() => void) | null;
+  }>({
     unix: path,
     socket: {
       open(socket) {
-        socket.data = { buffer: "", stop: null };
+        socket.data = { buffer: "", decoder: new TextDecoder(), stop: null };
       },
       data(socket, chunk) {
-        socket.data.buffer += new TextDecoder().decode(chunk);
+        socket.data.buffer += socket.data.decoder.decode(chunk, { stream: true });
         const at = socket.data.buffer.indexOf("\n");
         if (at === -1) {
-          if (socket.data.buffer.length > 4_000) socket.end();
+          // A job with its folders is the longest line.
+          if (socket.data.buffer.length > 40_000) socket.end();
           return;
         }
         const line = socket.data.buffer.slice(0, at);
@@ -127,7 +158,7 @@ export async function serveControl(path: string, agent: Agent): Promise<() => vo
             answer(null);
             return;
           case "on":
-            void agent.on(request.pid, request.minutes).then(answer);
+            void agent.on(request.pid, request.minutes, request.reviewed).then(answer);
             return;
           case "off":
             void agent.off().then(() => answer(null));
@@ -164,6 +195,26 @@ export async function serveControl(path: string, agent: Agent): Promise<() => vo
             return;
           case "add-chat":
             void agent.addChat(request.pid, request.threadId, request.chat).then(answer);
+            return;
+          case "job": {
+            const { op: _, pid, ...asked } = request;
+            void agent.job(pid, asked).then(answer);
+            return;
+          }
+          case "end-job":
+            void agent.endJob(request.threadId).then(answer);
+            return;
+          case "phone-code":
+            void agent
+              .showPhoneCode(request.pid)
+              .then((code) =>
+                socket.end(
+                  typeof code === "string" ? `error ${code}\n` : `ok ${JSON.stringify(code)}\n`,
+                ),
+              );
+            return;
+          case "remove-phone":
+            void agent.removePhone(request.phone).then(answer);
             return;
           case "enroll":
             void agent

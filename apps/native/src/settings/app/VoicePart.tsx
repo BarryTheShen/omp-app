@@ -194,7 +194,7 @@ export function VoicePart({ client }: { client: AppClient }) {
         />
       </Line>
       <Field
-        label="Words to recognise: names and jargon the server should expect (Kubernetes, Tailscale, Claude), sent with each part"
+        label="Words to recognize. Names and terms that the server should expect (Kubernetes, Tailscale, Claude), sent with each part"
         multiline
         maxLength={2000}
         value={words}

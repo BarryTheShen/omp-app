@@ -23,7 +23,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -34,7 +34,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -45,7 +45,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -56,7 +56,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -67,7 +67,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -78,7 +78,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -89,7 +89,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -100,7 +100,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -111,7 +111,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn:
@@ -122,12 +122,12 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - extendedWaitUntil:
     # With the keyboard up they are one pill. The first may be taken already on a busy runner: then nine wait (all ten
     # reaching omp is checked after).
-    visible: "(9|10) messages wait, show"
+    visible: "(9|10) messages queued, show"
     timeout: 15000
 - takeScreenshot: burst-queued

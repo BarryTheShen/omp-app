@@ -37,7 +37,7 @@ export function SecretsPart({ client }: { client: AppClient }) {
   const remove = (secret: SecretInfo): void =>
     Alert.alert(
       `Remove ${secret.name}?`,
-      "It is taken out of the secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again.",
+      "The secret is removed from the secrets file. Chats see the value wherever it appears, and its placeholder stops working. You can add the secret again.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -56,8 +56,8 @@ export function SecretsPart({ client }: { client: AppClient }) {
   return (
     <Section title="Secrets">
       <Text style={kit.muted}>
-        Keys and passwords the AI is shown only as placeholders: the value is put into a command
-        that uses it. Also in a chat's ＋ menu.
+        Keys and passwords that the agent sees only as placeholders. The value is inserted in
+        commands that use it. You can also add secrets in a chat's ＋ menu.
       </Text>
       <View style={kit.row}>
         <Button label="Add secret" onPress={() => setAdding(true)} />

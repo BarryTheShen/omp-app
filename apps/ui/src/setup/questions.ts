@@ -30,7 +30,7 @@ export const QUESTIONS: readonly SetupQuestion[] = [
       {
         value: "coding",
         label: "Coding in a project",
-        detail: "It thinks hard and asks before changing files",
+        detail: "The agent thinks longer and asks before changing files",
       },
       {
         value: "writing",

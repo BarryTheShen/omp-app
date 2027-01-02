@@ -28,9 +28,9 @@ export function resetsInWords(resetsAt: string | null, now: Date): string {
 
 /** When a window resets, as a clock time: "at 4:30 PM", "tomorrow 4:30 PM". */
 export function resetAtWords(resetsAt: string | null, now: Date): string {
-  if (resetsAt === null) return "it is not known when it resets";
+  if (resetsAt === null) return "the reset time is not known";
   const at = new Date(resetsAt);
-  if (Number.isNaN(at.getTime())) return "it is not known when it resets";
+  if (Number.isNaN(at.getTime())) return "the reset time is not known";
   return `resets ${atMoment(at, now.getTime())}`;
 }
 

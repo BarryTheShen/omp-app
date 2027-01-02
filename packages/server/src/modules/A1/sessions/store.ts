@@ -200,13 +200,13 @@ function heldFailure(
   ownViews = 0,
 ): AppFailure {
   if (serverProcess && !watchedByOthers(options, sessionId, ownViews)) {
-    return appFailure("conflict", "The chat is still being finished. Try again in a moment.", true);
+    return appFailure("conflict", "The chat is still being finished. Try again soon.", true);
   }
   return appFailure(
     "conflict",
     serverProcess
       ? SESSION_DELETE_OTHER_VIEW
-      : "This chat is open outside the app, for example in a terminal. Close it there, then delete it.",
+      : "This chat is open outside the app, for example in a terminal. Close it there before you delete it.",
     true,
   );
 }
@@ -487,7 +487,7 @@ export class SessionFileStore {
       entries = await fs.readdir(this.sessionsRoot, { withFileTypes: true });
     } catch (error) {
       if (isMissing(error)) return [];
-      throw appFailure("permission", "Unable to read the folders of the chats", true, error);
+      throw appFailure("permission", "Could not read the chat folders", true, error);
     }
 
     const folders: SessionFolder[] = [];
@@ -499,7 +499,7 @@ export class SessionFileStore {
         files = await fs.readdir(sessionDir, { withFileTypes: true });
       } catch (error) {
         if (isMissing(error)) continue;
-        throw appFailure("permission", "Unable to read a folder of chats", true, error);
+        throw appFailure("permission", "Could not read one of the chat folders", true, error);
       }
       const sessionCount = files.filter(
         (file) => file.isFile() && file.name.endsWith(".jsonl") && !file.name.includes(".bak"),
@@ -898,7 +898,7 @@ export class SessionFileStore {
       await fs.rm(sessionFile);
     } catch (error) {
       if (isMissing(error)) throw notListed();
-      throw appFailure("permission", "Unable to delete the chat's file", true, error);
+      throw appFailure("permission", "Could not delete the chat's file", true, error);
     } finally {
       this.#removing.delete(sessionFile);
     }
@@ -1003,7 +1003,7 @@ export class SessionFileStore {
       real = await this.#realPathOf(file.sessionFile);
       await fs.rm(file.sessionFile, { force: true });
     } catch (error) {
-      throw appFailure("permission", "Unable to delete the chat's file", true, error);
+      throw appFailure("permission", "Could not delete the chat's file", true, error);
     } finally {
       this.#removing.delete(file.sessionFile);
     }
@@ -1123,7 +1123,7 @@ export class SessionFileStore {
       realRoot = await fs.realpath(root);
     } catch (error) {
       if (isMissing(error)) throw notListed();
-      throw appFailure("permission", "Unable to read the chat's file", true, error);
+      throw appFailure("permission", "Could not read the chat's file", true, error);
     }
     if (!stat.isFile() || !isInside(realRoot, real)) throw notListed();
     return { sessionFile, real };
@@ -1163,7 +1163,7 @@ export class SessionFileStore {
     if (outcome.file) return outcome.file;
     if (outcome.missing) throw appFailure("not_found", "The chat's file does not exist", false);
     if (outcome.parseWarnings.some((warning) => warning.code === "read_error")) {
-      throw appFailure("permission", "Unable to read the chat's file", true);
+      throw appFailure("permission", "Could not read the chat's file", true);
     }
     throw appFailure("invalid_args", "Session file has no valid session header", false);
   }
@@ -1179,7 +1179,7 @@ export class SessionFileStore {
       stat = await fs.stat(sessionFile);
     } catch (error) {
       if (isMissing(error)) throw appFailure("not_found", "The chat's file does not exist", false);
-      throw appFailure("permission", "Unable to read the chat's file", true, error);
+      throw appFailure("permission", "Could not read the chat's file", true, error);
     }
     if (!stat.isFile()) throw appFailure("not_found", "The chat's file does not exist", false);
     const real = await this.#realPathOf(sessionFile);
@@ -1188,7 +1188,7 @@ export class SessionFileStore {
     if (outcome.file) return outcome.file;
     if (outcome.missing) throw appFailure("not_found", "The chat's file does not exist", false);
     if (outcome.parseWarnings.some((warning) => warning.code === "read_error")) {
-      throw appFailure("permission", "Unable to read the chat's file", true);
+      throw appFailure("permission", "Could not read the chat's file", true);
     }
     throw appFailure("invalid_args", "Session file has no valid session header", false);
   }
@@ -1205,7 +1205,7 @@ export class SessionFileStore {
       await fs.stat(sessionFile);
     } catch (error) {
       if (isMissing(error)) throw appFailure("not_found", "The chat's file does not exist", false);
-      throw appFailure("permission", "Unable to read the chat's file", true, error);
+      throw appFailure("permission", "Could not read the chat's file", true, error);
     }
     if (typeof args !== "string" && args.newest !== undefined) {
       const { subagents, total } = await newestSubagentTranscripts(

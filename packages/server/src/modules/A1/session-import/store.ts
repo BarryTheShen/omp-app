@@ -47,7 +47,7 @@ function validateArgs(args: SessionImportArgsValue): SessionImportArgsValue {
 function unsupportedImport(): AppFailure {
   return failure(
     "unavailable",
-    "The chat's program cannot import a session by itself.",
+    "This chat does not support importing sessions from the app.",
     false,
     IMPORT_CAPABILITY,
   );

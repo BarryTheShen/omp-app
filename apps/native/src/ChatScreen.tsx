@@ -1781,7 +1781,7 @@ export const ChatScreen = memo(function ChatScreen({
                                               ) : nothingSaid ? (
                                                 <Animated.View style={[styles.center, middle]}>
                                                   <Text style={styles.hello}>
-                                                    What do you want to do?
+                                                    What do you want to work on?
                                                   </Text>
                                                 </Animated.View>
                                               ) : (

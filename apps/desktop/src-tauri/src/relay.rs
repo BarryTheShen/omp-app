@@ -145,15 +145,15 @@ fn person_allows(app: &AppHandle, window: &tauri::WebviewWindow, server: &str) -
     let yes = app
         .dialog()
         .message(format!(
-            "{host} asks for the browser on this computer. Its chats could then read and use its tabs, and every site it \
-             is signed in to, as you.\n\nAllow it only if this is your own server."
+            "{host} requests access to the browser on this computer. Its chats can then read and use the browser's tabs \
+             and every website that it is signed in to.\n\nAllow this only if the server is your own."
         ))
         .title("Use this computer's browser")
         .kind(MessageDialogKind::Warning)
         .parent(window)
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Allow".to_owned(),
-            "Don't allow".to_owned(),
+            "Deny".to_owned(),
         ))
         .blocking_show();
     ASKING.store(false, Ordering::SeqCst);

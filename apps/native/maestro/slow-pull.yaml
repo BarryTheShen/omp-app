@@ -26,7 +26,7 @@ appId: app.ompapp.native
 # On a busy runner a long press can open the sheet a second time: pick again while it shows.
 - runFlow:
     when:
-      visible: "Send it later"
+      visible: "Send later"
     commands:
       - tapOn: "After this reply"
 - tapOn: "Hide keyboard"

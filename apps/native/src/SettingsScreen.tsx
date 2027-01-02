@@ -106,7 +106,7 @@ export function Sections({
           />
         );
       })}
-      {data === null ? <Text style={styles.muted}>Reading the settings…</Text> : null}
+      {data === null ? <Text style={styles.muted}>Loading the settings…</Text> : null}
       {data === null ? null : (
         <Text style={styles.foot}>
           {OMP} {data.omp}
@@ -189,7 +189,7 @@ export function ScopeSwitch({
       <Text style={styles.muted}>
         {settings.thisFolder
           ? `Saved in ${folder}/.omp for this folder only`
-          : "Saved for every folder"}
+          : "Saved for all folders"}
       </Text>
     </View>
   );

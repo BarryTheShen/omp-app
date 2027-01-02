@@ -43,7 +43,7 @@ appId: app.ompapp.native
     visible: "Saved"
     timeout: 20000
 - tapOn: "Done"
-- tapOn: "Open other.txt over the whole window"
+- tapOn: "Open other.txt in full size"
 - extendedWaitUntil:
     notVisible: "Close other.txt"
     timeout: 10000

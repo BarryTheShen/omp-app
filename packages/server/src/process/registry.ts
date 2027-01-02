@@ -35,7 +35,7 @@ export type StopPurpose = "deleted" | "opened" | "renamed" | "stopped";
 function stopRefused(purpose: StopPurpose): AppFailure {
   return new AppFailure({
     code: "conflict",
-    message: `The chat's program did not stop, so this chat was not ${purpose}. Try again in a moment.`,
+    message: `The chat's program did not stop, so this chat was not ${purpose}. Try again soon.`,
     retryable: true,
   });
 }

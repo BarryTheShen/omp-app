@@ -48,7 +48,7 @@ export function OverviewPart({
         <Tile
           name="Spent in 24 hours"
           value={today === null ? "…" : costWords(today.totals.cost)}
-          note={today === null ? "Reading the statistics" : requestWords(today.totals.requests)}
+          note={today === null ? "Loading the statistics" : requestWords(today.totals.requests)}
           color={colors.accent}
         />
         <Tile
@@ -184,7 +184,7 @@ function Statistics({ client }: { client: AppClient }) {
       {summary === null ? (
         problem === null ? (
           <Text style={kit.muted}>
-            Reading the statistics… The first time every chat is read: it can take a minute.
+            Loading the statistics… The first time can take a minute, because every chat is read.
           </Text>
         ) : null
       ) : (
@@ -233,7 +233,7 @@ function Statistics({ client }: { client: AppClient }) {
               <Text style={kit.note}>
                 {shown === "24h"
                   ? `Cost per hour. The highest was ${costWords(highest)}.`
-                  : `Cost per day, the days from midnight UTC; the most, ${costWords(highest)}.`}
+                  : `Cost per day, with days from midnight UTC. The highest was ${costWords(highest)}.`}
               </Text>
             </View>
           ) : null}

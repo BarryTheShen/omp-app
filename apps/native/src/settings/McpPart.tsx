@@ -75,7 +75,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
           setWhole(true);
         },
         (failure: unknown) =>
-          setProblem(`The MCP files could not be read: ${failureWords(failure)}`),
+          setProblem(`Could not load the MCP files. ${asSentence(failureWords(failure))}`),
       );
     await Promise.all([files, readLive()]);
   }, [client, folder, readLive]);
@@ -159,7 +159,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
   const remove = (server: McpConfigServer): void =>
     Alert.alert(
       `Remove ${server.name}?`,
-      `It is taken out of ${server.scope === "project" ? "this folder's MCP file" : "your MCP file"}, with its settings and keys. To have it back, add it again.`,
+      `The server is removed from ${server.scope === "project" ? "this folder's MCP file" : "your MCP file"}, including its settings and keys. You can add it again.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -186,8 +186,8 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
   return (
     <Section title="MCP servers">
       <Text style={kit.muted}>
-        Programs that give chats more tools. Yours reach every folder; a folder's own reach the
-        chats in it.
+        Programs that give the agent more tools. Your servers are available in all folders. A
+        folder's servers are available only in that folder.
         {chat === null ? " Open a chat to see which servers connect." : ""}
       </Text>
       <View style={kit.row}>
@@ -195,7 +195,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
       </View>
       {servers === null ? (
         problem === null ? (
-          <Text style={kit.muted}>Reading the MCP servers…</Text>
+          <Text style={kit.muted}>Loading the MCP servers…</Text>
         ) : null
       ) : servers.length === 0 && elsewhere.length === 0 ? (
         <Text style={kit.muted}>
@@ -289,7 +289,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                       {words === null ? "" : ` · ${words}`}
                     </Text>
                     <Text style={kit.note}>
-                      Found in another app's settings: it can be turned on or off here.
+                      Found in another app's settings. You can turn it on or off here.
                     </Text>
                   </View>
                   <AppSwitch

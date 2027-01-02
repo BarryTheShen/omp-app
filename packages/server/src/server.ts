@@ -17,6 +17,7 @@ import {
   FRAMES_DEFLATE,
   FRAMES_PARAM,
   FrameContext,
+  jsonWithoutHalves,
   LAUNCH_TICKET_PATH,
   LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
@@ -596,7 +597,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     readonly wsDeflate: boolean;
     session?: DispatcherSession;
     /** A machine's access link (#20), not a page: it never reaches the dispatcher. */
-    readonly accessLink?: true;
+    readonly accessLink?: { readonly knowsJobs: boolean };
     access?: AccessLink;
     /** A carrier of the user's browser (`/browser-relay`), not a page: it never reaches the dispatcher. */
     readonly relayCarrier?: CarryLinkKind;
@@ -700,7 +701,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       if (options.deviceAccess !== undefined) {
         const answer = await deviceAccessRoute(request, url, options.deviceAccess, {
           hostAllowed: (each) => hostAllowed(each, policy()),
-          upgrade: (each) =>
+          upgrade: (each, knowsJobs) =>
             server.upgrade(each, {
               data: {
                 id: randomId(),
@@ -711,7 +712,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
                 hadToken: false,
                 deflateFrames: false,
                 wsDeflate: false,
-                accessLink: true,
+                accessLink: { knowsJobs },
               },
             }),
         });
@@ -819,12 +820,13 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       // read: kept open, it went on with a reply cut off mid-line that no event finished (live test, 2026-12-11).
       closeOnBackpressureLimit: true,
       open: (socket) => {
-        if (socket.data.accessLink && options.deviceAccess !== undefined) {
+        if (socket.data.accessLink !== undefined && options.deviceAccess !== undefined) {
           socket.data.access = options.deviceAccess.hub.attach(
             (frame) => {
               socket.send(JSON.stringify(frame));
             },
             (code, reason) => socket.close(code, reason),
+            socket.data.accessLink.knowsJobs,
           );
           return;
         }
@@ -912,7 +914,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           // Bun drops what it cannot send (status 0: the connection closed, or its buffer is full). The session ends,
           // and the socket with it: a session closed under an open socket left the client waiting on a link that
           // carried nothing more.
-          const text = JSON.stringify(ServerFrameSchema.parse(frame));
+          const text = jsonWithoutHalves(JSON.stringify(ServerFrameSchema.parse(frame)));
           // A large frame is announced first, so the client takes the link for busy, not silent, while it comes.
           const coming = beat.coming(text.length);
           if (coming !== null) write(coming);

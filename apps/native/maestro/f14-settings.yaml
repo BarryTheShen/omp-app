@@ -48,10 +48,10 @@ appId: app.ompapp.native
 - tapOn: "Tool, row 1"
 - inputText: "bash"
 - pressKey: Enter
-- tapOn: "bash: What it may do: Allow"
+- tapOn: "bash: Permission: Allow"
 - tapOn: "Ask"
 - extendedWaitUntil:
-    visible: "bash: What it may do: Ask"
+    visible: "bash: Permission: Ask"
     timeout: 10000
 - takeScreenshot: f14-table
 - tapOn: "Save"
@@ -78,10 +78,10 @@ appId: app.ompapp.native
     centerElement: true
 - tapOn: "Add to Image URL Backends"
 - extendedWaitUntil:
-    visible: "Search the choices"
+    visible: "Search choices"
     timeout: 10000
 - takeScreenshot: f14-choices
-- tapOn: "Search the choices"
+- tapOn: "Search choices"
 - inputText: "imgu"
 - extendedWaitUntil:
     notVisible: "ImageShack"
@@ -89,9 +89,9 @@ appId: app.ompapp.native
 - takeScreenshot: f14-choices-found
 - tapOn: "Imgur"
 - extendedWaitUntil:
-    visible: "Take Imgur out"
+    visible: "Remove Imgur"
     timeout: 20000
 - tapOn: "Reset Image URL Backends"
 - extendedWaitUntil:
-    notVisible: "Take Imgur out"
+    notVisible: "Remove Imgur"
     timeout: 20000

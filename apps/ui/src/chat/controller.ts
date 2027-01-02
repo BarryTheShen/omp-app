@@ -1553,15 +1553,16 @@ export class ChatController {
     const { turn } = this.store.activityMark;
     const result = await this.#request("navigate_tree", { entryId });
     if (result.cancelled) return null;
-    // The host's `leaf_changed` may have come first and read the window from there already.
     // A turn that began since goes on from there already.
     if (this.store.activityMark.turn !== turn) this.#refreshWindow("rewind");
     else if (this.#leaf !== result.leafId) {
       this.#leaf = result.leafId;
       this.store.leavesBranch();
       // The message is out of the chat already: its words come back whether or not this read gets through.
-      await this.#reloadWindow("rewind").catch(() => this.#refreshWindow("rewind-retry"));
+      await this.#reloadWindow("rewind").catch(() => void this.#refreshWindow("rewind-retry"));
     }
+    // The host's `leaf_changed` came first and reads the window from there: until it has, the message stands in the chat.
+    else await this.#leafRead?.catch(() => undefined);
     return { text: result.editorText ?? "", images: result.editorImages ?? [] };
   }
 
@@ -1760,7 +1761,7 @@ export class ChatController {
   /** Tests an MCP server through this chat's omp (`/mcp test`, #16): it connects and counts the server's tools. */
   async mcpTest(name: string, scope: McpCommandScope): Promise<McpCommandActionResult> {
     const threadId = this.#threadId;
-    if (threadId === null) throw new Error("Open a chat first: MCP servers run inside a chat.");
+    if (threadId === null) throw new Error("Open a chat first. MCP servers run inside a chat.");
     return await this.client
       .port(McpCommandsPort)
       .action({ threadId, operationId: crypto.randomUUID(), operation: "test", name, scope });
@@ -2537,8 +2538,11 @@ export class ChatController {
     if (next === this.#leaf) return;
     this.#leaf = next;
     if (next !== undefined) this.store.leavesBranch();
-    this.#refreshWindow("leaf");
+    this.#leafRead = this.#refreshWindow("leaf");
   }
+
+  /** The read of the chat from where an Edit moved it to, once omp told of the move (`#followLeaf`). */
+  #leafRead: Promise<void> | null = null;
 
   #onEvent(payload: ChatSessionEvent, seq: number): void {
     if (!this.#live) {
@@ -2643,10 +2647,12 @@ export class ChatController {
 
   /**
    * Reads the newest window again after omp wrote to the file; a new chat's file waits for omp's first reply. A read the
-   * link dropped under (a phone asleep, a server restart) is made again on the new link, which it waits for.
+   * link dropped under (a phone asleep, a server restart) is made again on the new link, which it waits for. Returns the
+   * first read.
    */
-  #refreshWindow(cause: string, from?: string | null, retried = false): void {
-    this.#reloadWindow(cause, from).catch((error: unknown) => {
+  #refreshWindow(cause: string, from?: string | null, retried = false): Promise<void> {
+    const read = this.#reloadWindow(cause, from);
+    read.catch((error: unknown) => {
       // Of a chat closed meanwhile nothing is to be read any more.
       if (this.#disposed) return;
       if (error instanceof AppFailure && error.appError.code === "not_found") return;
@@ -2656,6 +2662,7 @@ export class ChatController {
       }
       throw error;
     });
+    return read;
   }
 
   /**
@@ -3130,7 +3137,7 @@ function olderServer(failure: unknown, cannot: string): unknown {
 function olderSearch(failure: unknown): unknown {
   if (failure instanceof AppFailure && failure.appError.omp?.code === "unknown_method") {
     return new Error(
-      "This chat still runs on the version from before the update, which has no search engine keys. It moves to the new one once this reply ends.",
+      "This chat still runs an earlier version without search engine keys. It updates when this reply ends.",
     );
   }
   return olderServer(failure, "set search engine keys");
@@ -3138,8 +3145,8 @@ function olderSearch(failure: unknown): unknown {
 
 /** The words for a chat still on an omp from before pause: the server moves it to the new omp once its reply ends. */
 const OLDER_OMP =
-  "This chat still runs on the version from before the update. It moves to the new one once this reply ends; Stop ends the reply now.";
+  "This chat still runs an earlier version. It updates when this reply ends. Select Stop to end the reply now.";
 
 /** The words for a file attached in a chat still on an omp from before files: it moves to the new omp once settled. */
 const OLDER_OMP_FILES =
-  "This chat still runs on the version from before the update, which takes no files. It moves to the new one once this reply ends; attach the file again then.";
+  "This chat still runs an earlier version that does not accept files. It updates when this reply ends. Attach the file again then.";

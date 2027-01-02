@@ -47,9 +47,7 @@ export async function stillSignedOut(chat: SigningChat, what: SignedOut): Promis
 export async function signBackIn(chat: SigningChat, name: string): Promise<boolean> {
   const provider = await providerOf(chat, name);
   if (provider === undefined)
-    throw new Error(
-      `There is no sign-in page for ${name}: its key is set in Settings, under ${OMP}.`,
-    );
+    throw new Error(`There is no sign-in page for ${name}. Set its key in Settings, under ${OMP}.`);
   if ((await chat.login(provider.id)).cancelled) return false;
   for (const notice of chat.store.getSnapshot().notices)
     if (signedOutOf(notice.text)?.name === name) chat.closeNotice(notice.id);

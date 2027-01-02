@@ -56,7 +56,7 @@ export function SignInPart() {
   return (
     <Section title="Sign-in">
       {chat === null ? (
-        <Text style={kit.muted}>Open a chat to sign in: it is done inside a chat.</Text>
+        <Text style={kit.muted}>Open a chat to sign in. The sign-in runs in a chat.</Text>
       ) : (
         <Providers chat={chat} />
       )}
@@ -82,7 +82,7 @@ function Providers({ chat }: { chat: NativeChat }) {
         },
         (failure: unknown) => {
           setProviders((shown) => shown ?? []);
-          setProblem(`The providers could not be listed: ${failureWords(failure)}`);
+          setProblem(`Could not load the providers. ${asSentence(failureWords(failure))}`);
         },
       ),
     [chat],
@@ -109,7 +109,7 @@ function Providers({ chat }: { chat: NativeChat }) {
       )
       .finally(() => setBusy(null));
   };
-  if (providers === null) return <Text style={kit.muted}>Reading the providers…</Text>;
+  if (providers === null) return <Text style={kit.muted}>Loading the providers…</Text>;
   const signedIn = providers.filter((provider) => provider.authenticated);
   const choices = providers.filter((provider) => provider.available);
   const choose = (): void =>
@@ -183,7 +183,8 @@ function AccountsRow({
         setProblem(null);
       },
       (failure: unknown) => {
-        if (current) setProblem(`The accounts could not be listed: ${failureWords(failure)}`);
+        if (current)
+          setProblem(`Could not load the accounts. ${asSentence(failureWords(failure))}`);
       },
     );
     return () => {

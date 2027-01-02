@@ -506,7 +506,7 @@ export const PALETTES: readonly Palette[] = [
     name: "Nord Light",
     family: "Nord",
     mode: "light",
-    source: `${NORD}; the light theme is the app's, from Nord's own colours`,
+    source: `${NORD}. The light theme is the app's, from Nord's own colors`,
     colors: {
       page: "#d8dee9",
       panel: "#eceff4",

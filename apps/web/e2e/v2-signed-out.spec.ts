@@ -1,4 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import {
@@ -23,7 +25,15 @@ realTest.use({
   // The chat's own model, not the harness's.
   defaultModel: false,
   seedExtensions: { "sign-in.ts": STAND_IN_EXTENSION },
-  serverEnv: { OMP_APP_BROWSER_PORT: "0", OMP_APP_BROWSER_NO_SANDBOX: "1" },
+  // Another program has the port of the app's own browser, as a browser of the person's may: it takes one of its own.
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures used from the first argument
+  serverEnv: async ({}, use) => {
+    const other = createServer((_, answer) => answer.writeHead(404).end());
+    await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+    const { port } = other.address() as AddressInfo;
+    await use({ OMP_APP_BROWSER_PORT: String(port), OMP_APP_BROWSER_NO_SANDBOX: "1" });
+    other.close();
+  },
   seedEntries: {
     entries: [
       { type: "model_change", model: SIGNED_OUT_TURN.model },
@@ -265,7 +275,7 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
 
       const soon = page.getByRole("region", { name: "stand-in's sign-in" });
       await expect(soon).toContainText(
-        "stand-in's sign-in ends in 2 days. Chats that use it then stop.",
+        "stand-in's sign-in expires in 2 days. Chats that use it then stop.",
         {
           timeout: 30_000,
         },

@@ -250,7 +250,7 @@ realTest.describe("new UI side panel", () => {
       await expect(tab("Progress")).toHaveAttribute("aria-pressed", "true");
       const progress = panel(page).getByRole("tabpanel", { name: "Progress" });
       await expect(progress).toContainText("No goal in this chat.");
-      await expect(progress).toContainText("There is no to-do list in this chat.");
+      await expect(progress).toContainText("The agent has no to-do list in this chat.");
       await boxes(page).first().fill("make_todos");
       await boxes(page).first().press("Enter");
       const todos = progress.getByRole("region", { name: "Todos", exact: true });
@@ -277,10 +277,10 @@ realTest.describe("new UI side panel", () => {
       // Plan mode (omp offers it here: the box shows its chip) turns on and off from the panel.
       await progress.getByRole("button", { name: "Turn on" }).click();
       await expect(progress).toContainText(
-        "On: the chat plans and changes nothing until you approve.",
+        "On. The agent plans and changes nothing until you approve.",
       );
       await progress.getByRole("button", { name: "Turn off" }).click();
-      await expect(progress).toContainText("Off: the chat works right away.");
+      await expect(progress).toContainText("Off. The agent works on the chat directly.");
 
       // Subagents: the chat's, live; a click opens it in the chat's place, where Stop stops it.
       await tab("Subagents").click();

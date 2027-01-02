@@ -1390,6 +1390,46 @@ describe("NativeChat", () => {
     expect(chat.store.getSnapshot().phase).toBe("live");
   });
 
+  test("Edit gives the message's words back once it is gone from the chat, also when omp told of the move before its answer", async () => {
+    const said = (id: string) => ({
+      type: "message",
+      id,
+      parentId: null,
+      message: { role: "user", content: id },
+    });
+    const windowEntries = [said("e1"), said("e2")];
+    let windows: Promise<void> | undefined;
+    let answer = (_: unknown): void => undefined;
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      windowEntries,
+      windowsWait: () => windows ?? Promise.resolve(),
+      answers: { navigate_tree: () => new Promise((done) => (answer = done)) },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    await settle();
+    const entries = () => chat.store.getSnapshot().entries.length;
+    const edit = chat.rewind("e2");
+    await settle();
+    let read = (): void => undefined;
+    windows = new Promise((done) => (read = done));
+    windowEntries.pop();
+    link.event({ type: "leaf_changed", leafId: "e1", atEnd: false });
+    answer({ cancelled: false, leafId: "e1", editorText: "the words" });
+    const shown = edit.then(entries);
+    await settle();
+    expect(entries()).toBe(2);
+    read();
+    expect(await shown).toBe(1);
+    expect((await edit)?.text).toBe("the words");
+    await chat.dispose();
+  });
+
   describe("after an Edit, the chat goes on", () => {
     const edited = async (
       over: { readonly answers?: Record<string, () => Promise<unknown>> } = {},

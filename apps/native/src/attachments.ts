@@ -3,6 +3,7 @@
  * a picture goes to the model with the message; any other file is uploaded into the chat's own folder (omp's
  * `local://`), a chunk at a time, and the message names it (`withAttached`).
  */
+import { brand } from "@omp-app/contracts/brand";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
@@ -51,7 +52,7 @@ export function sizeText(bytes: number): string {
 /** The camera may not be used: iOS asks only once, after that only Settings can allow it. */
 export class CameraRefused extends Error {
   constructor() {
-    super("The camera is not allowed. Turn on Camera on this app's page in the device's Settings.");
+    super(`${brand.short} cannot use the camera. Allow it in Settings → ${brand.short} → Camera.`);
   }
 }
 

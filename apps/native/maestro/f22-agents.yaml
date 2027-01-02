@@ -10,9 +10,9 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "Chats"
 - extendedWaitUntil:
-    visible: "Board keeper, When you give it a job"
+    visible: "Board keeper, When you assign a job"
     timeout: 20000
-- tapOn: "Board keeper, When you give it a job"
+- tapOn: "Board keeper, When you assign a job"
 - extendedWaitUntil:
     visible:
       id: "agent-job"
@@ -26,7 +26,7 @@ appId: app.ompapp.native
     id: "agent-job"
 - inputText: "slow_tool 240 look at the boards"
 - takeScreenshot: f22-typing
-- tapOn: "Give it the job"
+- tapOn: "Assign job"
 - extendedWaitUntil:
     visible: "slow_tool 240 look at the boards, Working for .*from you.*"
     timeout: 120000
@@ -70,7 +70,7 @@ appId: app.ompapp.native
 - tapOn: "Chat"
 - tapOn: "Chats"
 - extendedWaitUntil:
-    visible: "Board keeper, When you give it a job"
+    visible: "Board keeper, When you assign a job"
     timeout: 30000
 # (The chat itself is still open under the list.)
 - assertNotVisible: "slow_tool 240 look at the boards, running"

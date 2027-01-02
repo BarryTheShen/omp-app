@@ -38,8 +38,8 @@ export async function dollarsAllowed(definition: string): Promise<number | null>
 
 export interface AgentStoreOptions {
   readonly now?: () => number;
-  /** Ports of this computer that no agent's page may name: the app's own. */
-  readonly appPorts?: readonly number[];
+  /** Ports of this computer that no agent's page may name, asked at each change: the app's own, its browser's may move. */
+  readonly appPorts?: () => readonly number[];
   /** Told of an agent, or its notes, whose file could not be read: it is left out, and its file kept beside it. */
   readonly onUnreadable?: (path: string, reason: string) => void;
 }
@@ -54,7 +54,7 @@ export class AgentStore {
   /** What its agents' chats leave in the person's folders. */
   readonly stays = new Stays(() => this.list().map(({ id }) => [id, this.folderOf(id)] as const));
   readonly #now: () => number;
-  readonly #appPorts: readonly number[];
+  readonly #appPorts: () => readonly number[];
   readonly #onUnreadable: NonNullable<AgentStoreOptions["onUnreadable"]>;
   readonly #agents = new Map<AgentId, Kept>();
   readonly #spent = new Map<AgentId, SpentBook>();
@@ -67,7 +67,7 @@ export class AgentStore {
   private constructor(folder: string, options: AgentStoreOptions) {
     this.folder = folder;
     this.#now = options.now ?? Date.now;
-    this.#appPorts = options.appPorts ?? [];
+    this.#appPorts = options.appPorts ?? (() => []);
     this.#onUnreadable = options.onUnreadable ?? (() => {});
   }
 
@@ -245,10 +245,11 @@ export class AgentStore {
       for (const wake of given.wakes)
         if (wake.kind === "time" && !isZone(wake.zone))
           throw new AgentRefused(`This server does not know the time zone "${wake.zone}".`);
-      const port = ownPorts(given.can.hosts).find((each) => this.#appPorts.includes(each));
+      const apps = this.#appPorts();
+      const port = ownPorts(given.can.hosts).find((each) => apps.includes(each));
       if (port !== undefined)
         throw new AgentRefused(
-          `Port ${port} belongs to the ${brand.name} itself. Agents cannot access it.`,
+          `Port ${port} belongs to ${brand.name} itself. Agents cannot access it.`,
         );
       const now = this.#now();
       const agent: Agent = {

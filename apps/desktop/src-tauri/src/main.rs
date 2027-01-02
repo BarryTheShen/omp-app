@@ -14,7 +14,7 @@
 //! "Open in the full app"), shows that chat in a window on that server (see `chat_link.rs`).
 //!
 //! Agent access on this computer (#20): the commands behind the side bar's Agent access panel, the tray icon while
-//! access is on and the notification during an agent session (see `access.rs`).
+//! access is on and the notifications of what a chat asks for (see `access.rs`).
 
 // Agent access and the app's own update are Linux's (sshd, polkit, a `.deb`); elsewhere their commands answer in words.
 #[cfg(target_os = "linux")]
@@ -28,7 +28,10 @@ mod clipboard;
 mod commands;
 mod downloads;
 mod file_downloads;
-// WebKitGTK's own needs: its GStreamer plugin cache and its Super key. Other systems' webviews have neither problem.
+// WebKitGTK's own needs: its rate of pictures, its GStreamer plugin cache and its Super key. Other systems' webviews have
+// none of these problems.
+#[cfg(target_os = "linux")]
+mod frame_rate;
 #[cfg(target_os = "linux")]
 mod gstreamer;
 #[cfg(target_os = "linux")]
@@ -100,6 +103,11 @@ fn main() {
             access::access_extend,
             access::access_sudo,
             access::access_events,
+            access::access_job,
+            access::access_end_job,
+            access::access_phone_code,
+            access::access_remove_phone,
+            access::access_requests,
             access::access_remove,
             access::access_allow_folder,
             access::access_deny_folder,
@@ -131,7 +139,9 @@ fn main() {
                     server::quit(app.clone());
                 }
             }
-            WindowEvent::Focused(true) => server::focused(window.app_handle(), window.label()),
+            WindowEvent::Focused(true) if windows::is_of_the_app(window.label()) => {
+                server::focused(window.app_handle(), window.label())
+            }
             WindowEvent::Destroyed => server::destroyed(window.app_handle(), window.label()),
             _ => {}
         })

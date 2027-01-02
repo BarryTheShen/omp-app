@@ -105,8 +105,8 @@ function CodeToScan({ client }: { client: AppClient }) {
             </Svg>
           </View>
           <Text style={kit.muted}>
-            In {brand.name} on the new device, press Scan a code and point it at this one. For its
-            browser, use the device's camera.
+            In {brand.name} on the new device, select Scan a code and point the camera at this code.
+            In a browser, use the device's camera.
           </Text>
           <Text style={kit.note}>
             After the scan, allow the device here. The code changes every two minutes and works for

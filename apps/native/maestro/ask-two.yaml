@@ -7,7 +7,7 @@ appId: app.ompapp.native
     timeout: 20000
 - assertVisible: "${ONE}"
 - assertVisible: "${TWO}"
-- assertVisible: "Check one .* asks to pair\\. The server sees it come from its own computer.*"
+- assertVisible: "Check one .* asks to pair\\. The request comes from the server itself.*"
 - takeScreenshot: ask-two
 - tapOn: "Allow Check one"
 - extendedWaitUntil:

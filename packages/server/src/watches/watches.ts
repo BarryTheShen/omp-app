@@ -1,5 +1,6 @@
 import {
   FolderPath,
+  firstLetters,
   WATCH_BAD_TOLD,
   WATCH_EVERY_MIN,
   Watch,
@@ -189,7 +190,7 @@ export class Watches {
         path,
         until,
         command:
-          line.length <= COMMAND_SHOWN_MAX ? line : `${line.slice(0, COMMAND_SHOWN_MAX - 1)}…`,
+          line.length <= COMMAND_SHOWN_MAX ? line : `${firstLetters(line, COMMAND_SHOWN_MAX - 1)}…`,
         running: false,
         startedAt: null,
         next: now,

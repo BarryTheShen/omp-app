@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Switch } from "@/components/ui/switch";
 import { setGroupTools, useGroupTools } from "../chat/groupTools";
 import { ServerSection } from "../desktop/ServerSection";
+import { OMP } from "../ompName";
 import { KeyList } from "../palette/Shortcuts";
 import { usePhone } from "../phone";
 import { PushSection } from "../push/PushSection";
@@ -48,8 +49,8 @@ export function AppPage({
     <section aria-label="App settings">
       <h2 className="pt-5 text-lg font-medium text-t1">App</h2>
       <p className="mt-1 text-sm text-t2">
-        Its version, how it looks, the server it is connected to, what its chats run on, the devices
-        paired with it, {phone ? "and debug log" : "debug log and keyboard shortcuts"}.
+        Version, appearance, server connection, {OMP}, paired devices,{" "}
+        {phone ? "and debug log" : "debug log and keyboard shortcuts"}.
       </p>
       <Anchor id="version" />
       <AppVersionSection client={client} />
@@ -92,9 +93,9 @@ export function AppPage({
         ruled
         words={
           <>
-            Two or more tool calls in a row show as one line, with the short lines written between
-            them (&ldquo;Checking the queue:&rdquo;): what the chat is doing, and how many calls.
-            Click it to see each call.
+            Two or more tool calls in a row are shown as one line, including the agent's short lines
+            between them (&ldquo;Checking the queue:&rdquo;). The line shows the current action and
+            the number of calls. Select the line to see each call.
           </>
         }
       >

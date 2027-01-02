@@ -50,7 +50,7 @@ export function buildDebugReport(options: DebugReportOptions): string {
       `log files: ${options.directory}`,
       "",
       "This report contains the app's own log (no prompts, file contents, tokens or keys are written to",
-      "it) and the list of the processes of the chats and the statistics. File paths and error messages can appear in it.",
+      "it) and the list of the processes of the chats and the statistics. It can contain file paths and error messages.",
     ].join("\n"),
     `--- last ${lines} log lines ---\n${readLogTail(options.directory, lines)}`,
     `--- the processes of the chats and the statistics ---\n${options.processes ?? "(not collected)"}`,

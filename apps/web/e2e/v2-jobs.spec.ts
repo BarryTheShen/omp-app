@@ -51,7 +51,7 @@ realTest.describe("new UI Jobs panel", () => {
       await expect(job(page).getByRole("button", { name: "Cancel job" })).toHaveCount(0);
       await job(page).getByRole("button", { name: "All jobs" }).click();
       await expect(
-        jobs(page).getByRole("button", { name: /^sleep 120 && echo job-0: bash, cancelled, / }),
+        jobs(page).getByRole("button", { name: /^sleep 120 && echo job-0: bash, canceled, / }),
       ).toBeVisible();
 
       expect(realApp.problems).toEqual([]);

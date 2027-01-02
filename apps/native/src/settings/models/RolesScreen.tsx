@@ -22,7 +22,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
     return (
       <View style={styles.screen}>
         <Text style={[kit.muted, styles.pad]}>
-          Open a chat to set the roles: its model hub reads them in the chat's folder.
+          Open a chat to set the roles. The roles are loaded in the chat's folder.
         </Text>
       </View>
     );
@@ -59,7 +59,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
       contentContainerStyle={styles.content}
     >
       <Text style={styles.words}>
-        Which model each role uses (default, slow, smol, …) and at which thinking level
+        The model and thinking level of each role (default, slow, smol, …)
         {hub === null
           ? ""
           : hub.storage === "session"

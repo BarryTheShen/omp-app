@@ -137,7 +137,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
           appError: {
             code: "conflict",
             message:
-              "This chat is in use outside the app, for example in a terminal, so it can't be renamed right now. Close it there, then try again.",
+              "Could not rename the chat. It is in use outside the app, for example in a terminal. Close it there, then try again.",
             retryable: true,
           },
         });

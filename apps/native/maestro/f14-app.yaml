@@ -26,21 +26,21 @@ appId: app.ompapp.native
     start: 97%, 40%
     end: 97%, 32%
     duration: 500
-- tapOn: "Save quick prompts"
+- tapOn: "Save prompts"
 - tapOn: "App"
 - tapOn: "omp"
 - extendedWaitUntil:
-    visible: "Your chats run on omp .*|This server found no omp to run."
+    visible: "Your chats run on omp .*|This server has no omp installed."
     timeout: 20000
 - tapOn: "App"
 - tapOn: "Watches"
 - extendedWaitUntil:
-    visible: "Looks every 6 h, last .*"
+    visible: "Checks every 6 h, last .*"
     timeout: 20000
 - takeScreenshot: f14-watches
 - tapOn: "Stop The new certificate"
 - extendedWaitUntil:
-    visible: "Nothing is watched."
+    visible: "No active watches."
     timeout: 20000
 - tapOn: "App"
 - tapOn: "Devices"
@@ -48,29 +48,29 @@ appId: app.ompapp.native
     visible: "Pair a new device"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "What is written on it does not count as your word yet: it was let in by .*"
+    visible: "Messages from this device are not verified as yours yet, because .*"
     timeout: 20000
 - takeScreenshot: f14-not-counted
-- tapOn: "It is mine"
+- tapOn: "Confirm as mine"
 - extendedWaitUntil:
-    notVisible: "What is written on it does not count .*"
+    notVisible: "Messages from this device are not verified .*"
     timeout: 20000
 - tapOn: "Pair a new device"
 # A code to scan, and behind it the one to type.
 - extendedWaitUntil:
-    visible: "In omp app on the new device, press Scan a code .*"
+    visible: "In omp app on the new device, select Scan a code .*"
     timeout: 20000
 - scrollUntilVisible:
-    element: "Type a code instead"
+    element: "Enter a code instead"
     direction: DOWN
     centerElement: true
-- tapOn: "Type a code instead"
+- tapOn: "Enter a code instead"
 - extendedWaitUntil:
     visible: "On the new device, open .*"
     timeout: 20000
 - takeScreenshot: f14-devices
 - tapOn: "App"
-- tapOn: "What needs your yes"
+- tapOn: "Actions that need approval"
 - extendedWaitUntil:
     visible:
       id: "your-yes"
@@ -83,11 +83,11 @@ appId: app.ompapp.native
     start: 97%, 40%
     end: 97%, 32%
     duration: 500
-- tapOn: "Save what needs your yes"
+- tapOn: "Save list"
 # It is saved: there is nothing more to save.
 - extendedWaitUntil:
     visible:
-      text: "Save what needs your yes"
+      text: "Save list"
       enabled: false
     timeout: 20000
 - tapOn: "App"
@@ -103,12 +103,12 @@ appId: app.ompapp.native
 - pressKey: Enter
 - tapOn: "Save Bark"
 - extendedWaitUntil:
-    visible: "Notifications also go to https://api.day.app."
+    visible: "Notifications are also sent to https://api.day.app."
     timeout: 20000
 - takeScreenshot: f18-bark
 - tapOn: "Remove Bark"
 - extendedWaitUntil:
-    visible: "Notifications no longer go to Bark."
+    visible: "Notifications are no longer sent to Bark."
     timeout: 20000
 - tapOn: "App"
 - scrollUntilVisible:

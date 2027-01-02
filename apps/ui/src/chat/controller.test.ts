@@ -848,6 +848,27 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("Edit gives the message's words back once it is gone from the chat, also when omp told of the move before its answer", async () => {
+    const { controller, answers, entries, file, tells } = setUp({ ids: [] }, "/chats/a.jsonl");
+    file.written = 4;
+    await controller.open();
+    await settle();
+    let answer = (_: object): void => undefined;
+    answers.navigate_tree = new Promise((done) => (answer = done));
+    const edit = controller.rewind("e3");
+    let read = (): void => undefined;
+    file.answers = () => new Promise<undefined>((done) => (read = () => done(undefined)));
+    tells({ type: "leaf_changed", leafId: "e2", atEnd: false });
+    answer({ cancelled: false, leafId: "e2", editorText: "m3" });
+    const shown = edit.then(() => entries());
+    await settle();
+    expect(entries()).toEqual([1, 2, 3, 4]);
+    read();
+    expect(await shown).toEqual([1, 2]);
+    expect((await edit)?.text).toBe("m3");
+    await controller.dispose();
+  });
+
   test("what is said right after an Edit made elsewhere stays, though the read of where that moved to lands after it", async () => {
     const { controller, count, entries, file, tells } = setUp({ ids: [] }, "/chats/a.jsonl");
     file.written = 4;

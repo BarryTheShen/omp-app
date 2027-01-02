@@ -5,7 +5,12 @@ import type {
   ProcessStatus,
   ThreadId,
 } from "@omp-app/contracts";
-import { AppFailure, checkScrubbed, OmpProcessId as OmpProcessIdSchema } from "@omp-app/contracts";
+import {
+  AppFailure,
+  asSentence,
+  checkScrubbed,
+  OmpProcessId as OmpProcessIdSchema,
+} from "@omp-app/contracts";
 import type { LineDuplex } from "../chat-program/client";
 import type { ChatProgram } from "../harness/harness";
 
@@ -100,7 +105,7 @@ function spawnFailure(cause: unknown): AppFailure {
   const message = cause instanceof Error ? cause.message : String(cause);
   return new AppFailure({
     code: "omp_exited",
-    message: `The chat's program could not start: ${message}`,
+    message: `The chat's program could not start. ${asSentence(message)}`,
     retryable: true,
   });
 }
@@ -109,7 +114,7 @@ function writeFailure(cause: unknown): AppFailure {
   const message = cause instanceof Error ? cause.message : String(cause);
   return new AppFailure({
     code: "omp_exited",
-    message: `Not sent to the chat's program: ${message}`,
+    message: `Could not send data to the chat's program. ${asSentence(message)}`,
     retryable: true,
   });
 }
@@ -131,7 +136,7 @@ function crashFailure(
 ): AppFailure {
   const reason = signal !== null ? `signal ${signal}` : `exit code ${exitCode}`;
   const words = lastWords(stderrTail);
-  const message = `The chat's program exited (${reason})${words === null ? "" : `: ${words}`}`;
+  const message = `The chat's program stopped (${reason})${words === null ? "" : `. ${asSentence(words)}`}`;
   return new AppFailure({ code: "omp_exited", message, retryable: true });
 }
 
@@ -247,8 +252,7 @@ class SpawnedOmpProcess implements OmpProcess {
 
   async #writeNow(line: string): Promise<void> {
     const stdin = this.#child?.stdin;
-    if (stdin === undefined)
-      throw writeFailure(new Error("The chat's program has not been started"));
+    if (stdin === undefined) throw writeFailure(new Error("The chat's program is not running"));
     try {
       stdin.write(line);
       await stdin.flush();

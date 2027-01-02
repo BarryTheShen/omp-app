@@ -1367,7 +1367,7 @@ describe("createAppClient", () => {
       state: "closed",
       error: {
         code: "permission",
-        message: `This page address is not allowed to reach ${brand.name}`,
+        message: `This address cannot access ${brand.name}`,
         retryable: false,
       },
       refusal: "origin",
@@ -1377,7 +1377,7 @@ describe("createAppClient", () => {
     expect(sameStream.error).toMatchObject({
       appError: {
         code: "permission",
-        message: `This page address is not allowed to reach ${brand.name}`,
+        message: `This address cannot access ${brand.name}`,
         retryable: false,
       },
     });

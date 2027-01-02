@@ -17,16 +17,16 @@ appId: app.ompapp.native
     below:
       text: "Agents"
 - extendedWaitUntil:
-    visible: "Takes feature requests"
+    visible: "Receives feature requests"
     timeout: 5000
-- tapOn: "Takes feature requests"
+- tapOn: "Receives feature requests"
 - waitForAnimationToEnd
 - longPressOn:
     text: "look after the boards, .*"
     below:
       text: "Agents"
 - extendedWaitUntil:
-    visible: "✓ Takes feature requests"
+    visible: "✓ Receives feature requests"
     timeout: 5000
 - takeScreenshot: f23-takes-requests
 - tapOn: "Cancel"

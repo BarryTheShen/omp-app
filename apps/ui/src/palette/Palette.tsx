@@ -689,7 +689,7 @@ export function Palette({
                 )}
                 {group === "Commands" && typedOnly && (
                   <p className="px-2 py-1.5 text-xs text-t3">
-                    Type to find a theme, a tour or one of the chat's commands
+                    Type to search themes, tours and the chat's commands
                   </p>
                 )}
               </CommandGroup>

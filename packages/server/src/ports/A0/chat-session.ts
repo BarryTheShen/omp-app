@@ -30,6 +30,7 @@ import {
   type FirstPromptsArgs,
   type FirstPromptsResult,
   FolderPath,
+  firstLetters,
   firstPromptTextOf,
   isUiStateEvent,
   lightEntry,
@@ -315,7 +316,7 @@ const FIRST_PROMPT_CHARS = 200;
 function noteFirstPrompt(entry: ChatEntry, sent: string): void {
   if (entry.firstPrompt !== undefined) return;
   const text = firstPromptTextOf(sent).replace(/\s+/g, " ").trim();
-  if (text !== "") entry.firstPrompt = text.slice(0, FIRST_PROMPT_CHARS);
+  if (text !== "") entry.firstPrompt = firstLetters(text, FIRST_PROMPT_CHARS);
 }
 /** The connection a queued task opens a chat for (#14): no page has it, so the task lets its view go once it has sent. */
 const TASK_CONNECTION = "app:tasks";
@@ -701,7 +702,7 @@ function commandEvent(event: ChatEvent): CommandSessionEvent | undefined {
 function failedStart(words: string | null = null): AppError {
   return {
     code: "omp_exited",
-    message: `The chat's program stopped while it was starting${words === null ? ". Try again." : `: ${words}`}`,
+    message: `The chat's program stopped while it was starting${words === null ? ". Try again." : `. ${asSentence(words)}`}`,
     retryable: true,
   };
 }
@@ -752,7 +753,7 @@ function renameRefusedForAnotherOmp(): AppFailure {
   return new AppFailure({
     code: "conflict",
     message:
-      "This chat is in use outside the app, for example in a terminal, so it can't be renamed right now. Close it there, then try again.",
+      "Could not rename the chat. It is in use outside the app, for example in a terminal. Close it there, then try again.",
     retryable: true,
   });
 }
@@ -791,7 +792,7 @@ function requestFailure(method: string, error: unknown): AppFailure {
       // The words A0's RPC port used for omp's refusal: plain words, never omp's own text.
       return new AppFailure({
         code: "agent_busy",
-        message: "The chat is still working on something.",
+        message: "The chat is still busy.",
         retryable: true,
         omp,
       });
@@ -2514,7 +2515,7 @@ export class ChatSessionPortRuntime {
       if (held === "yes") throw renameRefusedForAnotherOmp();
       if (held === "unknown") {
         throw unavailable(
-          "The app can't tell whether this chat is in use outside it, for example in a terminal, so nothing was renamed.",
+          "Could not check if this chat is in use outside the app, for example in a terminal, so it was not renamed.",
         );
       }
       const entry = this.#entry(args.threadId);
@@ -2525,7 +2526,7 @@ export class ChatSessionPortRuntime {
         throw new AppFailure({
           code: "conflict",
           message:
-            "This chat was written to from outside the app during the rename, so the new title went to a copy. The original keeps its old title, and the copy is listed as its own chat.",
+            "Another program started to use this chat during the rename. The new title was saved in a copy, which is listed as its own chat. The original keeps its old title.",
           retryable: false,
         });
       }
@@ -3636,7 +3637,7 @@ export class ChatSessionPortRuntime {
       throw new AppFailure({
         code: "omp_exited",
         message:
-          "The chat's program stopped before this chat was saved, so it can't be continued. Start a new chat.",
+          "The chat's program stopped before this chat was saved, so the chat cannot continue. Start a new chat.",
         retryable: false,
       });
     }
@@ -4666,7 +4667,7 @@ export class ChatSessionPortRuntime {
     throw new AppFailure({
       code: "conflict",
       message:
-        "This chat is open outside the app, for example in a terminal, so nothing was sent. Close it there, then reload this page.",
+        "This chat is open outside the app, for example in a terminal, so your message was not sent. Close it there, then reload this page.",
       retryable: true,
     });
   }
@@ -4861,7 +4862,7 @@ export class ChatSessionPortRuntime {
     if (existing !== undefined && existing !== entry) {
       throw new AppFailure({
         code: "conflict",
-        message: "The chat's program switched to a session already open in another chat.",
+        message: "The chat's program switched to a session that is already open in another chat.",
         retryable: false,
       });
     }

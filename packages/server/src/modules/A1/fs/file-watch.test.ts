@@ -159,7 +159,7 @@ describe("the watch registry", () => {
 
   test("the message says what the person can see, in plain words", () => {
     const message = fileWatchMessage({ state: "limited", reason: "watcher-limit", failing: 2 });
-    expect(message).toContain(`${brand.name} can't watch some of its files for changes`);
+    expect(message).toContain(`${brand.name} cannot watch some of its files for changes`);
     expect(message).toContain("this computer has no file watchers left");
     expect(message).toContain(
       "To free some, close programs that watch many files, such as editors.",
@@ -172,13 +172,13 @@ describe("the watch registry", () => {
 
   test("a watch that fails for another reason says what it did, with no cause clause", () => {
     expect(fileWatchMessage({ state: "limited", reason: "watch-failed", failing: 1 })).toBe(
-      `${brand.name} can't watch some of its files for changes. It checks these files every second instead, so changes appear slightly later.`,
+      `${brand.name} cannot watch some of its files for changes. It checks these files every second instead, so changes appear slightly later.`,
     );
   });
 
   test("a full computer names its cause in the same message", () => {
     expect(fileWatchMessage({ state: "limited", reason: "watcher-limit", failing: 1 })).toBe(
-      `omp app cannot watch some of its files for changes because this computer has no file watchers left. To free some, close programs that watch many files, such as editors. It checks these files every second instead, so changes appear slightly later.`,
+      `${brand.name} cannot watch some of its files for changes because this computer has no file watchers left. To free some, close programs that watch many files, such as editors. It checks these files every second instead, so changes appear slightly later.`,
     );
   });
 });

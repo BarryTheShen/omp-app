@@ -61,6 +61,26 @@
       <allow_active>auth_self</allow_active>
     </defaults>
   </action>
+  <!-- One question for a whole job; the guard lists every part of it in the message. -->
+  <action id="dev.ompapp.device.job">
+    <description>Allow a chat to work on this computer</description>
+    <message>A chat in omp app will be able to run commands on this computer, as its agent account, for a limited time, and to use the folders and administrator rights it asked for.</message>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+  <!-- Before the code for a phone is shown: from then on that phone allows jobs without sudo in place of the password. -->
+  <action id="dev.ompapp.device.phone">
+    <description>Let an iPhone or iPad allow chats on this computer</description>
+    <message>An iPhone or iPad that scans the next code can allow chats in omp app to run commands on this computer, as its agent account, and to use folders in your home folder, until you remove it in Agent access. It can never allow sudo.</message>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
   <!-- Setup and remove run as root through pkexec, matched by the program's path and its first argument: an
        administrator's password, every time. -->
   <action id="dev.ompapp.device.setup">

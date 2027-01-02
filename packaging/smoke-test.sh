@@ -62,7 +62,7 @@ status=0
   -u AWS_BEDROCK_SKIP_AUTH AWS_EC2_METADATA_DISABLED=true \
   timeout 60 "$chat_host" __omp_app_chat </dev/null >"$work/chat-host.out" 2>"$work/chat-host.err") || status=$?
 [[ $status == 0 ]] && grep -q '^{"kind":"hello"' "$work/chat-host.out" &&
-  grep -q -F 'No model is set up yet. Sign in to a provider under Settings' "$work/chat-host.err" || {
+  grep -q -F 'No model is set up yet. Sign in to a provider or add an API key under Settings' "$work/chat-host.err" || {
   echo "FAIL: the chat host did not start with no model and say how to set one up (exit $status)" >&2
   tail -n 5 "$work/chat-host.err" >&2
   exit 1
@@ -124,7 +124,7 @@ grep -q -F -x "omp: $omp_version at $chat_host" "$report" || { echo "FAIL: the d
 ! grep -q -F -- "$token" "$report" || { echo "FAIL: the launch token is in the debug report" >&2; exit 1; }
 # omp in the terminal: `omp-app tui` checks the packaged chat host first, then stops, since this run has no terminal.
 tui=$("$app" tui "$work/folder" </dev/null 2>&1) && { echo "FAIL: 'omp-app tui' ran without a terminal" >&2; exit 1; }
-grep -q -F 'and this is not one' <<<"$tui" || { echo "FAIL: 'omp-app tui' did not stop for want of a terminal:" >&2; echo "$tui" >&2; exit 1; }
+grep -q -F 'the tui command requires a terminal' <<<"$tui" || { echo "FAIL: 'omp-app tui' did not stop for want of a terminal:" >&2; echo "$tui" >&2; exit 1; }
 
 kill "$pid"
 wait "$pid" 2>/dev/null || true

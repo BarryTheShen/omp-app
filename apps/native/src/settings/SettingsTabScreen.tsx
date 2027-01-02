@@ -52,7 +52,7 @@ export function SettingsTabScreen({
       automaticallyAdjustKeyboardInsets
     >
       {tab === undefined ? (
-        <Text style={styles.muted}>{settings.problem ?? "Reading the settings…"}</Text>
+        <Text style={styles.muted}>{settings.problem ?? "Loading the settings…"}</Text>
       ) : (
         <>
           <Text style={styles.lead}>{tab.lead}</Text>
@@ -78,8 +78,8 @@ export function SettingsTabScreen({
           ) : tab.id === "model" ? (
             <View style={styles.part}>
               <Text style={styles.note}>
-                Which model each role uses (default, slow, smol, …), its thinking level, its
-                fallbacks and the presets. A chat's own model and level are also in its ＋ menu.
+                The model of each role (default, slow, smol, …), its thinking level, fallbacks and
+                presets. A chat's own model and level are also in its ＋ menu.
               </Text>
               <View style={styles.links}>
                 <Button label="Roles and models" onPress={onRoles} />

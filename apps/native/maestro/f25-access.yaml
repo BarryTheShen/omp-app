@@ -1,0 +1,71 @@
+# A chat asks for a computer: this iPhone is added to it with the code on its screen, and the request is then allowed
+# with Face ID in the place of its question, for less time and without the folder. `stand-in-computer.ts` checks what the
+# phone signed, as a real computer does. sim-check.ts makes the chat and its request, and says yes as Face ID.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+    arguments:
+      scannedCode: ${CODE}
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: ".*The build on the laptop.*"
+    timeout: 20000
+- tapOn: ".*The build on the laptop.*"
+- extendedWaitUntil:
+    visible: "Details.*"
+    timeout: 30000
+- tapOn: "Details.*"
+- extendedWaitUntil:
+    visible: "More panels"
+    timeout: 10000
+- tapOn: "More panels"
+- tapOn: "Agent access"
+- extendedWaitUntil:
+    visible: "Requests cannot be allowed on this iPhone yet."
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f25-not-added
+- tapOn: "Add this iPhone to laptop"
+# iOS asks once whether the app may use Face ID.
+- extendedWaitUntil:
+    visible: "(Requests on laptop can now be allowed on this iPhone.|Allow|OK)"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "(Allow|OK)"
+    commands:
+      - tapOn: "(Allow|OK)"
+- extendedWaitUntil:
+    visible: "Requests on laptop can now be allowed on this iPhone."
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: f25-added
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "1 thing for you to do.*"
+    timeout: 20000
+- tapOn: "1 thing for you to do.*"
+- extendedWaitUntil:
+    visible: "Allow this chat to use laptop\\?"
+    timeout: 20000
+- tapOn: "Allow this chat to use laptop\\?"
+- extendedWaitUntil:
+    visible: "Read and change ~/projects/app"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f25-asked
+- tapOn: "Time: 1 h"
+- tapOn: "30 min"
+- tapOn: "Read and change ~/projects/app"
+- waitForAnimationToEnd
+- takeScreenshot: f25-less
+- tapOn: "Allow “The build”"
+- extendedWaitUntil:
+    notVisible: "Allow this chat to use laptop\\?"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: f25-allowed

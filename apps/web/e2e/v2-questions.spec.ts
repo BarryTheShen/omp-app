@@ -107,7 +107,7 @@ realTest.describe("questions that wait for you", () => {
       // Folded to one line, and shown again.
       await card.getByRole("button", { name: "Collapse the questions" }).click();
       await expect(card).toHaveCount(0);
-      const folded = page.getByRole("region", { name: "The chat's questions, folded" });
+      const folded = page.getByRole("region", { name: "The chat's questions, collapsed" });
       await expect(folded).toContainText("1 question is waiting for you");
       await folded.getByRole("button", { name: "Show" }).click();
       await expect(card).toBeVisible();

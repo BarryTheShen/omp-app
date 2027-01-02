@@ -31,8 +31,8 @@ export function QuestionsSection({
       )}
       {chats !== null && chats.length === 0 && (
         <p className="text-sm text-t3">
-          No chat is stopped waiting for you. When one stops to ask you, the question shows here and
-          above its message box.
+          No chats are waiting for your answer. When an agent asks you a question, it appears here
+          and above the chat's message box.
         </p>
       )}
       {(chats ?? []).map((chat) => {

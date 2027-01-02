@@ -17,7 +17,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Spent in 24 hours.*"
     timeout: 20000
-- assertVisible: "Chats by what they do"
+- assertVisible: "Chats by state"
 - scrollUntilVisible:
     element: "Statistics"
     direction: DOWN
@@ -36,7 +36,7 @@ appId: app.ompapp.native
 # Open its chat is in the thread's details sheet (ThreadHead).
 - tapOn: "Phone made thread: details"
 - extendedWaitUntil:
-    visible: "Open its chat"
+    visible: "Open chat"
     timeout: 20000
 - tapOn: "Done"
 - swipe:
@@ -48,14 +48,14 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: "Questions"
 - extendedWaitUntil:
-    visible: "No chat is stopped waiting for you.*|Questions from .*"
+    visible: "No chats are waiting for your answer.*|Questions from .*"
     timeout: 20000
 - takeScreenshot: f13-questions
 - tapOn:
     text: "Chats"
     index: 0
 - extendedWaitUntil:
-    visible: "(Pause|Continue|Open) .*|No chat is running now."
+    visible: "(Pause|Continue|Open) .*|No chats are running."
     timeout: 20000
 - takeScreenshot: f13-chats
 - tapOn: "Tasks"
@@ -72,14 +72,14 @@ appId: app.ompapp.native
     start: "50%,45%"
     end: "50%,98%"
     duration: 400
-- tapOn: "At a time"
+- tapOn: "At a set time"
 - tapOn: "In an hour"
 # The keyboard covers the form's lower half: the page scrolls up to Queue it.
 - scrollUntilVisible:
-    element: "Queue it"
+    element: "Queue message"
     direction: DOWN
     centerElement: true
-- tapOn: "Queue it"
+- tapOn: "Queue message"
 - extendedWaitUntil:
     visible: "Task: Phone task for later"
     timeout: 20000

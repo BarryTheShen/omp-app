@@ -91,7 +91,7 @@ function CodeToScan({ client }: { readonly client: AppClient }): ReactNode {
           <Qr text={code.link} label="QR code for the new device to scan" />
           <div className="flex min-w-0 max-w-xs flex-1 basis-56 flex-col gap-1.5 text-sm text-t2">
             <p>
-              In {brand.name} on the new device, press <b className="font-medium">Scan a code</b>{" "}
+              In {brand.name} on the new device, select <b className="font-medium">Scan a code</b>{" "}
               and point the camera at this code. In a browser, use the device's camera.
             </p>
             <p className="text-xs text-t3">

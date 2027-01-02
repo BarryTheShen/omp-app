@@ -3,6 +3,7 @@ import {
   AppFailure,
   asSentence,
   chatsNamedIn,
+  firstLetters,
   GLANCE_READS,
   READING_A_CHAT,
   RECENT_CLOSED_MS,
@@ -150,7 +151,7 @@ function wordsBeside(entries: readonly WorkThreadEntry[], at: number): string | 
   const words = wrote(entries[at + 1], TOGETHER_MS) ?? wrote(entries[at - 1], SAME_GO_MS);
   return words === undefined || words.length <= WAITING_WORDS_MAX
     ? words
-    : `${words.slice(0, WAITING_WORDS_MAX - 1)}…`;
+    : `${firstLetters(words, WAITING_WORDS_MAX - 1)}…`;
 }
 
 /** How many of a thread's entries a page holds that says it holds `have`: a thread only grows, unless it was put back. */
@@ -366,7 +367,7 @@ export function glanceList(list: WorkThreadList): WorkThreadList {
         owner: summary.owner,
         createdBy: summary.createdBy,
         progress: progress === null ? null : { done: progress.done, total: progress.total },
-        last: last === null ? null : { ...last, text: last.text.slice(0, GLANCE_WORDS) },
+        last: last === null ? null : { ...last, text: firstLetters(last.text, GLANCE_WORDS) },
       };
     }),
     mainChat: list.mainChat,

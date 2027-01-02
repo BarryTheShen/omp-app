@@ -154,7 +154,7 @@ const TABLE = {
     hotkey: "enter",
     scope: "box",
     group: "Message box",
-    label: "Send (while the chat works: steer)",
+    label: "Send (steers the agent while a turn runs)",
   },
   newline: {
     hotkey: "shift+enter, alt+enter",
@@ -211,7 +211,7 @@ const TABLE = {
     hotkey: "alt+h",
     scope: "pane",
     group: "Message box",
-    label: "Hide or show a chat's questions",
+    label: "Hide or show the agent's questions",
   },
   nextRole: {
     hotkey: "ctrl+p",

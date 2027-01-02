@@ -608,7 +608,7 @@ export const Composer = memo(function Composer({
         open={modelPickerOpen}
         onOpenChange={onModelPickerOpenChange}
         onError={(failure) =>
-          setProblem(`Could not change the thinking level. ${asSentence(errorText(failure))}`)
+          setProblem(`Could not switch the model. ${asSentence(errorText(failure))}`)
         }
       />
       {thinkingLevel !== null && !lacks.has("thinking") && (
@@ -700,7 +700,7 @@ export const Composer = memo(function Composer({
           waiting
             ? "Sending…"
             : queueing
-              ? "Queue (Enter): taken in without stopping"
+              ? "Queue (Enter). The agent reads the message without stopping."
               : "Send (Enter)"
         }
         outlined={queueing}

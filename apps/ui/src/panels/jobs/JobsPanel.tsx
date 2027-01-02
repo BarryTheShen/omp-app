@@ -435,7 +435,7 @@ function JobView({
         All jobs
       </button>
       {job === undefined || status === undefined ? (
-        <p className="px-2 text-[0.8125rem] text-t3">This job is no longer kept.</p>
+        <p className="px-2 text-[0.8125rem] text-t3">This job is no longer available.</p>
       ) : (
         <>
           <div className="flex flex-col gap-1 px-2">
