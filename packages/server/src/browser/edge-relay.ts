@@ -3,7 +3,7 @@ import {
   publishRelayEndpoint,
 } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/discovery";
 import type { Logger } from "../logging";
-import { awakeOf, awakeWord } from "./awake";
+import { awakeOf, awakeWord, BEAT } from "./awake";
 import { type Answered, type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
 import type { BrowserDoor, DoorKeeper } from "./door";
 import { OwnRelay } from "./own-relay";
@@ -59,6 +59,8 @@ export type CarryLink =
       readonly kind: "extension" | "relay";
       readonly device: string | null;
       readonly awake?: boolean;
+      /** An extension's carrier listens for the beat; an older one would give it to the extension. */
+      readonly beat?: boolean;
     }
   | { readonly kind: "channel"; readonly id: string; readonly device: string | null };
 
@@ -76,7 +78,7 @@ export interface RelayHost {
 }
 
 /** How often the link of a browser on another computer says that it is there. */
-export const RELAY_BEAT_MS = 15_000;
+const RELAY_BEAT_MS = 15_000;
 
 const IDLE: EdgeRelayState = {
   running: false,
@@ -121,6 +123,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   readonly #logger: Logger | undefined;
   readonly #cut: () => void;
   readonly #open: () => boolean;
+  readonly #beatMs: number;
   #own: OwnRelay | null = null;
   /** The relay of a browser on this computer, or another program's on the app's port, while a browser is linked to it. */
   #near: { readonly address: string; readonly side: RelaySide } | null = null;
@@ -156,6 +159,8 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     readonly cut?: () => void;
     /** Chats of the version before run on, which reach the browser at the app's own relay (`own-relay.ts`). */
     readonly olderChats?: () => boolean;
+    /** How often a carrier's link says that it is there (tests). */
+    readonly beatMs?: number;
     /** omp's own unless given (tests). */
     readonly discovery?: RelayDiscovery;
   }) {
@@ -165,6 +170,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#logger = options.logger;
     this.#cut = options.cut ?? (() => undefined);
     this.#open = options.olderChats ?? (() => false);
+    this.#beatMs = options.beatMs ?? RELAY_BEAT_MS;
     this.#discovery = options.discovery ?? OMP_DISCOVERY;
     options.door.keep(this);
   }
@@ -300,9 +306,11 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#carriers += 1;
     this.#carrier = link.device;
     this.#joined();
+    const beat = link.beat ? setInterval(() => carrier.send(BEAT), this.#beatMs) : undefined;
     const finish = (): void => {
       if (ended) return;
       ended = true;
+      clearInterval(beat);
       this.#carriers -= 1;
       relay.close();
       this.#left();
@@ -417,7 +425,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#remote = remote;
     this.#joined();
     // So the computer notices a line that is gone (`native-link.ts`): this link says nothing by itself otherwise.
-    const beat = setInterval(() => control.send(JSON.stringify({ t: "beat" })), RELAY_BEAT_MS);
+    const beat = setInterval(() => control.send(BEAT), this.#beatMs);
     this.#logger?.info("edge_relay.remote_joined", {});
     return {
       receive: (data) => relay.receive(data),

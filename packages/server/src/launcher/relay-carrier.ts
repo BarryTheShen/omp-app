@@ -20,7 +20,7 @@ import {
 } from "@omp-app/contracts";
 import { z } from "zod";
 import { Awake, awakeOf, awakeWord } from "../browser/awake";
-import { startNativeLink } from "./native-link";
+import { listenForBeats, startNativeLink } from "./native-link";
 
 const NAMED = "Browser relay on ";
 /** What a carrier's device is called, until the person gives it a name of their own. */
@@ -92,6 +92,8 @@ export interface RelayCarrierOptions {
   readonly endpoints?: () => Promise<string[]>;
   /** Keeps this computer awake while a chat works in its browser (the system's own way unless given). */
   readonly awake?: Pick<Awake, "want">;
+  /** How long the app may say nothing on a link before that counts as gone (tests). */
+  readonly silentMs?: number;
 }
 
 /** A running carrier: `done` settles when it stops for good (its key removed, or `stop`). */
@@ -164,13 +166,20 @@ export async function startRelayCarrier(
       },
       websocket: {
         open(socket) {
-          const upstream = connect(`${upstreamUrl}?awake=1`);
+          const upstream = connect(`${upstreamUrl}?awake=1&beat=1`);
           socket.data.upstream = upstream;
+          const beats = listenForBeats(options.silentMs, () => {
+            void keepAwake(upstream, false);
+            upstream.close(1000);
+            // The extension connects again by itself.
+            socket.close(1000, "the app does not answer");
+          });
           upstream.onopen = () => {
             for (const data of socket.data.waiting.splice(0)) upstream.send(data);
             options.say("The browser's extension is connected to the app.");
           };
           upstream.onmessage = (event) => {
+            if (beats.heard(event.data)) return;
             const awake = awakeOf(event.data);
             if (awake !== null) void keepAwake(upstream, awake);
             else
@@ -181,6 +190,7 @@ export async function startRelayCarrier(
               );
           };
           upstream.onclose = (event) => {
+            beats.stop();
             void keepAwake(upstream, false);
             if (event.code === 4401) {
               unpaired();
@@ -216,6 +226,7 @@ export async function startRelayCarrier(
     say: options.say,
     unpaired,
     awake: (link, on) => void keepAwake(link, on),
+    ...(options.silentMs === undefined ? {} : { silentMs: options.silentMs }),
   });
   done.then(async (why) => {
     listener?.stop(true);

@@ -78,7 +78,7 @@ test("the app's relay takes a browser from another computer only through a carri
   const port = freePort();
   const discovery = memoryDiscovery();
   const door = chatsDoor();
-  const relay = new EdgeRelay({ port, door, discovery });
+  const relay = new EdgeRelay({ port, door, discovery, beatMs: 30 });
   cleanup.push(() => relay.stop());
   const app = createAppServer({
     port: 0,
@@ -120,10 +120,25 @@ test("the app's relay takes a browser from another computer only through a carri
   await until("the browser connects", async () => (await relay.refresh()).connected);
   expect(relay.state()).toMatchObject({ running: true, connected: true, carried: true });
   await until("the chats find it", () => discovery.published.includes(door.port));
-  // An older carrier would give the browser's extension everything it hears: it is not asked to keep its computer awake.
+  // An older carrier would give the browser's extension everything it hears: it is not asked to keep its computer awake,
+  // and is not told that the app is there.
   relay.keepAwake(true);
   await Bun.sleep(100);
-  expect(heard.filter((data) => String(data).includes("awake"))).toEqual([]);
+  expect(heard.filter((data) => /awake|beat/.test(String(data)))).toEqual([]);
+  let beats = 0;
+  const end = {
+    send: (data: unknown) => {
+      if (data === '{"t":"beat"}') beats += 1;
+    },
+    close: () => undefined,
+  };
+  const link = relay.carry(end, { kind: "extension", device: null, beat: true });
+  if (typeof link === "string") throw new Error(link);
+  await until("two beats", () => beats > 1);
+  link.close();
+  const then = beats;
+  await Bun.sleep(100);
+  expect(beats).toBe(then);
 
   // The carrier gone, the browser is gone too, and the chats no longer find the relay.
   carrier.close();
