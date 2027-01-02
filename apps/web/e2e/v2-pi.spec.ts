@@ -366,7 +366,7 @@ otherTest(
 
     const helper = (task: string, of: object = {}) => call("task", { tasks: [{ task, ...of }] });
     const helpers = chatList(page).getByRole("list", { name: /^Subagents of/ });
-    const log = page.getByRole("region", { name: /'s log$/ });
+    const log = page.getByRole("region", { name: /'s transcript$/ });
     await send(page, helper("slow_tool 9 and look", { agent: "looker" }));
     // The chat's turn is over while its helper works.
     await said(page, "tool said: Started SlowTool9And.");
