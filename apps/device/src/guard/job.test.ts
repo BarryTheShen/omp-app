@@ -32,7 +32,7 @@ describe("what the password dialog says of a job", () => {
     expect(text).not.toMatch(/\u202e/);
     // Only the guard's own quotes are left, and the cut is marked.
     expect(lines[0]?.match(/[“”]/g)).toEqual(["“", "”"]);
-    expect(lines[0]).toContain("…” on the omp-app server server.example");
+    expect(lines[0]).toContain("…” on the omp app server server.example");
     expect(lines[2]).toBe("Other chats with access: “One  • Two'”");
   });
 

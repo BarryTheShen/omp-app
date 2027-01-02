@@ -35,7 +35,7 @@ export const PANEL_TABS: readonly PanelTab[] = [
   { id: "progress", title: "Progress", icon: "checklist", needs: ["goal", "plan", "todos"] },
   { id: "files", title: "Files", icon: "folder" },
   { id: "jobs", title: "Jobs", icon: "terminal", needs: ["jobs"] },
-  { id: "agents", title: "Subagents", icon: "person.2" },
+  { id: "agents", title: "Subagents", icon: "person.2", needs: ["subagents"] },
   { id: "usage", title: "Usage", icon: "gauge.with.dots.needle.33percent" },
   { id: "questions", title: "Side questions", icon: "questionmark.bubble", needs: ["asides"] },
   { id: "ports", title: "Ports", icon: "point.3.connected.trianglepath.dotted" },

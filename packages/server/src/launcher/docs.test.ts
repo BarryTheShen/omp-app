@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { Glob } from "bun";
 import { parseLauncherArgs } from "./launcher";
 
@@ -146,7 +147,10 @@ function textsOnScreen(): ReadonlySet<string> {
   )) {
     // The web's What's new tells of every update since the first: names of then stand in it.
     if (file === "apps/ui/src/tour/tours.ts") continue;
-    const source = readFileSync(join(ROOT, file), "utf8").replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
+    const source = readFileSync(join(ROOT, file), "utf8")
+      .replace(/^\s*(?:\/\/|\/?\*).*$/gm, "")
+      .replace(/\$?\{brand\.(name|short)\}/g, (_, key: "name" | "short") => brand[key])
+      .replace(/\$?\{OMP\}/g, "omp");
     for (const [, quoted, template] of source.matchAll(
       /"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g,
     ))

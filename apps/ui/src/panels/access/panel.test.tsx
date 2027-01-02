@@ -65,6 +65,7 @@ function server(
     endJob: { sent: true },
   };
   const client = {
+    harnesses: [],
     hasCapability: (key: string) => key === "host.access-jobs",
     noteEvent: () => undefined,
     onNewLink: () => () => undefined,
