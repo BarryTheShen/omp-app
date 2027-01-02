@@ -2,9 +2,10 @@
 import type { AppClient } from "@omp-app/client";
 import type { BrowserTab, BrowserUse, BrowserUseDoes, ThreadId } from "@omp-app/contracts";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../../chat/controller";
+import { useWatched } from "../../dashboard/useSeen";
 import { useWaitProbe } from "../../perf/waits";
 import {
   awakeWords,
@@ -158,10 +159,12 @@ function Picture({
   readonly client: AppClient;
   readonly chat: ThreadId;
 }): ReactNode {
-  const picture = useChatPicture(client, chat, true);
-  useWaitProbe(client, "browser: a chat's page", picture === null, "browser");
+  const place = useRef<HTMLDivElement>(null);
+  const watched = useWatched(place);
+  const picture = useChatPicture(client, chat, watched);
+  useWaitProbe(client, "browser: a chat's page", watched && picture === null, "browser");
   return (
-    <div className="aspect-video overflow-hidden rounded border border-l2 bg-l1">
+    <div ref={place} className="aspect-video overflow-hidden rounded border border-l2 bg-l1">
       {picture !== null && (
         <img
           alt="Current page"
