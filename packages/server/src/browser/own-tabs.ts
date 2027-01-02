@@ -6,6 +6,8 @@ import type { CdpConnection } from "./cdp";
 /** The picture of a tab on a card: small, and a new one this often. */
 const FILM = { format: "jpeg", quality: 50, maxWidth: 640, maxHeight: 640 };
 const PICTURE_MS = 2_500;
+/** A page that did not answer by then is busy, or shows a dialog. */
+const ANSWER_MS = 5_000;
 
 /** Whether a form in the page holds something that was entered; the parts of a page that are built as one element too. */
 const FILLED = `(() => {
@@ -73,7 +75,7 @@ export class OwnTabs {
 
   /** Whether the page has a form with something entered; a page that does not say counts as one that has. */
   async filled(tab: string): Promise<boolean> {
-    return this.#in(tab, async (line, session) => {
+    const looked = this.#in(tab, async (line, session) => {
       const call = { expression: FILLED, returnByValue: true };
       const { result } = await line.send<{ result: { value?: unknown } }>(
         "Runtime.evaluate",
@@ -82,6 +84,7 @@ export class OwnTabs {
       );
       return result.value !== false;
     }).catch(() => true);
+    return Promise.race([looked, Bun.sleep(ANSWER_MS).then(() => true)]);
   }
 
   /** Small pictures of a tab, a new one every few seconds if it has changed, until the returned function runs. */

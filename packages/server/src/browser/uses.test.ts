@@ -28,6 +28,8 @@ async function rules(folder?: string) {
   const asked: { chat: ThreadId; text: string; answer: (said: ApproveAnswer | null) => void }[] =
     [];
   const withdrawn: ThreadId[] = [];
+  /** What waits for a change. */
+  const waiting: (() => void)[] = [];
   const book = await UsesBook.open(dir);
   const bars: string[] = [];
   /** The tabs that are open in the browser, and those whose form holds something. */
@@ -59,7 +61,9 @@ async function rules(folder?: string) {
       return { answer: promise, withdraw: () => void withdrawn.push(chat) };
     },
     tell: (chat, text) => void notices.push([chat, text]),
-    changed: () => undefined,
+    changed: () => {
+      for (const look of waiting.splice(0)) look();
+    },
     olderChats: () => at.older,
     now: () => at.now,
   });
@@ -95,6 +99,7 @@ async function rules(folder?: string) {
     notices,
     asked,
     withdrawn,
+    waiting,
     book,
     uses,
     asks,
@@ -226,14 +231,31 @@ test("a tab the person took over is no other chat's, however long its own rests"
   expect(call("forms", "one.1")).toBe("go");
 });
 
-test("a chat closes only the tabs it opened", async () => {
-  const { call, uses, says } = await rules();
+test("a chat may close tabs of the person, but not one with something typed and not sent", async () => {
+  const { call, uses, says, filled, waiting } = await rules();
   call("mail");
   await says("session");
+  filled.add("letter");
+  const wait = { wait: expect.stringContaining("does not answer"), for: "tab" as const };
+  for (const method of ["Target.closeTarget", "Page.close"]) {
+    // The page is asked first, and the call waits for what it says.
+    expect(call("mail", "old", method)).toEqual(wait);
+    expect(call("mail", "letter", method)).toEqual(wait);
+    const then = new Map<string, Verdict>();
+    const look = (tab: string) => {
+      const verdict = call("mail", tab, method);
+      if (verdict === "go" || "no" in verdict) then.set(tab, verdict);
+      else waiting.push(() => look(tab));
+    };
+    look("old");
+    look("letter");
+    await Bun.sleep(0);
+    expect(then.get("old")).toBe("go");
+    expect(no(then.get("letter") as Verdict)).toContain("typed in this tab");
+  }
+  // Its own it closes as it likes.
   uses.opened(MAIL, "own");
-  expect(call("mail", "theirs")).toBe("go");
-  for (const method of ["Target.closeTarget", "Page.close"])
-    expect(no(call("mail", "theirs", method))).toContain("only the user closes it");
+  filled.add("own");
   expect(call("mail", "own", "Page.close")).toBe("go");
   expect(uses.list().uses[0]?.tabs).toEqual([]);
 });

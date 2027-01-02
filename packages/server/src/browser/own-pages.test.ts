@@ -211,9 +211,9 @@ test("a script for the pages to come runs in every page but the app's", () => {
     return page.ran;
   };
   asks("Page.addScriptToEvaluateOnNewDocument", { source: "page.ran = true // now" }, "sp");
-  const { source } = relay.at(-1)?.params as { source: string };
-  expect(runsAt("https://news.example", source)).toBe(true);
-  expect(runsAt("https://app.example", source)).toBe(false);
+  const { params } = relay.at(-1) as { params: { source: string } };
+  expect(runsAt("https://news.example", params.source)).toBe(true);
+  expect(runsAt("https://app.example", params.source)).toBe(false);
   asks("Page.reload", { scriptToEvaluateOnLoad: "page.ran = true" }, "sp");
   const reload = relay.at(-1)?.params as { scriptToEvaluateOnLoad: string };
   expect(runsAt("https://app.example", reload.scriptToEvaluateOnLoad)).toBe(false);

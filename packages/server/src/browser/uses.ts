@@ -60,8 +60,8 @@ const NO_CHAT =
 const takenBy = (title: string) =>
   `Another chat of the user, “${title}”, works in this tab. Leave the tab alone and open one of your own: browser.open with a url.`;
 
-const NOT_ITS_OWN =
-  "This tab is the user's: this chat did not open it, and only the user closes it. Leave it open and go on.";
+const TYPED =
+  "Something was typed in this tab and not sent. Leave it open, or ask the user to close it themselves.";
 
 /** Whether a call enters something into the page; omp fills a field by its own script, which tells the page of it. */
 const enters = ({ method, params }: CdpCall): boolean =>
@@ -121,6 +121,8 @@ export class ChatsInBrowser {
   #there = false;
   #open: ReadonlyMap<string | null, EdgeTab> = new Map();
   readonly #listeners = new Set<() => void>();
+  /** The tabs looked into for a chat that closes them, and what their pages said. */
+  readonly #typed = new Map<string, boolean | undefined>();
 
   constructor(options: ChatsInBrowserOptions) {
     this.#options = options;
@@ -234,9 +236,26 @@ export class ChatsInBrowser {
     if (tab === null) return "go";
     const other = this.#holder(tab, id);
     if (other !== undefined) return { no: takenBy(this.#titleOf(other.chat)) };
-    if (CLOSES.has(call.method) && !use.tabs.some(({ id, opened }) => id === tab && opened))
-      return { no: NOT_ITS_OWN };
+    // The chat may tidy up for the person, but not throw away what they wrote.
+    if (CLOSES.has(call.method) && !use.tabs.some(({ id, opened }) => id === tab && opened)) {
+      const typed = this.#typedIn(tab);
+      if (typed === undefined) return { wait: BUSY_PAGE, for: "tab" };
+      if (typed) return { no: TYPED };
+    }
     return this.#options.bars.lets(tab, call) ? "go" : { wait: BUSY_PAGE, for: "tab" };
+  }
+
+  /** Whether a tab holds something typed and not sent; undefined until its page has said so, and then asked anew. */
+  #typedIn(tab: string): boolean | undefined {
+    if (!this.#typed.has(tab)) {
+      this.#typed.set(tab, undefined);
+      void this.#options.tabs.filled(tab).then((typed) => {
+        this.#typed.set(tab, typed);
+        this.#options.changed();
+        this.#typed.delete(tab);
+      });
+    }
+    return this.#typed.get(tab);
   }
 
   /** A chat of the version before, known by no address, asks nobody; the tabs of the others are theirs all the same. */
