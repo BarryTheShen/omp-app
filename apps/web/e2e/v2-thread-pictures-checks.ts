@@ -116,6 +116,10 @@ export function defineThreadPictureChecks(engine: "chromium" | "webkit"): void {
           await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
           await expect(async () => {
             const away = (await topOf("Many looks", "Under them.")) - view.y;
+            await page.waitForTimeout(200);
+            // At rest there: the wheel's last way goes on a while after it.
+            if (away !== (await topOf("Many looks", "Under them.")) - view.y)
+              throw new Error("it still scrolls");
             if (Math.abs(away) <= 40) return;
             await page.mouse.wheel(0, away - 20);
             throw new Error(`${away} px from the view's top`);
