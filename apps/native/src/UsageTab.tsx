@@ -249,7 +249,7 @@ function ChatUsageSections({
           <View
             accessible
             style={styles.gauge}
-            accessibilityLabel={`Context used: ${context.percent.toFixed(1)}%`}
+            accessibilityLabel={`Context used: ${context.percent.toFixed(1)}%, ${short.format(context.tokens)} of ${short.format(context.contextWindow)} tokens`}
           >
             <View style={styles.figure}>
               <Text style={styles.text}>Context</Text>
