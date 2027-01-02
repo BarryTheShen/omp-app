@@ -89,7 +89,10 @@ const FRONTS: ReadonlySet<string> = new Set(["Page.bringToFront", "Target.activa
 export interface ChatsInBrowserOptions {
   readonly book: UsesBook;
   /** The bars in the tabs. */
-  readonly bars: Pick<TabBars, "at" | "lets" | "show" | "pause" | "end" | "says">;
+  readonly bars: Pick<
+    TabBars,
+    "at" | "lets" | "show" | "resume" | "asked" | "pause" | "end" | "says"
+  >;
   readonly tabs: Pick<OwnTabs, "close" | "filled">;
   /** The person's browser as they know it: what it is called and where it is ("Edge on laptop"); null while it is away. */
   readonly where: () => string | null;
@@ -137,6 +140,8 @@ export class ChatsInBrowser {
   #left: KeptTab[] = [];
   /** The chat that each program went on with, by the one it had before. */
   readonly #goesAs = new Map<ThreadId, ThreadId>();
+  /** The chats that had tabs when the server before stopped, and did nothing there since. */
+  readonly #resuming = new Set<ThreadId>();
   #askAgain: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: ChatsInBrowserOptions) {
@@ -148,7 +153,10 @@ export class ChatsInBrowser {
 
   /** Puts to the person again what they were asked when the server before stopped: those chats still wait for it. */
   start(): void {
-    for (const { chat } of this.#options.book.list()) void this.#name(chat);
+    for (const { chat, answer, tabs } of this.#options.book.list()) {
+      void this.#name(chat);
+      if ((answer === "task" || answer === "always") && tabs.length > 0) this.#resuming.add(chat);
+    }
     this.#askAgain = setTimeout(() => this.#askOpen(), ASK_AGAIN_MS);
     this.#askAgain.unref();
   }
@@ -253,6 +261,8 @@ export class ChatsInBrowser {
       this.#ask(id);
       return { wait: ASKED, for: "answer" };
     }
+    // What the person pressed while the line was cut comes before whatever the chat does next.
+    if (!this.#heardPresses(use)) return { wait: BUSY_PAGE, for: "tab" };
     if (connects) return "go";
     if (use.paused) return { wait: TAKEN_OVER, for: "tab" };
     if (tab === null) return "go";
@@ -265,6 +275,13 @@ export class ChatsInBrowser {
       if (typed) return { no: TYPED };
     }
     return this.#options.bars.lets(tab, call) ? "go" : { wait: BUSY_PAGE, for: "tab" };
+  }
+
+  /** Whether the chat's bars have said what was pressed in them while nobody heard it. */
+  #heardPresses(use: KeptUse): boolean {
+    if (this.#options.busy(use.chat) && this.#resuming.delete(use.chat))
+      for (const { id } of use.tabs) this.#options.bars.resume(id, this.#barOf(use));
+    return this.#options.bars.asked(use.chat);
   }
 
   /** Whether a tab holds something typed and not sent; undefined until its page has said so, and then asked anew. */
@@ -392,7 +409,10 @@ export class ChatsInBrowser {
 
   /** The person stops what a chat does in the browser. One that is always allowed may go on once they write in it. */
   stop(chat: ThreadId): void {
-    this.#stop(chat, this.#options.book.get(chat)?.answer === "always" ? "halted" : "stopped");
+    const answer = this.#options.book.get(chat)?.answer;
+    // A bar says it again until it knows that it was heard.
+    if (answer === "halted" || answer === "stopped") return;
+    this.#stop(chat, answer === "always" ? "halted" : "stopped");
   }
 
   /** The person takes a chat's permission back. */

@@ -52,6 +52,10 @@ const LOOK_MS = 1_500;
 export const textOf = (data: Data): string =>
   typeof data === "string" ? data : new TextDecoder().decode(data);
 
+/** A text for the log: the addresses in it without what comes after their path, which may sign somebody in. */
+export const withoutQueries = (text: string): string =>
+  text.replace(/(\bhttps?:\/\/[^\s?#)"']+)[?#][^\s)"']*/g, "$1");
+
 /** omp's relay inside this server. It outlives the browser's own line: a tab is where it was once the browser is back. */
 export function bridgeSide(bridge: RelayBridge): RelaySide {
   return {

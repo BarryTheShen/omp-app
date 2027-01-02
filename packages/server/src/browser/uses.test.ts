@@ -27,6 +27,7 @@ async function rules(folder?: string) {
     where: "Edge on laptop" as string | null,
     older: false,
     doing: "Filling the form",
+    asked: true,
   };
   const busy = new Set<ThreadId>([MAIL, FORMS]);
   const notices: [ThreadId, string][] = [];
@@ -47,6 +48,8 @@ async function rules(folder?: string) {
     bars: {
       at: (tab, { chat }, { method }) => void bars.push(`${chat} ${method} in ${tab}`),
       lets: () => true,
+      resume: (tab, { chat }) => void bars.push(`${chat} asks in ${tab}`),
+      asked: () => at.asked,
       show: (tab, { chat, paused }) =>
         void bars.push(`${chat} ${paused ? "waits" : "works"} in ${tab}`) as never,
       pause: (chat, paused) => void bars.push(`${chat} ${paused ? "waits" : "goes on"}`),
@@ -448,9 +451,9 @@ test("a chat's call waits while the person has taken the browser over, over a re
   expect(call("mail", "one.1")).toEqual(over);
   // The bar in the page is how the person gives it back.
   uses.linked(true);
-  expect(bars).toEqual(["mail waits in one.1"]);
+  expect(bars).toEqual(["mail asks in one.1", "mail waits in one.1"]);
   uses.rested(MAIL);
-  expect(bars).toHaveLength(1);
+  expect(bars).toHaveLength(2);
   uses.gaveUp("mail", { wait: "…", for: "tab" });
   uses.give(MAIL);
   expect(notices).toEqual([[MAIL, expect.stringContaining("Look at the page again")]]);
@@ -461,6 +464,32 @@ test("a chat's call waits while the person has taken the browser over, over a re
   uses.give(MAIL);
   expect(notices).toHaveLength(1);
   expect(bars.slice(-2)).toEqual(["mail goes on", "mail leaves all"]);
+});
+
+test("what was pressed while nobody heard it comes before the chat's next call, after a restart too", async () => {
+  const first = await rules();
+  first.call("mail");
+  await first.says("session");
+  first.call("mail", "one.1");
+  first.at.asked = false;
+  expect(first.call("mail", "one.1")).toMatchObject({ for: "tab" });
+  first.at.asked = true;
+  expect(first.call("mail", "one.1")).toBe("go");
+  await first.book.settled();
+  first.uses.close();
+
+  const { call, uses, bars, at } = await rules(first.dir);
+  at.asked = false;
+  expect(call("mail")).toMatchObject({ for: "tab" });
+  expect(bars).toEqual(["mail asks in one.1"]);
+  // The bar says Stop, and says it again until it knows that it was heard.
+  uses.stop(MAIL);
+  uses.stop(MAIL);
+  at.asked = true;
+  expect(no(call("mail", "one.1"))).toContain("stopped this chat's use");
+  uses.heard(MAIL);
+  expect(call("mail", "one.1")).toBe("go");
+  expect(bars.filter((each) => each.includes("asks"))).toHaveLength(1);
 });
 
 test("a tab shows its chat's bar while the chat works in it, and no longer than its turn", async () => {

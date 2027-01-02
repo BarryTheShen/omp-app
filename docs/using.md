@@ -311,7 +311,7 @@ The browser that your chats use. **Browser for chats** has three options:
 
   Each chat that uses the browser has a card in the panel, also in the iPhone app:
 
-  - **While the chat works,** the card shows its tab, the page and the current action. A bar at the top of the tab shows the same. With **Take over** you use the browser yourself, and the chat waits until you select **Continue**. It does not see what you do until then. **Stop** ends the chat's use of the browser and closes the tabs that it opened.
+  - **While the chat works,** the card shows its tab, the page and the current action. A bar at the top of the tab shows the same. With **Take over** you use the browser yourself, and the chat waits until you select **Continue**. It does not see what you do until then. **Stop** ends the chat's use of the browser and closes the tabs that it opened. Both also work while the connection is lost, and take effect before the chat continues. What the chat started inside a page, such as a timer, goes on until the page is reloaded or closed.
   - **Each tab belongs to one chat at a time.** A chat with access can also use your open tabs, with your sign-ins, if no other chat uses them. It can close them when you ask it to, but not a tab where something is typed and not sent. A tab that you took over is not available to other chats.
   - **After the chat has finished,** the tabs that it opened are closed after ten minutes. Tabs that you used, tabs that the chat put before you and tabs with a form that it filled in stay open. They are listed under "Kept for you", and **Close tabs** closes them.
   - **End access** ends the permission at any time.

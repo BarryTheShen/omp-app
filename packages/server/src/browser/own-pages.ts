@@ -10,6 +10,7 @@
 import { Script } from "node:vm";
 import { DEVICE_COOKIE } from "@omp-app/contracts";
 import { isDeviceCookieName } from "../devices/cookie";
+import { BAR_NAME } from "./bars";
 
 interface CdpMessage {
   readonly id?: number;
@@ -64,6 +65,8 @@ const SCRIPTS: Readonly<Record<string, string>> = {
 };
 /** The device's key where Chrome tells the cookies of a request: in its headers, and as a cookie beside them. */
 const DEVICE_KEY = new RegExp(`(${DEVICE_COOKIE}(?:-\\d+)?(?:=|","value":"))[\\w-]{43}`, "g");
+/** What Chrome tells of the bar in a page (`bars.ts`), to everybody who is connected to the page. */
+const OF_BARS = new Set(["Runtime.bindingCalled", "Runtime.executionContextCreated"]);
 /** How a message of the relay begins: enough to pass it on, as a picture's is megabytes long. */
 const HEAD = /^\{(?:"id":(-?\d+),?)?(?:"sessionId":"([^"]*)",?)?(?:"method":"([^"]*)")?/;
 
@@ -202,7 +205,7 @@ export class OwnPages {
     else if (method.startsWith("Target.") || method === "Page.frameNavigated") {
       const message = parsed(data);
       if (message !== null && this.#tells(message)) this.#options.toChat(data);
-    } else if (!this.#ended.has(sessionId))
+    } else if (!this.#ended.has(sessionId) && !(OF_BARS.has(method) && data.includes(BAR_NAME)))
       // Chrome tells the headers of a request here, with its cookies.
       this.#options.toChat(method.endsWith("ExtraInfo") ? data.replace(DEVICE_KEY, "$1") : data);
   }

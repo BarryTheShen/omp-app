@@ -26,6 +26,8 @@ let person: CdpConnection;
 /** What the app heard from the bars. */
 const heard: string[] = [];
 let line: AppLine;
+/** The line to the browser is cut. */
+let cut = false;
 let bars: TabBars;
 
 /** A page that lets no script or style of others in, with a button and another site's frame under the bar. */
@@ -87,9 +89,10 @@ beforeAll(async () => {
       };
     },
   };
-  line = new AppLine(() => side);
+  line = new AppLine(() => (cut ? null : side));
   bars = new TabBars({
     line,
+    secret: "test",
     pressed: (chat, press) => void heard.push(`${chat} ${press}`),
     used: (tab) => void heard.push(`used ${tab}`),
     navigated: (tab) => void heard.push(`next page in ${tab}`),
@@ -142,10 +145,12 @@ inChrome(
     await hears("mail give");
     await press(await shows("Stop"));
     await hears("mail stop");
-    expect((await bar()).size).toBe(0);
+    const stopping = await bar();
+    expect([...stopping.keys()]).toEqual(["“Mail rules”", "Stopping…"]);
     // The page under the bar got none of it.
     expect(await evaluate<number>("presses")).toBe(0);
     bars.end(MAIL.chat);
+    await until("no bar", async () => (await bar()).size === 0);
   },
 );
 
@@ -228,6 +233,144 @@ inChrome(
     bars.end(MAIL.chat);
     await until("no bar", async () => (await bar()).size === 0);
   },
+);
+
+inChrome(
+  "what the person presses while the line is cut is heard before the chat goes on, also by the next server",
+  async () => {
+    heard.length = 0;
+    const { tab, shows, press, bar } = await page("/form");
+    bars.at(tab, MAIL, reads);
+    await press(await shows("Take over"));
+    await hears("mail take");
+    bars.pause(MAIL.chat, true);
+    bars.pause(MAIL.chat, false);
+    await shows("Take over");
+    expect(bars.asked(MAIL.chat)).toBe(true);
+
+    const pressed = async (button: string, then: string) => {
+      const at = await shows(button);
+      cut = true;
+      line.close();
+      heard.length = 0;
+      await press(at);
+      await shows(then);
+      // While the browser is away the chat is told just that.
+      expect(bars.asked(MAIL.chat)).toBe(true);
+      cut = false;
+      expect(bars.asked(MAIL.chat)).toBe(false);
+      expect(heard).toEqual([]);
+      await hears("changed");
+      expect(bars.asked(MAIL.chat)).toBe(true);
+    };
+    await pressed("Take over", "Paused. You have control.");
+    expect(heard).toEqual(["mail take", "changed"]);
+    bars.pause(MAIL.chat, true);
+    await pressed("Continue", "Take over");
+    expect(heard).toEqual(["mail give", "changed"]);
+    bars.pause(MAIL.chat, false);
+    // Nothing was pressed: nothing is heard.
+    cut = true;
+    line.close();
+    heard.length = 0;
+    cut = false;
+    bars.asked(MAIL.chat);
+    await hears("changed");
+    expect(heard).toEqual(["changed"]);
+
+    await pressed("Stop", "Stopping…");
+    expect(heard).toEqual(["mail stop", "changed"]);
+    // A server that starts anew finds the bar of the one before, and what was pressed in it.
+    line.close();
+    heard.length = 0;
+    const next = new TabBars({
+      line,
+      secret: "test",
+      pressed: (chat, what) => void heard.push(`next: ${chat} ${what}`),
+      used: () => undefined,
+      navigated: () => undefined,
+      changed: () => void heard.push("next: changed"),
+      said: () => undefined,
+    });
+    next.resume(tab, MAIL);
+    await hears("next: changed");
+    expect(heard).toContain("next: mail stop");
+    next.end(MAIL.chat);
+    bars.end(MAIL.chat);
+    await until("no bar", async () => (await bar()).size === 0);
+  },
+  20_000,
+);
+
+inChrome(
+  "a press of before is nothing to a chat that comes later, and nobody but the person presses",
+  async () => {
+    heard.length = 0;
+    const { tab, shows, press, send } = await page("/form");
+    bars.at(tab, MAIL, reads);
+    await press(await shows("Stop"));
+    await hears("mail stop");
+    line.close();
+    bars.end(MAIL.chat);
+    heard.length = 0;
+    bars.at(tab, { ...MAIL, title: "Later" }, reads);
+    await shows("“Later”");
+    await shows("Working in this tab");
+    expect(heard).toEqual([]);
+
+    // The chat's own script, in every world there is in the page.
+    for (let contextId = 1; contextId < 40; contextId += 1)
+      await send("Runtime.evaluate", {
+        contextId,
+        expression: `for (const name of Object.getOwnPropertyNames(globalThis)) if (name.startsWith("ompAppBar"))
+          for (const say of ["x", "null", '{"t":"forgotten"}', '{"t":"give"}', '{"t":"give","key":"k"}'])
+            try { globalThis[name](say) } catch {}`,
+      }).catch(() => undefined);
+    await Bun.sleep(200);
+    expect(heard).toEqual([]);
+    bars.end(MAIL.chat);
+  },
+);
+
+inChrome(
+  "no page hides the bar or takes it out, and a picture that nobody finishes does not either",
+  async () => {
+    const { tab, evaluate, shows, send, bar } = await page("/form");
+    await evaluate(`document.head.append(Object.assign(document.createElement("style"), { textContent:
+      "div[popover] { display: none !important; visibility: hidden !important; translate: 0 -900px !important; scale: 0 !important; mask-image: linear-gradient(transparent, transparent) !important; }" }));
+      document.addEventListener("beforetoggle", (event) => event.preventDefault(), true)`);
+    const nothing = (await send<{ data: string }>("Page.captureScreenshot")).data;
+    const isSeen = async () =>
+      (await send<{ data: string }>("Page.captureScreenshot")).data !== nothing;
+    bars.at(tab, MAIL, reads);
+    const title = await shows("“Mail rules”");
+    expect(title.y).toBeGreaterThan(100);
+    expect(await isSeen()).toBe(true);
+
+    await evaluate(`new MutationObserver(() => document.querySelector("div[popover]")?.remove())
+      .observe(document.documentElement, { childList: true })`);
+    await evaluate(`globalThis.comes = 0; new MutationObserver((all) => {
+      for (const { addedNodes } of all) comes += addedNodes.length; })
+      .observe(document.documentElement, { childList: true }); document.querySelector("div[popover]")?.remove()`);
+    await Bun.sleep(2_500);
+    const comes = await evaluate<number>("comes");
+    expect(comes).toBeGreaterThan(1);
+    expect(comes).toBeLessThan(5);
+    bars.end(MAIL.chat);
+
+    const other = await page("/second");
+    bars.at(other.tab, MAIL, reads);
+    await other.shows("Working in this tab");
+    const look = async () => (await other.send<{ data: string }>("Page.captureScreenshot")).data;
+    const before = await look();
+    bars.at(other.tab, MAIL, { method: "Page.captureScreenshot" });
+    await until("hidden", async () => (await look()) !== before);
+    await Bun.sleep(5_500);
+    expect(await look()).toBe(before);
+    bars.end(MAIL.chat);
+    await until("no bar", async () => (await bar()).size === 0);
+  },
+  30_000,
 );
 
 inChrome(

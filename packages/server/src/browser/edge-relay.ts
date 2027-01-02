@@ -11,7 +11,13 @@ import type { Logger } from "../logging";
 import { awakeOf, awakeWord } from "./awake";
 import { type Answered, type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
 import type { BrowserDoor, DoorKeeper } from "./door";
-import { addressSide, bridgeSide, type ListedTab, type RelaySide } from "./relay-side";
+import {
+  addressSide,
+  bridgeSide,
+  type ListedTab,
+  type RelaySide,
+  withoutQueries,
+} from "./relay-side";
 import { RemoteRelay } from "./remote-relay";
 import type { ChatsInBrowser } from "./uses";
 
@@ -124,6 +130,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   readonly #door: BrowserDoor;
   readonly #uses: ChatsInBrowser | null;
   readonly #logger: Logger | undefined;
+  readonly #cut: () => void;
   #own: { readonly server: RelayServer; readonly side: RelaySide } | null = null;
   /** The relay of a browser on this computer, or another program's on the app's port, while a browser is linked to it. */
   #near: { readonly address: string; readonly side: RelaySide } | null = null;
@@ -155,6 +162,8 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     /** Who may use it; absent, every program that comes to the door may (tests). */
     readonly uses?: ChatsInBrowser;
     readonly logger?: Logger;
+    /** The line to the browser was cut, also where the relay keeps the connections that are made on it. */
+    readonly cut?: () => void;
     /** omp's own unless given (tests). */
     readonly discovery?: RelayDiscovery;
   }) {
@@ -162,6 +171,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
     this.#door = options.door;
     this.#uses = options.uses ?? null;
     this.#logger = options.logger;
+    this.#cut = options.cut ?? (() => undefined);
     this.#discovery = options.discovery ?? OMP_DISCOVERY;
     options.door.keep(this);
   }
@@ -454,6 +464,7 @@ export class EdgeRelay implements RelayHost, DoorKeeper {
   #left(): void {
     this.#state = { ...this.#state, carried: this.#isCarried() };
     if (!this.#isCarried()) this.#withdraw();
+    this.#cut();
   }
 
   /** Ends the remote relay's link from this side. */
@@ -477,6 +488,6 @@ function browserName(userAgent: string): string {
 function flatten(data: Record<string, unknown> | undefined): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(data ?? {}))
-    out[key] = typeof value === "number" ? value : String(value);
+    out[key] = typeof value === "number" ? value : withoutQueries(String(value));
   return out;
 }

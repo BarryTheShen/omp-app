@@ -106,6 +106,7 @@ beforeAll(async () => {
   line = new AppLine(() => relay.side());
   bars = new TabBars({
     line,
+    secret: "e2e",
     pressed: (chat, press) => uses[press](chat),
     used: (tab) => uses.usedByPerson(tab),
     navigated: (tab) => uses.navigated(tab),
@@ -134,6 +135,7 @@ beforeAll(async () => {
     port: relayPort,
     door,
     uses,
+    cut: () => line.close(),
     // omp's discovery in memory: the real one writes under the user's `~/.omp`.
     discovery: { publish: async () => async () => undefined, endpoints: async () => [] },
   });
@@ -275,9 +277,28 @@ for (const { name, command } of PROGRAMS) {
         return all.targetInfos.map((target) => target.url);
       };
       expect(await pages()).toContain(url("/one"));
-      // Stopped at work: it reads why, and then its tab closes.
+      // What the person presses while the line is cut holds: the chat's next call comes after it.
       working = true;
-      uses.stop(mail.id);
+      await mail.runs("print(await first.title())");
+      const over = await page.shows("Take over");
+      cutLine();
+      await page.press(over);
+      await page.shows("Paused. You have control.");
+      await Bun.sleep(1_000);
+      cut = false;
+      await linked();
+      expect(await mail.runs("print(await first.title())")).toContain("has taken over the browser");
+      await page.press(await page.shows("Continue"));
+      await until("given back", () => notices.at(-1)?.includes("gave the browser back") === true);
+      expect(await mail.runs("print(await first.title())")).toBe("/one");
+      // Stopped at work: it reads why, and then its tab closes.
+      const stop = await page.shows("Stop");
+      cutLine();
+      await page.press(stop);
+      await page.shows("Stopping…");
+      await Bun.sleep(1_000);
+      cut = false;
+      await linked();
       expect(await mail.runs("print(await first.title())")).toContain("The user stopped");
       await until("its tab closed", async () => !(await pages()).includes(url("/one")));
       expect(await pages()).toContain(url("/two"));
