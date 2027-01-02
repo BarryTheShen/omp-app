@@ -15,6 +15,7 @@ import {
   ThreadId,
 } from "@omp-app/contracts";
 import type { ApproveAnswer, ApproveDialog } from "@omp-app/contracts/chat-host";
+import { oneLine } from "../devices/access/words";
 import type { Logger } from "../logging";
 import type { BarOf, TabBars } from "./bars";
 import {
@@ -42,6 +43,11 @@ const NO_MS = HOUR / 2;
 /** A use is written down again no sooner than this after the last time: each call would be a write otherwise. */
 const NOTE_MS = 60_000;
 const LOOK_MS = 60_000;
+/** After a start, how long the questions of before wait for the browser, which they name. */
+const ASK_AGAIN_MS = 20_000;
+/** What a chat says it does is its own text: one short line of it, or it could look like words of the app. */
+const reasonOf = (doing: string | null): string | null =>
+  oneLine(doing ?? "").slice(0, 200) || null;
 
 export const ASKED =
   "The user was asked to let this chat use their browser and has not answered yet. Their answer comes into this chat as a notice. Do not try again until then: go on with what does not need the browser, or end your turn.";
@@ -55,6 +61,8 @@ const GIVEN_BACK =
   "The user gave the browser back. Look at the page again before you go on: they may have changed it.";
 const BUSY_PAGE =
   "The page does not answer: it is busy, or shows a dialog that waits for an answer. Look at the tab before you go on.";
+const OVER =
+  "The permission to use the user's browser has ended: it lasts eight hours at most. If you still need the browser, use it again. The user is then asked again.";
 const NO_CHAT =
   "The user's browser is there for the chats of the omp app only, each after the user allowed it.";
 const takenBy = (title: string) =>
@@ -123,6 +131,9 @@ export class ChatsInBrowser {
   readonly #listeners = new Set<() => void>();
   /** The tabs looked into for a chat that closes them, and what their pages said. */
   readonly #typed = new Map<string, boolean | undefined>();
+  /** What chats left behind while the browser was away: to be closed once it is back. */
+  #left: KeptTab[] = [];
+  #askAgain: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: ChatsInBrowserOptions) {
     this.#options = options;
@@ -133,10 +144,13 @@ export class ChatsInBrowser {
 
   /** Puts to the person again what they were asked when the server before stopped: those chats still wait for it. */
   start(): void {
-    for (const { chat, answer } of this.#options.book.list()) {
-      void this.#name(chat);
-      if (answer === null) this.#ask(chat);
-    }
+    for (const { chat } of this.#options.book.list()) void this.#name(chat);
+    this.#askAgain = setTimeout(() => this.#askOpen(), ASK_AGAIN_MS);
+    this.#askAgain.unref();
+  }
+
+  #askOpen(): void {
+    for (const { chat, answer } of this.#options.book.list()) if (answer === null) this.#ask(chat);
   }
 
   /** Calls `listener` when what `list` says may have changed. */
@@ -191,7 +205,10 @@ export class ChatsInBrowser {
     return this.#options.book.list().some((use) => {
       const last = use.tabs.at(-1);
       if (last === undefined || use.paused || use.finished !== null || isStopped(use)) return false;
-      if (this.#options.busy(use.chat)) return this.#options.bars.says(last.id) !== null;
+      if (use.answer === null) return false;
+      // One that asks the person something in its turn, or hangs, does not keep it awake all night.
+      if (this.#options.busy(use.chat))
+        return this.#options.bars.says(last.id) !== null && this.#now() - use.usedAt < TAB_FREE_MS;
       return use.tabs.some(({ opened }) => opened);
     });
   }
@@ -199,6 +216,7 @@ export class ChatsInBrowser {
   /** What the person decides about a chat on a page of the app; nothing where it is settled already. */
   does(chat: ThreadId, does: BrowserUseDoes): void {
     if (does === "allow" || does === "always" || does === "deny") {
+      if (this.#options.book.get(chat)?.answer === null) this.#ask(chat);
       const withdraw = this.#asking.get(chat);
       if (withdraw === undefined) return;
       this.#answered(chat, withdraw, ANSWERS[does]);
@@ -227,7 +245,7 @@ export class ChatsInBrowser {
       return { no: STOPPED };
     }
     if (use?.answer === "no" && this.#now() - use.since < NO_MS) return { no: NO };
-    if (use?.answer !== "task" && use?.answer !== "always") {
+    if ((use?.answer !== "task" && use?.answer !== "always") || this.#isOver(use)) {
       this.#ask(id);
       return { wait: ASKED, for: "answer" };
     }
@@ -338,6 +356,8 @@ export class ChatsInBrowser {
   take(chat: ThreadId): void {
     const use = this.#options.book.get(chat);
     if (use === undefined || use.paused) return;
+    // One that still asks, or was stopped, has nothing to take over.
+    if (use.answer !== "task" && use.answer !== "always") return;
     this.#put({ ...use, paused: true });
     this.#options.bars.pause(chat, true);
   }
@@ -402,6 +422,7 @@ export class ChatsInBrowser {
     if (use.answer === null && use.waits === null) {
       this.#withdraw(chat);
       this.#remove(chat);
+      void this.#leave(use.tabs);
     } else if (use.waits === "browser" && this.#there) this.#tellBack(use);
   }
 
@@ -432,6 +453,7 @@ export class ChatsInBrowser {
       if (!this.#options.busy(chat))
         for (const { id } of held) if (this.#open.get(id)?.active) this.usedByPerson(id);
     this.linked(tabs !== null);
+    if (this.#canClose()) void this.#leave(this.#left.splice(0));
     this.listed();
   }
 
@@ -440,6 +462,7 @@ export class ChatsInBrowser {
     if (there === this.#there) return;
     this.#there = there;
     if (!there) return;
+    this.#askOpen();
     for (const use of this.#options.book.list()) {
       if (use.waits === "browser" && !this.#options.busy(use.chat)) this.#tellBack(use);
       // Only the bar in the page gives the browser back there.
@@ -451,28 +474,52 @@ export class ChatsInBrowser {
   /** What time ends: a task that is over, and before that what a chat at rest left open. */
   async look(): Promise<void> {
     const now = this.#now();
+    this.#heedClock(now);
     for (const use of this.#options.book.list()) {
       const { chat, answer, since, usedAt } = use;
       if ((answer !== "task" && answer !== "always") || this.#options.busy(chat)) continue;
       const quiet = now - Math.max(usedAt, this.#restedAt.get(chat) ?? 0);
-      if (this.#there && use.finished === null && !use.paused && quiet > FINISH_MS)
+      if (this.#canClose() && use.finished === null && !use.paused && quiet > FINISH_MS)
         if (use.tabs.length > 0) await this.#finish(use);
-      const unused = now - Math.max(usedAt, since) > UNUSED_MS;
+      // A chat that waits for the browser, or for the person to give it back, would use it.
+      const held = use.paused || use.waits === "browser";
+      const unused = !held && now - Math.max(usedAt, since) > UNUSED_MS;
       if (answer === "always") {
         // What was kept for the person is theirs, and no news any more.
         if (unused && use.finished !== null) this.#put({ ...use, tabs: [], finished: null });
         continue;
       }
-      if (!unused && now - since <= TASK_MS) continue;
+      if (!unused && !this.#isOver(use)) continue;
       this.#options.logger?.info("browser_uses.over", { chat });
       this.#options.bars.end(chat);
       this.#remove(chat);
+      // It was told to wait for a notice.
+      if (held && use.waits !== null) this.#options.tell(chat, OVER);
     }
+  }
+
+  /** Whether a task had its eight hours, at work or not. */
+  #isOver({ answer, since }: KeptUse): boolean {
+    return answer === "task" && this.#now() - since > TASK_MS;
+  }
+
+  /** What lies ahead of a clock that was set back counts as now: a permission would last the longer for it. */
+  #heedClock(now: number): void {
+    for (const [chat, at] of this.#restedAt) if (at > now) this.#restedAt.set(chat, now);
+    for (const use of this.#options.book.list())
+      if (Math.max(use.since, use.usedAt, ...use.tabs.map(({ at }) => at)) > now)
+        this.#put({
+          ...use,
+          since: Math.min(use.since, now),
+          usedAt: Math.min(use.usedAt, now),
+          tabs: use.tabs.map((tab) => ({ ...tab, at: Math.min(tab.at, now) })),
+        });
   }
 
   /** Stops with the server: what is asked stays asked, and is put to the person again by the next one. */
   close(): void {
     clearInterval(this.#timer);
+    clearTimeout(this.#askAgain);
     this.#asking.clear();
   }
 
@@ -527,7 +574,7 @@ export class ChatsInBrowser {
     if (this.#asking.has(chat)) return;
     const { book, where, doing } = this.#options;
     const before = book.get(chat);
-    const reason = before?.reason ?? doing(chat);
+    const reason = before?.answer === null ? before.reason : reasonOf(doing(chat));
     const question = this.#options.ask(chat, questionOf(where(), reason));
     if (question === undefined) {
       // No chat there to be answered.
@@ -535,18 +582,21 @@ export class ChatsInBrowser {
       return;
     }
     this.#asking.set(chat, question.withdraw);
-    if (before === undefined || before.answer !== null)
+    if (before === undefined || before.answer !== null) {
+      if (before?.tabs.length) this.#options.bars.end(chat);
       this.#put({
         chat,
         answer: null,
         since: this.#now(),
-        usedAt: 0,
+        usedAt: before?.usedAt ?? 0,
         paused: false,
         waits: null,
         reason,
-        tabs: [],
+        // A chat that is asked about again goes on in the tabs it has.
+        tabs: before?.tabs ?? [],
         finished: null,
       });
+    }
     void this.#name(chat);
     this.#options.logger?.info("browser_uses.asked", { chat });
     void question.answer.then((answer) => this.#answered(chat, question.withdraw, answer));
@@ -561,12 +611,14 @@ export class ChatsInBrowser {
     if (answer === null) {
       // The chat's program ended: what it asked for is over.
       this.#remove(chat);
+      void this.#leave(use.tabs);
       return;
     }
     const said = answer === "once" ? "task" : answer === "session" ? "always" : "no";
     const told = use.waits === "answer";
     this.#put({ ...use, answer: said, since: this.#now(), waits: null });
     this.#options.logger?.info("browser_uses.answered", { chat, said });
+    if (said === "no") this.#clear(use);
     this.#options.changed();
     if (told) this.#options.tell(chat, NOTICES[said]);
   }
@@ -583,6 +635,11 @@ export class ChatsInBrowser {
     if (use === undefined || tabs.length === 0) return;
     this.#put({ ...use, tabs: [] });
     void this.#leave(tabs);
+  }
+
+  /** Whether it is known which tabs are open: none at all is a list that did not come. */
+  #canClose(): boolean {
+    return this.#there && this.#open.size > 0;
   }
 
   /** Closes what a chat at rest left open, and says so in the list. */
@@ -605,6 +662,10 @@ export class ChatsInBrowser {
   ): Promise<{ closed: number; kept: KeptTab[] }> {
     const kept: KeptTab[] = [];
     let closed = 0;
+    if (!this.#canClose()) {
+      this.#left.push(...tabs.filter(({ opened }) => opened));
+      return { closed, kept };
+    }
     for (const tab of tabs) {
       const open = this.#open.get(tab.id);
       if (!tab.opened || open === undefined) continue;
