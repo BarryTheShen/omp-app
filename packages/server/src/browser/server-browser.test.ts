@@ -6,6 +6,7 @@ import {
   browserDownloads,
   chromeUserAgent,
   devToolsAddress,
+  fontsWith,
   ServerBrowser,
   streamPage,
 } from "./server-browser";
@@ -174,6 +175,14 @@ describe("chromeUserAgent: what the app's browser tells websites it is", () => {
     expect(chromeUserAgent("")).toBeNull();
     expect(chromeUserAgent("not a browser")).toBeNull();
   });
+});
+
+test("fontsWith: a folder of fonts beside the system's, or beside those a person set up", () => {
+  expect(fontsWith("/srv/fonts & more")).toContain("<dir>/srv/fonts &amp; more</dir>");
+  expect(fontsWith("/srv/fonts")).toContain(">/etc/fonts/fonts.conf</include>");
+  expect(fontsWith("/srv/fonts", "/home/me/fonts.conf")).toContain(
+    ">/home/me/fonts.conf</include>",
+  );
 });
 
 /** The stand-in is a script: Windows starts none as a program. */
