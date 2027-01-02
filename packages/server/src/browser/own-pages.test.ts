@@ -220,7 +220,8 @@ test("a script for the pages to come runs in every page but the app's", () => {
 
   // What would close the block it stands in does not reach the browser.
   const { length } = relay;
-  asks("Page.addScriptToEvaluateOnNewDocument", { source: "} page.ran = true; {" }, "sp");
+  for (const source of ["} page.ran = true; {", "}); page.ran = true; (() => {", "/*", "`"])
+    asks("Page.addScriptToEvaluateOnNewDocument", { source }, "sp");
   expect(relay).toHaveLength(length);
   expect(chat.at(-1)?.error).toMatchObject({ message: expect.stringContaining("syntax error") });
 });
