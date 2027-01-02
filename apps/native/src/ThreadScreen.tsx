@@ -950,6 +950,8 @@ function AnsweredQuestion({
 }) {
   const named = useThreadsNamed();
   const withdrawn = withdrawnFor(answer);
+  const ended = endedWithout(answer);
+  const note = answer.skipped && !ended ? undefined : (withdrawn ?? answer.note);
   const said = answer.skipped
     ? "Skipped"
     : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(", ");
@@ -957,7 +959,9 @@ function AnsweredQuestion({
     <View style={styles.question}>
       <Text style={styles.questionText}>{named(question.question)}</Text>
       <Text style={styles.answered}>{withdrawn === null ? named(said) : "Withdrawn"}</Text>
-      {endedWithout(answer) ? <Text style={styles.meta}>{withdrawn ?? answer.note}</Text> : null}
+      {note === undefined ? null : (
+        <Text style={styles.meta}>{ended ? note : `Note: ${named(note)}`}</Text>
+      )}
     </View>
   );
 }

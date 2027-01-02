@@ -141,16 +141,13 @@ export class ChatHelpersBook {
 
   /** The chats that have helpers at work. */
   list(): ChatHelpers[] {
-    return [...this.#chats].flatMap(
-      ([
-        threadId,
-        {
-          file,
-          working: { size },
-          at,
-        },
-      ]) => (size === 0 ? [] : [{ threadId, sessionFile: file, working: size, recent: size, at }]),
-    );
+    const since = this.#now() - HELPERS_RECENT_MS;
+    return [...this.#chats].flatMap(([threadId, { file, working, at, ended }]) => {
+      if (working.size === 0) return [];
+      const over = [...ended.values()].reduce((sum, end) => sum + (end.at > since ? 1 : 0), 0);
+      const recent = working.size + over;
+      return [{ threadId, sessionFile: file, working: working.size, recent, at }];
+    });
   }
 
   /** The ends known of the chat with this file, by the helper's id. */

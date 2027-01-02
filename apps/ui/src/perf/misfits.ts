@@ -38,7 +38,7 @@ const CONTROL =
 const FIELD = "input,textarea";
 /** What opens over the page, and covers it on purpose. */
 const SURFACE =
-  '[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="tooltip"],[data-slot="popover-content"],[data-sonner-toaster]';
+  '[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="tooltip"],[data-slot="popover-content"],[data-sonner-toaster],.ag-drawer';
 /** Its lines are as long as they are, and scroll sideways; or it is drawn by something else. */
 const NOT_LAID_OUT =
   'svg,canvas,iframe,video,pre,code,.katex,.xterm,.cm-editor,textarea,select,[contenteditable="true"]';

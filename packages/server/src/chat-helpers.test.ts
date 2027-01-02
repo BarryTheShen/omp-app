@@ -58,6 +58,8 @@ test("two helpers at once count as they start and end, and one that is woken cou
   clock.now += 1;
   book.onEvent(chat, file, said(["b"], [{ id: "a", at: clock.now, name: "Reads" }]));
   expect(counts(book)).toEqual([1, 1]);
+  // An app from before reads the ended ones again as this moves against `working`.
+  expect(book.list()[0]?.recent).toBe(2);
   expect(book.endsOf(file).get("a")?.name).toBe("Reads");
   book.onEvent(chat, file, said(["b", "a"]));
   expect(counts(book)).toEqual([2, 0]);

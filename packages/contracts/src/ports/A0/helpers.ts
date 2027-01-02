@@ -15,7 +15,10 @@ export const ChatHelpers = z.object({
   threadId: ThreadId,
   sessionFile: SessionFilePath,
   working: z.int().nonnegative(),
-  /** The same number. An app from before January 3, 2027 also counted those that ended in the last day by it. */
+  /**
+   * Those that work and those that ended in the last day. Only an app from before January 3, 2027 goes by it: it shows
+   * both, and reads the ended ones again as this number moves against the other.
+   */
   recent: z.int().positive(),
   /** When who works last changed, in ms since 1970: what an app read of them before it is out of date. */
   at: z.number().optional(),
