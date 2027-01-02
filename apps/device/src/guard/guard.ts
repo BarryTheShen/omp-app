@@ -28,6 +28,8 @@ import {
   jobText,
   named,
   outermost,
+  reviewedText,
+  reviewText,
 } from "./job";
 import { peerPid } from "./peer";
 import { changedSince, type Snapshot, snapshot } from "./persistence";
@@ -128,6 +130,8 @@ export interface FolderSharing {
 const ServerName = z.string().max(260).regex(SERVER_NAME);
 /** A chat's id, as its server gives it. */
 const ThreadId = z.string().min(1).max(200);
+/** The person says that they reviewed what the last access left: their password confirms it with what it allows. */
+const Reviewed = z.boolean().optional();
 /** An agent's folder request, as the asking session names it. */
 const AskId = z.string().regex(/^[0-9a-f]{16}$/);
 
@@ -145,6 +149,7 @@ const Control = z.discriminatedUnion("op", [
     minutes: z.number().int().min(1).max(LONGEST_ON_MINUTES),
     publicKey: z.string().max(200),
     server: ServerName.optional(),
+    reviewed: Reviewed,
   }),
   z.strictObject({ op: z.literal("off") }),
   z.strictObject({ op: z.literal("state") }),
@@ -220,6 +225,7 @@ const Control = z.discriminatedUnion("op", [
       .array(z.strictObject({ path: z.string().min(1).max(4_096), write: z.boolean() }))
       .max(50),
     sudoMinutes: z.number().int().min(1).max(30).nullable(),
+    reviewed: Reviewed,
     /** The chats the person's agent lets in whenever access is on: named in the dialog. */
     others: z.array(z.string().max(120)).max(500),
   }),
@@ -272,18 +278,6 @@ const shareText = (server: string | undefined, path: string, write: boolean): st
 /** A folder's place below the person's home as its name says it, without looking where it leads. */
 const placeNamed = (path: string, home: string): string =>
   posix.normalize(path.startsWith("~/") ? path.slice(2) : relative(home, path)).replace(/\/$/, "");
-
-/** At most `count` of the review's entries, each one line of at most 100 characters, for a password dialog. */
-export function reviewText(review: readonly string[], count = 5): string {
-  const shown = review
-    .slice(0, count)
-    .map((each) => {
-      const line = oneLine(each);
-      return line.length > 100 ? `${line.slice(0, 99)}…` : line;
-    })
-    .join("; ");
-  return review.length > count ? `${shown}; and ${review.length - count} more` : shown;
-}
 
 /** What the wrapper says about a session. */
 const WrapperEvent = z.discriminatedUnion("type", [
@@ -550,11 +544,22 @@ export class Guard {
     return done;
   }
 
-  /** Why nothing may be turned on before the person looked at the last access, or null. */
-  #reviewProblem(): string | null {
-    return this.#review.length === 0
+  /**
+   * Why nothing may be turned on before the person looked at the last access, or null. `reviewed`: they say they did, and
+   * the password they give for this confirms it (`#confirmReview`).
+   */
+  #reviewProblem(reviewed = false): string | null {
+    return this.#review.length === 0 || reviewed
       ? null
-      : `the changes made during the last session must be reviewed first (${this.#review.join("; ")}): review the computer, then run omp-app-device acknowledge, or select "Mark as reviewed" in the desktop app's Agent access panel`;
+      : `the changes made during the last session must be reviewed first (${this.#review.join("; ")}): review the computer, then run omp-app-device acknowledge, or confirm the review in the desktop app's Agent access panel`;
+  }
+
+  /** The person gave their password to a dialog that said they reviewed the last access: nothing is held back any more. */
+  async #confirmReview(): Promise<void> {
+    if (this.#review.length === 0) return;
+    this.#options.log(JSON.stringify({ type: "reviewed", changed: this.#review }));
+    this.#review = [];
+    await rm(this.#reviewFile, { force: true });
   }
 
   /** Turns access on for `minutes` with this key, once the person gave their password. */
@@ -563,24 +568,27 @@ export class Guard {
     minutes: number,
     publicKey: string,
     server?: string,
+    reviewed?: boolean,
   ): Promise<string | null> {
     const line = keyLine(publicKey);
     if (line === null) return "not an Ed25519 public key";
-    const review = this.#reviewProblem();
-    if (review !== null) return review;
+    const held = this.#reviewProblem(reviewed);
+    if (held !== null) return held;
+    const review = this.#review;
     const granted = Math.min(minutes, Math.floor(this.#options.maxOnMs / 60_000));
     const asked = await this.#options.verify(
       pid,
       "turn-on",
-      `${whose(server)} will be able to run commands on this computer, as its agent account, for ${lengthText(granted)}. Every command is displayed and logged.`,
+      `${review.length === 0 ? "" : `By continuing, ${reviewedText(review)}\n`}${whose(server)} will be able to run commands on this computer, as its agent account, for ${lengthText(granted)}. Every command is displayed and logged.`,
     );
     if (!asked) return "the password was not given";
     return this.#alone(async () => {
       // An off with a review may have come while the password was asked.
-      if (this.#review.length > 0)
+      if (this.#review !== review)
         return "the changes made during the last session must be reviewed first";
       const problem = await this.#options.agentAccount.problem();
       if (problem !== null) return problem;
+      await this.#confirmReview();
       const refused = await this.#begin(line, server, this.#offs);
       if (refused !== null) return refused;
       this.#byHand = this.#now() + Math.min(minutes * 60_000, this.#options.maxOnMs);
@@ -767,6 +775,7 @@ export class Guard {
           : Math.min(now + Math.min(request.sudoMinutes * 60_000, this.#longestSudo), until),
     };
     const access = this.#offs;
+    const review = this.#review;
     const plan = await this.#plan(request, ends, phone !== null);
     if ("problem" in plan) return plan.problem;
     const refused = await agreed(plan, now);
@@ -776,23 +785,29 @@ export class Guard {
       const again = await this.#plan(request, ends, phone !== null);
       if ("problem" in again) return again.problem;
       if (this.#offs !== access) return TURNED_OFF;
-      if (JSON.stringify(again) !== JSON.stringify(plan))
+      if (JSON.stringify(again) !== JSON.stringify(plan) || this.#review !== review)
         return "something changed on this computer while the password was asked. Try again";
+      await this.#confirmReview();
       return this.#startJob(again, request.sudoMinutes !== null, line, access, phone);
     });
   }
 
   /**
-   * A job's parts as the guard would do them, each checked; or the first thing that stands against it. `asNamed`: a
-   * folder whose name leads to another one is refused, for who allows it sees only the name.
+   * A job's parts as the guard would do them, each checked; or the first thing that stands against it. `onPhone`: what
+   * is allowed there is seen by its name alone, so a folder whose name leads to another one is refused.
    */
   async #plan(
     request: JobParts,
     ends: { readonly until: number; readonly sudoUntil: number | null },
-    asNamed: boolean,
+    onPhone: boolean,
   ): Promise<JobPlan | { readonly problem: string }> {
-    const review = this.#reviewProblem();
-    if (review !== null) return { problem: review };
+    const review = this.#reviewProblem(request.reviewed);
+    if (review !== null)
+      return {
+        problem: onPhone
+          ? "sudo was allowed there last time, and the computer must be reviewed first. Open Agent access on it"
+          : review,
+      };
     const now = this.#now();
     if (now >= Math.min(ends.until, ends.sudoUntil ?? ends.until))
       return { problem: "the time asked for ran out while the password was asked. Try again" };
@@ -812,7 +827,7 @@ export class Guard {
           return {
             problem: `${oneLine(path)} has characters in its name that cannot be displayed`,
           };
-        if (asNamed && check.path !== path && check.place !== placeNamed(path, sharing.person.home))
+        if (onPhone && check.path !== path && check.place !== placeNamed(path, sharing.person.home))
           return {
             problem: `${oneLine(path)} leads to ~/${check.place}. Allow this request at the computer`,
           };
@@ -843,6 +858,7 @@ export class Guard {
         .map((each) => each.path)
         .filter((path) => !folders.some((each) => covers(each.path, path))),
       sudoAlready: this.#sudoEnd(others),
+      reviewed: this.#review,
     };
   }
 
@@ -855,7 +871,14 @@ export class Guard {
     phone: string | null,
   ): Promise<string | null> {
     const before = this.#jobs.get(plan.thread);
-    const { turnsOn, others: _, already: _already, sudoAlready: _sudo, ...parts } = plan;
+    const {
+      turnsOn,
+      others: _,
+      already: _already,
+      sudoAlready: _sudo,
+      reviewed: _reviewed,
+      ...parts
+    } = plan;
     const job: Job = { ...parts, startedAt: before?.startedAt ?? this.#now(), phone };
     this.#jobs.set(job.thread, job);
     /** An off, or an end of this very job, came in between: it took everything away already. */
@@ -1096,9 +1119,7 @@ export class Guard {
       `By continuing, you confirm that you have reviewed this computer after agents had sudo access: ${reviewText(this.#review)}. ${whose(server)} may then be given access again.`,
     );
     if (!asked) return "the password was not given";
-    this.#options.log(JSON.stringify({ type: "reviewed", changed: this.#review }));
-    this.#review = [];
-    await rm(this.#reviewFile, { force: true });
+    await this.#confirmReview();
     this.#tell({ type: "state", state: this.state() });
     return null;
   }
@@ -1489,6 +1510,7 @@ export class Guard {
           request.minutes,
           request.publicKey,
           request.server,
+          request.reviewed,
         );
         socket.end(
           refused === null ? `ok ${JSON.stringify(this.state())}\n` : `error ${refused}\n`,

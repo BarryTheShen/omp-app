@@ -42,6 +42,8 @@ export interface JobPlan extends Omit<Job, "startedAt" | "phone"> {
   readonly already: readonly string[];
   /** Until when sudo is allowed already; null when it is not. */
   readonly sudoAlready: number | null;
+  /** What the last access left to review, which the person says they did; empty when nothing was. */
+  readonly reviewed: readonly string[];
 }
 
 /** Whether `inner` is `outer` or lies inside it. */
@@ -95,6 +97,22 @@ export const named = (chat: string, most: number): string =>
     most,
   )}”`;
 
+/**
+ * What the last access left to review, as a dialog says it: a path is an agent's own text there and could hold a line
+ * break, a control character or an endless name, so each entry is one clean line, cut, and the list ends after `count`.
+ */
+export function reviewText(review: readonly string[], count = 5): string {
+  const shown = review
+    .slice(0, count)
+    .map((each) => cutEnd(oneLine(each), 100))
+    .join("; ");
+  return review.length > count ? `${shown}; and ${review.length - count} more` : shown;
+}
+
+/** What the person says, with their password, before anything is allowed again after sudo. */
+export const reviewedText = (review: readonly string[], count?: number): string =>
+  `you confirm that you have reviewed this computer after agents had sudo access: ${reviewText(review, count)}.`;
+
 /** What the password dialog says: every point the guard will do, a line each, sudo before the folders. */
 export function jobText(plan: JobPlan, now: number): string {
   const where =
@@ -111,6 +129,7 @@ export function jobText(plan: JobPlan, now: number): string {
       : [`sudo until ${clockText(plan.sudoAlready)}`]),
   ];
   return [
+    ...(plan.reviewed.length === 0 ? [] : [`By continuing, ${reviewedText(plan.reviewed, 2)}`]),
     `The chat ${named(plan.chat, 60)} ${where} will be able to do the following on this computer until ${clockText(plan.until)} (${length}):`,
     `• Run commands as the agent account${plan.turnsOn ? " (turns agent access on)" : ""}`,
     ...(plan.sudoUntil === null

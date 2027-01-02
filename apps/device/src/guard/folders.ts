@@ -93,7 +93,7 @@ export async function checkFolder(
   if (path === null) return { problem: `${asked} does not exist.` };
   if (!within(path, home))
     return {
-      problem: `${asked} is not inside ${person.home}: only the person's own folders are shared.`,
+      problem: `${asked} is not inside ${person.home}. Only folders in the person's home are shared.`,
     };
   if (path === home)
     return {

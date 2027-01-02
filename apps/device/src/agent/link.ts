@@ -6,6 +6,7 @@
 import {
   ACCESS_KNOWS_JOBS,
   ACCESS_LIMITS,
+  type AccessAskShown,
   type AccessJob,
   type AccessPhone,
   type AccessPhoneAsk,
@@ -60,6 +61,8 @@ export interface LinkDeps {
   readonly allowed?: (threadId: string | null) => boolean;
   /** A chat without a grant tried to reach the machine: its person is asked. */
   readonly onAsk?: (threadId: string, chat: string) => void;
+  /** The chats' requests that wait for this computer's person on the server, all of them, on every change. */
+  readonly onAsks?: (asks: readonly AccessAskShown[]) => void;
   /** A session stream is being opened for an allowed chat: what it runs and asks for is named by that chat. */
   readonly onOpen?: (stream: number, threadId: string | null, chat: string | undefined) => void;
   /** The server (any paired page) asked access off. */
@@ -285,6 +288,9 @@ export class MachineLink {
         return;
       case "phone":
         void this.#phone(frame.n, frame.ask);
+        return;
+      case "asks":
+        this.#deps.onAsks?.(frame.asks);
         return;
     }
   }

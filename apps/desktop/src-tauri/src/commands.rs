@@ -6,6 +6,8 @@
 #[cfg(target_os = "linux")]
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
+use std::sync::Mutex;
+#[cfg(target_os = "linux")]
 use std::thread;
 
 #[cfg(target_os = "linux")]
@@ -178,28 +180,47 @@ pub fn notify_request(summary: &str, body: &str) -> Option<u32> {
     }
 }
 
+/// What agent access has to say ("Agent access is off…"). Only the last of these stays in the desktop's list: the one
+/// before is taken away first, as GNOME shows no banner for a notification that replaces another.
+#[cfg(target_os = "linux")]
+pub fn notify_access(text: String) {
+    static LAST: Mutex<Option<u32>> = Mutex::new(None);
+    thread::spawn(move || {
+        let mut last = LAST.lock().expect("the notice lock");
+        if let Some(id) = last.take() {
+            take_away(id);
+        }
+        match send_notification("Agent access", &text, Style::Plain) {
+            Ok(id) => *last = Some(id),
+            Err(error) => eprintln!("omp app: a notification could not be shown: {error}"),
+        }
+    });
+}
+
 /// Takes a notification away (the freedesktop `CloseNotification`), on a thread of its own.
 #[cfg(target_os = "linux")]
 pub fn close_notification(id: u32) {
-    thread::spawn(move || {
-        let closed =
-            gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).and_then(|bus| {
-                bus.call_sync(
-                    Some("org.freedesktop.Notifications"),
-                    "/org/freedesktop/Notifications",
-                    "org.freedesktop.Notifications",
-                    "CloseNotification",
-                    Some(&(id,).to_variant()),
-                    None,
-                    gio::DBusCallFlags::NONE,
-                    NOTIFY_WAIT_MS,
-                    gio::Cancellable::NONE,
-                )
-            });
-        if let Err(error) = closed {
-            eprintln!("omp app: a notification could not be taken away: {error}");
-        }
+    thread::spawn(move || take_away(id));
+}
+
+#[cfg(target_os = "linux")]
+fn take_away(id: u32) {
+    let closed = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).and_then(|bus| {
+        bus.call_sync(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+            "CloseNotification",
+            Some(&(id,).to_variant()),
+            None,
+            gio::DBusCallFlags::NONE,
+            NOTIFY_WAIT_MS,
+            gio::Cancellable::NONE,
+        )
     });
+    if let Err(error) = closed {
+        eprintln!("omp app: a notification could not be taken away: {error}");
+    }
 }
 
 /// Calls `chosen` with a notification's id whenever the person clicks a notification or its Review button (false), or

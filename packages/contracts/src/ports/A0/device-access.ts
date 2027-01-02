@@ -330,6 +330,17 @@ export const AccessPhoneAsk = z.discriminatedUnion("op", [
 ]);
 export type AccessPhoneAsk = z.infer<typeof AccessPhoneAsk>;
 
+/** A chat's request as its machine shows it. */
+export const AccessAskShown = z.strictObject({
+  id: z.string().min(1).max(64),
+  threadId: z.string().min(1).max(200),
+  chat: z.string().max(120),
+  ...JobWish,
+});
+export type AccessAskShown = z.infer<typeof AccessAskShown>;
+/** The most requests a machine is told of. */
+export const ASKS_SHOWN = 20;
+
 /** The frames the server sends the machine. None of its own turns access on, extends it or grants sudo. */
 export const ServerAccessFrame = z.discriminatedUnion("type", [
   /** First, on every link: the machine signs `accessChallengeSigningText` with this nonce. */
@@ -373,6 +384,12 @@ export const ServerAccessFrame = z.discriminatedUnion("type", [
     n: z.number().int().min(1),
     ask: AccessPhoneAsk,
   }),
+  /**
+   * The chats' requests that wait for the machine's person, all of them, with each link and on every change: while no
+   * window of the desktop app is open there, the machine shows them in notifications of its own. They give nothing. Only
+   * to a machine that said its `phones`.
+   */
+  z.strictObject({ type: z.literal("asks"), asks: z.array(AccessAskShown).max(ASKS_SHOWN) }),
 ]);
 export type ServerAccessFrame = z.infer<typeof ServerAccessFrame>;
 

@@ -3,8 +3,9 @@
  * an access, sessions, and what is allowed until it is removed.
  */
 import type { AccessState } from "@omp-app/contracts";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { moment } from "../../clock";
 import { longLength } from "../../lengths";
 import type { Job } from "./points";
@@ -297,16 +298,23 @@ export function FolderRequests({
   );
 }
 
-/** What the last access changed: it holds the next one until the person looked. */
+/**
+ * What the last access changed: it holds the next one until the person looked. They tick that they did, and the password
+ * for what they allow next confirms it. A computer whose version knows no jobs asks a password for the review itself.
+ */
 export function Review({
   changed,
+  tick,
   act,
   waiting,
 }: {
   readonly changed: readonly string[];
+  /** Null: the review has a password of its own. */
+  readonly tick: { readonly on: boolean; readonly set: (on: boolean) => void } | null;
   readonly act: Act;
   readonly waiting: boolean;
 }): ReactNode {
+  const id = useId();
   return (
     <div className="mt-2 text-xs">
       <p className="text-t2">
@@ -319,14 +327,29 @@ export function Review({
           </li>
         ))}
       </ul>
-      <Button
-        size="sm"
-        className="mt-2 max-sm:h-11"
-        disabled={waiting}
-        onClick={() => act("access_acknowledge", WAITING_FOR_PASSWORD)}
-      >
-        Mark as reviewed
-      </Button>
+      {tick === null ? (
+        <Button
+          size="sm"
+          className="mt-2 max-sm:h-11"
+          disabled={waiting}
+          onClick={() => act("access_acknowledge", WAITING_FOR_PASSWORD)}
+        >
+          Mark as reviewed
+        </Button>
+      ) : (
+        <label
+          htmlFor={id}
+          className="mt-2 flex min-h-6 w-fit items-center gap-2 text-[0.8125rem] text-t1 max-sm:min-h-11"
+        >
+          <Checkbox
+            id={id}
+            checked={tick.on}
+            disabled={waiting}
+            onCheckedChange={(on) => tick.set(on)}
+          />
+          I have reviewed this computer
+        </label>
+      )}
     </div>
   );
 }
@@ -521,12 +544,16 @@ const SUDO_FOR = [5, 15, 30] as const;
 /** Access without a job, for the chats allowed until they are removed: each step with its own password. */
 export function Switch({
   state,
-  reviewing,
+  held,
+  reviewed,
   act,
   waiting,
 }: {
   readonly state: AccessState;
-  readonly reviewing: boolean;
+  /** The last access is to be reviewed first. */
+  readonly held: boolean;
+  /** The person did, which this password confirms. */
+  readonly reviewed: boolean;
   readonly act: Act;
   readonly waiting: boolean;
 }): ReactNode {
@@ -536,8 +563,10 @@ export function Switch({
         <Lengths
           label="Turn on for"
           lengths={ON_FOR}
-          disabled={waiting || reviewing}
-          onPick={(minutes) => act("access_on", WAITING_FOR_PASSWORD, { minutes })}
+          disabled={waiting || held}
+          onPick={(minutes) =>
+            act("access_on", WAITING_FOR_PASSWORD, { minutes, ...(reviewed && { reviewed }) })
+          }
         />
       )}
       {state.on && (

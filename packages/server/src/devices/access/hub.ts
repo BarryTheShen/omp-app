@@ -7,6 +7,7 @@ import type {
   AccessActivity,
   AccessMachine,
   AccessPhoneAsk,
+  AccessWork,
   ServerAccessFrame,
 } from "@omp-app/contracts";
 import type { Logger } from "../../logging";
@@ -109,6 +110,7 @@ export class AccessHub {
           jobs: changed.jobs,
           phones: changed.phones,
         });
+        this.asksChanged(this.#deps.asks.work(), machine.id);
         this.#changed();
       },
       onActivity: (_link, activity) => {
@@ -151,6 +153,25 @@ export class AccessHub {
     });
     link.start();
     return link;
+  }
+
+  /** Tells the machines (or this one) of the requests for them. */
+  asksChanged({ asks }: Pick<AccessWork, "asks">, only?: string): void {
+    for (const [machineId, link] of this.#links)
+      if (only === undefined || only === machineId)
+        link.tellAsks(
+          asks
+            .filter((ask) => ask.machineId === machineId)
+            .map(({ id, threadId, chat, minutes, folders, sudoMinutes, why }) => ({
+              id,
+              threadId,
+              chat,
+              minutes,
+              folders,
+              sudoMinutes,
+              why,
+            })),
+        );
   }
 
   /** The link's socket closed. */

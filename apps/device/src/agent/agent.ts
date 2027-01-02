@@ -13,6 +13,7 @@ import { createPrivateKey, generateKeyPairSync, type KeyObject, sign } from "nod
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  type AccessAskShown,
   AccessEnrolled,
   type AccessJob,
   type AccessPhone,
@@ -25,6 +26,7 @@ import {
 } from "@omp-app/contracts";
 import { encode } from "uqr";
 import { z } from "zod";
+import { lengthText, oneLine } from "../guard/words";
 import { type ChatGrant, ChatGrants, type ChatRequest, chatName } from "./chat-grants";
 import {
   GUARD_WAIT_MS,
@@ -155,7 +157,29 @@ export interface JobAsk {
   readonly minutes: number;
   readonly folders: readonly { readonly path: string; readonly write: boolean }[];
   readonly sudoMinutes: number | null;
+  /** The person reviewed what the last access left. */
+  readonly reviewed?: boolean | undefined;
 }
+
+/** A time of day as this computer's language writes it, without seconds. */
+const clock = (iso: string): string =>
+  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** How long a chat's next request shows no notification. */
+const QUIET_MS = 600_000;
+
+/** What a request asks for and why, in the words of the window's notification. */
+const wishText = ({
+  minutes,
+  folders,
+  sudoMinutes,
+  why,
+}: Pick<AccessAskShown, "minutes" | "folders" | "sudoMinutes" | "why">): string =>
+  `${[
+    lengthText(minutes),
+    ...folders.map(({ path }) => `the folder ${oneLine(path)}`),
+    ...(sudoMinutes === null ? [] : ["administrator rights (sudo)"]),
+  ].join(", ")}. Reason: ${oneLine(why)}`;
 
 /** Agents' folder requests waiting for the person (each named by the chat that asked), and the folders shared. */
 export interface Folders {
@@ -255,14 +279,14 @@ export function summaryText(
   reviewPending: boolean,
 ): string {
   const sessions = `${tally.runs} session${tally.runs === 1 ? "" : "s"}${tally.shells > 0 ? ` (${tally.shells} interactive)` : ""}`;
-  let text = `Agent access is off. Agents had ${sessions}, ${tally.sudo ? "with sudo allowed" : "without sudo"}.`;
+  let text = `Agent access is off. Agents had ${sessions}, ${tally.sudo ? "with" : "without"} sudo.`;
   if (removed.length > 0) {
     const named = removed.slice(0, 5).join(", ") + (removed.length > 5 ? " and more" : "");
     text += ` Removed what the agent account left that could run later: ${named}.`;
   }
   if (reviewPending)
     text +=
-      " Sudo was allowed, so changes made as root are not checked: look over the computer, then run omp-app-device acknowledge before turning access on again.";
+      " Commands run as root were not checked. Review this computer before you allow access again.";
   return text;
 }
 
@@ -299,8 +323,13 @@ export class Agent {
   #asksTold = new Set<string>();
   /** The chat each session stream was opened for, by stream (the last 500): what a session runs or asks is named by it. */
   readonly #sessionChats = new Map<number, string>();
-  /** The requests this agent shows itself while no window watches, by request (`chat:<thread>`, `folder:<id>`). */
+  /**
+   * The requests this agent shows itself while no window watches, by request (`chat:<thread>`, `folder:<id>`,
+   * `job:<id>`).
+   */
   readonly #popups = new Map<string, Popup>();
+  /** When it last showed a chat's request for a job. */
+  readonly #rung = new Map<string, number>();
   /** The chats allowed to reach this computer (`chat-grants.json`). */
   #chats: ChatGrants | null = null;
 
@@ -428,18 +457,14 @@ export class Agent {
    * Turns access on for `minutes`: a key for this turn-on only, then the guard, which asks the person's password for
    * the process `callerPid` (the desktop window or the terminal asking). Returns why not, or null.
    */
-  async on(callerPid: number, minutes: number): Promise<string | null> {
+  async on(callerPid: number, minutes: number, reviewed?: boolean): Promise<string | null> {
     if (this.#machine === null || this.#identity === null) return "this machine is not enrolled";
     this.#turningOn += 1;
     try {
-      return await this.#turnOn(callerPid, minutes);
+      return await this.#askOn({ op: "on", pid: callerPid, minutes, reviewed });
     } finally {
       this.#turningOn -= 1;
     }
-  }
-
-  #turnOn(callerPid: number, minutes: number): Promise<string | null> {
-    return this.#askOn({ op: "on", pid: callerPid, minutes });
   }
 
   /**
@@ -460,6 +485,7 @@ export class Agent {
         minutes: asked.minutes,
         folders: asked.folders,
         sudoMinutes: asked.sudoMinutes,
+        reviewed: asked.reviewed,
         others: this.chats.granted
           .filter((each) => each.threadId !== asked.threadId)
           .map((each) => each.chat),
@@ -608,6 +634,7 @@ export class Agent {
     const before = this.#jobs;
     if (JSON.stringify(jobs) === JSON.stringify(before)) return;
     this.#jobs = jobs;
+    for (const { threadId } of jobs ?? []) this.#rung.delete(threadId);
     for (const { threadId } of before ?? [])
       if (!this.#mayReach(threadId)) this.#link?.endChat(threadId);
     this.#tell({ type: "jobs", jobs: jobs ?? [] });
@@ -616,7 +643,7 @@ export class Agent {
       const was = before?.find((each) => each.threadId === threadId);
       if (phone !== null && (was === undefined || was.until !== until))
         this.#notice(
-          `The chat \u201c${chat}\u201d${this.#onServer()} can use this computer until ${new Date(until).toLocaleTimeString()}. It was allowed on ${phone}.`,
+          `${phone} allowed the chat \u201c${chat}\u201d${this.#onServer()} to use this computer until ${clock(until)}.`,
         );
     }
   }
@@ -751,6 +778,26 @@ export class Agent {
     const show = this.#options.showPopup ?? showPopup;
     const openApp = this.#options.openApp ?? openDesktopApp;
     this.#popups.set(key, show(summary, body, openApp));
+  }
+
+  /**
+   * The chats' requests that wait on the server. A chat that asks again is quiet for ten minutes, as in the window
+   * (`may_ring` in `apps/desktop/src-tauri/src/access.rs`), unless it was allowed what it asked for before.
+   */
+  #takeAsks(asks: readonly AccessAskShown[]): void {
+    this.#closePopups("job:", new Set(asks.map(({ id }) => `job:${id}`)));
+    if (this.#watchers.size > 0) return;
+    const now = Date.now();
+    for (const { id, threadId, chat, ...wish } of asks) {
+      if (this.#popups.has(`job:${id}`) || now - (this.#rung.get(threadId) ?? 0) < QUIET_MS)
+        continue;
+      this.#rung.set(threadId, now);
+      this.#popup(
+        `job:${id}`,
+        `\u201c${chatName(chat)}\u201d requests access to this computer`,
+        wishText(wish),
+      );
+    }
   }
 
   /** Takes away this agent's notifications of one kind (`prefix`) whose requests no longer wait; "" is every kind. */
@@ -918,10 +965,11 @@ export class Agent {
     for (const watcher of this.#watchers) watcher(event);
   }
 
-  #notice(text: string, kind?: "request"): void {
+  /** `inTerminal`: what a terminal is told beside it. */
+  #notice(text: string, kind?: "request", inTerminal = ""): void {
     this.#tell(kind === undefined ? { type: "notice", text } : { type: "notice", text, kind });
     const tell = this.#options.tellTerminals ?? tellTerminals;
-    void tell(text);
+    void tell(`${text}${inTerminal}`);
   }
 
   /** The guard's requests and shared folders: watchers hear of a change, and the person of each new request. */
@@ -975,6 +1023,8 @@ export class Agent {
     const link = this.#link;
     this.#link = null;
     link?.close();
+    // Without the link nothing here hears that one of the server's requests was answered.
+    this.#closePopups("job:", new Set());
   }
 
   /** Opens the link where it is kept (`#keepsLink`); a dropped one is opened again, waiting longer each time. */
@@ -1021,6 +1071,7 @@ export class Agent {
       onEndJob: (threadId) => void this.endJob(threadId),
       allowed: (threadId) => this.#mayReach(threadId),
       onAsk: (threadId, chat) => this.#chatAsked(threadId, chat),
+      onAsks: (asks) => this.#takeAsks(asks),
       onOpen: (stream, threadId, chat) => {
         this.#sessionChats.delete(stream);
         // "A chat" is what a server sends for a chat it has no name for: nothing to name the session by.
@@ -1108,12 +1159,16 @@ export class Agent {
           this.#sudoTold = sudoUntil;
           this.#tally.sudo = true;
           this.#notice(
-            `The omp agent account may use sudo on this computer until ${new Date(sudoUntil).toLocaleTimeString()}.`,
+            `Agents can run commands as administrator (sudo) on this computer until ${clock(sudoUntil)}.`,
           );
         }
       } else if (this.#tally !== null) {
         // The guard's off state carries what changed: one summary per access.
-        this.#notice(summaryText(this.#tally, state.data.removed, state.data.reviewPending));
+        this.#notice(
+          summaryText(this.#tally, state.data.removed, state.data.reviewPending),
+          undefined,
+          state.data.reviewPending ? " Then run omp-app-device acknowledge." : "",
+        );
         this.#tally = null;
         this.#sudoTold = null;
       }
