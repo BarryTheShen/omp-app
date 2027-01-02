@@ -16,8 +16,11 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Running"
     timeout: 20000
-- assertVisible: "Limits"
 - takeScreenshot: f13-first
+# Under the running chats, which fill the screen once there are eight.
+- scrollUntilVisible:
+    element: "Limits"
+    direction: DOWN
 - scrollUntilVisible:
     element: "Workbench"
     direction: DOWN
