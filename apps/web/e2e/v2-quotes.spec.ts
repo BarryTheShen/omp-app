@@ -80,7 +80,7 @@ realTest.describe("your own words, quoted", () => {
       const entry = (id: string) => thread.locator(`[data-entry="${id}"]`);
       const reference = (id: string) =>
         entry(id).getByRole("list", { name: "Your words" }).getByRole("button");
-      await expect(reference("e1")).toHaveText(/^You in “The landlord”, \d\d:\d\d [AP]M$/);
+      await expect(reference("e1")).toHaveText(/^You in “The landlord”, \d{1,2}:\d\d [AP]M$/);
       await expect(thread.getByText(words)).toHaveCount(0);
       await reference("e1").click();
       await expect(entry("e1")).toContainText(words);

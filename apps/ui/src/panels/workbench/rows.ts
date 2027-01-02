@@ -58,6 +58,8 @@ const WORDS = new Set<TimelineRow["type"]>(["created", "update", "message", "que
 const TOGETHER_MS = 5_000;
 /** As few updates as one line stands for. */
 const FOLDS_FROM = 2;
+/** None of the lines is unfolded. */
+export const ALL_FOLDED: ReadonlySet<string> = new Set();
 
 /**
  * A thread as it is read, from top to bottom: what was written in the order it was written, and the person's answers where
@@ -65,12 +67,14 @@ const FOLDS_FROM = 2;
  * before them.
  *
  * Of the updates that come one after the other the person reads the first, which answers them, and the newest of each
- * chat; those between that were read by `readTo` are one line, unless it is in `opened`.
+ * chat, with the newest they read before those that are new to them; the others that were read by `readTo` are one line,
+ * unless it is in `opened` or holds the entry `shows`.
  */
 export function threadRows(
   entries: readonly WorkThreadEntry[],
   readTo: number,
-  opened: ReadonlySet<string>,
+  opened: ReadonlySet<string> = ALL_FOLDED,
+  shows?: string | undefined,
 ): Timeline {
   const rows: TimelineRow[] = [];
   const asks = new Map<string, { readonly ask: Ask; readonly left: Set<string> }>();
@@ -118,7 +122,10 @@ export function threadRows(
     } else if (!IN_HEAD.has(entry.type)) rows.push(entry);
   }
   for (const [id, { left }] of asks) if (left.size > 0) answeredBelow.delete(id);
-  return { rows: folded(rows, readTo, opened), answeredBelow };
+  const shown = shows === undefined ? undefined : rowWith({ rows, answeredBelow }, entries, shows);
+  const isOpen = (line: string, holds: readonly string[]): boolean =>
+    opened.has(line) || (shown !== undefined && holds.includes(shown));
+  return { rows: folded(rows, readTo, isOpen), answeredBelow };
 }
 
 /** Where a chat's `text` goes in what was written before it: ahead of the question it was posted together with, or last. */
@@ -136,23 +143,25 @@ const sameChat = (one: WorkThreadAuthor, other: WorkThreadAuthor): boolean =>
   one.kind === "chat" && other.kind === "chat" && one.threadId === other.threadId;
 const sameAuthor = (one: WorkThreadAuthor, other: WorkThreadAuthor): boolean =>
   one.kind === "chat" ? sameChat(one, other) : one.kind === other.kind;
-const writer = (by: WorkThreadAuthor): string => (by.kind === "chat" ? by.threadId : by.kind);
+const newestOfEach = (rows: readonly TimelineRow[]): Iterable<TimelineRow> =>
+  new Map(
+    rows.map((row) => [row.by.kind === "chat" ? row.by.threadId : row.by.kind, row]),
+  ).values();
 
 /** The rows with each stretch of read updates between two that stay in one line. */
 function folded(
   rows: readonly TimelineRow[],
   readTo: number,
-  opened: ReadonlySet<string>,
+  isOpen: (line: string, holds: readonly string[]) => boolean,
 ): TimelineRow[] {
   const out: TimelineRow[] = [];
   /** Updates, and the lines about what changed between them, since the last words of another kind. */
   let run: TimelineRow[] = [];
   const end = (): void => {
     const updates = run.filter(({ type }) => type === "update");
-    const stay = new Set([
-      updates[0],
-      ...new Map(updates.map((row) => [writer(row.by), row])).values(),
-    ]);
+    // Of what was read, the newest was the last one there as the thread was opened: one that comes now takes nothing away.
+    const read = updates.filter(({ at }) => at <= readTo);
+    const stay = new Set([updates[0], ...newestOfEach(updates), ...newestOfEach(read)]);
     const last = updates.at(-1);
     let between: TimelineRow[] = [];
     const close = (): void => {
@@ -161,8 +170,8 @@ function folded(
       if (count < FOLDS_FROM || first === undefined) out.push(...between);
       else {
         const id = `earlier-${first.id}`;
-        const open = opened.has(id);
         const holds = between.map((row) => row.id);
+        const open = isOpen(id, holds);
         out.push({ type: "earlier", id, at: first.at, by: first.by, updates: count, holds, open });
         if (open) out.push(...between);
       }
@@ -222,16 +231,13 @@ export function askedText({ questions }: Ask): string {
   return more === 0 ? `${first}.` : `${first} and ${more} more.`;
 }
 
-/** None of the lines is unfolded. */
-export const ALL_FOLDED: ReadonlySet<string> = new Set();
-
 /**
  * The references under a row, without those to what stands right above it: a reply there needs none to say what it
  * answers.
  */
 export function referencesOf(
   quotes: readonly WorkThreadQuote[] | undefined,
-  thread: WorkThreadId,
+  thread: WorkThreadId | undefined,
   rows: readonly TimelineRow[],
   at: number,
   rowOf: (entry: string) => string,

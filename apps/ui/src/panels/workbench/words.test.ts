@@ -1,6 +1,6 @@
 import type { WorkThreadEntry } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { ALL_FOLDED, threadRows } from "./rows";
+import { threadRows } from "./rows";
 import { asksIn, opensAt, opensWhereLeft, waitingIn } from "./words";
 
 const chat = { kind: "chat", threadId: "chat-a", title: "A chat" };
@@ -25,8 +25,7 @@ const sent = (ask: string, ...questionIds: string[]) => ({
 });
 const update = { type: "update", text: "What you need to know first." };
 const message = { type: "message", text: "One moment.", by: person };
-const readingOrder = (entries: readonly WorkThreadEntry[]) =>
-  threadRows(entries, 0, ALL_FOLDED).rows;
+const readingOrder = (entries: readonly WorkThreadEntry[]) => threadRows(entries, 0).rows;
 
 test("what a thread still asks: the questions without an answer, and the asks that hold them", () => {
   const entries = thread(ask("one", "two", "three"), ask("four"), sent("e1", "two"), ask("five"));

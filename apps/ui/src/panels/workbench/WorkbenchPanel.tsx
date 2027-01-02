@@ -128,17 +128,7 @@ import {
   useQuestionTypes,
   waitsFor,
 } from "./questionTypes";
-import {
-  ALL_FOLDED,
-  type AnswersRow,
-  askedText,
-  earlierText,
-  foldOf,
-  referencesOf,
-  rowWith,
-  type TimelineRow,
-  threadRows,
-} from "./rows";
+import { type AnswersRow, askedText, earlierText, rowWith, type TimelineRow } from "./rows";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { chatName, hereOf, isOf, sharedWith, withWords } from "./shares";
 import { ShownViews, type WorkbenchView } from "./shownViews";
@@ -169,6 +159,7 @@ import {
   waitsOnYou,
 } from "./threads";
 import { useLeftWords } from "./useLeftWords";
+import { useThreadRows } from "./useThreadRows";
 import { useUndrawn } from "./useUndrawn";
 import { showEntry, WaitingAway } from "./WaitingAway";
 import { WorkbenchBox } from "./WorkbenchBox";
@@ -1171,36 +1162,12 @@ export function ThreadView({
   const thread = read ?? (listed === undefined ? null : { summary: listed });
   const entries = read?.entries ?? NO_ENTRIES;
   const state = thread?.summary.state;
-  /** What was read as it was opened: what newer updates replaced of that is folded, and nothing folds while you look. */
-  const [readTo, setReadTo] = useState<number | null>(null);
-  if (readTo === null && read !== null) setReadTo(read.summary.seenAt ?? 0);
-  const [unfolded, setUnfolded] = useState(ALL_FOLDED);
-  const quotes = read?.quotes;
-  const {
-    asks,
-    shown: inOrder,
-    waiting,
-    references,
-  } = useMemo(() => {
-    const asks = asksIn(entries);
-    const shown = threadRows(entries, readTo ?? 0, unfolded);
-    const rowOf = (entry: string) => rowWith(shown, entries, entry);
-    const references = new Map(
-      shown.rows.map((row, at) => [
-        row.id,
-        referencesOf(quotes?.[row.id], id, shown.rows, at, rowOf),
-      ]),
-    );
-    return { asks, shown, waiting: waitingIn(shown.rows, asks, state), references };
-  }, [entries, state, readTo, unfolded, quotes, id]);
+  const { timeline: inOrder, references, onFold, leave } = useThreadRows(read, asked);
   const timed = inOrder.rows;
-  // Opened for an entry that is folded away, it unfolds there.
-  const [ledTo, setLedTo] = useState<string | undefined>(undefined);
-  if (read !== null && asked !== undefined && ledTo !== asked) {
-    setLedTo(asked);
-    const fold = foldOf(timed, rowWith(inOrder, entries, asked));
-    if (fold !== undefined) setUnfolded((now) => new Set([...now, fold]));
-  }
+  const { asks, waiting } = useMemo(() => {
+    const asks = asksIn(entries);
+    return { asks, waiting: waitingIn(timed, asks, state) };
+  }, [entries, timed, state]);
   const replyBox = `reply:${id}` as const;
   const [working, setBusy] = useState(false);
   const busy = working || arriving;
@@ -1259,13 +1226,6 @@ export function ThreadView({
   const goToRow = useCallback((row: string) => {
     if (timeline.current !== null) showEntry(timeline.current, row);
   }, []);
-  const foldNow = useCallback((row: string) => {
-    setUnfolded((now) => {
-      const next = new Set(now);
-      if (!next.delete(row)) next.add(row);
-      return next;
-    });
-  }, []);
   const { above, below } = useUndrawn(timeline, timed.length, () => {
     const at = opening();
     return at === null ? timed.length : timed.findIndex((entry) => entry.id === at.entry);
@@ -1296,9 +1256,9 @@ export function ThreadView({
       const place = atEnd.current ? null : placeIn(list);
       if (place === null) PLACES.delete(idNow.current);
       else PLACES.set(idNow.current, place);
-      setReadTo(null);
+      leave();
     },
-    [],
+    [leave],
   );
   // Opened and on screen, the thread is read: what was new in it is not any more, on every device (the dot in the list
   // and on Workbench's button). A page in the background marks it once it is looked at.
@@ -1683,7 +1643,7 @@ export function ThreadView({
                 closed={state === "closed"}
                 quotes={references.get(row.id)}
                 onRow={goToRow}
-                onFold={foldNow}
+                onFold={onFold}
                 openThread={onOpenThread === undefined ? undefined : openThreadNow}
                 openChat={openChat === undefined ? undefined : openChatNow}
                 here={here}

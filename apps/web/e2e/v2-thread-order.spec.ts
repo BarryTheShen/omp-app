@@ -58,6 +58,8 @@ realTest.describe("a thread from top to bottom", () => {
       { id, questions: [{ ...question, options }] },
       /tool said: Asked in thread/,
     );
+    // (One that comes within five seconds of its question was written with it, and stands before it.)
+    await page.waitForTimeout(5_500);
     await update("The van is booked for both days.", 3);
 
     await page

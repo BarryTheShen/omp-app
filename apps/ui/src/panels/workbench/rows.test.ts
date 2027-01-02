@@ -1,6 +1,6 @@
 import type { WorkThreadEntry, WorkThreadId, WorkThreadQuote } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { ALL_FOLDED, askedText, foldOf, referencesOf, rowWith, threadRows } from "./rows";
+import { askedText, foldOf, referencesOf, rowWith, threadRows } from "./rows";
 
 const chat = { kind: "chat", threadId: "chat-a", title: "A chat" };
 const other = { kind: "chat", threadId: "chat-b", title: "Another chat" };
@@ -36,7 +36,7 @@ const message = { type: "message", text: "One moment.", by: person };
 const at = (minute: number, after: number) => ({ at: minute * 60_000 + after * 1_000 });
 /** The rows once everything was read, each by its id; a fold by what it holds. */
 const read = (entries: readonly WorkThreadEntry[], readTo = Number.MAX_SAFE_INTEGER) =>
-  threadRows(entries, readTo, ALL_FOLDED)
+  threadRows(entries, readTo)
     .rows.map((row) => (row.type === "earlier" ? `(${row.holds.join(" ")})` : row.id))
     .join(" ");
 
@@ -74,7 +74,7 @@ describe("the order", () => {
       { ...link("three"), by: other },
     );
     expect(read(entries)).toBe("e1 e6 e8");
-    const [, links] = threadRows(entries, 0, ALL_FOLDED).rows;
+    const [, links] = threadRows(entries, 0).rows;
     expect(links?.type === "links" && links.links.length).toBe(2);
   });
 });
@@ -82,7 +82,7 @@ describe("the order", () => {
 describe("an answer", () => {
   const given = (...entries: Record<string, unknown>[]) => {
     const all = thread(...entries);
-    const timeline = threadRows(all, 0, ALL_FOLDED);
+    const timeline = threadRows(all, 0);
     return { all, timeline, ids: timeline.rows.map(({ id }) => id).join(" ") };
   };
 
@@ -155,7 +155,7 @@ describe("updates one after the other", () => {
 
   test("unfolded, they stand under their line", () => {
     const entries = thread(update, update, update, update);
-    const { rows } = threadRows(entries, 1e9, ALL_FOLDED);
+    const { rows } = threadRows(entries, 1e9);
     const fold = foldOf(rows, "e3");
     expect(fold).toBe("earlier-e2");
     expect(foldOf(rows, "e4")).toBeUndefined();
@@ -184,7 +184,7 @@ test("a reply needs no reference to what stands right above it", () => {
     { type: "state", state: "open" },
     update,
   );
-  const { rows } = threadRows(entries, 0, ALL_FOLDED);
+  const { rows } = threadRows(entries, 0);
   const under = (row: number, ...quotes: WorkThreadQuote[]) =>
     referencesOf(quotes, here, rows, row, (id) => id).map(({ entry }) => entry);
   expect(under(2, to("e1"), to("e2"))).toEqual([]);

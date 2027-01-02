@@ -54,18 +54,15 @@ import {
   useQuestionTypes,
 } from "../../ui/src/panels/workbench/questionTypes";
 import {
-  ALL_FOLDED,
   askedText,
   earlierText,
-  foldOf,
-  referencesOf,
   rowWith,
   type TimelineRow,
-  threadRows,
 } from "../../ui/src/panels/workbench/rows";
 import { hereOf } from "../../ui/src/panels/workbench/shares";
 import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
 import { useLeftWords } from "../../ui/src/panels/workbench/useLeftWords";
+import { useThreadRows } from "../../ui/src/panels/workbench/useThreadRows";
 import {
   asksIn,
   authorName,
@@ -197,34 +194,17 @@ export function ThreadScreen({
   const keyRoom = useKeyboardKeyRoom();
   // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already. The same ones
   // until an entry comes: with a list of its own at every drawing, each tap drew every entry in view again (0.1 s).
-  /** What was read as it was opened: what newer updates replaced of that is folded, and nothing folds while you look. */
-  const [readTo, setReadTo] = useState<number | null>(null);
-  if (readTo === null && readSummary !== null) setReadTo(readSummary.seenAt ?? 0);
-  const [unfolded, setUnfolded] = useState(ALL_FOLDED);
-  const unfold = (row: string) => setUnfolded((now) => new Set([...now, row]));
-  const { answers, asks, timeline, references } = useMemo(() => {
+  const { answers, asks } = useMemo(() => {
     const answers = new Map<string, AnswerEntry>();
     for (const entry of entries)
       if (entry.type === "answer") answers.set(`${entry.ask}:${entry.questionId}`, entry);
-    const timeline = threadRows(entries, readTo ?? 0, unfolded);
-    const rowOf = (entry: string) => rowWith(timeline, entries, entry);
-    const references = new Map(
-      timeline.rows.map((row, place) => [
-        row.id,
-        referencesOf(quotes?.[row.id], id, timeline.rows, place, rowOf),
-      ]),
-    );
-    return { answers, asks: asksIn(entries), timeline, references };
-  }, [entries, readTo, unfolded, quotes, id]);
+    return { answers, asks: asksIn(entries) };
+  }, [entries]);
+  const { timeline, references, unfold, onFold } = useThreadRows(
+    readSummary === null ? null : { summary: readSummary, entries, quotes },
+    at,
+  );
   const shown = timeline.rows;
-  // Opened for an entry that is folded away, it unfolds there.
-  const [ledTo, setLedTo] = useState<string | undefined>(undefined);
-  const named = at === undefined ? undefined : rowWith(timeline, entries, at);
-  const foldedAway = named === undefined || ledTo === at ? undefined : foldOf(shown, named);
-  if (readSummary !== null && ledTo !== at) {
-    setLedTo(at);
-    if (foldedAway !== undefined) unfold(foldedAway);
-  }
   const owner = summary?.owner ?? null;
   const shared = useSharedWith(client, id);
   const isHere = (chat: ThreadId | null): boolean =>
@@ -259,7 +239,8 @@ export function ThreadScreen({
   /** What the thread stands on: an entry, its end, or the place it is at. Chosen once it is as the server has it. */
   const standsOn = useRef<WorkThreadEntry["id"] | "end" | "here">("end");
   const chosen = useRef(false);
-  if (!chosen.current && readSummary !== null && shown.length > 0 && foldedAway === undefined) {
+  if (!chosen.current && readSummary !== null && shown.length > 0) {
+    const named = at === undefined ? undefined : rowWith(timeline, entries, at);
     standsOn.current =
       shown.find((entry) => entry.id === named)?.id ??
       opensAt(shown, asks, readSummary.seenAt ?? 0, readSummary.state)?.id ??
@@ -392,15 +373,13 @@ export function ThreadScreen({
     if (thread !== id) openLinkedThread(thread, entry);
     else if (entry !== undefined) {
       const row = rowWith(timeline, entries, entry);
-      const fold = foldOf(shown, row);
-      if (fold === undefined) goTo(row);
+      if (!unfold(row)) goTo(row);
       else {
         // It stands there once it is unfolded.
         hand.rests();
         wayToTop.stops();
         stays.current = true;
         standsOn.current = row;
-        unfold(fold);
       }
     }
   });
@@ -408,11 +387,7 @@ export function ThreadScreen({
   const turnFold = useLatest((row: string) => {
     // What is unfolded stands under its line, which stays where it is.
     stays.current = false;
-    setUnfolded((now) => {
-      const next = new Set(now);
-      if (!next.delete(row)) next.add(row);
-      return next;
-    });
+    onFold(row);
   });
   const openNamed = useLatest((name: string) => openSent?.(name));
   const onOpenSent = openSent === undefined ? undefined : openNamed;

@@ -671,11 +671,16 @@ realTest.describe("Workbench", () => {
       await expect(question).toBeInViewport();
       await expect(waits).toBeHidden();
 
-      // Answered, it stays where it was asked, and nothing waits any more.
+      // The answer is the last of it, a line where it was asked leads there, and nothing waits any more.
       await question.getByRole("textbox", { name: "Your answer", exact: true }).fill("Yes");
       await thread.getByRole("button", { name: "Send answer" }).click();
-      await expect(thread.getByRole("region", { name: "Answered questions" })).toContainText("Yes");
-      await expect(last).toContainText("Then these.");
+      const answered = last.getByRole("region", { name: "Answered questions" });
+      await expect(answered).toContainText("Does it open now?");
+      await expect(answered).toContainText("Yes");
+      await expect(timeline.getByText("asked “Does it open now?”.")).toBeInViewport();
+      await expect(answered).not.toBeInViewport();
+      await timeline.getByRole("button", { name: "Answered below" }).click();
+      await expect(answered).toBeInViewport();
       await timeline.getByText("First words.").scrollIntoViewIfNeeded();
       await expect(thread.getByRole("button", { name: /waits? for you/ })).toBeHidden();
       expect(realApp.problems).toEqual([]);
