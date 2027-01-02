@@ -150,6 +150,9 @@ realTest.describe("new UI before its link is up", () => {
       await box(page).press("Control+Enter");
       await expect(queued(page)).toContainText("for later");
       await expect(queued(page).getByText("Sending…")).toHaveCount(0, { timeout: 10_000 });
+      // The server has it, and the page writes that down for the next opening: a page that goes some 20 ms later takes
+      // that with it, and shows the message again only once the link is back.
+      await page.waitForTimeout(500);
 
       link.dead = true;
       const before = await lastLine(page);
