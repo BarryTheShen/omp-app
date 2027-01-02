@@ -85,7 +85,7 @@ import { useWaitProbe } from "../../perf/waits";
 import { usePhone } from "../../phone";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
-import { useStillText } from "../../stillText";
+import { readFromHere, useStillText } from "../../stillText";
 import {
   Markdown,
   ThreadLinkContext,
@@ -1227,13 +1227,17 @@ export function ThreadView({
   useLayoutEffect(() => {
     const list = timeline.current;
     if (list === null || count === 0) return;
+    const toEnd = (): void => {
+      list.scrollTop = list.scrollHeight;
+      readFromHere(list);
+    };
     if (!placed.current) {
       const at = opening();
-      if (at === null) list.scrollTop = list.scrollHeight;
+      if (at === null) toEnd();
       else showEntry(list, at.entry, at.under);
       // With too few entries drawn below it, it cannot stand there yet: placed again as the next ones come.
       placed.current = below === 0 || list.scrollHeight - list.scrollTop - list.clientHeight > 1;
-    } else if (atEnd.current) list.scrollTop = list.scrollHeight;
+    } else if (atEnd.current) toEnd();
     atEnd.current = below === 0 && isAtEnd(list);
   }, [count, below]);
   // Where it is left, for when it is shown again: a glance at another chat took a long thread to its end.

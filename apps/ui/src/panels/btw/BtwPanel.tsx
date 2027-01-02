@@ -17,7 +17,7 @@ import { writeClipboard } from "../../clipboard";
 import { begun, moment } from "../../clock";
 import { isImeEnter } from "../../keys/ime";
 import { useTyped } from "../../standing/typed";
-import { useStillText } from "../../stillText";
+import { readFromHere, useStillText } from "../../stillText";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { useThreadsNamed } from "../../vendor/collab-web/components/transcript/threadNames";
 
@@ -276,7 +276,9 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the topic's text grows
   useEffect(() => {
     const thread = threadRef.current;
-    if (thread !== null && following.current) thread.scrollTop = thread.scrollHeight;
+    if (thread === null || !following.current) return;
+    thread.scrollTop = thread.scrollHeight;
+    readFromHere(thread);
   }, [currentId, answered]);
 
   const stop = (): void => {

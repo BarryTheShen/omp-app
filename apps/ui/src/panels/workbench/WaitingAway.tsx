@@ -1,6 +1,7 @@
 import type { WorkThreadEntry } from "@omp-app/contracts";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useState } from "react";
+import { readFromHere } from "../../stillText";
 import { questionsWait } from "./words";
 
 type EntryId = WorkThreadEntry["id"];
@@ -8,7 +9,9 @@ type EntryId = WorkThreadEntry["id"];
 /** Scrolls a thread's `timeline` to one of its entries, whose top then stands `under` the view's. */
 export function showEntry(timeline: HTMLElement, entry: EntryId, under = 12): void {
   const top = timeline.querySelector(`[data-entry="${entry}"]`)?.getBoundingClientRect().top;
-  if (top !== undefined) timeline.scrollTop += top - timeline.getBoundingClientRect().top - under;
+  if (top === undefined) return;
+  timeline.scrollTop += top - timeline.getBoundingClientRect().top - under;
+  readFromHere(timeline);
 }
 
 /** The nearest of `asks` (in reading order) and its side, while none of them is in the timeline's view. */
