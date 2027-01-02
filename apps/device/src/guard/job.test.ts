@@ -77,11 +77,13 @@ describe("what the password dialog says of a job", () => {
   test("what the chat can use beyond its own list is a line too, each part only when there is some", () => {
     const line = (fields: Partial<JobPlan>) => jobText(plan(fields), NOW).split("\n")[2];
     expect(line({})).toBeUndefined();
-    expect(line({ already: ["/home/p/a"] })).toBe(
+    const shared = (path: string) => ({ path, write: false });
+    expect(line({ already: [shared("/home/p/a")] })).toBe(
       "• Use what is already shared with agents: 1 folder",
     );
     const at = NOW + 20 * 60_000;
-    expect(line({ already: ["/home/p/a", "/home/p/b"], sudoAlready: at })).toMatch(
+    const two = [shared("/home/p/a"), shared("/home/p/b")];
+    expect(line({ already: two, sudoAlready: at })).toMatch(
       /^• Use what is already shared with agents: 2 folders, sudo until \d\d:\d\d$/,
     );
     // Its own sudo lasts longer: nothing beyond the list.

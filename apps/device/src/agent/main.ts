@@ -115,7 +115,7 @@ switch (command) {
     // The person is away: the screen locked or the computer is going to sleep.
     const stopLock = watchLock(
       (event) => {
-        if (!agent.state.on) return;
+        if (!agent.state.on && !agent.turningOn) return;
         console.log(
           `access turns off: ${event === "locked" ? "the screen locked" : "going to sleep"}`,
         );

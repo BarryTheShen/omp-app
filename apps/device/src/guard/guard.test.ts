@@ -721,7 +721,7 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
         others: [],
       });
     const confirmed =
-      /^By continuing, you confirm that you have reviewed this computer .*Sudo was allowed/;
+      /^By continuing, you confirm that you have reviewed this computer after agents had sudo access\.\n/;
 
     await withSudo();
     expect(await job()).toContain("must be reviewed first");

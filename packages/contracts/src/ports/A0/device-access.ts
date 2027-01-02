@@ -20,7 +20,14 @@
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
 import { definePort } from "../../core/envelope";
-import { AccessPhone, PHONES_MAX, PhoneId, PhoneName, PhoneText } from "./access-phone";
+import {
+  AccessPhone,
+  PHONES_MAX,
+  PhoneId,
+  PhoneName,
+  PhoneSignature,
+  PhoneText,
+} from "./access-phone";
 
 /**
  * A machine's alias, as the agents type it (`ssh laptop`) and the server writes it into its ssh config: lowercase
@@ -224,6 +231,20 @@ export const AccessAskFolder = z.strictObject({
 });
 export type AccessAskFolder = z.infer<typeof AccessAskFolder>;
 
+/** A folder on a machine, as its guard holds it: a full path. */
+export const AccessHeldFolder = z.strictObject({ path: z.string().max(4_096), write: z.boolean() });
+/** The most folders that are shared with agents until they are removed, as far as a machine says them. */
+export const SHARED_FOLDERS_SAID = 50;
+
+/**
+ * What a phone signs for a chat: up to twice as many folders as a request has, with those the chat was given before and
+ * keeps, and the folders that agents use there already, of other chats' jobs too.
+ */
+const PhoneWish = {
+  folders: z.array(AccessAskFolder).max(ACCESS_JOB_LIMITS.folders * 2),
+  shared: z.array(AccessHeldFolder).max(SHARED_FOLDERS_SAID * 2),
+};
+
 const JobWish = {
   minutes: z.number().int().min(1).max(ACCESS_JOB_LIMITS.minutes),
   folders: z.array(AccessAskFolder).max(ACCESS_JOB_LIMITS.folders),
@@ -261,7 +282,12 @@ export const AccessWork = z.strictObject({
     AccessJob.extend({ machineId: AccessMachineId, chat: z.string().max(120) }).strict(),
   ),
   phones: z.array(
-    z.strictObject({ machineId: AccessMachineId, phones: z.array(AccessPhone).max(PHONES_MAX) }),
+    z.strictObject({
+      machineId: AccessMachineId,
+      phones: z.array(AccessPhone).max(PHONES_MAX),
+      /** The folders shared with agents there until they are removed: a phone shows them and signs them. */
+      shared: z.array(AccessHeldFolder).max(SHARED_FOLDERS_SAID),
+    }),
   ),
 });
 export type AccessWork = z.infer<typeof AccessWork>;
@@ -310,8 +336,14 @@ export type AccessCommandAnswer = z.infer<typeof AccessCommandAnswer>;
 
 /** What a phone asks of a machine's guard, as the server passes it on. */
 export const AccessPhoneAsk = z.discriminatedUnion("op", [
-  /** It scanned the code that the machine shows, and adds itself. */
-  z.strictObject({ op: z.literal("add"), phone: PhoneId, name: PhoneName, proof: PhoneText }),
+  /** It scanned the code that the machine shows, and adds itself with its public key. */
+  z.strictObject({
+    op: z.literal("add"),
+    phone: PhoneId,
+    name: PhoneName,
+    key: PhoneText,
+    proof: PhoneText,
+  }),
   /** A number for one allowance. */
   z.strictObject({ op: z.literal("number"), phone: PhoneId }),
   /** The person allows a chat's request, with Face ID. */
@@ -322,8 +354,8 @@ export const AccessPhoneAsk = z.discriminatedUnion("op", [
     threadId: z.string().min(1).max(200),
     chat: z.string().max(120),
     minutes: JobWish.minutes,
-    folders: JobWish.folders,
-    proof: PhoneText,
+    ...PhoneWish,
+    signature: PhoneSignature,
   }),
   /** It is not to be taken allowances from any more. */
   z.strictObject({ op: z.literal("remove"), phone: PhoneId }),
@@ -429,6 +461,8 @@ export const MachineAccessFrame = z.discriminatedUnion("type", [
      * machine with one keeps its link open while access is off, so that the phone can reach it.
      */
     phones: z.array(AccessPhone).max(PHONES_MAX).optional(),
+    /** The folders shared with agents until they are removed, sent with `phones`. */
+    shared: z.array(AccessHeldFolder).max(SHARED_FOLDERS_SAID).optional(),
   }),
   /** The stream is open: its sshd runs. */
   z.strictObject({ type: z.literal("opened"), stream: StreamId }),
@@ -546,12 +580,13 @@ export const DeviceAccessPort = definePort({
       result: z.strictObject({ sent: z.boolean() }),
       capability: "host.access-jobs",
     },
-    /** This phone scanned the machine's code: it adds itself there. */
+    /** This phone scanned the machine's code: it adds itself there, with its public key. */
     phoneAdd: {
       args: z.strictObject({
         machineId: AccessMachineId,
         phone: PhoneId,
         name: PhoneName,
+        key: PhoneText,
         proof: PhoneText,
       }),
       result: PhoneAnswer,
@@ -570,8 +605,8 @@ export const DeviceAccessPort = definePort({
         phone: PhoneId,
         number: PhoneText,
         minutes: JobWish.minutes,
-        folders: JobWish.folders,
-        proof: PhoneText,
+        ...PhoneWish,
+        signature: PhoneSignature,
       }),
       result: PhoneAnswer,
       capability: "host.access-phone",

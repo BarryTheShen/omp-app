@@ -1,7 +1,7 @@
 /** A chat's request for a computer, and a chat's access that runs: what each may do, with what takes it away. */
 import type { AppClient } from "@omp-app/client";
 import type { AccessActivity, AccessAsk, AccessWork } from "@omp-app/contracts";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { clock } from "../../ui/src/clock";
 import { longLength } from "../../ui/src/lengths";
@@ -10,20 +10,25 @@ import {
   folderName,
   JOB_LENGTHS,
   lengthChoices,
-  type Points,
   pointsOf,
 } from "../../ui/src/panels/access/points";
 import { timeLeft } from "../../ui/src/panels/access/time";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { Outcome } from "./accessKeys";
+import { type Scope, signedParts } from "./accessScope";
 import { useChoices } from "./choices";
 import { Icon } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
 import { DEVICE_NAME } from "./deviceName";
 import { colors } from "./theme";
 
-/** Characters that reorder the text around them: shown, they could hide a part of what is asked for. */
-const plain = (text: string): string => text.replace(/[\u202A-\u202E\u2066-\u2069]/g, "");
+/** Characters that reorder the text around them or break its line: shown, they could hide a part of what is asked for. */
+const plain = (text: string): string =>
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
+  text.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, " ");
+
+/** A tap this soon after a card came or changed by itself was meant for what stood there before. */
+const SETTLED_MS = 500;
 
 function Card({ color, children }: { color: string; children: ReactNode }) {
   return <View style={[kit.card, styles.card, { borderLeftColor: color }]}>{children}</View>;
@@ -145,21 +150,22 @@ const FOLDER_CHOICES = [
 
 /**
  * A chat's request on a device that can allow it: each point can be left out or made smaller, and Allow asks for Face ID
- * once for all that is selected. Sudo is shown and cannot be selected.
+ * once for all that is selected. What the chat has there already, and what it can use through others, is shown beside it
+ * and comes with it. Sudo is shown and cannot be selected.
  */
 export function RequestCard({
   client,
   ask,
-  others,
+  scope,
   onAllow,
   onDeny,
 }: {
   client: AppClient;
   ask: AccessAsk;
-  /** The chats that have access to the computer now. */
-  others: readonly string[];
+  /** What allowing it comes to beside its own points. */
+  scope: Scope;
   /** Calls `sending` once the person was recognized and the computer is waited for. */
-  onAllow: (points: Points, sending: () => void) => Promise<Outcome>;
+  onAllow: (parts: ReturnType<typeof signedParts>, sending: () => void) => Promise<Outcome>;
   onDeny: () => void;
 }) {
   const [points, setPoints] = useState(() => pointsOf(ask));
@@ -172,30 +178,52 @@ export function RequestCard({
       ...was,
       folders: was.folders.map((each) => (each.path === path ? { ...each, ...next } : each)),
     }));
+  const { kept, shared, others, least } = scope;
+  const cameAt = useRef(0);
+  const beside = JSON.stringify([kept, shared, others]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what stands beside the points changed by itself
+  useEffect(() => {
+    cameAt.current = Date.now();
+  }, [beside]);
   const allow = async (): Promise<void> => {
+    if (Date.now() - cameAt.current < SETTLED_MS) return;
     setStep("asking");
     setProblem(null);
-    const came = await onAllow(points, () => setStep("sending"));
+    const came = await onAllow(signedParts(points, scope), () => setStep("sending"));
     // Once allowed, the card goes as the server hears of the access; until then it stays as it is.
     if (came === "done") return;
     setStep("ready");
     setProblem(came === "canceled" ? null : came.problem);
   };
-  const on = points.folders.filter((each) => each.on);
+  const own = [...kept, ...points.folders.filter((each) => each.on)];
+  const minutes = Math.max(points.minutes, least);
   return (
     <Card color={colors.warning}>
-      <Text style={kit.text}>“{plain(ask.chat)}”</Text>
+      <Text style={kit.text}>
+        “{plain(ask.chat)}” requests access to {ask.alias}
+      </Text>
       <Text style={kit.muted}>{plain(ask.why)}</Text>
       <View>
         <Point says="Run commands as the agent account" on={null}>
           <Pick
             label="Time"
-            value={points.minutes}
-            choices={lengthChoices(JOB_LENGTHS, ask.minutes)}
+            value={minutes}
+            choices={lengthChoices(
+              [...JOB_LENGTHS.filter((each) => each >= least), minutes],
+              Math.max(ask.minutes, least),
+            )}
             disabled={busy}
-            onPick={(minutes) => setPoints((was) => ({ ...was, minutes }))}
+            onPick={(next) => setPoints((was) => ({ ...was, minutes: next }))}
           />
         </Point>
+        {kept.map(({ path, write }) => (
+          <Point
+            key={`kept ${path}`}
+            says={`${write ? "Read and change" : "Read"} (already allowed)`}
+            path={path}
+            on={null}
+          />
+        ))}
         {points.folders.map(({ path, on: selected, write, mayWrite }) => (
           <Point
             key={path}
@@ -223,13 +251,22 @@ export function RequestCard({
           </View>
         )}
       </View>
+      {shared.length === 0 ? null : (
+        <Text style={kit.note}>
+          It can also use what agents already use on {ask.alias}:{" "}
+          {shared
+            .map(({ path, write }) => `${plain(path)}${write ? "" : " (read only)"}`)
+            .join(", ")}
+          .
+        </Text>
+      )}
       {others.length === 0 ? null : (
         <Text style={kit.note}>
-          Other chats with access{on.length === 0 ? "" : ", which can use the same folders"}:{" "}
+          Other chats with access{own.length === 0 ? "" : ", which can use the same folders"}:{" "}
           {others.map((each) => `“${plain(each)}”`).join(", ")}.
         </Text>
       )}
-      {on.some(({ write }) => write) ? (
+      {own.some(({ write }) => write) ? (
         <Text style={kit.note}>
           Changed files can include ones that run later, such as a project's scripts or Git hooks.
         </Text>

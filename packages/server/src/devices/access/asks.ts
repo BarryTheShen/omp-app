@@ -16,6 +16,7 @@ import {
   AccessMachineId,
   type AccessPhone,
   type AccessWork,
+  type PhoneFolder,
 } from "@omp-app/contracts";
 import { z } from "zod";
 import type { Logger } from "../../logging";
@@ -72,6 +73,8 @@ export interface HeardAccess {
   readonly jobs: readonly AccessJob[] | null;
   /** The phones it takes allowances from; null from a computer whose version takes none. */
   readonly phones: readonly AccessPhone[] | null;
+  /** The folders shared with agents there until they are removed. */
+  readonly shared: readonly PhoneFolder[];
 }
 
 export interface AccessAsksDeps {
@@ -265,8 +268,16 @@ export class AccessAsks {
       jobs: [...this.#jobs.values()].flatMap(({ machineId, chat, job }) =>
         this.#heard.has(machineId) ? [{ ...job, machineId, chat }] : [],
       ),
-      phones: [...this.#heard].flatMap(([machineId, { phones }]) =>
-        phones === null ? [] : [{ machineId: machineId as AccessMachineId, phones: [...phones] }],
+      phones: [...this.#heard].flatMap(([machineId, { phones, shared }]) =>
+        phones === null
+          ? []
+          : [
+              {
+                machineId: machineId as AccessMachineId,
+                phones: [...phones],
+                shared: [...shared],
+              },
+            ],
       ),
     };
   }

@@ -292,11 +292,16 @@ describe("an agent's ssh through the app to a machine (#20)", () => {
   test("a phone's allowance goes to the computer with the chat and name of the request itself; an answered request goes nowhere", async () => {
     const h = await setUp();
     const phone = "phone-aaaaaaaaaaaaaaaa";
-    const [number, proof] = ["n".repeat(43), "p".repeat(43)];
-    const signed = { phone, number, minutes: 30, folders: [], proof };
+    const number = "n".repeat(43);
+    const notes = { path: "/home/ada/notes", write: false };
+    const signature = "s".repeat(86);
+    const signed = { phone, number, minutes: 30, folders: [], shared: [notes], signature };
     try {
-      h.reply(state({ state: { on: false }, sessionKey: undefined, jobs: [], phones: [] }));
-      expect(h.asks.work().phones).toEqual([{ machineId: h.machineId, phones: [] }]);
+      const off = { state: { on: false }, sessionKey: undefined, jobs: [], phones: [] };
+      h.reply(state(off));
+      expect(h.asks.work().phones).toEqual([{ machineId: h.machineId, phones: [], shared: [] }]);
+      h.reply(state({ ...off, shared: [notes] }));
+      expect(h.asks.work().phones[0]?.shared).toEqual([notes]);
       // The guard answers each at once, as the computer would.
       const answers = (problem: string | null, fields: object = {}) =>
         queueMicrotask(() => {
@@ -308,7 +313,8 @@ describe("an agent's ssh through the app to a machine (#20)", () => {
         machineId: h.machineId,
         phone,
         name: "iPhone",
-        proof,
+        key: "k".repeat(43),
+        proof: "p".repeat(43),
       });
       answers("the code is no longer valid");
       expect(await added).toEqual({ problem: "the code is no longer valid" });

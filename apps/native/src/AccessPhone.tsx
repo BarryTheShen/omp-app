@@ -3,11 +3,16 @@
  * computer's screen, and taking it off.
  */
 import type { AppClient } from "@omp-app/client";
-import { type AccessMachine, type AccessPhone, readPhoneCode } from "@omp-app/contracts";
+import {
+  type AccessMachine,
+  type AccessPhone,
+  type PhoneCode,
+  readPhoneCode,
+} from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Outcome, PhoneCode, ThisDevice } from "./accessKeys";
+import type { Outcome, ThisDevice } from "./accessKeys";
 import { showSheet } from "./actionSheet";
 import { Button, kit } from "./dashboard/kit";
 import { DEVICE_NAME } from "./deviceName";
@@ -40,13 +45,16 @@ export function useThisDevice(): {
   return { device, readAgain: () => setTimes((was) => was + 1) };
 }
 
-/** Whether requests on this computer can be allowed here: the computer lists this device, which still has its key. */
+/**
+ * Whether requests on this computer can be allowed here: the computer lists this device, which still has its key, and
+ * the server calls the computer by its own name.
+ */
 export const canAllow = (
   device: ThisDevice | null,
-  machineId: string,
+  { id: machineId, alias }: Pick<AccessMachine, "id" | "alias">,
   listed: readonly AccessPhone[] | undefined,
 ): boolean =>
-  device?.computers.includes(machineId) === true &&
+  device?.computers.some((each) => each.machineId === machineId && each.name === alias) === true &&
   listed?.some(({ id }) => id === device.id) === true;
 
 export function ThisDeviceLine({
@@ -84,7 +92,7 @@ export function ThisDeviceLine({
   const scanned = (code: PhoneCode): void => {
     setScans(false);
     void run(
-      (keys) => keys.addDevice(client, machine, code),
+      (keys) => keys.addDevice(client, code),
       `Requests on ${alias} can now be allowed on this ${DEVICE_NAME}.`,
     );
   };
@@ -150,7 +158,7 @@ function CodeScanner({
         <ScanScreen
           read={(text) => {
             const code = readPhoneCode(text);
-            return code?.machineId === id ? code : null;
+            return code?.machineId === id && code.name === alias ? code : null;
           }}
           hint={`On ${alias}, open Agent access and select Add iPhone or iPad. Then scan the code it shows.`}
           different={`This code is for something else. Scan the one under Add iPhone or iPad on ${alias}.`}
