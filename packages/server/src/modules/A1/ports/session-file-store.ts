@@ -1,6 +1,7 @@
 import {
   type SessionFile as ContractSessionFile,
   type SubagentTranscript as ContractSubagentTranscript,
+  FoundByName,
   fittingNames,
   SessionContinueChanged,
   SessionDeleteResult,
@@ -327,9 +328,9 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
           (chat) => chat.name,
         );
         return {
-          chats: chats.slice(0, limit).flatMap(({ id, name }) => {
-            const chat = ThreadId.safeParse(id).data;
-            return chat === undefined ? [] : [{ id: chat, name }];
+          chats: chats.slice(0, limit).flatMap(({ id, name, ...at }) => {
+            const chat = FoundByName.safeParse({ id, name, at }).data;
+            return chat === undefined ? [] : [chat];
           }),
         };
       },

@@ -61,7 +61,7 @@ export function MessageBox({
   settings,
   badge = null,
   sendKey,
-  queueLater,
+  sendLater,
   pause,
   secret,
   quick,
@@ -97,8 +97,8 @@ export function MessageBox({
   readonly badge?: ReactNode;
   /** The key at the end of the box; without one, Send. */
   readonly sendKey?: ReactNode;
-  /** Queue for later (#14), while something is typed that it takes. */
-  readonly queueLater?: ReactNode;
+  /** Send later (#14), while something is typed that it takes. */
+  readonly sendLater?: ReactNode;
   /** Pause or Resume in the ＋ sheet, while omp works or the chat is paused. */
   readonly pause?: { readonly paused: boolean; readonly onPress: () => void } | undefined;
   readonly secret: AddSecretToggle;
@@ -452,7 +452,7 @@ export function MessageBox({
                   setPanel(true);
                   field.current?.blur();
                 }}
-                queueLater={queueLater}
+                sendLater={sendLater}
                 tour={tour}
                 {...(pause === undefined ? {} : { pause })}
                 {...(voiceAvailable
@@ -514,8 +514,8 @@ export function MessageBox({
               >
                 {box.problem === null ? (box.waitsFor ?? hint) : null}
               </span>
-              {/* Queue for later shows while something is typed, left of the keys that always keep their place. */}
-              {queueLater}
+              {/* Send later shows while something is typed, left of the keys that always keep their place. */}
+              {sendLater}
               {/* Voice input sits just left of Send: the two ways to say something, side by side. */}
               {micKey}
               {lastKey}

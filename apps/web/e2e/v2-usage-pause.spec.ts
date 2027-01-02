@@ -46,11 +46,11 @@ writeFileSync(
 chmodSync(WRAPPER, 0o755);
 realTest.use({ ompBinary: WRAPPER });
 
-const section = (page: Page) => page.getByRole("region", { name: "Pause at the limit" });
-const toggle = (page: Page) =>
-  section(page).getByRole("switch", { name: "Pause this chat at its usage limit" });
+const section = (page: Page) => page.getByRole("region", { name: "Pause this chat at" });
+const choice = (page: Page, name: "Off" | "Limit" | "Chat share") =>
+  section(page).getByRole("button", { name, exact: true });
 const percent = (page: Page) =>
-  section(page).getByRole("textbox", { name: "Pause at this percent" });
+  section(page).getByRole("textbox", { name: "Percent of the 5-hour window" });
 const paused = (page: Page) => page.locator('[data-tour="paused"]');
 
 async function setPercent(page: Page, value: string): Promise<void> {
@@ -76,15 +76,15 @@ realTest.describe("new UI: pausing a chat at its usage limit", () => {
       await page.keyboard.press("Control+Alt+KeyB");
       await expect(
         page
-          .getByRole("region", { name: "Your accounts" })
+          .getByRole("region", { name: "Limits" })
           .getByRole("progressbar", { name: "fake, 5 hour limit" }),
       ).toHaveAttribute("aria-valuenow", "60", { timeout: 90_000 });
       await expect(percent(page)).toHaveValue("95");
-      await expect(toggle(page)).toBeEnabled({ timeout: 30_000 });
+      await expect(choice(page, "Limit")).toBeEnabled({ timeout: 30_000 });
 
       // Marked at 95%: the window is under it, and the chat runs on.
-      await toggle(page).click();
-      await expect(toggle(page)).toBeChecked();
+      await choice(page, "Limit").click();
+      await expect(choice(page, "Limit")).toHaveAttribute("aria-pressed", "true");
       await expect(paused(page)).toHaveCount(0);
 
       // 50%: the window's 60% is past it, so the chat pauses at once, and both the chat and Usage say why.
@@ -98,7 +98,9 @@ realTest.describe("new UI: pausing a chat at its usage limit", () => {
 
       // The server keeps the mark and the hold: a reload shows both.
       await page.reload();
-      await expect(toggle(page)).toBeChecked({ timeout: 60_000 });
+      await expect(choice(page, "Limit")).toHaveAttribute("aria-pressed", "true", {
+        timeout: 60_000,
+      });
       await expect(percent(page)).toHaveValue("50");
       await expect(paused(page)).toContainText("At 50% of fake's 5-hour limit", {
         timeout: 30_000,
@@ -114,8 +116,8 @@ realTest.describe("new UI: pausing a chat at its usage limit", () => {
       await expect(paused(page)).toContainText("At 50% of fake's 5-hour limit", {
         timeout: 30_000,
       });
-      await toggle(page).click();
-      await expect(toggle(page)).not.toBeChecked();
+      await choice(page, "Off").click();
+      await expect(choice(page, "Off")).toHaveAttribute("aria-pressed", "true");
       await expect(paused(page)).toHaveCount(0, { timeout: 30_000 });
       expect(realApp.problems).toEqual([]);
     },

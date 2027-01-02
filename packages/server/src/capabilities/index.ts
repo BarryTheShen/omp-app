@@ -51,6 +51,8 @@ const MCP_RECONNECT_UNAVAILABLE: CapabilityStatus = {
  * capability reaches the browser as unavailable even though the server handles it.
  */
 export const DEFAULT_HOST_CAPABILITIES = [
+  /** `A0.deviceAccess.work`: what chats ask for on linked computers, and the jobs that run there. */
+  "host.access-jobs",
   "host.attachments",
   "host.checkpoints",
   "host.command-gateway",

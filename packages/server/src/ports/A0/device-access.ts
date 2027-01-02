@@ -1,6 +1,7 @@
 import {
   type AccessActivity,
   type AccessMachine,
+  type AccessWork,
   AppFailure,
   DeviceAccessPort,
   type StreamKey,
@@ -27,20 +28,24 @@ const notFound = (): AppFailure =>
 export const DEVICE_ACCESS_CHANGED = streamKey(DeviceAccessPort.name, "changed");
 export const DEVICE_ACCESS_ACTIVITY = streamKey(DeviceAccessPort.name, "activity");
 
+export const DEVICE_ACCESS_WORK = streamKey(DeviceAccessPort.name, "workChanged");
+
 /** Publishes what the hub hears to every paired page. */
 export function deviceAccessPublishers(publish: DeviceAccessPortContext["publish"]): {
   readonly machinesChanged: (machines: AccessMachine[]) => void;
   readonly activity: (activity: AccessActivity) => void;
+  readonly workChanged: (work: AccessWork) => void;
 } {
   return {
     machinesChanged: (machines) => publish(DEVICE_ACCESS_CHANGED, { machines }),
     activity: (activity) => publish(DEVICE_ACCESS_ACTIVITY, activity),
+    workChanged: (work) => publish(DEVICE_ACCESS_WORK, work),
   };
 }
 
 /**
- * Agent access for the pages (#20): the machines, what ran on them, turning one off, forgetting one. Nothing here turns
- * a machine on: that happens only on the machine.
+ * Agent access for the pages (#20): the machines, what ran on them, what chats ask for, turning a machine off, ending a
+ * job, turning a request down, forgetting a machine. Nothing here gives access: that happens only on the machine.
  */
 export function createDeviceAccessPortRegistration(
   context: DeviceAccessPortContext,
@@ -71,6 +76,16 @@ export function createDeviceAccessPortRegistration(
         const { machineId } = args as { machineId: string };
         if (!(await access.store.remove(machineId))) throw notFound();
         return { machines: access.hub.machines() };
+      },
+      work: () => access.asks.work(),
+      deny: async (args: unknown) => {
+        await access.asks.deny((args as { id: string }).id);
+        return access.asks.work();
+      },
+      endJob: (args: unknown) => {
+        const { machineId, threadId } = args as { machineId: string; threadId: string };
+        if (access.store.byId(machineId) === undefined) throw notFound();
+        return { sent: access.hub.endJob(machineId, threadId) };
       },
     },
   };

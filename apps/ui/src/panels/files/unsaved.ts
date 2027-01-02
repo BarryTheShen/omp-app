@@ -30,6 +30,9 @@ export const unsavedKey = (folder: string, path: string): string => `${folder}\0
 export const keptEdits = (key: string): Promise<Unsaved | undefined> =>
   get<Unsaved>(key, store).catch(() => undefined);
 
+/** Keeps a text at once: the file shows it as unsaved when it is opened again. */
+export const keepText = (key: string, unsaved: Unsaved): Promise<void> => set(key, unsaved, store);
+
 export const forgetEdits = (key: string): Promise<void> => del(key, store).catch(() => undefined);
 
 /** Files renamed or moved while open: where the edits of the view that still has the old name go. */

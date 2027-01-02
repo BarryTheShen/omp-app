@@ -38,14 +38,14 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   and assets gzipped to a phone that accepts it.
 - The phone looks at launch, and again when it comes back to the front (at most every ten minutes). An update found
   while the app is open is offered in a banner under the top bar (**Download** or **Later**: offered again at the next
-  start), unless Settings → App → This app → **Download updates automatically** is on (off by default; then it
+  start), unless Settings → App → About and updates → **Download updates automatically** is on (off by default; then it
   downloads quietly, also in the background check). `expo-updates` never looks by itself (`checkAutomatically: NEVER`;
   a native setting, so it changes only with a new `.ipa`). While an update downloads the banner shows
-  its bar, then **Restart** (or **Later**: it runs from the next start). Settings → App → This app has the same
-  (**Check for updates**, which downloads what it finds, and **Restart to update**). A look that fails (iOS froze a
+  its bar, then **Restart** (or **Later**: it runs from the next start). Settings → App → About and updates has the same
+  (**Check for updates**, which downloads what it finds, and **Restart**). A look that fails (iOS froze a
   download when the phone locked, a slow connection) is tried again on the next return after a minute.
 
-The **server's** own update (Settings → App → omp-app → **Update server**) is followed through its restart
+The **server's** own update (Settings → App → About and updates, **Update** beside the server) is followed through its restart
 (`src/serverUpdate.ts`): the download with its share, the install, the server gone, and the server back on the new
 release, or why it did not install. The banner under the top bar shows it over every other screen, also for an update
 begun on another device and after iOS ended the app meanwhile. The phone offers no new server release by itself: Settings

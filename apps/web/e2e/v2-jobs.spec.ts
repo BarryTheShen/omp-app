@@ -4,7 +4,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
 /**
  * The new UI's Jobs panel (`apps/ui/src/panels/jobs`) on real omp and the fake model: commands sent to the background
  * (`run_background_job`, `run_quick_background`) are listed with omp's words, a click shows a job's command and output,
- * and Cancel job stops one; a subagent's job (`spawn_long_subagent`) opens that subagent.
+ * and Stop job stops one; a subagent's job (`spawn_long_subagent`) opens that subagent.
  */
 const panel = (page: Page) => page.getByRole("complementary", { name: "Side panel" });
 const railButton = (page: Page, name: string) =>
@@ -27,7 +27,7 @@ realTest.describe("new UI Jobs panel", () => {
   realTest.setTimeout(240_000);
 
   realTest(
-    "a command sent to the background is listed; it opens on its command, and Cancel job stops it",
+    "a command sent to the background is listed; it opens on its command, and Stop job stops it",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await railButton(page, "Jobs").click();
@@ -45,10 +45,10 @@ realTest.describe("new UI Jobs panel", () => {
       await expect(job(page).getByText("sleep 120 && echo job-0", { exact: true })).toBeVisible();
       await expect(job(page)).toContainText("Directory");
 
-      await job(page).getByRole("button", { name: "Cancel job" }).click();
+      await job(page).getByRole("button", { name: "Stop job" }).click();
       // omp marks the job cancelled at once; a cancelled job offers no Cancel.
       await expect(job(page)).toContainText("Canceled", { timeout: 15_000 });
-      await expect(job(page).getByRole("button", { name: "Cancel job" })).toHaveCount(0);
+      await expect(job(page).getByRole("button", { name: "Stop job" })).toHaveCount(0);
       await job(page).getByRole("button", { name: "All jobs" }).click();
       await expect(
         jobs(page).getByRole("button", { name: /^sleep 120 && echo job-0: bash, canceled, / }),

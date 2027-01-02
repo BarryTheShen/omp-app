@@ -97,7 +97,7 @@ export async function checkFolder(
     };
   if (path === home)
     return {
-      problem: `The whole home folder is never shared: ask for the folder inside it that the work needs.`,
+      problem: `The whole home folder is never shared. Ask for the folder inside it that the work needs.`,
     };
   const info = await facts.stat(path).catch(() => null);
   if (info === null || !info.isDirectory()) return { problem: `${asked} is not a folder.` };
@@ -115,7 +115,7 @@ export async function checkFolder(
       return { problem: `${asked} is where the person keeps secrets (~/${secret}): never shared.` };
     if (secretPaths.some((each) => within(each, path)))
       return {
-        problem: `${asked} holds ~/${secret}, where the person keeps secrets: ask for a folder inside ~/${place} that does not hold it.`,
+        problem: `${asked} holds ~/${secret}, where the person keeps secrets. Ask for a folder inside ~/${place} that does not hold it.`,
       };
   }
   if (write)

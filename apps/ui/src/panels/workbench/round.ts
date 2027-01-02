@@ -374,6 +374,31 @@ export function startingAt(items: readonly ThreadItem[], key: string): readonly 
   );
   return [...items.slice(at), ...items.slice(0, at)];
 }
+
+/** How many questions a card of omp's asks at once. */
+export function ompCount({ method, params }: OmpQuestionRequest): number {
+  if (method === "ui.ask") return params.questions.length;
+  if (method === "ui.form") return params.fields.length + (params.cards?.length ?? 0);
+  return 1;
+}
+
+/** What stops a chat, in omp's words: the first of its questions. */
+export function ompWords({ method, params }: OmpQuestionRequest): string {
+  if (method === "ui.ask") return params.questions[0]?.question ?? "";
+  if (method === "ui.form") return params.fields[0]?.question ?? params.cards?.[0]?.question ?? "";
+  return params.title;
+}
+
+/** A question as a row of a list says it: its words, and whose it is. */
+export function itemWords(item: RoundItem): { readonly title: string; readonly from: string } {
+  if (item.kind === "omp") return { title: ompWords(item.request), from: item.title ?? "New chat" };
+  const { question, chatTitle, title } = item.asked;
+  return {
+    title: question.question,
+    from: [...(chatTitle === null ? [] : [chatTitle]), title].join(" · "),
+  };
+}
+
 export const thingsToDo = (many: number): string => `${count(many, "thing")} for you to do`;
 
 /** What the button that opens a round says. */

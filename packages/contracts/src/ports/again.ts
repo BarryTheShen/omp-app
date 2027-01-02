@@ -50,7 +50,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "runningModels",
     "firstPrompts",
   ],
-  "A0.deviceAccess": ["list", "history", "off"],
+  "A0.deviceAccess": ["list", "history", "off", "work", "deny", "endJob"],
   "A0.devices": [
     "list",
     "versions",

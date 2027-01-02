@@ -65,6 +65,22 @@ realTest.describe("new UI folder switch", () => {
       // The other folder's chat is still the one the window shows: its row stands in this list, with its folder's name.
       await expect(made).toContainText(other);
 
+      // Once this folder's chat is shown, a search still finds the other folder's, and a press opens it.
+      await seeded(page).click();
+      await expect(made).toHaveCount(0);
+      const search = chats(page).getByRole("searchbox", { name: "Search chats" });
+      await search.fill("other fol");
+      const others = chats(page).getByRole("region", { name: "Other folders" });
+      await expect(others.getByRole("listitem")).toHaveCount(1);
+      await expect(others).toContainText(other);
+      await expect(others.locator("mark").first()).toHaveText("other");
+      await others.getByRole("button", { name: /^in the other folder/ }).click();
+      await expect(
+        page.getByRole("main").getByText("in the other folder", { exact: true }),
+      ).toBeVisible({ timeout: 60_000 });
+      await search.fill("no such chat anywhere");
+      await expect(chats(page)).toContainText('No chat title contains "no such chat anywhere".');
+
       expect(realApp.problems).toEqual([]);
     },
   );

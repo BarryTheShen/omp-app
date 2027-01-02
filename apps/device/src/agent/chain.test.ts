@@ -258,7 +258,7 @@ describe.skipIf(!ready)("agent access end to end (#20)", () => {
     await c.until("the summary", () =>
       c.told.some((each) => each.startsWith("Agent access is off.")),
     );
-    expect(c.told.at(-1)).toBe("Agent access is off. While on: 1 session; no sudo.");
+    expect(c.told.at(-1)).toBe("Agent access is off. Agents had 1 session, without sudo.");
     const after = c.ssh("true");
     expect(await after.exited).toBe(255);
   });

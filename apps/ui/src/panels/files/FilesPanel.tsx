@@ -19,11 +19,8 @@ import {
   ChevronRight,
   Ellipsis,
   File as FileIcon,
-  FilePlus,
   Folder,
-  FolderPlus,
   Link2,
-  Upload,
 } from "lucide-react";
 import {
   type DragEvent,
@@ -36,7 +33,6 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -47,6 +43,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -60,7 +57,10 @@ import { uploads } from "../../downloads/uploads";
 import { checkedBy, FOLDERS_KEPT, lastSeenOf } from "../../lastSeen";
 import { ownEvent } from "../../ownEvent";
 import { usePhone } from "../../phone";
+import { offerUndo } from "../../undoOffer";
 import { codeEditor, type DiskChange, FileViewer } from "./FileViewer";
+import { useFoundList } from "./FoundFiles";
+import { useFoundFiles } from "./findFiles";
 import { baseName, childPath, parentOf } from "./names";
 import { PageShare } from "./PageShare";
 import { failureCode, uploadBytes } from "./transfer";
@@ -152,6 +152,9 @@ export interface FilesPanelProps {
   readonly openFileWide?: (path: WorkspaceRelativePath) => void;
 }
 
+/** One tree: the files of a folder, with or without those git ignores. */
+const treeOf = (folder: FolderPath, showIgnored: boolean): string => `${showIgnored} ${folder}`;
+
 /**
  * The Files panel (#2782): the chat folder's files as a tree, a preview below it, uploads, downloads, and changes that
  * never overwrite silently. Everything goes over the app's socket, so it works from a laptop or a phone on another
@@ -177,12 +180,13 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
   const [openDirty, setOpenDirty] = useState(false);
   const [askClose, setAskClose] = useState<WorkspaceRelativePath | null | false>(false);
   const [change, setChange] = useState<DiskChange | null>(null);
-  const [status, setStatus] = useState<{
-    readonly text: string;
-    readonly undo?: () => void;
-  } | null>(null);
+  const [status, setStatus] = useState<{ readonly text: string } | null>(null);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [nameText, setNameText] = useState("");
+  /** What is typed in the search over the whole folder; while there is some, what it finds stands in the tree's place. */
+  const [word, setWord] = useState("");
+  const searched = useFoundFiles(client, folder, word);
+  const { again } = searched;
   const [git, setGit] = useState<ReadonlyMap<string, string>>(new Map());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [previewHeight, setPreviewHeight] = useState(
@@ -193,10 +197,13 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
   const treeRef = useRef<HTMLDivElement | null>(null);
   const typed = useRef({ text: "", at: 0 });
   const hub = useMemo(() => watchHub(client, folder), [client, folder]);
+  /** Whose listings the tree holds: an answer for the folder before, or for before ignored files showed, comes too late. */
+  const holds = useRef("");
 
   const list = useCallback(
     async (directory: string) => {
       const match = matchesRef.current.get(directory);
+      const late = (): boolean => holds.current !== treeOf(folder, showIgnored);
       try {
         const result = await files.list({
           folder,
@@ -205,11 +212,12 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
           ...(match === undefined ? {} : { match }),
         });
         // Asked again with another name to find since: the newer answer is the one to show.
-        if (matchesRef.current.get(directory) !== match) return;
+        if (late() || matchesRef.current.get(directory) !== match) return;
         setListings((now) => new Map(now).set(directory, result));
         // A listing narrowed to a name is not kept for the folder's next visit.
         if (match === undefined) keepListing(folder, showIgnored, directory, result);
       } catch (error) {
+        if (late()) return;
         if (failureCode(error) === "not_found" && directory !== "") {
           keepListing(folder, showIgnored, directory, undefined);
           setListings((now) => {
@@ -248,12 +256,14 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
   // A folder opens with the directories it had open last time.
   useEffect(() => {
     let active = true;
+    holds.current = treeOf(folder, showIgnored);
     setListings(lastListings(folder, showIgnored));
     // A name found in one folder's listing means nothing in another's (#2799).
     matchesRef.current = new Map();
     setMatches(matchesRef.current);
     setOpen(null);
     setSelected(null);
+    setWord("");
     void get<string[]>(folder, expandedStore)
       .catch(() => undefined)
       .then((kept) => {
@@ -379,25 +389,48 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
     else openFile(row.path);
   };
 
+  /** Shows a file or folder found in the tree, with the folders over it open. */
+  const reveal = (path: WorkspaceRelativePath, isDir: boolean): void => {
+    const open = path.split("/").map((_, at, parts) => parts.slice(0, at + 1).join("/"));
+    if (!isDir) open.pop();
+    setExpanded((now) => new Set([...now, ...open]));
+    for (const directory of open) void list(directory);
+    setWord("");
+    setSelected(path);
+    revealing.current = path;
+  };
+  const revealing = useRef<string | null>(null);
+  // The folders over it may still be on their way.
+  useEffect(() => {
+    const index = rows.findIndex((row) => row.path === revealing.current);
+    if (index < 0 || word !== "") return;
+    revealing.current = null;
+    virtualizer.scrollToIndex(index, { align: "center" });
+    treeRef.current?.focus();
+  }, [rows, virtualizer, word]);
+
+  const openFound = (path: WorkspaceRelativePath, isDir: boolean): void => {
+    if (isDir) {
+      reveal(path, true);
+      return;
+    }
+    setSelected(path);
+    openFile(path);
+  };
+
   const trash = async (path: WorkspaceRelativePath) => {
     try {
       const { trashId } = await files.trash({ folder, path });
       if (open === path) setOpen(null);
       void list(parentOf(path));
-      setStatus({
-        text: `Deleted ${baseName(path)}`,
-        undo: () => {
-          void files
-            .restore({ trashId })
-            .then(() => {
-              void list(parentOf(path));
-              setStatus({ text: `Restored ${baseName(path)}` });
-            })
-            .catch((error: unknown) =>
-              setStatus({ text: `Could not restore the file. ${asSentence(errorText(error))}` }),
-            );
-        },
-      });
+      again();
+      setStatus(null);
+      offerUndo(`Deleted ${baseName(path)}`, () =>
+        files.restore({ trashId }).then(() => {
+          again();
+          return list(parentOf(path));
+        }),
+      );
     } catch (error) {
       setStatus({ text: `Could not delete ${baseName(path)}. ${asSentence(errorText(error))}` });
     }
@@ -409,6 +442,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
       await files.move({ folder, from, to });
       void list(parentOf(from));
       void list(parentOf(to));
+      again();
       if (open === from || open?.startsWith(`${from}/`) === true) {
         const next = `${to}${open.slice(from.length)}` as WorkspaceRelativePath;
         moveEdits(unsavedKey(folder, open), unsavedKey(folder, next));
@@ -557,54 +591,48 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
     },
   });
 
-  const directoryOf = (row: Row) => (isDirectory(row.entry) ? row.path : parentOf(row.path));
-
-  const menu = (row: Row) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={`More for ${row.entry.name}`}
-        className="grid size-6 shrink-0 place-items-center rounded-sm text-t3 opacity-0 group-hover/file:opacity-100 hover:bg-l2 hover:text-t1 focus-visible:opacity-100 data-popup-open:opacity-100 max-sm:size-11 tablet:size-11 [@media(hover:none)]:opacity-100"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <Ellipsis className="size-3.5" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem
-          onClick={() => startNaming({ kind: "file", directory: directoryOf(row) })}
+  const menu = (path: WorkspaceRelativePath, isDir: boolean) => {
+    const directory = isDir ? path : parentOf(path);
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label={`More for ${baseName(path)}`}
+          className="grid size-6 shrink-0 place-items-center rounded-sm text-t3 opacity-0 group-hover/file:opacity-100 hover:bg-l2 hover:text-t1 focus-visible:opacity-100 data-popup-open:opacity-100 max-sm:size-11 tablet:size-11 [@media(hover:none)]:opacity-100"
+          onClick={(event) => event.stopPropagation()}
         >
-          New file
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => startNaming({ kind: "folder", directory: directoryOf(row) })}
-        >
-          New folder
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => startNaming({ kind: "rename", path: row.path })}>
-          Rename
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void trash(row.path)}>Delete</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => void writeClipboard(row.path)}>Copy path</DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={chat === null}
-          onClick={() => chat?.insertText(`@${row.path} `)}
-        >
-          Mention in chat
-        </DropdownMenuItem>
-        {!isDirectory(row.entry) && (
-          <DropdownMenuItem onClick={() => void download(row.path)}>Download</DropdownMenuItem>
-        )}
-        <DropdownMenuItem
-          onClick={() => {
-            uploadInto.current = directoryOf(row);
-            uploadInput.current?.click();
-          }}
-        >
-          Upload here
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+          <Ellipsis className="size-3.5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem onClick={() => startNaming({ kind: "file", directory })}>
+            New file
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => startNaming({ kind: "folder", directory })}>
+            New folder
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => startNaming({ kind: "rename", path })}>
+            Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void trash(path)}>Delete</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void writeClipboard(path)}>Copy path</DropdownMenuItem>
+          <DropdownMenuItem disabled={chat === null} onClick={() => chat?.insertText(`@${path} `)}>
+            Mention in chat
+          </DropdownMenuItem>
+          {!isDir && (
+            <DropdownMenuItem onClick={() => void download(path)}>Download</DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            onClick={() => {
+              uploadInto.current = directory;
+              uploadInput.current?.click();
+            }}
+          >
+            Upload here
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
 
   const viewer =
     open === null ? null : (
@@ -621,6 +649,8 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
         pageShare={<PageShare client={client} folder={folder} path={open} />}
       />
     );
+
+  const search = useFoundList({ word, onWord: setWord, searched, onOpen: openFound, menu });
 
   // On a phone a file fills the screen, with a way back to the list.
   if (phone && viewer !== null) {
@@ -672,55 +702,44 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
   }
 
   const root = listings.get("");
+  /** Where New file and New folder go: beside the row selected. */
+  const beside = selected === null ? "" : parentOf(selected);
   return (
     <div data-tour="files-panel" className="flex h-full min-h-0 flex-col" {...dropInto("")}>
       <div className="flex shrink-0 items-center gap-1 border-b border-l2 px-2 py-1">
-        {/* The whole row takes the tap, 44 px high on a phone (#2816). */}
-        <label
-          htmlFor="files-show-ignored"
-          className="flex flex-1 items-center gap-2 text-xs text-t3 max-sm:min-h-11"
-        >
-          <Checkbox
-            id="files-show-ignored"
-            checked={showIgnored}
-            onCheckedChange={(value) => setShowIgnored(value === true)}
-          />
-          Show ignored files
-        </label>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="New file"
-          className="tablet:size-11"
-          onClick={() =>
-            startNaming({ kind: "file", directory: selected === null ? "" : parentOf(selected) })
-          }
-        >
-          <FilePlus />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="New folder"
-          className="tablet:size-11"
-          onClick={() =>
-            startNaming({ kind: "folder", directory: selected === null ? "" : parentOf(selected) })
-          }
-        >
-          <FolderPlus />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Upload"
-          className="tablet:size-11"
-          onClick={() => {
-            uploadInto.current = "";
-            uploadInput.current?.click();
-          }}
-        >
-          <Upload />
-        </Button>
+        {search.field}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label="Folder actions"
+            className="grid size-8 shrink-0 place-items-center rounded-md text-t2 hover:bg-l2 hover:text-t1 data-popup-open:bg-l2 max-sm:size-11 tablet:size-11"
+          >
+            <Ellipsis className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={() => startNaming({ kind: "file", directory: beside })}>
+              New file
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => startNaming({ kind: "folder", directory: beside })}>
+              New folder
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                uploadInto.current = "";
+                uploadInput.current?.click();
+              }}
+            >
+              Upload files
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              checked={showIgnored}
+              onCheckedChange={setShowIgnored}
+              closeOnClick
+            >
+              Show ignored files
+            </DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <input
           ref={uploadInput}
           type="file"
@@ -738,6 +757,8 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
         ref={treeRef}
         role="tree"
         aria-label="Files"
+        // Kept where it was under what a search finds.
+        hidden={word.trim() !== ""}
         tabIndex={0}
         className={cn(
           // Three rows stay in view under a tall preview.
@@ -813,7 +834,7 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
                     {git.get(row.path)}
                   </span>
                 )}
-                {menu(row)}
+                {menu(row.path, directory)}
               </div>
             );
           })}
@@ -836,24 +857,13 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
           )}
         </div>
       </div>
+      {word.trim() !== "" && search.list}
       {status !== null && (
         <div
           role="status"
           className="flex shrink-0 items-center gap-2 border-t border-l2 px-2 py-1 text-xs text-t2"
         >
           <span className="min-w-0 flex-1">{status.text}</span>
-          {status.undo !== undefined && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                status.undo?.();
-                setStatus(null);
-              }}
-            >
-              Undo
-            </Button>
-          )}
           <Button variant="ghost" size="sm" aria-label="Dismiss" onClick={() => setStatus(null)}>
             OK
           </Button>

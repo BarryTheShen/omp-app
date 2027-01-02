@@ -61,9 +61,13 @@ chmodSync(WRAPPER, 0o755);
 realTest.use({ ompBinary: WRAPPER });
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Side panel" });
-const thisChat = (page: Page) => page.getByRole("region", { name: "This chat" });
-const accounts = (page: Page) => page.getByRole("region", { name: "Your accounts" });
-const numbers = (page: Page, title: string) => thisChat(page).getByRole("group", { name: title });
+const thisChat = (page: Page) => page.getByRole("region", { name: "This chat", exact: true });
+const accounts = (page: Page) => page.getByRole("region", { name: "Limits" });
+const numbers = (page: Page, title: string) =>
+  page.getByRole("region", { name: "Tokens and messages" }).getByRole("group", { name: title });
+/** Opens the chat's folded numbers. */
+const openNumbers = (page: Page) =>
+  page.getByRole("button", { name: "Tokens and messages" }).click({ timeout: 60_000 });
 /** The value beside a row's name in one of This chat's groups (a term's name is not its text). */
 const figure = (page: Page, title: string, name: string) =>
   numbers(page, title)
@@ -133,7 +137,7 @@ realTest.describe("new UI side panel", () => {
       const page = await realApp.open({ path: "/" });
       await expect(page.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
       await page.keyboard.press("Control+Alt+KeyB");
-      await expect(thisChat(page)).toContainText("tokens in the model's context window", {
+      await expect(thisChat(page)).toContainText(/Context.* tokens/, {
         timeout: 60_000,
       });
 
@@ -179,6 +183,7 @@ realTest.describe("new UI side panel", () => {
         timeout: 120_000,
       });
       await send(page, 0, "hello", 1);
+      await openNumbers(page);
       const user = figure(page, "Current context", "Your messages");
       await expect(user).toHaveText("1", { timeout: 30_000 });
       await expect(numbers(page, "Tokens in the current context")).toBeVisible();
@@ -197,8 +202,10 @@ realTest.describe("new UI side panel", () => {
       // Another chat shown: its own numbers; back in the first one, that one's.
       await startNewChat(page);
       await expect(boxes(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await openNumbers(page);
       await expect(user).toHaveText("0", { timeout: 30_000 });
       await page.goBack();
+      await openNumbers(page);
       await expect(user).toHaveText("2", { timeout: 30_000 });
 
       expect(realApp.problems).toEqual([]);
@@ -223,6 +230,7 @@ realTest.describe("new UI side panel", () => {
       // Usage opened during the turn, on a page that never read this chat: its numbers come within a read, the whole
       // chat's too (a chat in a long turn, as a long-running agent's is, would otherwise never show them).
       await page.keyboard.press("Control+Alt+KeyB");
+      await openNumbers(page);
       const user = figure(page, "Current context", "Your messages");
       await expect(user).toHaveText("2", { timeout: 20_000 });
       await expect(figure(page, "Entire chat", "omp's replies")).toHaveText("1", {
@@ -318,25 +326,29 @@ realTest.describe("new UI side panel", () => {
       await expect(details).toBeVisible();
       await expect(box).toBeHidden();
       const tabs = details.getByRole("tab");
-      await expect(tabs).toHaveText([
-        "Usage",
-        "Subagents",
-        "Progress",
-        "Jobs",
-        "Workbench",
-        "Questions",
-        "Files",
-        "Ports",
-        "Browser",
-        "Agent access",
-      ]);
+      await expect(tabs).toHaveText(["Workbench", "Progress", "Files", "Jobs"]);
       const heights = await tabs.evaluateAll((all) =>
         all.map((tab) => tab.getBoundingClientRect().height),
       );
       expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
-      await expect(details.getByRole("region", { name: "Your accounts" })).toBeVisible();
+      await expect(details.getByRole("region", { name: "Limits" })).toBeVisible();
       await details.getByRole("tab", { name: "Jobs" }).tap();
       await expect(details.getByRole("tabpanel", { name: "Jobs" })).toBeVisible();
+      // The rest are under More.
+      await details.getByRole("button", { name: "More" }).tap();
+      await expect(page.getByRole("menuitem")).toHaveText([
+        "Subagents",
+        "Usage",
+        "Side questions",
+        "Ports",
+        "Browser",
+        "Agent access",
+      ]);
+      await page.getByRole("menuitem", { name: "Side questions" }).tap();
+      await expect(details.getByRole("tabpanel", { name: "Side questions" })).toBeVisible();
+      await expect(
+        details.getByRole("textbox", { name: "Side question", exact: true }),
+      ).toBeVisible();
 
       await details.getByRole("button", { name: "Chat", exact: true }).tap();
       await expect(details).toHaveCount(0);
@@ -365,6 +377,7 @@ realTest.describe("new UI side panel", () => {
       await expect.poll(() => link.waiting, { timeout: 30_000 }).toBeGreaterThan(0);
       await expect.poll(() => asked, { timeout: 10_000 }).toContain("A0.stats chat");
       link.release();
+      await openNumbers(page);
       await expect(numbers(page, "Tokens")).toBeVisible({ timeout: 30_000 });
     },
   );

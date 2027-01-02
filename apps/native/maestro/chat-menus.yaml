@@ -1,4 +1,4 @@
-# The sheets and menus of a chat that the other flows do not open: what ＋ holds, This chat, the chat's name, the model
+# The sheets and menus of a chat that the other flows do not open: what ＋ holds, the chat's name, the model
 # chip, and a goal (screenshots look-*).
 appId: app.ompapp.native
 ---
@@ -24,14 +24,6 @@ appId: app.ompapp.native
     end: "50%,48%"
     duration: 300
 - takeScreenshot: look-attach-more
-- tapOn: "This chat"
-- extendedWaitUntil:
-    visible: "Done"
-    timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 2000
-- takeScreenshot: look-this-chat
-- tapOn: "Done"
 - tapOn: "Model: .*"
 - waitForAnimationToEnd:
     timeout: 2000

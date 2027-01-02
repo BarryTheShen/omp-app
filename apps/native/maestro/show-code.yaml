@@ -11,7 +11,7 @@ appId: app.ompapp.native
 - tapOn: "Settings"
 - tapOn: "App"
 - extendedWaitUntil:
-    visible: "Version and updates(, .*)?"
+    visible: "About and updates(, .*)?"
     timeout: 20000
 - scrollUntilVisible:
     element: "Devices"

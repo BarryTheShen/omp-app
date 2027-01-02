@@ -17,8 +17,9 @@ export interface AppSection {
 export const APP_SECTIONS: readonly AppSection[] = [
   {
     id: "version",
-    title: "Version and updates",
-    words: "omp-app release update newer newest look for check what's new",
+    title: "About and updates",
+    words:
+      "version omp-app omp server release update newer newest look for check automatic install time what's new",
   },
   { id: "setup", title: "Set up omp-app", words: "questions settings that fit setup wizard" },
   {
@@ -53,10 +54,8 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "notifications", title: "Notifications", words: "push bark iphone alerts" },
   { id: "quick-prompts", title: "Quick prompts", words: "phone prompts buttons", phoneOnly: true },
   { id: "server", title: "Server", words: "address connect another server link" },
-  { id: "omp", title: "omp", words: "omp version update switch" },
   { id: "search", title: "Search by meaning", words: "embedding semantic search chats" },
   { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
-  { id: "sharing", title: "Sharing", words: "share link folder" },
   { id: "debug-log", title: "Debug log", words: "log logs report problem" },
   {
     id: "keys",

@@ -240,6 +240,15 @@ interface ListingPlace {
   readonly tag: string;
 }
 
+/** A chat a person can name (`names`): its name as the lists show it, where it is and when it last had a message. */
+export interface NamedSession {
+  readonly id: string;
+  readonly name: string;
+  readonly folder: string;
+  readonly sessionFile: string;
+  readonly updatedAt: string;
+}
+
 /** A file a listing may show: found by its name, size and times; its update time is read by `#updatedAt`. */
 interface SessionCandidate extends ListingPlace {
   readonly file: string;
@@ -569,7 +578,7 @@ export class SessionFileStore {
    * The chats a person can name, of every folder, the latest first, each with its name as the lists show it; the agents'
    * own are left out. From the cached facts (`#summary`): no file is read that a listing read before.
    */
-  async names(): Promise<readonly { readonly id: string; readonly name: string }[]> {
+  async names(): Promise<readonly NamedSession[]> {
     const candidates = await this.#withoutContinued(
       (await this.#candidates(undefined, [])).filter(({ file }) => this.#fence(file) === undefined),
     );
@@ -581,7 +590,15 @@ export class SessionFileStore {
         header.title === undefined
           ? this.#firstPromptOf(header.id, summary)
           : sessionDisplayTitle(header.title);
-      return name === null || name === "" ? undefined : { id: header.id, name };
+      return name === null || name === ""
+        ? undefined
+        : {
+            id: header.id,
+            name,
+            folder: header.cwd,
+            sessionFile: candidate.file,
+            updatedAt: candidate.updatedAt,
+          };
     });
     return named.filter((chat) => chat !== undefined);
   }

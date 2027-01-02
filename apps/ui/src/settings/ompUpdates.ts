@@ -1,5 +1,5 @@
 /**
- * Settings → App → omp: the words of the nightly omp update job (how often, when it installs, its last run), shared
+ * About and updates, omp: the words of the nightly omp update job (how often, when it installs, its last run), shared
  * by the web app's section and the iPhone app's. No React, no DOM.
  */
 

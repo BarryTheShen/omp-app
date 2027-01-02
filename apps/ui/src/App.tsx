@@ -82,6 +82,7 @@ import { RequestPrompt } from "./pairing/RequestPrompt";
 import { WordsNotice } from "./pairing/WordsNotice";
 import { Palette } from "./palette/Palette";
 import { Shortcuts } from "./palette/Shortcuts";
+import { useRequestNotifications } from "./panels/access/requestNotifications";
 import { ChatDetails } from "./panels/ChatDetails";
 import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
@@ -130,6 +131,7 @@ import { MessageToAll } from "./standing/MessageToAll";
 import { isAgentFolder } from "./standing/useAgents";
 import { setTourReveal } from "./tour/runner";
 import { WhatsNewList } from "./tour/WhatsNewList";
+import { UndoLine } from "./UndoLine";
 import {
   ChatLinkContext,
   ThreadLinkContext,
@@ -474,6 +476,7 @@ function Shell({
   // A turn that ends while the window is in the background, as omp's terminal notifies it (V19b).
   useSettledNotifications(useInbox(), useNotifySettings(client, folder));
   // A link that stopped answering shows as such and is opened again (#2789).
+  useRequestNotifications(client);
   useEffect(() => watchLink(client), [client]);
   useEffect(() => watchStuckLink(client), [client]);
   useEffect(() => deliverUnsentChats(client, launchFolder), [client, launchFolder]);
@@ -579,6 +582,7 @@ function Shell({
     [shownChat],
   );
   const showSettings = useCallback(() => openSettings("app"), [openSettings]);
+  const showSearchSettings = useCallback(() => openSettings("search"), [openSettings]);
   const showServers = useCallback(() => openSettings("server"), [openSettings]);
   // The desktop window's bridge (null in a browser); the page's globals do not change while it runs.
   const [desktopBridgeNow] = useState(desktopBridge);
@@ -913,6 +917,7 @@ function Shell({
                   }}
                   onDelete={forget}
                   onSettings={showSettings}
+                  onSearchSettings={showSearchSettings}
                   onAgent={showAgent}
                   onHelper={showHelper}
                   onAllHelpers={(target) => {
@@ -1098,6 +1103,7 @@ function Shell({
                   />
                 )}
                 <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
+                <UndoLine />
                 <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} places={places} />
                 <SetupHost
                   client={client}

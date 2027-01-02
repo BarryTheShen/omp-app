@@ -14,8 +14,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ChatController } from "../chat/controller";
 import { useLate } from "../late";
 import { SavedSecrets } from "../secrets/SavedSecrets";
+import { shortVersion, useAppVersions } from "./AboutSection";
 import { AppPage } from "./AppPage";
-import { shortVersion, useAppVersions } from "./AppVersionSection";
 import { type AppSection, appSectionAnchor, appSectionsMatching } from "./appSections";
 import {
   loadSettingsData,
@@ -53,8 +53,8 @@ const APP_TAB = "app";
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** Where the settings open: the app's tab, or its Server section with the cursor in the link field. */
-export type SettingsPlace = "app" | "server";
+/** Where the settings open: the app's tab, its Server section with the cursor in the link field, or its search by meaning. */
+export type SettingsPlace = "app" | "server" | "search";
 
 /**
  * omp's settings in one sheet, as Tern's prefs page: tabs with what changed, search, and each row's Reset. On a phone it
@@ -402,13 +402,7 @@ function SettingsSheet({
           >
             {unreadable}
             {!phone && results}
-            {appOpen && (
-              <AppPage
-                client={client}
-                focusServerLink={place === "server"}
-                onWhatsNew={onWhatsNew}
-              />
-            )}
+            {appOpen && <AppPage client={client} place={place} onWhatsNew={onWhatsNew} />}
             {data !== null && needle === "" && tab !== null && (
               <TabPage
                 tab={tab}

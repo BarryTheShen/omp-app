@@ -1,6 +1,6 @@
 /**
  * The dashboard's Usage, as the web app's (`apps/ui/src/dashboard/DashboardPage.tsx`, `UsageCharts.tsx`): your
- * accounts' windows with Pause chats and Continue chats; each window's use over the day; each provider's 5-hour window
+ * accounts' windows, each with a button over its running chats; each window's use over the day; each provider's 5-hour window
  * split among the chats; the pace; the rules that pause chats while a condition holds (on or off, edit, remove, new);
  * the queue of held chats (move, Continue now, Skip); and what the rules did.
  */
@@ -43,17 +43,16 @@ import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words"
 import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
-import { AccountsSection } from "../UsageTab";
 import { Button, Heading, kit, seriesColor } from "./kit";
+import { Spending, Statistics } from "./SpendingPart";
 
 /** The most readings a window's day shows as columns: the newest. */
 const COLUMNS = 72;
 
-function Part({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section} accessibilityLabel={title}>
       <Heading>{title}</Heading>
-      <Text style={kit.note}>{hint}</Text>
       {children}
     </View>
   );
@@ -69,28 +68,19 @@ export function UsagePart({
   const control = useUsageControl(client, running);
   return (
     <View style={kit.part}>
-      <Part title="Usage windows" hint="Your accounts' windows as omp reports them.">
-        <AccountsSection client={client} />
+      <Part title="Spending">
+        <Spending client={client} />
       </Part>
-      <Part
-        title="Last 24 hours"
-        hint="The use of each window over the last 24 hours, as checked by the server."
-      >
+      <Part title="Last 24 hours">
         <OverTheDay client={client} />
       </Part>
-      <Part
-        title="Share per chat"
-        hint="Each provider's 5-hour window, divided among the chats that used it."
-      >
+      <Part title="Share per chat">
         <ChatParts client={client} running={running} />
       </Part>
-      <Part title="Pace" hint="Based on the server's usage checks of the last hour.">
+      <Part title="Pace">
         <Pace client={client} />
       </Part>
-      <Part
-        title="Rules"
-        hint="Pause chats while a condition applies, and continue them when no condition applies."
-      >
+      <Part title="Rules">
         <Rules
           client={client}
           running={running}
@@ -99,15 +89,17 @@ export function UsagePart({
           reload={control.reload}
         />
       </Part>
-      <Part
-        title="Paused by rules"
-        hint="Chats that the rules paused. They continue together when no condition applies."
-      >
-        <Held client={client} running={running} control={control} />
-      </Part>
-      <Part title="Activity" hint="Actions of the rules, newest first.">
-        <Activity running={running} control={control} />
-      </Part>
+      {control.heldProblem !== null || (control.held?.chats.length ?? 0) > 0 ? (
+        <Part title="Paused by rules">
+          <Held client={client} running={running} control={control} />
+        </Part>
+      ) : null}
+      {control.activityProblem !== null || (control.activity?.entries.length ?? 0) > 0 ? (
+        <Part title="Activity">
+          <Activity running={running} control={control} />
+        </Part>
+      ) : null}
+      <Statistics client={client} />
     </View>
   );
 }

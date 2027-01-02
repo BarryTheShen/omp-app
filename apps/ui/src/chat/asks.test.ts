@@ -5,9 +5,11 @@ import {
   approvalChoices,
   askAnswer,
   canSubmitAsk,
+  goesOnByItself,
   goOnStep,
   NOTHING_CHOSEN,
   reviewLine,
+  stepFrom,
   withOther,
 } from "./asks";
 
@@ -35,12 +37,30 @@ describe("asks", () => {
     });
   });
 
-  test("the button to go on: Skip while unanswered, Next, then Submit on Review", () => {
+  test("the button to go on: Skip while unanswered, Next, then Submit; it never ends all the questions", () => {
     const chosen = [picked("SQLite"), NOTHING_CHOSEN];
     expect(goOnStep([one, two], chosen, 0)).toEqual({ label: "Next", last: false });
     expect(goOnStep([one, two], chosen, 1)).toEqual({ label: "Skip", last: false });
     expect(goOnStep([one, two], chosen, 2)).toEqual({ label: "Submit", last: true });
     expect(goOnStep([one], [picked("Postgres")], 0)).toEqual({ label: "Submit", last: true });
+    expect(goOnStep([one], [NOTHING_CHOSEN], 0)).toEqual({ label: "Submit", last: true });
+  });
+
+  test("an answer leads to the next question without one, and from the last to all the answers", () => {
+    const three = [one, two, one];
+    const second = [picked("SQLite"), picked("Yes"), NOTHING_CHOSEN];
+    expect(stepFrom(three, [picked("SQLite"), NOTHING_CHOSEN, NOTHING_CHOSEN], 0)).toBe(1);
+    // One changed afterwards does not walk through those that are answered.
+    expect(stepFrom(three, second, 0)).toBe(2);
+    expect(stepFrom(three, [...second.slice(0, 2), picked("Postgres")], 0)).toBe(3);
+    // Skipped: on to the next, whatever it has.
+    expect(stepFrom(three, [NOTHING_CHOSEN, picked("Yes"), NOTHING_CHOSEN], 0)).toBe(1);
+  });
+
+  test("only one answer that needs no look at a preview goes on by itself", () => {
+    expect(goesOnByItself(one)).toBe(true);
+    expect(goesOnByItself(two)).toBe(false);
+    expect(goesOnByItself({ ...one, options: [{ label: "A", preview: "```x```" }] })).toBe(false);
   });
 
   test("the answer omp gets: typed answers and notes trimmed, empty ones left out", () => {

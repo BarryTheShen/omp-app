@@ -4,6 +4,8 @@ import { arch, cpus, homedir, hostname, platform, release, totalmem, uptime } fr
 import { dirname, join, resolve } from "node:path";
 import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
+  ACCESS_COMMAND_PATH,
+  AccessCommand,
   AGENT_WAKE_PATH,
   AGENTS_SECTION,
   type AgentId,
@@ -233,6 +235,7 @@ import { EventReplayHub } from "../src/replay";
 import { RestingLinks } from "../src/resting-links";
 import { type AppServer, createAppServer } from "../src/server";
 import { OpenLinks } from "../src/shown-check";
+import { accessQuestions } from "../src/threads/access-question";
 import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
@@ -1100,6 +1103,8 @@ export async function createCompositionServer(
     });
     if (found.adopted + found.handedBack + found.silent > 0) logger.info("omp.hosts_found", found);
   }
+  // Set below, with agent access: what a deleted chat asked for and was given on other computers ends with it.
+  let chatDeleted: (threadId: ThreadId) => void = () => undefined;
   const sessionFileStore = createServerSessionFileStore({
     sessionsRoot,
     fenced: (bucket, chat) => fence.chat(bucket, chat),
@@ -1114,6 +1119,7 @@ export async function createCompositionServer(
       const threadId = ThreadId.parse(id);
       a0Runtime.forgetWaiting(threadId);
       browserUses?.forgotten(threadId);
+      chatDeleted(threadId);
       return usersWords.forgotten(threadId);
     },
   });
@@ -1351,7 +1357,16 @@ export async function createCompositionServer(
           onMachinesChanged: (machines) =>
             deviceAccessPublishers(publish).machinesChanged(machines),
           onActivity: (activity) => deviceAccessPublishers(publish).activity(activity),
+          onWorkChanged: (work) => deviceAccessPublishers(publish).workChanged(work),
+          questions: accessQuestions(workThreadStore, sharedThreads, questionTypes),
           notify: (threadId, text) => accessNotice(threadId, text),
+          // A chat at work hears it at its next step, any other with its next turn: an end is no reason to begin one.
+          news: (threadId, text) => {
+            const chat = ThreadId.safeParse(threadId).data;
+            if (chat === undefined) return;
+            persistentBook.keepNews(chat, { source: "agent-access", text });
+            a0Runtime.tellAtWork();
+          },
           logger,
         }).catch((error: unknown) => {
           // Another server of this account runs agent access in the same runtime folder: it keeps it, and this one
@@ -1362,6 +1377,12 @@ export async function createCompositionServer(
           return undefined;
         })
       : undefined;
+  chatDeleted = (threadId) =>
+    void deviceAccess?.asks
+      .chatGone(threadId)
+      .catch((error: unknown) =>
+        logger.warn("device_access.chat_gone_failed", { error: String(error) }),
+      );
   // Chats started from now on are told which computers they reach and how (the chat host reads this file).
   if (deviceAccess !== undefined) Bun.env[ACCESS_SSH_CONFIG_ENV] = deviceAccess.files.configPath;
   let appAddress = "";
@@ -1389,7 +1410,7 @@ export async function createCompositionServer(
       ? {}
       : { address: () => env.OMP_APP_SHARE_ADDRESS ?? null }),
     stats: ompStats,
-    // Whether a chat's service is shared by itself (Settings → App → Sharing).
+    // Whether a chat's service is shared by itself (the Ports panel).
     settingsFile: join(appDataDir, "shares-settings.json"),
     keptFile: join(appDataDir, "shares.json"),
     logger,
@@ -1561,6 +1582,8 @@ export async function createCompositionServer(
     const parsed = ThreadId.safeParse(threadId);
     if (parsed.success) chatNotice("agent-access", "Agent access", parsed.data, text);
   };
+  // What ran out while the server was down is told now that chats can hear it.
+  void queueRead.then(() => deviceAccess?.asks.start());
   // A chat with no session file yet still holds what a person put beside it: stopping its omp early would lose it.
   holdsBesidesFile = (threadId) =>
     draftStore.hasThreadDraft(threadId) ||
@@ -2078,6 +2101,17 @@ export async function createCompositionServer(
       [AGENT_WAKE_PATH, (args) => agents.wake(args)],
       // `omp-app watch`: what must go on after a turn, or over a restart.
       [WATCH_COMMAND_PATH, (args) => watches.command(args)],
+      // `omp-app access`: a chat asks for a whole job on a linked computer, looks at what it has, or is done.
+      [
+        ACCESS_COMMAND_PATH,
+        async (args) => {
+          if (deviceAccess === undefined)
+            throw new Error("agent access is not set up on this app's server.");
+          const { data, error } = AccessCommand.safeParse(args);
+          if (data === undefined) throw new Error(error.issues[0]?.message ?? "bad request");
+          return deviceAccess.asks.command(data);
+        },
+      ],
     ]),
     browserRelay: edgeRelay,
     machineOf: createMachineNames({ whois: tailscaleWhois, hostname }),

@@ -43,7 +43,7 @@ appId: app.ompapp.native
     visible: "No background jobs"
     timeout: 60000
 - tapOn: "More panels"
-- tapOn: "Questions"
+- tapOn: "Side questions"
 - extendedWaitUntil:
     visible: "No side questions yet"
     timeout: 60000
@@ -60,7 +60,7 @@ appId: app.ompapp.native
 - tapOn: "More panels"
 - tapOn: "Agent access"
 - extendedWaitUntil:
-    visible: "(Recent activity|Agent access is not enabled on this server.)"
+    visible: "(Access is allowed only at the computer itself.*|Agent access is not enabled on this server.)"
     timeout: 60000
 - takeScreenshot: line-access-${ROUND}
 - tapOn: "Files"

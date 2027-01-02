@@ -9,7 +9,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "../desktop/bridge";
-import { useAppVersions } from "./AppVersionSection";
+import { useAppVersions } from "./AboutSection";
 import { updatePopupState } from "./appUpdates";
 
 /** How often the popup asks whether a newer release is out (the server looks on GitHub at most hourly). */
@@ -25,7 +25,7 @@ const words = (failure: unknown): string =>
  * A card at the app's corner (at the top on a phone) when a newer omp-app is out: Update installs it on the server,
  * which restarts with it (the page offers to reload when it is back, `ConnectionBanner`); a bar follows the download.
  * Later hides that release until the page loads again. In the desktop window it also offers the window's own package
- * (Ubuntu asks the password). Settings → App → omp-app has the same and more (Go back, the command to run by hand).
+ * (Ubuntu asks the password). Settings → App → About and updates has the same and more (Go back, the command to run by hand).
  */
 export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNode {
   const { desktop } = useAppVersions(client);
@@ -128,7 +128,7 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
             </p>
           ) : (
             <p className="mt-1 text-xs text-t3">
-              {state.reason} Settings → App → omp-app shows the command to run.
+              {state.reason} Settings → App → About and updates shows the command to run.
             </p>
           )}
           <div className="mt-2 flex justify-end gap-2">

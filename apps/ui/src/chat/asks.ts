@@ -41,11 +41,11 @@ export function withOther(now: KeptChosen, on: boolean, picked: readonly string[
 export const isAnswered = (chosen: Chosen | undefined): boolean =>
   chosen !== undefined && (chosen.picked.length > 0 || (chosen.typed ?? "").trim() !== "");
 
-/** A question's name on its tab and in Review, as omp names it: its header, else its id, else Q1, Q2… */
+/** A question's name on its tab and among the answers, as omp names it: its header, else its id, else Q1, Q2… */
 export const questionName = (question: AskQuestion, index: number): string =>
   question.header?.trim() || question.id.trim() || `Q${index + 1}`;
 
-/** An answer in a few words for Review: the options chosen and the typed answer, or Unanswered. */
+/** An answer in a few words: the options chosen and the typed answer, or Unanswered. */
 export function answerSummary(chosen: Chosen): string {
   const parts = [...chosen.picked];
   const typed = chosen.typed?.trim();
@@ -53,22 +53,18 @@ export function answerSummary(chosen: Chosen): string {
   return parts.length === 0 ? "Unanswered" : parts.join(", ");
 }
 
-/**
- * Review's first line: how many are unanswered (shown as a warning, "N unanswered") and the words after it, or all of
- * the line once every question has an answer.
- */
+/** The line over the answers while some are missing: how many are (a warning) and the words after it. */
 export function reviewLine(
   questions: readonly AskQuestion[],
   chosen: readonly Chosen[],
-): { readonly unanswered: number; readonly words: string } {
+): { readonly unanswered: number; readonly words: string } | null {
   const unanswered = questions.filter((_, index) => !isAnswered(chosen[index])).length;
-  return {
-    unanswered,
-    words:
-      unanswered === 0
-        ? "All answered · Ready to submit"
-        : `You can still submit ${unanswered === questions.length ? "the questions" : "the rest"}`,
-  };
+  return unanswered === 0
+    ? null
+    : {
+        unanswered,
+        words: `You can still submit ${unanswered === questions.length ? "the questions" : "the rest"}`,
+      };
 }
 
 /** The answers as omp takes them: each question's options, its typed answer and its note, trimmed; empty ones left out. */
@@ -105,10 +101,39 @@ export function canSubmitAsk(
   );
 }
 
+/** The last step of two or more questions: every answer, each leading back to its question, before they are sent. */
+export const YOUR_ANSWERS = "Your answers";
+
+/** A second tap this soon after a question opened by itself was meant for the one before. */
+export const SECOND_TAP_MS = 350;
+
+/** Whether an answer picked goes on by itself: only one fits, and none has a preview to look at before. */
+export const goesOnByItself = (question: AskQuestion): boolean =>
+  question.multi !== true && question.options.every((option) => !option.preview?.trim());
+
+/** The first question after `at` that has no answer yet; undefined when each of them has one. */
+export function nextOpen(answered: readonly boolean[], at: number): number | undefined {
+  const next = answered.findIndex((has, index) => index > at && !has);
+  return next === -1 ? undefined : next;
+}
+
+/** Where one goes from question `tab`: without an answer to the next one, else to the next without one or to the last step. */
+export const stepFrom = (
+  questions: readonly AskQuestion[],
+  chosen: readonly Chosen[],
+  tab: number,
+): number =>
+  isAnswered(chosen[tab])
+    ? (nextOpen(
+        questions.map((_, index) => isAnswered(chosen[index])),
+        tab,
+      ) ?? questions.length)
+    : tab + 1;
+
 /**
- * The button to go on from tab `tab` (the questions, then Review at `questions.length` when there are two or more):
- * Skip while the question on screen has no answer (on the last step it skips them all, #2804), Next, or Submit on the
- * last question and on Review.
+ * The button to go on from tab `tab` (the questions, then "Your answers" at `questions.length` when there are two or
+ * more): Skip while the question on screen has no answer, Next, or Submit on a lone question and on the last step. It
+ * never ends all the questions: that is "Skip all".
  */
 export function goOnStep(
   questions: readonly AskQuestion[],
@@ -116,10 +141,8 @@ export function goOnStep(
   tab: number,
 ): { readonly label: "Skip" | "Next" | "Submit"; readonly last: boolean } {
   const count = questions.length;
-  const reviewTab = count > 1 ? count : null;
-  const last = tab === reviewTab || (reviewTab === null && tab === count - 1);
-  const skips = tab < count && !isAnswered(chosen[tab]);
-  return { label: skips ? "Skip" : last ? "Submit" : "Next", last };
+  const last = count === 1 || tab === count;
+  return { label: last ? "Submit" : isAnswered(chosen[tab]) ? "Next" : "Skip", last };
 }
 
 /** Seconds as the countdown shows them: `m:ss`. */

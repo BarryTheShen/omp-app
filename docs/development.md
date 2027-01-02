@@ -158,6 +158,17 @@ The UI has one design system: colors, type, radii, easing and icons come from th
 - Icons come from `lucide-react`, the fonts from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono`, and the building blocks in `apps/ui/src/components/ui/` are shadcn-style components (`apps/ui/components.json`) on Base UI.
 - Something that floats over the app is placed by layout (insets and auto margins, as `dialog.tsx` and `alert-dialog.tsx` centre theirs), never moved by a `-50%` translate: half of an odd width or height is half a pixel, and the browser then draws the whole box, its text too, blurred. `apps/web/e2e/v2-dialog-checks.ts` checks the dialogs in Chromium and WebKit.
 
+## Texts
+
+What a person reads in the app is written in one plain, formal style, and each thing always has the same name. `apps/native/test/wording.test.ts` checks the texts of the web app and the iPhone app for the points below that a program can find.
+
+- **Buttons and menu items** start with a verb and have at most four words and no full stop: "Check for updates", "Delete chat". Labels and headings are nouns.
+- **A description** says what the person gets or what happens, in one or two sentences of fewer than 20 words. Two thoughts are two sentences, without a colon, a semicolon or a dash between them.
+- **An error** says what failed, then the reason or the next step: "Could not load the thread. Try again."
+- No contractions, American spelling, and "you" for the reader.
+- A press is "Select", which fits a mouse and a finger. In the iPhone app it is "Tap".
+- One name for each thing: image (not picture), subagent (not helper), server (not the app's computer), permanently (not for good), continue (not go on), close or restore (not put away or put back).
+
 ## Tests
 
 Unit tests, the real-omp tests and the end-to-end specs are described in [testing.md](testing.md).

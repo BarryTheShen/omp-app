@@ -24,7 +24,7 @@ const PLACES: readonly NamedPlace[] = [
   {
     label: "Dashboard",
     words: "overview statistics tasks to do todo usage speed briefing workbench questions",
-    icon: "gauge.with.dots.needle.33percent",
+    icon: "square.grid.2x2",
     place: { to: "Dashboard" },
   },
   {

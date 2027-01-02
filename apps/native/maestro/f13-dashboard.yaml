@@ -1,7 +1,6 @@
-# The dashboard, from the gauge at the foot of the chat list: Overview (spending, chats by what they do, Statistics),
-# every chat's Workbench (the briefing, threads under their chat's name; a thread opens over it), Questions from every
-# chat, the running chats, Tasks (one queued and removed), the to-do list (added, ticked, undone, removed) and Usage
-# (a rule made and removed).
+# The dashboard, from its sign at the foot of the chat list: what runs and the limits first, then each part behind its
+# row: every chat's Workbench (the briefing, threads under their chat's name; a thread opens over it), Tasks (one queued
+# and removed), the to-do list (added, ticked, undone, removed) and Usage (a rule made and removed).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -15,13 +14,13 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Dashboard.*"
 - extendedWaitUntil:
-    visible: "Spent in 24 hours.*"
+    visible: "Running"
     timeout: 20000
-- assertVisible: "Chats by state"
+- assertVisible: "Limits"
+- takeScreenshot: f13-first
 - scrollUntilVisible:
-    element: "Statistics"
+    element: "Workbench"
     direction: DOWN
-- takeScreenshot: f13-overview
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "Briefing"
@@ -46,18 +45,13 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Briefing"
     timeout: 10000
-- tapOn: "Questions"
-- extendedWaitUntil:
-    visible: "No chats are waiting for your answer.*|Questions from .*"
-    timeout: 20000
-- takeScreenshot: f13-questions
-- tapOn:
-    text: "Chats"
-    index: 0
-- extendedWaitUntil:
-    visible: "(Pause|Continue|Open) .*|No chats are running."
-    timeout: 20000
-- takeScreenshot: f13-chats
+- swipe:
+    start: "1%,50%"
+    end: "95%,50%"
+    duration: 300
+- scrollUntilVisible:
+    element: "Tasks"
+    direction: DOWN
 - tapOn: "Tasks"
 - extendedWaitUntil:
     visible: "New task"
@@ -88,10 +82,14 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     notVisible: "Task: Phone task for later"
     timeout: 20000
-# The tab row is wider than the screen, and has gone along with Tasks: To do is in view without a swipe.
-- tapOn:
-    text: "To do"
-    index: 0
+- swipe:
+    start: "1%,50%"
+    end: "95%,50%"
+    duration: 300
+- scrollUntilVisible:
+    element: "To do"
+    direction: DOWN
+- tapOn: "To do"
 - tapOn:
     id: "todo-title"
 - inputText: "Buy a phone case"
@@ -113,19 +111,16 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     notVisible: "Done: Buy a phone case"
     timeout: 20000
+- swipe:
+    start: "1%,50%"
+    end: "95%,50%"
+    duration: 300
+- scrollUntilVisible:
+    element: "Usage"
+    direction: DOWN
 - tapOn: "Usage"
-# A tap while the tab row still settles can miss: tap again if the page did not change.
 - extendedWaitUntil:
-    visible: "Usage windows"
-    timeout: 10000
-    optional: true
-- runFlow:
-    when:
-      notVisible: "Usage windows"
-    commands:
-      - tapOn: "Usage"
-- extendedWaitUntil:
-    visible: "Usage windows"
+    visible: "Spending"
     timeout: 20000
 - takeScreenshot: f13-usage
 - scrollUntilVisible:

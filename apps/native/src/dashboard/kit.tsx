@@ -5,6 +5,7 @@
 import type { RunningChat } from "@omp-app/contracts";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Icon } from "../chrome";
 import { colors } from "../theme";
 
 /** A running chat's dot, by what it does. */
@@ -38,6 +39,7 @@ export function Button({
   disabled = false,
   primary = false,
   danger = false,
+  tall = false,
   accessibilityLabel,
 }: {
   label: string;
@@ -46,6 +48,8 @@ export function Button({
   primary?: boolean;
   /** It ends or removes something. */
   danger?: boolean;
+  /** As high as a finger needs, where it stands beside a row. */
+  tall?: boolean;
   accessibilityLabel?: string;
 }) {
   return (
@@ -55,16 +59,56 @@ export function Button({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={4}
+      hitSlop={{ top: 5, bottom: 5, left: 4, right: 4 }}
       style={({ pressed }) => [
         styles.button,
         primary && styles.primary,
+        tall && styles.tall,
         (pressed || disabled) && styles.dim,
       ]}
     >
       <Text style={[styles.buttonText, primary && styles.primaryText, danger && styles.dangerText]}>
         {label}
       </Text>
+    </Pressable>
+  );
+}
+
+/** A row that opens something: a dot of its state (none without a colour), its name, and a line under it. */
+export function Row({
+  color,
+  title,
+  under,
+  label = title,
+  onPress,
+}: {
+  color?: string;
+  title: string;
+  under?: string;
+  /** What a screen reader says of it, when not its name. */
+  label?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={under}
+      onPress={onPress}
+      style={({ pressed }) => [styles.open, pressed && styles.dim]}
+    >
+      {color === undefined ? null : <Dot color={color} />}
+      <View style={styles.names}>
+        <Text style={kit.text} numberOfLines={2}>
+          {title}
+        </Text>
+        {under === undefined ? null : (
+          <Text style={kit.note} numberOfLines={1}>
+            {under}
+          </Text>
+        )}
+      </View>
+      <Icon name="chevron.right" size={12} color={colors.muted} />
     </Pressable>
   );
 }
@@ -86,6 +130,7 @@ export const kit = StyleSheet.create({
   problem: { color: colors.danger, fontSize: 13 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
+  wrap: { flexWrap: "wrap" },
   card: {
     gap: 8,
     padding: 12,
@@ -109,6 +154,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  tall: { minHeight: 44 },
+  open: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52 },
+  names: { flex: 1, gap: 2 },
   primary: { backgroundColor: colors.accent, borderColor: colors.accent },
   dim: { opacity: 0.55 },
   buttonText: { color: colors.text, fontSize: 14, fontWeight: "500", textAlign: "center" },

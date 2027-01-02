@@ -68,7 +68,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
         row("Phone check, Open, waiting for you: 1 question, 1 for you to do"),
       ).toBeVisible({ timeout: 30_000 });
 
-      const sorted = board(page, "Questions in threads");
+      const sorted = board(page, "Waiting for you");
       await sorted.scrollIntoViewIfNeeded();
       const group = (name: string) => sorted.getByRole("region", { name, exact: true });
       await expect(group("Decision").getByRole("listitem")).toHaveCount(5, { timeout: 30_000 });
@@ -115,7 +115,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
         timeout: 60_000,
       });
       await dashboard(phone).tap();
-      const small = board(phone, "Questions in threads");
+      const small = board(phone, "Waiting for you");
       await small.scrollIntoViewIfNeeded();
       const doing = small.getByRole("region", { name: "Action", exact: true });
       await expect(doing.getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
@@ -149,7 +149,7 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await call("thread_ask", two, /logs goes ahead with "Move them"/);
 
       const onDashboard = async (from: Page) => {
-        const sorted = board(from, "Questions in threads");
+        const sorted = board(from, "Waiting for you");
         await sorted.scrollIntoViewIfNeeded();
         const rows = sorted.getByRole("listitem");
         const thread = board(from, "Workbench").getByRole("region", { name: "Thread: Tidy up" });

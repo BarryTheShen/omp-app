@@ -162,8 +162,8 @@ from the server the phone is paired with, once one is published there.
   publishes, install the `.ipa` of each release you update the server to.
 - **On the phone:** the app looks when it starts and when it comes back to the front (at most every ten minutes). A banner
   offers what it finds: **Download** or **Later**, then its bar, then **Restart** (or **Later**: it runs from the next
-  start). Settings → App → This app says which update runs and has **Check for updates**, **Restart to update** and
-  **Download updates automatically** (off at first).
+  start). Settings → App → About and updates says which update runs and has **Check for updates** (for this
+  app, the server and omp at once), **Restart** and **Download updates automatically** (off at first).
 - **A download is small:** the phone gets only what differs from the update it runs, some hundred KB, where the server
   has that.
 - **An update that does not start** is left again, and the server offers that phone the one before it.

@@ -165,7 +165,10 @@ export function chatRows(
       ),
   ];
   // Pinned first, each part newest first as the server lists them.
-  rows.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  // The pinned in the order they were pinned: one that begins to work does not move them.
+  const pins = new Map([...input.pinned].map((id, at) => [id, at]));
+  const placeOf = (row: ChatRow) => (row.pinned && pins.get(row.id)) || 0;
+  rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || placeOf(a) - placeOf(b));
   const shown = new Set(rows.map((row) => row.id));
   const elsewhere = input.runningChats
     .filter(

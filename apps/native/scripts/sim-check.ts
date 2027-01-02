@@ -1528,7 +1528,7 @@ await step(
 );
 
 await step(
-  "F5: a failed request is one strip with Retry, Copy error and Switch model (which opens the model row)",
+  "F5: a failed request is one strip with Retry, Copy error and Switch model (which opens All models)",
   async () => flow("f5-failure"),
 );
 
@@ -2553,7 +2553,7 @@ await step("Every menu: Settings' pages Files, Shell, Tools, Tasks and Providers
   flow("settings-pages-2"),
 );
 await step(
-  "Every menu: a chat's ＋ panel, This chat, its model's menu, its name's menu and a goal",
+  "Every menu: a chat's ＋ panel, its model's menu, its name's menu and a goal",
   async () => flow("chat-menus"),
 );
 

@@ -61,12 +61,12 @@ const sidePanel = (name: string, words: RegExp): Feature =>
   );
 
 const PANELS: readonly Feature[] = [
-  sidePanel("Usage", /This chat[\s\S]*Your accounts/),
+  sidePanel("Usage", /Limits[\s\S]*This chat/),
   sidePanel("Subagents", /No subagents in this chat yet/),
   sidePanel("Progress", /Goal[\s\S]*Todos/),
   sidePanel("Jobs", /No background jobs/),
   sidePanel("Workbench", new RegExp(THREAD)),
-  sidePanel("Questions", /./),
+  sidePanel("Side questions", /./),
   sidePanel("Files", new RegExp(Object.keys(FILES)[0] as string)),
   sidePanel("Ports", /./),
   sidePanel("Browser", /Chats use/),
@@ -177,7 +177,7 @@ const SETTINGS: readonly Feature[] = [
   opens(
     "Settings",
     (page) => section(page, "App settings"),
-    /This server runs (omp-app|a development build)[\s\S]*Theme/,
+    /Server\s+(omp-app|A development build)[\s\S]*Theme/,
     openSettings,
   ),
   ...[
@@ -206,11 +206,11 @@ const dashboardPart = (title: string, words: RegExp): Feature =>
   );
 
 const DASHBOARD: readonly Feature[] = [
-  dashboardPart("Overview", /Spent in 24 hours[\s\S]*Chats running/),
+  dashboardPart("Limits", /./),
   dashboardPart("Briefing", /./),
   dashboardPart("Workbench", new RegExp(THREAD)),
-  dashboardPart("Questions", /./),
-  dashboardPart("Chats", /busy/),
+  dashboardPart("Running", /busy/),
+  dashboardPart("Spending", /Spent in 24 hours/),
 ];
 
 const transcript = (page: Page): Locator => page.getByRole("region", { name: "Transcript" }).last();

@@ -71,7 +71,7 @@ realTest.describe("new UI lite view in its host's look", () => {
         HOST.font,
       );
       await box(page).fill("count_reply hosted");
-      const send = page.getByRole("button", { name: "Send" });
+      const send = page.getByRole("button", { name: "Send", exact: true });
       expect(await send.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
         SHOWN.accent,
       );

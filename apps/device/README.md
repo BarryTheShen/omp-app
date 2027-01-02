@@ -15,6 +15,9 @@ Lets the app's agents run commands on another computer of yours, over the app's 
 - **A separate account.** Agents work as the `omp-agent` account, never as you. When a session changes that account's
   startup files, the guard blocks the next session; at every off it ends every process of the account and removes its
   startup files, `~/.ssh`, autostart entries, user units, scheduled jobs and its files in the shared temporary folders.
+- **One password for a whole job.** A chat asks once for all it needs: a time, your folders, maybe sudo. The guard checks
+  every part, your password dialog lists every part, and then all of it is done, or nothing. It all ends together: when
+  the chat is done, when its time is over, or when you end it.
 - **Sudo only when you allow it**, for the agent account, for at most 30 minutes, with your password again (the dialog
   says it is for root). What runs as root ends when the grant ends. As root a session could change anything, so after
   an access with sudo the next turn-on waits until you have looked the computer over (`omp-app-device acknowledge`).
@@ -94,6 +97,8 @@ Include /run/user/<uid>/omp-app-access/ssh_config
 | Turn on (asks your password) | Agent access panel → Turn on for 30 min, 1 h, 2 h, 4 h or 8 h | `omp-app-device on [--for <minutes>]` (default 120, at most 480) |
 | Turn off | Tray → Turn off, or the panel on any device | `omp-app-device off` |
 | More time (asks your password) | Panel → Extend by 15 min, 30 min or 1 h; tray → Extend 1 h | `omp-app-device extend [--for <minutes>]` |
+| Give a chat all it asked for (asks your password once) | The request's card → Allow | `omp-app-device job <chat id> [--for <minutes>] [--folder <path> [--write]]... [--sudo <minutes>]` |
+| End that | The chat's card → End access | `omp-app-device end-job <chat id>` |
 | Sudo for the agent account (asks your password) | Panel → Allow sudo for 5, 15 or 30 min; tray → 30 min | `omp-app-device sudo [--for <minutes>]` |
 | What runs now | The panel → Agent sessions on this computer | `omp-app-device watch` |
 | State, and what changed last time | The panel | `omp-app-device status` |
@@ -102,6 +107,19 @@ Include /run/user/<uid>/omp-app-access/ssh_config
 | Share a folder (asks your password) | The folder's request → Allow; or Share a folder | `omp-app-device allow-folder <id> [--write]` |
 | Turn a request down | Deny | `omp-app-device deny-chat <chat id>`, `deny-folder <id>` |
 | Take a chat's access, or a folder, away | Remove beside it | `omp-app-device remove-chat <chat id>`, `remove-folder <path>` |
+
+**Jobs.** A job is one chat's access for a time (at most eight hours), with up to six folders and maybe sudo (at most 30
+minutes), allowed with one password (the polkit action `dev.ompapp.device.job`). The guard checks the folders, the review
+that may be pending and the agent account before it asks, and again after: an off, a folder that leads elsewhere or
+another chat's job that came meanwhile ends the request. A part that fails takes the others back. The dialog names the
+chats that have access at the same time, because folders and sudo belong to the agent account and not to one chat.
+For the same reason it says how many folders agents use already, and until when sudo is allowed already. A folder is not
+shared read only around one that a running job may change, or the other way round.
+Asking again while a job runs adds to it. A job's end closes the chat's sessions, ends the programs in its folders,
+unmounts them and removes its sudo, but for what another job or a shared folder of yours still holds. Access that a job
+turned on goes off with the last job; access you turned on yourself keeps its own time. The guard holds the jobs in its
+memory only, so none outlives it. A sudo grant leaves its review behind also when the guard or the computer stops
+without an off.
 
 **Chats and folders.** Only chats the person allowed reach the computer: a chat's first `ssh` is refused, the person is
 asked (a notification that stays, and the panel), and their answer goes into that chat as an `agent-access` notice

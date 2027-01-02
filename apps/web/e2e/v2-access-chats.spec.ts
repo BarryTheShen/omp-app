@@ -108,7 +108,7 @@ realTest.describe("new UI: a chat asks to reach this computer (#20, PLAN §7f)",
         .getByRole("list", { name: "Chat requests" })
         .getByRole("listitem", { name: `Request from ${REQUEST.chat}` });
       await expect(request).toContainText(
-        "The chat Fix the build on lab.example asks to reach this computer.",
+        "The chat Fix the build on lab.example requests access to this computer.",
       );
       await expect(request).toContainText("until you remove it");
       await page.screenshot({ path: realTest.info().outputPath("chat-request.png") });
@@ -160,7 +160,7 @@ realTest.describe("new UI: a chat asks to reach this computer (#20, PLAN §7f)",
           .getByRole("complementary", { name: "Side panel" })
           .getByRole("tabpanel", { name: "Agent access" })
           .getByRole("region", { name: "This computer" });
-        const pick = computer.getByRole("combobox", { name: "Chat to give access" });
+        const pick = computer.getByRole("combobox", { name: "Chat to always allow" });
         await expect(pick).toHaveText(/This chat: Seeded chat 2/, { timeout: 30_000 });
         await pick.click();
         await expect(page.getByRole("option")).toHaveText([
@@ -170,7 +170,7 @@ realTest.describe("new UI: a chat asks to reach this computer (#20, PLAN §7f)",
         await page.keyboard.press("Escape");
         await page.screenshot({ path: realTest.info().outputPath("give-access.png") });
 
-        await computer.getByRole("button", { name: "Give access" }).click();
+        await computer.getByRole("button", { name: "Allow…" }).click();
         await expect
           .poll(async () =>
             (await windowCalls(page)).find(([command]) => command === "access_add_chat"),

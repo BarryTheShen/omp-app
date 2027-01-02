@@ -221,9 +221,8 @@ realTest.describe("a press shows before the server has answered", () => {
       await expect(items).toHaveCount(1);
       await expect(items.nth(0)).toHaveAccessibleName("Call the bank");
 
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
-      const settings = page.getByRole("dialog", { name: "Settings" });
-      const share = settings.getByRole("switch", { name: "Share services that chats start" });
+      await page.getByRole("button", { name: "Ports", exact: true }).click();
+      const share = page.getByRole("switch", { name: "Share services that chats start" });
       await expect(share).toBeChecked({ timeout: 30_000 });
       link.stall();
       await share.click();
@@ -284,10 +283,10 @@ realTest.describe("a press shows before the server has answered", () => {
       await expect(waiting).toHaveCount(1, { timeout: 60_000 });
       await expect(waiting.nth(0)).toContainText("second in an hour");
 
-      const chat = dashboard.getByRole("region", { name: "Chats" }).getByRole("listitem").first();
+      const chat = dashboard.getByRole("region", { name: "Running" }).getByRole("listitem").first();
       await expect(chat).toContainText("Idle", { timeout: 60_000 });
       link.stall();
-      // The other half of a double click meets Continue, and does not take it back.
+      // The other half of a double click meets Resume, and does not take it back.
       await chat.getByRole("button", { name: /^Pause / }).dblclick();
       await expect(chat).toContainText("Paused", AT_ONCE);
       await page.waitForTimeout(NEXT_PRESS_MS);
@@ -297,7 +296,7 @@ realTest.describe("a press shows before the server has answered", () => {
       await page.waitForTimeout(3_000);
       await expect(chat).toContainText("Paused");
       link.stall();
-      await chat.getByRole("button", { name: /^Continue / }).click();
+      await chat.getByRole("button", { name: /^Resume / }).click();
       await expect(chat).toContainText("Continuing…", AT_ONCE);
       link.release();
       await expect(chat).toContainText("Idle", { timeout: 30_000 });

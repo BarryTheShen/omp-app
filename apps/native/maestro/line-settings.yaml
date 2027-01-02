@@ -32,9 +32,9 @@ appId: app.ompapp.native
     timeout: 60000
 - tapOn: "Settings"
 - tapOn: "App"
-- tapOn: "Version and updates(, .*)?"
+- tapOn: "About and updates(, .*)?"
 - extendedWaitUntil:
-    visible: "This server runs .*"
+    visible: "Check for updates"
     timeout: 60000
 - takeScreenshot: line-app-${ROUND}
 - pressKey: home

@@ -1,7 +1,7 @@
 import { applyModelPreferenceChange } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
 import type { ChatModel } from "../chat/store";
-import { menuSections } from "./menu";
+import { menuSections, quickModels } from "./menu";
 
 const model = (provider: string, id: string, name: string): ChatModel => ({ provider, id, name });
 /** In the server's order: by provider, each provider's newest first. */
@@ -76,4 +76,26 @@ describe("applyModelPreferenceChange", () => {
     });
     expect(applyModelPreferenceChange(start, "a/1", { favorite: true })).toEqual(start);
   });
+});
+
+test("the first menu has every favorite, the one in use too, and three recent models without the one in use", () => {
+  const sections = quickModels(
+    {
+      models: MODELS,
+      recent: [
+        "anthropic/claude-sonnet-5",
+        "openai/gpt-6",
+        "anthropic/claude-opus-5",
+        "anthropic/claude-3-5-sonnet",
+        "openai/gpt-4o",
+      ],
+      favorites: ["anthropic/claude-opus-5"],
+      hidden: [],
+    },
+    "anthropic/claude-sonnet-5",
+  );
+  expect(titles(sections)).toEqual([
+    "Favorites: Claude Opus 5",
+    "Recent: GPT-6, Claude Sonnet 3.5, GPT-4o",
+  ]);
 });
