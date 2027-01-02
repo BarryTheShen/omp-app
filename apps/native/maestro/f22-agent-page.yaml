@@ -132,11 +132,11 @@ appId: app.ompapp.native
     visible: "Remove example.com"
     timeout: 10000
 - scrollUntilVisible:
-    element: "Jobs a day, at most: 8"
+    element: "Maximum jobs per day: 8"
     direction: DOWN
     centerElement: true
 - takeScreenshot: f22-limits
-- tapOn: "Jobs a day, at most: 8"
+- tapOn: "Maximum jobs per day: 8"
 - extendedWaitUntil:
     visible:
       id: "agent-limit"
@@ -145,7 +145,7 @@ appId: app.ompapp.native
 - inputText: "12"
 - tapOn: "Save"
 - extendedWaitUntil:
-    visible: "Jobs a day, at most: 12"
+    visible: "Maximum jobs per day: 12"
     timeout: 10000
 - tapOn: "More"
 - tapOn: "Name and purpose"

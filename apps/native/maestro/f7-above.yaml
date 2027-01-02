@@ -21,7 +21,7 @@ appId: app.ompapp.native
 - takeScreenshot: f7-above
 - tapOn: "Paused"
 - extendedWaitUntil:
-    visible: "Every agent holds at its next step\\."
+    visible: "Agents pause at their next step\\."
     timeout: 10000
 - takeScreenshot: f7-above-why
 # The box's own Resume button stands behind the alert, and is found as well.
@@ -32,5 +32,5 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     notVisible: "Paused"
     timeout: 20000
-- assertNotVisible: "Every agent holds at its next step\\."
+- assertNotVisible: "Agents pause at their next step\\."
 - takeScreenshot: f7-above-on
