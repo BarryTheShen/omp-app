@@ -36,6 +36,27 @@ export function svgSize(svg: string): { width: number; height: number } | null {
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
+const PIXELS = /^\s*\d+(?:\.\d+)?(?:px)?\s*$/;
+
+/**
+ * The size an SVG shows at as an image: its root's own width and height in pixels, else the one `sizedSvg` gives it from
+ * its `viewBox`. Null when the browser alone knows (a width in percent, no size at all).
+ */
+export function imageSize(svg: string): { width: number; height: number } | null {
+  const root = svg.indexOf("<svg");
+  const end = root === -1 ? -1 : svg.indexOf(">", root);
+  if (end === -1) return null;
+  const tag = svg.slice(root, end);
+  const [wide, high] = [attributeValue(tag, "width"), attributeValue(tag, "height")];
+  if (wide === null || high === null) {
+    const size = svgSize(svg);
+    return size && { width: Math.ceil(size.width), height: Math.ceil(size.height) };
+  }
+  if (!PIXELS.test(wide) || !PIXELS.test(high)) return null;
+  const size = { width: Number.parseFloat(wide), height: Number.parseFloat(high) };
+  return size.width > 0 && size.height > 0 ? size : null;
+}
+
 function attributeValue(tag: string, name: string): string | null {
   let at = tag.indexOf(`${name}="`);
   while (at > 0 && tag.charCodeAt(at - 1) > 32) at = tag.indexOf(`${name}="`, at + 1);
@@ -61,20 +82,15 @@ function contentLines(body: string): number {
 
 /**
  * The height a figure reserves before it draws, at `width`: from an SVG's proportions, a Mermaid diagram's lines, a
- * card's components; clamped to {@link FIGURE_MIN_HEIGHT}–{@link FIGURE_MAX_HEIGHT}. While a fence streams, the app
- * only ever grows what it reserved (`Math.max` with the last estimate).
+ * card's components; an estimate is clamped to {@link FIGURE_MIN_HEIGHT}–{@link FIGURE_MAX_HEIGHT}. While a fence
+ * streams, the app only ever grows what it reserved (`Math.max` with the last estimate).
  */
 export function estimateFigureHeight(kind: VisualKind, body: string, width: number): number {
   switch (kind) {
     case "svg": {
       // A known size is drawn at most at its own width: the room is exactly its height there.
-      const size = svgSize(body);
-      if (size) {
-        const shown = Math.min(width, size.width);
-        return Math.round(
-          Math.min(FIGURE_MAX_HEIGHT, Math.max(24, (shown * size.height) / size.width)),
-        );
-      }
+      const size = imageSize(body);
+      if (size) return Math.round((Math.min(width, size.width) * size.height) / size.width);
       return clamp(320);
     }
     case "mermaid": {

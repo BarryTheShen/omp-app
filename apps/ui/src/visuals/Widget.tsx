@@ -23,6 +23,7 @@ addEventListener("message", function once(event) {
   document.close();
   const tell = () => parent.postMessage({ kind: "widget-height", height: document.documentElement.scrollHeight }, "*");
   new ResizeObserver(tell).observe(document.documentElement);
+  addEventListener("wheel", (turn) => parent.postMessage({ kind: "widget-wheel", by: turn.deltaY }, "*"), { passive: true });
   tell();
 });
 parent.postMessage({ kind: "widget-ready" }, "*");
@@ -53,7 +54,7 @@ export function Widget({
       const own = frame.current?.contentWindow;
       if (!own || event.source !== own || typeof event.data !== "object" || event.data === null)
         return;
-      const data = event.data as { kind?: string; height?: number };
+      const data = event.data as { kind?: string; height?: number; by?: number };
       if (data.kind === "widget-ready") {
         void libScripts(wanted === "" ? undefined : wanted.split(",")).then((scripts) => {
           const html = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">${widgetHead(readTheme())}${scripts}${source}`;
@@ -62,6 +63,10 @@ export function Widget({
       } else if (data.kind === "widget-height" && typeof data.height === "number") {
         setHeight(Math.min(800, Math.max(120, Math.ceil(data.height))));
         setSized(true);
+      } else if (data.kind === "widget-wheel") {
+        // It scrolls the list around the frame, which hears of no wheel over one: a chat at its end took that back.
+        const turn = { deltaY: Number(data.by) || 0, bubbles: true };
+        frame.current?.dispatchEvent(new WheelEvent("wheel", turn));
       }
     };
     window.addEventListener("message", onMessage);

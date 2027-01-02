@@ -40,7 +40,6 @@ import {
 } from "react";
 import { asksTooMuch } from "../vendor/collab-web/components/transcript/formula";
 import { CodeCopyContext } from "../vendor/collab-web/components/transcript/Markdown";
-import { rememberHeight } from "./Figure";
 import { buildElapsed } from "./live";
 import { type CardRun, compileCard, runCard } from "./sandbox";
 import { usedCards } from "./usedCards";
@@ -167,14 +166,13 @@ export function UiCard({
     box.current.style.height = "auto";
     const height = box.current.scrollHeight;
     box.current.style.height = held;
-    rememberHeight(figureKey, height);
     if (elapsed === null) {
       setGlide(null);
       return;
     }
     requestAnimationFrame(() => setGlide(height));
     window.setTimeout(() => setGlide(null), 300);
-  }, [state.kind, elapsed, figureKey]);
+  }, [state.kind, elapsed]);
 
   if (state.kind === "starting") {
     return (

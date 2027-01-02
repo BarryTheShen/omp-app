@@ -1,15 +1,17 @@
 import {
   estimateFigureHeight,
   figureKey,
+  imageSize,
   sizedSvg,
   stageSvg,
   svgDataUrl,
-  svgSize,
   uiComponentsNamed,
   type VisualFence,
 } from "@omp-app/visuals";
 import { type ReactNode, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLatePart } from "../stillText";
 import { CodeCopyContext } from "../vendor/collab-web/components/transcript/Markdown";
+import { figureHeights, themeNow } from "./figureHeights";
 import { buildElapsed, notePlaceholder } from "./live";
 import { followFigureTheme, renderMermaid } from "./mermaid";
 import { UiCard } from "./UiCard";
@@ -22,8 +24,8 @@ import "./visuals.css";
  *   "Building…"); the source is behind the `</>` button and in the full-screen viewer.
  * - Diagrams are images (`data:image/svg+xml`), never SVG put into the page; one drawn live builds up in stages
  *   (`stageSvg`), else it shows finished (`buildElapsed`).
- * - The room it reserves is the height it had last time (by its source's key), else an estimate from the source, and
- *   only grows while the fence streams.
+ * - The room it reserves is the height it had last time (`figureHeights`), else an estimate from the source, and only
+ *   grows while the fence streams. Drawn higher or lower than that, it moves nothing that is read (`useLatePart`).
  * - A figure that cannot be drawn says so in one line, its source a click away.
  */
 export function Figure({
@@ -46,6 +48,7 @@ export function Figure({
   const [source, setSource] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const height = useReservedHeight(fence, key, frame);
+  useLatePart(frame);
   const label = fence.title ?? fence.caption ?? FIGURE_NAMES[fence.kind];
   let body: ReactNode;
   const drawn = useDrawnSvg(fence, key, streaming, frame);
@@ -77,11 +80,18 @@ export function Figure({
   } else if (drawn.kind === "failed") {
     body = <Failed shown={source} onShow={() => setSource((shown) => !shown)} />;
   } else {
+    const { size } = drawn;
     const shown = (
       <img
         src={drawn.src}
         alt={label}
-        onLoad={(event) => rememberHeight(key, event.currentTarget.getBoundingClientRect().height)}
+        // Its own room before the browser has read it: an image without one is no pixel high for a moment.
+        style={
+          size === null
+            ? { minHeight: height }
+            : { width: size.width, aspectRatio: `${size.width} / ${size.height}` }
+        }
+        onLoad={(event) => event.currentTarget.style.removeProperty("min-height")}
         onError={drawn.retry}
         draggable={false}
       />
@@ -131,31 +141,6 @@ const FIGURE_NAMES = {
   widget: "Interactive figure",
 } as const;
 
-const HEIGHTS_KEY = "omp-app:figure-heights";
-/** The heights figures had last time they were drawn, by key; the tab keeps them for the page's next load. */
-const heights = new Map<string, number>(keptHeights());
-
-function keptHeights(): [string, number][] {
-  try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem(HEIGHTS_KEY) ?? "[]");
-    return Array.isArray(kept) ? kept : [];
-  } catch {
-    return [];
-  }
-}
-// An estimate is some lines off: loaded again, the page moved the text under a figure as that was drawn.
-globalThis.addEventListener?.("pagehide", () => {
-  try {
-    sessionStorage.setItem(HEIGHTS_KEY, JSON.stringify([...heights].slice(-200)));
-  } catch {
-    // No session storage: the estimate stands in.
-  }
-});
-
-export function rememberHeight(key: string, height: number): void {
-  if (height > 0) heights.set(key, Math.round(height));
-}
-
 function useReservedHeight(
   fence: VisualFence,
   key: string,
@@ -167,10 +152,21 @@ function useReservedHeight(
     const measured = frame.current?.clientWidth;
     if (measured && Math.abs(measured - width) > 8) setWidth(measured);
   });
-  const known = heights.get(key);
+  // Each time it is drawn at another height: the last one is its own.
+  useEffect(() => {
+    const element = frame.current;
+    if (element === null || !fence.closed) return;
+    const drawn = new ResizeObserver(() => {
+      if (element.querySelector('[aria-busy="true"]') !== null) return;
+      figureHeights.set(key, element.clientWidth, themeNow(), element.offsetHeight);
+    });
+    drawn.observe(element);
+    return () => drawn.disconnect();
+  }, [key, fence.closed, frame]);
+  const known = figureHeights.get(key, width, themeNow());
   const estimate = known ?? estimateFigureHeight(fence.kind, fence.body, width);
   // While a fence streams its room only grows, except an SVG's once its own size is known: that is its exact height.
-  const exact = fence.kind === "svg" && svgSize(fence.body) !== null;
+  const exact = fence.kind === "svg" && imageSize(fence.body) !== null;
   const height = fence.closed || exact ? estimate : Math.max(grown.current, estimate);
   grown.current = height;
   return height;
@@ -179,7 +175,13 @@ function useReservedHeight(
 type Drawn =
   | { kind: "drawing" }
   | { kind: "failed" }
-  | { kind: "drawn"; src: string; retry: () => void };
+  | {
+      kind: "drawn";
+      src: string;
+      /** As it shows; null when the browser alone knows. */
+      size: { readonly width: number; readonly height: number } | null;
+      retry: () => void;
+    };
 
 /** A diagram's image: Mermaid's SVG or the reply's own, staged when drawn live. */
 function useDrawnSvg(
@@ -220,6 +222,7 @@ function useDrawnSvg(
       stop();
     };
   }, [wanted, fence.kind, fence.body, key, frame]);
+  const size = useMemo(() => (svg !== null && "text" in svg ? imageSize(svg.text) : null), [svg]);
   const elapsed = useMemo(
     () =>
       svg !== null && "text" in svg ? buildElapsed(key, fence.kind, fence.body, streaming) : null,
@@ -231,6 +234,7 @@ function useDrawnSvg(
   return {
     kind: "drawn",
     src: svgDataUrl(staged ? stageSvg(svg.text, { elapsedMs: elapsed }) : svg.text),
+    size,
     // A staged figure that does not load is shown once as it came; one that does not load as it came failed.
     retry: () => (staged ? setPlain(true) : setSvg({ key, failed: true })),
   };

@@ -118,7 +118,7 @@ appId: app.ompapp.native
 - takeScreenshot: round-to-do-none
 - tapOn: "Dashboard"
 - extendedWaitUntil:
-    visible: "Spent in 24 hours.*"
+    visible: "Limits"
     timeout: 20000
 - extendedWaitUntil:
     visible: "Answer 1 question"
