@@ -32,7 +32,7 @@ appId: app.ompapp.native
     visible: "You to all agents and chats · .*"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "Valid until .* · Nobody has read it yet"
+    visible: "Valid until .* · Not read yet"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: f22-to-all-sent
