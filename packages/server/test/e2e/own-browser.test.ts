@@ -239,11 +239,23 @@ for (const { name, command } of PROGRAMS) {
       await page.shows("Paused. You have control.");
       expect(await mail.runs("print(await first.title())")).toContain("has taken over the browser");
       await page.send("Page.navigate", { url: url("/three") });
-      await page.press(await page.shows("Continue"));
+      // Its turn is over by then, and its next one begins with the notice.
+      const next = await page.shows("Continue");
+      working = false;
+      await page.press(next);
       await until("given back", () => notices.length === 2);
+      working = true;
       expect(notices[1]).toContain("gave the browser back");
       // It goes on in the same tab, where the person went meanwhile.
       expect(await mail.runs("print(await first.title())")).toBe("/three");
+      // Given back while its program does something else: the next call of the same run goes on.
+      await page.press(await page.shows("Take over"));
+      await page.shows("Paused. You have control.");
+      const pausing = mail.runs("await Bun.sleep(4_000); print(await first.title())");
+      await Bun.sleep(1_000);
+      await page.send("Page.navigate", { url: url("/two") });
+      await page.press(await page.shows("Continue"));
+      expect(await pausing).toBe("/two");
       // Given back while a call of the chat waits: that one goes on.
       await page.press(await page.shows("Take over"));
       await page.shows("Paused. You have control.");

@@ -29,6 +29,8 @@ export interface DoorKeeper {
   judge(chat: string | null, asked: Asked): Verdict;
   /** Whether the chat hears what happens in the browser. */
   hears(chat: string | null): boolean;
+  /** Whether the chat is at work now. */
+  works(chat: string | null): boolean;
   /** The tabs this chat is told of, or why it is told of none. */
   tabs(chat: string | null): Promise<readonly ListedTab[] | string>;
   /** A call of the chat waited long and was refused. */
@@ -195,6 +197,7 @@ export class BrowserDoor {
           for: "browser",
         },
       hears: () => this.#keeper?.hears(chat) ?? false,
+      works: () => this.#keeper?.works(chat) ?? false,
       gaveUp: (wait) => this.#keeper?.gaveUp(chat, wait),
       went: (asked) => this.#keeper?.went(chat, asked),
       ownOrigins: this.#ownOrigins,

@@ -42,6 +42,8 @@ export interface ChatLineOptions {
   readonly judge: (asked: Asked) => Verdict;
   /** Whether the chat hears what happens in the browser: not while the person has taken it over. */
   readonly hears: () => boolean;
+  /** Whether the chat is at work: what it runs may call again at any moment. */
+  readonly works: () => boolean;
   readonly ownOrigins: () => readonly string[];
   readonly toChat: (data: Data) => void;
   /** Ends the chat's connection: omp makes a new one at its next call, and finds its tab there again. */
@@ -121,8 +123,8 @@ export class ChatLine {
   #held: Held[] = [];
   /** The calls under way whose answer somebody waits for besides the chat. */
   readonly #followed = new Map<number, Answered>();
-  /** Where the tabs went while the chat heard nothing; null when nothing was kept from it. */
-  #meanwhile: string[] | null = null;
+  /** Where the tabs went while the chat heard nothing, of each only where it is now; null: nothing was kept from it. */
+  #meanwhile: Map<string, string> | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** It had the relay and has it no more (`leave`). */
   #left = false;
@@ -255,26 +257,31 @@ export class ChatLine {
       this.#options.toChat(message);
       return;
     }
-    const { id, method = "" } = JSON.parse(message) as { id?: number; method?: string };
+    const { id, method = "", params } = JSON.parse(message) as Partial<CdpCall>;
     if (id !== undefined || LOADS.test(method)) {
       this.#options.toChat(message);
       return;
     }
-    this.#meanwhile ??= [];
-    if (PLACES.test(method) && this.#meanwhile.length < MEANWHILE_MAX)
-      this.#meanwhile.push(message);
+    this.#meanwhile ??= new Map();
+    const { size } = this.#meanwhile;
+    if (!PLACES.test(method) || size >= MEANWHILE_MAX) return;
+    const { targetId } = (params?.targetInfo ?? {}) as { targetId?: string };
+    const key = method === "Target.targetInfoChanged" ? `${targetId}` : `${size} ${method}`;
+    this.#meanwhile.delete(key);
+    this.#meanwhile.set(key, message);
   }
 
   /**
-   * The chat has the browser again. Its connection ends, so that it looks anew and never hears what the person did; but a
-   * call that waits would fail with it, and is told where the tabs are by now instead.
+   * The chat has the browser again. Its connection ends, so that it looks anew and never hears what the person did; but
+   * what it runs just now would fail with it, and is told where the tabs are by now instead.
    */
   #hearsAgain(): void {
-    const meanwhile = this.#meanwhile ?? [];
+    const meanwhile = this.#meanwhile;
     this.#meanwhile = null;
+    if (meanwhile === null) return;
     const waits = this.#held.length > 0 || (this.#pages?.calls().length ?? 0) > 0;
-    if (waits && meanwhile.length < MEANWHILE_MAX)
-      for (const message of meanwhile) this.#options.toChat(message);
+    if ((waits || this.#options.works()) && meanwhile.size < MEANWHILE_MAX)
+      for (const message of meanwhile.values()) this.#options.toChat(message);
     else this.#options.end();
   }
 

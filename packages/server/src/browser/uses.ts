@@ -314,6 +314,12 @@ export class ChatsInBrowser {
     return use !== undefined && !use.paused && !isStopped(use) && use.answer !== "no";
   }
 
+  /** Whether the chat at this address is at work. */
+  works(chat: string | null): boolean {
+    const id = this.#chatAt(chat);
+    return id !== undefined && this.#options.busy(id);
+  }
+
   /** A chat of the version before, known by no address, asks nobody; the tabs of the others are theirs all the same. */
   #judgeOlder(tab: string | null): Verdict {
     if (!this.#options.olderChats?.()) return { no: NO_CHAT };

@@ -55,6 +55,7 @@ function door(options: {
   told?: (string | Wait)[];
   tabs?: string;
   hears?: () => boolean;
+  works?: () => boolean;
   holdMs?: number;
 }) {
   const made = new BrowserDoor({
@@ -65,6 +66,7 @@ function door(options: {
     side: options.side,
     judge: options.judge ?? (() => "go"),
     hears: options.hears ?? (() => true),
+    works: options.works ?? (() => false),
     tabs: async () => options.tabs ?? (await options.side()?.tabs()) ?? [],
     gaveUp: (_chat, wait) => void options.told?.push(wait),
     went: (_chat, { call }) =>
@@ -231,14 +233,14 @@ test("a call is known by the tab its page, or a frame in it, is in, and who stan
 });
 
 /** A chat in a tab, which the person takes over and gives back. */
-async function takenOver(rest: { holdMs?: number } = {}) {
+async function takenOver(works = false) {
   const { side, lines } = relay();
   let theirs = false;
   const made = door({
     side: () => side,
     hears: () => !theirs,
     judge: () => (theirs ? { wait: "taken over", for: "tab" } : "go"),
-    ...rest,
+    works: () => works,
   });
   const chat = await connect(made.address, "/chat/one/cdp");
   chat.call(1, "Page.enable", "s1");
@@ -256,7 +258,7 @@ async function takenOver(rest: { holdMs?: number } = {}) {
     made.changed();
   };
   const heard = () => chat.answers.map((each) => (each as { method?: string }).method ?? each.id);
-  return { chat, person, signsIn, heard };
+  return { chat, person, signsIn, heard, tells };
 }
 
 test("a chat hears nothing of what the person does while they have the browser, nor afterwards", async () => {
@@ -285,6 +287,20 @@ test("a call that waits while the person has the browser goes on, and knows wher
   person(false);
   chat.call(3, "Page.reload", "s1");
   await until("the next answer", () => heard().includes(3));
+});
+
+test("a chat at work keeps its connection, and hears of each tab only where it is by then", async () => {
+  const { chat, person, heard, tells } = await takenOver(true);
+  chat.call(2, "Target.setDiscoverTargets", undefined, { discover: true });
+  await until("the answer", () => heard().includes(2));
+  person(true);
+  for (const url of ["https://bank.example/?code=1", "https://news.example/"])
+    tells("Target.targetInfoChanged", { targetInfo: { targetId: "PAGEother", type: "page", url } });
+  person(false);
+  chat.call(3, "Page.reload", "s1");
+  await until("its next answer", () => heard().includes(3));
+  expect(heard()).toEqual([1, 2, "Target.targetInfoChanged", 3]);
+  expect(JSON.stringify(chat.answers)).not.toContain("bank.example");
 });
 
 test("a chat that may not use the browser any more hears nothing of it, and its calls read why", async () => {
