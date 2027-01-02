@@ -5729,7 +5729,7 @@ const SIMPLER_MENUS_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2027-01-07-simpler-menus",
-    when: "2027-01-02T02:00:00Z",
+    when: "2027-01-02T14:20:00Z",
     summary:
       "The menus have fewer steps. The model menu lists your favorites and the models of your roles first, and includes the thinking level. The clock next to Send sends a message later. The search in the chat list covers all folders. The Files panel has a search, and the side panels, the usage panel and the dashboard are shorter. After you pause all chats, delete a file, or remove a task or a rule, Undo is available for eight seconds.",
     tours: [SIMPLER_MENUS_TOUR],
