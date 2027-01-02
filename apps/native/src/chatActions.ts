@@ -1,7 +1,7 @@
 /**
  * A chat's own actions, as the web's chat menu has them (`Sidebar.tsx`): Pin or Unpin, Move to Agents (or, for a
  * persistent agent, back to Chats, whether it may message everyone and whether it takes the feature requests), its
- * wake-ups, Go on in another program where the server has one, Rename, Stop running while it runs, Add to the to-do
+ * wake-ups, Continue in another program where the server has one, Rename, Stop running while it runs, Add to the to-do
  * list, and Delete once omp wrote its file. The chat list's touch-and-hold menu and the chat's title menu show the same
  * ones.
  */

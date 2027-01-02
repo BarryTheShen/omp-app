@@ -44,6 +44,6 @@ export async function readEnded(
 export const wakeFailure = (failure: unknown): unknown =>
   failure instanceof AppFailure && failure.appError.omp?.code === "unknown_method"
     ? new Error(
-        "this chat runs a version from before the app's last update and cannot do it yet. It is renewed once the chat rests.",
+        "This chat still runs an earlier version that does not support this. The chat updates when it is idle.",
       )
     : failure;

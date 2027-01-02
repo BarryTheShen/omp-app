@@ -180,39 +180,39 @@ test("stopped, nothing is said of it; too late, the new chat opens", async () =>
 });
 
 test("what the server cannot say is said, and an answer for one that is no longer asked about is dropped", async () => {
-  const at = rig({ look: () => Promise.reject(new Error("Wait for this chat's first answer.")) });
+  const at = rig({
+    look: () => Promise.reject(new Error("Wait for the first answer in this chat.")),
+  });
   at.on.ask(chat("roof"), "The roof", PI);
   at.on.ask(chat("shed"), "The shed", PI);
   await soon();
   expect(at.on.getSnapshot()).toMatchObject({
     chat: "shed",
-    problem: "Wait for this chat's first answer.",
+    problem: "Wait for the first answer in this chat.",
   });
 });
 
 test("each thing that could go along has a switch; the feature requests are named with the threads, or alone", () => {
   const labels = (look: Partial<GoOnLook>) =>
     offers({ ...LOOK, ...look }).map(({ label }) => label);
-  expect(labels({})).toEqual(["Take its 3 open threads along", "Take the waiting message along"]);
+  expect(labels({})).toEqual(["Move its 3 open threads", "Move the waiting message"]);
   expect(labels({ threads: 0, messages: 0 })).toEqual([]);
   expect(labels({ requests: true, messages: 0 })).toEqual([
-    "Take its 3 open threads and the feature requests along",
+    "Move its 3 open threads and the feature requests",
   ]);
   expect(offers({ ...LOOK, threads: 0, requests: true, messages: 0 })).toEqual([
-    { what: "threads", label: "Take the feature requests along" },
+    { what: "threads", label: "Move the feature requests" },
   ]);
   const wakes = { threads: 0, messages: 0, wakeUps: 1 };
-  expect(offers({ ...LOOK, ...wakes })).toEqual([
-    { what: "wakeUps", label: "Take its wake-up along" },
-  ]);
+  expect(offers({ ...LOOK, ...wakes })).toEqual([{ what: "wakeUps", label: "Move its wake-up" }]);
   expect(labels({ ...wakes, wakeUps: 2 })).toEqual(["Take its 2 wake-ups along"]);
 });
 
 test("what goes on in the chat, and that it alone may message everyone, is said in a sentence each", () => {
   expect(stays(LOOK)).toEqual([]);
-  expect(stays({ ...LOOK, working: true })).toEqual(["What runs there goes on there: its reply."]);
+  expect(stays({ ...LOOK, working: true })).toEqual(["The existing chat continues its reply."]);
   expect(stays({ ...LOOK, working: true, jobs: 2, toAll: true })).toEqual([
-    "What runs there goes on there: its reply and 2 background jobs.",
-    "Only that chat may message everyone; you can allow the new one in its menu.",
+    "The existing chat continues its reply and 2 background jobs.",
+    "Only the existing chat can message all chats. You can allow this for the new chat in its menu.",
   ]);
 });

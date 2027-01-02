@@ -99,6 +99,6 @@ describe("omp-app guide", () => {
     expect(guideText(["pause", "a", "chat"])).toContain("Pause a chat");
     expect(guideText(["pair", "device"])).toContain("Other devices");
     expect(guideText(["feature", "requests"])).toContain("Receives feature requests");
-    expect(guideText(["plan", "yes", "before", "build"])).toContain("Your yes before a build");
+    expect(guideText(["plan", "yes", "before", "build"])).toContain("Your approval before a build");
   });
 });

@@ -3,7 +3,8 @@
  * omp app's folder, sections and menu: the folder at the top (a tap picks another), a search field, New chat; "Agents"
  * (the persistent ones, of every folder), "Pinned" and "Chats" (those that wait for your answer first, then those at
  * work), each row marked by what it does now; a touch-and-hold opens a chat's menu (Pin, Move to Agents, Rename, Stop
- * running, Add to the to-do list, Delete…). The server is at the bottom. A search also asks the server for chats close in meaning (the web's
+ * running, Add to the to-do list, Delete…). A search also finds the chats of other
+ * folders by their names, and asks the server for chats close in meaning (the web's
  * `useMeaningSearch`): those the titles did not find show under "By meaning", each with the passage that matched. In a
  * wide window (`layout.ts`) the same list is a column beside the chats: a button at its head hides it, a tap opens a
  * chat in the window in front, and a chat's menu can open it beside the others.
@@ -50,8 +51,10 @@ import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { sinceText } from "../../ui/src/panels/workbench/threads";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useHeldOrder, useOpenHold } from "../../ui/src/sidebar/heldOrder";
 import { ListHold } from "../../ui/src/sidebar/listHold";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
+import { SEARCH_FAILED, useOtherFolders } from "../../ui/src/sidebar/otherFolders";
 import { useHelperCounts } from "../../ui/src/sidebar/useHelpers";
 import { TO_ALL } from "../../ui/src/standing/toAll";
 import { useAgents } from "../../ui/src/standing/useAgents";
@@ -75,6 +78,7 @@ import { SightContext, useInSight, useMinutes, usePart } from "./inView";
 import { useLatest } from "./latest";
 import type { HeldAt, RowMenu } from "./PopMenu";
 import { SwipeRow } from "./SwipeRow";
+import { partOf } from "./settings/appParts";
 import { PanelScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
 import { AgentLine, JobLine } from "./standing/AgentLines";
@@ -101,7 +105,6 @@ const MARK_WORDS: Record<NonNullable<ChatMark>, string> = {
 export interface ChatListCalls {
   readonly onOpen: (row: ChatRow) => void;
   readonly onNew: () => void;
-  readonly onServer: () => void;
   readonly onDashboard: () => void;
   /** An agent's page. */
   readonly onAgent: (id: AgentId) => void;
@@ -275,7 +278,7 @@ const ChatDrawer = memo(function ChatDrawer({
   currentId,
   calls,
 }: ChatDrawerProps) {
-  const { onOpen, onNew, onServer, onDashboard, onAgent, onOpenChatId, onSettings, onGo } = calls;
+  const { onOpen, onNew, onDashboard, onAgent, onOpenChatId, onSettings, onGo } = calls;
   const { onHelper, onAllHelpers } = calls;
   const allHelpers = useLatest(({ chat, folder }: HelpersOf) =>
     onAllHelpers(chat.threadId, folder ?? list.folder),
@@ -298,7 +301,10 @@ const ChatDrawer = memo(function ChatDrawer({
   const [folded, fold] = useFolded();
   const open = column?.openIds ?? new Set(currentId === null ? [] : [currentId]);
   const helpers = useListedHelpers(told);
-  const items = drawerItems(list, agents, query, folded, open, helpers.under);
+  const others = useOtherFolders(client, query, list.folder);
+  const opened = useOpenHold(useInSight() && column === null);
+  const heldOrder = useHeldOrder(column === null ? opened : helpers.touched, list.folder ?? "");
+  const items = drawerItems(list, agents, query, folded, open, helpers.under, others, heldOrder);
   helpers.drawn.current = items;
   // A search looks through the chats older than the list's too: read as it starts.
   const searching = query.trim() !== "";
@@ -333,7 +339,13 @@ const ChatDrawer = memo(function ChatDrawer({
   });
   const shownByTitle = new Set(
     items.flatMap((item) =>
-      item.kind === "row" ? [item.row.id] : item.kind === "job" ? [item.job.chat] : [],
+      item.kind === "row"
+        ? [item.row.id]
+        : item.kind === "job"
+          ? [item.job.chat]
+          : item.kind === "found"
+            ? [item.chat.id]
+            : [],
     ),
   );
 
@@ -466,6 +478,7 @@ const ChatDrawer = memo(function ChatDrawer({
         onTouchStart={() => {
           finger.current = true;
           helpers.touched.set(true);
+          if (column === null) opened.set(true);
         }}
         onTouchEnd={({ nativeEvent }) => {
           finger.current = nativeEvent.touches.length > 0;
@@ -506,21 +519,30 @@ const ChatDrawer = memo(function ChatDrawer({
                 refreshing={refreshing}
                 onRefresh={() => {
                   setRefreshing(true);
+                  // Asked for what is new: in its own order too.
+                  opened.set(false);
                   void list.refresh().finally(() => setRefreshing(false));
                 }}
               />
             }
             ListEmptyComponent={
-              <Text style={styles.empty}>{noChats(query, list.readingOlder)}</Text>
+              others.failed ? null : (
+                <Text style={styles.empty}>
+                  {noChats(query, list.readingOlder || others.asking)}
+                </Text>
+              )
             }
             ListFooterComponent={
-              <ByMeaning
-                search={meaning}
-                query={query}
-                shownByTitle={shownByTitle}
-                onOpen={onOpenChatId}
-                onSettings={onSettings}
-              />
+              <>
+                {others.failed ? <Text style={styles.empty}>{SEARCH_FAILED}</Text> : null}
+                <ByMeaning
+                  search={meaning}
+                  query={query}
+                  shownByTitle={shownByTitle}
+                  onOpen={onOpenChatId}
+                  onSettings={() => onGo({ to: "SettingsPart", part: partOf("search") })}
+                />
+              </>
             }
             onScrollBeginDrag={() => {
               scrolling.current = true;
@@ -623,6 +645,19 @@ const ChatDrawer = memo(function ChatDrawer({
                       onAll={allHelpers}
                     />
                   );
+                if (item.kind === "found") {
+                  const { chat } = item;
+                  const since = sinceText(Date.parse(chat.at.updatedAt));
+                  const folder = nameOfFolder(chat.at.folder);
+                  return (
+                    <FoundLine
+                      title={chat.name}
+                      shown={<Marked text={chat.name} query={query} />}
+                      under={`${folder} · ${since}`}
+                      onPress={() => onOpenChatId(chat.id, chat.at.folder)}
+                    />
+                  );
+                }
                 const { row } = item;
                 return (
                   <ChatLine
@@ -681,14 +716,6 @@ const ChatDrawer = memo(function ChatDrawer({
         >
           <Icon name="gearshape" size={16} color={colors.muted} />
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Remove server"
-          onPress={onServer}
-          style={({ pressed }) => [styles.item, styles.foot, pressed && styles.pressed]}
-        >
-          <Icon name="server.rack" size={16} color={colors.muted} />
-        </Pressable>
       </View>
       <InboxSheet
         visible={inboxOpen}
@@ -719,7 +746,7 @@ function DashboardKey({ client, onPress }: { client: AppClient; onPress: () => v
       onPress={onPress}
       style={({ pressed }) => [styles.item, styles.foot, styles.grow, pressed && styles.pressed]}
     >
-      <CountedIcon name="gauge.with.dots.needle.50percent" color={colors.muted} count={waiting} />
+      <CountedIcon name="square.grid.2x2" color={colors.muted} count={waiting} />
       <Text
         style={styles.footText}
         numberOfLines={1}
@@ -752,6 +779,8 @@ function CountedIcon({ name, color, count }: { name: IconName; color: string; co
   );
 }
 
+const nameOfFolder = (folder: FolderPath): string => folder.slice(folder.lastIndexOf("/") + 1);
+
 /** One chat of the list. Drawn again only when what its row says changes (`keepRows`). */
 const ChatLine = memo(function ChatLine({
   row,
@@ -783,7 +812,7 @@ const ChatLine = memo(function ChatLine({
   onPin: (row: ChatRow) => void;
   onDelete: (row: ChatRow) => void;
 }) {
-  const folder = row.elsewhere?.slice(row.elsewhere.lastIndexOf("/") + 1) ?? null;
+  const folder = row.elsewhere === null ? null : nameOfFolder(row.elsewhere);
   const under = [folder, helpers].filter((part) => part !== null).join(" · ");
   const nameLines = useNameLines();
   return (
@@ -847,7 +876,6 @@ function ByMeaning({
   onOpen: (threadId: ThreadId, folder: FolderPath) => void;
   onSettings: () => void;
 }) {
-  const nameLines = useNameLines();
   if (search.kind === "idle") return null;
   if (search.kind === "searching") return <Text style={styles.empty}>Searching by meaning…</Text>;
   if (search.kind === "off")
@@ -870,31 +898,57 @@ function ByMeaning({
     <View>
       <Text style={styles.section}>By meaning</Text>
       {matches.map((match) => (
-        <Pressable
+        <FoundLine
           key={match.threadId}
-          accessibilityRole="button"
-          accessibilityLabel={match.title === "" ? "Untitled chat" : match.title}
+          title={match.title === "" ? "Untitled chat" : match.title}
+          under={<Marked text={match.passage} query={query} />}
           onPress={() => onOpen(match.threadId, match.folder)}
-          style={({ pressed }) => [styles.meaningRow, pressed && styles.pressed]}
-        >
-          <Text style={styles.title} numberOfLines={nameLines}>
-            {match.title === "" ? "Untitled chat" : match.title}
-          </Text>
-          <Text style={styles.passage} numberOfLines={2}>
-            {snippet(match.passage, query).map((part, index) =>
-              part.marked ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
-                <Text key={index} style={styles.marked}>
-                  {part.text}
-                </Text>
-              ) : (
-                part.text
-              ),
-            )}
-          </Text>
-        </Pressable>
+        />
       ))}
     </View>
+  );
+}
+
+/** `text`, cut around the words of `query` and with them marked. */
+const Marked = ({ text, query }: { text: string; query: string }) =>
+  snippet(text, query).map((part, index) =>
+    part.marked ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
+      <Text key={index} style={styles.marked}>
+        {part.text}
+      </Text>
+    ) : (
+      part.text
+    ),
+  );
+
+/** A chat a search found outside the list: its title and what is said under it. */
+function FoundLine({
+  title,
+  shown = title,
+  under,
+  onPress,
+}: {
+  title: string;
+  /** The title with the words of the search marked. */
+  shown?: ReactNode;
+  under: ReactNode;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={({ pressed }) => [styles.meaningRow, pressed && styles.pressed]}
+    >
+      <Text style={styles.title} numberOfLines={useNameLines()}>
+        {shown}
+      </Text>
+      <Text style={styles.passage} numberOfLines={2}>
+        {under}
+      </Text>
+    </Pressable>
   );
 }
 

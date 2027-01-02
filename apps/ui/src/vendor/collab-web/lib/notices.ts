@@ -143,6 +143,7 @@ const APP_NOTICE_SOURCES: Readonly<Record<string, string>> = {
 	"issue-watch": "From the issue watcher",
 	wake: "Scheduled wake-up",
 	"agent-access": "Agent access",
+	browser: "Your browser",
 	thread: "From Workbench",
 	"chat-thread": "From another chat's agent",
 	job: "Agent's job",
@@ -195,14 +196,14 @@ function goesOn(text: string): Pick<NoticeView, "heading" | "body"> | null {
 	const [, way, named = '""', id, program] = said;
 	const title = String(JSON.parse(named));
 	const link = `[Open that chat](omp-chat:${id})`;
-	if (!way?.startsWith("goes")) return { heading: `Goes on in “${title}”, on ${program}`, body: link };
+	if (!way?.startsWith("goes")) return { heading: `Continued in “${title}”, on ${program}`, body: link };
 	const summary = /\n# Its summary\n\n([\s\S]*?)(?=\n\n# )/.exec(text)?.[1]?.replace(/^ {2}/gm, "");
 	const knows =
 		summary === undefined
-			? "It has that chat's last messages, but no summary of it."
-			: "It has that chat's summary and last messages.";
+			? "It has the last messages of that chat, but no summary."
+			: "It has a summary and the last messages of that chat.";
 	return {
-		heading: `Goes on from “${title}”, on ${program}`,
+		heading: `Continued from “${title}”, on ${program}`,
 		body: [knows, link, ...(summary === undefined ? [] : [summary])].join("\n\n"),
 	};
 }

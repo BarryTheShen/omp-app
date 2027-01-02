@@ -194,20 +194,20 @@ describe("a chat gone on with in another program", () => {
 				"Word for word, the oldest first:\n\n  The user, 2026-12-29 10:00 UTC:\n\n    Which nails?",
 			].join("\n\n"),
 		);
-		expect(note.heading).toBe("Goes on from “The \"old\" roof”, on omp");
+		expect(note.heading).toBe("Continued from “The \"old\" roof”, on omp");
 		expect(note.body).toBe(
-			"It has that chat's summary and last messages.\n\n[Open that chat](omp-chat:01a2-b3)\n\n## Goal\nA dry house\n\n## Next steps\n- Buy nails",
+			"It has a summary and the last messages of that chat.\n\n[Open that chat](omp-chat:01a2-b3)\n\n## Goal\nA dry house\n\n## Next steps\n- Buy nails",
 		);
 	});
 
 	test("without a summary it says so; the other end names the new one", () => {
 		const first = 'The user goes on here with the work of the chat "Roof" (a1), which runs on pi. You know…';
 		expect(at("earlier-chat", `${first}\n\n# Its last messages\n\nx`).body).toBe(
-			"It has that chat's last messages, but no summary of it.\n\n[Open that chat](omp-chat:a1)",
+			"It has the last messages of that chat, but no summary.\n\n[Open that chat](omp-chat:a1)",
 		);
 		expect(
 			at("later-chat", 'The user went on with this chat\'s work in a new one, "Roof" (b2), which runs on pi. It has…'),
-		).toMatchObject({ heading: "Goes on in “Roof”, on pi", body: "[Open that chat](omp-chat:b2)" });
+		).toMatchObject({ heading: "Continued in “Roof”, on pi", body: "[Open that chat](omp-chat:b2)" });
 		// Words of another version stand as they are.
 		expect(at("later-chat", "Something else.")).toMatchObject({ body: "Something else." });
 	});

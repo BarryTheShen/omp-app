@@ -1491,7 +1491,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       }
       await shared?.share(id, to);
       await shared?.unshare(id, from);
-      const text = `${await chatNamed(to)} goes on here in the place of ${await chatNamed(from)}.`;
+      const text = `${await chatNamed(to)} continues here instead of ${await chatNamed(from)}.`;
       const { summary } = await store.post(id, { type: "update", text }, APP);
       for (const chat of chatsOf(summary))
         if (chat !== to) await tellOne(summary, chat, `${named(summary)}: ${text}`);

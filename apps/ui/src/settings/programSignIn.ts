@@ -55,7 +55,7 @@ export const signInAnchor = (program: string): string => `sign-in-${program}`;
 /** A program's sign-in, as Settings says it: its title, and what it is to omp's. */
 export const programSignInWords = (name: string) => ({
   title: `Sign-in for ${name}`,
-  words: `Chats on ${name} have sign-ins of their own, apart from ${OMP}'s above.`,
+  words: `Chats on ${name} have their own sign-ins, separate from those of ${OMP} above.`,
 });
 
 /** The programs beside omp that sign in to providers; none on a server that runs omp's chats alone. */

@@ -595,7 +595,7 @@ otherTest(
     });
 
     await send(page, refused(404, { message: "No such model", code: "model_not_found" }));
-    await expect(alert).toContainText("Pick another model to go on.", { timeout: MINUTE });
+    await expect(alert).toContainText("Select another model to continue.", { timeout: MINUTE });
     await expect(alert.getByRole("button", { name: "Switch model" })).toBeVisible();
 
     const long = "This model's maximum context length is 1000 tokens. However, you sent 5000.";

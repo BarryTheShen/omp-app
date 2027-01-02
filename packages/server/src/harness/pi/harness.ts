@@ -60,13 +60,13 @@ export function piHarness({
       if (reason === null) return null;
       starts = undefined;
       onProblem?.(reason);
-      return "pi, the program this chat runs on, does not start on this computer.";
+      return "Could not start pi, the program of this chat, on this computer.";
     },
     // pi's own terminal program opens none of the app's files: only a program of the app's from before can still run it.
     heldElsewhere: async ({ file }, { ownPid } = {}) =>
       ownPid === undefined && isRun(file) ? "yes" : "no",
     heldWords:
-      "The program it ran in before the app started anew is still there and does not answer yet. Try again in a moment.",
+      "The previous program of this chat still runs and does not respond yet. Try again in a moment.",
     signedInAt: async (provider) => (await signedInTimes(root))[provider] ?? null,
     limits: async () =>
       (await Bun.file(signInsOf(homeDir)).exists())

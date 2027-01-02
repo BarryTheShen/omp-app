@@ -60,7 +60,7 @@ import {
   type ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
 import { readEnded, wakeFailure } from "../agents/endedRead";
-import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../btw/btw";
+import { BtwStore, keptBtw, type SendSideQuestion, withBtwCommand } from "../btw/btw";
 import { addTask } from "../dashboard/addTask";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
@@ -1802,7 +1802,7 @@ export class ChatController {
   /** Tests an MCP server through this chat's omp (`/mcp test`, #16): it connects and counts the server's tools. */
   async mcpTest(name: string, scope: McpCommandScope): Promise<McpCommandActionResult> {
     const threadId = this.#threadId;
-    if (threadId === null) throw new Error("Open a chat first: MCP servers run inside a chat.");
+    if (threadId === null) throw new Error("Open a chat first. MCP servers run inside a chat.");
     return await this.client
       .port(McpCommandsPort)
       .action({ threadId, operationId: crypto.randomUUID(), operation: "test", name, scope });
@@ -2205,22 +2205,21 @@ export class ChatController {
   }
 
   /**
-   * Asks a side question about the chat (or a follow-up in topic `recordId`), as omp's `/btw` does: answered beside the
-   * chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams into
-   * `btw`.
+   * Sends omp a side question about the chat (or a follow-up in topic `recordId`), as its `/btw` does: answered beside
+   * the chat, also while omp works, and kept out of it. Resolves once omp saved it as running; its answer streams into
+   * `btw`, which asks (`ask`, `askLater`).
    */
-  async askBtw(question: string, recordId?: string): Promise<BtwRecord> {
+  readonly sendBtw: SendSideQuestion = async (question, recordId) => {
     try {
       const { record } = await this.#request("btw", {
         question,
         ...(recordId === undefined ? {} : { recordId }),
       });
-      this.btw.asked(record);
       return record;
     } catch (failure) {
       throw olderServer(failure, "answer side questions");
     }
-  }
+  };
 
   /** Stops the side question of topic `recordId` while it answers; false when it was not answering. */
   async cancelBtw(recordId: string): Promise<boolean> {
@@ -3179,7 +3178,7 @@ function olderServer(failure: unknown, cannot: string): unknown {
 function olderSearch(failure: unknown): unknown {
   if (failure instanceof AppFailure && failure.appError.omp?.code === "unknown_method") {
     return new Error(
-      "This chat still runs on the version from before the update, which has no search engine keys. It moves to the new one once this reply ends.",
+      "This chat still runs an earlier version without search engine keys. It updates when this reply ends.",
     );
   }
   return olderServer(failure, "set search engine keys");
@@ -3187,8 +3186,8 @@ function olderSearch(failure: unknown): unknown {
 
 /** The words for a chat still on an omp from before pause: the server moves it to the new omp once its reply ends. */
 const OLDER_OMP =
-  "This chat still runs on the version from before the update. It moves to the new one once this reply ends; Stop ends the reply now.";
+  "This chat still runs an earlier version. It updates when this reply ends. Select Stop to end the reply now.";
 
 /** The words for a file attached in a chat still on an omp from before files: it moves to the new omp once settled. */
 const OLDER_OMP_FILES =
-  "This chat still runs on the version from before the update, which takes no files. It moves to the new one once this reply ends; attach the file again then.";
+  "This chat still runs an earlier version that does not accept files. It updates when this reply ends. Attach the file again then.";

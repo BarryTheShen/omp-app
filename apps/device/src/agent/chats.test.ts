@@ -129,8 +129,8 @@ test("the computer keeps the chats allowed to reach it: others are refused and a
   });
   expect(asked.filter((each) => each.op === "open")).toEqual([]);
   expect(agent.chats.requests).toMatchObject([{ threadId: "t-1", chat: "Fix the  build" }]);
-  expect(told.filter((each) => each.includes("asks to reach this computer"))).toEqual([
-    'The chat "Fix the  build" on server.example asks to reach this computer. Allow or deny it in Agent access.',
+  expect(told.filter((each) => each.includes("requests access to this computer"))).toEqual([
+    "The chat \u201cFix the  build\u201d on server.example requests access to this computer. Allow or deny it in Agent access.",
   ]);
   // No chat at all: refused, nobody asked.
   link.frame({ type: "open", stream: 2, threadId: null });
@@ -322,8 +322,8 @@ test("while no window watches, the agent shows a chat's request itself; an answe
   await Bun.sleep(50);
   expect(shown).toMatchObject([
     {
-      summary: "A chat asks to reach this computer",
-      body: "\u201cFix the build\u201d on server.example. Click to open Agent access, where Allow asks your password.",
+      summary: "A chat requests access to this computer",
+      body: "\u201cFix the build\u201d on server.example. Select to open Agent access. Allow asks for your password.",
       open: true,
     },
   ]);

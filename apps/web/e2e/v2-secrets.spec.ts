@@ -104,7 +104,9 @@ realTest.describe("new UI: secrets the AI never sees", () => {
       await secrets(page).getByRole("button", { name: "Add secret" }).click();
       const again = page.getByRole("dialog", { name: "Add secret" });
       await again.getByLabel("Name", { exact: true }).fill("deploy_token");
-      await expect(again).toContainText("DEPLOY_TOKEN is already saved: Replace saves this value");
+      await expect(again).toContainText(
+        "DEPLOY_TOKEN is already saved. Replace overwrites its value",
+      );
       await expect(again.getByRole("button", { name: "Replace" })).toBeVisible();
       await again.getByRole("button", { name: "Cancel" }).click();
 

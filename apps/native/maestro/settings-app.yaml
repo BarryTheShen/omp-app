@@ -11,21 +11,21 @@ appId: app.ompapp.native
 - tapOn: "Settings"
 - tapOn: "App"
 - extendedWaitUntil:
-    visible: "Version and updates(, .*)?"
+    visible: "About and updates(, .*)?"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: look-app-list
-- evalScript: ${output.pages = ["Version and updates(, .*)?", "Look", "Voice input", "Quick prompts", "Notifications", "Connection", "Devices", "Sharing", "omp", "Search by meaning", "Debug log"]; output.n = 0}
+- evalScript: ${output.pages = ["About and updates(, .*)?", "Look", "Voice input", "Quick prompts", "Notifications", "Connection", "Devices", "Search by meaning"]; output.n = 0}
 - repeat:
-    times: 11
+    times: 8
     commands:
       - tapOn: "${output.pages[output.n]}"
       - extendedWaitUntil:
           visible: "App"
           timeout: 10000
       - extendedWaitUntil:
-          notVisible: "Reading…"
+          notVisible: "Loading…"
           timeout: 20000
       - waitForAnimationToEnd:
           timeout: 3000
@@ -50,7 +50,7 @@ appId: app.ompapp.native
 - tapOn: "Chats"
 - tapOn: "Settings"
 - tapOn: "App"
-- tapOn: "Look"
+- tapOn: "Appearance"
 - scrollUntilVisible:
     element: "Dark themes.*"
     direction: DOWN

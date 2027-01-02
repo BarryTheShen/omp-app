@@ -6,6 +6,8 @@ import type { AppClient } from "@omp-app/client";
 import {
   asSentence,
   HarnessLimits,
+  type RunningChat,
+  type ThreadId,
   type UsageLimitProvider,
   UsageLimitStore,
   UsageLimitsResult,
@@ -94,6 +96,25 @@ export interface OtherAccounts {
   /** As the program is called. */
   readonly name: string;
   readonly providers: readonly UsageLimitProvider[];
+}
+
+/**
+ * The running chats that spend `provider`'s windows as `harness` reads them, omp's when left out: a chat of a program that
+ * is signed in to omp's account there counts with omp's. `models`: each chat's model, by `useModels`.
+ */
+export function spendersOf(
+  running: readonly RunningChat[],
+  models: ReadonlyMap<ThreadId, { readonly provider: string }>,
+  others: readonly OtherAccounts[],
+  provider: string,
+  harness?: string,
+): readonly RunningChat[] {
+  return running.filter((chat) => {
+    if (models.get(chat.threadId)?.provider !== provider) return false;
+    const own = others.find((each) => each.harness === chat.harness);
+    const spends = own?.providers.some(({ providerId }) => providerId === provider) === true;
+    return (spends ? chat.harness : undefined) === harness;
+  });
 }
 
 /** They are shown beside omp's; none where the server names no program that reads its own. */

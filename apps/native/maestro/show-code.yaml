@@ -11,7 +11,7 @@ appId: app.ompapp.native
 - tapOn: "Settings"
 - tapOn: "App"
 - extendedWaitUntil:
-    visible: "Version and updates(, .*)?"
+    visible: "About and updates(, .*)?"
     timeout: 20000
 - scrollUntilVisible:
     element: "Devices"
@@ -24,10 +24,10 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "Pair a new device"
 - extendedWaitUntil:
-    visible: "QR code for the new device to scan|Making a code…"
+    visible: "QR code for the new device to scan|Creating a code…"
     timeout: 20000
 - scrollUntilVisible:
-    element: "Type a code instead"
+    element: "Enter a code instead"
     direction: DOWN
     timeout: 30000
 - waitForAnimationToEnd:

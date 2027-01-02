@@ -117,7 +117,7 @@ test("a key signs in too: asked for as a secret, told nowhere, and each open cha
   // pi would run it, in every chat from then on.
   await expect(signIn()).rejects.toThrow("exclamation mark");
   typed = " ";
-  await expect(signIn()).rejects.toThrow("No key was given.");
+  await expect(signIn()).rejects.toThrow("No key was entered.");
   typed = ` ${key}\n`;
   expect(await signIn()).toEqual({ providerId: "groq", cancelled: false });
   for (const each of [chat, other]) {

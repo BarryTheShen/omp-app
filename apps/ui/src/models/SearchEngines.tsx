@@ -111,7 +111,7 @@ export function SearchEngines({
 
   if (listed === null) {
     return problem === null ? (
-      <p className="px-0.5 text-[0.8125rem] text-t3">Reading the search engines…</p>
+      <p className="px-0.5 text-[0.8125rem] text-t3">Loading the search engines…</p>
     ) : (
       <>
         <p role="alert" className="text-xs text-bad-ink">
@@ -171,8 +171,8 @@ export function SearchEngines({
       >
         <p className="text-xs text-t2">
           {order.length === 0
-            ? "There is no engine to search with."
-            : `The first is used; when it fails, the next is tried, in order${fallbacksSet ? "" : " (the default fallbacks)"}:`}
+            ? "No search engine is available."
+            : `The first engine is used. If it fails, the next ones are tried in order${fallbacksSet ? "" : " (the default fallbacks)"}:`}
         </p>
         <ol className="flex flex-col sm:max-h-32 sm:overflow-y-auto">
           {order.map((selector, index) => {
@@ -248,7 +248,7 @@ export function SearchEngines({
             disabled={disabled}
             onClick={() => onFallbacks([])}
           >
-            Back to the default fallbacks
+            Restore the default fallbacks
           </Button>
         )}
       </section>
@@ -587,7 +587,7 @@ function EngineDetails({
           </Button>
           {confirming ? (
             <span className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-t1">Remove it? It is not used any more then.</span>
+              <span className="text-xs text-t1">Remove the key? It is no longer used.</span>
               <Button
                 type="button"
                 size="xs"

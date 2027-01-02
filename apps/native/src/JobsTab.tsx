@@ -1,10 +1,11 @@
 /**
- * The chat's background jobs, as the omp app's Jobs tab shows them: Pause all chats / Resume all; the running and
+ * The chat's background jobs, as the omp app's Jobs tab shows them: the running and
  * recent jobs (from the status hub, `A0.status`: the copy kept on the phone at once, then each change the server sends;
  * an older server's are read every second while shown, as omp emits no event for a job), each with its type, state and age; and
- * a job in full (its facts, command and output, read every second while it runs), with Cancel job for the chat's own.
+ * a job in full (its facts, command and output, read every second while it runs), with Stop job for the chat's own.
  * A subagent's task opens that agent.
  */
+import { asSentence } from "@omp-app/contracts";
 import type { JobDetail, JobList, JobRow } from "@omp-app/contracts/chat-host";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -52,7 +53,6 @@ export function JobsTab({
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [open, setOpen] = useState<string | null>(null);
-  const [pausing, setPausing] = useState<{ text: string; failed: boolean } | null>(null);
   const threadId = chat.threadId;
   const hub = useStatusSection<JobList | null>(
     chat.client,
@@ -109,12 +109,15 @@ export function JobsTab({
     };
   }, [chat, fromHub, watched]);
 
-  const pauseAll = (paused: boolean) => {
-    setPausing(null);
-    chat.pauseEveryChat(paused).then(
-      (text) => setPausing({ text, failed: false }),
-      (failure: unknown) => setPausing({ text: say(failure), failed: true }),
-    );
+  /** The jobs Stop was pressed on, until the list says that they ended. */
+  const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
+  const stop = (jobId: string) => {
+    setStopping((was) => new Set(was).add(jobId));
+    setProblem(null);
+    chat.cancelJob(jobId).catch((failure: unknown) => {
+      setStopping((was) => new Set([...was].filter((id) => id !== jobId)));
+      setProblem(`Could not stop the job. ${asSentence(say(failure))}`);
+    });
   };
 
   useWaitProbe(chat.client, "jobs: list", !read, "jobs");
@@ -132,14 +135,7 @@ export function JobsTab({
     );
   return (
     <View style={styles.tab}>
-      <View style={styles.bar}>
-        <Button label="Pause all chats" onPress={() => pauseAll(true)} strong />
-        <Button label="Resume all" onPress={() => pauseAll(false)} />
-      </View>
-      {pausing === null ? null : (
-        <Text style={pausing.failed ? styles.problem : styles.muted}>{pausing.text}</Text>
-      )}
-      {problem !== null && !read ? <Text style={styles.problem}>{problem}</Text> : null}
+      {problem !== null ? <Text style={styles.problem}>{problem}</Text> : null}
       <Text style={styles.muted}>
         {list?.running.length ?? 0} running · {list?.recent.length ?? 0} recent
         {read ? "" : " · updating…"}
@@ -155,30 +151,39 @@ export function JobsTab({
         jobs.map((job) => {
           const status = STATUS[job.status];
           return (
-            <Pressable
-              key={job.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${oneLine(job.label)}: ${job.type}, ${status.said}, ${ageOf(job, now)}`}
-              onPress={() =>
-                job.type === "task" && job.agentId !== undefined
-                  ? onAgent(job.agentId)
-                  : setOpen(job.id)
-              }
-              style={({ pressed }) => [styles.job, pressed && styles.pressed]}
-            >
-              <View style={styles.row}>
-                <View style={[styles.dot, { backgroundColor: status.dot }]} />
-                <Text
-                  style={[styles.text, styles.grow, job.type !== "task" && styles.mono]}
-                  numberOfLines={1}
-                >
-                  {oneLine(job.label)}
+            <View key={job.id} style={styles.jobRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${oneLine(job.label)}: ${job.type}, ${status.said}, ${ageOf(job, now)}`}
+                onPress={() =>
+                  job.type === "task" && job.agentId !== undefined
+                    ? onAgent(job.agentId)
+                    : setOpen(job.id)
+                }
+                style={({ pressed }) => [styles.job, styles.grow, pressed && styles.pressed]}
+              >
+                <View style={styles.row}>
+                  <View style={[styles.dot, { backgroundColor: status.dot }]} />
+                  <Text
+                    style={[styles.text, styles.grow, job.type !== "task" && styles.mono]}
+                    numberOfLines={1}
+                  >
+                    {oneLine(job.label)}
+                  </Text>
+                </View>
+                <Text style={styles.line}>
+                  {job.type} · {status.said.toLowerCase()} · {ageOf(job, now)}
                 </Text>
-              </View>
-              <Text style={styles.line}>
-                {job.type} · {status.said.toLowerCase()} · {ageOf(job, now)}
-              </Text>
-            </Pressable>
+              </Pressable>
+              {job.own && job.status === "running" ? (
+                <Button
+                  label={stopping.has(job.id) ? "Stopping…" : "Stop"}
+                  accessibilityLabel={`Stop ${oneLine(job.label)}`}
+                  disabled={stopping.has(job.id)}
+                  onPress={() => stop(job.id)}
+                />
+              ) : null}
+            </View>
           );
         })
       )}
@@ -253,7 +258,7 @@ function JobView({
         </Text>
       )}
       {detail === null ? (
-        <Text style={styles.muted}>This job is no longer kept.</Text>
+        <Text style={styles.muted}>This job is no longer available.</Text>
       ) : detail === undefined ? (
         <Text style={styles.muted}>{problem ?? "Loading…"}</Text>
       ) : (
@@ -292,7 +297,7 @@ function JobView({
           </ScrollView>
           {running && row?.own === true ? (
             <Button
-              label="Cancel job"
+              label="Stop job"
               danger
               onPress={() => {
                 setProblem(null);
@@ -325,40 +330,43 @@ function Fact({ name, value, bad = false }: { name: string; value: string; bad?:
 
 function Button({
   label,
+  accessibilityLabel = label,
   onPress,
-  strong = false,
   danger = false,
+  disabled = false,
 }: {
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
-  strong?: boolean;
   danger?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        strong && styles.strong,
         danger && styles.danger,
-        pressed && styles.pressed,
+        (pressed || disabled) && styles.pressed,
       ]}
     >
-      <Text style={[styles.buttonText, danger && styles.problem]}>{label}</Text>
+      <Text style={danger ? styles.problem : styles.text}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   tab: { gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
-  bar: { flexDirection: "row", gap: 8 },
   muted: { color: colors.muted, fontSize: 13 },
   text: { color: colors.text, fontSize: 15 },
   title: { color: colors.text, fontSize: 17, fontWeight: "600" },
   mono: { fontFamily: "Menlo", fontSize: 13 },
   problem: { color: colors.danger, fontSize: 13 },
   empty: { gap: 4, paddingVertical: 12 },
+  jobRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   job: { gap: 2, paddingVertical: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
@@ -375,12 +383,11 @@ const styles = StyleSheet.create({
   output: { maxHeight: 360 },
   button: {
     alignSelf: "flex-start",
+    justifyContent: "center",
+    minHeight: 44,
     paddingHorizontal: 14,
-    paddingVertical: 7,
     borderRadius: 10,
     backgroundColor: colors.surface,
   },
-  strong: { backgroundColor: colors.border },
   danger: { backgroundColor: "rgba(229,118,107,0.16)" },
-  buttonText: { color: colors.text, fontSize: 14, fontWeight: "500" },
 });

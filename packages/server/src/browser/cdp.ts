@@ -1,3 +1,5 @@
+import { type RelayEar, type RelayLine, textOf } from "./relay-side";
+
 /** An event from the browser over the Chrome DevTools Protocol; `sessionId` names the page session it came from. */
 export interface CdpEvent {
   readonly method: string;
@@ -11,23 +13,28 @@ interface Pending {
 }
 
 /**
- * One WebSocket to a browser's DevTools endpoint (the browser's own target, sessions flattened onto it): numbered
+ * One connection to a browser's DevTools endpoint (the browser's own target, sessions flattened onto it): numbered
  * requests and their answers, and the events to every listener. When the browser goes away, every request still waiting
  * fails with a plain error, and the close listeners hear it.
  */
 export class CdpConnection {
-  readonly #socket: WebSocket;
+  readonly #line: RelayLine;
   readonly #pending = new Map<number, Pending>();
   readonly #listeners = new Set<(event: CdpEvent) => void>();
   readonly #closeListeners = new Set<() => void>();
   #next = 1;
   #closed = false;
 
-  private constructor(socket: WebSocket) {
-    this.#socket = socket;
-    socket.addEventListener("message", (message) => this.#receive(String(message.data)));
-    socket.addEventListener("close", () => this.#close());
-    socket.addEventListener("error", () => this.#close());
+  private constructor(open: (ear: RelayEar) => RelayLine) {
+    this.#line = open({
+      receive: (data) => this.#receive(textOf(data)),
+      ended: () => this.#close(),
+    });
+  }
+
+  /** Over a relay's connection (`RelaySide.open`), to the person's own browser. */
+  static over(open: (ear: RelayEar) => RelayLine): CdpConnection {
+    return new CdpConnection(open);
   }
 
   /** Connects to a `ws://` DevTools address; fails when the browser does not answer within `timeoutMs`. */
@@ -40,7 +47,14 @@ export class CdpConnection {
       }, timeoutMs);
       socket.addEventListener("open", () => {
         clearTimeout(timer);
-        resolve(new CdpConnection(socket));
+        resolve(
+          new CdpConnection(({ receive, ended }) => {
+            socket.addEventListener("message", (message) => receive(String(message.data)));
+            socket.addEventListener("close", ended);
+            socket.addEventListener("error", ended);
+            return { send: (data) => socket.send(data), close: () => socket.close() };
+          }),
+        );
       });
       socket.addEventListener("error", () => {
         clearTimeout(timer);
@@ -62,7 +76,7 @@ export class CdpConnection {
     const id = this.#next++;
     return new Promise<T>((resolve, reject) => {
       this.#pending.set(id, { resolve: (value) => resolve(value as T), reject });
-      this.#socket.send(
+      this.#line.send(
         JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) }),
       );
     });
@@ -79,7 +93,7 @@ export class CdpConnection {
   }
 
   close(): void {
-    this.#socket.close();
+    this.#line.close();
     this.#close();
   }
 

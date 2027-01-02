@@ -111,8 +111,8 @@ function Fallbacks({
     >
       <p className="text-xs text-t3">
         {chain.length === 0
-          ? `No fallbacks: when ${label}'s model fails, it is tried again alone.`
-          : `When ${label}'s model fails, these are tried, in order:`}
+          ? `No fallbacks. If ${label}'s model fails, the same model is tried again.`
+          : `If ${label}'s model fails, these models are tried in order:`}
       </p>
       {chain.length > 0 && (
         <ol className="flex flex-col sm:max-h-48 sm:overflow-y-auto">
@@ -414,7 +414,7 @@ function compactionWords(model: HubModel, point: HubCompactionPoint): string {
     point.tokens !== null
       ? `Compacts at ${tokenText(point.tokens)}${point.basis === null ? "" : ` · ${point.basis}`}`
       : model.contextWindow === null
-        ? "Its window is unknown, so it is not compacted by itself"
+        ? "The context window is unknown, so the chat is not compacted automatically"
         : "Auto-compaction is off";
   const by =
     point.source === keyOf(model)
@@ -1108,7 +1108,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
         >
           <DialogTitle className="text-sm font-semibold text-t1">Models</DialogTitle>
           <DialogDescription className="min-w-0 flex-1 text-xs text-t3 max-sm:sr-only">
-            Which model each role uses; giving Default a model also switches this chat.
+            The model that each role uses. A change to Default also switches this chat.
           </DialogDescription>
           {/* A host before the Models view (#2838) sends no providers: the roles alone. */}
           {hub?.providers !== undefined && (
@@ -1291,7 +1291,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
                         >
                           Clear role
                         </TooltipTrigger>
-                        <TooltipContent>Back to the automatic choice (X)</TooltipContent>
+                        <TooltipContent>Return to the automatic selection (X)</TooltipContent>
                       </Tooltip>
                     )}
                   </div>

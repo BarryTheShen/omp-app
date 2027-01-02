@@ -238,7 +238,7 @@ export interface A0PortContext {
   /** The person's MCP servers for a chat's program that runs none itself (`app.mcp_*`). Absent: there are none. */
   readonly mcpServers?: McpServers;
   /** The browser for a chat whose program has none itself (`app.browser`). Absent: there is none. */
-  readonly browserFor?: (folder: FolderPath) => Promise<BrowserForChat>;
+  readonly browserFor?: (folder: FolderPath, chat: ThreadId) => Promise<BrowserForChat>;
   /** The person's persistent agents (`persistent/`); absent: no chat is one. */
   readonly persistent?: PersistentMarks;
   /** A chat's own wake-ups for `wake_up` (`app.wake_up`). */
@@ -261,6 +261,7 @@ export interface A0PortContext {
   /** Hears what the user writes in chats, and over which connection it came (`authority/said.ts`). */
   readonly said?: {
     readonly sent: (threadId: ThreadId, text: string, connectionId: string) => void;
-    readonly moved: (from: ThreadId, to: ThreadId) => void;
+    /** A chat's program goes on under another id; `same`: with the chat it had, and not with a new one. */
+    readonly moved: (from: ThreadId, to: ThreadId, same: boolean) => void;
   };
 }

@@ -775,7 +775,7 @@ test(
       command: ["sh", program],
       onProblem: (reason) => heard.push(reason),
     });
-    const sentence = "pi, the program this chat runs on, does not start on this computer.";
+    const sentence = "Could not start pi, the program of this chat, on this computer.";
     expect(await harness.problem()).toBe(sentence);
     await writeFile(program, "echo omp/19.8.14");
     expect(await harness.problem()).toBe(sentence);

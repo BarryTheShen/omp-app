@@ -5,24 +5,32 @@
  */
 
 import {
+  ACCESS_KNOWS_JOBS,
   ACCESS_LIMITS,
   type AccessActivity,
+  type AccessAskShown,
+  type AccessJob,
+  type AccessPhone,
+  type AccessPhoneAsk,
   type AccessState,
+  ASKS_SHOWN,
   accessChallengeSigningText,
   accessRecordSigningText,
   MachineAccessFrame,
+  type PhoneFolder,
   type ServerAccessFrame,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { ed25519Verifies, newNonce } from "./keys";
 import type { SavedMachine } from "./store";
+import { oneLine } from "./words";
 
-/** Control and direction characters: a machine's text in a chat's notice is one plain line. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
-const UNSHOWN = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
-
-/** A machine's text in a chat's notice: one line, at most 300 characters. */
-const oneLine = (text: string): string => text.replace(UNSHOWN, " ").trim().slice(0, 300);
+/** Why a chat gets no session, where it can ask for a whole job instead (`AccessHub` adds the command). */
+export const ASK_INSTEAD = {
+  off: "agent access is off",
+  review: "a review is pending on the machine",
+  noAccess: "this chat has no access to this computer",
+} as const;
 
 /** Close codes the link ends with. */
 export const LINK_CLOSE = {
@@ -42,6 +50,14 @@ export const AUTH_WITHIN_MS = 10_000;
  */
 export const PING_EVERY_MS = 15_000;
 export const SILENT_AFTER_MS = 45_000;
+/** How long a phone waits for the machine's guard: it only looks, and asks nobody. */
+export const PHONE_WAIT_MS = 20_000;
+
+/** What the machine's guard said to a phone: why not, or null; and the number it asked for. */
+export interface PhoneSaid {
+  readonly problem: string | null;
+  readonly number: string | null;
+}
 
 /** Where a stream's bytes from the machine go (the `ssh` that asked for it). */
 export interface StreamSink {
@@ -61,7 +77,12 @@ export interface StreamHandle {
   close(): void;
 }
 
+/** What a notice is about, for who else tells the chat of it. */
+export type NoticeKind = "allowed" | "removed" | "denied" | "folder";
+
 export interface LinkDeps {
+  /** The machine said in the link's address that it knows jobs: the challenge answers it, and it may be sent `end-job`. */
+  readonly knowsJobs?: boolean;
   readonly send: (frame: ServerAccessFrame) => void;
   readonly close: (code: number, reason: string) => void;
   /** The enrolled machine with this id, or undefined (never enrolled, or removed). */
@@ -81,7 +102,7 @@ export interface LinkDeps {
    * Something a chat waits for was answered on the machine (its access given, taken away or denied; a folder it asked
    * for): the text goes into that chat as a notice, so it neither waits nor polls.
    */
-  readonly notify?: (threadId: string, text: string) => void;
+  readonly notify?: (threadId: string, text: string, kind: NoticeKind) => void;
   readonly now?: () => number;
   readonly setTimer?: (fn: () => void, ms: number) => { cancel(): void };
 }
@@ -104,6 +125,16 @@ export class AccessLink {
   #sessionKey: string | null = null;
   /** The chats the machine allows (PLAN §7f); null for a machine that does not keep chat grants (an older release). */
   #grants: ReadonlySet<string> | null = null;
+  /** The jobs that run there; null for a machine whose version knows none. */
+  #jobs: readonly AccessJob[] | null = null;
+  /** The phones its guard takes allowances from; null for a machine whose version takes none. */
+  #phones: readonly AccessPhone[] | null = null;
+  #shared: readonly PhoneFolder[] = [];
+  /** The requests it was told of last: none yet, as it begins. */
+  #asksTold = "[]";
+  /** What phones asked and the machine has not answered, by the number of the frame. */
+  readonly #phoneAsks = new Map<number, (said: PhoneSaid) => void>();
+  #phoneAsked = 0;
   #nonce = "";
   #nextStream = 1;
   readonly #streams = new Map<number, OpenStream>();
@@ -149,6 +180,30 @@ export class AccessLink {
     return this.#grants === null ? null : [...this.#grants];
   }
 
+  /** The jobs that run on the machine, none while it is off; null when its version knows none. */
+  get jobs(): readonly AccessJob[] | null {
+    return this.#jobs;
+  }
+
+  /** The phones the machine takes allowances from; null when its version takes none. */
+  get phones(): readonly AccessPhone[] | null {
+    return this.#phones;
+  }
+
+  /** The folders shared with agents there until they are removed. */
+  get shared(): readonly PhoneFolder[] {
+    return this.#shared;
+  }
+
+  /** Whether the machine lets this chat in: until it is removed there, or for its job. */
+  #lets(threadId: string | null): boolean {
+    return (
+      threadId !== null &&
+      (this.#grants?.has(threadId) === true ||
+        this.#jobs?.some((job) => job.threadId === threadId) === true)
+    );
+  }
+
   /** The private key the machine made for this turn-on; null while off. Never written to disk. */
   get sessionKey(): string | null {
     return this.#sessionKey;
@@ -157,7 +212,11 @@ export class AccessLink {
   /** The link opened: the challenge goes first, and the answer must come in time. */
   start(): void {
     this.#nonce = newNonce();
-    this.#deps.send({ type: "challenge", nonce: this.#nonce });
+    this.#deps.send({
+      type: "challenge",
+      nonce: this.#nonce,
+      ...(this.#deps.knowsJobs === true ? { knows: [ACCESS_KNOWS_JOBS] } : {}),
+    });
     this.#authTimer = this.#timer(() => {
       if (this.#machine === null) this.#end(LINK_CLOSE.authTimeout, "no answer to the challenge");
     }, AUTH_WITHIN_MS);
@@ -235,12 +294,15 @@ export class AccessLink {
           this.#sessionKey = frame.sessionKey;
         }
         if (frame.state.on && frame.reach !== undefined) this.#reach = frame.reach;
+        this.#jobs = frame.jobs ?? null;
+        this.#phones = frame.phones ?? null;
+        this.#shared = frame.shared ?? [];
         if (frame.grants !== undefined) {
           const before = this.#grants;
           this.#grants = new Set(frame.grants);
           // A chat whose access was taken away: its sessions end here too.
           for (const [id, stream] of this.#streams)
-            if (stream.threadId === null || !this.#grants.has(stream.threadId))
+            if (!this.#lets(stream.threadId))
               this.closeStream(id, "this chat's access to this computer was removed");
           // The first grants after the link opened are no change: the chats hear only what changed while linked.
           if (before !== null) this.#tellGrants(before, this.#grants);
@@ -299,6 +361,10 @@ export class AccessLink {
       }
       case "pong":
         return undefined;
+      case "phone-answer":
+        // One nobody waits for any more came too late.
+        this.#phoneAsks.get(frame.n)?.({ problem: frame.problem, number: frame.number ?? null });
+        return undefined;
       case "leave":
         this.#deps.onLeave(this);
         return undefined;
@@ -308,6 +374,7 @@ export class AccessLink {
           this.#notify(
             frame.threadId,
             `${machine.alias}'s owner did not allow this chat to reach that computer. Do not try again unless they say so.`,
+            "denied",
           );
         return undefined;
       }
@@ -322,6 +389,7 @@ export class AccessLink {
             : frame.answer === "denied"
               ? `On ${machine.alias}, the owner did not share ${path}.`
               : `On ${machine.alias}, ${path} was not shared: ${oneLine(frame.reason ?? "no answer").replace(/\.$/, "")}.`,
+          "folder",
         );
         return undefined;
       }
@@ -353,7 +421,8 @@ export class AccessLink {
         if (verified && finishing) this.#running.delete(record.seq);
         this.#deps.onActivity(this, {
           record,
-          threadId: this.#streams.get(record.stream)?.threadId ?? null,
+          // Also once the stream closed: a run's end may come after it, and is still that chat's.
+          threadId: this.#streamChats.get(record.stream) ?? null,
           verified: verified && inOrder,
         });
         return undefined;
@@ -370,6 +439,7 @@ export class AccessLink {
         this.#notify(
           threadId,
           `${alias}'s owner allowed this chat to reach that computer: it can run commands there whenever agent access is on.`,
+          "allowed",
         );
       }
     for (const threadId of before)
@@ -377,27 +447,30 @@ export class AccessLink {
         this.#notify(
           threadId,
           `${alias}'s owner took this chat's access to that computer away; any session it had there ended.`,
+          "removed",
         );
   }
 
   /** The notice's own tag names its source (`agent-access`), and the chat shows it under "Agent access". */
-  #notify(threadId: string, text: string): void {
-    this.#deps.notify?.(threadId, text);
+  #notify(threadId: string, text: string, kind: NoticeKind): void {
+    this.#deps.notify?.(threadId, text, kind);
   }
 
   /**
    * Opens a session stream for an `ssh` (its chat, or null). Refused while the machine is off, has a review pending, or
    * runs the most streams already. A machine that keeps chat grants (PLAN §7f) gets streams only for the chats it allows:
-   * none for an `ssh` outside the app's chats, and for another chat no stream but an `ask`, so its person is asked.
+   * none for an `ssh` outside the app's chats, and for another chat no stream. A machine whose version knows no jobs is
+   * sent an `ask` for that chat, so its person is asked; for one that does, the chat asks for its whole job.
    */
   openStream(threadId: string | null, sink: StreamSink, chat?: string): StreamHandle | string {
     if (this.#machine === null || this.#closed) return "the machine is not connected";
-    if (!this.#state.on) return "agent access is off";
-    if (this.#reviewPending) return "a review is pending on the machine";
+    if (!this.#state.on) return ASK_INSTEAD.off;
+    if (this.#reviewPending) return ASK_INSTEAD.review;
     const name = chat?.trim().slice(0, 120) || "A chat";
     if (this.#grants !== null) {
       if (threadId === null) return `only a chat in ${brand.name} can reach this computer`;
-      if (!this.#grants.has(threadId)) {
+      if (!this.#lets(threadId)) {
+        if (this.#jobs !== null) return ASK_INSTEAD.noAccess;
         this.#deps.send({ type: "ask", threadId, chat: name });
         this.#asked.add(threadId);
         return "this chat has no access to this computer yet: its owner was asked; their answer comes into this chat as a notice, so do not try again until then";
@@ -439,6 +512,47 @@ export class AccessLink {
     if (this.#machine !== null && !this.#closed) this.#deps.send({ type: "off" });
   }
 
+  /** Ends a chat's job on the machine; false when the machine knows no jobs, or is gone. */
+  endJob(threadId: string): boolean {
+    if (this.#machine === null || this.#closed || this.#jobs === null) return false;
+    this.#deps.send({ type: "end-job", threadId });
+    return true;
+  }
+
+  /** Tells the machine of the requests that wait for its person, when it can show them and does not know these. */
+  tellAsks(asks: readonly AccessAskShown[]): void {
+    if (this.#machine === null || this.#closed || this.#phones === null) return;
+    const shown = asks.slice(-ASKS_SHOWN);
+    const told = JSON.stringify(shown);
+    if (told === this.#asksTold) return;
+    this.#asksTold = told;
+    this.#deps.send({ type: "asks", asks: shown });
+  }
+
+  /** Passes on what a phone asks of the machine's guard, and brings its answer. */
+  phone(ask: AccessPhoneAsk): Promise<PhoneSaid> {
+    const no = (problem: string): PhoneSaid => ({ problem, number: null });
+    if (this.#machine === null || this.#closed) return Promise.resolve(no("it is not connected"));
+    if (this.#phones === null)
+      return Promise.resolve(
+        no("its agent access is an earlier version. Install the update there"),
+      );
+    this.#phoneAsked += 1;
+    const n = this.#phoneAsked;
+    const { promise, resolve } = Promise.withResolvers<PhoneSaid>();
+    const timer = this.#timer(
+      () => this.#phoneAsks.get(n)?.(no("it did not answer. Try again")),
+      PHONE_WAIT_MS,
+    );
+    this.#phoneAsks.set(n, (said) => {
+      this.#phoneAsks.delete(n);
+      timer.cancel();
+      resolve(said);
+    });
+    this.#deps.send({ type: "phone", n, ask });
+    return promise;
+  }
+
   /** The link ended (the socket closed, or the server ends it): every stream ends with it. */
   ended(): void {
     if (this.#closed) return;
@@ -448,6 +562,11 @@ export class AccessLink {
     this.#sessionKey = null;
     this.#state = { on: false };
     this.#reach = [];
+    this.#jobs = null;
+    this.#phones = null;
+    this.#shared = [];
+    for (const answer of [...this.#phoneAsks.values()])
+      answer({ problem: "its connection was lost. Try again", number: null });
     this.#closeStreams("the machine's link ended");
   }
 

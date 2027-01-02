@@ -201,7 +201,7 @@ realTest.describe("new UI tours", () => {
 
       await card(page).getByRole("button", { name: "Take the tours" }).click();
       await expect(card(page)).toBeHidden();
-      await expect(heading(page)).toHaveText("Short notes");
+      await expect(heading(page)).toHaveText("Short notices");
       await expect(popover(page).locator(".driver-popover-progress-text")).toHaveText(
         "Tour 1 of 2 · step 1 of 1",
       );

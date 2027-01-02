@@ -1,9 +1,10 @@
 /**
  * The chat folder's files, as the omp app's Files panel (`apps/ui/src/panels/files/FilesPanel.tsx`), a folder per
  * screen as iOS's Files app goes: folders first, a file's size, git's marks (M, A, U, D: "Changed in git"), the
- * ignored folders (node_modules, .git…) only with Show ignored. New file, New folder and Upload work in the folder on
- * screen; a touch-and-hold on a row has Rename, Delete (with Undo), Copy path, Mention in chat, Share, and Upload here
- * for a folder. Find narrows the folder by name on the server. The folder is watched, so what an agent writes shows.
+ * ignored folders (node_modules, .git…) only with Show ignored files. The head's ⋯ has New file, New folder and Upload,
+ * which work in the folder on screen; a row's ⋯ (or a touch-and-hold) has Rename, Delete (with Undo), Copy path, Mention
+ * in chat, Share, and Upload here for a folder. The search looks in the whole chat's folder: the names in the folder on
+ * screen first, then those elsewhere. The folder is watched, so what an agent writes shows.
  */
 
 import { type AppClient, LinkLost } from "@omp-app/client";
@@ -18,7 +19,7 @@ import {
 } from "@omp-app/contracts";
 import { FlashList } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -29,13 +30,19 @@ import {
   TextInput,
   View,
 } from "react-native";
+import {
+  FOUND_MOST,
+  foundElsewhere,
+  foundNote,
+  useFoundFiles,
+} from "../../ui/src/panels/files/findFiles";
 import { baseName, childPath, keepBothName, parentOf } from "../../ui/src/panels/files/names";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
-import { AppSwitch } from "./AppSwitch";
+import { offerUndo } from "../../ui/src/undoOffer";
 import { showSheet } from "./actionSheet";
 import { type PickedFile, pickFiles, sizeText } from "./attachments";
-import { Icon, type IconName } from "./chrome";
+import { Icon } from "./chrome";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
 import { failureText, sendFile, writeBytes } from "./fileTransfer";
 import { keepList, keptList } from "./keptFiles";
@@ -96,8 +103,15 @@ const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
 let showIgnoredNow = false;
 /** Git's marks in each chat's folder as they were read last: every folder opened in it has them at once. */
 const lastMarks = new Map<FolderPath, ReadonlyMap<string, string>>();
-/** How long after a letter in Find in Files the server is asked. */
+/** How long after a letter in the search the folder on screen is asked. */
 const TYPED_MS = 150;
+
+/** A row of the list: an entry of the folder on screen, or a file or folder found elsewhere. */
+interface Listed {
+  readonly path: string;
+  readonly kind: WorkspaceEntry["kind"];
+  readonly entry: WorkspaceEntry | null;
+}
 
 export function FilesScreen({
   client,
@@ -133,12 +147,12 @@ export function FilesScreen({
     () => lastMarks.get(folder) ?? new Map(),
   );
   const [status, setStatus] = useState<string | null>(null);
-  const [undo, setUndo] = useState<{ name: string; trashId: string } | null>(null);
   const uploads = uploadsOf(client, folder);
   const { files: uploading, failure: uploadFailure } = useUploads(uploads);
   const [refreshing, setRefreshing] = useState(false);
   const where = dir === "" ? "the folder" : dir;
   const typed = match.trim();
+  const { found, word, problem: searchProblem, again } = useFoundFiles(client, folder, match);
 
   // Answers may come out of order: only the newest question's shows (the search for a first letter finds the most and
   // may take the longest).
@@ -197,13 +211,6 @@ export function FilesScreen({
       stop();
     };
   }, [client, folder, dir]);
-
-  // Undo stays offered for a while after a delete.
-  useEffect(() => {
-    if (undo === null) return;
-    const timer = setTimeout(() => setUndo(null), 8000);
-    return () => clearTimeout(timer);
-  }, [undo]);
 
   /** Asks a name (New file, New folder, Rename), then does it. */
   function named(
@@ -338,22 +345,28 @@ export function FilesScreen({
     void read();
   }
 
-  function openMenu(entry: WorkspaceEntry) {
-    const path = pathOf(childPath(dir, entry.name));
+  function openMenu({ path: listed, kind }: Listed) {
+    const path = pathOf(listed);
     if (path === null) return;
-    const isDir = entry.kind === "directory";
+    const isDir = kind === "directory";
+    const name = baseName(path);
+    const inDir = parentOf(path);
+    const changed = () => {
+      again();
+      return read();
+    };
     const options: { label: string; act: () => void; destructive?: boolean }[] = [
       {
         label: "Rename",
         act: () =>
-          named("Rename", dir, entry.name, "Rename", async (name) => {
-            const to = pathOf(childPath(dir, name));
-            if (to === null || name === entry.name) return;
+          named("Rename", inDir, name, "Rename", async (next) => {
+            const to = pathOf(childPath(inDir, next));
+            if (to === null || next === name) return;
             await change(
               () => client.port(WorkspaceFilesPort).move({ folder, from: path, to }),
-              async () => (await has(dir, name)) && !(await has(dir, entry.name)),
+              async () => (await has(inDir, next)) && !(await has(inDir, name)),
             );
-            void read();
+            void changed();
           }),
       },
       {
@@ -379,7 +392,7 @@ export function FilesScreen({
         : [
             {
               label: "Share",
-              act: () => void download.start(path, entry.name, setStatus),
+              act: () => void download.start(path, name, setStatus),
             },
           ]),
       {
@@ -388,24 +401,30 @@ export function FilesScreen({
         act: () =>
           void change(
             () => client.port(WorkspaceFilesPort).trash({ folder, path }),
-            async () => !(await has(dir, entry.name)),
+            async () => !(await has(inDir, name)),
           )
             .then((gone) => {
-              if (gone !== null) setUndo({ name: entry.name, trashId: gone.trashId });
+              if (gone !== null)
+                offerUndo(`Deleted ${name}`, () =>
+                  change(
+                    () => client.port(WorkspaceFilesPort).restore({ trashId: gone.trashId }),
+                    () => has(inDir, name),
+                  ).then(changed),
+                );
               else
                 setStatus(
-                  `Deleted ${entry.name}. Undo is not available because the connection was lost.`,
+                  `Deleted ${name}. Undo is not available because the connection was lost.`,
                 );
-              void read();
+              void changed();
             })
             .catch((failure: unknown) =>
-              setStatus(`Could not delete ${entry.name}. ${asSentence(failureText(failure))}`),
+              setStatus(`Could not delete ${name}. ${asSentence(failureText(failure))}`),
             ),
       },
     ];
     showSheet(
       {
-        title: entry.name,
+        title: name,
         options: [...options.map((option) => option.label), "Cancel"],
         cancelButtonIndex: options.length,
         destructiveButtonIndex: options.findIndex((option) => option.destructive === true),
@@ -414,15 +433,48 @@ export function FilesScreen({
     );
   }
 
+  /** What the head's ⋯ has: what is made in the folder on screen, and which files show. */
+  function openFolderMenu() {
+    const acts = [
+      () => newFile(dir),
+      () => newFolder(dir),
+      () => void upload(dir),
+      () => {
+        showIgnoredNow = !showIgnored;
+        setShowIgnored(showIgnoredNow);
+      },
+    ];
+    showSheet(
+      {
+        title: dir === "" ? "Files" : baseName(dir),
+        options: [
+          "New file",
+          "New folder",
+          "Upload files",
+          showIgnored ? "Hide ignored files" : "Show ignored files",
+          "Cancel",
+        ],
+        cancelButtonIndex: 4,
+      },
+      (index) => acts[index]?.(),
+    );
+  }
+
+  const rows = useMemo((): readonly Listed[] | null => {
+    if (entries === null) return null;
+    const here = entries.map((entry) => ({
+      path: childPath(dir, entry.name),
+      kind: entry.kind,
+      entry,
+    }));
+    if (typed === "" || found === null) return here;
+    return [...here, ...foundElsewhere(found, dir).map((each) => ({ ...each, entry: null }))];
+  }, [entries, found, dir, typed]);
   const note =
     typed !== ""
-      ? counts.total === 0
-        ? `No names in ${where} contain “${typed}”.`
-        : counts.total === 1
-          ? `1 name in ${where} contains “${typed}”.`
-          : `${counts.total} names in ${where} contain “${typed}”${
-              counts.truncated ? `. Showing ${entries?.length ?? 0}` : ""
-            }.`
+      ? found === null || searchProblem !== null
+        ? searchProblem
+        : foundNote(rows?.length ?? 0, word, found.length < FOUND_MOST && !counts.truncated)
       : counts.truncated
         ? `Showing ${entries?.length ?? 0} of ${counts.total} entries in ${where}.`
         : null;
@@ -430,34 +482,22 @@ export function FilesScreen({
   return (
     <View style={styles.screen}>
       <View style={styles.tools}>
-        <Tool icon="doc.badge.plus" label="New file" onPress={() => newFile(dir)} />
-        <Tool icon="folder.badge.plus" label="New folder" onPress={() => newFolder(dir)} />
-        <Tool icon="square.and.arrow.up" label="Upload" onPress={() => void upload(dir)} />
-        <View style={styles.grow} />
-        <Text style={styles.toggleLabel}>Show ignored files</Text>
-        <AppSwitch
-          accessibilityLabel="Show ignored files"
-          value={showIgnored}
-          onValueChange={(next) => {
-            showIgnoredNow = next;
-            setShowIgnored(next);
-          }}
-        />
-      </View>
-      <View style={styles.find}>
-        <Icon name="magnifyingglass" size={14} color={colors.muted} />
-        <TextInput
-          style={styles.findInput}
-          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
-          onChangeText={setMatch}
-          placeholder={`Search ${dir === "" ? "the folder" : baseName(dir)} by name`}
-          accessibilityLabel={`Search ${where} by name`}
-          placeholderTextColor={colors.muted}
-          clearButtonMode="while-editing"
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
-        />
+        <View style={styles.find}>
+          <Icon name="magnifyingglass" size={14} color={colors.muted} />
+          <TextInput
+            style={styles.findInput}
+            // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
+            onChangeText={setMatch}
+            placeholder="Search files"
+            accessibilityLabel="Search files"
+            placeholderTextColor={colors.muted}
+            clearButtonMode="while-editing"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+          />
+        </View>
+        <More label="Folder actions" onPress={openFolderMenu} />
       </View>
       {uploading.map((each) => (
         <Text key={each.path} style={styles.status}>
@@ -477,7 +517,7 @@ export function FilesScreen({
         </Pressable>
       )}
       {problem !== null ? <Text style={styles.problem}>{problem}</Text> : null}
-      {entries === null ? (
+      {rows === null ? (
         problem === null ? (
           <View style={styles.center}>
             <ActivityIndicator color={colors.muted} />
@@ -489,10 +529,10 @@ export function FilesScreen({
           renderScrollComponent={PanelScroll}
           automaticallyAdjustsScrollIndicatorInsets={false}
           scrollsToTop={atTop}
-          data={entries}
+          data={rows}
           // Read from the top: a file added above shows, rather than the rows on screen held in place.
           maintainVisibleContentPosition={{ disabled: true }}
-          keyExtractor={(entry) => entry.name}
+          keyExtractor={(row) => row.path}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
@@ -511,89 +551,72 @@ export function FilesScreen({
           }
           ListFooterComponent={note === null ? null : <Text style={styles.note}>{note}</Text>}
           renderItem={({ item }) => {
-            const path = childPath(dir, item.name);
+            const { path, kind, entry } = item;
+            const name = baseName(path);
             const badge = git.get(path);
-            const isDir = item.kind === "directory";
+            const isDir = kind === "directory";
             return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={item.name}
-                accessibilityHint={badge === undefined ? undefined : "Changed in git"}
-                accessibilityState={{ selected: path === opened }}
-                onPress={() => {
-                  if (isDir) onOpenDir(path);
-                  else if (
-                    item.kind === "file" ||
-                    (item.kind === "symlink" && item.targetInside === true)
-                  ) {
-                    const filePath = pathOf(path);
-                    if (filePath !== null) onOpenFile(filePath);
-                  } else setStatus(`${item.name} is a link to a place outside the folder.`);
-                }}
-                onLongPress={() => openMenu(item)}
-                style={({ pressed }) => [
+              <View
+                style={[
                   styles.row,
                   path === opened && styles.opened,
-                  item.ignored && styles.ignored,
-                  pressed && styles.pressed,
+                  entry?.ignored === true && styles.ignored,
                 ]}
               >
-                <Icon
-                  name={isDir ? "folder" : item.kind === "symlink" ? "link" : "doc"}
-                  size={18}
-                  color={isDir ? colors.accent : colors.muted}
-                />
-                <Text style={styles.name} numberOfLines={1}>
-                  {item.name}
-                </Text>
-                {badge === undefined ? null : <Text style={styles.badge}>{badge}</Text>}
-                {isDir ? (
-                  <Icon name="chevron.right" size={12} color={colors.muted} />
-                ) : (
-                  <Text style={styles.size}>{sizeText(item.size)}</Text>
-                )}
-              </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={entry === null ? path : name}
+                  accessibilityHint={badge === undefined ? undefined : "Changed in git"}
+                  accessibilityState={{ selected: path === opened }}
+                  onPress={() => {
+                    if (isDir) onOpenDir(path);
+                    else if (kind === "file" || entry?.targetInside === true) {
+                      const filePath = pathOf(path);
+                      if (filePath !== null) onOpenFile(filePath);
+                    } else setStatus(`${name} is a link to a place outside the folder.`);
+                  }}
+                  onLongPress={() => openMenu(item)}
+                  style={({ pressed }) => [styles.open, pressed && styles.pressed]}
+                >
+                  <Icon
+                    name={isDir ? "folder" : kind === "symlink" ? "link" : "doc"}
+                    size={18}
+                    color={isDir ? colors.accent : colors.muted}
+                  />
+                  <View style={styles.names}>
+                    <Text style={styles.name} numberOfLines={1}>
+                      {name}
+                    </Text>
+                    {entry !== null ? null : (
+                      <Text style={styles.size} numberOfLines={1}>
+                        {parentOf(path) === "" ? "Chat folder" : parentOf(path)}
+                      </Text>
+                    )}
+                  </View>
+                  {badge === undefined ? null : <Text style={styles.badge}>{badge}</Text>}
+                  {isDir || entry === null ? null : (
+                    <Text style={styles.size}>{sizeText(entry.size)}</Text>
+                  )}
+                </Pressable>
+                <More label={`More for ${name}`} onPress={() => openMenu(item)} />
+              </View>
             );
           }}
         />
-      )}
-      {undo === null ? null : (
-        <View style={styles.undo}>
-          <Text style={styles.undoText} numberOfLines={1}>
-            Deleted {undo.name}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              const { name, trashId } = undo;
-              setUndo(null);
-              void change(
-                () => client.port(WorkspaceFilesPort).restore({ trashId }),
-                () => has(dir, name),
-              )
-                .then(() => read())
-                .catch((failure: unknown) =>
-                  setStatus(`Could not restore the file. ${asSentence(failureText(failure))}`),
-                );
-            }}
-          >
-            <Text style={styles.undoButton}>Undo</Text>
-          </Pressable>
-        </View>
       )}
     </View>
   );
 }
 
-function Tool({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+function More({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.more, pressed && styles.pressed]}
     >
-      <Icon name={icon} size={18} color={colors.text} />
+      <Icon name="ellipsis" size={18} color={colors.muted} />
     </Pressable>
   );
 }
@@ -601,24 +624,20 @@ function Tool({ icon, label, onPress }: { icon: IconName; label: string; onPress
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   center: { alignItems: "center", gap: 10, padding: 24 },
-  tools: {
-    flexDirection: "row",
+  tools: { flexDirection: "row", alignItems: "center", paddingLeft: 16, paddingVertical: 8 },
+  more: {
+    width: 48,
+    minHeight: 44,
     alignItems: "center",
-    gap: 4,
-    // The first mark (18 in a 40 wide target) and the switch end on the page's margin.
-    paddingLeft: 5,
-    paddingRight: 16,
-    paddingTop: 6,
+    justifyContent: "center",
+    borderRadius: 10,
   },
-  tool: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 10 },
-  grow: { flex: 1 },
-  toggleLabel: { color: colors.muted, fontSize: 13, marginRight: 4 },
   find: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginHorizontal: 16,
-    marginVertical: 8,
+    minHeight: 44,
     paddingHorizontal: 10,
     borderRadius: 10,
     backgroundColor: colors.surface,
@@ -627,16 +646,23 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 16,
-    minHeight: 48,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  open: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingLeft: 16,
+    paddingVertical: 6,
+    minHeight: 48,
+  },
+  names: { flex: 1, gap: 2 },
   opened: { backgroundColor: colors.surface },
   ignored: { opacity: 0.6 },
   pressed: { backgroundColor: colors.surface },
-  name: { flex: 1, color: colors.text, fontSize: 16 },
+  name: { color: colors.text, fontSize: 16 },
   badge: { color: colors.warning, fontSize: 13, fontWeight: "700", fontFamily: "Menlo" },
   size: { color: colors.muted, fontSize: 13 },
   status: { color: colors.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 4 },
@@ -644,16 +670,4 @@ const styles = StyleSheet.create({
   muted: { color: colors.muted, fontSize: 14 },
   empty: { color: colors.muted, fontSize: 15, padding: 16 },
   note: { color: colors.muted, fontSize: 13, padding: 16 },
-  undo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    margin: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-  },
-  undoText: { flex: 1, color: colors.text, fontSize: 15 },
-  undoButton: { color: colors.accent, fontSize: 15, fontWeight: "600" },
 });

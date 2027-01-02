@@ -101,7 +101,8 @@ export const CHAT_HOST_PROTOCOL_VERSION = 1;
  * `/plan`, `/goal` and `/guided-goal` typed in the message box run on the host's plan and goal controllers (before,
  * omp answered "… is not available in this mode"). `send_once`: a message sent again under its `sendId` is taken once.
  * `wake_ups`: the chat's agent has the `wake_up` tool. `app_requests`: `thread_open` asks the app for what it lacks
- * (`request`, `same`), and `thread_ask` shows the person the plan that waits for their yes (`plan`).
+ * (`request`, `same`), and `thread_ask` shows the person the plan that waits for their yes (`plan`). `own_browser`: the
+ * chat reaches the person's own browser at an address of its own, so the app knows which chat asks.
  */
 export const CHAT_HOST_FEATURES = [
   "message_host",
@@ -118,6 +119,7 @@ export const CHAT_HOST_FEATURES = [
   "send_once",
   "wake_ups",
   "app_requests",
+  "own_browser",
 ] as const;
 
 /** An app's name as a message's `host` gives it (`MESSAGE_HOST_PATTERN`). */

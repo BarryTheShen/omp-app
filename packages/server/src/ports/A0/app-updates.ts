@@ -242,7 +242,7 @@ export class AppUpdater {
     if (from === undefined || oldest === null || !isNewerRelease(oldest, from)) return null;
     return {
       to: oldest,
-      why: `Going back stops at ${brand.name} ${oldest}: ${from}, which ran here before the update, does not know the chats on pi and would lose sight of them.`,
+      why: `${brand.name} ${from}, which was installed before the update, cannot show your chats on pi. The oldest version that can show them is ${oldest}.`,
     };
   }
 
@@ -401,7 +401,7 @@ export class AppUpdater {
       this.#job = failedBefore;
       throw new AppFailure({
         code: "conflict",
-        message: `${brand.name} ${version} does not know the chats on pi that are on this computer, and would lose sight of them. ${oldest} is the oldest that can be installed.`,
+        message: `${brand.name} ${version} cannot show the chats on pi that are on this computer. The oldest version that you can install is ${oldest}.`,
         retryable: false,
       });
     }

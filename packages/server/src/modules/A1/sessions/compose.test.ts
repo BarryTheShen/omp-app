@@ -358,7 +358,7 @@ describe("the session store the server composes", () => {
         appError: {
           code: "conflict",
           message:
-            "This chat is open outside the app, for example in a terminal. Close it there, then delete it.",
+            "This chat is open outside the app, for example in a terminal. Close it there before you delete it.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -618,8 +618,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message:
-            "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
+          message: "The chat's program did not stop, so this chat was not deleted. Try again soon.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -661,8 +660,7 @@ describe("the session store the server composes", () => {
       expect(await refused).toMatchObject({
         appError: {
           code: "conflict",
-          message:
-            "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
+          message: "The chat's program did not stop, so this chat was not deleted. Try again soon.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -685,7 +683,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "The chat is still being finished. Try again in a moment.",
+          message: "The chat is still being finished. Try again soon.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -722,7 +720,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "The chat is still being finished. Try again in a moment.",
+          message: "The chat is still being finished. Try again soon.",
         },
       });
       expect(holds.get("tab-one")).toBe(1);
@@ -845,8 +843,7 @@ describe("the session store the server composes", () => {
       expect(await refusedToTabOne).toMatchObject({
         appError: {
           code: "conflict",
-          message:
-            "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
+          message: "The chat's program did not stop, so this chat was not deleted. Try again soon.",
         },
       });
 

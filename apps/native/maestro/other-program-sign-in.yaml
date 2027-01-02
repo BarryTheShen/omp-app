@@ -28,7 +28,7 @@ appId: app.ompapp.native
 - tapOn: "Model: .*"
 - tapOn: "All models…"
 - extendedWaitUntil:
-    visible: "Nobody is signed in to a provider yet."
+    visible: "You are not signed in to a provider yet."
     timeout: 20000
 - takeScreenshot: sign-in-program-2-no-models
 - tapOn: "Done"

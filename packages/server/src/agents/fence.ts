@@ -127,7 +127,7 @@ export class AgentsFence {
         "The agent of this chat was deleted. You can read the chat, but it cannot continue.",
       );
     if (agent !== undefined && harness !== undefined)
-      throw refused(`${agent.name} works with omp only: start this chat in a folder of yours.`);
+      throw refused(`${agent.name} works with omp only. Start this chat in another folder.`);
     if (writer !== null && writer !== agent?.id)
       throw refused("This chat belongs to an agent and can continue only in that agent's folder.");
     return agent;

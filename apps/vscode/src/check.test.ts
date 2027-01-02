@@ -65,6 +65,6 @@ describe("whyNotShown", () => {
     );
     const unreachable = await whyNotShown(gone);
     expect(unreachable?.kind).toBe("unreachable");
-    expect(unreachable?.text).toMatch(new RegExp(`^${brand.name} can't be reached at ${gone} \\(`));
+    expect(unreachable?.text).toMatch(new RegExp(`^Could not reach ${brand.name} at ${gone} \\(`));
   });
 });

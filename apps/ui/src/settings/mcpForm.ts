@@ -275,6 +275,6 @@ export function formFromJson(
       ? `This JSON has ${servers.length} servers. The form shows the first one, ${key}. Add the others separately.`
       : key === "" || form.name !== ""
         ? null
-        : `${key} is not a name that works: name the server here.`;
+        : `The name ${key} is not valid. Enter a name for the server here.`;
   return { form, note };
 }

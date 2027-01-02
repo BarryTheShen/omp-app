@@ -331,7 +331,7 @@ test("a model the provider has no more is named, and so is one the chat is too l
     const refused = await refusedBy(provider, given);
     const { modelId, name } = refused.model;
     expect((await refused.with(gone)).said).toBe(
-      `This chat used ${provider}/${modelId}, which is not available any more. Pick another model to go on.`,
+      `This chat used ${provider}/${modelId}, which is no longer available. Select another model to continue.`,
     );
     const { said } = await refused.with(long);
     expect(said).toMatch(
@@ -362,7 +362,7 @@ test("a chat that is too long is summed up by pi and answered, and says so where
   expect(chat.events).toContainEqual(
     expect.objectContaining({
       type: "notice",
-      message: expect.stringContaining("too long for its model, also summed up"),
+      message: expect.stringContaining("too long for its model, even with a summary"),
     }),
   );
 });

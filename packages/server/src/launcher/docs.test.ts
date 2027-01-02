@@ -119,6 +119,9 @@ const QUOTED_FROM_PARTS: ReadonlySet<string> = new Set([
   "Message to all…",
   "Reconnecting to the app…",
   "Moving a chat from the app to the terminal…",
+  // The iPhone app names the device it runs on.
+  "Add iPhone…",
+  "Add iPad…",
 ]);
 
 /** A point of a list that begins with what it is about, not with a name: "**The folder** is the button…". */
@@ -222,10 +225,34 @@ describe("the guide", () => {
     nothingWrong(wrong);
   });
 
+  test("every part of Settings → App that a page names is one there", () => {
+    const titles = [
+      "apps/ui/src/settings/appSections.ts",
+      "apps/native/src/settings/phoneSections.ts",
+    ].flatMap((file) =>
+      [...readFileSync(join(ROOT, file), "utf8").matchAll(/^\s*(?:\{.*)?title: "([^"]+)"/gm)].map(
+        ({ 1: title = "" }) => title,
+      ),
+    );
+    expect(titles).toContain("Devices");
+    // Headings the search has under another name, or not at all.
+    titles.push("Set up", "Agents");
+    const wrong: string[] = [];
+    for (const page of ALL_PAGES)
+      for (const { at, text } of linesOf(page))
+        for (const { 1: rest = "" } of text.matchAll(/Settings → App → (?:\*\*)?\[?(.*)/g))
+          if (!titles.some((title) => rest.startsWith(title)))
+            wrong.push(
+              `${at} names “${rest.slice(0, 30)}…” in Settings → App, which has no such part.`,
+            );
+    nothingWrong(wrong);
+  });
+
   test("the variables in Configuration are read by the code, and the ones the code reads are told", () => {
     /** Given by the app to what it starts, not set by anybody. */
     const GIVEN = new Set([
       "OMP_APP_AGENT_NOTE",
+      "OMP_APP_BROWSER_DOOR",
       "OMP_APP_HOST_SOCKET",
       "OMP_APP_WALL",
       "OMP_APP_YOUR_YES",

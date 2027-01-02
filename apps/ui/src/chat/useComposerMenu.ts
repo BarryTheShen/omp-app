@@ -307,7 +307,7 @@ export function useComposerMenu(
     empty:
       trigger.kind === "command"
         ? commands === null
-          ? "Reading the commands…"
+          ? "Loading the commands…"
           : "No matching commands."
         : searching
           ? inFolder

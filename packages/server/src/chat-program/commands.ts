@@ -32,7 +32,7 @@ export function withCommands(
       : [
           {
             name: "compact",
-            description: "Sum up the chat so far, to make room for more",
+            description: "Summarize the chat to free space in the context",
             input: { hint: "[what to keep]" },
             source: "builtin" as const,
           },
@@ -55,7 +55,7 @@ export function withCommands(
       // It takes a while, which the chat shows, and what is said meanwhile waits for it there.
       compact(customInstructions ? { customInstructions } : {}, call).catch((error: Error) => {
         // One that was stopped is no failure to tell of: the notice stood at the chat's end from then on.
-        if (error.name !== "AbortError") failed(`The chat was not summed up: ${error.message}`);
+        if (error.name !== "AbortError") failed(`Could not summarize the chat. ${error.message}`);
       });
       return { resultFollows: false };
     },

@@ -105,7 +105,8 @@ export function McpServers({
           setServers(read);
           setWhole(true);
         },
-        (failure: unknown) => setProblem(`The MCP files could not be read: ${words(failure)}`),
+        (failure: unknown) =>
+          setProblem(`Could not load the MCP files. ${asSentence(words(failure))}`),
       );
     await Promise.all([files, readLive()]);
   }, [client, folder, readLive]);
@@ -207,12 +208,12 @@ export function McpServers({
         </Button>
       </div>
       <p className="mt-1 text-xs text-pretty text-t3">
-        Programs that give chats more tools. Yours reach every folder; a folder's own reach the
-        chats in it.
+        Programs that give the agent more tools. Your servers are available in all folders. A
+        folder's servers are available only in that folder.
         {controller === null ? ` ${openAChat(client, "see which connect.")}` : ""}
       </p>
       {servers === null ? (
-        problem === null && <p className="mt-2 text-sm text-t3">Reading the MCP servers…</p>
+        problem === null && <p className="mt-2 text-sm text-t3">Loading the MCP servers…</p>
       ) : servers.length === 0 && elsewhere.length === 0 ? (
         <p className="mt-2 text-sm text-pretty text-t3">
           No servers yet. Add one, or paste its JSON from the server's page.
@@ -354,7 +355,7 @@ export function McpServers({
                     </span>
                   </p>
                   <p className="text-xs text-pretty text-t3">
-                    Found in another app's settings: it can be turned on or off here.
+                    Found in another app's settings. You can turn it on or off here.
                   </p>
                 </div>
                 <Switch
@@ -411,7 +412,7 @@ export function McpServers({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {removing?.name ?? ""}?</AlertDialogTitle>
             <AlertDialogDescription className="text-pretty">
-              It is taken out of{" "}
+              The server is removed from{" "}
               {removing?.scope === "project" ? "this folder's MCP file" : "your MCP file"},
               including its settings and keys. You can add it again.
             </AlertDialogDescription>

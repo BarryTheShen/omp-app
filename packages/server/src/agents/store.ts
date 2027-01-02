@@ -249,7 +249,7 @@ export class AgentStore {
       const port = ownPorts(given.can.hosts).find((each) => apps.includes(each));
       if (port !== undefined)
         throw new AgentRefused(
-          `Port ${port} belongs to the ${brand.name} itself. Agents cannot access it.`,
+          `Port ${port} belongs to ${brand.name} itself. Agents cannot access it.`,
         );
       const now = this.#now();
       const agent: Agent = {

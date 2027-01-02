@@ -5,7 +5,7 @@
  * first: Download, or Later (it is offered again at the next start), unless updates download by themselves (Settings →
  * App → This app). While it downloads its bar shows how far it is; once it is in, Restart runs it now, Later leaves it
  * for the next start. Over a chat only (`overChat`): on every other screen they lay on its first rows, the chat list's
- * search among them, and in Settings on the row that leads to the same (Settings → App → Version and updates).
+ * search among them, and in Settings on the row that leads to the same (Settings → App → About and updates).
  */
 
 import type { AppClient } from "@omp-app/client";

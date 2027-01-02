@@ -30,7 +30,7 @@ export function countedOnly(programs: readonly HarnessInfo[]): string | null {
   const others = programs.filter(({ id }) => id !== OMP_ID).map(({ name }) => name);
   return others.length === 0
     ? null
-    : `What was spent counts the chats on ${OMP} alone: the Usage panel of a chat on ${others.join(" or ")} says what that one spent.`;
+    : `Spending covers only the chats on ${OMP}. The Usage panel of a chat on ${others.join(" or ")} shows what that chat spent.`;
 }
 
 /** What a running chat does, as the dashboard's chat list says it. */

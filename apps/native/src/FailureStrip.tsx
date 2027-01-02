@@ -62,7 +62,7 @@ export function FailureStrip({ error, latest, tries }: FailureStripProps) {
 /**
  * A chat nobody is signed in for (the web app's `SignedOutRow`): what is missing, and Sign in, which signs in through
  * this chat (its page comes as the chat's question). `failed`: a turn ended for it, which then goes on by itself. Signed
- * in from anywhere else, such a turn has Go on instead, and a notice goes. An older one, or a subagent's, is one dim line,
+ * in from anywhere else, such a turn has Continue instead, and a notice goes. An older one, or a subagent's, is one dim line,
  * as is one in a chat that signs in to nothing.
  */
 export function SignedOutStrip({
@@ -158,7 +158,7 @@ export function SignedOutStrip({
 /**
  * A chat with no model, as nobody is signed in to a provider for its program (the web app's `NoModelRow`): Sign in, which
  * opens Settings at that program's sign-in. Once the chat has a model, a turn that stopped for want of one (`failed`) has
- * Go on instead, and a notice goes. An older one, or a subagent's, is one dim line.
+ * Continue instead, and a notice goes. An older one, or a subagent's, is one dim line.
  */
 export function NoModelStrip({
   what,
@@ -194,7 +194,7 @@ export function NoModelStrip({
     <View style={[styles.strip, styles.warns]} accessibilityRole="alert">
       <View style={styles.headRow}>
         <Text style={styles.missing}>
-          {back ? "This chat stopped while it had no model" : what.title}
+          {back ? "This chat stopped because it had no model" : what.title}
         </Text>
         {onDismiss === undefined ? null : (
           <Pressable
@@ -218,7 +218,9 @@ export function NoModelStrip({
               setProblem(null);
               actions
                 .retry()
-                .catch((failure: unknown) => setProblem(`Could not go on: ${say(failure)}`));
+                .catch((failure: unknown) =>
+                  setProblem(`Could not continue. ${asSentence(say(failure))}`),
+                );
             }}
           />
         ) : (
@@ -276,6 +278,9 @@ function Failure({ error, latest, tries }: FailureStripProps) {
             }
           />
         ) : null}
+        {latest && actions !== null ? (
+          <Button icon="arrow.triangle.swap" label="Switch model" onPress={actions.switchModel} />
+        ) : null}
         <Button
           icon="doc.on.doc"
           label={copied ? "Copied" : "Copy error"}
@@ -286,9 +291,6 @@ function Failure({ error, latest, tries }: FailureStripProps) {
             });
           }}
         />
-        {latest && actions !== null ? (
-          <Button icon="arrow.triangle.swap" label="Switch model" onPress={actions.switchModel} />
-        ) : null}
       </View>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </View>

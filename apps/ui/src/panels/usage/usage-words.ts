@@ -28,9 +28,9 @@ export function resetsInWords(resetsAt: string | null, now: Date): string {
 
 /** When a window resets, as a clock time: "at 4:30 PM", "tomorrow 4:30 PM". */
 export function resetAtWords(resetsAt: string | null, now: Date): string {
-  if (resetsAt === null) return "it is not known when it resets";
+  if (resetsAt === null) return "the reset time is not known";
   const at = new Date(resetsAt);
-  if (Number.isNaN(at.getTime())) return "it is not known when it resets";
+  if (Number.isNaN(at.getTime())) return "the reset time is not known";
   return `resets ${atMoment(at, now.getTime())}`;
 }
 
@@ -75,11 +75,11 @@ export function spendWords(cost: number): string {
 /** What stands under the whole chat's numbers; `helped`: subagents can work in it, whose numbers are in them. */
 export function wholeNote(unpriced: number, helped: boolean): string | undefined {
   const parts = [
-    ...(helped ? ["with its subagents"] : []),
-    ...(unpriced === 1 ? ["1 reply had no price and is left out"] : []),
+    ...(helped ? ["Includes subagents."] : []),
+    ...(unpriced === 1 ? ["1 reply had no price and is not included."] : []),
     ...(unpriced > 1
-      ? [`${unpriced.toLocaleString("en-US")} replies had no price and are left out`]
+      ? [`${unpriced.toLocaleString("en-US")} replies had no price and are not included.`]
       : []),
-  ].join("; ");
-  return parts === "" ? undefined : `${parts[0]?.toUpperCase()}${parts.slice(1)}.`;
+  ];
+  return parts.length === 0 ? undefined : parts.join(" ");
 }

@@ -11,11 +11,12 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useNewChatsOn } from "../../ui/src/chat/newChatsOn";
 import { OMP } from "../../ui/src/ompName";
-import { appSectionsMatching } from "../../ui/src/settings/appSections";
+import { appSectionsMatching, findsSharing } from "../../ui/src/settings/appSections";
 import { changedHere, firstFound, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
 import { Button } from "./dashboard/kit";
 import { SearchField } from "./SearchField";
+import { ShareSwitch } from "./ShareSwitch";
 import { type AppPart, partOf } from "./settings/appParts";
 import { SECTIONS } from "./settings/phoneSections";
 import { SettingRow } from "./settings/SettingRow";
@@ -107,7 +108,7 @@ export function Sections({
           />
         );
       })}
-      {data === null ? <Text style={styles.muted}>Reading the settings…</Text> : null}
+      {data === null ? <Text style={styles.muted}>Loading the settings…</Text> : null}
       {data === null ? null : (
         <Text style={styles.foot}>
           {OMP} {data.omp}
@@ -190,7 +191,7 @@ export function ScopeSwitch({
       <Text style={styles.muted}>
         {settings.thisFolder
           ? `Saved in ${folder}/.omp for this folder only`
-          : "Saved for every folder"}
+          : "Saved for all folders"}
       </Text>
     </View>
   );
@@ -216,7 +217,8 @@ export function SearchResults({
   const first = whole === needle ? found : firstFound(found, needle);
   const { programs } = useNewChatsOn(client);
   const sections = appSectionsMatching(needle, true, SECTIONS, programs.length > 0);
-  if (found.length === 0 && sections.length === 0)
+  const sharing = findsSharing(needle);
+  if (found.length === 0 && sections.length === 0 && !sharing)
     return <Text style={styles.muted}>No settings match “{query}”.</Text>;
   return (
     <View>
@@ -232,6 +234,14 @@ export function SearchResults({
           ))}
         </View>
       )}
+      {sharing ? (
+        <View>
+          <Text style={styles.heading}>Ports panel</Text>
+          <View style={styles.sharing}>
+            <ShareSwitch client={client} />
+          </View>
+        </View>
+      ) : null}
       {(settings.data?.tabs ?? []).map((tab) => {
         const inTab = first.filter((def) => def.tab === tab.id);
         if (inTab.length === 0) return null;
@@ -283,6 +293,7 @@ const styles = StyleSheet.create({
   note: { color: colors.accent, fontSize: 13 },
   muted: { color: colors.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 16, paddingVertical: 4 },
+  sharing: { paddingHorizontal: 16 },
   rest: { alignItems: "center", paddingVertical: 16 },
   foot: { color: colors.muted, fontSize: 12, paddingHorizontal: 16, paddingTop: 18 },
   scope: { gap: 2 },

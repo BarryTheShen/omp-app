@@ -118,6 +118,26 @@ test("an answer brings the next question, and goes once it can no longer be take
   expect(run.getSnapshot()?.held).toBeNull();
 });
 
+test("a question that goes as what it asks for was done says so; one that did not come about was answered elsewhere", () => {
+  for (const [did, says] of [
+    [["Allowed"], "Allowed"],
+    [["Allowed", null], "Answered elsewhere"],
+    [[], "Answered elsewhere"],
+  ] as const) {
+    const run = new RoundRun(server().client, () => undefined);
+    run.heard(items("a", "b", "c"));
+    const first = run.getSnapshot()?.left[0]?.key ?? "";
+    for (const words of did) run.did(first, words);
+    // Another that goes meanwhile changes nothing.
+    run.heard(items("a", "c"));
+    expect(run.getSnapshot()?.told).toBeNull();
+    run.heard(items("c"));
+    expect(run.getSnapshot()?.told).toBe(says);
+    run.heard(items());
+    expect(run.getSnapshot()?.told).toBe("Answered elsewhere");
+  }
+});
+
 test("an answer only marked stays on the screen, and leaving sends nothing", async () => {
   const { client, told } = server();
   const run = new RoundRun(client, () => undefined);

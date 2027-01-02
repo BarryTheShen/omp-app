@@ -13,6 +13,7 @@ import {
   launchAddress,
   ompSearchPath,
   PortTakenError,
+  parseAccess,
   parseAgentWake,
   parseLauncherArgs,
   parseThreadHook,
@@ -33,6 +34,56 @@ async function tempFile(): Promise<string> {
   dirs.push(dir);
   return join(dir, "state", "instance.json");
 }
+
+describe("omp-app access", () => {
+  const ask = (...argv: string[]) => parseAccess(["ask", "laptop", ...argv]);
+
+  test("reads a whole request: the time, each folder with its own --write, sudo, why and the thread", () => {
+    expect(
+      ask(
+        ...["--for", "1h30m", "--folder", "~/app", "--write", "--folder", "/srv/data"],
+        ...["--sudo", "10m", "--why", " fix the build ", "--thread", "mx1"],
+      ),
+    ).toEqual({
+      action: "ask",
+      computer: "laptop",
+      minutes: 90,
+      folders: [
+        { path: "~/app", write: true },
+        { path: "/srv/data", write: false },
+      ],
+      sudoMinutes: 10,
+      why: "fix the build",
+      thread: "mx1",
+    });
+    expect(parseAccess([])).toEqual({ action: "status" });
+    expect(parseAccess(["done", "laptop"])).toEqual({ action: "done", computer: "laptop" });
+  });
+
+  test("a folder whose ~ the shell wrote out is the one in the home folder there", () => {
+    const words = ["ask", "laptop", "--for", "1h", "--why", "x", "--folder"];
+    for (const [folder, path] of [
+      ["/home/server/app", "~/app"],
+      ["/home/server2/app", "/home/server2/app"],
+      ["~/app", "~/app"],
+    ] as const)
+      expect(parseAccess([...words, folder], "/home/server")).toMatchObject({
+        folders: [{ path, write: false }],
+      });
+  });
+
+  test("refuses, with what is wrong, what could not be allowed anyway", () => {
+    expect(ask("--why", "x")).toContain("for how long");
+    expect(ask("--for", "9h", "--why", "x")).toContain("8h at most");
+    expect(ask("--for", "1h")).toContain("Say why");
+    expect(ask("--for", "1h", "--why", "x", "--sudo", "1h")).toContain("30m at most");
+    expect(ask("--for", "1h", "--why", "x", "--folder", "app")).toContain("full path");
+    expect(ask("--write")).toContain("after the --folder");
+    const seven = Array.from({ length: 7 }, (_, at) => ["--folder", `~/${at}`]).flat();
+    expect(ask("--for", "1h", "--why", "x", ...seven)).toContain("At most 6 folders");
+    expect(parseAccess(["withdraw"])).toContain("Use omp-app access");
+  });
+});
 
 describe("omp-app thread", () => {
   test("reads the thread, a step by name or number, words and --close; refuses nothing to say or an unknown option", () => {

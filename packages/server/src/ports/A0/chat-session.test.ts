@@ -250,7 +250,7 @@ class FakeChatHost implements OmpProcess {
       this.extraState = { ...this.extraState, messageCount: 0 };
     }
     if (
-      (request.method === "branch" || request.method === "set_session_name") &&
+      ["branch", "new_session", "set_session_name"].includes(request.method) &&
       this.nextIdentity !== undefined
     ) {
       this.identity = this.nextIdentity;
@@ -2045,6 +2045,30 @@ describe("the chat session runtime: opening a chat", () => {
     );
   });
 
+  test("a changed message goes on in the same chat for who listens, a fork and a new chat do not", async () => {
+    const moves: boolean[] = [];
+    const created: FakeChatHost[] = [];
+    const handlers = handlersFor({
+      ...context(created),
+      said: { sent: () => undefined, moved: (_from, _to, same) => void moves.push(same) },
+    });
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    let at = authorityThread;
+    for (const [method, params] of [
+      ["branch", { entryId: "entry-1" }],
+      ["new_session", {}],
+    ] as const) {
+      const [process] = created;
+      if (process === undefined) throw new Error("missing fake host");
+      const threadId = ThreadId.parse(`omp-session-${method}`);
+      const sessionFile = SessionFilePath.parse(hostPath(`/workspace/a0-7/.omp/${method}.jsonl`));
+      process.nextIdentity = { threadId, sessionFile };
+      await getHandler(handlers, "request")(request(at, method, params), call("one"));
+      at = threadId;
+    }
+    expect(moves).toEqual([true, false]);
+  });
+
   test("after a branch the old id opens a fresh host on its original file, and the moved host keeps running", async () => {
     const created: FakeChatHost[] = [];
     const handlers = handlersFor(context(created));
@@ -2695,8 +2719,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     expect(await rejected).toMatchObject({
       appError: {
         code: "conflict",
-        message:
-          "The chat's program did not stop, so this chat was not opened. Try again in a moment.",
+        message: "The chat's program did not stop, so this chat was not opened. Try again soon.",
       },
     });
     expect(created).toHaveLength(1);
@@ -2714,8 +2737,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     ).rejects.toMatchObject({
       appError: {
         code: "conflict",
-        message:
-          "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
+        message: "The chat's program did not stop, so this chat was not deleted. Try again soon.",
       },
     });
     // The chat is still open for this tab: its entry and its view are kept, so its next message reaches the host.
@@ -2855,7 +2877,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
       appError: {
         code: "conflict",
         message:
-          "This chat is open outside the app, for example in a terminal, so nothing was sent. Close it there, then reload this page.",
+          "This chat is open outside the app, for example in a terminal, so your message was not sent. Close it there, then reload this page.",
         retryable: true,
       },
     });
@@ -2897,8 +2919,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     await expect(deleting).rejects.toMatchObject({
       appError: {
         code: "conflict",
-        message:
-          "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
+        message: "The chat's program did not stop, so this chat was not deleted. Try again soon.",
       },
     });
     expect(runtimeContext.processRegistry.has(authorityThread)).toBe(false);
@@ -3863,7 +3884,7 @@ describe("the chat session runtime: renames, whether or not the chat is open", (
     ).rejects.toMatchObject({
       appError: {
         code: "conflict",
-        message: expect.stringMatching(/This chat is in use outside the app/),
+        message: expect.stringMatching(/It is in use outside the app/),
       },
     });
     // The fake host reports pid 777: the check must be told it, so the host is not taken for another omp.

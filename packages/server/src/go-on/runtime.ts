@@ -128,10 +128,10 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     if (row === undefined)
       throw new AppFailure({
         code: "not_found",
-        message: "This chat is not there any more.",
+        message: "This chat no longer exists.",
         retryable: false,
       });
-    if (row === null) throw refused("Wait for this chat's first answer.");
+    if (row === null) throw refused("Wait for the first answer in this chat.");
     return row;
   };
 
@@ -175,7 +175,7 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     const summaryMs = Date.now() - pressedAt;
     if (press.cancelled)
       throw new AppFailure({ code: "cancelled", message: "Not gone on.", retryable: false });
-    if (written.last === "") throw refused("Nothing was said in this chat yet.");
+    if (written.last === "") throw refused("This chat has no messages yet.");
     press.begun = true;
 
     const { waiting, working, jobs } = await at(chat);
@@ -201,7 +201,7 @@ export function createGoOn(context: GoOnContext): PortRegistration {
     });
     const sent = await chats.start(cwd, harness, withAppNotice(EARLIER_CHAT, words));
     if (sent.outcome !== "sent") {
-      const why = "problem" in sent ? sent.problem : "No chat can begin just now.";
+      const why = "problem" in sent ? sent.problem : "Could not start a chat now. Try again later.";
       throw new AppFailure({ code: "unavailable", message: why, retryable: true });
     }
 

@@ -129,6 +129,9 @@ realTest.describe("new UI search chats by meaning", () => {
         await page.keyboard.press("Escape");
         await search.fill("vegetable plants");
         await expect(sidebar(page)).toContainText("Search by meaning is off.");
+        // The way there leads to its own part of the settings.
+        await sidebar(page).getByText("Search by meaning is off.").getByRole("button").click();
+        await expect(on).toBeInViewport();
         expect(realApp.problems).toEqual([]);
       } finally {
         service.server.close();

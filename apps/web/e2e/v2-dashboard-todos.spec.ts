@@ -19,7 +19,7 @@ async function openList(page: Page) {
 
 async function add(page: Page, title: string, listName?: string): Promise<void> {
   const list = todoList(page);
-  if (listName !== undefined) await list.getByLabel("List").fill(listName);
+  if (listName !== undefined) await list.getByLabel("List", { exact: true }).fill(listName);
   await list.getByLabel("New to-do").fill(title);
   await list.getByLabel("New to-do").press("Enter");
   await expect(list.getByRole("listitem", { name: title })).toBeVisible();
@@ -56,12 +56,12 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
         .click();
 
       // Ordered: the bank's call goes above the report, and the other device sees the new order.
-      const toDo = list.getByRole("list", { name: "To do: its items" });
+      const toDo = list.getByRole("list", { name: "Items in To do" });
       await expect(toDo.getByRole("listitem").first()).toHaveAccessibleName("Send the report");
-      await toDo.getByRole("button", { name: "Move up: Call the bank" }).click();
+      await toDo.getByRole("button", { name: "Move Call the bank up" }).click();
       await expect(toDo.getByRole("listitem").first()).toHaveAccessibleName("Call the bank");
       await expect(
-        there.getByRole("list", { name: "To do: its items" }).getByRole("listitem").first(),
+        there.getByRole("list", { name: "Items in To do" }).getByRole("listitem").first(),
       ).toHaveAccessibleName("Call the bank");
 
       // Edited and started.
@@ -211,7 +211,7 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
         await form.getByLabel("API token").fill("token-123");
         await form.getByLabel("Page ID").fill("20240101120000-abcdefg");
         await form.getByRole("button", { name: "Save and copy" }).click();
-        await expect(copy).toContainText("Written at", { timeout: 30_000 });
+        await expect(copy).toContainText("Last copied at", { timeout: 30_000 });
         expect(tokens).toEqual(["Token token-123"]);
         expect(blocks.get("20261109000001-copyabc")).toContain("- [ ] Write the plan");
 

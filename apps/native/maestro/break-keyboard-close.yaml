@@ -61,7 +61,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     notVisible: "Hide keyboard"
     timeout: 5000
-- assertNotVisible: "All models…"
+- assertNotVisible: "All models"
 - assertVisible:
     id: "message-box"
     text: "(?s).*half a thought.*"

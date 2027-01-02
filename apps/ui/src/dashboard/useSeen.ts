@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { scrollParentOf } from "../scrollParent";
 
 /**
@@ -44,4 +44,19 @@ export function useOnScreen(place: RefObject<Element | null>, there: boolean): b
     };
   }, [place, there]);
   return on;
+}
+
+const shown = (): boolean => document.visibilityState === "visible";
+const onShown = (changed: () => void): (() => void) => {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+};
+
+/**
+ * Whether somebody can look at a part of a page now: it is in view, and the page is not behind another tab or in a
+ * window that is folded away. What comes only to be looked at, as a live page's pictures, comes only then.
+ */
+export function useWatched(place: RefObject<Element | null>): boolean {
+  const on = useOnScreen(place, true);
+  return useSyncExternalStore(onShown, shown) && on;
 }

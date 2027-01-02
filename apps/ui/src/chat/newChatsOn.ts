@@ -15,7 +15,7 @@ export const RUNS_ON = "Runs on";
 export const STANDARD = {
   title: "New chats run on",
   words:
-    "A new chat begins on this program, on each of your devices. Another one can be chosen for a chat before its first message.",
+    "New chats start on this program on all your devices. You can select another program for a chat before its first message.",
 } as const;
 
 /** What a new chat can run on, and what it does unless its person says otherwise. */

@@ -18,8 +18,8 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { useState } from "react";
-import { Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { fromLocalInput, inAnHour, localInput, quickTimes } from "../../../ui/src/chat/taskTime";
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { inAnHour } from "../../../ui/src/chat/taskTime";
 import { moment } from "../../../ui/src/clock";
 import { addTask } from "../../../ui/src/dashboard/addTask";
 import { problemWords } from "../../../ui/src/dashboard/problems";
@@ -35,6 +35,7 @@ import {
 } from "../../../ui/src/dashboard/tasks";
 import { useTyped } from "../../../ui/src/standing/typed";
 import { showSheet } from "../actionSheet";
+import { TimeWheel } from "../TimeWheel";
 import { colors } from "../theme";
 import { Button, kit } from "./kit";
 
@@ -286,36 +287,9 @@ function TaskForm({
     );
 
   const pickTime = () => {
-    const quick = quickTimes(Date.now());
-    showSheet(
-      {
-        title: "At a set time",
-        options: [...quick.map((each) => each.label), "Another time…", "Cancel"],
-        cancelButtonIndex: quick.length + 1,
-      },
-      (index) => {
-        const chosen = quick[index];
-        if (chosen !== undefined) setGoes({ kind: "at", at: chosen.at });
-        else if (index === quick.length)
-          Alert.prompt(
-            "At a set time",
-            "Enter the day and time, for example 2026-12-24 18:30.",
-            (typed) => {
-              const at = fromLocalInput((typed ?? "").trim().replace(" ", "T"));
-              if (at === null) setProblem("Select a time.");
-              else {
-                setProblem(null);
-                setGoes({ kind: "at", at });
-              }
-            },
-            "plain-text",
-            // Starts at the time set, or an hour on, so a change is a digit or two: no empty field to type a date into.
-            localInput(
-              goes.kind === "at" && goes.at !== null ? goes.at : inAnHour(Date.now()),
-            ).replace("T", " "),
-            "numbers-and-punctuation",
-          );
-      },
+    setProblem(null);
+    setGoes((was) =>
+      was.kind === "at" && was.at !== null ? was : { kind: "at", at: inAnHour(Date.now()) },
     );
   };
 
@@ -419,6 +393,9 @@ function TaskForm({
           : "At a set time",
         pickTime,
       )}
+      {goes.kind === "at" && goes.at !== null ? (
+        <TimeWheel value={goes.at} onChange={(at) => setGoes({ kind: "at", at })} />
+      ) : null}
       <Text style={kit.note}>
         A task is sent only when its chat is idle and not paused by you or by a usage rule. The
         tasks of a chat are sent one at a time, in the order of this list.

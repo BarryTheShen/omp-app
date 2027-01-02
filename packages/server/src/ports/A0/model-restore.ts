@@ -27,7 +27,7 @@ export function savedModelFromOmpText(text: string): string | undefined {
 export function modelUnavailableFailure(model: string): AppFailure {
   return new AppFailure({
     code: "model_unavailable",
-    message: modelGoneWords(model, "open it"),
+    message: modelGoneWords(model, "open the chat"),
     retryable: false,
   });
 }

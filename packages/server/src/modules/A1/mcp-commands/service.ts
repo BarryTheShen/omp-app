@@ -277,7 +277,11 @@ function actionOn(listing: McpListing, args: McpCommandActionArgs): McpCommandAc
     });
   if (args.operation === "reload") return answer("configured", RELOADED);
   if (args.operation !== "test")
-    throw failure("unavailable", "This chat changes no MCP servers: Settings does.", false);
+    throw failure(
+      "unavailable",
+      "You cannot change MCP servers in this chat. Change them in Settings.",
+      false,
+    );
   const found = listing.servers.find(({ name }) => name === args.name);
   if (found?.state === "ready")
     return answer(

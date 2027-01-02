@@ -180,3 +180,51 @@ describe("the side questions' store", () => {
     expect(said).toEqual([]);
   });
 });
+
+describe("asking in the panel", () => {
+  const answered = (id: string, at: number, patch: Partial<BtwRecord> = {}): BtwRecord =>
+    topic(id, at, { status: "complete", answer: "Yes.", ...patch });
+
+  test("omp answers one at a time: the next question waits, and is asked once the answer has ended", async () => {
+    const { btw } = store();
+    const sent: string[] = [];
+    const send = async (question: string, of?: string) => {
+      sent.push(`${question}${of === undefined ? "" : ` in ${of}`}`);
+      return topic(question, T + sent.length);
+    };
+    btw.setRecords([]);
+    btw.askLater(send, "first");
+    await Promise.resolve();
+    await Promise.resolve();
+    // Nothing was being answered: the panel goes to it.
+    expect(btw.getSnapshot()).toMatchObject({ selected: "first", waiting: [] });
+    btw.askLater(send, "second", "first");
+    expect(await btw.ask(send, "third")).toBeNull();
+    expect(btw.getSnapshot().waiting.map(({ question, state }) => `${question} ${state}`)).toEqual([
+      "second waits",
+      "third waits",
+    ]);
+    expect(sent).toEqual(["first"]);
+    btw.forget(btw.getSnapshot().waiting[1]?.key ?? 0);
+    btw.put(answered("first", T + 1));
+    expect(sent).toEqual(["first", "second in first"]);
+  });
+
+  test("one omp refuses stays, with why, until it is asked again or taken away", async () => {
+    const { btw } = store();
+    let refuses = true;
+    const send = async (question: string) => {
+      if (refuses) throw new Error("No connection.");
+      return topic(question, T);
+    };
+    btw.setRecords([]);
+    btw.askLater(send, "what");
+    await new Promise((done) => setTimeout(done));
+    const [failed] = btw.getSnapshot().waiting;
+    expect(failed).toMatchObject({ question: "what", state: "failed", problem: "No connection." });
+    refuses = false;
+    btw.askAgain(failed?.key ?? 0);
+    await new Promise((done) => setTimeout(done));
+    expect(btw.getSnapshot()).toMatchObject({ selected: "what", waiting: [] });
+  });
+});

@@ -1,6 +1,6 @@
 /**
  * The dashboard's Usage, as the web app's (`apps/ui/src/dashboard/DashboardPage.tsx`, `UsageCharts.tsx`): your
- * accounts' windows with Pause chats and Continue chats; each window's use over the day; each provider's 5-hour window
+ * accounts' windows, each with a button over its running chats; each window's use over the day; each provider's 5-hour window
  * split among the chats; the pace; the rules that pause chats while a condition holds (on or off, edit, remove, new);
  * the queue of held chats (move, Continue now, Skip); and what the rules did.
  */
@@ -20,7 +20,6 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { begun, clock, moment } from "../../../ui/src/clock";
 import { useHistory, useShares } from "../../../ui/src/dashboard/chatsUsage";
-import { useOtherAccounts } from "../../../ui/src/dashboard/limits";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   ACTIVITY_SHOWN,
@@ -38,24 +37,23 @@ import {
   scopeWords,
   useHeldPresses,
   usePace,
+  useRemovedRules,
   useUsageControl,
 } from "../../../ui/src/dashboard/usageControl";
-import { OMP } from "../../../ui/src/ompName";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
 import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
-import { AccountsSection } from "../UsageTab";
 import { Button, Heading, kit, seriesColor } from "./kit";
+import { Spending, Statistics } from "./SpendingPart";
 
 /** The most readings a window's day shows as columns: the newest. */
 const COLUMNS = 72;
 
-function Part({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.section} accessibilityLabel={title}>
       <Heading>{title}</Heading>
-      <Text style={kit.note}>{hint}</Text>
       {children}
     </View>
   );
@@ -69,44 +67,21 @@ export function UsagePart({
   running: readonly RunningChat[];
 }) {
   const control = useUsageControl(client, running);
-  const others = useOtherAccounts(client);
   return (
     <View style={kit.part}>
-      <Part title="Usage windows" hint="Your accounts' windows as their providers report them.">
-        <AccountsSection client={client} />
+      <Part title="Spending">
+        <Spending client={client} />
       </Part>
-      {others.map(({ harness, name, providers }) => (
-        <Part
-          key={harness}
-          title={`Usage windows in ${name}`}
-          hint={`Of the accounts ${name} is signed in to, where ${OMP} is signed in to another.`}
-        >
-          <AccountsSection
-            client={client}
-            harness={harness}
-            only={providers.map(({ providerId }) => providerId)}
-          />
-        </Part>
-      ))}
-      <Part
-        title="Last 24 hours"
-        hint="The use of each window over the last 24 hours, as checked by the server."
-      >
+      <Part title="Last 24 hours">
         <OverTheDay client={client} />
       </Part>
-      <Part
-        title="Share per chat"
-        hint="Each provider's 5-hour window, divided among the chats that used it."
-      >
+      <Part title="Share per chat">
         <ChatParts client={client} running={running} />
       </Part>
-      <Part title="Pace" hint="Based on the server's usage checks of the last hour.">
+      <Part title="Pace">
         <Pace client={client} />
       </Part>
-      <Part
-        title="Rules"
-        hint="Pause chats while a condition applies, and continue them when no condition applies."
-      >
+      <Part title="Rules">
         <Rules
           client={client}
           running={running}
@@ -115,15 +90,17 @@ export function UsagePart({
           reload={control.reload}
         />
       </Part>
-      <Part
-        title="Paused by rules"
-        hint="Chats that the rules paused. They continue together when no condition applies."
-      >
-        <Held client={client} running={running} control={control} />
-      </Part>
-      <Part title="Activity" hint="Actions of the rules, newest first.">
-        <Activity running={running} control={control} />
-      </Part>
+      {control.heldProblem !== null || (control.held?.chats.length ?? 0) > 0 ? (
+        <Part title="Paused by rules">
+          <Held client={client} running={running} control={control} />
+        </Part>
+      ) : null}
+      {control.activityProblem !== null || (control.activity?.entries.length ?? 0) > 0 ? (
+        <Part title="Activity">
+          <Activity running={running} control={control} />
+        </Part>
+      ) : null}
+      <Statistics client={client} />
     </View>
   );
 }
@@ -357,7 +334,9 @@ function Rules({
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };
+  const { removed, remove } = useRemovedRules(client, reload);
   if (rules === null) return <Text style={kit.muted}>{problem ?? "Loading…"}</Text>;
+  const listed = rules.rules.filter(({ rule }) => !removed.has(rule.id));
   const editor = (rule: UsageRule) => (
     <RuleEditor
       key={rule.id}
@@ -371,13 +350,13 @@ function Rules({
   );
   return (
     <>
-      {rules.rules.length === 0 && editing === null ? (
+      {listed.length === 0 && editing === null ? (
         <Text style={kit.muted}>
           No rules yet. A rule pauses selected chats, or all chats of a provider, while a condition
           applies. Conditions are the use of a window, the pace and the time of day.
         </Text>
       ) : null}
-      {rules.rules.map(({ rule, held }) =>
+      {listed.map(({ rule, held }) =>
         editing?.id === rule.id ? (
           editor(editing)
         ) : (
@@ -404,13 +383,13 @@ function Rules({
               <Button
                 label="Remove"
                 accessibilityLabel={`Remove ${rule.name}`}
-                onPress={() => act(session.removeUsageRule({ id: rule.id }))}
+                onPress={() => act(remove(rule))}
               />
             </View>
           </View>
         ),
       )}
-      {editing !== null && !rules.rules.some(({ rule }) => rule.id === editing.id) ? (
+      {editing !== null && !listed.some(({ rule }) => rule.id === editing.id) ? (
         editor(editing)
       ) : editing === null ? (
         <View style={kit.row}>

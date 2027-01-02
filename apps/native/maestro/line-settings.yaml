@@ -22,19 +22,19 @@ appId: app.ompapp.native
 - tapOn: "Settings"
 - tapOn: "Providers.*"
 - extendedWaitUntil:
-    visible: "Sign in to a provider…|Add another account"
+    visible: "Sign in to a provider…|Add account"
     timeout: 60000
 - takeScreenshot: line-providers-${ROUND}
 - tapOn: "Settings"
 - tapOn: "Tools.*"
 - extendedWaitUntil:
-    visible: "Add a server"
+    visible: "Add server"
     timeout: 60000
 - tapOn: "Settings"
 - tapOn: "App"
-- tapOn: "Version and updates(, .*)?"
+- tapOn: "About and updates(, .*)?"
 - extendedWaitUntil:
-    visible: "This server runs .*"
+    visible: "Check for updates"
     timeout: 60000
 - takeScreenshot: line-app-${ROUND}
 - pressKey: home

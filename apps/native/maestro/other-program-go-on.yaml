@@ -8,21 +8,21 @@ appId: app.ompapp.native
     stopApp: false
 - tapOn: ".*, chat menu"
 - extendedWaitUntil:
-    visible: "Go on in omp…"
+    visible: "Continue in omp…"
     timeout: 10000
 - takeScreenshot: other-9-menu
-- tapOn: "Go on in omp…"
+- tapOn: "Continue in omp…"
 - extendedWaitUntil:
-    visible: "Go on in omp"
+    visible: "Continue in omp"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 2000
 - takeScreenshot: other-9-sheet
 - tapOn:
-    text: "Go on"
+    text: "Continue"
     enabled: true
 - extendedWaitUntil:
-    visible: ".*Goes on from .*, on Echo.*"
+    visible: ".*Continued from .*, on Echo.*"
     timeout: 90000
 - extendedWaitUntil:
     visible: "Copy reply"
@@ -38,34 +38,34 @@ appId: app.ompapp.native
     text: "words for the echo, .*"
     index: 0
 - extendedWaitUntil:
-    visible: "Go on in Echo…"
+    visible: "Continue in Echo…"
     timeout: 10000
 - takeScreenshot: other-9-row-menu
-- tapOn: "Go on in Echo…"
+- tapOn: "Continue in Echo…"
 - extendedWaitUntil:
-    visible: "Go on in Echo"
+    visible: "Continue in Echo"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 2000
 - takeScreenshot: other-9-row-sheet
 - tapOn: "Cancel"
 - extendedWaitUntil:
-    notVisible: "Go on in Echo"
+    notVisible: "Continue in Echo"
     timeout: 10000
 - tapOn:
     text: "words for the echo, .*"
     index: 0
 - extendedWaitUntil:
-    visible: ".*Goes on from .*, on Echo.*"
+    visible: ".*Continued from .*, on Echo.*"
     timeout: 60000
-- tapOn: ".*Goes on from .*, on Echo.*"
+- tapOn: ".*Continued from .*, on Echo.*"
 - extendedWaitUntil:
     visible: "Open that chat"
     timeout: 10000
 - takeScreenshot: other-9-opened
 - tapOn: "Open that chat"
 - extendedWaitUntil:
-    visible: ".*Goes on in .*, on omp.*"
+    visible: ".*Continued in .*, on omp.*"
     timeout: 60000
 - assertVisible: "HELLO FROM THE PHONE"
 - takeScreenshot: other-9-first

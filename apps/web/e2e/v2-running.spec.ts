@@ -117,10 +117,10 @@ realTest.describe("new UI chats running in other folders", () => {
       await expect(box(other)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await chooseStop(page, "Seeded chat 1");
       const ask = page.getByRole("alertdialog", { name: "Stop this chat?" });
-      await expect(ask).toContainText("“Seeded chat 1” is in the middle of a turn");
+      await expect(ask).toContainText("“Seeded chat 1” is working on a turn");
       await ask.getByRole("button", { name: "Stop chat" }).click();
       await expect(chats(page).getByRole("alert")).toHaveText(
-        "Could not stop the subagent. This chat is open in another tab or window. Close it there, then stop it again.",
+        "Could not stop the chat. This chat is open in another tab or window. Close it there, then stop it again.",
         { timeout: 30_000 },
       );
       await expect(row).toHaveAccessibleName(`Seeded chat 1, in ${home}, running`);

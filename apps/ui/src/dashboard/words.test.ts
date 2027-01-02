@@ -16,6 +16,6 @@ test("the statistics say whose chats they count, where some run on another progr
   expect(countedOnly([])).toBeNull();
   expect(countedOnly([omp])).toBeNull();
   expect(countedOnly([omp, { id: "pi", name: "pi", version: null }])).toBe(
-    "What was spent counts the chats on omp alone: the Usage panel of a chat on pi says what that one spent.",
+    "Spending covers only the chats on omp. The Usage panel of a chat on pi shows what that chat spent.",
   );
 });

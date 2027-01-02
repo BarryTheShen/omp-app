@@ -661,7 +661,7 @@
   --syn-operator: #90b1d1;
 }
 
-/* Nord Light: https://github.com/nordtheme/nord/blob/develop/src/nord.css (v0.2.1, MIT); the light theme is the app's, from Nord's own colours */
+/* Nord Light: https://github.com/nordtheme/nord/blob/develop/src/nord.css (v0.2.1, MIT). The light theme is the app's, from Nord's own colors */
 [data-theme="nord-light"] {
   color-scheme: light;
 

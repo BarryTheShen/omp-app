@@ -49,7 +49,7 @@ export function useStats(
           if (active) setRead({ summary, of: range });
         },
         (failure: unknown) =>
-          active && setProblem(problemWords(failure, STATS_LATER, "read the statistics")),
+          active && setProblem(problemWords(failure, STATS_LATER, "load the statistics")),
       );
     return () => {
       active = false;

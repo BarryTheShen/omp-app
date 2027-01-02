@@ -21,6 +21,7 @@ import {
   FILTERS,
   type Filter,
   filtered,
+  leftOf,
   nested,
   stillFirst,
   subsOf,
@@ -79,8 +80,6 @@ export function DashboardWorkbench({
   const { list, missing, shares } = useWorkThreadList(client);
   const etas = useThreadEtas(client);
   const types = useQuestionTypes(client);
-  // Every chat's threads, closed ones too: the page's start list holds only open and recent closed ones.
-  useEveryThread(client, true);
   const [filter, setFilter] = useState<Filter>("Open");
   const [chat, setChat] = useState<string>(ALL);
   const [picked, setPickedThread] = useState<WorkThreadId | null>(null);
@@ -102,6 +101,15 @@ export function DashboardWorkbench({
   const [searchText, setSearchText] = useState("");
   const query = parseQuery(searchText);
   const found = useThreadSearch(client, query.words);
+  const searching = !emptyQuery(query);
+  // The page's start list holds the open threads and the recent closed ones, and the others by id. The Closed tab, a
+  // search and a thread closed long ago read every thread; read with the page, they held the rest of it up for 2 s.
+  useEveryThread(
+    client,
+    filter === "Closed" ||
+      searching ||
+      (picked !== null && list !== null && !list.threads.some((thread) => thread.id === picked)),
+  );
   // A row's pin, rename, kind or close that the server refused: said above the list until the next one.
   const [rowProblem, setRowProblem] = useState<string | null>(null);
   const [edits] = useState(() => rowEdits(client, setRowProblem));
@@ -114,7 +122,6 @@ export function DashboardWorkbench({
   const nameOf = (owner: ThreadId | null): string =>
     owner === null ? "No chat" : chatName(list, owner);
   const ofChat = list.threads.filter((thread) => chat === ALL || isOf(thread, chat, shares));
-  const searching = !emptyQuery(query);
   const mine = ofChat.filter((thread) => matchesQuery(thread, query, found));
   const groups: ChatGroup[] = [];
   for (const thread of filtered(mine, filter)) {
@@ -154,7 +161,11 @@ export function DashboardWorkbench({
           <div role="tablist" aria-label="Threads" className="row-scroll flex gap-1">
             {FILTERS.map((name) => (
               <TabButton key={name} selected={filter === name} onClick={() => setFilter(name)}>
-                {tabName(name, mine)}
+                {tabName(
+                  name,
+                  mine,
+                  searching ? 0 : leftOf(list, chat === ALL ? undefined : (chat as ThreadId)),
+                )}
               </TabButton>
             ))}
           </div>

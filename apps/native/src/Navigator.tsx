@@ -150,6 +150,7 @@ import { phoneThreadKeep } from "./threadKeep";
 import { toTop } from "./toTop";
 import { TourProvider } from "./tours/TourOverlay";
 import { TourTarget, useTourAction } from "./tours/targets";
+import { UndoLine } from "./UndoLine";
 import { UpdateBanner } from "./UpdateBanner";
 import { type ChatList, useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
@@ -494,7 +495,6 @@ export function Navigator({
       startNew();
       toPage("Chat");
     },
-    onServer: onForget,
     onDashboard: () => toPage("Dashboard", { fromDrawer: true }),
     onAgent: (id) => toPage("Agent", { id, fromDrawer: true }),
     onHelper: (helper) => toPage("Helper", { ...helper, fromDrawer: true }),
@@ -525,7 +525,6 @@ export function Navigator({
       startNew();
       toChats();
     },
-    onServer: onForget,
     onDashboard: () => {
       toChats();
       chatsRoute.current?.navigate("Dashboard", { fromDrawer: true });
@@ -1190,6 +1189,7 @@ export function Navigator({
                   showChat(news.chat.threadId);
                 }}
               />
+              <UndoLine />
               {rowMenu === null ? null : (
                 <PopMenu
                   open

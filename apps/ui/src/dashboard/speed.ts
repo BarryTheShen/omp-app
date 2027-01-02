@@ -364,7 +364,7 @@ export function stepWords(step: MomentStep): string {
     return `Still waiting for ${asked(what.slice(12))} after ${took}`;
   if (what.startsWith("news "))
     return `An update from the server arrived${sized(step)}${times}${held}`;
-  if (what.startsWith("click ")) return `You clicked ${what.slice(6)}${times}`;
+  if (what.startsWith("click ")) return `You selected ${what.slice(6)}${times}`;
   if (what.startsWith("key ")) return `You pressed ${what.slice(4)}${times}`;
   if (what.startsWith("screen ")) return `The ${what.slice(7)} screen opened`;
   if (what.startsWith("drew ") && PLAIN[what] === undefined)

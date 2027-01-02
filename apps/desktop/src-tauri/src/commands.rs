@@ -6,6 +6,8 @@
 #[cfg(target_os = "linux")]
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
+use std::sync::Mutex;
+#[cfg(target_os = "linux")]
 use std::thread;
 
 #[cfg(target_os = "linux")]
@@ -160,8 +162,8 @@ pub fn notify(app: AppHandle, summary: String, body: String) {
 }
 
 /// An agent's request (a chat or a folder asks to reach this computer): a notification that stays
-/// until it is clicked or dismissed, with the desktop's question sound, and no buttons. A click (the `default` action,
-/// see `on_notification_click`) opens the app's Agent access panel, where Allow asks the person's password; nothing
+/// until it is clicked or dismissed, with the desktop's question sound and two
+/// buttons, Deny and Review (see `on_notification_action`). Review, or a click, opens the app's Agent access panel, where Allow asks the person's password; nothing
 /// here ever opens a password dialog. Returns the notification's id, to withdraw it once the request is answered. Asks
 /// the service on the calling thread: call it off the main thread. Never from a page.
 #[cfg(target_os = "linux")]
@@ -175,34 +177,54 @@ pub fn notify_request(summary: &str, body: &str) -> Option<u32> {
     }
 }
 
-/// Takes a notification away (the freedesktop `CloseNotification`), on a thread of its own.
+/// What agent access has to say ("Agent access is off…"). Only the last of these stays in the desktop's list: the one
+/// before is taken away first, as GNOME shows no banner for a notification that replaces another.
 #[cfg(target_os = "linux")]
-pub fn close_notification(id: u32) {
+pub fn notify_access(text: String) {
+    static LAST: Mutex<Option<u32>> = Mutex::new(None);
     thread::spawn(move || {
-        let closed =
-            gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).and_then(|bus| {
-                bus.call_sync(
-                    Some("org.freedesktop.Notifications"),
-                    "/org/freedesktop/Notifications",
-                    "org.freedesktop.Notifications",
-                    "CloseNotification",
-                    Some(&(id,).to_variant()),
-                    None,
-                    gio::DBusCallFlags::NONE,
-                    NOTIFY_WAIT_MS,
-                    gio::Cancellable::NONE,
-                )
-            });
-        if let Err(error) = closed {
-            eprintln!("omp app: a notification could not be taken away: {error}");
+        let mut last = LAST.lock().expect("the notice lock");
+        if let Some(id) = last.take() {
+            take_away(id);
+        }
+        match send_notification("Agent access", &text, Style::Plain) {
+            Ok(id) => *last = Some(id),
+            Err(error) => eprintln!("omp app: a notification could not be shown: {error}"),
         }
     });
 }
 
-/// Calls `clicked` with a notification's id whenever the person clicks a notification (its `default` action). Call it
+/// Takes a notification away (the freedesktop `CloseNotification`), on a thread of its own.
+#[cfg(target_os = "linux")]
+pub fn close_notification(id: u32) {
+    thread::spawn(move || take_away(id));
+}
+
+#[cfg(target_os = "linux")]
+fn take_away(id: u32) {
+    let closed = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).and_then(|bus| {
+        bus.call_sync(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+            "CloseNotification",
+            Some(&(id,).to_variant()),
+            None,
+            gio::DBusCallFlags::NONE,
+            NOTIFY_WAIT_MS,
+            gio::Cancellable::NONE,
+        )
+    });
+    if let Err(error) = closed {
+        eprintln!("omp app: a notification could not be taken away: {error}");
+    }
+}
+
+/// Calls `chosen` with a notification's id whenever the person clicks a notification or its Review button (false), or
+/// its Deny button (true). Call it
 /// on the main thread: the bus delivers the signal through the main loop that runs there.
 #[cfg(target_os = "linux")]
-pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
+pub fn on_notification_action(chosen: impl Fn(u32, bool) + 'static) {
     match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
         Ok(bus) => {
             // The subscription lives as long as the app: its id is never needed to end it.
@@ -215,8 +237,10 @@ pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
                 gio::DBusSignalFlags::NONE,
                 move |_, _, _, _, _, parameters| {
                     if let Some((id, action)) = parameters.get::<(u32, String)>() {
-                        if action == "default" {
-                            clicked(id);
+                        match action.as_str() {
+                            "default" | REVIEW => chosen(id, false),
+                            DENY => chosen(id, true),
+                            _ => {}
                         }
                     }
                 },
@@ -231,9 +255,15 @@ pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
 enum Style {
     /// Shown and gone, as the desktop decides.
     Plain,
-    /// Stays until clicked or dismissed, with a sound; a click is its `default` action.
+    /// Stays until clicked or dismissed, with a sound; a click is its `default` action, and Review does the same.
     Request,
 }
+
+/// The actions of a request's two buttons.
+#[cfg(target_os = "linux")]
+const REVIEW: &str = "review";
+#[cfg(target_os = "linux")]
+const DENY: &str = "deny";
 
 /// The freedesktop notification service's `Notify`, on the session bus; returns the notification's id.
 #[cfg(target_os = "linux")]
@@ -249,7 +279,17 @@ fn send_notification(summary: &str, body: &str, style: Style) -> Result<u32, gtk
         // The specification's sound theme name for a question to the person.
         hints.insert("sound-name".to_owned(), "dialog-question".to_variant());
         // A `default` action is what a click on the notification itself invokes; it shows no button.
-        actions.extend(["default".to_owned(), "Open Agent access".to_owned()]);
+        actions.extend(
+            [
+                "default",
+                "Open Agent access",
+                DENY,
+                "Deny",
+                REVIEW,
+                "Review",
+            ]
+            .map(str::to_owned),
+        );
     }
     // app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout (-1: the service decides).
     let message = (

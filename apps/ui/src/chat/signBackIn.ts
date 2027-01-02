@@ -63,7 +63,7 @@ export async function signBackIn(
   if (provider === undefined)
     // Each program's sign-ins stand there, so it holds for a chat on any.
     throw new Error(
-      `There is no sign-in page for ${name}: its key is set in Settings, under Providers.`,
+      `There is no sign-in page for ${name}. Set its key in Settings, under Providers.`,
     );
   if ((await chat.login(provider.id)).cancelled) return false;
   signedIn(chat, name, false);

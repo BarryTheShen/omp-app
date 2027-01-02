@@ -262,14 +262,15 @@ function Approval({
   readonly busy: boolean;
   readonly onAnswer: Answer;
 }): ReactNode {
-  const { prompt } = dialog;
+  const { prompt, access } = dialog;
   const [full, setFull] = useState(false);
   const details = approvalDetails(prompt, full);
   const grants = prompt.grants ?? [];
-  const choices = approvalChoices(prompt);
+  const choices = approvalChoices(dialog);
   return (
     <>
-      {details !== "" && (
+      {access && <p className="text-[0.8125rem] whitespace-pre-line text-t2">{details}</p>}
+      {!access && details !== "" && (
         <pre className="max-h-56 overflow-auto rounded-lg bg-(--code-bg) p-2.5 font-mono text-xs whitespace-pre-wrap break-words text-t2">
           {details}
         </pre>
@@ -295,9 +296,11 @@ function Approval({
           </Button>
         ))}
       </fieldset>
-      <p className="text-xs text-t3">
+      {/* A phone has neither key. */}
+      <p className="text-xs text-t3 max-sm:hidden tablet:hidden">
         In the message box, <Keycap>Ctrl</Keycap> <Keycap>Enter</Keycap>{" "}
-        {grants.length > 0 ? "approves once" : "approves"}, <Keycap>Esc</Keycap> denies.
+        {access ? "allows" : grants.length > 0 ? "approves once" : "approves"}, <Keycap>Esc</Keycap>{" "}
+        denies.
       </p>
     </>
   );

@@ -376,8 +376,8 @@ realTest.describe("a chat of another program than omp", () => {
       await expect(row).toBeVisible({ timeout: MINUTE });
       await row.hover();
       await row.getByRole("button", { name: "More" }).click();
-      await expect(page.getByRole("menuitem", { name: "Go on in omp…" })).toBeVisible();
-      await expect(page.getByRole("menuitem", { name: "Go on in Echo…" })).toHaveCount(0);
+      await expect(page.getByRole("menuitem", { name: "Continue in omp…" })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: "Continue in Echo…" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await there.getByRole("button", { name: "Stop", exact: true }).click();
       await context.close();
@@ -672,7 +672,9 @@ realTest.describe("a chat of another program than omp", () => {
 
         // The menu with nothing in it leads there too.
         await model(page).click();
-        await page.getByText("Nobody is signed in to a provider yet.").waitFor({ timeout: MINUTE });
+        await page
+          .getByText("You are not signed in to a provider yet.")
+          .waitFor({ timeout: MINUTE });
         await picture(page, "no-model-menu");
         await page
           .getByRole("dialog")

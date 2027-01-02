@@ -66,7 +66,7 @@ export function SearchEnginesPart({
     };
   }, [chat, roleKey]);
   if (listed === null)
-    return <Text style={kit.muted}>{problem ?? "Reading the search engines…"}</Text>;
+    return <Text style={kit.muted}>{problem ?? "Loading the search engines…"}</Text>;
 
   const { engines, order, fallbacksSet } = listed;
   const base = fallbacksSet ? role.fallbacks : order.slice(1);
@@ -96,7 +96,7 @@ export function SearchEnginesPart({
   const saveKey = (engine: SearchEngine): void =>
     Alert.prompt(
       `${engine.name} key`,
-      "Kept on the server; this phone keeps no copy.",
+      "Saved on the server. This phone stores no copy.",
       (key) => {
         if (key.trim() === "") return;
         run(engine, async () => {
@@ -110,7 +110,7 @@ export function SearchEnginesPart({
   return (
     <View style={{ gap: 10 }}>
       <Section title="Search order">
-        <Text style={kit.muted}>omp tries these engines in order until one answers.</Text>
+        <Text style={kit.muted}>These engines are tried in order until one answers.</Text>
         {order.map((selector, at) => (
           <View key={selector} style={kit.row}>
             <Text style={[kit.text, kit.grow]} numberOfLines={1}>

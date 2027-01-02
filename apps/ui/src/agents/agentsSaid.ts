@@ -8,5 +8,5 @@ export function agentsSaid(running: number, total: number): string {
 /** What stands for the list of a chat that shows no subagents. `known`: it has none, and is not only still to be read. */
 export const noAgentsSaid = (known: boolean): string =>
   known
-    ? "No subagents in this chat yet. The chat starts them itself, each for a piece of its work."
+    ? "No subagents in this chat yet. The agent starts them for parts of its work."
     : "Loading the subagents…";

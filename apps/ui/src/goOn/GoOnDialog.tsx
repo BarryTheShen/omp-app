@@ -15,7 +15,7 @@ import {
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { GO_ON, goOn, offers, stays, useGoingOn } from "./goOn";
 
-/** "Go on in …" in a chat's menu, for each program it can be gone on with in. */
+/** "Continue in …" in a chat's menu, for each program it can be gone on with in. */
 export function GoOnItems({
   programs,
   onPick,

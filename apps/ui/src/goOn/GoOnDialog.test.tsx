@@ -54,7 +54,7 @@ it("a hidden one that fails leaves another that is asked about alone, and is tol
   const { on, said, ask, fail } = await hidden(true);
   await ask();
   await fail();
-  expect(said).toEqual(["Go on in pi: “The roof”: The plan is used up."]);
+  expect(said).toEqual(["Continue in pi: “The roof”: The plan is used up."]);
   expect(on.getSnapshot()).toMatchObject({ title: "The shed", problem: null });
 });
 

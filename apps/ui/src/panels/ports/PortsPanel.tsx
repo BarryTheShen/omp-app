@@ -17,6 +17,7 @@ import { useWaitProbe } from "../../perf/waits";
 import { useShareLink } from "../../shares/link";
 import { useGone } from "../../useAtPress";
 import { fmtDuration } from "../../vendor/collab-web/lib/format";
+import { ShareSwitch } from "./ShareSwitch";
 
 const failureText = (failure: unknown): string =>
   failure instanceof AppFailure
@@ -206,6 +207,9 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
           </ul>
         </>
       )}
+      <div className="px-4 pt-2">
+        <ShareSwitch client={client} />
+      </div>
     </section>
   );
 }

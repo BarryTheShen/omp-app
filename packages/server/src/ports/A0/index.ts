@@ -1,5 +1,7 @@
 import type { SessionFilePath, TaskTarget, ThreadId, UsagePauseHold } from "@omp-app/contracts";
 import type {
+  ApproveAnswer,
+  ApproveDialog,
   ChatHostHello,
   ChatHostImage,
   ChatHostMethod,
@@ -115,6 +117,15 @@ export interface A0Runtime {
     asks(): readonly WaitingAsks[];
     onWaitingChange(listener: () => void): () => void;
   };
+  /** Questions of the app's own about a chat, and what its agent does now (see the chat runtime). */
+  readonly own: {
+    ask(
+      threadId: ThreadId,
+      dialog: ApproveDialog,
+    ): { readonly answer: Promise<ApproveAnswer | null>; withdraw(): void } | undefined;
+    doing(threadId: ThreadId): string | null;
+    olderPrograms(): boolean;
+  };
   /** Whether the chat is the app's own, for a sign-in from Settings (`OpenThreadArgs.apart`): no list shows it. */
   isApart(threadId: ThreadId): boolean;
   /** Whether somebody signs in to a provider in the chat now. */
@@ -215,6 +226,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     continuing: chat.runtime.continuing,
     usagePauses: chat.runtime.usagePauses,
     waiting: chat.runtime.waiting,
+    own: chat.runtime.own,
     isApart: (threadId) => chat.runtime.isApart(threadId),
     signsIn: (threadId) => chat.runtime.signsIn(threadId),
     abortTurn: (threadId, call) =>

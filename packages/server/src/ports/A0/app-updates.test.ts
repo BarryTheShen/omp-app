@@ -164,7 +164,7 @@ test("Update downloads the package, checks it, keeps the way back, and hands the
   expect(unit?.join(" ")).toContain("systemctl --user restart omp-app.service");
   // One at a time.
   await expect(one.update("0.3.1700")).rejects.toThrow(
-    `${brand.name} 0.3.1700 is being installed already.`,
+    `${brand.name} 0.3.1700 is already being installed.`,
   );
 });
 

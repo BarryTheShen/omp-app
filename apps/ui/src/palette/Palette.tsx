@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { asSentence, type FileSearchCandidate } from "@omp-app/contracts";
+import { asSentence, type FileSearchCandidate, RunningChatsPort } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { CornerDownLeft } from "lucide-react";
@@ -16,7 +16,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ChatController, ChatTarget } from "../chat/controller";
-import { pauseAllChats } from "../chat/pauseAll";
+import { holdChats } from "../chat/holdChats";
 import type { ChatModel } from "../chat/store";
 import { mentionText } from "../chat/triggers";
 import { useLacks } from "../chat/useLacks";
@@ -437,14 +437,16 @@ export function Palette({
         detail: paused ? "All running chats pause at their next step" : undefined,
         run: () =>
           close(() => {
-            pauseAllChats(client, paused).then(
-              (said) => controller?.store.toast(said, "info"),
-              (failure: unknown) =>
+            client
+              .port(RunningChatsPort)
+              .list({})
+              .then(({ chats }) => holdChats(client, chats, paused))
+              .catch((failure: unknown) =>
                 controller?.store.toast(
                   failure instanceof Error ? failure.message : String(failure),
                   "error",
                 ),
-            );
+              );
           }),
       })),
       {
@@ -689,7 +691,7 @@ export function Palette({
                 )}
                 {group === "Commands" && typedOnly && (
                   <p className="px-2 py-1.5 text-xs text-t3">
-                    Type to find a theme, a tour or one of the chat's commands
+                    Type to search themes, tours and the chat's commands
                   </p>
                 )}
               </CommandGroup>

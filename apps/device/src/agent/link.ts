@@ -5,13 +5,21 @@
  */
 
 import {
+  ACCESS_KNOWS_JOBS,
   ACCESS_LIMITS,
+  type AccessAskShown,
+  type AccessJob,
+  type AccessPhone,
+  type AccessPhoneAsk,
   type AccessRecord,
   type AccessState,
   accessChallengeSigningText,
+  accessLinkPath,
   DEVICE_ACCESS_PATHS,
   type MachineAccessFrame,
+  type PhoneFolder,
   ServerAccessFrame,
+  SHARED_FOLDERS_SAID,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import type { GuardStream } from "./guard-client";
@@ -29,9 +37,10 @@ export interface LinkDeps {
     sessionKey?: string;
     reach?: readonly string[];
   };
-  /** Opens a session stream on the guard. */
+  /** Opens a session stream on the guard, for this chat. */
   readonly openStream: (
     stream: number,
+    threadId: string | null,
     handlers: { data(bytes: Uint8Array): void; close(reason: string): void },
   ) => Promise<GuardStream | string>;
   /**
@@ -39,10 +48,27 @@ export interface LinkDeps {
    * for a link that carries no sessions (a leave).
    */
   readonly grants?: () => readonly string[];
+  /**
+   * The jobs that run now; null while this computer's guard knows none, and the server is then not told of any. A server
+   * that does not know jobs hears their chats among the grants, so it lets them in too.
+   */
+  readonly jobs?: () => readonly AccessJob[] | null;
+  /** The phones that may allow jobs; null while this computer's guard takes none. */
+  readonly phones?: () => readonly AccessPhone[] | null;
+  /** The folders shared with agents until they are removed, which a phone shows and signs. */
+  readonly shared?: () => readonly PhoneFolder[];
+  /** A phone asks something of the guard, through the server: why not, or null, and the number it asked for. */
+  readonly onPhone?: (
+    ask: AccessPhoneAsk,
+  ) => Promise<{ readonly problem: string | null; readonly number?: string }>;
+  /** The server ends a chat's job (the chat is done, or a page ended it). */
+  readonly onEndJob?: (threadId: string) => void;
   /** Whether a stream for this chat may open (null: an `ssh` outside the app's chats, never). */
   readonly allowed?: (threadId: string | null) => boolean;
   /** A chat without a grant tried to reach the machine: its person is asked. */
   readonly onAsk?: (threadId: string, chat: string) => void;
+  /** The chats' requests that wait for this computer's person on the server, all of them, on every change. */
+  readonly onAsks?: (asks: readonly AccessAskShown[]) => void;
   /** A session stream is being opened for an allowed chat: what it runs and asks for is named by that chat. */
   readonly onOpen?: (stream: number, threadId: string | null, chat: string | undefined) => void;
   /** The server (any paired page) asked access off. */
@@ -73,17 +99,25 @@ export class MachineLink {
   readonly #deps: LinkDeps;
   readonly #ws: WebSocket;
   #authed = false;
+  /** The server said that it knows jobs. */
+  #knowsJobs = false;
   readonly #streams = new Map<number, Stream>();
   #closed = false;
   /** Streams opened this minute: each starts an sshd as root's child, so a server may not open them without end. */
   #opens = { minute: 0, count: 0 };
+  /** What phones asked this minute: each is a question to the guard. */
+  #phoneAsks = { minute: 0, count: 0 };
   /** When the server was last heard from: it pings every 15 s, so 45 s of silence means the network dropped. */
   #heardAt = Date.now();
   readonly #silence: ReturnType<typeof setInterval>;
 
   constructor(deps: LinkDeps) {
     this.#deps = deps;
-    const url = `${deps.serverOrigin.replace(/^http/, "ws")}${DEVICE_ACCESS_PATHS.link}`;
+    const url = `${deps.serverOrigin.replace(/^http/, "ws")}${
+      (deps.jobs?.() ?? null) === null
+        ? DEVICE_ACCESS_PATHS.link
+        : accessLinkPath(DEVICE_ACCESS_PATHS.link)
+    }`;
     this.#ws = deps.socket?.(url) ?? new WebSocket(url);
     this.#ws.addEventListener("message", (event) => {
       this.#heardAt = Date.now();
@@ -104,7 +138,13 @@ export class MachineLink {
   sendState(): void {
     if (!this.#authed) return;
     const { state, reviewPending, sessionKey, reach } = this.#deps.state();
-    const grants = this.#deps.grants?.();
+    const jobs = state.on ? (this.#deps.jobs?.() ?? []) : [];
+    const phones = this.#knowsJobs ? (this.#deps.phones?.() ?? null) : null;
+    const allowed = this.#deps.grants?.();
+    const grants =
+      allowed === undefined || this.#knowsJobs
+        ? allowed
+        : [...new Set([...allowed, ...jobs.map((job) => job.threadId)])];
     this.#send({
       type: "state",
       state,
@@ -112,6 +152,15 @@ export class MachineLink {
       ...(sessionKey === undefined ? {} : { sessionKey }),
       ...(state.on && reach !== undefined ? { reach: [...reach] } : {}),
       ...(grants === undefined ? {} : { grants: [...grants] }),
+      ...(this.#knowsJobs ? { jobs: [...jobs] } : {}),
+      ...(phones === null
+        ? {}
+        : {
+            phones: phones.map(({ id, name }) => ({ id, name })),
+            shared: (this.#deps.shared?.() ?? [])
+              .slice(0, SHARED_FOLDERS_SAID)
+              .map(({ path, write }) => ({ path, write })),
+          }),
     });
   }
 
@@ -196,6 +245,7 @@ export class MachineLink {
           ),
         });
         this.#authed = true;
+        this.#knowsJobs = frame.knows?.includes(ACCESS_KNOWS_JOBS) === true;
         this.sendState();
         this.#deps.onAuthenticated?.();
         return;
@@ -246,7 +296,33 @@ export class MachineLink {
       case "off":
         this.#deps.onOff();
         return;
+      case "end-job":
+        this.#deps.onEndJob?.(frame.threadId);
+        return;
+      case "phone":
+        void this.#phone(frame.n, frame.ask);
+        return;
+      case "asks":
+        this.#deps.onAsks?.(frame.asks);
+        return;
     }
+  }
+
+  /** Passes on what a phone asks, and its answer. The guard alone decides; a server may not ask it without end. */
+  async #phone(n: number, ask: AccessPhoneAsk): Promise<void> {
+    const minute = Math.floor(Date.now() / 60_000);
+    if (this.#phoneAsks.minute !== minute) this.#phoneAsks = { minute, count: 0 };
+    this.#phoneAsks.count += 1;
+    const { problem, number } =
+      this.#phoneAsks.count > 60
+        ? { problem: "too many requests this minute. Try again in a minute" }
+        : ((await this.#deps.onPhone?.(ask)) ?? { problem: "this computer takes no phone" });
+    this.#send({
+      type: "phone-answer",
+      n,
+      problem: problem?.slice(0, 300) ?? null,
+      ...(number === undefined ? {} : { number }),
+    });
   }
 
   async #open(id: number, threadId: string | null, chat: string | undefined): Promise<void> {
@@ -291,7 +367,7 @@ export class MachineLink {
       writing: Promise.resolve(),
     };
     this.#streams.set(id, stream);
-    const guard = await this.#deps.openStream(id, {
+    const guard = await this.#deps.openStream(id, threadId, {
       data: (bytes) => {
         stream.queue.push(bytes.slice());
         this.#flush(id, stream);

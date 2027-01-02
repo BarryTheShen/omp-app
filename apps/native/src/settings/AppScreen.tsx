@@ -13,16 +13,14 @@ import { serverUpdateNote, serverUpdateOf, useServerUpdate } from "../serverUpda
 import { colors } from "../theme";
 import { useToTop } from "../toTop";
 import { PageTitleContext } from "../UsageTab";
-import { BundlePart } from "./app/BundlePart";
+import { AboutPart } from "./app/AboutPart";
 import { DevicesPart } from "./app/DevicesPart";
 import { LookPart } from "./app/LookPart";
 import { NewChatsPart } from "./app/NewChatsPart";
 import { NotificationsPart } from "./app/NotificationsPart";
-import { OmpPart } from "./app/OmpPart";
 import { SearchPart } from "./app/SearchPart";
-import { DebugPart, QuickPromptsPart, ServerPart, SharingPart } from "./app/SmallParts";
+import { DebugPart, QuickPromptsPart, ServerPart } from "./app/SmallParts";
 import { StayPart } from "./app/StayPart";
-import { VersionPart } from "./app/VersionPart";
 import { VoicePart } from "./app/VoicePart";
 import { WakeUpsPart } from "./app/WakeUpsPart";
 import { WatchesPart } from "./app/WatchesPart";
@@ -120,8 +118,8 @@ function partOn(part: string, client: AppClient, origin: string, onForget: () =>
     case "version":
       return (
         <>
-          <VersionPart client={client} />
-          <BundlePart />
+          <AboutPart client={client} />
+          <DebugPart client={client} />
         </>
       );
     case "look":
@@ -143,20 +141,14 @@ function partOn(part: string, client: AppClient, origin: string, onForget: () =>
       return <DevicesPart client={client} />;
     case "your-yes":
       return <YourYesPart client={client} />;
-    case "sharing":
-      return <SharingPart client={client} />;
     case "new-chats":
       return <NewChatsPart client={client} />;
-    case "omp":
-      return <OmpPart client={client} />;
     case "wake-ups":
       return <WakeUpsPart client={client} />;
     case "watches":
       return <WatchesPart client={client} />;
     case "search":
       return <SearchPart client={client} />;
-    case "debug-log":
-      return <DebugPart client={client} />;
     default:
       return null;
   }

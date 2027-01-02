@@ -18,12 +18,12 @@ appId: app.ompapp.native
 - takeScreenshot: ipad-kind
 - tapOn: "Persistent agent"
 - extendedWaitUntil:
-    visible: "Its work goes on for good: it stands under Agents."
+    visible: "A permanent chat, listed under Agents."
     timeout: 5000
 # The nearest box under it is the new chat's, at whichever side of another chat it stands.
 - tapOn:
     id: "message-box"
-    below: "Its work goes on for good: it stands under Agents."
+    below: "A permanent chat, listed under Agents."
 - eraseText: 60
 - inputText: "look after the shelves"
 - waitForAnimationToEnd
@@ -50,12 +50,12 @@ appId: app.ompapp.native
 # Its wake-ups, from the same menu: the list and the form of one stand in one sheet.
 - tapOn: "Wake-ups…"
 - extendedWaitUntil:
-    visible: "None yet."
+    visible: "No wake-ups yet."
     timeout: 10000
 - waitForAnimationToEnd
-- tapOn: "Add a wake-up"
+- tapOn: "Add wake-up"
 - extendedWaitUntil:
-    visible: "What it does then"
+    visible: "Instructions"
     timeout: 10000
 - takeScreenshot: ipad-wake-up-form
 - tapOn:

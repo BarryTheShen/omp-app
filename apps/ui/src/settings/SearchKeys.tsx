@@ -23,8 +23,8 @@ export function SearchKeys({
       <div className="mt-2 flex flex-col items-start gap-2 @lg:flex-row @lg:items-center @lg:gap-3">
         <p className="min-w-0 flex-1 text-sm text-t2">
           {controller === null
-            ? openAChat(client, "set search engine keys: they are saved through a chat.")
-            : "Keys for the web search engines (TinyFish, Keenable, Brave, Jina, Firecrawl and the others), a test search for each, and the order they are tried in."}
+            ? openAChat(client, "set search engine keys. The keys are saved through a chat.")
+            : "Keys, test searches and search order for the web search engines (TinyFish, Keenable, Brave, Jina, Firecrawl and others)."}
         </p>
         <Button
           variant="outline"

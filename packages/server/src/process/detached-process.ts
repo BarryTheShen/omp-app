@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { AppError, OmpProcessId, ProcessStatus } from "@omp-app/contracts";
 import {
   AppFailure,
+  asSentence,
   FolderPath,
   OmpProcessId as OmpProcessIdSchema,
   ThreadId,
@@ -401,7 +402,10 @@ class DetachedOmpProcess implements OmpProcess {
     } catch (error) {
       this.#setStatus("error");
       const message = error instanceof Error ? error.message : String(error);
-      const failed = failure("omp_exited", `The chat's program could not start: ${message}`);
+      const failed = failure(
+        "omp_exited",
+        `The chat's program could not start. ${asSentence(message)}`,
+      );
       this.#emit({ status: "error", error: failed.appError });
       throw failed;
     }
@@ -415,7 +419,10 @@ class DetachedOmpProcess implements OmpProcess {
       const failed =
         error instanceof AppFailure
           ? error
-          : failure("omp_exited", `The chat's program does not answer: ${String(error)}`);
+          : failure(
+              "omp_exited",
+              `Could not connect to the chat's program. ${asSentence(String(error))}`,
+            );
       this.#emit({ status: "error", error: failed.appError });
       throw failed;
     }
@@ -427,7 +434,7 @@ class DetachedOmpProcess implements OmpProcess {
     const deadline = Date.now() + (this.#options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS);
     for (;;) {
       if (child.exitCode !== null || child.signalCode !== null)
-        throw failure("omp_exited", "The chat's program ended before it was ready");
+        throw failure("omp_exited", "The chat's program stopped before it was ready");
       if (existsSync(path)) {
         try {
           return await Bun.connect({
@@ -444,7 +451,7 @@ class DetachedOmpProcess implements OmpProcess {
         }
       }
       if (Date.now() > deadline)
-        throw failure("omp_exited", "The chat's program did not open its socket in time");
+        throw failure("omp_exited", "The chat's program took too long to start");
       await Bun.sleep(50);
     }
   }
@@ -485,7 +492,9 @@ class DetachedOmpProcess implements OmpProcess {
 
   writeLine(line: string): Promise<void> {
     if (this.#socket === undefined)
-      return Promise.reject(failure("omp_exited", "Not sent: the chat's program is not connected"));
+      return Promise.reject(
+        failure("omp_exited", "Could not send data to the chat's program. It is not connected"),
+      );
     this.#outgoing.push(new TextEncoder().encode(line));
     const done = new Promise<void>((resolve) => this.#drained.push(resolve));
     this.#send();
@@ -641,7 +650,7 @@ class DetachedOmpProcess implements OmpProcess {
     // A host this server attached to has no child to watch: its link closing on its own is its end.
     if (this.#child === undefined && !this.#terminal) {
       this.#terminal = true;
-      void this.#toldEnded("The chat's program ended");
+      void this.#toldEnded("The chat's program stopped");
     }
   }
 
@@ -654,7 +663,7 @@ class DetachedOmpProcess implements OmpProcess {
     const failed = failure(
       "omp_exited",
       memory
-        ? `The chat's program took more memory than one chat may${this.#memoryMax === undefined ? "" : ` (${this.#memoryMax} of the computer's)`}, so the system ended it`
+        ? `The chat's program used more memory than one chat is allowed${this.#memoryMax === undefined ? "" : ` (${this.#memoryMax} of the computer's)`}, so the system stopped it`
         : reason,
     );
     this.#emit({ status: "exited", error: failed.appError });
@@ -670,7 +679,7 @@ class DetachedOmpProcess implements OmpProcess {
       child?.signalCode !== null && child?.signalCode !== undefined
         ? `signal ${child.signalCode}`
         : `exit code ${child?.exitCode ?? "unknown"}`;
-    await this.#toldEnded(`The chat's program exited (${reason})`);
+    await this.#toldEnded(`The chat's program stopped (${reason})`);
     await this.#removeFiles();
   }
 

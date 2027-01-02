@@ -8,5 +8,5 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - tapOn: "A colour for the door: details.*"
 - extendedWaitUntil:
-    visible: "Open its chat"
+    visible: "Open chat"
     timeout: 20000

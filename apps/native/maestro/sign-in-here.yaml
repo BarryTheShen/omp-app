@@ -36,7 +36,7 @@ appId: app.ompapp.native
     timeout: 5000
 - takeScreenshot: sign-in-3-page
 # The page's own field is in front: what is typed goes there.
-- tapOn: "Type into the page"
+- tapOn: "Type in the page"
 - inputText: "soon-code"
 - takeScreenshot: sign-in-4-typing
 - tapOn: "Type"
@@ -54,7 +54,7 @@ appId: app.ompapp.native
     timeout: 120000
 - takeScreenshot: sign-in-6-goes-on
 - extendedWaitUntil:
-    visible: "stand-in's sign-in ends in 2 days.*"
+    visible: "stand-in's sign-in expires in 2 days.*"
     timeout: 40000
 - takeScreenshot: sign-in-7-soon
 - tapOn: "Sign in again"
@@ -67,7 +67,7 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Later"
 - extendedWaitUntil:
-    notVisible: "stand-in's sign-in ends.*"
+    notVisible: "stand-in's sign-in expires.*"
     timeout: 10000
 - tapOn: "Chats"
 - tapOn: "Settings"

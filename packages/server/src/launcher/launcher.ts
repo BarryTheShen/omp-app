@@ -7,8 +7,15 @@
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
+import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { AccessAlias, LAUNCH_TICKET_PATH, LaunchTicket, SecretName } from "@omp-app/contracts";
+import {
+  ACCESS_JOB_LIMITS,
+  AccessAlias,
+  LAUNCH_TICKET_PATH,
+  LaunchTicket,
+  SecretName,
+} from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { stateDirectory } from "../logging";
@@ -26,65 +33,89 @@ export const USAGE = `Usage: ${brand.command} [folder] [options]${brand.command 
        omp-app thread <thread id> [--step <step>] [--text <words>] [--kind <kind>] [--title <name>] [--eta <time>] [--close]
        omp-app agent wake <agent> --from <name> <text>
        omp-app watch add <name> --for "<what for>" [options] -- <command> | list | stop <name>
+       omp-app access ask <computer> --for <time> --why "<one line>" [options] | status | done | withdraw
        omp-app secret [add <name> [--replace] | remove <name>]
        omp-app logs [--lines <n>]
        omp-app debug-report
        omp-app maintenance status | hold <minutes> <reason> | release | pause | resume <chat id>... | open <chat id>...
 
-Starts ${brand.name} and opens it in your browser. The app runs the omp release it is built for,
-which its package holds.
+Starts ${brand.name} and opens it in your browser. The package includes the omp version that the app
+uses.
 
-  folder         the folder to work in (default: the current folder)
-  --port <n>     port to listen on (default: ${DEFAULT_PORT}, or a free port if that one is taken)
+  folder         the working folder (default: the current folder)
+  --port <n>     the port of the server (default: ${DEFAULT_PORT}, or a free port if it is in use)
   --no-open      do not open the browser
   -v, --version  print the version
   -h, --help     print this help
 
-omp in the terminal, on the same chats:
-  tui            opens omp's own terminal app in the folder, in a tmux session that keeps running
-                 when you leave it (Ctrl+B, then D) or lose the connection; run it again to go back.
-                 omp's own options go after --, for example: omp-app tui -- --resume <chat id>
+Use omp in the terminal with the same chats:
+  tui            open omp's own terminal app in the folder, in a tmux session. The session continues
+                 when you leave it (Ctrl+B, then D) or lose the connection. Run the command again
+                 to return. Enter omp's own options after --.
+                 Example: omp-app tui -- --resume <chat id>
 
-Each device that opens the app pairs once, and stays paired until it is removed:
-  pair           print a one-time code for a new device: open the app's address on it and enter
-                 the code (it works once, for 10 minutes). A device already paired can also allow
-                 a new one, or make a code in Settings → App → Devices.
-  devices        list the paired devices; devices remove <device> removes one, by its id (or the
-                 start of it) or its name: its key stops working and its open windows close
+Manage paired devices. Each device is paired once and stays paired until you remove it:
+  pair           print a one-time code for a new device. Open the app's address on that device and
+                 enter the code. The code works once and expires after 10 minutes. You can also
+                 allow a device or create a code in Settings → App → Devices.
+  devices        list the paired devices
+  devices remove <device>
+                 remove a device by its name, its ID or the start of its ID. Its key no longer
+                 works, and its open windows close.
 
-What the app can do, looked up in its own guide:
-  guide <words>  the places of the guide that have them; without words, what it covers;
-                 for example: omp-app guide queue a message
+Search the app's guide:
+  guide <words>  print the parts of the guide that contain the words. Without words, print the
+                 topics. Example: omp-app guide queue a message
 
-A job's word to a Workbench thread when it ends, so the thread follows the work by itself:
+Update a Workbench thread when a job ends:
   thread <thread id> [--step <name or number>] [--text <words>] [--kind <kind>] [--title <name>]
          [--eta <time>] [--close]
-                 tick the step the job finished, post its words, sort the thread (bug, feature,
-                 task or question), name it, say when its work is there (+90m, +2h, +3d, an ISO
-                 time with its zone, none), close it (one or more);
-                 for example: bash release.sh && omp-app thread <thread id> --step Release --close
+                 complete a step, post a text, set the kind (bug, feature, task or question), rename
+                 the thread, set the expected time (+90m, +2h, +3d, an ISO time with its zone, or
+                 none), or close the thread. Use at least one option.
+                 Example: bash release.sh && omp-app thread <thread id> --step Release --close
 
-A program's word to an agent, which wakes it and gives it a job (a watcher that found something):
+Start a job of an agent from a program:
   agent wake <agent> --from <name> <text>
-                 the agent by its name or id; --from is the program's name, which the agent's page
-                 must list under "Wakes it"; - for the text reads it from what comes in. The same
-                 words from the same program within an hour are one job;
-                 for example: df -h | omp-app agent wake keeper --from disk -
+                 enter the agent's name or ID. --from is the name of the program, which must be
+                 listed under Triggers on the agent's page. Use - as the text to read it from a
+                 pipe. The same text from the same program within one hour starts only one job.
+                 Example: df -h | omp-app agent wake keeper --from disk -
 
-A program that looks after something for hours or days, kept by the app: it runs on beside the chat
-that starts it, and again after the computer or the app was restarted (Settings → App → Watches):
+Keep a program running for hours or days. It continues after the chat's turn and after a restart of
+the computer or the app (Settings → App → Watches):
   watch add <name> --for "<what for>" [--thread <thread id>] [--until <time>] [--every <time>]
             [--keep] [--replace] -- <command> [<argument> ...]
-                 runs the command in this folder; its end, with its last lines, is posted to the
-                 thread and told to that thread's chat. --until stops it then ("+3d", or a time
-                 with its zone). --every runs it again and again (30s, 10m, 6h) until it ends well:
-                 that is how it says that it found something. --keep starts it again however it ends.
-                 Of this shell it keeps the folder and PATH, nothing else;
-                 for example: omp-app watch add nc-cert --for "the new certificate" --every 10m
+                 run the command in this folder. When it ends, its last lines are posted to the
+                 thread and sent to the thread's chat.
+                 --until stops it at a time ("+3d", or a time with its zone).
+                 --every repeats it (30s, 10m, 6h) until it ends without an error, which means that
+                 it found something.
+                 --keep restarts it each time it ends.
+                 The command receives only the folder and PATH of this shell.
+                 Example: omp-app watch add nc-cert --for "the new certificate" --every 10m
                  --thread <thread id> -- bash -c 'curl -sf https://example.com >/dev/null'
-  watch list     the watches, each with what it does now
+  watch list     list the watches with their status
   watch stop <name>
-                 stop one and take it off the list
+                 stop a watch and remove it from the list
+
+Access to a linked computer for the chat that runs it, asked once for a whole job (Agent access):
+  access ask <computer> --for <time> [--folder <path> [--write]]... [--sudo <time>]
+             --why "<one line>" [--thread <thread id>]
+                 asks the computer's owner for all of it at once: a time (30m, 1h, 8h at most), up to
+                 6 folders of theirs ('~/<folder>' or a full path, to read, or with --write after it
+                 to change too), and sudo (30m at most). Ends with 0 and prints where the folders are
+                 when all of it is allowed already; with 3 when the owner was asked: the answer comes
+                 into the chat as a notice. A new request takes the place of the chat's last one for
+                 that computer. --thread adds a question to that Workbench thread, which the app
+                 settles itself; for example: omp-app access ask laptop --for 1h --folder '~/app'
+                 --write --why "fix the build there"
+  access status [<computer>]
+                 what this chat may use, where and until when
+  access done [<computer>]
+                 ends this chat's access: its sessions, folders and sudo there end with it
+  access withdraw <computer>
+                 takes this chat's open request back
 
 Your own browser for the app's chats, from the computer it runs on (Browser panel → Your own
 browser, with omp's relay extension in that browser):
@@ -95,42 +126,42 @@ browser, with omp's relay extension in that browser):
                  pairs as a device with a one-time code (--code, or it asks); the desktop app runs
                  it by itself.
 
-The app's link (the address with #token=) opens it on this computer only, and stays the same when
-the app restarts. Every other device pairs.
+The app's link (the address with #token=) works only on this computer. It stays the same when the app
+restarts. All other devices must be paired.
 
-Secrets for omp's Hide Secrets, which a chat's AI sees only as placeholders (also in the app:
-Settings → Providers → Secrets):
-  secret         list the saved secrets: each name and the placeholder a chat's AI sees
+Manage secrets for omp's Hide Secrets. Agents see them only as placeholders. You can also manage them
+in the app, in Settings → Providers → Secrets:
+  secret         list the names of the saved secrets and their placeholders
   secret add <name>
-                 save what comes in (a pipe, or typed into the terminal: it is not shown) as a
-                 secret, and turn Hide Secrets on. A command a chat runs with its placeholder gets
-                 the value. For example: openssl rand -hex 32 | omp-app secret add API_KEY
+                 save a value from a pipe or the terminal (it is not displayed) as a secret, and turn
+                 on Hide Secrets. Commands with the placeholder receive the value.
+                 Example: openssl rand -hex 32 | omp-app secret add API_KEY
   secret add <name> --replace
-                 the same, for a secret already saved: its new value takes the old one's place
+                 replace the value of a saved secret
   secret remove <name>
                  remove a saved secret
 
-Problems? The app keeps a log of what it does (never your prompts, files or keys):
-  logs           print where the log is and its last lines (--lines sets how many, default 100)
-  debug-report   write omp-app-debug-<time>.log in this folder, ready to attach to a GitHub issue
-                 (to work in a folder that is really named logs, write ./logs)
+Find the cause of a problem. The app's log never contains your prompts, files or keys:
+  logs           print the location of the log and its last lines (--lines sets the number,
+                 default 100). To use a folder that is named logs, enter ./logs.
+  debug-report   create omp-app-debug-<time>.log in this folder. Attach it to a GitHub issue.
 
-For an omp update (the app's automatic update uses these; each prints JSON):
+Prepare an omp update. The automatic update uses these commands, and each prints JSON:
   maintenance status
-                 the server, its omp and health, the update hold, and each running chat: the
-                 omp it runs, whether it has settled and whether it is paused
+                 show the server, its omp version and health, the update hold, and each running chat
+                 with its omp version and status
   maintenance hold <minutes> <reason>
-                 hold queued tasks and the app's continues after a usage limit, for 1 to 240
-                 minutes; it ends by itself, and holding again makes it last longer
+                 stop queued tasks and automatic continues after a usage limit for 1 to 240
+                 minutes. The hold ends automatically. Run the command again to extend it.
   maintenance release
                  end the hold
   maintenance pause
-                 pause every running chat
+                 pause all running chats
   maintenance resume <chat id> [<chat id> ...]
-                 resume the chats named
+                 resume these chats
   maintenance open <chat id> [<chat id> ...]
-                 open the chats named from their files and leave them running (a chat an
-                 update found stopped); prints which opened, and why one did not
+                 open these chats from their files and keep them running. Prints which chats opened,
+                 and the reason for each that did not.
 `;
 
 export type LauncherArgs = {
@@ -150,6 +181,7 @@ export type LauncherArgs = {
     | "guide"
     | "thread"
     | "watch"
+    | "access"
     | "agent";
   readonly folder: string | undefined;
   readonly port: number | undefined;
@@ -176,7 +208,96 @@ export type LauncherArgs = {
   readonly wake?: AgentWakeCommand;
   /** For `watch add|list|stop`: what the running app is asked (`WatchCommand`). */
   readonly watch?: WatchAsked;
+  /** For `access ask|status|done|withdraw`: what the running app is asked (`AccessCommand`), its chat aside. */
+  readonly access?: AccessAsked;
 };
+
+/** `omp-app access …` as the app takes it (`AccessCommand`), which checks what is in it. */
+export type AccessAsked =
+  | { readonly action: "status" | "done"; readonly computer?: string }
+  | { readonly action: "withdraw"; readonly computer: string }
+  | {
+      readonly action: "ask";
+      readonly computer: string;
+      readonly minutes: number;
+      readonly folders: readonly { readonly path: string; readonly write: boolean }[];
+      readonly sudoMinutes: number | null;
+      readonly why: string;
+      readonly thread?: string;
+    };
+
+const ACCESS_USE =
+  'Use omp-app access ask <computer> --for <time> [--folder <path> [--write]]... [--sudo <time>] --why "<one line>" [--thread <thread id>], omp-app access status [<computer>], omp-app access done [<computer>], or omp-app access withdraw <computer>.';
+
+/** `30m`, `1h`, `1h30m` as minutes; null when it is none of them. */
+function minutesOf(text: string): number | null {
+  const [, hours, minutes] = /^(?:([0-9]{1,3})h)?(?:([0-9]{1,3})m)?$/.exec(text) ?? [];
+  const all = Number(hours ?? 0) * 60 + Number(minutes ?? 0);
+  return all > 0 ? all : null;
+}
+
+/**
+ * `access`'s words after the command; a message when they ask for nothing it knows. `home` is this computer's home folder:
+ * what a shell makes of an unquoted `~/app`, which means the folder there.
+ */
+export function parseAccess(argv: readonly string[], home = homedir()): AccessAsked | string {
+  const [action = "status", computer, ...rest] = argv;
+  if (computer?.startsWith("-") === true) return ACCESS_USE;
+  if (action === "status" || action === "done")
+    return rest.length > 0
+      ? ACCESS_USE
+      : { action, ...(computer === undefined ? {} : { computer }) };
+  if (computer === undefined) return ACCESS_USE;
+  if (action === "withdraw") return rest.length > 0 ? ACCESS_USE : { action, computer };
+  if (action !== "ask") return ACCESS_USE;
+  const folders: { path: string; write: boolean }[] = [];
+  const said = new Map<string, string>();
+  for (let at = 0; at < rest.length; at += 1) {
+    const flag = rest[at] ?? "";
+    if (flag === "--write") {
+      const folder = folders.at(-1);
+      if (folder === undefined) return "--write goes after the --folder it is for.";
+      folder.write = true;
+    } else if (["--for", "--folder", "--sudo", "--why", "--thread"].includes(flag)) {
+      at += 1;
+      const value = rest[at] ?? "";
+      if (value.trim() === "") return `${flag} requires a value.`;
+      if (flag !== "--folder") said.set(flag.slice(2), value);
+      else if (value.startsWith(`${home}/`))
+        folders.push({ path: `~${value.slice(home.length)}`, write: false });
+      else if (/^~?\//.test(value)) folders.push({ path: value, write: false });
+      else
+        return `--folder takes a full path on that computer, or '~/<folder>' in quotes for one in its owner's home, not ${value}.`;
+    } else return `${flag} is no option of omp-app access ask. ${ACCESS_USE}`;
+  }
+  const {
+    minutes: longest,
+    sudoMinutes: longestSudo,
+    folders: most,
+    why: whyMost,
+  } = ACCESS_JOB_LIMITS;
+  const minutes = minutesOf(said.get("for") ?? "");
+  if (minutes === null || minutes > longest)
+    return `Say for how long: --for 30m, or --for 2h; ${longest / 60}h at most.`;
+  const sudo = said.get("sudo");
+  const sudoMinutes = sudo === undefined ? null : minutesOf(sudo);
+  if (sudo !== undefined && (sudoMinutes === null || sudoMinutes > longestSudo))
+    return `--sudo takes a time such as 10m, ${longestSudo}m at most.`;
+  if (folders.length > most) return `At most ${most} folders can be asked for at once.`;
+  const why = said.get("why")?.trim() ?? "";
+  if (why === "" || why.length > whyMost)
+    return `Say why in one line: --why "<one line>", ${whyMost} characters at most. The owner of the computer reads it.`;
+  const thread = said.get("thread");
+  return {
+    action,
+    computer,
+    minutes,
+    folders,
+    sudoMinutes,
+    why,
+    ...(thread === undefined ? {} : { thread }),
+  };
+}
 
 /** `omp-app watch …` as the app takes it (`WatchCommand`), which checks what is in it. */
 export type WatchAsked =
@@ -367,6 +488,12 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
     return typeof watch === "string"
       ? { ok: false, message: watch }
       : { ok: true, args: { ...NO_ARGS, command: "watch", watch } };
+  }
+  if (argv[0] === "access") {
+    const access = parseAccess(argv.slice(1));
+    return typeof access === "string"
+      ? { ok: false, message: access }
+      : { ok: true, args: { ...NO_ARGS, command: "access", access } };
   }
   if (argv[0] === "agent") {
     const wake = parseAgentWake(argv.slice(1));

@@ -769,7 +769,7 @@ class PiChat implements HarnessedChat {
 }
 
 const STILL_TOO_LONG =
-  "This chat is too long for its model, also summed up. Choose a model with a larger window, or go on in a new chat.";
+  "This chat is too long for its model, even with a summary. Select a model with a larger context window, or continue in a new chat.";
 const NO_MODEL = noModelWords("Sign-in for pi");
 
 /** The last messages a person said in a chat, by their entries. */

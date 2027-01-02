@@ -119,6 +119,10 @@ function askForm(questions: readonly FormQuestion[]): { readonly html: string } 
   return { html: `<form>${questions.map(fieldset).join("")}</form>` };
 }
 
+/** What omp says between two messages when the day has changed: no order, and not the last thing the person wrote. */
+const NEW_DAY =
+  /^<system-reminder>\s*Today: [\d-]+; current working directory: [^\n]*\s*<\/system-reminder>$/;
+
 function text(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -1490,6 +1494,9 @@ const server = Bun.serve({
     const body = (await request.json()) as Request;
     await requestLog.write(`${JSON.stringify(body)}\n`);
     await requestLog.flush();
+    body.messages = body.messages?.filter(
+      (message) => message.role !== "user" || !NEW_DAY.test(text(message.content).trim()),
+    );
     if (steerStepUndone(body.messages)) await Bun.sleep(1_000);
     const value = reply(body);
     if ("refused" in value) {

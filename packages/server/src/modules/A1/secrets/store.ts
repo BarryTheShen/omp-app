@@ -136,7 +136,7 @@ export class SecretStoreService {
     // space: kept, it would be hidden only where it appears with them.
     const value = args.value.trim();
     if (value.length < SECRET_MIN_LENGTH)
-      throw refused(`A secret needs ${SECRET_MIN_LENGTH} characters or more.`);
+      throw refused(`A secret must have at least ${SECRET_MIN_LENGTH} characters.`);
     // A replaced secret keeps the name it was saved under, whatever the case it was asked by.
     let name = args.name;
     await this.#locked(async () => {

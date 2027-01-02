@@ -25,6 +25,7 @@ import {
   beginRound,
   boxed,
   type DoneThread,
+  ELSEWHERE,
   EMPTY_DRAFT,
   follow,
   type Given,
@@ -78,6 +79,8 @@ export class RoundRun {
   #keeping: ReturnType<typeof setTimeout> | undefined;
   /** omp's questions whose own card is sending their answer. */
   readonly #answering = new Set<string>();
+  /** What the person did in a question itself, in place of an answer. */
+  readonly #did = new Map<string, string>();
   /** The questions whose kept draft was read. */
   readonly #read = new Map<string, Promise<void>>();
   /** What is kept of each, as this round read or kept it; `here`: on this device alone. */
@@ -112,9 +115,24 @@ export class RoundRun {
     const round = this.#round;
     const now = Date.now();
     const waiting = this.#waiting();
-    this.#set(
-      round === null ? beginRound(waiting, now) : follow(round, waiting, this.#answering, now),
-    );
+    if (round === null) {
+      this.#set(beginRound(waiting, now));
+      return;
+    }
+    const next = follow(round, waiting, this.#answering, now);
+    const before = round.left[0]?.key;
+    const did = before === undefined ? undefined : this.#did.get(before);
+    const went = did !== undefined && next.told === ELSEWHERE && next.left[0]?.key !== before;
+    this.#set(went ? { ...next, told: did } : next);
+  }
+
+  /**
+   * The person did in the question itself what it asks for (allowed a chat on a computer), and it goes as the server hears
+   * of that: what is said then. Null: it did not come about.
+   */
+  did(key: string, words: string | null): void {
+    if (words === null) this.#did.delete(key);
+    else this.#did.set(key, words);
   }
 
   answer(answer: WorkThreadAnswer): void {

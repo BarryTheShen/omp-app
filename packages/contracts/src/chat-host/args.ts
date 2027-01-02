@@ -35,6 +35,18 @@ export const CHAT_HOST_LEASES_ARG = "__omp_app_leases";
 export const CHAT_HOST_WALL_ARG = "__omp_app_wall";
 
 /**
+ * The first argument that makes the chat host program the native host of omp's extension in a browser (the browser starts
+ * it): it brings the extension's connection to what listens on the port that follows, on this computer.
+ */
+export const CHAT_HOST_BROWSER_ARG = "__omp_app_browser";
+
+/** The variable that names the app's door to the person's own browser to a chat (`browser/door.ts` in the server). */
+export const BROWSER_DOOR_ENV = "OMP_APP_BROWSER_DOOR";
+
+/** The first argument that makes the chat host program print omp's extension for a browser (`BrowserExtension`). */
+export const CHAT_HOST_EXTENSION_ARG = "__omp_app_extension";
+
+/**
  * The first argument that makes the chat host program run the person's MCP servers for the chats of other harnesses than
  * omp, which has them itself: `McpProgramRequest` lines on stdin, `McpProgramLine`s on stdout, until stdin closes. The
  * server keeps one such program while there are such chats.

@@ -9,9 +9,12 @@ import { brand } from "@omp-app/contracts/brand";
 import "../src/omp-host/own-environment";
 
 import { existsSync, fstatSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  ACCESS_COMMAND_PATH,
+  type AccessCommandAnswer,
   AGENT_WAKE_PATH,
   AppFailure,
   asSentence,
@@ -23,7 +26,7 @@ import {
 } from "@omp-app/contracts";
 import { probeOmp } from "../src/capabilities/omp-version";
 import { runDeviceSsh } from "../src/devices/access/device-ssh";
-import { accessProxySocket, accessRuntimeFolder } from "../src/devices/access/paths";
+import { accessProxySocket, accessRuntimeFolder, chatScopeOf } from "../src/devices/access/paths";
 import { FRAME_ANCESTORS_ENV, parseFrameAncestors } from "../src/frame-ancestors";
 import { keepLaunchToken, launchTokenFile } from "../src/launch-token";
 import {
@@ -54,7 +57,7 @@ import {
   USAGE,
 } from "../src/launcher/launcher";
 import { runMaintenance } from "../src/launcher/maintenance-cli";
-import { startRelayCarrier } from "../src/launcher/relay-carrier";
+import { carrierName, startRelayCarrier } from "../src/launcher/relay-carrier";
 import { readSecretValue, runSecretCommand } from "../src/launcher/secrets-cli";
 import { holdServerLock } from "../src/launcher/server-lock";
 import { serviceRunsOn } from "../src/launcher/service";
@@ -354,7 +357,7 @@ if (args.command === "relay" && args.relay !== undefined) {
     server: relay.server,
     port: relay.port,
     keysFile: join(logDir, "relay-keys.json"),
-    name: `Browser relay on ${hostname()}`.slice(0, 60),
+    name: carrierName(hostname()),
     code: relay.code,
     askCode: async () => {
       process.stdout.write(
@@ -401,6 +404,16 @@ if (args.command === "agent" && args.wake !== undefined) {
   );
   console.log(`${job.title}${job.thread === null ? "" : `: thread ${job.thread}`}`);
   process.exit(0);
+}
+if (args.command === "access" && args.access !== undefined) {
+  // The chat it runs in is known by its process's own systemd scope, as for its ssh.
+  const scope = chatScopeOf(await readFile("/proc/self/cgroup", "utf8").catch(() => ""));
+  const { said, exit } = await tellApp<AccessCommandAnswer>(ACCESS_COMMAND_PATH, {
+    ...args.access,
+    scope,
+  });
+  console.log(said);
+  process.exit(exit);
 }
 if (args.command === "watch" && args.watch !== undefined) {
   console.log((await tellApp<{ said: string }>(WATCH_COMMAND_PATH, args.watch)).said);

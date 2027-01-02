@@ -24,6 +24,7 @@ import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { type ItemEdit, type Press, pressedItems } from "../pressed";
 import { inOrder } from "../sidebar/inOrder";
+import { offerUndo } from "../undoOffer";
 import { usePresses } from "../useAtPress";
 import { describeNotice } from "../vendor/collab-web/lib/notices";
 import { problemWords } from "./problems";
@@ -140,8 +141,11 @@ export function useTasks(client: AppClient): {
       sendNow: (id) =>
         press(id, { fields: { when: { kind: "free" }, after: null } }, () => port.sendNow({ id })),
       // The task below moves up at the press, under the pointer.
-      remove: async (id) =>
-        pressed.double() ? undefined : press(id, { gone: true }, () => port.remove({ id })),
+      remove: async (id) => {
+        if (pressed.double()) return;
+        await press(id, { gone: true }, () => port.remove({ id }));
+        offerUndo("Task removed", () => port.putBack({ id }));
+      },
     };
   }, [client, pressed]);
   return { tasks: shown, problem, edit };

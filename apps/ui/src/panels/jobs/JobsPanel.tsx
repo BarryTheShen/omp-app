@@ -1,4 +1,3 @@
-import type { AppClient } from "@omp-app/client";
 import { AppFailure, asSentence } from "@omp-app/contracts";
 import {
   type JobDetail,
@@ -10,7 +9,6 @@ import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../../chat/controller";
-import { pauseAllChats } from "../../chat/pauseAll";
 import { lastSeenOf } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useStatusSection } from "../../status/useStatus";
@@ -63,65 +61,14 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /**
  * The focused chat's background jobs, as omp's jobs sheet lists them: running, then recent. A click opens a job's
- * command and output, with Cancel job for one of the chat's own; a subagent's job opens that subagent. omp emits
- * no event for a job, so the tab reads them every second while the page shows. Above them, Pause all and Resume all
- * hold or release every running chat (omp's `/pause` in each).
+ * command and output, with Stop job for one of the chat's own; a subagent's job opens that subagent. omp emits
+ * no event for a job, so the tab reads them every second while the page shows.
  */
-export function JobsPanel({
-  client,
-  chat,
-}: {
-  readonly client: AppClient;
-  readonly chat: ChatController | null;
-}): ReactNode {
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PauseAll client={client} />
-      {chat === null ? (
-        <p className="px-4 py-3 text-[0.8125rem] text-t3">
-          Open a chat to see its background jobs.
-        </p>
-      ) : (
-        <Jobs key={chat.threadId ?? "new"} chat={chat} />
-      )}
-    </div>
-  );
-}
-
-/** Pause all and Resume all, and what the last one did. */
-function PauseAll({ client }: { readonly client: AppClient }): ReactNode {
-  const [said, setSaid] = useState<{ readonly text: string; readonly failed: boolean } | null>(
-    null,
-  );
-  const [busy, setBusy] = useState(false);
-  const run = (paused: boolean): void => {
-    setBusy(true);
-    pauseAllChats(client, paused)
-      .then(
-        (text) => setSaid({ text, failed: false }),
-        (failure: unknown) => setSaid({ text: failureText(failure), failed: true }),
-      )
-      .finally(() => setBusy(false));
-  };
-  return (
-    <div className="flex flex-col gap-1 border-b border-l2 px-4 py-2">
-      <div className="flex items-center gap-2">
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(true)}>
-          Pause all chats
-        </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(false)}>
-          Resume all
-        </Button>
-      </div>
-      {said !== null && (
-        <p
-          role={said.failed ? "alert" : "status"}
-          className={said.failed ? "text-xs text-bad-ink" : "text-xs text-t3"}
-        >
-          {said.text}
-        </p>
-      )}
-    </div>
+export function JobsPanel({ chat }: { readonly chat: ChatController | null }): ReactNode {
+  return chat === null ? (
+    <p className="px-4 py-3 text-[0.8125rem] text-t3">Open a chat to see its background jobs.</p>
+  ) : (
+    <Jobs key={chat.threadId ?? "new"} chat={chat} />
   );
 }
 
@@ -208,6 +155,19 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
 
   const jobs = list === undefined ? [] : [...list.running, ...list.recent];
   const opened = openId === null ? undefined : jobs.find((job) => job.id === openId);
+  /** The jobs Stop was pressed on, until the list says that they ended. */
+  const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
+  const stop = (jobId: string): void => {
+    setStopping((was) => new Set(was).add(jobId));
+    setProblem(null);
+    chat.cancelJob(jobId).then(
+      () => readNow.current?.(),
+      (failure: unknown) => {
+        setStopping((was) => new Set([...was].filter((id) => id !== jobId)));
+        setProblem(`Could not stop the job. ${asSentence(failureText(failure))}`);
+      },
+    );
+  };
   useWaitProbe(chat.client, "jobs: list", list === undefined && !older, "jobs");
   return (
     <div data-tour="jobs-panel" className="flex min-h-0 flex-1 flex-col">
@@ -249,6 +209,8 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
                     key={job.id}
                     job={job}
                     now={now}
+                    stopping={stopping.has(job.id)}
+                    onStop={() => stop(job.id)}
                     onOpen={() =>
                       job.type === "task" && job.agentId !== undefined
                         ? openInChat(() => chat.openHelper(job.agentId))
@@ -273,10 +235,14 @@ function Jobs({ chat }: { readonly chat: ChatController }): ReactNode {
 function JobItem({
   job,
   now,
+  stopping,
+  onStop,
   onOpen,
 }: {
   readonly job: JobRow;
   readonly now: number;
+  readonly stopping: boolean;
+  readonly onStop: () => void;
   readonly onOpen: () => void;
 }): ReactNode {
   const status = STATUS[job.status];
@@ -285,12 +251,12 @@ function JobItem({
   const label = mono ? oneLine(job.label) : job.label;
   const age = ageOf(job, now);
   return (
-    <li>
+    <li className="flex items-center gap-1">
       <button
         type="button"
         onClick={onOpen}
         aria-label={`${label}: ${job.type}, ${status.said.toLowerCase()}, ${age}`}
-        className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex min-w-0 items-center gap-2">
           <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${status.dot}`} />
@@ -308,6 +274,18 @@ function JobItem({
           <span className="shrink-0 tabular-nums">{age}</span>
         </span>
       </button>
+      {job.own && job.status === "running" && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="shrink-0 max-sm:h-11 tablet:h-11"
+          aria-label={`Stop ${label}`}
+          disabled={stopping}
+          onClick={onStop}
+        >
+          {stopping ? "Stopping…" : "Stop"}
+        </Button>
+      )}
     </li>
   );
 }
@@ -331,7 +309,7 @@ function Fact({
 }
 
 /**
- * One job: its state, facts, command and output, read every second while it runs and once more as it ends; Cancel job
+ * One job: its state, facts, command and output, read every second while it runs and once more as it ends; Stop job
  * for one of the chat's own while it runs (omp's rule: a subagent's own job is the subagent's to stop).
  */
 function JobView({
@@ -413,7 +391,7 @@ function JobView({
           onCancelled();
         },
         (failure: unknown) =>
-          setProblem(`Could not cancel the job. ${asSentence(failureText(failure))}`),
+          setProblem(`Could not stop the job. ${asSentence(failureText(failure))}`),
       )
       .finally(() => setPending(false));
   };
@@ -435,7 +413,7 @@ function JobView({
         All jobs
       </button>
       {job === undefined || status === undefined ? (
-        <p className="px-2 text-[0.8125rem] text-t3">This job is no longer kept.</p>
+        <p className="px-2 text-[0.8125rem] text-t3">This job is no longer available.</p>
       ) : (
         <>
           <div className="flex flex-col gap-1 px-2">
@@ -511,7 +489,7 @@ function JobView({
               disabled={pending}
               onClick={cancel}
             >
-              Cancel job
+              Stop job
             </Button>
           )}
         </>

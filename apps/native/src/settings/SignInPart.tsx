@@ -67,7 +67,7 @@ export function SignInPart({ client }: { client: AppClient }) {
   return (
     <Section title="Sign-in">
       {chat === null ? (
-        <Text style={kit.muted}>{openAChat(client, "sign in: it is done inside a chat.")}</Text>
+        <Text style={kit.muted}>{openAChat(client, "sign in. The sign-in runs in a chat.")}</Text>
       ) : (
         <Providers chat={chat} />
       )}
@@ -96,7 +96,7 @@ export function Providers({ chat, program }: { chat: SignsIn; program?: SignInPr
         },
         (failure: unknown) => {
           setProviders((shown) => shown ?? []);
-          setProblem(`The providers could not be listed: ${failureWords(failure)}`);
+          setProblem(`Could not load the providers. ${asSentence(failureWords(failure))}`);
         },
       ),
     [chat, whose],
@@ -123,7 +123,7 @@ export function Providers({ chat, program }: { chat: SignsIn; program?: SignInPr
       )
       .finally(() => setBusy(null));
   };
-  if (providers === null) return <Text style={kit.muted}>Reading the providers…</Text>;
+  if (providers === null) return <Text style={kit.muted}>Loading the providers…</Text>;
   const signedIn = providers.filter((provider) => provider.authenticated);
   const choices = providers.filter((provider) => provider.available);
   const choose = (): void =>
@@ -207,7 +207,8 @@ function AccountsRow({
         setProblem(null);
       },
       (failure: unknown) => {
-        if (current) setProblem(`The accounts could not be listed: ${failureWords(failure)}`);
+        if (current)
+          setProblem(`Could not load the accounts. ${asSentence(failureWords(failure))}`);
       },
     );
     return () => {

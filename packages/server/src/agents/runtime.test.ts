@@ -39,10 +39,10 @@ test("no agent's page may name a port of the app's own", async () => {
   const store = await AgentStore.open(dir, { appPorts: () => ports });
   const naming = (host: string) =>
     store.save({ ...scout, can: { ...scout.can, hosts: [host] } }, null);
-  await expect(naming("127.0.0.1:9224")).rejects.toThrow(`${brand.name}'s own`);
+  await expect(naming("127.0.0.1:9224")).rejects.toThrow(`belongs to ${brand.name} itself`);
   // One the app takes later, as its browser does where another program has the browser's port.
   ports.push(41_000);
-  await expect(naming("localhost:41000")).rejects.toThrow(`${brand.name}'s own`);
+  await expect(naming("localhost:41000")).rejects.toThrow(`belongs to ${brand.name} itself`);
   expect((await naming("127.0.0.1:5173")).can.hosts).toEqual(["127.0.0.1:5173"]);
 });
 

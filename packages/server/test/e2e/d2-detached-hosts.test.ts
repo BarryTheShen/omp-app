@@ -647,7 +647,7 @@ describe("D2: hosts that outlive the server", () => {
       const terminal = await terminalOn({ folder, env }, Bun.env.OMP_APP_CHAT_HOST_BIN);
       terminal.open(["--resume", threadId]);
       await terminal.shows(/count-\d+ app-first/);
-      expect(await terminal.printed()).toContain("Taking a chat back from the app");
+      expect(await terminal.printed()).toContain("Moving a chat from the app to the terminal");
       expect(await sockets()).toEqual([]);
       await terminal.type("count_reply terminal-second");
       await terminal.shows(/count-\d+ terminal-second/);

@@ -167,7 +167,7 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
         await expect(page.getByText(/^127\.0\.0\.1:\d+$/)).toBeVisible();
         await page.screenshot({ path: join(screenshots, `sign-in-here-${viewport.width}.png`) });
         // Typed into the page through the field under it, as a phone does; Enter sends the page's form.
-        const type = page.getByRole("textbox", { name: "Type into the page" });
+        const type = page.getByRole("textbox", { name: "Type in the page" });
         await type.fill("good-code");
         await type.press("Enter");
 
@@ -275,7 +275,7 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
 
       const soon = page.getByRole("region", { name: "stand-in's sign-in" });
       await expect(soon).toContainText(
-        "stand-in's sign-in ends in 2 days. Chats that use it then stop.",
+        "stand-in's sign-in expires in 2 days. Chats that use it then stop.",
         {
           timeout: 30_000,
         },

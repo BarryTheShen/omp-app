@@ -102,6 +102,7 @@ import {
 } from "./model-hub";
 import { readModelMenu } from "./model-menu";
 import { appEvent } from "./omp-events";
+import { ownBrowserDoor } from "./own-browser";
 import { PlanMode } from "./plan";
 import {
   ExtensionMessageTracker,
@@ -1271,7 +1272,11 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   // Extensions' widgets belong to one conversation (omp 19.4.10): `/new` and a switch take them off, as on omp's
   // terminal, and the incoming conversation's `session_switch` hooks set their own.
   session.onBeforeSessionSwitchHooks(() => ui.stageSessionSwitchTeardown());
+  const atOwnBrowser = ownBrowserDoor(session.settings, process.env);
+  atOwnBrowser(session.sessionId);
   session.subscribe((event) => {
+    // A fork or a new chat has another id by now.
+    if (event.type === "agent_start") atOwnBrowser(session.sessionId);
     // omp's queue report names its messages by text only: the pictures they carry go with it (`QueuedImages`).
     if (event.type === "queue_update") {
       const images = queuedImages(session);

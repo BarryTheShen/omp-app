@@ -48,7 +48,7 @@ export function SignInHere({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-l2">
           {page === null ? (
             <p role="status" className="p-4 text-sm text-t2">
-              {problem === null ? "Opening the page…" : "The page did not open."}
+              {problem === null ? "Opening the page…" : "Could not open the page."}
             </p>
           ) : (
             <LiveView

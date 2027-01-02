@@ -61,10 +61,10 @@ realTest.describe("questions that wait for you", () => {
       });
       // The Questions button counts nothing: what stops the chat is counted on Workbench's.
       await expect(
-        rail(page).getByRole("button", { name: "Questions", exact: true }),
+        rail(page).getByRole("button", { name: "Side questions", exact: true }),
       ).toBeVisible();
-      await rail(page).getByRole("button", { name: "Questions", exact: true }).click();
-      const panel = side(page, "Questions");
+      await rail(page).getByRole("button", { name: "Side questions", exact: true }).click();
+      const panel = side(page, "Side questions");
       await expect(panel).toBeVisible();
       await expect(panel.getByRole("tab")).toHaveCount(0);
       await expect(panel.getByRole("region", { name: "The chat's questions" })).toHaveCount(0);
@@ -107,7 +107,7 @@ realTest.describe("questions that wait for you", () => {
       // Folded to one line, and shown again.
       await card.getByRole("button", { name: "Collapse the questions" }).click();
       await expect(card).toHaveCount(0);
-      const folded = page.getByRole("region", { name: "The chat's questions, folded" });
+      const folded = page.getByRole("region", { name: "The chat's questions, collapsed" });
       await expect(folded).toContainText("1 question is waiting for you");
       await folded.getByRole("button", { name: "Show" }).click();
       await expect(card).toBeVisible();

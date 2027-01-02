@@ -59,7 +59,7 @@ import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { AddSecretSheet } from "./AddSecretSheet";
-import { AttachPanel } from "./AttachPanel";
+import { AttachPanel, type PlanSwitch } from "./AttachPanel";
 import {
   CameraRefused,
   markersFor,
@@ -193,7 +193,7 @@ export function MessageBox({
   onSend,
   onQuick,
   onSpoken,
-  settings,
+  plan,
   stop = null,
   hold,
   chips,
@@ -262,8 +262,8 @@ export function MessageBox({
   readonly onQuick?: (prompt: string) => void;
   /** A recording's words, which come seconds after it ended: the box may be gone by then. */
   readonly onSpoken: (words: string, send: boolean) => void;
-  /** ＋'s row for the chat's settings, and which it has; absent: no such row. */
-  readonly settings?: { readonly detail: string; readonly onOpen: () => void };
+  /** ＋'s switch for plan mode; absent: no such row. */
+  readonly plan?: PlanSwitch;
   /** With nothing typed ↑ is ■ (omp works). */
   readonly stop?: { readonly stopping: boolean; readonly run: () => void } | null;
   /** What a touch and hold on ↑ does. */
@@ -1011,7 +1011,7 @@ export function MessageBox({
                 ? {}
                 : {
                     files: {
-                      detail: `Put a file in ${kind === "thread" ? "its" : "this"} chat's folder`,
+                      detail: `Put a file in ${kind === "thread" ? "its" : "this"} chat's folder for the agent`,
                       onPick: () => void attachFrom(filesTo),
                     },
                   })}
@@ -1031,17 +1031,18 @@ export function MessageBox({
                     },
                   }
                 : {})}
-              {...(settings === undefined
+              {...(hold === undefined
                 ? {}
                 : {
-                    settings: {
-                      detail: settings.detail,
-                      onOpen: () => {
+                    later: {
+                      ready: typed,
+                      onPress: () => {
                         leavePanel();
-                        settings.onOpen();
+                        hold.run();
                       },
                     },
                   })}
+              {...(plan === undefined ? {} : { plan })}
             />
           )}
         </Animated.View>

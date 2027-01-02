@@ -30,7 +30,7 @@ export function RolesScreen({
     return (
       <View style={styles.screen}>
         <Text style={[kit.muted, styles.pad]}>
-          {openAChat(client, "set the roles: its model hub reads them in the chat's folder.")}
+          {openAChat(client, "set the roles. The roles are loaded in the chat's folder.")}
         </Text>
       </View>
     );
@@ -67,7 +67,7 @@ export function RolesScreen({
       contentContainerStyle={styles.content}
     >
       <Text style={styles.words}>
-        Which model each role uses (default, slow, smol, …) and at which thinking level
+        The model and thinking level of each role (default, slow, smol, …)
         {hub === null
           ? ""
           : hub.storage === "session"

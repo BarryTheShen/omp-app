@@ -86,8 +86,8 @@ describe("partWords and spendWords (#14)", () => {
 });
 
 test("under the whole chat's numbers stands what is in them and what is not", () => {
-  expect(wholeNote(0, true)).toBe("With its subagents.");
-  expect(wholeNote(1, true)).toBe("With its subagents; 1 reply had no price and is left out.");
-  expect(wholeNote(1_200, false)).toBe("1,200 replies had no price and are left out.");
+  expect(wholeNote(0, true)).toBe("Includes subagents.");
+  expect(wholeNote(1, true)).toBe("Includes subagents. 1 reply had no price and is not included.");
+  expect(wholeNote(1_200, false)).toBe("1,200 replies had no price and are not included.");
   expect(wholeNote(0, false)).toBeUndefined();
 });

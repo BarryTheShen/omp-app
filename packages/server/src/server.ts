@@ -224,14 +224,17 @@ export interface UpgradePolicy {
 
 /** What a carrier's `/browser-relay` socket brings, by its query; the device it signed in as is added at its open. */
 type CarryLinkKind =
-  | { readonly kind: "extension" }
-  | { readonly kind: "relay" }
+  | { readonly kind: "extension" | "relay"; readonly awake: boolean; readonly beat: boolean }
   | { readonly kind: "channel"; readonly id: string };
 
 function carryLinkKind(url: URL): CarryLinkKind {
   const channel = url.searchParams.get("channel");
   if (channel !== null) return { kind: "channel", id: channel };
-  return url.searchParams.get("link") === "relay" ? { kind: "relay" } : { kind: "extension" };
+  return {
+    kind: url.searchParams.get("link") === "relay" ? "relay" : "extension",
+    awake: url.searchParams.has("awake"),
+    beat: url.searchParams.has("beat"),
+  };
 }
 
 function requestedPort(options: AppServerOptions): number {
@@ -600,7 +603,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     readonly wsDeflate: boolean;
     session?: DispatcherSession;
     /** A machine's access link (#20), not a page: it never reaches the dispatcher. */
-    readonly accessLink?: true;
+    readonly accessLink?: { readonly knowsJobs: boolean };
     access?: AccessLink;
     /** A carrier of the user's browser (`/browser-relay`), not a page: it never reaches the dispatcher. */
     readonly relayCarrier?: CarryLinkKind;
@@ -704,7 +707,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       if (options.deviceAccess !== undefined) {
         const answer = await deviceAccessRoute(request, url, options.deviceAccess, {
           hostAllowed: (each) => hostAllowed(each, policy()),
-          upgrade: (each) =>
+          upgrade: (each, knowsJobs) =>
             server.upgrade(each, {
               data: {
                 id: randomId(),
@@ -715,7 +718,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
                 hadToken: false,
                 deflateFrames: false,
                 wsDeflate: false,
-                accessLink: true,
+                accessLink: { knowsJobs },
               },
             }),
         });
@@ -823,12 +826,13 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       // read: kept open, it went on with a reply cut off mid-line that no event finished (live test, 2026-12-11).
       closeOnBackpressureLimit: true,
       open: (socket) => {
-        if (socket.data.accessLink && options.deviceAccess !== undefined) {
+        if (socket.data.accessLink !== undefined && options.deviceAccess !== undefined) {
           socket.data.access = options.deviceAccess.hub.attach(
             (frame) => {
               socket.send(JSON.stringify(frame));
             },
             (code, reason) => socket.close(code, reason),
+            socket.data.accessLink.knowsJobs,
           );
           return;
         }
@@ -850,8 +854,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         }
         if (socket.data.relayCarrier !== undefined && options.browserRelay !== undefined) {
           const kind = socket.data.relayCarrier;
-          const link: CarryLink =
-            kind.kind === "extension" ? kind : { ...kind, device: socket.data.deviceId };
+          const link: CarryLink = { ...kind, device: socket.data.deviceId };
           const carried = options.browserRelay.carry(
             {
               send: (data) => {

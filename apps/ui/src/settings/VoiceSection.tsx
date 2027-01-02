@@ -269,8 +269,8 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
       <div className="py-2">
         <p className="text-sm text-t1">Words to recognize</p>
         <p className="mt-0.5 text-xs text-t3">
-          Names and jargon the server should expect (Kubernetes, Tailscale, Claude). Sent with each
-          part.
+          Names and terms that the server should expect (Kubernetes, Tailscale, Claude). They are
+          sent with each part.
         </p>
         <textarea
           aria-label="Words to recognize"

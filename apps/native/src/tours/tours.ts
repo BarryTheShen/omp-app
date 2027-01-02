@@ -5,6 +5,7 @@
  */
 import { brand } from "@omp-app/contracts/brand";
 import { OMP } from "../../../ui/src/ompName";
+import { DEVICE_NAME } from "../deviceName";
 
 export interface PhoneTourStep {
   readonly target: string | null;
@@ -25,7 +26,7 @@ export const BASICS_TOUR: PhoneTour = {
   steps: [
     {
       target: null,
-      title: `${brand.name} on your iPhone`,
+      title: `${brand.name} on your ${DEVICE_NAME}`,
       text: "Your chats run on your own server and continue while the app is closed. This app shows the same chats as your other devices, in real time.",
     },
     {
@@ -46,12 +47,12 @@ export const BASICS_TOUR: PhoneTour = {
     {
       target: "message-box",
       title: "The message box",
-      text: "Write your message here. While the chat works, what you send steers the reply. ＋ opens a panel under the box: the camera and your newest photos (a tap attaches one), Files, a secret and this chat's settings. With voice input on, the mic at the end of an empty box records.",
+      text: "Write your messages here. While the chat works, your messages steer the reply. ＋ opens a panel with the camera, your newest photos, Files, secrets and this chat's settings. Tap a photo to attach it. With voice input turned on, the microphone at the end of an empty message box starts a recording.",
     },
     {
       target: "model",
       title: "Model and thinking",
-      text: "The chat's model and how hard it thinks. Tap to change either, or pick a role.",
+      text: "The chat's model and its thinking level. Tap them to change either, or to use a role.",
     },
     {
       target: "details",
@@ -185,17 +186,17 @@ export const CHATS_ON_PI_TOUR: PhoneTour = {
     {
       target: "runs-on",
       title: "What a new chat runs on",
-      text: `In a new chat, Runs on stands above the message box: ${OMP}, as all your chats so far, or pi, a second agent program that comes with the app. What you have typed stays in the box. A chat stays on the program it began with.`,
+      text: `Runs on is above the message box of a new chat. Select ${OMP}, which runs all your chats so far, or pi, a second agent program that comes with the app. Your text stays in the box. A chat keeps the program that it started with.`,
     },
     {
       target: null,
       title: "Sign in once",
-      text: `pi has sign-ins of its own, apart from ${OMP}'s: Settings → Providers → Sign-in for pi. A chat that needs one says so, and its Sign in leads there.`,
+      text: `pi has its own sign-ins, separate from those of ${OMP}. They are in Settings → Providers → Sign-in for pi. A chat that needs a sign-in tells you, and its Sign in button opens this page.`,
     },
     {
       target: null,
       title: "What it has",
-      text: `Your instructions, skills, memory, secrets and MCP servers, Workbench, jobs and subagents, as a chat on ${OMP} has them. It has no plan mode, no goals and no roles.`,
+      text: `A chat on pi has your instructions, skills, memory, secrets and MCP servers, and also Workbench, jobs and subagents, like a chat on ${OMP}. It has no plan mode, goals or roles.`,
     },
   ],
 };

@@ -102,8 +102,7 @@ const ALONE = /(?<![\w@/.\-~$])omp(?![\w\-/]|\.[a-z]|:\/\/|:[a-z])/i;
 const ABOUT_OMP = [
   "the omp coding agent",
   "the omp release",
-  "the omp it runs",
-  "omp's own command line",
+  "the omp version that the app requires",
   "omp's own terminal app",
   "while omp sets itself up",
   // What the launchers' search finds the app by, also after a rename.
@@ -129,7 +128,7 @@ function unlisted(file: string, text: string): readonly string[] {
  * only with what the command takes after it, or nothing.
  */
 const CALLED =
-  /omp-app (?=(?:debug-report|device-ssh|pair|relay|scan|seal|tui)\b|agent wake\b|(?:browser|devices|guide|logs|maintenance|secret|thread|watch)(?:$|[,.)]| (?:[<[{-]|(?:add|hold|list|open|pause|release|remove|resume|status|stop)\b)))/g;
+  /omp-app (?=(?:debug-report|device-ssh|pair|relay|scan|seal|tui)\b|agent wake\b|(?:access|browser|devices|guide|logs|maintenance|secret|thread|watch)(?:$|[,.)]| (?:[<[{-]|(?:add|ask|done|hold|list|open|pause|release|remove|resume|status|stop|withdraw)\b)))/g;
 
 /** Where it is the command by itself, the package, the service or what a program looks for. */
 const NO_NAME: Readonly<Record<string, readonly string[]>> = {
@@ -146,25 +145,25 @@ const NO_NAME: Readonly<Record<string, readonly string[]>> = {
     "systemctl --user start omp-app",
     "or omp-app)",
   ],
+  // What a phone signs.
+  "packages/contracts/src/ports/A0/access-phone.ts": ["omp-app access phone 1"],
   "packaging/build-deb.sh": ["Run omp-app: it starts"],
   "packaging/release-notes.sh": ["systemctl --user start omp-app"],
   "packages/server/scripts/omp-app.ts": [
     "omp-app: {}",
-    "omp-app devices lists them",
     "systemctl --user start omp-app",
     "or omp-app)",
-    "Run omp-app on this computer",
   ],
   "packages/server/src/agents/issues.ts": ["<!-- omp-app -->"],
   "packages/server/src/launcher/launcher.ts": [
     "omp-app: an unexpected error",
-    "omp-app thread takes --step",
+    "omp-app thread accepts --step",
     "omp-app guide queue a message",
     "(omp-app runs as well)",
   ],
   "packages/server/src/ports/A0/app-updates.ts": [
     "the omp-app service",
-    "the installed omp-app package",
+    "from the omp-app package",
   ],
 };
 
@@ -285,15 +284,10 @@ const OF_ANY_CHAT = /^(?:apps\/(?!qt\/)|packages\/server\/src\/(?:process|chat-p
 
 /** Where "omp" is written out for good. */
 const OMPS_OWN: Readonly<Record<string, readonly RegExp[]>> = {
-  // The id of its part of Settings, what is kept under it, and a word it is found by.
-  "apps/native/src/settings/appParts.ts": [/^omp$/],
-  "apps/native/src/settings/app/OmpPart.tsx": [/^omp$/],
+  // A word Settings is found by.
   "apps/native/src/goTo.ts": [/^options preferences omp$/],
-  // The group omp's extension puts its tabs in, and a command of omp's own.
-  "apps/ui/src/panels/browser/BrowserPanel.tsx": [
-    /grouped as "omp"/,
-    /^omp browser-relay install$/,
-  ],
+  // A command of omp's own.
+  "apps/ui/src/panels/browser/BrowserPanel.tsx": [/^omp browser-relay install$/],
   // What a widget's script calls.
   "packages/server/src/chat-program/access-note.ts": [/Its kit `omp`/],
   "packages/server/src/harness/omp.ts": [/^omp$/],

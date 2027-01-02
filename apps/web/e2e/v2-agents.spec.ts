@@ -50,7 +50,7 @@ realTest.describe("new UI subagents of a chat", () => {
       // The model it runs, by its name, with omp's own `provider/id` as the tooltip.
       const model = agent.getByTitle(/^fake\/fake-model/);
       await expect(model).toContainText("Fake Model", { timeout: 30_000 });
-      await expect(agent.getByRole("region", { name: "LongProbe's log" })).toContainText(
+      await expect(agent.getByRole("region", { name: "LongProbe's transcript" })).toContainText(
         "sleep 60; echo long-probe-done",
         { timeout: 30_000 },
       );
@@ -96,7 +96,7 @@ realTest.describe("new UI subagents of a chat", () => {
       await expect(box(again)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // omp's roster starts empty after the restart; the subagent's transcript beside the chat brings it back.
       await overBox(again).click({ timeout: 60_000 });
-      await expect(again.getByRole("region", { name: "NestedProbe's log" })).toContainText(
+      await expect(again.getByRole("region", { name: "NestedProbe's transcript" })).toContainText(
         "Nested probe completed",
         { timeout: 30_000 },
       );
@@ -238,7 +238,7 @@ realTest.describe("new UI subagents of a chat", () => {
     await expect(link).toBeVisible();
     await link.click();
     await expect(viewOf(page, "IntentProbe")).toBeVisible();
-    await expect(page.getByRole("region", { name: "IntentProbe's log" })).toContainText(
+    await expect(page.getByRole("region", { name: "IntentProbe's transcript" })).toContainText(
       "intent-child-done",
       { timeout: 30_000 },
     );
@@ -263,10 +263,7 @@ realTest.describe("new UI subagents of a chat", () => {
 
       await detailsButton.tap();
       const details = page.getByRole("region", { name: "Chat details" });
-      await expect(details.getByRole("tab", { name: "Subagents" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      await expect(details.getByRole("tabpanel", { name: "Subagents" })).toBeVisible();
       await details.getByRole("button", { name: /^SteerProbe/ }).tap();
       await expect(details).toHaveCount(0);
       await expect(viewOf(page, "SteerProbe")).toBeVisible({ timeout: 30_000 });

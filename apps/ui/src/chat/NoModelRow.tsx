@@ -1,3 +1,4 @@
+import { asSentence } from "@omp-app/contracts";
 import type { NoModel } from "@omp-app/contracts/chat-host";
 import { LogIn, Play, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -5,7 +6,7 @@ import { Button } from "@/components/ui/button";
 
 /**
  * A chat with no model, as nobody is signed in to a provider for its program: Sign in, which opens Settings at that
- * program's sign-in. Once the chat has a model, a turn that stopped for want of one (`onRetry`) has Go on instead, and a
+ * program's sign-in. Once the chat has a model, a turn that stopped for want of one (`onRetry`) has Continue instead, and a
  * notice (`onDismiss`) goes. Without `onSignIn` it is one dim line: an older one, or a subagent's.
  */
 export function NoModelRow({
@@ -43,7 +44,7 @@ export function NoModelRow({
       className="relative flex flex-col gap-2 rounded-lg border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_6%,transparent)] p-3"
     >
       <p className={`text-[0.8125rem] font-medium text-t1 ${onDismiss ? "pr-8" : ""}`}>
-        {missing === false ? "This chat stopped while it had no model" : what.title}
+        {missing === false ? "This chat stopped because it had no model" : what.title}
       </p>
       {missing !== false && (
         <p className="max-w-[75ch] text-[0.8125rem] text-pretty text-t2">{what.text}</p>
@@ -56,7 +57,7 @@ export function NoModelRow({
               setProblem(null);
               onRetry?.().catch((failure: unknown) =>
                 setProblem(
-                  `Could not go on: ${failure instanceof Error ? failure.message : String(failure)}`,
+                  `Could not continue. ${asSentence(failure instanceof Error ? failure.message : String(failure))}`,
                 ),
               );
             }}

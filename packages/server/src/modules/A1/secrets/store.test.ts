@@ -139,7 +139,7 @@ describe("the secrets of omp's Hide Secrets", () => {
       "This value is already saved as GITHUB_TOKEN.",
     );
     expect(await failureOf(store.add({ name: "SHORT", value: " abc      " }))).toBe(
-      "A secret needs 8 characters or more.",
+      "A secret must have at least 8 characters.",
     );
     expect((await store.list()).secrets.map((secret) => secret.name)).toEqual(["GITHUB_TOKEN"]);
   });

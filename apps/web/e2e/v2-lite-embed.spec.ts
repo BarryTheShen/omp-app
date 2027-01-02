@@ -167,7 +167,7 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
             title: "Another page",
           }),
         );
-        await expect(sentWith).toContainText("Looking at Another page");
+        await expect(sentWith).toContainText("Viewing Another page");
       } finally {
         await context.close();
         await stop(server);

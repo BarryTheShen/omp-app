@@ -64,7 +64,9 @@ function GoalForm({
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Set a goal</DialogTitle>
-        <DialogDescription>The chat keeps the goal and works toward it.</DialogDescription>
+        <DialogDescription>
+          The agent keeps this goal for the chat and works toward it.
+        </DialogDescription>
       </DialogHeader>
       <form
         className="flex flex-col gap-3"

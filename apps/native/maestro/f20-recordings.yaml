@@ -28,5 +28,5 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Play"
     timeout: 90000
-- assertNotVisible: "The audio could not be played.*"
+- assertNotVisible: "Could not play the audio..*"
 - takeScreenshot: f20-played

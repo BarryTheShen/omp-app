@@ -254,7 +254,7 @@ realTest.describe("new UI approvals and questions", () => {
   );
 
   realTest(
-    "takes at most about half the chat and scrolls inside; Hide folds it to one line until Show, Alt+H too; Esc skips (#2795)",
+    "takes at most about half the chat and scrolls inside; Hide folds it to one line until Show, Alt+H too; Esc folds it with what was picked, and only Skip ends it (#2795)",
     async ({ realApp }) => {
       const page = await newChat(realApp);
       await page.setViewportSize({ width: 1280, height: 480 });
@@ -295,9 +295,19 @@ realTest.describe("new UI approvals and questions", () => {
       await box.press("Alt+h");
       await expect(questions).toBeVisible();
 
-      // Esc skips the form, as Esc does in omp.
-      await questions.getByRole("radio", { name: "That way" }).first().focus();
+      // Esc loses nothing: the questions fold, Enter on Show has them back as they were.
+      await questions.getByRole("radio", { name: "That way" }).nth(1).click();
       await page.keyboard.press("Escape");
+      await expect(questions).toBeHidden();
+      await expect(folded.getByRole("button", { name: "Show" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(questions.getByRole("radio", { name: "That way" }).nth(1)).toBeChecked();
+      // A pick brings the next question into view.
+      const last = questions.locator("[data-field]").last();
+      for (const at of [2, 3, 4])
+        await questions.getByRole("radio", { name: "That way" }).nth(at).click();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await questions.getByRole("button", { name: "Skip" }).click();
       await expect(questions).toBeHidden();
       await expect(folded).toHaveCount(0);
       expect(realApp.problems).toEqual([]);

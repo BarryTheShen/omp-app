@@ -13,9 +13,9 @@ export function openFailureText(failure: unknown): string {
       case "no_model":
         return "Could not open this chat. Its model is not set up. Sign in to a provider under Settings → Providers → Sign-in, select a model in the message box, then start a new chat.";
       case "no_credentials":
-        return "Could not open this chat: its model's sign-in does not work any more. Sign in again under Settings → Providers → Sign-in, then start a new chat.";
+        return "Could not open this chat. The sign-in of its model is no longer valid. Sign in again under Settings → Providers → Sign-in, then start a new chat.";
       case "other":
-        return "Could not open this chat: its program stopped as it started. Open a terminal and run “omp-app tui” to see why, then start a new chat.";
+        return "Could not open this chat. Its program stopped during startup. Run “omp-app tui” in a terminal to see why, then start a new chat.";
       case undefined:
         break;
     }

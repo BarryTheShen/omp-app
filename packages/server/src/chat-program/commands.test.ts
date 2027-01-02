@@ -51,7 +51,7 @@ test("the commands of a chat are each of the person's skills, and /compact where
   // Whoever stops one knows it.
   await able.say("/compact");
   await Bun.sleep(0);
-  expect(able.failures).toEqual(["The chat was not summed up: The chat is at work."]);
+  expect(able.failures).toEqual(["Could not summarize the chat. The chat is at work."]);
   expect(able.asked).toEqual([]);
 });
 

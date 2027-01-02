@@ -13,8 +13,8 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { KEYS, keycap } from "../keys/table";
-import { matchesHotkey } from "../tour/keys";
-import { clock, useSecondsLeft } from "./asks";
+import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
+import { clock, nextOpen, useSecondsLeft } from "./asks";
 import {
   type ChoiceValue,
   type FieldValue,
@@ -26,6 +26,7 @@ import {
 } from "./form-answer";
 import { formKey } from "./formKeys";
 import { type HalfAnswer, writtenText } from "./keptAnswers";
+import { useCardHidden } from "./useCardHidden";
 
 /** The round mark of Other…: no option index is a string. */
 const OTHER = "other";
@@ -70,6 +71,12 @@ const textOf = (spans: readonly FormSpan[]): string =>
     .replace(/\s+/g, " ")
     .trim();
 
+const answered = (value: FieldValue | undefined): boolean =>
+  value !== undefined &&
+  ("text" in value
+    ? value.text.trim() !== ""
+    : value.checked.length > 0 || (value.other ?? "").trim() !== "");
+
 /** The answers half given, by field; a text left out is the form's own. */
 interface GivenForm {
   readonly values: readonly (Partial<TextValue> | ChoiceValue)[];
@@ -79,9 +86,8 @@ interface GivenForm {
 /**
  * omp's question form (its `ask`, omp 18.18.3) as one card: the form's sections in order, each with its text, pictures
  * and fields (round marks, tick boxes, lists, one-line and longer boxes), Other… where omp offers it, omp's own checks
- * under a field, and Submit. Skip (Esc) leaves it unanswered, as Esc does in omp. Hide folds it to one line. In the
- * Questions panel and on the dashboard (`inPanel`) the same card lists it, without Hide and Alt+H, which belong to the
- * chat's own.
+ * under a field, and Submit. Skip alone leaves it unanswered. Hide and Esc fold it to one line with what was picked. In
+ * the Questions panel and on the dashboard (`inPanel`) the same card lists it, without Hide, which is the chat's own.
  */
 export function FormDialog({
   dialog,
@@ -129,9 +135,21 @@ export function FormDialog({
     );
   }, [values, verdicts]);
   const [shownErrors, setShownErrors] = useState<ReadonlyMap<number, string>>(new Map());
-  const [hidden, setHidden] = useState(false);
   const secondsLeft = useSecondsLeft(dialog.timeout);
   const root = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useCardHidden(root, inPanel);
+  /** The question an answer was just picked in: the next one without an answer is scrolled into view. */
+  const pickedIn = useRef<number | null>(null);
+  useEffect(() => {
+    const at = pickedIn.current;
+    pickedIn.current = null;
+    if (at === null || !answered(values[at])) return;
+    const next = nextOpen(values.map(answered), at);
+    if (next !== undefined)
+      root.current
+        ?.querySelector(`[data-field="${next}"]`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [values]);
   // The folded line names the first question, and how many more there are, as the questions dialog's does; a card is a
   // question too.
   const questions = [
@@ -165,27 +183,12 @@ export function FormDialog({
   };
   const skip = (): void => onAnswer({ cancelled: true });
 
-  // omp's Alt+H (`app.ask.hide`) anywhere in this chat (`data-chat-pane`; in the lite view the whole page), as the
-  // questions dialog takes it; an open menu that takes the key first keeps it. The chat's own card only.
-  useEffect(() => {
-    if (inPanel) return;
-    const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.defaultPrevented || !matchesHotkey(event, KEYS.askHide.hotkey)) return;
-      const pane = root.current?.closest("[data-chat-pane]") ?? document.body;
-      if (!(event.target instanceof Node) || !pane.contains(event.target)) return;
-      event.preventDefault();
-      setHidden((value) => !value);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [inPanel]);
-
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>): void => {
     // Enter sends, Shift+Enter starts a new line, as in every box of the app.
     const does = busy ? null : formKey(event);
-    if (does === null) return;
+    if (does === null || (does === "hide" && inPanel)) return;
     event.preventDefault();
-    if (does === "skip") skip();
+    if (does === "hide") setHidden(true);
     else submit();
   };
 
@@ -217,11 +220,12 @@ export function FormDialog({
             variant="ghost"
             disabled={busy}
             onClick={skip}
-            title="Skip without answering  Esc"
+            title="Skip without answering"
           >
             Skip
           </Button>
           <Button
+            data-show
             size="sm"
             onClick={() => setHidden(false)}
             title={`Show the questions  ${keycap(KEYS.askHide)}`}
@@ -240,7 +244,17 @@ export function FormDialog({
         className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-l3 bg-card shadow-md"
         onKeyDownCapture={onKeyDownCapture}
       >
-        <div data-form-body className="flex min-h-0 flex-col gap-3 overflow-y-auto px-3.5 py-3">
+        <div
+          data-form-body
+          className="flex min-h-0 flex-col gap-3 overflow-y-auto px-3.5 py-3"
+          // A pick by mouse or finger, not one an arrow key passes on its way.
+          onClickCapture={(event) => {
+            if (event.detail === 0 || !(event.target instanceof Element)) return;
+            const at = Number(event.target.closest<HTMLElement>("[data-field]")?.dataset.field);
+            const field = dialog.fields[at];
+            if (field?.kind === "choice" && !field.multi) pickedIn.current = at;
+          }}
+        >
           {dialog.sections.map((section, sectionIndex) => (
             <section
               // Sections keep their order for the form's life.
@@ -327,7 +341,7 @@ export function FormDialog({
               size="sm"
               variant="ghost"
               onClick={() => setHidden(true)}
-              title={`Hide until you are ready to answer  ${keycap(KEYS.askHide)}`}
+              title="Hide until you are ready to answer. Your answers are kept.  Esc"
             >
               Hide
             </Button>
@@ -343,7 +357,7 @@ export function FormDialog({
             variant="ghost"
             disabled={busy}
             onClick={skip}
-            title="Leave the questions unanswered  Esc"
+            title="Leave the questions unanswered"
           >
             Skip
           </Button>
@@ -402,15 +416,7 @@ function Block({
         </pre>
       );
     case "mermaid":
-      // The app draws no Mermaid: its source, as omp shows a diagram where it cannot draw one.
-      return (
-        <figure className="flex flex-col gap-1">
-          <figcaption className="text-xs text-t3">Diagram (Mermaid)</figcaption>
-          <pre className="max-h-48 overflow-auto rounded-lg border border-l2 bg-(--code-bg) px-3 py-2 text-xs">
-            {block.source}
-          </pre>
-        </figure>
-      );
+      return <Markdown text={`\`\`\`mermaid\n${block.source}\n\`\`\``} />;
     case "table":
       return (
         <div className="overflow-x-auto">
@@ -455,7 +461,7 @@ function Block({
       if (field === undefined || value === undefined) return null;
       const error = errors.get(block.index);
       return (
-        <div data-field={block.index} className="flex flex-col gap-1.5">
+        <div data-field={block.index} className="flex scroll-my-3 flex-col gap-1.5">
           {field.kind === "choice" ? (
             <Choice
               field={field}

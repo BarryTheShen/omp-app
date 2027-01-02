@@ -98,7 +98,7 @@ export class SideQuestions {
     if (topic === undefined)
       return { ...turn, id: crypto.randomUUID(), leafId: this.#chat.file().leafId };
     const earlier = this.#all().find(({ id }) => id === topic);
-    if (earlier === undefined) throw new Error("This side question is not there any more.");
+    if (earlier === undefined) throw new Error("This side question no longer exists.");
     return { ...earlier, followUps: [...(earlier.followUps ?? []), turn] };
   }
 

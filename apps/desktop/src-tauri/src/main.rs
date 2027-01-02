@@ -103,6 +103,11 @@ fn main() {
             access::access_extend,
             access::access_sudo,
             access::access_events,
+            access::access_job,
+            access::access_end_job,
+            access::access_phone_code,
+            access::access_remove_phone,
+            access::access_requests,
             access::access_remove,
             access::access_allow_folder,
             access::access_deny_folder,
@@ -134,7 +139,9 @@ fn main() {
                     server::quit(app.clone());
                 }
             }
-            WindowEvent::Focused(true) => server::focused(window.app_handle(), window.label()),
+            WindowEvent::Focused(true) if windows::is_of_the_app(window.label()) => {
+                server::focused(window.app_handle(), window.label())
+            }
             WindowEvent::Destroyed => server::destroyed(window.app_handle(), window.label()),
             _ => {}
         })

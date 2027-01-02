@@ -1,5 +1,5 @@
 /**
- * "Go on in …" from a chat's menu: what goes along to the new chat is asked, and the summary waited for, as in the web
+ * "Continue in …" from a chat's menu: what goes along to the new chat is asked, and the summary waited for, as in the web
  * app's dialog (`apps/ui/src/goOn/GoOnDialog.tsx`).
  */
 import type { AppClient } from "@omp-app/client";

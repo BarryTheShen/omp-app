@@ -11,7 +11,7 @@ const say = (failure: unknown): string =>
 /**
  * A chat nobody is signed in for: what is missing, and Sign in, which signs in through this chat (its page comes as the
  * chat's question). `onRetry`: a turn ended for it, which then goes on by itself. Signed in from anywhere else, a stopped
- * turn has Go on instead, and a notice (`onDismiss`) goes. Without `onSignIn` it is one dim line: an older one, or a
+ * turn has Continue instead, and a notice (`onDismiss`) goes. Without `onSignIn` it is one dim line: an older one, or a
  * subagent's. `tries`: how often a turn stopped for it, one try after the other.
  */
 export function SignedOutRow({

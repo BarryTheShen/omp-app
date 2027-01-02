@@ -94,7 +94,7 @@ export function RoleScreen({ client, roleId }: { client: AppClient; roleId: stri
         <Text style={kit.text}>{roleValueText(role)}</Text>
         <Text style={kit.note}>
           {role.value === null ? "No setting of its own" : `Set in ${role.provenance}`}
-          {role.autoSelected ? " · the automatic choice" : ""}
+          {role.autoSelected ? " · automatic selection" : ""}
         </Text>
         <View style={[kit.row, { flexWrap: "wrap" }]}>
           {current !== undefined && current.thinkingLevels.length > 0 ? (
@@ -122,7 +122,7 @@ export function RoleScreen({ client, roleId }: { client: AppClient; roleId: stri
         <SearchEnginesPart chat={chat} hub={hub} role={role} onFallbacks={setFallbacks} />
       ) : (
         <Section title="Fallbacks">
-          <Text style={kit.muted}>When the role's model fails, these are tried, in order.</Text>
+          <Text style={kit.muted}>If the role's model fails, these models are tried in order.</Text>
           {role.fallbacks.map((selector, at) => (
             <View key={selector} style={kit.row}>
               <Text style={[kit.text, kit.grow]} numberOfLines={1}>

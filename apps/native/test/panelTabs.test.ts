@@ -25,9 +25,9 @@ describe("the right panel's tab order", () => {
   });
 
   test("moving a module puts it at the slot it was dropped on, clamped to the bar's ends", () => {
-    expect(moveTab(all, "files", 0).slice(0, 2)).toEqual(["files", "progress"]);
-    expect(moveTab(all, "progress", 99).at(-1)).toBe("progress");
-    expect(moveTab(all, "progress", -3)).toEqual(all);
+    expect(moveTab(all, "files", 0).slice(0, 2)).toEqual(["files", "workbench"]);
+    expect(moveTab(all, "workbench", 99).at(-1)).toBe("workbench");
+    expect(moveTab(all, "workbench", -3)).toEqual(all);
   });
 
   test("a chat whose program lacks a module's subject has no such module, and moving the others leaves its place", () => {

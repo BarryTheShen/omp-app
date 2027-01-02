@@ -197,7 +197,9 @@ onLinux("what the server believes of agents' chats", () => {
     expect(() => fence.starting(store.homeOf("other"), own)).toThrow("only in that agent's folder");
     expect(() => fence.starting(join(scout, "copy"), undefined)).toThrow("deleted");
     // The wall is given to omp's program alone.
-    expect(() => fence.starting(scout, undefined, "echo")).toThrow("works with omp only");
+    expect(() => fence.starting(scout, undefined, "echo")).toThrow(
+      "works with omp only. Start this chat in another folder",
+    );
     expect(fence.starting(work, undefined, "echo")).toBeUndefined();
     await store.remove("scout");
     expect(() => fence.starting(scout, own)).toThrow(

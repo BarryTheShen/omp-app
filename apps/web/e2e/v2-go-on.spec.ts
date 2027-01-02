@@ -5,7 +5,7 @@ import { chatList, messageBox, transcript } from "./middle";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
 
 /**
- * "Go on in pi…" (`apps/ui/src/goOn/`, the server's `A0.goOn`), on real omp and pi: from a chat's menu a new chat begins
+ * "Continue in pi…" (`apps/ui/src/goOn/`, the server's `A0.goOn`), on real omp and pi: from a chat's menu a new chat begins
  * on the other program that knows the first one's summary and its last messages. The first one stays, and each says in a
  * line which the other is.
  */
@@ -15,7 +15,7 @@ realTest.describe("a chat gone on with in another program", () => {
   const rows = (page: Page, title: string) =>
     chatList(page).getByRole("button", { name: new RegExp(`^${title}(,|$)`) });
   const dialog = (page: Page, program = "pi") =>
-    page.getByRole("dialog", { name: `Go on in ${program}` });
+    page.getByRole("dialog", { name: `Continue in ${program}` });
   const notice = (page: Page, words: string) =>
     transcript(page).locator('[data-custom-type="app-notice"]').filter({ hasText: words });
 
@@ -74,22 +74,19 @@ realTest.describe("a chat gone on with in another program", () => {
       await expect(wakeUps).toContainText("Look at the gutter.");
       await page.keyboard.press("Escape");
 
-      await pick("Go on in pi…");
+      await pick("Continue in pi…");
       await expect(dialog(page)).toContainText("a summary of “count_reply roof”");
       const along = dialog(page).getByRole("checkbox");
       await expect(along).toHaveCount(2);
-      for (const name of [
-        "Take its open thread and the feature requests along",
-        "Take its wake-up along",
-      ])
+      for (const name of ["Move its open thread and the feature requests", "Move its wake-up"])
         await expect(dialog(page).getByRole("checkbox", { name })).toBeChecked();
-      await expect(dialog(page)).toContainText("Only that chat may message everyone");
+      await expect(dialog(page)).toContainText("Only the existing chat can message all chats");
       await page.screenshot({ path: join(screenshots, "go-on-asked.png") });
       await dialog(page).getByRole("button", { name: "Continue" }).click();
       await expect(dialog(page)).toHaveCount(0, { timeout: 60_000 });
 
       // The new one is on the screen, with what it knows folded to a line.
-      const from = notice(page, "Goes on from “count_reply roof”, on omp");
+      const from = notice(page, "Continued from “count_reply roof”, on omp");
       await expect(from).toBeVisible({ timeout: 60_000 });
       await expect(rows(page, "count_reply roof")).toHaveCount(2, { timeout: 60_000 });
       await from.getByRole("button").click();
@@ -111,7 +108,7 @@ realTest.describe("a chat gone on with in another program", () => {
 
       // To the first one, which says where its work goes on, and back.
       await from.getByRole("link", { name: "Open that chat" }).click();
-      const to = notice(page, "Goes on in “count_reply roof”, on pi");
+      const to = notice(page, "Continued in “count_reply roof”, on pi");
       await expect(to).toBeVisible({ timeout: 60_000 });
       await expect(thread).toHaveCount(0);
       await to.getByRole("link", { name: "Open that chat" }).click();
@@ -123,13 +120,13 @@ realTest.describe("a chat gone on with in another program", () => {
       const second = chatList(page).getByRole("listitem").filter({ has: shown });
       await second.hover();
       await second.getByRole("button", { name: "More" }).click();
-      await page.getByRole("menuitem", { name: "Go on in omp…" }).click();
+      await page.getByRole("menuitem", { name: "Continue in omp…" }).click();
       await dialog(page, "omp").getByRole("button", { name: "Continue" }).click();
-      const back = notice(page, "Goes on from “count_reply roof”, on pi");
+      const back = notice(page, "Continued from “count_reply roof”, on pi");
       await expect(back).toBeVisible({ timeout: 60_000 });
       await back.getByRole("button").click();
       await back.getByRole("link", { name: "Open that chat" }).click();
-      await expect(notice(page, "Goes on in “count_reply roof”, on omp")).toBeVisible({
+      await expect(notice(page, "Continued in “count_reply roof”, on omp")).toBeVisible({
         timeout: 60_000,
       });
     },
@@ -146,7 +143,7 @@ realTest.describe("a chat gone on with in another program", () => {
       await say(page, "count_reply slow_summary", /count-\d+ slow_summary/);
       const ask = async (): Promise<void> => {
         await page.getByRole("heading", { level: 1 }).getByRole("button").click();
-        await page.getByRole("menuitem", { name: "Go on in pi…" }).click();
+        await page.getByRole("menuitem", { name: "Continue in pi…" }).click();
         await dialog(page).getByRole("button", { name: "Continue" }).click();
         await expect(dialog(page)).toContainText("Writing the summary…");
       };

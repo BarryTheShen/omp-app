@@ -37,7 +37,6 @@ import {
 import { Switch } from "@/components/ui/switch";
 import type { ChatTarget } from "../chat/controller";
 import { begun, moment } from "../clock";
-import { OMP } from "../ompName";
 import { AccountsSection } from "../panels/usage/UsagePanel";
 import { AnswerEveryChat } from "../panels/workbench/AnswerQuestions";
 import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
@@ -46,18 +45,17 @@ import {
   type ThreadAsk,
   WORKBENCH_HEIGHT,
 } from "../panels/workbench/DashboardWorkbench";
-import { sortsQuestions } from "../panels/workbench/questionTypes";
 import { useShareLink } from "../shares/link";
 import { useRunningChats } from "../sidebar/useRunningChats";
+import { UndoLine } from "../UndoLine";
 import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
-import { ChatsSection } from "./ChatsSection";
-import { useOtherAccounts } from "./limits";
-import { Overview } from "./Overview";
+import { ChatsSection, HoldChats } from "./ChatsSection";
+import { useModels } from "./chatsUsage";
+import { spendersOf, useOtherAccounts } from "./limits";
 import { problemWords } from "./problems";
-import { QuestionsInThreads } from "./QuestionsInThreads";
-import { QuestionsSection } from "./QuestionsSection";
 import { Section } from "./Section";
 import { SpeedSection } from "./SpeedSection";
+import { Spending } from "./Spending";
 import { StatsSummaryView } from "./StatsSummary";
 import { stayAt } from "./stayAt";
 import { TasksSection } from "./TasksSection";
@@ -80,9 +78,11 @@ import {
   scopeWords,
   useHeldPresses,
   usePace,
+  useRemovedRules,
   useUsageControl,
 } from "./usageControl";
 import { useStages } from "./useStages";
+import { WaitingSection } from "./WaitingSection";
 
 /**
  * A part as it was read last, with why it could not be read again under it: on a line that drops many times a day, one
@@ -498,17 +498,19 @@ export function RulesSection({
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };
+  const { removed, remove } = useRemovedRules(client, reload);
   if (rules === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Loading…"}</p>;
+  const listed = rules.rules.filter(({ rule }) => !removed.has(rule.id));
   return (
     <div className="flex flex-col gap-2">
-      {rules.rules.length === 0 && editing === null && (
+      {listed.length === 0 && editing === null && (
         <p className="text-[0.8125rem] text-t3">
           No rules yet. A rule pauses selected chats, or all chats of a provider, while a condition
           applies. Conditions are the use of a window, the pace and the time of day.
         </p>
       )}
       <ul className="flex flex-col gap-2">
-        {rules.rules.map(({ rule, held }) =>
+        {listed.map(({ rule, held }) =>
           editing?.id === rule.id ? (
             <li key={rule.id}>
               <RuleEditor
@@ -550,7 +552,7 @@ export function RulesSection({
                 variant="ghost"
                 size="icon"
                 aria-label={`Remove ${rule.name}`}
-                onClick={() => act(session.removeUsageRule({ id: rule.id }))}
+                onClick={() => act(remove(rule))}
               >
                 <Trash2 />
               </Button>
@@ -558,7 +560,7 @@ export function RulesSection({
           ),
         )}
       </ul>
-      {editing !== null && !rules.rules.some(({ rule }) => rule.id === editing.id) ? (
+      {editing !== null && !listed.some(({ rule }) => rule.id === editing.id) ? (
         <RuleEditor
           rule={editing}
           scope={scopes.get(editing.id) ?? LISTED_CHATS}
@@ -776,7 +778,7 @@ function StatsSection({ client }: { readonly client: AppClient }): ReactNode {
         setProblem(
           problemWords(
             failure,
-            "The statistics come with the next server update.",
+            "This server cannot show the statistics yet. Update the server.",
             "start the statistics",
           ),
         ),
@@ -802,19 +804,15 @@ function StatsSection({ client }: { readonly client: AppClient }): ReactNode {
   );
 }
 
-/** The dashboard's parts, in the order the page shows them; the section bar scrolls to each. */
+/** The dashboard's parts, in the order the page shows them, as on the iPhone; the bar scrolls to each. */
 const PARTS = [
-  { id: "overview", label: "Overview" },
+  { id: "now", label: "Now" },
   { id: "workbench", label: "Workbench" },
-  { id: "chats", label: "Chats" },
+  { id: "todo", label: "To do" },
   { id: "tasks", label: "Tasks" },
   { id: "usage", label: "Usage" },
-  { id: "statistics", label: "Statistics" },
-  { id: "speed", label: "Speed" },
-  { id: "todo", label: "To do" },
 ] as const;
 
-/** A part of the page, a card of its sections: its id is the section bar's anchor; its sections carry the names. */
 /** One of the page's parts: its place at once, what is in it once it is its turn to be drawn (`useStages`). */
 function Part({
   id,
@@ -836,9 +834,8 @@ function Part({
 }
 
 /**
- * The dashboard's page (#2836, D7): the to-do list for you and your chats; the accounts' usage windows and their pace,
- * the rules that pause and continue chats on conditions, the chats they hold, what they did; and omp's
- * statistics. On a computer it is a place in the middle of the window (`DashboardPlace`); on a phone it fills the screen
+ * The dashboard's page (#2836, D7): first what waits for you, the chats that run and your accounts' limits; then the
+ * Workbench, the to-do list, the tasks, and Usage with the spending, the rules and omp's statistics. On a computer it is a place in the middle of the window (`DashboardPlace`); on a phone it fills the screen
  * (`DashboardPage`), its title given as `heading`. A wide one shows the to-do list beside the rest.
  */
 export function DashboardBody({
@@ -856,9 +853,21 @@ export function DashboardBody({
   readonly onOpenChat?: (target: ChatTarget) => void;
 }): ReactNode {
   const running = useRunningChats(client);
+  const models = useModels(client, running);
   const { rules, held, activity, rulesProblem, heldProblem, activityProblem, reload } =
     useUsageControl(client, running);
   const others = useOtherAccounts(client);
+  /** Under a provider's bars, the button over the running chats that spend them. */
+  const holdThose = (harness?: string) => (provider: string) => {
+    const chats = spendersOf(running, models, others, provider, harness);
+    return (
+      chats.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <HoldChats client={client} chats={chats} provider={provider} />
+        </div>
+      )
+    );
+  };
   const ruleList = rules?.rules.map(({ rule }) => rule) ?? [];
   const page = useRef<HTMLDivElement>(null);
   // Shown again, the page is where it was: not every browser keeps the scroll of what it did not show.
@@ -920,27 +929,55 @@ export function DashboardBody({
         className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
         <div className="mx-auto grid w-full max-w-[1400px] gap-4 p-3 sm:p-4 @5xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @5xl:items-start">
-          <section
-            id="dashboard-overview"
-            aria-label="Overview"
-            className="min-w-0 scroll-mt-2 @5xl:col-span-2"
+          <div
+            id="dashboard-now"
+            className="flex min-w-0 scroll-mt-2 flex-col gap-4 @5xl:col-span-2"
           >
-            <Overview client={client} running={running} />
-          </section>
+            <WaitingSection
+              client={client}
+              onOpenThread={showThread}
+              {...(onOpenChat === undefined ? {} : { onOpenChat })}
+            />
+            <div className="grid min-w-0 gap-4 @5xl:grid-cols-2 @5xl:items-start">
+              <div className="min-w-0 rounded-lg border border-l2 bg-panel">
+                <Section
+                  title="Running"
+                  action={running.length > 0 && <HoldChats client={client} chats={running} />}
+                >
+                  <ChatsSection
+                    client={client}
+                    running={running}
+                    {...(onOpenChat === undefined ? {} : { onOpenChat })}
+                  />
+                </Section>
+              </div>
+              <div className="min-w-0 rounded-lg border border-l2 bg-panel">
+                <Section title="Limits">
+                  <AccountsSection client={client} foot={holdThose()} />
+                </Section>
+                {others.map(({ harness, name, providers }) => (
+                  <Section
+                    key={harness}
+                    title={`Limits in ${name}`}
+                    hint={`Only ${name} is signed in to these accounts.`}
+                  >
+                    <AccountsSection
+                      client={client}
+                      harness={harness}
+                      only={providers.map(({ providerId }) => providerId)}
+                      foot={holdThose(harness)}
+                    />
+                  </Section>
+                ))}
+              </div>
+            </div>
+          </div>
           <div className="min-w-0 @5xl:col-span-2">
             <Part id="workbench">
-              <Section
-                title="Briefing"
-                hint="A summary of all chats, written every morning at 9:00. It shows what needs your attention, what is in progress, what was done and what is inactive. Select a title to open its thread."
-              >
-                <ThreadLinkContext value={openThread}>
-                  <DashboardBriefing client={client} />
-                </ThreadLinkContext>
-              </Section>
-              <Section
-                title="Workbench"
-                hint="The threads of all chats, one for each plan, feature, bug or question. Select one to read it, answer its questions and reply."
-              >
+              <ThreadLinkContext value={openThread}>
+                <DashboardBriefing client={client} />
+              </ThreadLinkContext>
+              <Section title="Workbench">
                 <div ref={workbench} className="scroll-mt-2">
                   {drawn >= 2 ? (
                     <DashboardWorkbench
@@ -953,43 +990,19 @@ export function DashboardBody({
                   )}
                 </div>
               </Section>
-              <Section
-                title="Questions"
-                hint="Chats that stopped to ask you something. Answered here, the chat goes on."
-              >
-                <QuestionsSection
-                  client={client}
-                  {...(onOpenChat === undefined ? {} : { onOpenChat })}
-                />
-              </Section>
-              {sortsQuestions(client) && (
-                <Section
-                  title="Questions in threads"
-                  hint="Questions from your chats in Workbench, grouped by what is required from you. Select one to open it."
-                >
-                  <QuestionsInThreads client={client} onOpen={showThread} />
-                </Section>
-              )}
             </Part>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <Part id="chats" drawn={drawn >= 3}>
-              <Section
-                title="Chats"
-                hint="All running chats with their current action, model and share of the usage window."
-              >
-                <ChatsSection
+            <Part id="todo" drawn={drawn >= 3}>
+              <Section title="To-do list">
+                <TodoSection
                   client={client}
-                  running={running}
                   {...(onOpenChat === undefined ? {} : { onOpenChat })}
                 />
               </Section>
             </Part>
-            <Part id="tasks" drawn={drawn >= 3}>
-              <Section
-                title="Tasks"
-                hint="Messages for your chats, sent in this order. Each one is sent when its chat is idle, after the usage window resets, or at a set time."
-              >
+            <Part id="tasks" drawn={drawn >= 4}>
+              <Section title="Tasks">
                 <TasksSection
                   client={client}
                   running={running}
@@ -997,58 +1010,22 @@ export function DashboardBody({
                 />
               </Section>
             </Part>
-            <Part id="todo" drawn={drawn >= 4}>
-              <Section
-                title="To-do list"
-                hint="For you and your chats' agents, shared by all chats. Each chat also has its own to-do list."
-              >
-                <TodoSection
-                  client={client}
-                  {...(onOpenChat === undefined ? {} : { onOpenChat })}
-                />
-              </Section>
-            </Part>
           </div>
-          <div className="flex min-w-0 flex-col gap-4">
+          <div className="min-w-0">
             <Part id="usage" drawn={drawn >= 5}>
-              <Section
-                title="Usage windows"
-                hint="Your accounts' windows as their providers report them."
-              >
-                <AccountsSection client={client} />
+              <Section title="Spending">
+                <Spending client={client} />
               </Section>
-              {others.map(({ harness, name, providers }) => (
-                <Section
-                  key={harness}
-                  title={`Usage windows in ${name}`}
-                  hint={`Of the accounts ${name} is signed in to, where ${OMP} is signed in to another.`}
-                >
-                  <AccountsSection
-                    client={client}
-                    harness={harness}
-                    only={providers.map(({ providerId }) => providerId)}
-                  />
-                </Section>
-              ))}
-              <Section
-                title="Last 24 hours"
-                hint="The use of each window over the last 24 hours, as checked by the server."
-              >
+              <Section title="Last 24 hours">
                 <WindowsOverTheDay client={client} />
               </Section>
-              <Section
-                title="Share per chat"
-                hint="Each provider's 5-hour window, divided among the chats that used it."
-              >
+              <Section title="Share per chat">
                 <ChatParts client={client} running={running} />
               </Section>
-              <Section title="Pace" hint="Based on the server's usage checks of the last hour.">
+              <Section title="Pace">
                 <PaceSection client={client} />
               </Section>
-              <Section
-                title="Rules"
-                hint="Pause chats while a condition applies, and continue them when no condition applies."
-              >
+              <Section title="Rules">
                 <RulesSection
                   client={client}
                   running={running}
@@ -1057,43 +1034,38 @@ export function DashboardBody({
                   reload={reload}
                 />
               </Section>
-              <Section
-                title="Paused by rules"
-                hint="Chats that the rules paused. They continue together when no condition applies."
-              >
-                <HeldSection
-                  client={client}
-                  running={running}
-                  held={held}
-                  rules={ruleList}
-                  problem={heldProblem}
-                  reload={reload}
-                />
-              </Section>
-              <Section title="Activity" hint="Actions of the rules, newest first.">
-                <ActivitySection
-                  activity={activity}
-                  running={running}
-                  rules={ruleList}
-                  problem={activityProblem}
-                />
-              </Section>
-            </Part>
-            <Part id="statistics" drawn={drawn >= 6}>
-              <Section
-                title="Statistics"
-                hint="The statistics in brief; the full page adds tools, errors and traces."
-              >
-                <StatsSection client={client} />
-              </Section>
-            </Part>
-            <Part id="speed" drawn={drawn >= 6}>
-              <Section
-                title="Speed"
-                hint="Noticeable delays in the app per minute of use, such as long waits, stutters and unexpected movement. The goal is zero."
-              >
-                <SpeedSection client={client} />
-              </Section>
+              {(heldProblem !== null || (held?.chats.length ?? 0) > 0) && (
+                <Section title="Paused by rules">
+                  <HeldSection
+                    client={client}
+                    running={running}
+                    held={held}
+                    rules={ruleList}
+                    problem={heldProblem}
+                    reload={reload}
+                  />
+                </Section>
+              )}
+              {(activityProblem !== null || (activity?.entries.length ?? 0) > 0) && (
+                <Section title="Activity">
+                  <ActivitySection
+                    activity={activity}
+                    running={running}
+                    rules={ruleList}
+                    problem={activityProblem}
+                  />
+                </Section>
+              )}
+              {drawn >= 6 && (
+                <>
+                  <Section title="Statistics">
+                    <StatsSection client={client} />
+                  </Section>
+                  <Section title="Speed">
+                    <SpeedSection client={client} />
+                  </Section>
+                </>
+              )}
             </Part>
           </div>
         </div>
@@ -1137,6 +1109,7 @@ export function DashboardPage({
               onOpenChat(target);
             }}
           />
+          <UndoLine />
         </DialogContent>
       )}
     </Dialog>

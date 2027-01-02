@@ -10,7 +10,7 @@
  *     "wrapper": "/usr/lib/omp-app-device/omp-app-device wrapper" }
  *
  * Turning on asks polkit (action `dev.ompapp.device.turn-on`, `auth_self`, never kept) for the process that asked, which
- * must be the person's.
+ * must be the person's. A phone they added may allow a job instead, while their screen is unlocked (`phones.ts`).
  */
 
 import { appendFileSync, readFileSync, statSync } from "node:fs";
@@ -30,6 +30,7 @@ import { SystemAgentAccount, systemSshdProblem } from "./account";
 import { Guard, type GuardAction, LONGEST_ON_MINUTES } from "./guard";
 import { SliceLauncher } from "./launcher";
 import { HOME_STARTUP_PATHS, persistencePaths } from "./persistence";
+import { isUnlocked } from "./session";
 import { IdmapMounter, SharedFolders } from "./shared";
 import { SudoersFile } from "./sudo";
 
@@ -208,6 +209,7 @@ const guard = new Guard({
   ...(settings.sshdAuth === undefined ? {} : { sshdAuth: settings.sshdAuth }),
   launcher: new SliceLauncher([settings.sshd], settings.account),
   verify,
+  unlocked: () => isUnlocked(person.uid),
   maxOnMs: LONGEST_ON_MINUTES * 60_000,
   log,
   stateDir: settings.stateDir,
@@ -240,7 +242,7 @@ log(JSON.stringify({ type: "started" }));
 // frozen with the user sessions before it could ask (it still turns off on a screen lock).
 const stopSleepWatch = watchLock(
   (event) => {
-    if (event !== "sleeping" || !guard.state().on) return;
+    if (event !== "sleeping" || !guard.live) return;
     log(JSON.stringify({ type: "sleep", note: "access turns off before this computer sleeps" }));
     void guard.off();
   },

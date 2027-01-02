@@ -29,15 +29,15 @@ export interface PanelTab {
   readonly needs?: readonly ChatFeature[];
 }
 
-/** Every module, in the omp app's order: also the bar's order until the person moves one. */
+/** Every module, in the web app's order (`PANELS`): also the bar's order until the person moves one. */
 export const PANEL_TABS: readonly PanelTab[] = [
-  { id: "progress", title: "Progress", icon: "checklist", needs: ["goal", "plan", "todos"] },
   { id: "workbench", title: "Workbench", icon: "tray.full", needs: ["appTools"] },
-  { id: "agents", title: "Subagents", icon: "person.2", needs: ["subagents"] },
+  { id: "progress", title: "Progress", icon: "checklist", needs: ["goal", "plan", "todos"] },
   { id: "files", title: "Files", icon: "folder" },
   { id: "jobs", title: "Jobs", icon: "terminal", needs: ["jobs"] },
+  { id: "agents", title: "Subagents", icon: "person.2", needs: ["subagents"] },
   { id: "usage", title: "Usage", icon: "gauge.with.dots.needle.33percent" },
-  { id: "questions", title: "Questions", icon: "questionmark.bubble", needs: ["asides"] },
+  { id: "questions", title: "Side questions", icon: "questionmark.bubble", needs: ["asides"] },
   { id: "ports", title: "Ports", icon: "point.3.connected.trianglepath.dotted" },
   { id: "browser", title: "Browser", icon: "globe" },
   { id: "access", title: "Agent access", icon: "laptopcomputer" },

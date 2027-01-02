@@ -14,13 +14,13 @@ const count = (one: string, more: string) => (n: number) =>
   n === 1 ? one : more.replace("#", String(n));
 
 export const GO_ON = {
-  menu: (program: string) => `Go on in ${program}…`,
-  title: (program: string) => `Go on in ${program}`,
+  menu: (program: string) => `Continue in ${program}…`,
+  title: (program: string) => `Continue in ${program}`,
   what: (program: string, title: string) =>
-    `A new chat on ${program} begins with a summary of “${title}” and its last messages. That one stays as it is.`,
+    `This starts a new chat on ${program} with a summary and the last messages of “${title}”. The existing chat does not change.`,
   go: "Continue",
   writing: "Writing the summary…",
-  long: "This can take a few minutes. Hidden, it goes on, and the new chat stands in the list.",
+  long: "This can take a few minutes. If you hide this, the work continues, and the new chat appears in the list.",
   stop: "Stop",
   hide: "Hide",
   /** Of the chat `title`, said by itself. */
@@ -31,13 +31,13 @@ const along = (one: string, more: string) => {
   const label = count(one, more);
   return (n: number): string | null => (n === 0 ? null : label(n));
 };
-const threadsAlong = along("Take its open thread along", "Take its # open threads along");
+const threadsAlong = along("Move its open thread", "Move its # open threads");
 const threadsAndRequests = along(
-  "Take its open thread and the feature requests along",
-  "Take its # open threads and the feature requests along",
+  "Move its open thread and the feature requests",
+  "Move its # open threads and the feature requests",
 );
-const messagesAlong = along("Take the waiting message along", "Take the # waiting messages along");
-const wakeUpsAlong = along("Take its wake-up along", "Take its # wake-ups along");
+const messagesAlong = along("Move the waiting message", "Move the # waiting messages");
+const wakeUpsAlong = along("Move its wake-up", "Move its # wake-ups");
 
 /** What could go along, each under a switch of its own; the feature requests go with the threads they come in. */
 export function offers({
@@ -50,7 +50,7 @@ export function offers({
     [
       "threads",
       requests
-        ? (threadsAndRequests(threads) ?? "Take the feature requests along")
+        ? (threadsAndRequests(threads) ?? "Move the feature requests")
         : threadsAlong(threads),
     ],
     ["messages", messagesAlong(messages)],
@@ -65,9 +65,11 @@ const jobsIn = count("1 background job", "# background jobs");
 export function stays({ working, jobs, toAll }: GoOnLook): readonly string[] {
   const parts = [...(working ? ["its reply"] : []), ...(jobs === 0 ? [] : [jobsIn(jobs)])];
   return [
-    ...(parts.length === 0 ? [] : [`What runs there goes on there: ${parts.join(" and ")}.`]),
+    ...(parts.length === 0 ? [] : [`The existing chat continues ${parts.join(" and ")}.`]),
     ...(toAll
-      ? ["Only that chat may message everyone; you can allow the new one in its menu."]
+      ? [
+          "Only the existing chat can message all chats. You can allow this for the new chat in its menu.",
+        ]
       : []),
   ];
 }

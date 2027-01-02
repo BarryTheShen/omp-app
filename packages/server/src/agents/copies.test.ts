@@ -403,7 +403,9 @@ onLinux("a job's own copy of a repository", () => {
       await writeFile(join(path, ".git/commondir"), ".\n");
       await writeFile(join(path, ".git/objects/info/alternates"), `${other}/.git/objects\n`);
       await writeFile(join(path, ".git/HEAD"), `${secret}\n`);
-      expect(await copies.bring(job, false)).toContain("could not be brought into project");
+      expect(await copies.bring(job, false)).toContain(
+        "Could not copy the job's commits to project.",
+      );
       expect(git(project, ["cat-file", "-e", secret])).rejects.toThrow();
 
       // A link where the settings were, that leads out of the wall while bwrap still builds it.

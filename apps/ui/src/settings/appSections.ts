@@ -22,8 +22,8 @@ export interface AppSection {
 export const APP_SECTIONS: readonly AppSection[] = [
   {
     id: "version",
-    title: "Version and updates",
-    words: `${brand.name} omp-app release update newer what's new`,
+    title: "About and updates",
+    words: `version ${brand.name} ${OMP} server omp-app release update newer newest look for check automatic install time what's new`,
   },
   { id: "setup", title: `Set up ${brand.name}`, words: "questions settings that fit setup wizard" },
   {
@@ -64,10 +64,8 @@ export const APP_SECTIONS: readonly AppSection[] = [
     words: "new chats run on program start begin",
     choosesProgram: true,
   },
-  { id: "omp", title: OMP, words: `${OMP} version update switch` },
   { id: "search", title: "Search by meaning", words: "embedding semantic search chats" },
   { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
-  { id: "sharing", title: "Sharing", words: "share link folder" },
   { id: "debug-log", title: "Debug log", words: "log logs report problem" },
   {
     id: "keys",
@@ -78,8 +76,8 @@ export const APP_SECTIONS: readonly AppSection[] = [
 ];
 
 /**
- * The sections a search (already trimmed and lower-cased) finds: by title or by their words. `sections`: another app's
- * own (the iPhone app has some the web app has not). `programs`: whether there is a program to choose for new chats.
+ * The sections a search (already trimmed and lower-cased) finds: those named so first, then those that have it among their
+ * words. `sections`: another app's own (the iPhone app has some the web app has not). `programs`: whether there is a program to choose for new chats.
  */
 export function appSectionsMatching(
   needle: string,
@@ -88,13 +86,25 @@ export function appSectionsMatching(
   programs = false,
 ): readonly AppSection[] {
   if (needle === "") return [];
-  return sections.filter(
+  const here = sections.filter(
     (section) =>
       (phone ? section.notOnPhone !== true : section.phoneOnly !== true) &&
-      (programs || section.choosesProgram !== true) &&
-      `${section.title}\n${section.words}`.toLowerCase().includes(needle),
+      (programs || section.choosesProgram !== true),
   );
+  const isNamed = ({ title }: AppSection): boolean => title.toLowerCase().includes(needle);
+  return [
+    ...here.filter(isNamed),
+    ...here.filter((section) => !isNamed(section) && section.words.toLowerCase().includes(needle)),
+  ];
 }
+
+const SHARING = "share services that chats start sharing shared ports addresses links";
+
+/**
+ * Whether a search (already trimmed and lower-cased) looks for the Ports panel's switch. It was a section of the App page
+ * before, and is not one of omp's settings, so the results show it with the sections.
+ */
+export const findsSharing = (needle: string): boolean => needle !== "" && SHARING.includes(needle);
 
 /** The element id of a section's place on the App page. */
 export function appSectionAnchor(id: string): string {

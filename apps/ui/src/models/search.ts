@@ -49,7 +49,7 @@ export function keyWords(engine: SearchEngine): string {
   if (engine.access === "none") {
     if (engine.ready) return "No key needed";
     if (engine.whenPicked) return "No key needed, searches only when selected";
-    return engine.id === "searxng" ? "Needs SearXNG's address in the settings" : "Not set up";
+    return engine.id === "searxng" ? "SearXNG's address is missing in the settings" : "Not set up";
   }
   if (engine.ready) return "Works without a key";
   if (engine.whenPicked) return "No key, searches only when selected";
@@ -66,7 +66,7 @@ export function keylessNote(engine: SearchEngine): string | null {
   if (engine.access === "none" || engine.key !== undefined || engine.ready || !engine.whenPicked) {
     return null;
   }
-  return `Without a key, a search uses ${engine.name} only when it is picked by name. With a key, it is also tried in the automatic order.`;
+  return `Without a key, a search uses ${engine.name} only when it is selected by name. With a key, it is also tried automatically.`;
 }
 
 /** Where a key that is not stored in omp comes from, and whether a key saved here takes its place (omp's order). */
@@ -75,11 +75,11 @@ export function otherKeyWords(engine: SearchEngine): string | null {
     case "environment":
       return `The key comes from ${engine.key.envVar ?? "the server's environment"}. A key saved here is used instead.`;
     case "config":
-      return `Its key comes from ${OMP}'s models.yml, which goes before a key saved here.`;
+      return `The key comes from ${OMP}'s models.yml. It is used before one saved here.`;
     case "runtime":
-      return `Its key is the one ${OMP} was started with (--api-key), which goes before a key saved here.`;
+      return `The key was given when ${OMP} was started (--api-key). ${OMP} uses that key before one saved here.`;
     case "signed_in":
-      return "The sign-in goes before a key saved here.";
+      return "The sign-in is used before a key saved here.";
     default:
       return null;
   }

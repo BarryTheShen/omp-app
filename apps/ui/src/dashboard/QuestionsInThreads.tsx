@@ -7,11 +7,8 @@ import { QUESTION_TYPES, setQuestionType } from "../panels/workbench/questionTyp
 import type { ThreadItem } from "../panels/workbench/round";
 import { TypeMark } from "../panels/workbench/TypeMark";
 import { sinceText, useMinute } from "../panels/workbench/threads";
-import { useWaitingItems } from "../panels/workbench/waitingQuestions";
-import { useWaitProbe } from "../perf/waits";
 import { useThreadsNamed } from "../vendor/collab-web/components/transcript/threadNames";
 import { failureText } from "./problems";
-import { useSeen } from "./useSeen";
 
 /** How many of a type show before "Show … more". */
 const SHOWN = 5;
@@ -21,44 +18,18 @@ type OpenAsk = (thread: string, ask: string) => void;
 
 /**
  * What the chats ask in Workbench's threads, in every chat, by what it needs of the person: to decide, something only
- * they know, or something they have to do first. Read once the part comes into view.
+ * they know, or something they have to do first.
  */
 export function QuestionsInThreads({
   client,
+  items,
   onOpen,
 }: {
   readonly client: AppClient;
+  readonly items: readonly ThreadItem[];
   readonly onOpen: OpenAsk;
 }): ReactNode {
-  const [place, seen] = useSeen<HTMLDivElement>("100%");
-  return (
-    <div ref={place}>
-      {seen ? (
-        <ByType client={client} onOpen={onOpen} />
-      ) : (
-        <p className="text-sm text-t3">Loading…</p>
-      )}
-    </div>
-  );
-}
-
-function ByType({
-  client,
-  onOpen,
-}: {
-  readonly client: AppClient;
-  readonly onOpen: OpenAsk;
-}): ReactNode {
-  const waiting = useWaitingItems(client);
-  useWaitProbe(client, "dashboard: questions in threads", waiting === null, "dashboard");
   const [problem, setProblem] = useState<string | null>(null);
-  if (waiting === null) return <p className="text-sm text-t3">Loading…</p>;
-  // omp's own questions that stop a chat are the part above.
-  const items = [
-    ...waiting.answer.filter((item): item is ThreadItem => item.kind === "thread"),
-    ...waiting.toDo,
-  ];
-  if (items.length === 0) return <p className="text-sm text-t3">No threads are waiting for you.</p>;
   const move = (item: ThreadItem, type: WorkThreadQuestionType): void => {
     const { thread, ask, question } = item.asked;
     setProblem(null);

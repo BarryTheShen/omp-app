@@ -70,6 +70,7 @@ import {
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useAccessQuestion } from "./AccessQuestion";
 import { ClockTap } from "./ClockTap";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
@@ -860,6 +861,7 @@ function QuestionView({
   };
   const { multi } = question;
   const { typed } = now;
+  const access = useAccessQuestion(client, { thread: threadId, ask: ask.id, question });
   // With one answer to give, Other… is it: this app kept, and sent, the choice above it too until 2026-12-25.
   const picked = choices && !multi && typed !== undefined ? [] : now.picked;
   const named = useThreadsNamed();
@@ -937,8 +939,11 @@ function QuestionView({
           )}
         </View>
       )}
-      {question.context === undefined ? null : <Md text={question.context} selectable />}
+      {access !== null || question.context === undefined ? null : (
+        <Md text={question.context} selectable />
+      )}
       <Text style={styles.questionText}>{named(question.question)}</Text>
+      {access}
       <GoesAhead client={client} thread={threadId} ask={ask.id} question={question.id} />
       {question.options.map((option, at) =>
         isOtherLabel(option.label) ? null : (
@@ -971,7 +976,7 @@ function QuestionView({
           }}
         />
       ) : null}
-      {choices && typed === undefined ? null : (
+      {access !== null || (choices && typed === undefined) ? null : (
         <TextInput
           style={styles.input}
           value={typed ?? ""}
@@ -994,26 +999,28 @@ function QuestionView({
         >
           <Text style={styles.quietLabel}>Skip</Text>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Answer"
-          disabled={sending || undecided}
-          onPress={() =>
-            void send({
-              picked: [...picked],
-              ...(written === "" ? {} : { typed: written }),
-              ...(note === "" ? {} : { note }),
-              skipped: false,
-            })
-          }
-          style={({ pressed }) => [
-            styles.button,
-            styles.primary,
-            (pressed || sending || undecided) && styles.dim,
-          ]}
-        >
-          <Text style={styles.primaryLabel}>Answer</Text>
-        </Pressable>
+        {access !== null ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Answer"
+            disabled={sending || undecided}
+            onPress={() =>
+              void send({
+                picked: [...picked],
+                ...(written === "" ? {} : { typed: written }),
+                ...(note === "" ? {} : { note }),
+                skipped: false,
+              })
+            }
+            style={({ pressed }) => [
+              styles.button,
+              styles.primary,
+              (pressed || sending || undecided) && styles.dim,
+            ]}
+          >
+            <Text style={styles.primaryLabel}>Answer</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );

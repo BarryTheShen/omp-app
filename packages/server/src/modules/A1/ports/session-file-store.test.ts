@@ -256,9 +256,14 @@ describe("listing sessions", () => {
 test("a chat is found by its name: the best fits first, as many as asked for", async () => {
   const names = ["Fix the parser", "Résumé", "Secret research", "Understand resumes"];
   const id = (n: number) => `01a2a1c6-9d81-74e2-a0b2-28000000000${n}`;
+  const at = (n: number) => ({
+    folder: `/work/${n}`,
+    sessionFile: `/work/${n}/chat.jsonl`,
+    updatedAt: "2026-12-24T18:00:00.000Z",
+  });
   const registration = createSessionFileStoreRegistration({
     sessionFileStore: {
-      names: async () => names.map((name, n) => ({ id: id(n), name })),
+      names: async () => names.map((name, n) => ({ id: id(n), name, ...at(n) })),
       onBackground: () => () => undefined,
     },
     publish: () => undefined,
@@ -272,8 +277,10 @@ test("a chat is found by its name: the best fits first, as many as asked for", a
       portContext: undefined,
     } as never);
   expect(await named("res")).toEqual({
-    chats: [1, 2, 3].map((n) => ({ id: id(n), name: names[n] })),
+    chats: [1, 2, 3].map((n) => ({ id: id(n), name: names[n], at: at(n) })),
   });
-  expect(await named("res", 1)).toEqual({ chats: [{ id: id(1), name: "Résumé" }] });
+  expect(await named("res", 1)).toEqual({
+    chats: [{ id: id(1), name: "Résumé", at: at(1) }],
+  });
   expect(await named("res parser")).toEqual({ chats: [] });
 });

@@ -135,7 +135,7 @@ realTest.describe("new UI settings", () => {
           return scroller?.scrollTop ?? -1;
         });
       // A line on the App page to scroll from (its description; #40 rewrote the one this test used before).
-      const text = sheet(page).getByText("Version, appearance, server connection", {
+      const text = sheet(page).getByText("Updates, debug log, appearance", {
         exact: false,
       });
       const at = await text.boundingBox();
@@ -304,12 +304,12 @@ realTest.describe("new UI settings", () => {
       const save = tools.getByRole("button", { name: "Save" });
       await tools.getByRole("button", { name: "Add" }).click();
       await tool(1).fill("bash");
-      await tools.getByRole("combobox", { name: "What it may do, row 1" }).click();
+      await tools.getByRole("combobox", { name: "Permission, row 1" }).click();
       await page.getByRole("option", { name: "Ask" }).click();
       await tools.getByRole("button", { name: "Add" }).click();
       await tool(2).fill("bash");
       await save.click();
-      await expect(tools.getByRole("alert")).toHaveText("bash is there twice.");
+      await expect(tools.getByRole("alert")).toHaveText("bash is listed twice.");
       await tool(2).fill("edit");
       await save.click();
       await expect.poll(written).toMatch(/approval:\n {4}bash: prompt\n {4}edit: allow\n/);
@@ -319,7 +319,7 @@ realTest.describe("new UI settings", () => {
       await tool(2).press("Escape");
       await expect(tool(2)).toHaveValue("edit");
       await expect(sheet(page)).toBeVisible();
-      await tools.getByRole("button", { name: "Take bash out" }).click();
+      await tools.getByRole("button", { name: "Remove bash" }).click();
       await save.click();
       await expect.poll(written).toMatch(/approval:\n {4}edit: allow\n/);
 
@@ -337,7 +337,7 @@ realTest.describe("new UI settings", () => {
       ] as const) {
         await commands.getByRole("button", { name: "Add" }).click();
         await commands.getByRole("textbox", { name: `Command, row ${row}` }).fill(match);
-        await commands.getByRole("combobox", { name: `What it may do, row ${row}` }).click();
+        await commands.getByRole("combobox", { name: `Permission, row ${row}` }).click();
         await page.getByRole("option", { name: may }).click();
       }
       await commands.getByRole("button", { name: "Save" }).click();

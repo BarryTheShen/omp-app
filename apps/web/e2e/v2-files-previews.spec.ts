@@ -310,7 +310,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
       const page = await realApp.open({ path: "/" });
       await openFiles(page);
       await row(page, "app.zip").click();
-      const inside = page.getByRole("list", { name: "Inside app.zip" });
+      const inside = page.getByRole("list", { name: "Contents of app.zip" });
       // The one folder that holds everything is open.
       await expect(inside.getByRole("listitem")).toHaveText(
         [/^app/, /^\.\./, /^many2\.0 KB/, /^read me\.md5 B/],

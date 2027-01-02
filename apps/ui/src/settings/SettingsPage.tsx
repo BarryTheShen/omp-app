@@ -16,14 +16,16 @@ import type { ChatController } from "../chat/controller";
 import { useNewChatsOn } from "../chat/newChatsOn";
 import { useLate } from "../late";
 import { OMP } from "../ompName";
+import { ShareSwitch } from "../panels/ports/ShareSwitch";
 import { SavedSecrets } from "../secrets/SavedSecrets";
+import { shortVersion, useAppVersions } from "./AboutSection";
 import { AppPage } from "./AppPage";
-import { shortVersion, useAppVersions } from "./AppVersionSection";
 import {
   APP_SECTIONS,
   type AppSection,
   appSectionAnchor,
   appSectionsMatching,
+  findsSharing,
 } from "./appSections";
 import {
   loadSettingsData,
@@ -64,10 +66,10 @@ const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
 /**
- * Where the settings open: the app's tab, its Server section with the cursor in the link field, or the sign-in of a
- * program that runs chats (`HarnessInfo.id`).
+ * Where the settings open: the app's tab, its Server section with the cursor in the link field, its search by meaning, or
+ * the sign-in of a program that runs chats (`HarnessInfo.id`).
  */
-export type SettingsPlace = "app" | "server" | { readonly signIn: string };
+export type SettingsPlace = "app" | "server" | "search" | { readonly signIn: string };
 
 /**
  * omp's settings in one sheet, as Tern's prefs page: tabs with what changed, search, and each row's Reset. On a phone it
@@ -315,7 +317,7 @@ function SettingsSheet({
       <span className={`min-w-0 text-xs text-t3 ${phone ? "px-1" : "truncate"}`}>
         {thisFolder
           ? `Saved in ${folder.split("/").filter(Boolean).at(-1) ?? folder}/.omp for this folder only`
-          : "Saved for every folder"}
+          : "Saved for all folders"}
       </span>
     </>
   );
@@ -326,6 +328,7 @@ function SettingsSheet({
   );
   const results = data !== null && needle !== "" && (
     <SearchResults
+      client={client}
       data={data}
       defs={visible}
       sections={appSections}
@@ -425,13 +428,7 @@ function SettingsSheet({
           >
             {unreadable}
             {!phone && results}
-            {appOpen && (
-              <AppPage
-                client={client}
-                focusServerLink={place === "server"}
-                onWhatsNew={onWhatsNew}
-              />
-            )}
+            {appOpen && <AppPage client={client} place={place} onWhatsNew={onWhatsNew} />}
             {data !== null && needle === "" && tab !== null && (
               <TabPage
                 tab={tab}
@@ -523,6 +520,7 @@ function Sections({
 }
 
 function SearchResults({
+  client,
   data,
   defs,
   sections,
@@ -531,6 +529,7 @@ function SearchResults({
   config,
   layer,
 }: {
+  readonly client: AppClient;
   readonly data: SettingsData;
   readonly defs: readonly SettingDef[];
   /** The App page's own sections the search found (`appSections.ts`): each opens the page there. */
@@ -544,7 +543,8 @@ function SearchResults({
   const [whole, setWhole] = useState<string | null>(null);
   const found = defs.filter((def) => matches(def, needle));
   const first = whole === needle ? found : firstFound(found, needle);
-  if (found.length === 0 && sections.length === 0)
+  const sharing = findsSharing(needle);
+  if (found.length === 0 && sections.length === 0 && !sharing)
     return <p className="pt-5 text-sm text-t3">No settings match “{needle}”.</p>;
   return (
     <section aria-label="Search results">
@@ -565,6 +565,12 @@ function SearchResults({
               <ChevronRight aria-hidden="true" className="size-4 text-t3" />
             </button>
           ))}
+        </>
+      )}
+      {sharing && (
+        <>
+          <h2 className="mt-6 text-xs font-medium text-t3">Ports panel</h2>
+          <ShareSwitch client={client} />
         </>
       )}
       {data.tabs.map((tab) => {

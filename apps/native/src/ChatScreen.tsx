@@ -504,8 +504,8 @@ export const ChatScreen = memo(function ChatScreen({
     [],
   );
   useMentions(front ? takeMention : null);
-  // A failed request's strip: Retry (or Continue now), Don't continue, and Switch model (the ＋ sheet, `sheetAsked`).
-  const [sheetAsked, setSheetAsked] = useState(0);
+  // A failed request's strip: Retry (or Continue now), Don't continue, and Switch model (All models, `modelsAsked`).
+  const [modelsAsked, setModelsAsked] = useState(0);
   const { continuesAt } = snapshot;
   const noModel = snapshot.phase === "live" ? snapshot.model === null : null;
   const openSignIn = useLatest(() => host.openSignIn(chat.harness ?? OMP_ID));
@@ -515,7 +515,7 @@ export const ChatScreen = memo(function ChatScreen({
       noModel,
       retry: () => chat.retry(),
       dontContinue: () => chat.cancelContinue(),
-      switchModel: () => setSheetAsked((asked) => asked + 1),
+      switchModel: () => setModelsAsked((asked) => asked + 1),
       ...(lacks.has("signIn")
         ? {}
         : {
@@ -1825,7 +1825,7 @@ export const ChatScreen = memo(function ChatScreen({
                                               ) : nothingSaid ? (
                                                 <Animated.View style={[styles.center, middle]}>
                                                   <Text style={styles.hello}>
-                                                    What do you want to do?
+                                                    What do you want to work on?
                                                   </Text>
                                                 </Animated.View>
                                               ) : (
@@ -1987,7 +1987,7 @@ export const ChatScreen = memo(function ChatScreen({
                                               thinking={snapshot.thinkingLevel}
                                               planMode={snapshot.planMode}
                                               mention={mention}
-                                              sheetAsked={sheetAsked}
+                                              modelsAsked={modelsAsked}
                                               pausedAt={snapshot.pausedAt}
                                               sent={sent}
                                               onBtw={showQuestions}

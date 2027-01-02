@@ -57,7 +57,7 @@ export function AddSecretSheet({
       ...(saved === undefined ? {} : { replace: true }),
     });
     if (!args.success) {
-      setProblem(args.error.issues[0]?.message ?? "This cannot be saved as a secret.");
+      setProblem(args.error.issues[0]?.message ?? "This secret cannot be saved.");
       return;
     }
     setSaving(true);
@@ -87,8 +87,7 @@ export function AddSecretSheet({
       />
       <View style={styles.body}>
         <Text style={kit.muted}>
-          The AI is shown its placeholder, not the value; the value is put into a command that uses
-          it. {intro}
+          The agent sees only a placeholder. The value is inserted in commands that use it. {intro}
         </Text>
         <Field
           label="Name"
@@ -113,8 +112,8 @@ export function AddSecretSheet({
           onChangeText={setValue}
         />
         <Text style={kit.note}>
-          Kept in a secrets file on this server, readable by you only. One line: save a file's
-          contents with omp-app secret add NAME &lt; file.
+          Saved in a secrets file on this server, readable only by you. Enter one line. To save a
+          file's contents, use omp-app secret add NAME &lt; file.
         </Text>
         {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       </View>

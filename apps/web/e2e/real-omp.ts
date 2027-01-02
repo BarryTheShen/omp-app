@@ -71,20 +71,6 @@ export async function waitForFiniteAnimations(page: Page): Promise<void> {
   });
 }
 
-/** Resize to the phone layout only after both responsive drawers have closed and their transitions are finished. */
-export async function narrowTo(
-  page: Page,
-  size: { readonly width?: number; readonly height?: number } = {},
-): Promise<void> {
-  await page.setViewportSize({ width: size.width ?? 390, height: size.height ?? 844 });
-  await expect(page.locator('[data-shell-layout="narrow"]')).toBeAttached();
-  const drawers = page.locator("[data-shell-sidebar]");
-  await expect(drawers).toHaveCount(2);
-  await expect(drawers.nth(0)).toHaveAttribute("data-open", "false");
-  await expect(drawers.nth(1)).toHaveAttribute("data-open", "false");
-  await waitForFiniteAnimations(page);
-}
-
 /** A tool call and the result omp recorded for it: what `seedToolResults` puts in one chat as one turn each. */
 export interface SeedToolResult {
   readonly toolName: string;

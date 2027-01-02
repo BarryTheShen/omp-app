@@ -8,7 +8,7 @@ const NO_MODEL = "No model is set up yet.";
 
 /** What a chat says that has no model; `place`: what the program's sign-in is called under Settings → Providers. */
 export const noModelWords = (place: string): string =>
-  `${NO_MODEL} Sign in to a provider under Settings → Providers → ${place}, then choose a model in the message box.`;
+  `${NO_MODEL} Sign in to a provider under Settings → Providers → ${place}. Then select a model in the message box.`;
 
 export interface NoModel {
   /** What is missing: `No model is set up yet`. */

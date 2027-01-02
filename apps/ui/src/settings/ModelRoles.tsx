@@ -24,8 +24,8 @@ export function ModelRoles({
       <div className="mt-2 flex flex-col items-start gap-2 @lg:flex-row @lg:items-center @lg:gap-3">
         <p className="min-w-0 flex-1 text-sm text-t2">
           {controller === null
-            ? openAChat(client, "set the roles: its model panel reads them in the chat's folder.")
-            : "Which model each role uses (default, slow, smol, …) and at which thinking level, for this project or everywhere."}
+            ? openAChat(client, "set the roles. The roles are loaded in the chat's folder.")
+            : "The model and thinking level of each role (default, slow, smol, …), for this project or for all projects."}
         </p>
         <Button
           variant="outline"

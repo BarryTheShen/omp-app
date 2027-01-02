@@ -56,38 +56,11 @@ export interface Panel {
   readonly render: (context: PanelContext) => ReactNode;
 }
 
-/**
- * The panels in their order: usage, the subagents, the goal and the checklist, the background jobs, Workbench's threads,
- * then the side questions.
- */
+/** How many panels stand in a phone's bar; the rest are under More. */
+export const BAR_PANELS = 4;
+
+/** The panels in their order, those used most first: the phone app's too (`apps/native/src/panelTabs.ts`). */
 export const PANELS: readonly Panel[] = [
-  {
-    id: "usage",
-    title: "Usage",
-    icon: Gauge,
-    render: ({ client, chat }) => <UsagePanel client={client} chat={chat} />,
-  },
-  {
-    id: "agents",
-    title: "Subagents",
-    icon: Bot,
-    needs: ["subagents"],
-    render: ({ chat }) => <AgentsPanel chat={chat} />,
-  },
-  {
-    id: "progress",
-    title: "Progress",
-    icon: ListChecks,
-    needs: ["goal", "plan", "todos"],
-    render: ({ chat, openGoal }) => <ProgressPanel chat={chat} openGoal={openGoal} />,
-  },
-  {
-    id: "jobs",
-    title: "Jobs",
-    icon: Layers,
-    needs: ["jobs"],
-    render: ({ client, chat }) => <JobsPanel client={client} chat={chat} />,
-  },
   {
     id: "workbench",
     title: "Workbench",
@@ -102,11 +75,11 @@ export const PANELS: readonly Panel[] = [
     ),
   },
   {
-    id: "btw",
-    title: "Questions",
-    icon: MessageCircleQuestion,
-    needs: ["asides"],
-    render: ({ chat }) => <BtwPanel chat={chat} />,
+    id: "progress",
+    title: "Progress",
+    icon: ListChecks,
+    needs: ["goal", "plan", "todos"],
+    render: ({ chat, openGoal }) => <ProgressPanel chat={chat} openGoal={openGoal} />,
   },
   {
     id: "files",
@@ -122,6 +95,33 @@ export const PANELS: readonly Panel[] = [
     ),
   },
   {
+    id: "jobs",
+    title: "Jobs",
+    icon: Layers,
+    needs: ["jobs"],
+    render: ({ chat }) => <JobsPanel chat={chat} />,
+  },
+  {
+    id: "agents",
+    title: "Subagents",
+    icon: Bot,
+    needs: ["subagents"],
+    render: ({ chat }) => <AgentsPanel chat={chat} />,
+  },
+  {
+    id: "usage",
+    title: "Usage",
+    icon: Gauge,
+    render: ({ client, chat }) => <UsagePanel client={client} chat={chat} />,
+  },
+  {
+    id: "btw",
+    title: "Side questions",
+    icon: MessageCircleQuestion,
+    needs: ["asides"],
+    render: ({ chat }) => <BtwPanel chat={chat} />,
+  },
+  {
     id: "ports",
     title: "Ports",
     icon: Network,
@@ -131,7 +131,9 @@ export const PANELS: readonly Panel[] = [
     id: "browser",
     title: "Browser",
     icon: Globe,
-    render: ({ client }) => <BrowserPanel client={client} />,
+    render: ({ client, chat, openChat }) => (
+      <BrowserPanel client={client} current={chat?.threadId ?? null} openChat={openChat} />
+    ),
   },
   {
     id: "access",

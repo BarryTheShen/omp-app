@@ -116,9 +116,9 @@ test("an update from the tap to the server's return: its share, its install, the
   expect(steps).toEqual([
     `Downloading ${brand.name} 1.1.0…`,
     `Downloading ${brand.name} 1.1.0 (43 %)`,
-    `Installing ${brand.name} 1.1.0: the server restarts, and the app reconnects when it is back.`,
-    `The server restarts with ${brand.name} 1.1.0. The app reconnects when it is back.`,
-    `The server is back, on ${brand.name} 1.1.0.`,
+    `Installing ${brand.name} 1.1.0. The server restarts, and the app reconnects afterwards.`,
+    `The server is restarting with ${brand.name} 1.1.0. The app reconnects afterwards.`,
+    `The server is running again with ${brand.name} 1.1.0.`,
   ]);
   // It ended: nothing is asked any more.
   const { asked } = state;
@@ -142,7 +142,7 @@ test("a server that comes back on the release before says that the update did no
   expect(update.getSnapshot().step).toEqual({
     kind: "failed",
     version: "1.1.0",
-    detail: `the server runs ${brand.name} 1.0.0.`,
+    detail: `The server runs ${brand.name} 1.0.0.`,
   });
 });
 

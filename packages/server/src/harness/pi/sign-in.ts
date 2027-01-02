@@ -133,7 +133,7 @@ function withoutKeys(error: unknown, keys: ReadonlySet<string>): Error {
 /** A key as it was typed or pasted. pi would run one that begins with `!` as a command (`sign-ins.ts`). */
 function keyIn(typed: string): string {
   const key = typed.trim();
-  if (key === "") throw new Error("No key was given.");
+  if (key === "") throw new Error("No key was entered.");
   if (key.startsWith("!")) throw new Error("A key cannot begin with an exclamation mark.");
   return key;
 }

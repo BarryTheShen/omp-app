@@ -56,9 +56,7 @@ realTest.describe("set up omp-app", () => {
       // A new app starts dark.
       await expect(changes).toContainText("Light or dark: dark → light");
       await expect(changes).toContainText("Thinking level: high → medium");
-      await expect(changes).toContainText(
-        "Ask before acting: never (just work) → before every action",
-      );
+      await expect(changes).toContainText("Approval before actions: never → before every action");
       expect(await settings()).not.toMatch(/approvalMode/);
       await page.screenshot({ path: testInfo.outputPath("setup-plan.png") });
 
@@ -108,9 +106,7 @@ realTest.describe("set up omp-app", () => {
       await review.click();
       await expect(dialog(page).getByRole("heading", { name: "The proposal" })).toBeVisible();
       const changes = dialog(page).getByRole("list", { name: "Changes" });
-      await expect(changes).toContainText(
-        "Ask before acting: never (just work) → before changing files",
-      );
+      await expect(changes).toContainText("Approval before actions: never → before changing files");
       await expect(changes).toContainText("You review file changes");
       await expect(dialog(page).getByRole("list", { name: "Left out" })).toContainText(
         "no.such.setting",

@@ -1,17 +1,10 @@
 /**
- * Settings → App → omp: the words of the nightly omp update job (how often, when it installs, its last run), shared
+ * About and updates, omp: the words of the nightly omp update job (how often, when it installs, its last run), shared
  * by the web app's section and the iPhone app's. No React, no DOM.
  */
 
 import { OMP_UPDATE_HOURS } from "@omp-app/contracts";
 import { clockAt } from "../clock";
-import { OMP } from "../ompName";
-
-/** What omp's section begins with; `others`: chats run on other programs too. */
-export const ompRunsOn = (version: string, others: boolean): string =>
-  others
-    ? `Chats on ${OMP} run on its version ${version}.`
-    : `Your chats run on ${OMP} ${version}.`;
 
 /** An hour of the day in words: "midnight", "3:00 AM", "noon", "9:00 PM". */
 export function hourWords(hour: number): string {

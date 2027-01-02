@@ -24,6 +24,7 @@ import {
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { atMoment } from "../../ui/src/clock";
+import { useBriefingFold } from "../../ui/src/panels/workbench/briefingFold";
 import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
 import { chatFolder, threadOpened } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "../../ui/src/panels/workbench/outbox";
@@ -142,9 +143,8 @@ export function WorkbenchScreen({
   const every = chatId === null;
   const query = useMemo(() => parseQuery(text), [text]);
   const found = useThreadSearch(client, query.words);
-  // The app starts with open threads and recent closed ones: the Closed tab, a search or every chat's Workbench (the
-  // dashboard's) reads every thread.
-  useEveryThread(client, every || tab === "Closed" || !emptyQuery(query));
+  // The app starts with open threads and recent closed ones: the Closed tab or a search reads every thread.
+  useEveryThread(client, tab === "Closed" || !emptyQuery(query));
   /** The chat whose threads show, those shared with it too; undefined: every chat's. */
   const shown = every ? only : chatId;
   const own = useMemo(
@@ -439,7 +439,10 @@ export function WorkbenchScreen({
           keyboardDismissMode="on-drag"
           ListHeaderComponent={
             every ? (
-              <Briefing briefing={list.briefing} only={only === undefined ? null : nameOf(only)} />
+              <Briefing
+                briefing={list.briefing ?? null}
+                only={only === undefined ? null : nameOf(only)}
+              />
             ) : onAsks === undefined || tab === "Closed" || !emptyQuery(query) ? null : (
               <ChatQuestions client={client} chat={chatId} onAsks={onAsks} />
             )
@@ -739,27 +742,34 @@ function ThreadSwipe({
   );
 }
 
-/** The day's briefing over every chat's threads, as the server wrote it at 9:00. */
+/** The day's briefing over every chat's threads, as the server wrote it at 9:00: one line once it was read. */
 function Briefing({
   briefing,
   only,
 }: {
-  briefing: { at: number; text: string } | null | undefined;
+  briefing: { at: number; text: string } | null;
   /** The chat shown alone, if one is. */
   only: string | null;
 }) {
-  if (briefing === undefined) return null;
+  const [open, press] = useBriefingFold(briefing?.at ?? null);
+  if (briefing === null && only === null) return null;
   return (
     <View style={styles.briefing}>
-      <Text style={styles.groupName}>Briefing</Text>
-      {briefing === null ? (
-        <Text style={styles.said}>
-          No briefing yet. The first one is written at 9:00 in the morning, server time.
-        </Text>
-      ) : (
+      {briefing === null ? null : (
         <>
-          <Text style={styles.said}>Written {atMoment(briefing.at)}</Text>
-          <Md text={briefing.text} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={press}
+            style={styles.briefingHead}
+          >
+            <Text style={styles.groupName}>Briefing</Text>
+            <Text style={[styles.said, styles.briefingAt]} numberOfLines={1}>
+              Written {atMoment(briefing.at)}
+            </Text>
+            <Icon name={open ? "chevron.down" : "chevron.right"} size={12} color={colors.muted} />
+          </Pressable>
+          {open ? <Md text={briefing.text} /> : null}
         </>
       )}
       {only === null ? null : <Text style={styles.said}>Showing threads of {only}.</Text>}
@@ -848,6 +858,8 @@ const styles = StyleSheet.create({
   },
   groupName: { flex: 1, color: colors.text, fontSize: 15, fontWeight: "700" },
   openChat: { color: colors.accent, fontSize: 14, fontWeight: "600" },
+  briefingHead: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 },
+  briefingAt: { flex: 1 },
   briefing: {
     gap: 6,
     margin: 12,

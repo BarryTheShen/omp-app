@@ -97,7 +97,9 @@ fn install(version: &str, folder: &Path) -> Result<(), String> {
     download(&from, &sums)?;
     download(&format!("{from}.sig"), &sums.with_extension("sig"))?;
     check_signature(&sums, RELEASE_KEY).map_err(|error| {
-        format!("the release {version} is not signed with omp app's key ({error}): nothing was installed")
+        format!(
+            "Release {version} is not signed with omp app's key, so it was not installed. {error}"
+        )
     })?;
     let text = std::fs::read_to_string(&sums).map_err(|error| error.to_string())?;
     let expected =

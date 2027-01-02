@@ -402,7 +402,7 @@ export class ServerBrowser {
     });
     const active = await waitForDevTools(() => listening, portFile, exited);
     if (active === null)
-      throw new Error(`The app's browser did not start. ${lastLine(stderr)}`.trim());
+      throw new Error(`Could not start the app's browser. ${lastLine(stderr)}`.trim());
     // At the address it said: on another, a browser of another program may answer.
     const cdp = await CdpConnection.open(`ws://${active.host}${active.path}`);
     this.#address = `http://${active.host}`;
@@ -558,7 +558,7 @@ export class ServerBrowser {
     }
     this.#front = null;
     this.#tellTabs();
-    throw new Error("The page did not take that input in time. Try again.");
+    throw new Error("The page did not respond in time. Try again.");
   }
 
   /**

@@ -33,7 +33,7 @@ export function ProgramSignIns({
       <Section title={programSignInWords(program.name).title}>
         <Text style={kit.muted}>{programSignInWords(program.name).words}</Text>
         {folder === null ? (
-          <Text style={kit.muted}>Open a chat first: a sign-in starts in its folder.</Text>
+          <Text style={kit.muted}>Open a chat first. The sign-in runs in its folder.</Text>
         ) : (
           <ProgramSignIn client={client} folder={folder} program={program} />
         )}

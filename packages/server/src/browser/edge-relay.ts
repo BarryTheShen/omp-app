@@ -1,8 +1,13 @@
-import { closeCode } from "../connection-rules";
+import { brand } from "@omp-app/contracts/brand";
 import type { Logger } from "../logging";
 import { discoverRelayEndpoints, publishRelayEndpoint } from "../omp-host/relay-discovery";
-import { type RelayServer, startRelayServer } from "../omp-host/relay-server";
+import { awakeOf, awakeWord, BEAT } from "./awake";
+import { type Answered, type Asked, tabOf, type Verdict, type Wait } from "./chat-line";
+import type { BrowserDoor, DoorKeeper } from "./door";
+import { OwnRelay } from "./own-relay";
+import { addressSide, type ListedTab, type RelaySide, withoutQueries } from "./relay-side";
 import { RemoteRelay } from "./remote-relay";
+import type { ChatsInBrowser } from "./uses";
 
 /** The port omp's relay extension connects to unless its options say another, and where omp's chats look for it. */
 export const EDGE_RELAY_PORT = 9224;
@@ -45,11 +50,16 @@ export interface CarriedLink {
  * What a carrier's socket brings (`/browser-relay`): its browser's extension (an extension that connects to
  * 127.0.0.1:9224 itself, up to omp 19.0); the control link of the relay omp's native host serves on its computer (omp
  * 19.1 and later, `?link=relay`); or a channel it opened for one of that relay's sockets (`?channel=<id>`). `device` is
- * the paired device the socket signed in as.
+ * the paired device the socket signed in as; `awake`: the carrier can keep its computer awake (`awake.ts`, `?awake=1`).
  */
 export type CarryLink =
-  | { readonly kind: "extension" }
-  | { readonly kind: "relay"; readonly device: string | null }
+  | {
+      readonly kind: "extension" | "relay";
+      readonly device: string | null;
+      readonly awake?: boolean;
+      /** An extension's carrier listens for the beat; an older one would give it to the extension. */
+      readonly beat?: boolean;
+    }
   | { readonly kind: "channel"; readonly id: string; readonly device: string | null };
 
 /** What the Browser port needs of the relay; `EdgeRelay` is the real one. */
@@ -58,8 +68,8 @@ export interface RelayHost {
   stop(): void;
   refresh(): Promise<EdgeRelayState>;
   state(): EdgeRelayState;
-  /** Where the relay is that was looked at last, `http://127.0.0.1:<port>`. */
-  address(): string;
+  /** Where a chat reaches the browser, for a program that is told so: its own address at the door. */
+  addressFor(chat: string): string;
   /**
    * Joins a carrier's socket to what it brings (`CarryLink`); why not, in plain words, while "Your own browser" is not
    * chosen.
@@ -68,7 +78,7 @@ export interface RelayHost {
 }
 
 /** How often the link of a browser on another computer says that it is there. */
-export const RELAY_BEAT_MS = 15_000;
+const RELAY_BEAT_MS = 15_000;
 
 const IDLE: EdgeRelayState = {
   running: false,
@@ -78,8 +88,9 @@ const IDLE: EdgeRelayState = {
   problem: null,
   carried: false,
 };
-/** How long one look at the relay may take. */
-const LOOK_MS = 1_500;
+/** What a chat reads while "Your own browser" is not chosen, and while the browser is away. */
+const NOT_CHOSEN = `The user has not chosen “Your own browser” in the Browser panel of ${brand.name}, so no chat can use their browser. Work without it, or ask them to choose it there.`;
+const AWAY = `The user's browser is not connected to ${brand.name} now: it is closed, or its computer is asleep or offline. A notice comes into this chat once it is back. Go on with what does not need it until then, or end your turn and ask them to open it.`;
 
 /** Where omp's chats find local relays (`relay/discovery.ts`, files under `~/.omp/browser-relay/endpoints`). */
 export interface RelayDiscovery {
@@ -95,67 +106,149 @@ const OMP_DISCOVERY: RelayDiscovery = {
 };
 
 /**
- * omp's browser relay for the user's own browser (omp's `browser.relay`), as omp 19.1 runs it: on the browser's own
- * computer, omp's native host serves a relay for as long as the browser runs, on a port of its own, and publishes it so
- * omp's chats find it (`relay/discovery.ts`). A browser on another computer reaches the app through a carrier
- * (`omp-app relay`, the desktop app), which brings its extension's connection here over the app's own address as a
- * paired device; the app's own relay, on its usual port, takes it (`carry`), and is published for the chats only while
- * a carrier is joined, so on a computer with its own browser the chats keep using that browser's relay. The relay
- * listens on 127.0.0.1 only, and its CDP side takes any program of this computer's user, as omp's own does. Its state is
- * read over HTTP from the relay the chats would use (`/json/version`: 503 until the extension connects; `/json/list`).
+ * The relays of the person's own browser (omp's `browser.relay`), one of which the chats use through the door
+ * (`door.ts`). As omp 19.1 runs it, omp's native host serves a relay on the browser's own computer for as long as the
+ * browser runs, on a port of its own, and publishes it (`relay/discovery.ts`). A browser on another computer reaches the
+ * app through a carrier (`omp-app relay`, the desktop app), which brings its extension's connection, or that relay, here
+ * over the app's own address as a paired device; an extension is taken by the app's own relay (`own-relay.ts`). While a
+ * carrier is joined, the door is published for the programs that find a relay by themselves; otherwise a
+ * browser on this computer stays theirs as it is.
  */
-export class EdgeRelay implements RelayHost {
+export class EdgeRelay implements RelayHost, DoorKeeper {
   readonly #port: number;
+  readonly #door: BrowserDoor;
+  readonly #uses: ChatsInBrowser | null;
   readonly #logger: Logger | undefined;
-  readonly #isOwnPage: (url: string) => boolean;
-  #own: RelayServer | null = null;
+  readonly #cut: () => void;
+  readonly #open: () => boolean;
+  readonly #beatMs: number;
+  #own: OwnRelay | null = null;
+  /** The relay of a browser on this computer, or another program's on the app's port, while a browser is linked to it. */
+  #near: { readonly address: string; readonly side: RelaySide } | null = null;
   readonly #discovery: RelayDiscovery;
-  /** Takes the app's relay out of omp's discovery again; set while a carrier is joined. */
+  /** Takes the door out of omp's discovery again; set while a carrier is joined. */
   #unpublish: (() => Promise<void>) | null = null;
   /** The relay of a browser on another computer, through its carrier's control link (omp 19.1 and later). */
   #remote: {
     readonly relay: RemoteRelay;
     readonly device: string | null;
     readonly control: CarrierEnd;
-    unpublish: (() => Promise<void>) | null;
   } | null = null;
   /** "Your own browser" is chosen: `ensure` ran and `stop` has not. */
   #wanted = false;
   #carriers = 0;
+  /** The computer whose extension was brought last, by the device its carrier signed in as. */
+  #carrier: string | null = null;
+  /** The links whose computers can be kept awake, and whether each says that it is. */
+  readonly #sleepers = new Map<CarrierEnd, boolean>();
+  #keepsAwake = false;
+  /** What the person calls the browser. */
+  #name = "Chrome";
   #problem: string | null = null;
   #state: EdgeRelayState = IDLE;
-  #address: string | null = null;
 
   constructor(options: {
     readonly port: number;
+    readonly door: BrowserDoor;
+    /** Who may use it; absent, every program that comes to the door may (tests). */
+    readonly uses?: ChatsInBrowser;
     readonly logger?: Logger;
+    /** The line to the browser was cut, also where the relay keeps the connections that are made on it. */
+    readonly cut?: () => void;
+    /** Chats of the version before run on, which reach the browser at the app's own relay (`own-relay.ts`). */
+    readonly olderChats?: () => boolean;
+    /** How often a carrier's link says that it is there (tests). */
+    readonly beatMs?: number;
     /** omp's own unless given (tests). */
     readonly discovery?: RelayDiscovery;
-    /** Whether an address is the app's own page, which no chat gets to in a browser of another computer. */
-    readonly isOwnPage?: (url: string) => boolean;
   }) {
     this.#port = options.port;
+    this.#door = options.door;
+    this.#uses = options.uses ?? null;
     this.#logger = options.logger;
-    this.#isOwnPage = options.isOwnPage ?? (() => false);
+    this.#cut = options.cut ?? (() => undefined);
+    this.#open = options.olderChats ?? (() => false);
+    this.#beatMs = options.beatMs ?? RELAY_BEAT_MS;
     this.#discovery = options.discovery ?? OMP_DISCOVERY;
+    options.door.keep(this);
+  }
+
+  /**
+   * The relay the chats' calls go to: that of a browser on another computer, else of one on this computer. Null while no
+   * browser is linked, also for the moment its line is cut: calls wait then.
+   */
+  side(): RelaySide | null {
+    if (!this.#wanted) return null;
+    if (this.#remote !== null) return this.#remote.relay;
+    if (this.#own?.ready && (this.#carriers > 0 || this.#near === null)) return this.#own.side;
+    return this.#carriers > 0 ? null : (this.#near?.side ?? null);
+  }
+
+  judge(chat: string | null, asked: Asked): Verdict {
+    if (!this.#wanted) return { no: NOT_CHOSEN };
+    const verdict = this.#uses?.judge(chat, asked) ?? "go";
+    if (verdict !== "go") return verdict;
+    return this.side() === null ? { wait: AWAY, for: "browser" } : "go";
+  }
+
+  went(chat: string | null, asked: Asked): Answered | undefined {
+    this.#uses?.linked(true);
+    return this.#uses?.used(chat, asked);
+  }
+
+  hears(chat: string | null): boolean {
+    return this.#uses?.hears(chat) ?? true;
+  }
+
+  works(chat: string | null): boolean {
+    return this.#uses?.works(chat) ?? false;
+  }
+
+  async tabs(chat: string | null): Promise<readonly ListedTab[] | string> {
+    if (!this.#wanted) return NOT_CHOSEN;
+    const no = this.#uses?.mayLook(chat) ?? null;
+    if (no !== null) return no;
+    const side = this.side();
+    if (side === null) {
+      this.gaveUp(chat, { wait: AWAY, for: "browser" });
+      return AWAY;
+    }
+    return (await side.tabs()).filter(
+      ({ id }) => !(this.#uses?.isOthers(tabOf(id) ?? "", chat) ?? false),
+    );
+  }
+
+  gaveUp(chat: string | null, wait: Wait): void {
+    this.#uses?.gaveUp(chat, wait);
+  }
+
+  /** The browser linked now: what it is called, and the device that brings it (null for one on this computer). */
+  who(): { readonly name: string; readonly device: string | null } | null {
+    if (this.side() === null) return null;
+    return {
+      name: this.#name,
+      device: this.#remote?.device ?? (this.#carriers > 0 ? this.#carrier : null),
+    };
   }
 
   /** A relay answers on the app's port when this returns: its own, started now or before, or another program's. */
   async ensure(): Promise<void> {
     this.#wanted = true;
-    const own = this.#ownAddress();
-    if (this.#own !== null || (await this.#look(own)).running) return;
+    const there = async () => (await addressSide(this.#ownAddress()).look()).running;
+    if (this.#own !== null || (await there())) return;
     try {
-      this.#own = startRelayServer({
+      this.#own = new OwnRelay({
         port: this.#port,
+        open: this.#open,
+        cut: this.#cut,
         log: (message, data) => this.#logger?.info("edge_relay.log", { message, ...flatten(data) }),
       });
       this.#problem = null;
       this.#logger?.info("edge_relay.started", { port: this.#port });
     } catch (error) {
       // Another app's relay may have started between the look and the start: that one serves as well.
-      if ((await this.#look(own)).running) return;
-      this.#problem = `No relay could listen on port ${this.#port}: another program holds it.`;
+      if (await there()) return;
+      this.#problem = `Could not start the relay. Another program uses port ${this.#port}.`;
       this.#logger?.warn("edge_relay.start_failed", {
         port: this.#port,
         error: error instanceof Error ? error.message : String(error),
@@ -166,53 +259,72 @@ export class EdgeRelay implements RelayHost {
     }
   }
 
-  carry(carrier: CarrierEnd, link: CarryLink): CarriedLink | string {
-    if (!this.#wanted) return "Your own browser is not chosen in the Browser panel.";
+  /** Keeps the computer of a carried browser awake while `on`, where its carrier can. */
+  keepAwake(on: boolean): void {
+    if (on === this.#keepsAwake) return;
+    this.#keepsAwake = on;
+    for (const end of this.#sleepers.keys()) end.send(awakeWord(on));
+  }
+
+  /** That computer says that it stays awake. */
+  get awake(): boolean {
+    return [...this.#sleepers.values()].includes(true);
+  }
+
+  carry(end: CarrierEnd, link: CarryLink): CarriedLink | string {
+    const joined = this.#join(end, link);
+    if (typeof joined === "string" || link.kind === "channel" || !link.awake) return joined;
+    this.#sleepers.set(end, false);
+    if (this.#keepsAwake) end.send(awakeWord(true));
+    return {
+      receive: (data) => {
+        const awake = awakeOf(data);
+        if (awake === null) joined.receive(data);
+        else {
+          this.#sleepers.set(end, awake);
+          this.#uses?.listed();
+        }
+      },
+      close: () => {
+        this.#sleepers.delete(end);
+        joined.close();
+      },
+    };
+  }
+
+  #join(carrier: CarrierEnd, link: CarryLink): CarriedLink | string {
+    if (!this.#wanted) return "Your own browser is not selected in the Browser panel.";
     if (link.kind === "relay") return this.#carryRelay(carrier, link.device);
     if (link.kind === "channel") {
       const remote = this.#remote;
       if (remote === null || remote.device !== link.device)
-        return "No browser of that computer is joined.";
+        return "No browser is connected from that computer.";
       return remote.relay.join(link.id, carrier);
     }
     // Whatever answers on the port drives the browser: only the relay the app started itself is given it.
     if (this.#own === null)
-      return `Another program holds port ${this.#port} on the app's computer, which the browser's relay needs.`;
-    const relay = new WebSocket(`ws://127.0.0.1:${this.#port}/ext`);
-    relay.binaryType = "arraybuffer";
-    const waiting: (string | Uint8Array)[] = [];
+      return `Another program uses port ${this.#port} on the server, which the relay needs.`;
     let ended = false;
     this.#carriers += 1;
-    this.#state = { ...this.#state, carried: true };
-    if (this.#carriers === 1) this.#publish();
-    const finish = (code: number, reason: string): void => {
+    this.#carrier = link.device;
+    this.#joined();
+    const beat = link.beat ? setInterval(() => carrier.send(BEAT), this.#beatMs) : undefined;
+    const finish = (): void => {
       if (ended) return;
       ended = true;
+      clearInterval(beat);
       this.#carriers -= 1;
-      this.#state = { ...this.#state, carried: this.#isCarried() };
-      if (this.#carriers === 0) this.#withdraw();
-      carrier.close(code, reason);
-      if (relay.readyState === WebSocket.CONNECTING || relay.readyState === WebSocket.OPEN)
-        relay.close(1000);
+      relay.close();
+      this.#left();
+      carrier.close(1000, "");
     };
-    relay.onopen = () => {
-      for (const data of waiting.splice(0)) relay.send(data);
-    };
-    relay.onmessage = (event) =>
-      carrier.send(
-        typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer),
-      );
-    relay.onclose = (event) =>
-      finish(event.code < 1000 ? 1000 : closeCode(event.code), event.reason);
-    relay.onerror = () => finish(1011, "The relay closed the connection.");
+    const relay = this.#own.join((text) => carrier.send(text), finish);
     this.#logger?.info("edge_relay.carried", { carriers: this.#carriers });
     return {
       receive: (data) => {
-        if (ended) return;
-        if (relay.readyState === WebSocket.OPEN) relay.send(data);
-        else waiting.push(data);
+        if (!ended) relay.send(data);
       },
-      close: () => finish(1000, ""),
+      close: finish,
     };
   }
 
@@ -220,7 +332,8 @@ export class EdgeRelay implements RelayHost {
   stop(): void {
     this.#wanted = false;
     this.#withdraw();
-    this.#endRemote("Your own browser is no longer chosen in the Browser panel.");
+    this.#endRemote("Your own browser is no longer selected in the Browser panel.");
+    this.#door.changed();
     if (this.#own === null) return;
     this.#own.stop();
     this.#own = null;
@@ -228,24 +341,38 @@ export class EdgeRelay implements RelayHost {
     this.#logger?.info("edge_relay.stopped", { port: this.#port });
   }
 
-  /** Looks at the relay the chats would use: whether one answers, the browser connected to it, its tabs. */
+  /** Looks at the relay the chats use: whether one answers, the browser linked to it, its tabs. */
   async refresh(): Promise<EdgeRelayState> {
-    const own = this.#ownAddress();
-    // A browser on another computer is on the proxy of its relay, or, up to omp 19.0, on the app's relay; otherwise a
-    // browser on this computer is on the relay its native host published, the newest first, as omp's chats pick it.
-    const address =
-      this.#remote !== null
-        ? this.#remote.relay.address()
-        : this.#carriers > 0
-          ? own
-          : ((await this.#discovery.endpoints()).find((published) => published !== own) ?? own);
-    this.#state = await this.#look(address);
-    this.#address = address;
+    // A browser on another computer is on its own relay, or, up to omp 19.0, on the app's; otherwise a browser on this
+    // computer is on the relay its native host published, the newest first, as omp's chats pick it.
+    const near = this.#isCarried() ? null : await this.#nearAddress();
+    const nearSide =
+      near === null ? null : this.#near?.address === near ? this.#near.side : addressSide(near);
+    const side = this.#remote?.relay ?? nearSide ?? this.#own?.side ?? null;
+    const { running, info } = side === null ? { running: false, info: null } : await side.look();
+    this.#near =
+      near !== null && nearSide !== null && info !== null
+        ? { address: near, side: nearSide }
+        : null;
+    const tabs = side === null || info === null ? [] : await side.tabs();
+    if (info !== null) this.#name = browserName(String(info["User-Agent"] ?? ""));
+    this.#state = {
+      running,
+      connected: info !== null,
+      browser: typeof info?.Browser === "string" ? info.Browser : null,
+      tabs: tabs
+        .filter(({ type, url }) => type === "page" && !this.#door.isOwnPage(url))
+        .map(({ id, url, title, active }) => ({ id, url, title, active: active === "true" })),
+      problem: info === null ? this.#problem : null,
+      // Read as the look ends: a carrier that left meanwhile is gone in the state too.
+      carried: this.#isCarried(),
+    };
+    this.#uses?.seen(this.side() === null ? null : this.#state.tabs);
     return this.#state;
   }
 
-  address(): string {
-    return this.#address ?? this.#ownAddress();
+  addressFor(chat: string): string {
+    return `${this.#door.address}/chat/${chat}`;
   }
 
   state(): EdgeRelayState {
@@ -256,47 +383,21 @@ export class EdgeRelay implements RelayHost {
     return `http://127.0.0.1:${this.#port}`;
   }
 
-  async #look(base: string): Promise<EdgeRelayState> {
-    const look = (path: string) =>
-      fetch(`${base}${path}`, { signal: AbortSignal.timeout(LOOK_MS) });
-    // Read as the look ends: a carrier that left meanwhile is gone in the state too.
-    const carried = () => this.#isCarried();
-    try {
-      const version = await look("/json/version");
-      if (!version.ok) {
-        // 503: running, no browser connected yet.
-        await version.body?.cancel();
-        return { ...IDLE, running: true, problem: this.#problem, carried: carried() };
-      }
-      const info = (await version.json()) as { Browser?: unknown };
-      const list = await look("/json/list");
-      const targets = list.ok ? ((await list.json()) as readonly Record<string, unknown>[]) : [];
-      return {
-        running: true,
-        connected: true,
-        browser: typeof info.Browser === "string" ? info.Browser : null,
-        tabs: targets
-          .filter((target) => target.type === "page")
-          .map((target) => ({
-            id: String(target.id ?? ""),
-            url: String(target.url ?? ""),
-            title: String(target.title ?? ""),
-            active: target.active === "true",
-          })),
-        problem: null,
-        carried: carried(),
-      };
-    } catch {
-      return { ...IDLE, problem: this.#problem, carried: carried() };
-    }
+  /** Where the relay of a browser on this computer answers, if one is known. */
+  async #nearAddress(): Promise<string | null> {
+    const own = this.#ownAddress();
+    const published = (await this.#discovery.endpoints()).find(
+      (address) => address !== own && address !== this.#door.address,
+    );
+    return published ?? (this.#own === null ? own : null);
   }
 
-  /** Puts the app's relay into omp's discovery, so the chats drive the carried browser. */
+  /** Puts the door into omp's discovery, so that programs which look for a relay there drive the carried browser. */
   #publish(): void {
-    void this.#discovery.publish(this.#port).then(
+    void this.#discovery.publish(this.#door.port).then(
       (unpublish) => {
         // The last carrier may have left while the file was written.
-        if (this.#carriers > 0 && this.#unpublish === null) this.#unpublish = unpublish;
+        if (this.#isCarried() && this.#unpublish === null) this.#unpublish = unpublish;
         else void unpublish();
       },
       (error: unknown) =>
@@ -317,32 +418,21 @@ export class EdgeRelay implements RelayHost {
   }
 
   /**
-   * The control link of the relay omp's native host serves on the carrier's computer: a proxy for it here, published
-   * for the chats while the link lasts. One computer's browser at a time.
+   * The control link of the relay omp's native host serves on the carrier's computer (`RemoteRelay`). One computer's
+   * browser at a time.
    */
   #carryRelay(control: CarrierEnd, device: string | null): CarriedLink | string {
     // The same computer again: its line went without a word here, and it was turned away until the old link timed out.
     if (this.#remote !== null && device !== null && this.#remote.device === device)
       this.#endRemote("replaced by a newer link");
-    if (this.#remote !== null) return "Another computer's browser is joined already.";
-    const relay = new RemoteRelay(control, this.#isOwnPage, this.#logger);
-    const remote = { relay, device, control, unpublish: null as (() => Promise<void>) | null };
+    if (this.#remote !== null) return "The browser of another computer is already connected.";
+    const relay = new RemoteRelay(control, this.#logger);
+    const remote = { relay, device, control };
     this.#remote = remote;
-    this.#state = { ...this.#state, carried: true };
-    void this.#discovery.publish(relay.port).then(
-      (unpublish) => {
-        // The link may have ended while the file was written.
-        if (this.#remote === remote) remote.unpublish = unpublish;
-        else void unpublish();
-      },
-      (error: unknown) =>
-        this.#logger?.warn("edge_relay.publish_failed", {
-          error: error instanceof Error ? error.message : String(error),
-        }),
-    );
+    this.#joined();
     // So the computer notices a line that is gone (`native-link.ts`): this link says nothing by itself otherwise.
-    const beat = setInterval(() => control.send(JSON.stringify({ t: "beat" })), RELAY_BEAT_MS);
-    this.#logger?.info("edge_relay.remote_joined", { port: relay.port });
+    const beat = setInterval(() => control.send(BEAT), this.#beatMs);
+    this.#logger?.info("edge_relay.remote_joined", {});
     return {
       receive: (data) => relay.receive(data),
       close: () => {
@@ -350,28 +440,47 @@ export class EdgeRelay implements RelayHost {
         if (this.#remote !== remote) return;
         this.#remote = null;
         relay.close();
-        void remote.unpublish?.();
-        this.#state = { ...this.#state, carried: this.#isCarried() };
+        this.#left();
+        this.#cut();
         this.#logger?.info("edge_relay.remote_left", {});
       },
     };
   }
 
-  /** Ends the remote relay's link from this side, and with it the proxy. */
+  /** A carrier joined: the chats' calls go to its browser, and programs that look for a relay find it. */
+  #joined(): void {
+    this.#state = { ...this.#state, carried: true };
+    if (this.#unpublish === null) this.#publish();
+    this.#door.changed();
+  }
+
+  #left(): void {
+    this.#state = { ...this.#state, carried: this.#isCarried() };
+    if (!this.#isCarried()) this.#withdraw();
+  }
+
+  /** Ends the remote relay's link from this side. */
   #endRemote(reason: string): void {
     const remote = this.#remote;
     if (remote === null) return;
     this.#remote = null;
     remote.relay.close();
-    void remote.unpublish?.();
+    this.#left();
+    this.#cut();
     remote.control.close(4409, reason.slice(0, 120));
   }
+}
+
+/** A browser's name by its user agent: Chromium's others all name Chrome, and themselves after it. */
+function browserName(userAgent: string): string {
+  const others = { "Edg/": "Edge", "OPR/": "Opera", "Vivaldi/": "Vivaldi", "YaBrowser/": "Yandex" };
+  return Object.entries(others).find(([mark]) => userAgent.includes(mark))?.[1] ?? "Chrome";
 }
 
 /** A log line's data as the app's logger takes it: plain values only. */
 function flatten(data: Record<string, unknown> | undefined): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(data ?? {}))
-    out[key] = typeof value === "number" ? value : String(value);
+    out[key] = typeof value === "number" ? value : withoutQueries(String(value));
   return out;
 }

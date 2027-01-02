@@ -26,7 +26,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Open second"
     timeout: 10000
-- tapOn: "The folder above"
+- tapOn: "Parent folder"
 # And typed: its list follows the path, and the first row opens it.
 - tapOn:
     id: "folder-field"

@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { saveDebugLog, savedDebugLogText } from "../debugLog";
 import { debugLogFailureText } from "../debugLogWords";
+import { Line } from "./Line";
 
 type Saving =
   | { readonly kind: "idle" }
@@ -25,16 +26,15 @@ export function DebugLog({ client }: { readonly client: AppClient }): ReactNode 
   };
   return (
     <section aria-label="Debug log" data-tour="debug-log">
-      <h3 className="mt-6 text-xs font-medium text-t3">Debug log</h3>
-      <p className="mt-2 text-sm text-t2">
-        A file about the app's activity that you can attach to an issue. It contains versions, the
-        last log lines and page errors, but never your prompts, file contents or keys. File paths
-        and error messages can be included, so check the file before you share it.
-      </p>
-      <div className="mt-3 flex flex-col items-start gap-2">
+      <Line
+        title="Debug log"
+        words="A file about the app's activity that you can attach to an issue. It contains versions, the last log lines and page errors, but never your prompts, file contents or keys. File paths and error messages can be included, so check the file before you share it."
+      >
         <Button size="sm" variant="outline" disabled={saving.kind === "saving"} onClick={save}>
           {saving.kind === "saving" ? "Saving…" : "Save debug log"}
         </Button>
+      </Line>
+      <div className="flex flex-col items-start gap-2">
         {saving.kind === "saved" && (
           <p role="status" className="text-sm text-t2">
             {saving.text}

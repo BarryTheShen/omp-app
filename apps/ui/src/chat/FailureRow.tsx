@@ -101,16 +101,16 @@ export function FailureRow({
             Do not continue
           </Button>
         )}
-        <Button size="sm" variant="ghost" className="text-t2" onClick={copy}>
-          <Copy />
-          {copied === "copied" ? "Copied" : copied === "failed" ? "Could not copy" : "Copy error"}
-        </Button>
         {latest && onSwitchModel !== undefined && (
           <Button size="sm" variant="ghost" className="text-t2" onClick={onSwitchModel}>
             <Replace />
             Switch model
           </Button>
         )}
+        <Button size="sm" variant="ghost" className="text-t2" onClick={copy}>
+          <Copy />
+          {copied === "copied" ? "Copied" : copied === "failed" ? "Could not copy" : "Copy error"}
+        </Button>
       </div>
       {retryError !== null && (
         <p className="text-xs text-bad-ink">Could not retry. {asSentence(retryError)}</p>

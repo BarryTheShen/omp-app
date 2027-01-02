@@ -81,7 +81,7 @@ export function SignIn({
       <h3 className="text-xs font-medium text-t3">Sign-in</h3>
       {controller === null ? (
         <p className="mt-2 text-sm text-t3">
-          {openAChat(client, "sign in: it is done inside a chat.")}
+          {openAChat(client, "sign in. The sign-in runs in a chat.")}
         </p>
       ) : (
         <Providers controller={controller} />
@@ -122,7 +122,7 @@ export function Providers({
         },
         (failure: unknown) => {
           setProviders((shown) => shown ?? []);
-          setProblem(`The providers could not be listed: ${words(failure)}`);
+          setProblem(`Could not load the providers. ${asSentence(words(failure))}`);
         },
       ),
     [controller, program],
@@ -149,7 +149,7 @@ export function Providers({
       )
       .finally(() => setBusy(null));
   };
-  if (providers === null) return <p className="mt-2 text-sm text-t3">Reading the providers…</p>;
+  if (providers === null) return <p className="mt-2 text-sm text-t3">Loading the providers…</p>;
   // omp lists dozens of providers: those signed in are shown with their accounts, any is one choice away.
   const signedIn = providers.filter((provider) => provider.authenticated);
   const choices = providers.filter((provider) => provider.available);
@@ -276,7 +276,7 @@ function ProviderAccountsRow({
         setProblem(null);
       },
       (failure: unknown) => {
-        if (current) setProblem(`The accounts could not be listed: ${words(failure)}`);
+        if (current) setProblem(`Could not load the accounts. ${asSentence(words(failure))}`);
       },
     );
     return () => {
