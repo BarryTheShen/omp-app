@@ -176,6 +176,9 @@ describe("chromeUserAgent: what the app's browser tells websites it is", () => {
   });
 });
 
+/** The stand-in is a script: Windows starts none as a program. */
+const scripted = test.skipIf(process.platform === "win32");
+
 describe("ServerBrowser: how it is started, over a stand-in for Chrome", () => {
   const chrome = join(import.meta.dir, "../../test/fixtures/fake-chrome.ts");
   let home: string;
@@ -210,76 +213,87 @@ describe("ServerBrowser: how it is started, over a stand-in for Chrome", () => {
     browsers.push(browser);
     return browser;
   };
-  test("where another program has its port it takes another, keeps to that, and leaves the program alone", async () => {
-    const { port } = other;
-    const taken = `http://127.0.0.1:${port}`;
-    const first = browserOn(port);
-    expect(first.address()).toBe(taken);
-    await first.start();
-    const address = first.address();
-    // The one no agent may have on its page.
-    expect(`http://127.0.0.1:${first.port}`).toBe(address ?? "");
-    expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(address).not.toBe(taken);
-    expect(first.tabs()).toHaveLength(1);
-    await first.stop();
+  scripted(
+    "where another program has its port it takes another, keeps to that, and leaves the program alone",
+    async () => {
+      const { port } = other;
+      const taken = `http://127.0.0.1:${port}`;
+      const first = browserOn(port);
+      expect(first.address()).toBe(taken);
+      await first.start();
+      const address = first.address();
+      // The one no agent may have on its page.
+      expect(`http://127.0.0.1:${first.port}`).toBe(address ?? "");
+      expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(address).not.toBe(taken);
+      expect(first.tabs()).toHaveLength(1);
+      await first.stop();
 
-    // The server started again: omp's settings still name that address.
-    const second = browserOn(port);
-    expect(second.address()).toBe(address);
-    await second.start();
-    expect(second.address()).toBe(address);
-    expect(others).toEqual([]);
-    await second.stop();
+      // The server started again: omp's settings still name that address.
+      const second = browserOn(port);
+      expect(second.address()).toBe(address);
+      await second.start();
+      expect(second.address()).toBe(address);
+      expect(others).toEqual([]);
+      await second.stop();
 
-    // Its own port is free again.
-    await other.stop(true);
-    const third = browserOn(port);
-    await third.start();
-    expect(third.address()).toBe(taken);
-  });
+      // Its own port is free again.
+      await other.stop(true);
+      const third = browserOn(port);
+      await third.start();
+      expect(third.address()).toBe(taken);
+    },
+  );
 
-  test("a start that failed leaves no Chrome that would keep the next one from starting", async () => {
-    const browser = browserOn(0);
-    process.env.FAKE_CHROME_REFUSES = "1";
-    try {
-      await expect(browser.start()).rejects.toThrow("The browser refused its DevTools connection.");
-    } finally {
-      delete process.env.FAKE_CHROME_REFUSES;
-    }
-    expect(browser.running).toBe(false);
-    await browser.start();
-    expect(browser.running).toBe(true);
-  });
-
-  test("a Chrome left with its profile by a server that was killed is ended; one with another profile stays", async () => {
-    const left = (profile: string) => {
-      const child = Bun.spawn(
-        [
-          chrome,
-          "--remote-debugging-port=0",
-          `--user-data-dir=${join(home, profile)}`,
-          "about:blank",
-        ],
-        { stdout: "ignore", stderr: "pipe" },
-      );
-      return { child, listens: child.stderr.getReader().read() };
-    };
-    await mkdir(join(home, "profile"));
-    await mkdir(join(home, "profile-2"));
-    const [ours, theirs] = [left("profile"), left("profile-2")];
-    await Promise.all([ours.listens, theirs.listens]);
-    try {
+  scripted(
+    "a start that failed leaves no Chrome that would keep the next one from starting",
+    async () => {
       const browser = browserOn(0);
+      process.env.FAKE_CHROME_REFUSES = "1";
+      try {
+        await expect(browser.start()).rejects.toThrow(
+          "The browser refused its DevTools connection.",
+        );
+      } finally {
+        delete process.env.FAKE_CHROME_REFUSES;
+      }
+      expect(browser.running).toBe(false);
       await browser.start();
       expect(browser.running).toBe(true);
-      expect(await ours.child.exited).toBe(0);
-      expect(theirs.child.exitCode).toBeNull();
-    } finally {
-      theirs.child.kill();
-      await theirs.child.exited;
-    }
-  });
+    },
+  );
+
+  scripted(
+    "a Chrome left with its profile by a server that was killed is ended; one with another profile stays",
+    async () => {
+      const left = (profile: string) => {
+        const child = Bun.spawn(
+          [
+            chrome,
+            "--remote-debugging-port=0",
+            `--user-data-dir=${join(home, profile)}`,
+            "about:blank",
+          ],
+          { stdout: "ignore", stderr: "pipe" },
+        );
+        return { child, listens: child.stderr.getReader().read() };
+      };
+      await mkdir(join(home, "profile"));
+      await mkdir(join(home, "profile-2"));
+      const [ours, theirs] = [left("profile"), left("profile-2")];
+      await Promise.all([ours.listens, theirs.listens]);
+      try {
+        const browser = browserOn(0);
+        await browser.start();
+        expect(browser.running).toBe(true);
+        expect(await ours.child.exited).toBe(0);
+        expect(theirs.child.exitCode).toBeNull();
+      } finally {
+        theirs.child.kill();
+        await theirs.child.exited;
+      }
+    },
+  );
 
   test("a program that cannot run says why, and nothing is waited for", async () => {
     const browser = new ServerBrowser({
@@ -288,6 +302,6 @@ describe("ServerBrowser: how it is started, over a stand-in for Chrome", () => {
       downloadsDir: join(home, "downloads"),
       port: 0,
     });
-    await expect(browser.start()).rejects.toThrow(/did not start\..*ENOENT/);
+    await expect(browser.start()).rejects.toThrow(/did not start\. .*no-chrome/);
   });
 });

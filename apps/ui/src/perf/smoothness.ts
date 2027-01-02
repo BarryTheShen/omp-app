@@ -178,6 +178,8 @@ export function watchSmoothness(client: AppClient): void {
           control === null ? "text" : controlName(control),
         );
       if (control === null || control.matches(":disabled, [aria-disabled=true]")) return;
+      // A link to elsewhere opens there: nothing on this page changes, as it should be.
+      if (control instanceof HTMLAnchorElement && control.origin !== location.origin) return;
       watchDeadClick(client, control);
     },
     { capture: true, passive: true },
