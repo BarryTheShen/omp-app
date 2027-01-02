@@ -21,6 +21,7 @@ import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { useAsked, useChatAsks } from "./chatAsks";
 import { ChatsPart, HoldChats } from "./dashboard/ChatsPart";
 import { Heading, kit, Row } from "./dashboard/kit";
+import { PartScroll } from "./dashboard/PartScroll";
 import { SpeedPart } from "./dashboard/SpeedPart";
 import { TasksPart } from "./dashboard/TasksPart";
 import { TodoPart } from "./dashboard/TodoPart";
@@ -161,7 +162,7 @@ export function DashboardPartScreen({
       </View>
     );
   return (
-    <ScrollView
+    <PartScroll
       automaticallyAdjustsScrollIndicatorInsets={false}
       scrollsToTop={atTop}
       style={styles.screen}
@@ -181,7 +182,7 @@ export function DashboardPartScreen({
           <SpeedPart client={client} />
         </>
       ) : null}
-    </ScrollView>
+    </PartScroll>
   );
 }
 

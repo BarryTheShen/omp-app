@@ -11,7 +11,10 @@ import { NEW_RULE } from "./usageControl";
 
 // The window that says whether it is a phone is not here.
 vi.mock("../phone", () => ({ usePhone: () => false }));
-beforeEach(forgetLastSeen);
+beforeEach(() => {
+  forgetLastSeen();
+  Element.prototype.scrollIntoView = () => undefined;
+});
 
 /** A server on a far line: `slow` is answered when the test says so, all else at once. */
 function farServer(answers: Readonly<Record<string, unknown>>, slow: string) {

@@ -51,6 +51,7 @@ import { UndoLine } from "../UndoLine";
 import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { ChatsSection, HoldChats } from "./ChatsSection";
 import { useModels } from "./chatsUsage";
+import { NEW_ONE, useFormsPlace } from "./formsPlace";
 import { spendersOf, useOtherAccounts } from "./limits";
 import { problemWords } from "./problems";
 import { Section } from "./Section";
@@ -429,6 +430,8 @@ function RuleEditor({
   );
 }
 
+const backTo = (place: HTMLElement): void => place.scrollIntoView({ block: "nearest" });
+
 /** The usage rules: each with its conditions and chats, on or off, to edit or remove; and a new one. */
 export function RulesSection({
   client,
@@ -444,6 +447,7 @@ export function RulesSection({
   readonly reload: () => void;
 }): ReactNode {
   const [editing, setEditing] = useState<UsageRule | null>(null);
+  const place = useFormsPlace(editing?.id ?? null, backTo);
   const [failure, setFailure] = useState<string | null>(null);
   const [scopes, setScopes] = useState<ReadonlyMap<string, UsageRuleScope>>(new Map());
   const [providers, setProviders] = useState<readonly string[]>([]);
@@ -525,6 +529,7 @@ export function RulesSection({
           ) : (
             <li
               key={rule.id}
+              ref={place(rule.id)}
               className="flex flex-wrap items-center gap-2 rounded-lg border border-l2 px-3 py-2"
             >
               <div className="flex min-w-0 flex-1 flex-col">
@@ -572,6 +577,7 @@ export function RulesSection({
       ) : (
         editing === null && (
           <Button
+            ref={place(NEW_ONE)}
             variant="secondary"
             className="self-start"
             onClick={() => setEditing({ id: crypto.randomUUID(), ...NEW_RULE })}
