@@ -2,6 +2,7 @@ import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { expect, test } from "vitest";
 import type { KnownAgent } from "./endedAgent";
 import {
+  doingInRow,
   helperName,
   helperRows,
   helpersSaid,
@@ -36,11 +37,8 @@ test("only those that work have a row, the one begun last at the end, and each k
 
 test("under the pointer the rows stay where they are, and say what is so now", () => {
   const shown = [works("A", 9), works("B", 5)];
-  const next = [works("B", 5), works("C", 1), over("A", 0)];
-  expect(inPlace(shown, next).map(({ id, status }) => `${id} ${status}`)).toEqual([
-    "A completed",
-    "B running",
-  ]);
+  const held = inPlace(shown, [works("B", 5), works("C", 1)]);
+  expect(held.map((agent) => `${agent.id} ${doingInRow(agent)}`)).toEqual(["A Ended", "B Working"]);
 });
 
 test("a helper goes by what it is for, and a helper's own helper has its name before it", () => {

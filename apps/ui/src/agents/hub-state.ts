@@ -7,6 +7,8 @@ export type AgentHubView = { readonly selected: string | null } | null;
  */
 export class AgentHubState {
   #view: AgentHubView = null;
+  /** Puts the keys into the open hub, so that Esc closes it: set by the hub for as long as it is drawn. */
+  focus: (() => void) | undefined;
   readonly #listeners = new Set<() => void>();
 
   readonly subscribe = (listener: () => void): (() => void) => {

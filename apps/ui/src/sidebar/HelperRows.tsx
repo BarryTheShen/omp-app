@@ -5,7 +5,7 @@ import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { agentRuns } from "../agents/agentOrder";
-import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../agents/helpers";
+import { doingInRow, helperName, howLong, workedFor } from "../agents/helpers";
 import { useLogAtRest, useLogsAhead } from "../agents/keptLogs";
 import type { ListHold } from "./listHold";
 import { useHelperRows } from "./useHelpers";
@@ -88,7 +88,7 @@ export function HelperRows({
         {rows.map((agent) => {
           const works = agentRuns(agent);
           const name = helperName(agent.id, rows);
-          const doing = (works ? doingNow(agent) : undefined) ?? STATE_WORDS[agent.status];
+          const doing = doingInRow(agent);
           const ran = workedFor(agent, now);
           const time = ran === null ? null : howLong(ran);
           return (
@@ -114,11 +114,7 @@ export function HelperRows({
               >
                 <span
                   aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    works && "bg-live",
-                    agent.status === "failed" && "bg-bad",
-                  )}
+                  className={cn("size-1.5 shrink-0 rounded-full", works && "bg-live")}
                 />
                 <span className="flex min-w-0 flex-1 flex-col leading-tight">
                   <span className="flex min-w-0 gap-2">

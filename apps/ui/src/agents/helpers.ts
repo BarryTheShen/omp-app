@@ -76,11 +76,16 @@ export function helperRows(
   return [...kept, ...byStart([...runs.values()].filter(({ id }) => !there.has(id)))];
 }
 
+/** What a row in the chat list says of one: what it does, or that it has ended, for as long as the list holds still. */
+export const doingInRow = (agent: SubagentSnapshot): string =>
+  agentRuns(agent) ? (doingNow(agent) ?? STATE_WORDS.running) : "Ended";
+
 /** The rows as they stand while the list holds still (`ListHold`): none comes, goes or moves; each says what is so now. */
 export function inPlace(
   shown: readonly KnownAgent[],
   live: readonly KnownAgent[],
 ): readonly KnownAgent[] {
   const now = new Map(live.map((agent) => [agent.id, agent]));
-  return shown.map((agent) => now.get(agent.id) ?? agent);
+  // Only those that work are told of: what one that is no longer named came to is not known here.
+  return shown.map((agent) => now.get(agent.id) ?? { ...agent, status: "completed" });
 }

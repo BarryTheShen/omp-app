@@ -3,7 +3,7 @@ import type { AppClient } from "@omp-app/client";
 import { SessionFilePath } from "@omp-app/contracts";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
-import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../../ui/src/agents/helpers";
+import { doingInRow, helperName, howLong, workedFor } from "../../ui/src/agents/helpers";
 import { useLogsAhead } from "../../ui/src/agents/keptLogs";
 import type { ListHold } from "../../ui/src/sidebar/listHold";
 import { useHelperRows } from "../../ui/src/sidebar/useHelpers";
@@ -70,7 +70,7 @@ export function HelperLines({
       {shown.map((agent) => {
         const works = agentRuns(agent);
         const name = helperName(agent.id, rows);
-        const doing = (works ? doingNow(agent) : undefined) ?? STATE_WORDS[agent.status];
+        const doing = doingInRow(agent);
         const ran = workedFor(agent, now);
         const time = ran === null ? null : howLong(ran);
         return (
@@ -90,13 +90,7 @@ export function HelperLines({
             }
             style={({ pressed }) => [styles.row, { height: row }, pressed && styles.pressed]}
           >
-            <View
-              style={[
-                styles.dot,
-                works && styles.works,
-                agent.status === "failed" && styles.failed,
-              ]}
-            />
+            <View style={[styles.dot, works && styles.works]} />
             <View style={styles.words}>
               <Text style={styles.name} numberOfLines={1}>
                 {name}
@@ -135,5 +129,4 @@ const styles = StyleSheet.create({
   time: { color: colors.muted, fontSize: 12, fontVariant: ["tabular-nums"] },
   dot: { width: 6, height: 6, borderRadius: 3 },
   works: { backgroundColor: colors.accent },
-  failed: { backgroundColor: colors.danger },
 });

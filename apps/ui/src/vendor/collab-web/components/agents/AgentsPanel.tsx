@@ -105,12 +105,6 @@ export const AgentsPanel = memo(function AgentsPanel(props: {
 		const mains: ListedAgent[] = [];
 		const subs: ListedAgent[] = [];
 		for (const agent of agents) (agent.kind === "main" ? mains : subs).push(agent);
-		subs.sort((a, b) => {
-			const ar = a.status === "running" ? 0 : 1;
-			const br = b.status === "running" ? 0 : 1;
-			if (ar !== br) return ar - br;
-			return b.lastActivity - a.lastActivity;
-		});
 		return { mains, subs };
 	}, [agents]);
 	const total = props.total ?? sorted.subs.length;

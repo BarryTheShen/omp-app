@@ -120,7 +120,15 @@ export function AgentHub({
   const chosen = agents.find((agent) => agent.id === selected) ?? null;
   // It takes the focus as it opens, so Esc closes it rather than stopping omp from the message box.
   const aside = useRef<HTMLElement | null>(null);
-  useEffect(() => aside.current?.focus(), []);
+  const hub = controller.agentHub;
+  useEffect(() => {
+    const focus = (): void => aside.current?.focus();
+    hub.focus = focus;
+    focus();
+    return () => {
+      hub.focus = undefined;
+    };
+  }, [hub]);
   return (
     <aside
       ref={aside}

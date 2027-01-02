@@ -87,7 +87,7 @@ realTest.describe("new UI helpers in the chat list", () => {
         (await rows(page).getByRole("button").allInnerTexts()).map((text) => text.split("\n")[0]);
       await write(page, "FirstProbe", "steer_probe: wrap up");
       await expect(first.getByText("Finished", { exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(helper(page, "FirstProbe")).toHaveAccessibleName(/^FirstProbe, Finished/, {
+      await expect(helper(page, "FirstProbe")).toHaveAccessibleName(/^FirstProbe, Ended/, {
         timeout: 30_000,
       });
       expect(await names()).toEqual(["FirstProbe", "SecondProbe"]);
@@ -240,7 +240,7 @@ realTest.describe("new UI helpers in the chat list", () => {
       await message.fill("slow_tool 5");
       await message.press("Enter");
       await expect(nested.getByText("Working", { exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(list(again).getByRole("button", { name: "1 subagent running" })).toBeVisible();
+      await expect(arrow(again)).toHaveAccessibleName("1 subagent running");
       await expect(nested.getByText("Finished", { exact: true })).toBeVisible({ timeout: 60_000 });
       await expect(log).toContainText("slow_tool 5");
     },

@@ -156,28 +156,30 @@ export function Middle({
     [chatShown, main, controller, composers, controllers, client],
   );
 
-  // The chat gone to has the caret in its message box.
+  /** The chat is gone back to for its Agent Hub, which was opened from a subagent that lay over it. */
+  const toHub = useRef(false);
+  // The chat gone to has the caret in its message box, or its hub has the keys, so that Esc closes it.
   const caretFor = chatShown ? main?.id : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: each step asks for the caret again
   useEffect(() => {
-    // Not where its Agent Hub was opened over it: that has the keys, so that Esc closes it.
-    if (caretFor !== undefined && controller?.agentHub.getSnapshot() == null)
-      caret.request(caretFor);
+    if (caretFor === undefined) return;
+    if (toHub.current) controller?.agentHub.focus?.();
+    else caret.request(caretFor);
+    toHub.current = false;
   }, [caret, caretFor, here.n]);
 
-  // A subagent opened from the chat list lies over the chat: its Agent Hub is not open under it as well.
+  // A subagent opened from the chat list lies over the chat: its hub is not open under it as well. One opened from there,
+  // from a side panel or from a job takes the chat's place back.
   const helperShown = here.place.kind === "helper";
   useEffect(() => {
-    if (helperShown) controller?.agentHub.close();
-  }, [helperShown, controller]);
-  // Opened from there or from a side panel, the hub takes the chat's place back.
-  useEffect(
-    () =>
-      controller?.agentHub.subscribe(() => {
-        if (controller.agentHub.getSnapshot() !== null) places.toChat();
-      }),
-    [controller, places],
-  );
+    if (!helperShown) return;
+    controller?.agentHub.close();
+    return controller?.agentHub.subscribe(() => {
+      if (controller.agentHub.getSnapshot() === null) return;
+      toHub.current = true;
+      places.toChat();
+    });
+  }, [helperShown, controller, places]);
 
   // A side panel that goes takes the keys that were in it: the chat's message box has them again.
   const mainId = main?.id;
