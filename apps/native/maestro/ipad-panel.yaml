@@ -11,7 +11,7 @@ appId: app.ompapp.native
     timeout: 60000
 - tapOn: "Start a new chat"
 - extendedWaitUntil:
-    visible: "What should omp do\\?"
+    visible: "What do you want to work on\\?"
     timeout: 20000
 - assertVisible: "Close New chat"
 - assertVisible: "Close Fix the build"
