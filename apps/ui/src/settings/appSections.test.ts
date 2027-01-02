@@ -14,6 +14,13 @@ describe("Settings search finds the App page's own sections", () => {
     expect(appSectionsMatching("shortcuts", true)).toEqual([]);
   });
 
+  test("the section named so comes first: Enter opens it", () => {
+    expect(appSectionsMatching("devices", false).map((section) => section.id)).toEqual([
+      "devices",
+      "look",
+    ]);
+  });
+
   test("a phone-only section only on a phone, and nothing for an empty search or no match", () => {
     expect(appSectionsMatching("quick prompts", false)).toEqual([]);
     expect(appSectionsMatching("quick prompts", true).map((section) => section.id)).toEqual([
