@@ -5765,7 +5765,7 @@ const OWN_BROWSER_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2027-01-09-own-browser",
-    when: "2027-01-02T02:10:00Z",
+    when: "2027-01-02T14:25:00Z",
     summary:
       "A chat now requests access once before it uses your own browser (Edge, Chrome or another Chromium browser), and you can answer on any device. The Browser panel shows a card for each chat with a live view of its tab. You can take over, give the browser back, or stop the chat, also in the tab itself. Two chats cannot use the same tab. When a chat has finished, the tabs that it opened are closed. If the browser or the connection is interrupted, the chat waits and then continues by itself. The computer of the browser stays awake while a chat works there, if the new version of the desktop app is installed on it.",
     tours: [OWN_BROWSER_TOUR],
