@@ -9,9 +9,9 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "Chats"
 - extendedWaitUntil:
-    visible: "Crew lead, When you give it a job"
+    visible: "Crew lead, When you assign a job"
     timeout: 30000
-- tapOn: "Crew lead, When you give it a job"
+- tapOn: "Crew lead, When you assign a job"
 - extendedWaitUntil:
     visible:
       id: "agent-job"
