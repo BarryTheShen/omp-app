@@ -125,11 +125,11 @@ realTest.describe("new UI: a chat's own budget of its provider's window", () => 
       // 20%: its 25% is past it, so the chat pauses at once, and both the chat and Usage say why.
       await setPercent(page, "20");
       await expect(paused(page)).toContainText(
-        /At its budget for fake's 5-hour window · resumes at \d/,
+        /At its budget for fake's 5-hour window · resumes (at|tomorrow) \d/,
         { timeout: 30_000 },
       );
       await expect(section(page).getByRole("status")).toContainText(
-        "Paused at its budget of 20% · resumes at",
+        /Paused at its budget of 20% · resumes (at|tomorrow) \d/,
       );
       // The mark's own section says nothing of it: the budget holds the chat, not the mark.
       await expect(
